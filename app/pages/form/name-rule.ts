@@ -1,13 +1,14 @@
 /**
  * How a channel's name is typed (decided 2026-11-22): Slack's rule, here strictly
- * ASCII (`a-z 0-9 - _`, 1 to 80). The field changes what is typed or pasted: uppercase to lowercase, a space
+ * ASCII (`a-z 0-9 - _`, 1 to `MAX_CHANNEL_NAME`). The field changes what is typed or pasted: uppercase to lowercase, a space
  * or a run of spaces to one `-`, an accented letter to its base letter, any other character is not inserted
- * and the line says what is allowed, and a paste is cut at 80 with a notice. The protocol checks the same
+ * and the line says what is allowed, and a paste is cut at that length with a notice. The protocol checks the same
  * rule for kind 14.
  */
-const LIMIT = 80;
+import { MAX_CHANNEL_NAME } from "../../../src/protocol/profile.ts";
+
 const NOT_ALLOWED = "Only a to z, 0 to 9, - and _ are allowed in a channel name.";
-const CUT = `A channel name has at most ${LIMIT} characters: the rest was cut.`;
+const CUT = `A channel name has at most ${MAX_CHANNEL_NAME} characters: the rest was cut.`;
 
 // What Foundation's diacritic folding removes once a text is decomposed (measured on every code point,
 // 2026-12-08): what only extends the character before it, and the skin tones. Most spacing marks stay.
@@ -30,6 +31,6 @@ export function normalise(typed: string): { text: string; note?: string } {
       spaced = false;
     } else dropped = true;
   }
-  if (text.length > LIMIT) return { text: text.slice(0, LIMIT), note: CUT };
+  if (text.length > MAX_CHANNEL_NAME) return { text: text.slice(0, MAX_CHANNEL_NAME), note: CUT };
   return { text, note: dropped ? NOT_ALLOWED : undefined };
 }

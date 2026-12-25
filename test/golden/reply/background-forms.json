@@ -16,7 +16,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01MZhhVJohKQorMajbEwrgUJ",
       "message": false,
       "name": "ToolSearch",
@@ -41,7 +40,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01MZhhVJohKQorMajbEwrgUJ",
       "message": false,
       "name": "ToolSearch",
@@ -66,7 +64,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
       "message": false,
       "name": "Monitor",
@@ -92,7 +89,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
       "message": false,
       "name": "Monitor",
@@ -117,7 +113,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
       "kind": "shell",
       "message": false,
@@ -144,7 +139,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
       "kind": "shell",
       "message": false,
@@ -169,7 +163,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
       "kind": "agent",
       "message": false,
@@ -195,7 +188,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
       "kind": "agent",
       "message": false,
@@ -222,7 +214,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
       "kind": "agent",
       "message": false,
@@ -300,7 +291,6 @@
         "Called {n} tool",
         "Called {n} tools"
        ],
-       "folded": null,
        "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
        "message": false,
        "name": "Monitor",
@@ -323,7 +313,6 @@
         "Ran {n} shell command",
         "Ran {n} shell commands"
        ],
-       "folded": null,
        "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
        "kind": "shell",
        "message": false,
@@ -345,7 +334,6 @@
         "Started {n} agent",
         "Started {n} agents"
        ],
-       "folded": null,
        "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
        "kind": "agent",
        "message": false,
@@ -387,7 +375,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01FwuSq9CGUfKffP59buWPdL",
       "message": false,
       "name": "TaskStop",
@@ -409,7 +396,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-b2p882lpn",
       "message": false,
       "name": "task",
@@ -431,7 +417,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-b2p882lpn",
       "message": false,
       "name": "task",
@@ -457,7 +442,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01FwuSq9CGUfKffP59buWPdL",
       "message": false,
       "name": "TaskStop",
@@ -530,7 +514,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bhrffi78m",
       "message": false,
       "name": "task",
@@ -552,7 +535,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bhrffi78m",
       "message": false,
       "name": "task",
@@ -617,7 +599,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bs3hc2suu",
       "message": false,
       "name": "task",
@@ -639,7 +620,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-a5c51d4eb4f3f9602",
       "message": false,
       "name": "task",
@@ -661,7 +641,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-a5c51d4eb4f3f9602",
       "message": false,
       "name": "task",
@@ -743,7 +722,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01MZhhVJohKQorMajbEwrgUJ",
      "message": false,
      "name": "ToolSearch",
@@ -768,7 +746,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01MZhhVJohKQorMajbEwrgUJ",
      "message": false,
      "name": "ToolSearch",
@@ -793,7 +770,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
      "message": false,
      "name": "Monitor",
@@ -819,7 +795,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
      "message": false,
      "name": "Monitor",
@@ -844,7 +819,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
      "kind": "shell",
      "message": false,
@@ -871,7 +845,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
      "kind": "shell",
      "message": false,
@@ -896,7 +869,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
      "kind": "agent",
      "message": false,
@@ -922,7 +894,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
      "kind": "agent",
      "message": false,
@@ -949,7 +920,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
      "kind": "agent",
      "message": false,
@@ -1025,7 +995,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01FwuSq9CGUfKffP59buWPdL",
      "message": false,
      "name": "TaskStop",
@@ -1051,7 +1020,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
      "message": false,
      "name": "Monitor",
@@ -1077,7 +1045,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01XXQ3GYnkrxCQQvi4Zk9BYe",
      "message": false,
      "name": "Monitor",
@@ -1103,7 +1070,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01FwuSq9CGUfKffP59buWPdL",
      "message": false,
      "name": "TaskStop",
@@ -1165,7 +1131,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
      "kind": "shell",
      "message": false,
@@ -1192,7 +1157,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01HZa1LoQkDD69cxv5di4PfR",
      "kind": "shell",
      "message": false,
@@ -1247,7 +1211,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
      "kind": "agent",
      "message": false,
@@ -1274,7 +1237,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Y2Qzy4bFPXtDW3bAewcepx",
      "kind": "agent",
      "message": false,

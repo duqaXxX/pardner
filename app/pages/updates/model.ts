@@ -8,10 +8,12 @@
  */
 import type { BotVersion, DevicesState, Events, Versions } from "../../host-interface.ts";
 import { BOT_WORDS, type Exchange, isWaiting, type Panel } from "../panels/exchange/exchange.ts";
-import { botLight } from "../shared/presence.ts";
+import { activeBots, botLight } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { listenerSet } from "../shared/store.ts";
 import {
+  MOST_SENTENCE,
   readUpdate,
   readUpdates,
   type UpdateState,
@@ -20,10 +22,8 @@ import {
   type Work,
 } from "./answer.ts";
 import { verdictOf, wordsOf } from "./compat.ts";
-import { installable } from "./view.ts";
+import { startable } from "./view.ts";
 
-/** The longest sentence the host contract takes. */
-const MOST_SENTENCE = 2000;
 export const FOLLOW_EVERY_MS = 60_000;
 /** Install, the drain's 29 minutes, the restart and the first profile. */
 export const FOLLOW_MS = 35 * 60_000;
@@ -120,7 +120,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
   };
   const now = deps.now ?? Date.now;
   const tracks = new Map<Hex, Track>();
-  const listeners = new Set<() => void>();
+  const { subscribe, tell: round } = listenerSet();
   const offs: (() => void)[] = [];
   let app: string | undefined;
   let appBuild: string | undefined;
@@ -129,14 +129,8 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
   let current: Versions = { bots: [] };
 
   const profileOf = (bot: Hex) => reading.snapshot().reading.profiles.get(bot);
-  const lightOf = (bot: Hex) => {
-    const { light, present } = link.get();
-    return botLight(bot, { light, present });
-  };
-  const botIds = (): Hex[] =>
-    (link.get().devices?.rows ?? []).flatMap((row) =>
-      row.kind === "bot" && row.active ? [row.id] : [],
-    );
+  const lightOf = (bot: Hex) => botLight(bot, link.get());
+  const botIds = (): Hex[] => activeBots(link.get().devices).map((row) => row.id);
 
   /** The dev pack's commit the bot runs, from its last answer or else its profile; none for a release. */
   const buildOf = (bot: Hex, answer = tracks.get(bot)?.answer) => {
@@ -171,7 +165,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       const compat = answer && compatOf(answer);
       return {
         bot,
-        served: profile?.panels?.includes("updates") === true,
+        served: serves(bot),
         ...(profile === undefined && { unread: true }),
         ...(version !== undefined && { version }),
         ...(build != null && { build }),
@@ -203,7 +197,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
     told = key;
     current = next;
     publish(next);
-    for (const listener of [...listeners]) listener();
+    round();
   }
 
   // MARK: asking
@@ -239,9 +233,14 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
     track.following.timer = timers.set(() => tick(track), FOLLOW_EVERY_MS);
   }
 
+  /** Whether the bot's profile names the panel that takes an update. */
+  const serves = (bot: Hex): boolean => profileOf(bot)?.panels?.includes("updates") === true;
+
   /** An update to the newer version `state` names can be asked: nothing keeps it off and none is under way. */
   const askable = (bot: Hex, state: UpdatesState) =>
-    installable({
+    startable({
+      served: serves(bot),
+      ...(state.newer && { newer: state.newer }),
       blocked: state.blocked?.text,
       build: buildOf(bot, state),
       compat: compatOf(state),
@@ -355,15 +354,15 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
   function look(): void {
     if (stopped) return;
     for (const bot of botIds()) {
-      const profile = profileOf(bot);
-      if (profile?.panels?.includes("updates") !== true) continue;
+      if (!serves(bot)) continue;
       const track = tracks.get(bot) ?? make(bot);
       tracks.set(bot, track);
       const online = lightOf(bot) === "online";
-      const changed = track.looked && profile.version !== track.version;
+      const version = profileOf(bot)?.version;
+      const changed = track.looked && version !== track.version;
       const turned = online && !track.online;
       track.online = online;
-      track.version = profile.version;
+      track.version = version;
       track.looked = true;
       // An ask that came to nothing because nothing was queued (the channels or this device were not read yet) is made again as the
       // reading changes. Once it was queued, whatever ends it (the bot's refusal, an answer that does not read, the relay's own
@@ -385,10 +384,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
 
   return {
     get: () => current,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     setApp(version, build) {
       app = version;
       appBuild = build;
@@ -409,11 +405,9 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       }
       const state = track?.answer;
       // The pages draw no button, or an off one, for what is not askable: a press that reached here (a page drawn before the
-      // app's version came) asks nothing.
+      // app's version came) asks nothing. Nor is a bot that no longer serves the panel, so its press does not wait for a read.
       if (stopped || !track || !state?.newer || !askable(bot, state)) return;
       if (track.pressed !== undefined || track.question || isWaiting(track.act.snapshot())) return;
-      // A bot that no longer serves the panel is asked nothing, so its press must not wait for a read.
-      if (profileOf(bot)?.panels?.includes("updates") !== true) return;
       track.refusal = undefined;
       // Read again: the work asked about is what runs now, not what ran at the last read.
       ask(track);

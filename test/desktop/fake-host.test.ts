@@ -1,12 +1,13 @@
 /**
- * The fake host (`test/desktop/fake-host.ts`): it has every method of the contract and no other, it
- * answers with fixtures, and it is the router on those fixtures, so that a page test cannot pass on
- * a call the real host would turn down: every request is tried on every kind of window, beside the
- * router itself, and the answers and the refusals (their text included) are the same.
+ * The fake host (`test/desktop/fake-host.ts`): it has every method of its window's kind and no other,
+ * it answers with fixtures, and it is the router on those fixtures, so that a page test cannot pass on
+ * a call the real host would turn down: every request a kind holds is tried beside the router itself,
+ * and the answers and the refusals (their text included) are the same.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  type Channel,
   type Content,
   EVENT_METHODS,
   type Events,
@@ -15,37 +16,34 @@ import {
   type WindowKind,
 } from "../../app/host-interface.ts";
 import { createRouter, type LinkInterface, type MainHandlers } from "../../app/main/router.ts";
-import { fakeHost, HOST_METHODS } from "./fake-host.ts";
+import { fakeHost, hostNames, KINDS } from "./fake-host.ts";
 import { FORM, GOOD, ID, OTHER, wrongShapes } from "./good-arguments.ts";
 
-const KINDS = Object.keys(WINDOWS) as WindowKind[];
 const CONTENT: Partial<Record<WindowKind, Content>> = {
   file: { kind: "file", channel: ID, thread: "t", bot: ID, source: { is: "path", path: "/a" } },
   issue: { kind: "issue", channel: ID, bot: ID, about: { channel: OTHER } },
 };
 
-test("the fake host has the contract's methods and no other", () => {
-  const { host } = fakeHost();
-  assert.deepEqual(Object.keys(host).sort(), [...HOST_METHODS].sort());
-  assert.equal(
-    HOST_METHODS.length,
-    Object.keys(REQUESTS).length + Object.keys(EVENT_METHODS).length,
-  );
-  for (const method of HOST_METHODS) assert.equal(typeof (host as never)[method], "function");
-  assert.equal(Object.getPrototypeOf(host), Object.prototype);
+test("the fake host has its kind's methods and no other", () => {
+  for (const kind of KINDS) {
+    const { host } = fakeHost({}, { kind, content: CONTENT[kind] });
+    assert.deepEqual(Object.keys(host).sort(), hostNames(kind).sort(), kind);
+    for (const method of hostNames(kind)) assert.equal(typeof (host as never)[method], "function");
+    assert.equal(Object.getPrototypeOf(host), Object.prototype);
+  }
 });
 
 test("a request answers with its fixture, a copy of it, and records the call", async () => {
   const fake = fakeHost({
-    appInfo: { name: "Fake", version: "1", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "1", computerName: "Mac", userName: "Ana" },
     setPrefs: undefined,
   });
   const first = await fake.host.appInfo();
-  assert.deepEqual(first, { name: "Fake", version: "1", computerName: "Mac", userName: "Ana" });
-  first.name = "changed";
+  assert.deepEqual(first, { version: "1", computerName: "Mac", userName: "Ana" });
+  first.version = "changed";
   assert.deepEqual(
     await fake.host.appInfo(),
-    { name: "Fake", version: "1", computerName: "Mac", userName: "Ana" },
+    { version: "1", computerName: "Mac", userName: "Ana" },
     "no page changes a fixture",
   );
   assert.equal(await fake.host.setPrefs({ notifyDone: true }), undefined);
@@ -54,9 +52,8 @@ test("a request answers with its fixture, a copy of it, and records the call", a
     { method: "appInfo", argument: undefined },
     { method: "setPrefs", argument: { notifyDone: true } },
   ]);
-  fake.set({ appInfo: { name: "Other", version: "2", computerName: "Mac", userName: "Ana" } });
+  fake.set({ appInfo: { version: "2", computerName: "Mac", userName: "Ana" } });
   assert.deepEqual(await fake.host.appInfo(), {
-    name: "Other",
     version: "2",
     computerName: "Mac",
     userName: "Ana",
@@ -73,9 +70,7 @@ test("a method with no fixture, and a call the router would refuse, reject with 
     fake.host.aloneIn({ channel: "x" }),
     /^Refusal: refused: channels:alone \(wrong shape\)$/,
   );
-  // @ts-expect-error an argument for a request that takes none
-  await assert.rejects(fake.host.appInfo(1), /^Refusal: refused: app:info \(wrong shape\)$/);
-  assert.equal(fake.calls.length, 4, "a refused call is recorded too");
+  assert.equal(fake.calls.length, 3, "a refused call is recorded too");
 });
 
 /** What a window of `kind` gets from each of its calls, by the router itself and by the fake host. */
@@ -104,7 +99,8 @@ async function outcomes(kind: WindowKind) {
       (error: Error) => ({ error: String(error) }),
     );
   const same: { real: unknown; fake: unknown; what: string }[] = [];
-  for (const [channel, request] of Object.entries(REQUESTS)) {
+  for (const channel of WINDOWS[kind].may as readonly Channel[]) {
+    const request = REQUESTS[channel];
     const method = (fake.host as never as Record<string, (...args: unknown[]) => Promise<unknown>>)[
       request.as
     ] as (...args: unknown[]) => Promise<unknown>;
@@ -120,7 +116,10 @@ async function outcomes(kind: WindowKind) {
     }
     for (const args of tries)
       same.push({
-        real: await settle(() => router.route(from, channel, args)),
+        // What `window.host` sends of a call: the first argument alone, or none for a request that takes none.
+        real: await settle(() =>
+          router.route(from, channel, request.arg === null ? [] : [args[0]]),
+        ),
         fake: await settle(() => method(...args)),
         what: `${kind} ${channel} ${JSON.stringify(args).slice(0, 60)}`,
       });
@@ -128,7 +127,7 @@ async function outcomes(kind: WindowKind) {
   return same;
 }
 
-test("the fake host refuses and answers exactly as the router does, for every kind and every request", async () => {
+test("the fake host refuses and answers exactly as the router does, for every kind and every request it holds", async () => {
   let tried = 0;
   let refusals = 0;
   for (const kind of KINDS)
@@ -137,10 +136,10 @@ test("the fake host refuses and answers exactly as the router does, for every ki
       tried++;
       if ("error" in (real as object)) refusals++;
     }
-  assert.ok(tried > 3000 && refusals > 2000, `${tried} calls, ${refusals} refused`);
+  assert.ok(tried > 1500 && refusals > 800, `${tried} calls, ${refusals} refused`);
 });
 
-test("every request of the contract is answered, with a good argument, by some kind of window", async () => {
+test("every request of the contract is answered, with a good argument, by some kind of window that holds it", async () => {
   const answered = new Set<string>();
   // A set-up's step is sent by a form window bound as one, beside the window of each kind.
   const setUp: Content = {
@@ -159,7 +158,8 @@ test("every request of the contract is answered, with a good argument, by some k
       Object.fromEntries(Object.values(REQUESTS).map((request) => [request.as, null])) as never,
       window,
     );
-    for (const [channel, request] of Object.entries(REQUESTS)) {
+    for (const channel of WINDOWS[window.kind].may as readonly Channel[]) {
+      const request = REQUESTS[channel];
       const method = (fake.host as never as Record<string, (a?: unknown) => Promise<unknown>>)[
         request.as
       ] as (a?: unknown) => Promise<unknown>;
@@ -176,19 +176,15 @@ test("every request of the contract is answered, with a good argument, by some k
   assert.deepEqual([...answered].sort(), Object.keys(REQUESTS).sort());
 });
 
-test("a page is refused what its kind may not send, with the router's text", async () => {
+test("a page holds nothing its kind may not send, and is refused what the router's arguments rules refuse", async () => {
   const fixtures = {
     fitWindow: undefined,
-    appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "1", computerName: "Mac", userName: "Ana" },
   } as never;
-  const main = fakeHost(fixtures);
-  await assert.rejects(
-    main.host.fitWindow({ height: 300 }),
-    /^Refusal: refused: window:fit \(not allowed\)$/,
-  );
+  assert.equal(fakeHost(fixtures).host.fitWindow, undefined);
   const table = fakeHost(fixtures, { kind: "table" });
   assert.equal(await table.host.fitWindow({ height: 300 }), undefined);
-  await assert.rejects(table.host.appInfo(), /^Refusal: refused: app:info \(not allowed\)$/);
+  assert.equal(table.host.appInfo, undefined);
   // A bound window asks about its own channel only.
   const issue = fakeHost({ closeWindow: undefined } as never, {
     kind: "issue",
@@ -202,7 +198,7 @@ test("a page is refused what its kind may not send, with the router's text", asy
     () => fakeHost({}, { kind: "main", content: CONTENT.file }),
     /cannot hold the content/,
   );
-  // A bound window with no content may send nothing.
+  // A bound window with no content is refused what its kind holds.
   await assert.rejects(fakeHost({}, { kind: "issue" }).host.closeWindow(), /\(not allowed\)/);
 });
 
@@ -240,8 +236,8 @@ test("an event reaches a page only if its kind hears it, and the gate follows th
     const fake = fakeHost({}, { kind, content: CONTENT[kind] });
     const heard: string[] = [];
     const listen = fake.host as never as Record<string, (l: () => void) => void>;
-    for (const [event, method] of Object.entries(EVENT_METHODS))
-      listen[method]?.(() => heard.push(event));
+    for (const event of WINDOWS[kind].hears as readonly (keyof Events)[])
+      listen[EVENT_METHODS[event]]?.(() => heard.push(event));
     for (const event of Object.keys(EVENT_METHODS) as (keyof Events)[])
       if (event !== "link:gate")
         fake.emit(event, {

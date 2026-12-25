@@ -15,7 +15,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_synthetic161",
       "kind": "agent",
       "message": false,
@@ -41,7 +40,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_synthetic161",
       "kind": "agent",
       "message": false,
@@ -75,7 +73,6 @@
         "Started {n} agent",
         "Started {n} agents"
        ],
-       "folded": null,
        "id": "toolu_synthetic161",
        "kind": "agent",
        "message": false,
@@ -112,7 +109,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-a27228565625f8660",
       "message": false,
       "name": "task",
@@ -134,7 +130,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-a27228565625f8660",
       "message": false,
       "name": "task",
@@ -178,7 +173,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_synthetic161",
      "kind": "agent",
      "message": false,
@@ -204,7 +198,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_synthetic161",
      "kind": "agent",
      "message": false,
@@ -237,7 +230,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_synthetic161",
      "kind": "agent",
      "message": false,
@@ -264,7 +256,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_synthetic161",
      "kind": "agent",
      "message": false,

@@ -16,7 +16,7 @@ import {
   takeProfile,
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
-import { CHANNEL, filled, hexOf, messageView } from "../reading/fixtures.ts";
+import { CHANNEL, filled, hexOf, labelled, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 1;
 export const MINI = 2;
@@ -262,6 +262,8 @@ export function rig(options: WorldOptions = {}) {
     },
     set(change: { devices?: DevicesState | null; faulted?: string[]; presence?: Presence }) {
       if (change.devices !== undefined) list = change.devices ?? undefined;
+      // The page's store takes the labels from the same list.
+      reading = labelled(reading, list);
       faulted = change.faulted ?? faulted;
       presence = change.presence ?? presence;
       tell();

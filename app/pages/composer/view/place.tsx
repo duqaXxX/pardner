@@ -4,7 +4,7 @@
  */
 import { useEffect } from "react";
 import type { Place } from "../model/place.ts";
-import { Composer } from "./card.tsx";
+import { Composer, type ComposerTool } from "./card.tsx";
 import type { Composers } from "./composers.ts";
 import { type Stores, useComposer } from "./hooks.ts";
 import { PendingRows } from "./pending.tsx";
@@ -25,7 +25,8 @@ export function PlaceComposer({
   stores,
   place,
   inWindow = false,
-}: PlaceProps & { inWindow?: boolean }) {
+  tools,
+}: PlaceProps & { inWindow?: boolean; tools?: ReadonlySet<ComposerTool> | undefined }) {
   const controller = composers.of(place);
   const field = composers.part(place);
   const open = composers.expand && (() => composers.expand?.(place));
@@ -39,6 +40,7 @@ export function PlaceComposer({
       stores={stores}
       field={field}
       inWindow={inWindow}
+      tools={tools}
       {...(!inWindow && open && { expand: open })}
     />
   );

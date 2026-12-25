@@ -80,7 +80,7 @@ export function RecoverySheet({
         <div className="pd-secret">
           <p className="pd-secret-line">{recovering ? AFTER_RECOVERY : FIRST}</p>
           <h3>For your records (public, not secret)</h3>
-          <p className="pd-secret-record">{context}</p>
+          <p className="pd-secret-record pd-surface">{context}</p>
           <div className="pd-secret-actions">
             <Button
               aria-label="Copy the person id, relay address and relay key"
@@ -97,7 +97,9 @@ export function RecoverySheet({
             </Button>
           </div>
           <h3>Recovery key (secret: no copy, no print)</h3>
-          <div className="pd-secret-card">{shown && !printing && <KeyCanvas sheet={sheet} />}</div>
+          <div className="pd-secret-card pd-surface">
+            {shown && !printing && <KeyCanvas sheet={sheet} />}
+          </div>
           <p className="pd-secret-note">
             Write it down now, with no screen sharing or recording running. The key is drawn on
             screen only; it is never copied, saved or printed.

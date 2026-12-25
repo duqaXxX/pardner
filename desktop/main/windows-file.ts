@@ -6,6 +6,8 @@
 import { readFile, rm } from "node:fs/promises";
 import { type DetachedThread, detachedThread } from "../../app/host-interface.ts";
 import { int, list, object } from "../../app/shape.ts";
+import { serial } from "../../src/serial.ts";
+import { errorCode } from "../../src/values.ts";
 import { writeAtomic } from "./files.ts";
 
 /** The most hosts and tabs read back: a bound on a file the owner could edit by hand. */
@@ -76,7 +78,7 @@ export function createWindowsFile(file: string): WindowsFile {
       try {
         hosts = parsed(JSON.parse(await readFile(file, "utf8")));
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+        if (errorCode(error) === "ENOENT") return [];
       }
       if (hosts !== undefined) return hosts;
       // Neither the path, which names the person's folder, nor what the file held.
@@ -132,14 +134,16 @@ export function keepThreadWindows(deps: {
   let asking = false;
   let quit = false;
   let left = false;
-  // The writes and the deletes one after another, so that the last one asked is what stays. None rejects: a quit waits on it.
-  let queue: Promise<void> = Promise.resolve();
+  // The writes and the deletes one after another, so that the last one asked is what stays.
+  const inOrder = serial();
+  // The last one asked, which a quit waits on: it never rejects.
+  let last: Promise<void> = Promise.resolve();
   const then = (work: () => Promise<void>) => {
-    queue = queue.then(work).catch((error) => {
-      const code = (error as NodeJS.ErrnoException).code ?? "failed";
+    last = inOrder(work).catch((error) => {
+      const code = errorCode(error) ?? "failed";
       console.error(`pardner: the thread windows were not saved: ${code}`);
     });
-    return queue;
+    return last;
   };
 
   /** Whether the `hosts` open again, or undefined when they hold no thread or a quit has begun, which is asked nothing. */
@@ -220,7 +224,7 @@ export function keepThreadWindows(deps: {
     },
     leaving() {
       left = true;
-      return queue;
+      return last;
     },
   };
 }

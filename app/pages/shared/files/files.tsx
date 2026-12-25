@@ -6,6 +6,7 @@
  */
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { HostApi } from "../../../host-interface.ts";
+import { File, ImageFold } from "../icons.tsx";
 import { toggle, useOpen } from "../markdown/fold.ts";
 import { shown } from "../markdown/marks.ts";
 import type { Hex } from "../reading/ids.ts";
@@ -54,12 +55,6 @@ interface From {
 const Name = ({ name }: { name: string }) => <span className="pd-file-name">{shown(name)}</span>;
 
 const Size = ({ size }: { size: number }) => <span className="pd-file-size">{byteSize(size)}</span>;
-
-const Document = () => (
-  <svg className="pd-file-icon" viewBox="0 0 16 16" aria-hidden="true">
-    <path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3" />
-  </svg>
-);
 
 /**
  * What `blob` is, once the element `at` has come into view (at once for one the store holds); undefined while it is
@@ -138,7 +133,7 @@ export function FileCard({
   const made = useFile(from, wanted ? file.blob : undefined, at);
   const line = (
     <>
-      <Document />
+      <File className="pd-file-icon" />
       <Name name={title} />
       {file && <Size size={file.size} />}
     </>
@@ -242,9 +237,7 @@ function ImageRow({ title, file, ...from }: From & { title: string; file: FileIn
             aria-label={folded ? "Show image" : "Hide image"}
             onClick={() => toggle(key)}
           >
-            <svg className="pd-image-chevron" viewBox="0 0 10 10" aria-hidden="true">
-              <path d={folded ? "M3.5 2l3 3-3 3" : "M2 3.5l3 3 3-3"} />
-            </svg>
+            <ImageFold open={!folded} className="pd-image-chevron" />
             {line}
           </button>
           {!folded && (

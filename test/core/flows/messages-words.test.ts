@@ -3,9 +3,10 @@
  * channel, in a session's thread and in a thread that holds no session, and what is answered.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { ChatError } from "../../../src/chat/seam.ts";
 import { helpText } from "../../../src/core/commands.ts";
 import { type GuideOffer, guideText } from "../../../src/core/guide.ts";
 import * as texts from "../../../src/core/texts.ts";
@@ -44,8 +45,6 @@ const UNSERVED = new Set([
   "untag",
   "pin",
   "unpin",
-  "delete-thread",
-  "clean-channel",
   "pardner",
   "!",
 ]);
@@ -125,14 +124,11 @@ const PLAIN_OFFER: GuideOffer = {
   loadedContext: false,
   forks: true,
   fileUpload: false,
-  filePicker: false,
   diff: false,
   rewind: false,
   next: false,
   threadTags: false,
   threadPins: false,
-  threadDelete: false,
-  channelClean: false,
   shell: false,
   updates: false,
 };
@@ -178,9 +174,11 @@ test("/help and /guide in a channel bound to no folder are answered there, and s
 test("/guide offers what the agent and the chat declare", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithBypass(), files: true });
   await world.says("/guide");
+  const { fileLimit } = world.provider;
+  assert.ok(fileLimit !== undefined);
   assert.equal(
     world.inChannel().at(-1),
-    guideText(PLAIN_NAMES, { ...PLAIN_OFFER, bypass: true, fileUpload: true, filePicker: true }),
+    guideText(PLAIN_NAMES, { ...PLAIN_OFFER, bypass: true, fileUpload: true, fileLimit }),
   );
 });
 
@@ -578,7 +576,7 @@ test("ChatInbound.stop on a thread being deleted posts nothing", async (t) => {
   const world = await MessagesWorld.make(t);
   const ref = await world.opened();
   const before = world.shown(ref).length;
-  assert.equal(world.sessions.hold(ref.channel, ref.thread), true);
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
   assert.equal(await world.inbound.stop(ref), false);
   assert.equal(world.shown(ref).length, before);
 });
@@ -695,18 +693,21 @@ test("/open belongs to a session", async (t) => {
   const world = await MessagesWorld.make(t, { files: true });
   await world.says("/open notes.md");
   assert.equal(world.inChannel().at(-1), texts.OPEN_TOP_LEVEL);
-  assert.deepEqual(world.fileCalls, []);
+  assert.deepEqual(world.chat.shared(), []);
 });
 
-test("/open in a session's thread hands the folder and the words to a chat that can share a file", async (t) => {
+test("/open <path> in a session's thread shares that file of its folder, and /open alone says how it is used", async (t) => {
   const world = await MessagesWorld.make(t, { files: true });
   const ref = await world.opened();
+  writeFileSync(join(world.folder, "notes.md"), "the notes");
   await world.says("/open notes.md", ref.thread);
   await world.says("/open", ref.thread);
-  assert.deepEqual(world.fileCalls, [
-    [ref, world.folder, "notes.md"],
-    [ref, world.folder, ""],
-  ]);
+  await world.settle();
+  assert.deepEqual(
+    world.chat.shared().map((file) => [file.ref, file.content]),
+    [[ref, "the notes"]],
+  );
+  assert.equal(world.shown(ref).at(-1), texts.OPEN_NEEDS_PATH);
 });
 
 test("/open in a chat that cannot share a file says so", async (t) => {
@@ -716,13 +717,18 @@ test("/open in a chat that cannot share a file says so", async (t) => {
   assert.equal(world.shown(ref).at(-1), named(texts.OPEN_UNAVAILABLE, PLAIN_NAMES));
 });
 
-test("a failure of /open reaches the owner where the word was typed", async (t) => {
-  const world = await MessagesWorld.make(t, { files: true, openFails: true });
+test("a share the chat refuses is told where /open was typed", async (t) => {
+  const world = await MessagesWorld.make(t, { files: true });
   const ref = await world.opened();
+  writeFileSync(join(world.folder, "notes.md"), "the notes");
+  world.chat.addShared = () => {
+    throw new ChatError("file_rejected");
+  };
   await world.says("/open notes.md", ref.thread);
+  await world.settle();
   assert.equal(
     world.shown(ref).at(-1),
-    fill(named(texts.ERROR_REPLY, PLAIN_NAMES), { error: "Error" }),
+    fill(texts.SHARE_REFUSED, { path: ticked("notes.md"), error: "file_rejected" }),
   );
 });
 
@@ -946,115 +952,4 @@ test("a word that fails in the channel is answered in the channel, and in a thre
   });
   await world.says("/status", ref.thread);
   assert.equal(world.shown(ref).at(-1), failed);
-});
-
-// --- /clean-channel
-
-test("/clean-channel in a bound channel hands the confirmation to the chat", async (t) => {
-  const world = await MessagesWorld.make(t, { cleans: true });
-  await world.says("/clean-channel");
-  assert.deepEqual(world.cleanCalls, [world.channel]);
-});
-
-test("/clean-channel in an unbound channel says so, and nothing is asked", async (t) => {
-  const world = await MessagesWorld.make(t, { cleans: true });
-  const free = world.chat.openChannel("free");
-  await world.chat.as(OWNER).says(free, "/clean-channel");
-  assert.ok(world.chat.texts(free).includes(texts.CLEAN_UNBOUND));
-  assert.deepEqual(world.cleanCalls, []);
-});
-
-test("/clean-channel in a session's thread is refused there, and nothing is asked", async (t) => {
-  const world = await MessagesWorld.make(t, { cleans: true });
-  const ref = await world.opened();
-  await world.says("/clean-channel", ref.thread);
-  assert.equal(world.shown(ref).at(-1), fill(texts.WORD_IN_THREAD, { word: "clean-channel" }));
-  assert.deepEqual(world.cleanCalls, []);
-});
-
-test("/clean-channel in a thread with no session is refused too", async (t) => {
-  const world = await MessagesWorld.make(t, { cleans: true });
-  const outside = world.chat.openThread(world.channel);
-  await world.says("/clean-channel", outside.thread);
-  assert.deepEqual(world.cleanCalls, []);
-});
-
-test("/clean-channel in a chat that cannot clean says so", async (t) => {
-  const world = await MessagesWorld.make(t);
-  await world.says("/clean-channel");
-  assert.ok(world.inChannel().includes(named(texts.CLEAN_UNAVAILABLE, PLAIN_NAMES)));
-  assert.deepEqual(world.cleanCalls, []);
-});
-
-// --- /delete-thread
-
-test("/delete-thread belongs to a session: at the top level of the channel it is refused", async (t) => {
-  const world = await MessagesWorld.make(t, { deletes: true });
-  await world.says("/delete-thread");
-  assert.equal(world.inChannel().filter((l) => l === texts.DELETE_THREAD_TOP_LEVEL).length, 1);
-  assert.deepEqual(world.deleteCalls, []);
-});
-
-test("/delete-thread in a thread state.json holds no session for goes to the chat's delete", async (t) => {
-  const world = await MessagesWorld.make(t, { deletes: true });
-  const outside = world.chat.openThread(world.channel);
-  await world.says("/delete-thread", outside.thread);
-  assert.deepEqual(world.deleteCalls, [outside]);
-});
-
-test("/delete-thread in a thread held by a delete under way says it is busy", async (t) => {
-  const world = await MessagesWorld.make(t, { deletes: true });
-  const outside = world.chat.openThread(world.channel);
-  assert.equal(world.sessions.hold(world.channel, outside.thread), true);
-  await world.says("/delete-thread", outside.thread);
-  assert.equal(world.shown(outside).at(-1), texts.DELETE_THREAD_BUSY);
-  assert.deepEqual(world.deleteCalls, []);
-});
-
-test("/delete-thread in an unbound channel's thread does nothing but say so", async (t) => {
-  const world = await MessagesWorld.make(t, { deletes: true });
-  const outside = world.chat.openThread(world.channel);
-  world.state.removeChannel(world.channel);
-  await world.says("/delete-thread", outside.thread);
-  assert.equal(world.shown(outside).at(-1), texts.DELETE_THREAD_UNBOUND);
-  assert.deepEqual(world.deleteCalls, []);
-});
-
-test("/delete-thread in a thread of a chat that cannot delete says so, held or unbound too", async (t) => {
-  const world = await MessagesWorld.make(t);
-  const outside = world.chat.openThread(world.channel);
-  world.sessions.hold(world.channel, outside.thread);
-  world.state.removeChannel(world.channel);
-  await world.says("/delete-thread", outside.thread);
-  assert.equal(world.shown(outside).at(-1), named(texts.DELETE_THREAD_UNAVAILABLE, PLAIN_NAMES));
-});
-
-test("/delete-thread in an idle session's thread hands the confirmation to the chat", async (t) => {
-  const world = await MessagesWorld.make(t, { deletes: true });
-  const ref = await world.opened();
-  await world.says("/delete-thread", ref.thread);
-  assert.deepEqual(world.deleteCalls, [ref]);
-  // The chat asks the owner; the core adds no line of its own.
-  assert.equal(world.shown(ref).at(-1), "/delete-thread");
-});
-
-test("/delete-thread while the session works is refused, and nothing is asked", async (t) => {
-  const world = await MessagesWorld.make(t, { deletes: true });
-  const ref = await world.opened();
-  (world.agent as PlainAgent).next(hold());
-  await world.says("a long job", ref.thread);
-  await world.settle();
-  await world.says("/delete-thread", ref.thread);
-  assert.equal(world.shown(ref).at(-1), texts.DELETE_THREAD_BUSY);
-  assert.deepEqual(world.deleteCalls, []);
-});
-
-test("/delete-thread in a chat that cannot delete a thread says so, and the help leaves it out", async (t) => {
-  const world = await MessagesWorld.make(t);
-  const ref = await world.opened();
-  await world.says("/delete-thread", ref.thread);
-  assert.equal(world.shown(ref).at(-1), named(texts.DELETE_THREAD_UNAVAILABLE, PLAIN_NAMES));
-  assert.deepEqual(world.deleteCalls, []);
-  await world.says("/help", ref.thread);
-  assert.ok(!world.shown(ref).at(-1)?.includes("`/delete-thread"));
 });

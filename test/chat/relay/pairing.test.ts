@@ -3,7 +3,7 @@ import { copyFileSync, readdirSync, readFileSync, statSync, writeFileSync } from
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
-import { ConfigError, singleInstance } from "../../../src/core/port.ts";
+import { ConfigError } from "../../../src/core/port.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { encodeDevicePossession } from "../../../src/protocol/device-log.ts";
 import { decodePairingString } from "../../../src/protocol/pairing-string.ts";

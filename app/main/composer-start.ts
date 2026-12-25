@@ -20,8 +20,9 @@ export interface Starts {
   /**
    * `start:send`, from the window `from`: holds the followed place's message and sends it with `choice`, when the window chose. Refused (a `Refusal`) from any
    * window but the one followed. A label gone from the draft, a draft that is now a word or a shell command (`now-command`: the window
-   * promised a thread's start, and a word changes the channel instead), a draft with nothing to send, a message held before, or a message
-   * the send's own checks refuse, sends nothing and leaves both windows open.
+   * promised a thread's start, and a word changes the channel instead), a message that cannot go (`refused`, with why: too long
+   * with its start, too many files, another one held for a set-up), a draft with nothing to send, or a message the send's own check
+   * refuses, sends nothing and leaves both windows open.
    */
   send(from: Sender, arg: { choice?: StartChoice | undefined }): Results["start:send"];
   /** The window `id` ended, by any means: it is followed no more. */
@@ -30,7 +31,7 @@ export interface Starts {
 
 export function createStarts(deps: {
   windows: Pick<ComposerWindows, "open" | "close" | "startWindow">;
-  drafts: Pick<Drafts, "labelOf" | "messageOf" | "hold" | "sendHeld">;
+  drafts: Pick<Drafts, "labelOf" | "messageOf" | "refusalOf" | "hold" | "sendHeld">;
 }): Starts {
   const { windows, drafts } = deps;
   // The window being followed and the composer it is for, from `opened` to the window's closing or its Send: `from` is the composer's
@@ -61,6 +62,8 @@ export function createStarts(deps: {
       const message = drafts.messageOf(place);
       if (message !== undefined && !startsThread(message.text, message.files))
         return { is: "now-command" };
+      const line = drafts.refusalOf(place, choice);
+      if (line !== undefined) return { is: "refused", line };
       if (!drafts.hold(place, bot)) return { is: "no-message" };
       if (!drafts.sendHeld(composer, place, choice === undefined ? undefined : { start: choice }))
         return { is: "no-message" };

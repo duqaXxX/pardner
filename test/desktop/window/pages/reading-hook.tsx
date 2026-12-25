@@ -28,7 +28,7 @@ declare global {
 }
 
 const link = fakeLink();
-const store = startReading(link.host, { messages: true, pages: false });
+const store = startReading(link.host, { messages: true });
 const tell = (is: Reading["is"], rest: Record<string, unknown>) =>
   link.reading({ is, ...rest } as unknown as Reading);
 

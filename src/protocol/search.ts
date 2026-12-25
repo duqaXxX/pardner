@@ -5,16 +5,12 @@
 
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
+import { KIND_ANSWER, KIND_PART, KIND_PROMPT, KIND_REQUEST, KIND_TEXT } from "./kinds.ts";
 import type { MessageHeader, Reference } from "./messages.ts";
 import { membersOf, type Thread, threadsOf } from "./paging.ts";
 import type { Stub } from "./reading.ts";
 
 // The kinds a search reads (S7): a text, a prompt, the whole answer and a request. A part (4) joins them while no answer closes it.
-const KIND_TEXT = 1;
-const KIND_PROMPT = 2;
-const KIND_PART = 4;
-const KIND_ANSWER = 5;
-const KIND_REQUEST = 9;
 const KINDS = new Set([KIND_TEXT, KIND_PROMPT, KIND_ANSWER, KIND_REQUEST]);
 
 /** The filters of a run: `from` the sender devices that pass (none named, no filter) and `since` the lowest `time` of a header. */
@@ -56,7 +52,7 @@ export function candidatesOf(
   );
   const from = new Set((filters.from ?? []).map(idKey));
   // Built on the first candidate that has a thread: a channel of loose messages never pays for it.
-  let threads: Map<string, Thread> | undefined;
+  let threads: ReadonlyMap<string, Thread> | undefined;
   const roots = new Map<string, number | undefined>();
   /** The oldest stub that is the kind 2 root of the key `thread` names: `threadsOf` lists by `heads` order, and a kind 1 or 11 stub with a `to` opens a thread there too. */
   const rootOf = (thread: Reference): number | undefined => {

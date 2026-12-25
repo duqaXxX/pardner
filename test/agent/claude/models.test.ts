@@ -39,7 +39,6 @@ test("the default entry is the one the list marks, whatever its value", () => {
     isDefault,
     resolvedModel: "big-1",
     displayName: value,
-    description: null,
     supportsEffort: false,
     supportedEffortLevels: [],
   });

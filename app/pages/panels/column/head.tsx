@@ -4,6 +4,8 @@
  */
 import type { ReactNode } from "react";
 import { Button } from "../../shared/components/button.tsx";
+import { Cross, Refresh } from "../../shared/icons.tsx";
+import { Selector } from "./selector.tsx";
 import type { Side } from "./side.ts";
 import "./column.css";
 
@@ -24,19 +26,27 @@ export function PanelSelector({
   onChange(side: Side): void;
 }) {
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a group of buttons, not a form's fields
-    <div className="pd-selector" role="group" aria-label="Panel">
-      {options.map((side) => (
-        <button
-          type="button"
-          key={side}
-          aria-pressed={side === value}
-          onClick={() => onChange(side)}
-        >
-          {TITLES[side]}
-        </button>
-      ))}
-    </div>
+    <Selector
+      label="Panel"
+      options={options.map((side) => ({ value: side, title: TITLES[side] }))}
+      value={value}
+      onChange={onChange}
+    />
+  );
+}
+
+/** The head's `Refresh`, left of the close button. */
+export function RefreshButton({ disabled, onRefresh }: { disabled: boolean; onRefresh(): void }) {
+  return (
+    <Button
+      kind="icon"
+      aria-label="Refresh"
+      title="Refresh"
+      disabled={disabled}
+      onClick={onRefresh}
+    >
+      <Refresh size={13} stroke={1.6} />
+    </Button>
   );
 }
 
@@ -68,9 +78,7 @@ export function PanelHead({
               title="Close the panel"
               onClick={onClose}
             >
-              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
-              </svg>
+              <Cross size={13} stroke={1.8} />
             </Button>
           )}
         </div>

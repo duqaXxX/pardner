@@ -1,5 +1,6 @@
 /** `/guide`: the guide assembled from the parts of `texts.ts` that the agent and the chat can serve. */
 
+import { sizeText } from "../text.ts";
 import { joined } from "../values.ts";
 import { COMMAND_PREFIX, WORD } from "./commands.ts";
 import * as texts from "./texts.ts";
@@ -33,8 +34,6 @@ export interface GuideOffer {
   readonly loadedContext: boolean;
   /** The chat shows a file (`fileUpload`). */
   readonly fileUpload: boolean;
-  /** The chat has a picker and a search for `/open` (a provider `openFile`); without it only `/open <path>` is offered. */
-  readonly filePicker: boolean;
   /** With `fileUpload`: the most bytes a shared file holds (`fileLimit`). */
   readonly fileLimit?: number;
   /** The chat shows lists and files in a thread, and the agent keeps a record of trust (`/diff`). */
@@ -47,10 +46,6 @@ export interface GuideOffer {
   readonly threadTags: boolean;
   /** The chat pins a thread (`threadPins`). */
   readonly threadPins: boolean;
-  /** The chat deletes a thread (`threadDelete`). */
-  readonly threadDelete: boolean;
-  /** The chat cleans a channel (`channelClean`). */
-  readonly channelClean: boolean;
   /** The agent reads a shell command's output (`shell`) and the instance has not turned it off. */
   readonly shell: boolean;
   /** pardner can update itself: the host gave the daemon a way to (`/pardner`). */
@@ -113,34 +108,18 @@ export function guideText(names: Names, offered: GuideOffer): string {
     ...(offered.threadTags ? [say(texts.GUIDE_TAGS)] : []),
     ...(offered.threadPins ? [say(texts.GUIDE_PINS)] : []),
     ...(offered.shell ? [say(texts.GUIDE_SHELL)] : []),
-    ...(offered.threadDelete ? [say(texts.GUIDE_DELETE)] : []),
-    ...(offered.channelClean ? [say(texts.GUIDE_CLEAN)] : []),
     ...(offered.updates ? [texts.GUIDE_UPDATES] : []),
     texts.GUIDE_END,
   ];
   return sections.join("\n\n");
 }
 
-/** The Files section: the picker's text when the chat has one, else the typed `/open <path>` alone. */
+/** The Files section: the typed `/open <path>`, with the largest file the chat takes. */
 function filesSection(offered: GuideOffer, say: (text: string | Named) => string): string {
   const { fileLimit } = offered;
-  if (offered.filePicker) return say(texts.GUIDE_FILES) + fileLimitLine(fileLimit);
   const limit =
     fileLimit === undefined
       ? ""
-      : ` ${fill(texts.GUIDE_FILES_TYPED_LIMIT, { size: sizeText(fileLimit) })}`;
-  return say(texts.GUIDE_FILES_TYPED) + limit;
+      : ` ${fill(texts.GUIDE_FILES_LIMIT, { size: sizeText(fileLimit) })}`;
+  return say(texts.GUIDE_FILES) + limit;
 }
-
-/** The guide's sentence on the largest file, with a space before it; empty with no limit. */
-function fileLimitLine(limit: number | undefined): string {
-  if (limit === undefined) return "";
-  return ` ${fill(texts.GUIDE_FILES_LIMIT, { size: sizeText(limit) })}`;
-}
-
-/** A file limit as the owner reads it: `30 MB`, or `300 bytes` under a mebibyte. */
-export function sizeText(limit: number): string {
-  return limit >= MEBIBYTE ? `${Math.floor(limit / MEBIBYTE)} MB` : `${limit} bytes`;
-}
-
-const MEBIBYTE = 1 << 20;

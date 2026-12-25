@@ -17,7 +17,6 @@ import {
   emptyDoc,
   type Pos,
   pos,
-  sameDoc,
   sameSel,
   textOf,
 } from "../../../../app/pages/composer/field/model.ts";
@@ -28,6 +27,7 @@ import {
   toDom,
   writeSelection,
 } from "../../../../app/pages/composer/field/selection.ts";
+import { sameDoc } from "../../composer/field/rig.ts";
 
 interface Config {
   /** Return sends: the card takes it and counts a send. */
@@ -180,7 +180,7 @@ cf.mount = (config = {}) => {
     },
     moved: () => void log.moves++,
     composing: (on) => void log.composing.push(on),
-    change: (change) => void log.changes.push({ ...change.read(), empty: change.empty }),
+    change: (change) => void log.changes.push(change.read()),
     label: () => (label ? { id: "bot-1", name: "mini" } : undefined),
     editable: () => (config.editable ?? true) && editableNow,
     hint: () => ({ placeholder: config.placeholder ?? "Message", suggestion: config.suggestion }),

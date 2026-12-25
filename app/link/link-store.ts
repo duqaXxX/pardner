@@ -9,7 +9,7 @@
 
 /// <reference lib="esnext.typedarrays" />
 import { RenamedOnly } from "../../src/platform-js/key-files.ts";
-import { concat, isBytes, toHex } from "../../src/protocol/bytes.ts";
+import { concat, isBytes, sized, toHex } from "../../src/protocol/bytes.ts";
 import type { AppOutbox, AppPersist, Stored } from "../../src/protocol/index.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
@@ -92,8 +92,6 @@ const isCount = (n: unknown): n is number =>
 /** A number of items `link-items` can hold: its size in bytes stays a whole number. */
 const isItemCount = (n: unknown): n is number =>
   Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= Number.MAX_SAFE_INTEGER / ITEM;
-const sized = (value: unknown, size: number): value is Bytes =>
-  isBytes(value) && value.length === size;
 
 /** An item as `link-items` holds it. */
 function recordOf(i: Item): Uint8Array {

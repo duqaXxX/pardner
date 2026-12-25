@@ -3,6 +3,15 @@
  * the person's own bots say of its setup. Who sent a message decides where it goes and whether it counts (invariant 1): a kind 8 only from the
  * person's own bots, a control or a click only from an own device or a prompt's owner, a panel's answers only from the bot it went to.
  */
+import {
+  KIND_ANSWER,
+  KIND_CUT,
+  KIND_EDIT,
+  KIND_START,
+  KIND_STATE,
+  KIND_TEXT,
+  KIND_UNREAD,
+} from "../../../../src/protocol/kinds.ts";
 import { type Hex, type Ref, refKey } from "./ids.ts";
 import {
   type Bind,
@@ -150,9 +159,9 @@ function took(request: OpenRequest, m: Message): OpenRequest {
   return { prompt: request.prompt, answer, replies: [...request.replies, refOf(m)] };
 }
 
-const ANSWERS_OF_THE_BOT = new Set([3, 5, 6, 7]);
+const ANSWERS_OF_THE_BOT = new Set<number>([KIND_START, KIND_ANSWER, KIND_CUT, KIND_UNREAD]);
 /** Whether a message of `kind` is one a bot answers a request with. */
-export const isAnswerKind = (kind: number): boolean => kind >= 3 && kind <= 7;
+export const isAnswerKind = (kind: number): boolean => kind >= KIND_START && kind <= KIND_UNREAD;
 
 /** What the bot writes to a `/stop` control: its start, cut, not-read, parts, answer and text. A request, its edits and lines stay. */
 const hiddenAnswer = (m: Message) =>
@@ -270,7 +279,9 @@ export class ChannelDraft {
         // Only a line's text and a line's edit (naming a message that is no thread's root) are routed so; any other stays in the channel's list.
         const key = re === undefined ? undefined : threadOf.get(re);
         const routed =
-          key !== undefined && (m.kind === 1 || (m.kind === 11 && key !== re)) ? key : undefined;
+          key !== undefined && (m.kind === KIND_TEXT || (m.kind === KIND_EDIT && key !== re))
+            ? key
+            : undefined;
         if (routed === undefined) this.#d.push("timeline", m.position);
         return routed;
       }
@@ -293,7 +304,7 @@ export class ChannelDraft {
     }
     // A bot's state of the channel is drawn as nothing, whether its body opened and the codec reads it or not. One of the person's own bots sets
     // the setup and the defaults from it; the messages are folded in position order, so the later place wins against an answer, each word on its own.
-    if (m.kind === 8) {
+    if (m.kind === KIND_STATE) {
       const state = m.channelState;
       if (state && ctx.ownBots.has(m.sender)) {
         d.put("bound", m.sender, {

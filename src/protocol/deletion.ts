@@ -4,11 +4,21 @@
  * it is pure over the logs and the headers the caller holds; the erasing is the relay's.
  */
 
-import { bytesEqual, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
+import {
+  bytesEqual,
+  decode,
+  type Reader,
+  readRef,
+  refuse,
+  sized,
+  Writer,
+  writeRef,
+} from "./bytes.ts";
 import type { SignedEntry } from "./device-builders.ts";
 import { activeDevices, idKey, type LoggedEntry, namedDevices } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import { signedId } from "./ids.ts";
+import { ITEM } from "./kinds.ts";
 import { isAdmin, type LoggedMember } from "./member-log.ts";
 import { answerName, type Reference } from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
@@ -26,9 +36,7 @@ export interface Deletion {
 
 const SCOPES = ["messages", "channel"] as const; // scope bytes 1 and 2
 /** A target's whole 48 bytes key the set: PD 4's first-field key would refuse two messages of one device. */
-const targetId = (t: Reference): Bytes => new Writer().b32(t.device).b16(t.name).bytes();
-const writeTarget = (w: Writer, t: Reference) => w.b32(t.device).b16(t.name);
-const readTarget = (r: Reader): Reference => ({ device: r.b32(), name: r.b16() });
+const targetId = (t: Reference): Bytes => writeRef(new Writer(), t).bytes();
 
 /** The signed bytes of a deletion, label first, signature excluded; a scope and targets that disagree, or a value outside its field, throw. */
 export function encodeDeletion(d: Deletion): Bytes {
@@ -42,7 +50,7 @@ export function encodeDeletion(d: Deletion): Bytes {
     .b32(d.signer)
     .b16(d.name)
     .u8(scope)
-    .set(d.targets, targetId, writeTarget)
+    .set(d.targets, targetId, writeRef)
     .bytes();
 }
 
@@ -52,7 +60,7 @@ export const decodeDeletion = (bytes: Bytes): Result<Deletion> =>
     r.label("deletion");
     const [channel, signerPerson, signer, name] = [r.b32(), r.b32(), r.b32(), r.b16()];
     const scope = SCOPES[r.u8() - 1];
-    const targets = r.set(readTarget, targetId);
+    const targets = r.set(readRef, targetId);
     if (scope === undefined || (scope === "channel") !== (targets.length === 0)) refuse();
     return { channel, signerPerson, signer, name, scope, targets };
   });
@@ -71,23 +79,17 @@ export interface Tombstone {
     | undefined;
 }
 
-const ERASED = [3, 4];
+const ERASED: readonly number[] = [ITEM.epoch, ITEM.message];
+
+/** A message's kept header, its sender, name, `re` and thread, as a tombstone holds it and `headerDigest` hashes it. */
+export const writeKeptHeader = (w: Writer, h: NonNullable<Tombstone["header"]>): Writer =>
+  w.b32(h.sender).b16(h.name).opt(h.re, writeRef).opt(h.thread, writeRef);
 
 /** Appends a tombstone; a kind outside 3 and 4, or a header that is not exactly a message's, throws. */
 export function writeTombstone(w: Writer, t: Tombstone): Writer {
-  if (!ERASED.includes(t.kind) || (t.kind === 4) !== (t.header !== undefined))
+  if (!ERASED.includes(t.kind) || (t.kind === ITEM.message) !== (t.header !== undefined))
     throw new RangeError("a tombstone is an epoch entry's, or a message's with its header");
-  return w
-    .b32(t.id)
-    .u8(t.kind)
-    .b32(t.channel)
-    .opt(t.header, (x, h) =>
-      x
-        .b32(h.sender)
-        .b16(h.name)
-        .opt(h.re, (y, re) => writeTarget(y, re))
-        .opt(h.thread, (y, thread) => writeTarget(y, thread)),
-    );
+  return w.b32(t.id).u8(t.kind).b32(t.channel).opt(t.header, writeKeptHeader);
 }
 
 /** Reads a tombstone; a kind outside 3 and 4, and a header on an epoch entry or none on a message, refuse. */
@@ -97,10 +99,10 @@ export function readTombstone(r: Reader): Tombstone {
   const header = r.opt((x) => ({
     sender: x.b32(),
     name: x.b16(),
-    re: x.opt(readTarget),
-    thread: x.opt(readTarget),
+    re: x.opt(readRef),
+    thread: x.opt(readRef),
   }));
-  if ((kind === 4) !== (header !== undefined)) refuse();
+  if ((kind === ITEM.message) !== (header !== undefined)) refuse();
   return { id, kind, channel, header };
 }
 
@@ -159,11 +161,7 @@ export function checkDeletion(
       ? activeDevices(platform, world.devices).get(idKey(d.signer))
       : undefined;
   if (!signer) return refused("device");
-  if (
-    !isBytes(signature) ||
-    signature.length !== 64 ||
-    !platform.verify(signer.signing, signed, signature)
-  )
+  if (!sized(signature, 64) || !platform.verify(signer.signing, signed, signature))
     return refused("signature");
   const entry0 = world.members[0];
   if (!entry0 || !bytesEqual(entry0.id, d.channel)) return refused("channel");

@@ -13,7 +13,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01SyntheticImageRead",
       "kind": "read",
       "message": false,
@@ -37,7 +36,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01SyntheticImageRead",
       "kind": "read",
       "message": false,
@@ -191,7 +189,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01SyntheticImageRead",
      "kind": "read",
      "message": false,
@@ -215,7 +212,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01SyntheticImageRead",
      "kind": "read",
      "message": false,

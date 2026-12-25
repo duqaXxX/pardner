@@ -160,22 +160,20 @@ export function createMainHandlers(deps: {
   appMenu: Pick<AppMenu, "canCreate" | "appearance">;
   /** The notifications the menu panel's page asks for. */
   notifications: Pick<Notifications, "show" | "remove" | "delivered" | "access">;
-  /** The versions the main window read, told to Settings, and the notice of a bot's first message. */
-  versions: Pick<VersionsStore, "tell" | "act" | "banner">;
+  /** The versions the main window read, told to Settings. */
+  versions: Pick<VersionsStore, "tell" | "act">;
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
   // `shareText` and `scanCode` are the iPhone's: the router answers them on no window of the Mac.
 }): Omit<MainHandlers, "appInfo" | "shareText" | "scanCode"> {
-  const { windows, system, previews, pictures, qrCode, prefs, router, drafts, setups, starts } =
-    deps;
+  const { windows, system, previews, pictures, qrCode, prefs, drafts, setups, starts } = deps;
   const { menuBar, appMenu, notifications, versions } = deps;
   const storePrefs = prefsWriter(deps);
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
   const forms = formHandlers({
     windows,
     setups,
-    router,
-    setupOf: (from) => setupOf(from.kind, from.binding),
+    isSetup: (from) => setupOf(from.kind, from.binding) !== undefined,
   });
   // This start of the app, and whether what an earlier one left of its agent views and bot cards is deleted: asked for until it is.
   const started = Date.now();
@@ -339,7 +337,6 @@ export function createMainHandlers(deps: {
     actVersions: (_from, asked) => {
       versions.act(asked);
     },
-    versionsBanner: (_from, { bot }) => versions.banner(bot),
     ...composerHandlers(drafts, setups, starts),
   };
 }

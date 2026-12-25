@@ -25,21 +25,14 @@ import {
 import type { Stopper } from "../../composer/view/composers.ts";
 import { StopButton } from "../../composer/view/stop-button.tsx";
 import { Dot } from "../../shared/components/dot.tsx";
+import { Clock, Close, Dash, Tick } from "../../shared/icons.tsx";
 import { cardState } from "../cards/state.ts";
 import type { Answers } from "../cards/store.ts";
 import { RequestCard, useCardWorld } from "../cards/view.tsx";
-import { useClock } from "./clock.ts";
 import { Peeked, usePeek } from "./peek.tsx";
 import "./row.css";
-import {
-  type Chip,
-  detailParts,
-  detailWords,
-  isAtRest,
-  isPill,
-  type Row,
-  timeWords,
-} from "./rows.ts";
+import { type Chip, detailParts, detailWords, isAtRest, isPill, type Row } from "./rows.ts";
+import { useTimeWords } from "./sessions.ts";
 
 /** What the page names of a row: the channel's `#name`, the bot's name and the sections the channel sits in. */
 export interface RowLook {
@@ -77,7 +70,6 @@ export interface RowProps {
 const TONE: Record<Chip, "agent" | "brand" | "plain" | "bad" | "quiet"> = {
   "Needs approval": "agent",
   "Asked you": "agent",
-  "Needs setup": "agent",
   "Asks to send": "agent",
   "Asks to take over": "agent",
   "Waiting for you": "agent",
@@ -96,37 +88,18 @@ function Icon({ chip }: { chip: Chip }) {
     case "Queued":
       return <span className="pd-board-spin" data-still={chip !== "Running" || undefined} />;
     case "Ended":
-      return (
-        <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="ok" aria-hidden="true">
-          <path d="M3 8.5l3.2 3 6.8-7" />
-        </svg>
-      );
+      return <Tick className="pd-board-icon" data-tone="ok" />;
     case "Interrupted":
-      return (
-        <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="bad" aria-hidden="true">
-          <path d="M4 4l8 8M12 4l-8 8" />
-        </svg>
-      );
+      return <Close className="pd-board-icon" data-tone="bad" />;
     case "Not run":
-      return (
-        <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="quiet" aria-hidden="true">
-          <path d="M4 8h8" />
-        </svg>
-      );
+      return <Dash className="pd-board-icon" data-tone="quiet" />;
     default:
-      return (
-        <svg viewBox="0 0 16 16" className="pd-board-icon" data-tone="agent" aria-hidden="true">
-          <circle cx="8" cy="8" r="6" />
-          <path d="M8 4.8V8l2 1.5" />
-        </svg>
-      );
+      return <Clock className="pd-board-icon" data-tone="agent" />;
   }
 }
 
-/** The row's time: a turn counts seconds, the rest changes by the minute. */
 function Time({ row }: { row: Row }) {
-  const now = useClock(row.time.is === "turn" ? 1000 : 60_000);
-  return <span className="pd-board-time">{timeWords(row.time, now)}</span>;
+  return <span className="pd-board-time">{useTimeWords(row)}</span>;
 }
 
 /**

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import { tempDirSync } from "../../support/temp.ts";
-import { HOST_METHODS } from "../fake-host.ts";
+import { hostNames } from "../fake-host.ts";
 import { openPage } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
 import { finish, launch } from "./run.ts";
@@ -17,13 +17,13 @@ import { finish, launch } from "./run.ts";
 test("a page sees the fake host's methods and nothing of Electron or Node", async () => {
   const page = await openPage({ pages: testPages() });
   await page.load("sample.html", {
-    appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
   });
   const seen = await page.eval<Record<string, string>>(
     `({ names: Object.keys(host).sort().join(), require: typeof require, process: typeof process,
         Buffer: typeof Buffer, ipcRenderer: typeof ipcRenderer, fake: typeof __fake })`,
   );
-  assert.equal(seen.names, [...HOST_METHODS].sort().join());
+  assert.equal(seen.names, hostNames("main").sort().join());
   assert.deepEqual(
     [seen.require, seen.process, seen.Buffer, seen.ipcRenderer, seen.fake],
     ["undefined", "undefined", "undefined", "undefined", "undefined"],
@@ -47,7 +47,7 @@ test("a command that cannot be done fails with what went wrong, and the run goes
   const page = await openPage({ pages: testPages() });
   try {
     await page.load("sample.html", {
-      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
     });
     await assert.rejects(page.click("#nothing"), /nothing to click: #nothing/);
     await assert.rejects(
@@ -62,7 +62,7 @@ test("a command that cannot be done fails with what went wrong, and the run goes
     );
     assert.equal(await page.text("#nothing"), null);
     await page.load("sample.html", {
-      appInfo: { name: "again", version: "1", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "again", computerName: "Mac", userName: "Ana" },
     });
     await page.until("document.getElementById('title').textContent === 'again'");
   } finally {
@@ -77,10 +77,10 @@ test("two runs at once have their own data folders and do not disturb each other
   ]);
   await Promise.all([
     a.load("sample.html", {
-      appInfo: { name: "A", version: "1", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "A", computerName: "Mac", userName: "Ana" },
     }),
     b.load("sample.html", {
-      appInfo: { name: "B", version: "1", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "B", computerName: "Mac", userName: "Ana" },
     }),
   ]);
   await Promise.all([
@@ -98,16 +98,16 @@ test("a run whose process has ended fails every later command at once", async ()
   await assert.rejects(page.eval("1"), /the driver ended/);
 });
 
-test("a page is held to its window kind: the fake host refuses what the router refuses", async () => {
+test("a page is held to its window kind: its host has that kind's methods alone", async () => {
   const page = await openPage({ pages: testPages() });
   try {
-    const fixtures = { appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" } };
-    // The main window may ask for the app's name; a table window may not.
+    const fixtures = { appInfo: { version: "x", computerName: "Mac", userName: "Ana" } };
+    // The main window may ask for the app's name; a table window's host has no method for it.
     await page.load("sample.html", fixtures);
     await page.until("document.getElementById('title').textContent === 'x'");
     await page.load("sample.html", fixtures, { kind: "table" });
     await page.until("document.getElementById('title').textContent.startsWith('error')");
-    assert.match(await page.text("#title"), /refused: app:info \(not allowed\)/);
+    assert.match(await page.text("#title"), /host\.appInfo is not a function/);
     // The page of a kind other than main runs on that kind's own origin, with the build's shared scripts.
     assert.equal(await page.eval("location.origin"), "app://table");
     // An event the kind does not hear never reaches it; the main window's does.
@@ -134,7 +134,7 @@ test("a command fails with its name when no page is loaded or the page does not 
   try {
     await assert.rejects(page.calls(), /calls: no page is loaded/);
     await page.load("sample.html", {
-      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
     });
     // A page busy for longer than the limit, started as the command that follows is on its way.
     await page.eval(
@@ -162,7 +162,7 @@ test("a text of characters of several bytes arrives whole, however the output is
   const page = await openPage({ pages: testPages() });
   try {
     await page.load("sample.html", {
-      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
     });
     // Far past one chunk of the pipe (64 KiB), and not a multiple of 3 bytes at its edge.
     const length = 200_000;
@@ -222,7 +222,7 @@ test("a resize resolves once the page has the new size and has heard of it", asy
   const page = await openPage({ pages: testPages() });
   try {
     await page.load("sample.html", {
-      appInfo: { name: "x", version: "1", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
     });
     await page.eval(`void addEventListener("resize", () => { globalThis.__heard = innerWidth; })`);
     // Sixty: without the wait about two reads in three still see the old size.

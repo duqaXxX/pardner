@@ -86,6 +86,12 @@ export type Refusable = "withdraw" | "rewrite" | "endReply" | "showStatus" | "cl
 /** The calls a test can hold while the chat is in the middle of them (`Room.hold`). */
 export type Holdable = Refusable | "text" | "finish" | "waitLanded";
 
+/** What the chat shows of a thread where the owner looks at the channel. */
+export interface ThreadMarks {
+  readonly tag: string | null;
+  readonly pinned: boolean;
+}
+
 /** What `ChannelChat.open` was given besides the markdown. */
 export interface RootLeadOf {
   readonly lead: string;
@@ -226,12 +232,6 @@ export interface Person {
    */
   types(suggestion: MessageId, text: string): Promise<boolean>;
   /**
-   * Uses the control that installs `version` on the chat's own page, the one a chat with a page
-   * of its own draws and this chat does not: it names no message. Resolves with whether the pick
-   * reached the daemon.
-   */
-  picksOnPage(version: string): Promise<boolean>;
-  /**
    * Deletes the message `said`: the first message of its thread when its id is the thread's, else
    * a reply. The message is gone for the chat whoever deletes it. As a chat's event does, the chat
    * tells the daemon (`ChatInbound.rootGone`) of a first message whose AUTHOR is the owner, not of
@@ -352,12 +352,13 @@ export class Room {
    */
   pace = 0;
   #paceTail = 0;
-  /** What the provider names as its control that runs the cleanup at once; none when null. */
-  cleanupControl: string | null = null;
   /** `ThreadChat.offer` rejects with a `ChatError` for a diff list that holds a `shown` diff. */
   shownRefused = false;
   /** `ThreadChat.unshare` rejects with a `ChatError` while this is set. */
   unshareRefused = false;
+  /** `ChatProvider.tagThread` or `pinThread` rejects with a `ChatError` while it is in the set. */
+  readonly markRefusals = new Set<"tagThread" | "pinThread">();
+  readonly #marks = new Map<string, ThreadMarks>();
 
   readonly #leads = new Map<string, RootLeadOf>();
   readonly #threadIds: "own" | "opening";
@@ -439,7 +440,6 @@ export class Room {
       picksSuggested: (list, send) => this.#picksSuggested(owns, list, send, null),
       picksSuggestedAs: (list, send, carried) => this.#picksSuggested(owns, list, send, carried),
       types: (suggestion, text) => this.#types(owns, suggestion, text),
-      picksOnPage: (version) => this.#picksOnPage(owns, version),
       deletes: (said) => this.#deletes(said, tenant === HOME),
       stops: (ref) => this.#stops(owns, ref),
     };
@@ -623,6 +623,26 @@ export class Room {
 
   knowsThread(ref: ThreadRef): boolean {
     return this.#threads.has(key(ref.channel, ref.thread));
+  }
+
+  marks(ref: ThreadRef): ThreadMarks {
+    return this.#marks.get(key(ref.channel, ref.thread)) ?? { tag: null, pinned: false };
+  }
+
+  /**
+   * `call` as the provider makes it: a string or null is the thread's tag, a boolean whether it is
+   * pinned. Records the call; throws `ChatError`, with nothing changed, where the chat refuses.
+   */
+  mark(call: "tagThread" | "pinThread", ref: ThreadRef, value: string | boolean | null): void {
+    if (!this.knows(ref.channel)) throw new ChatError("channel_not_found");
+    if (!this.knowsThread(ref)) throw new ChatError("thread_not_found");
+    if (this.markRefusals.has(call)) throw new ChatError("message_not_found");
+    const held = this.marks(ref);
+    this.#marks.set(
+      key(ref.channel, ref.thread),
+      typeof value === "boolean" ? { ...held, pinned: value } : { ...held, tag: value },
+    );
+    this.record(ref, call, [value]);
   }
 
   lookupFails(): boolean {
@@ -1039,12 +1059,6 @@ export class Room {
   async #stops(owns: boolean, ref: ThreadRef): Promise<boolean> {
     if (!owns || this.#inbound === null) return false;
     await this.#inbound.stop(ref);
-    return true;
-  }
-
-  async #picksOnPage(owns: boolean, version: string): Promise<boolean> {
-    if (!owns || this.#inbound === null) return false;
-    await this.#inbound.picked({ type: "update", channel: null, version, list: null });
     return true;
   }
 

@@ -116,25 +116,6 @@ test("Escape on a card whose answer is on its way is no button's: the panel clos
   assert.deepEqual(await sent(page), [ALLOW]);
 });
 
-test("a setup card has one button: Return starts, and Escape closes the panel", async () => {
-  await card(fixture("setup untouched"));
-  await focusCard(page);
-  await key(page, "Escape");
-  await page.until(gone(PANEL));
-  assert.deepEqual(await sent(page), []);
-  await card(fixture("setup untouched"));
-  await focusCard(page);
-  await key(page, "Enter");
-  const answers = await sent(page);
-  // Seen once to send nothing, in a full run (2026-12-10), and not reproduced since: a failure says who had the keyboard.
-  const held = `focus: ${await focused(page)}; card: ${await page.eval(`document.querySelector(${literal(CARD)})?.outerHTML`)}`;
-  assert.deepEqual(
-    answers,
-    [{ type: "setup", selection: { model: "default", effort: "default", bypass: false } }],
-    held,
-  );
-});
-
 test("Return does nothing while Answer is not enabled, and Escape skips", async () => {
   await card(SINGLE);
   await focusCard(page);
@@ -293,14 +274,7 @@ test("a key of an input method's composition is left alone", async () => {
 
 // MARK: an ended card
 
-for (const [what, request, answer] of [
-  ["an approval", bash("mkdir ring-test"), ALLOW],
-  [
-    "a setup card",
-    fixture("setup untouched"),
-    { type: "setup", selection: { model: "default", effort: "default", bypass: false } },
-  ],
-] as const) {
+for (const [what, request, answer] of [["an approval", bash("mkdir ring-test"), ALLOW]] as const) {
   test(`${what} that had the keyboard and is answered holds it no longer`, async () => {
     const { talk, ref } = await card(request);
     await focusCard(page);
@@ -619,12 +593,7 @@ test("a right click on a card whose answer is on its way gives it no keyboard an
 
 // MARK: the row's menu and the card's controls
 
-for (const [what, request, control] of [
-  ["the Other field", SINGLE, OTHER],
-  ["the model's picker", fixture("setup untouched"), `${CARD} .pd-card-model`],
-  ["the effort's picker", fixture("setup untouched"), `${CARD} .pd-card-effort`],
-  ["the Bypass switch", fixture("setup untouched"), `${CARD} input[role="switch"]`],
-] as const)
+for (const [what, request, control] of [["the Other field", SINGLE, OTHER]] as const)
   test(`a right click on ${what} opens no menu of the row`, async () => {
     await pointed(request);
     await press(await at(control), { button: "right" });

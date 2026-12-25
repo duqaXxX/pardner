@@ -3,11 +3,13 @@
  * page lives as long as the app, shown or hidden, and tells the main process what the menu bar item shows and which notifications to
  * show from here, with no React effect: a hidden window draws no frame to wait for.
  */
-import type { ArgOf, Events, HostApi, Prefs } from "../../host-interface.ts";
+import type { ArgOf, Events, HostOf } from "../../host-interface.ts";
 import { canCommand, stop as stopWord } from "../composer/model/control.ts";
 import type { Stopper } from "../composer/view/composers.ts";
 import { createAnswers } from "../requests/cards/store.ts";
-import { callEach, isComing, type ReadingStore, startReading } from "../shared/reading/store.ts";
+import { hearPrefs } from "../shared/prefs.ts";
+import { isComing, type ReadingStore, startReading } from "../shared/reading/store.ts";
+import { held, joined } from "../shared/store.ts";
 import { type NotifyPrefs, startNotifier } from "./model/notifier.ts";
 import { panelBoard, panelIcon } from "./model/panel.ts";
 
@@ -21,45 +23,27 @@ export interface PanelLinkState {
 }
 
 /** A new object at each change, as `useSyncExternalStore` needs. */
-function panelLink(host: HostApi) {
-  let state: PanelLinkState = {};
-  const listeners = new Set<() => void>();
-  const put = (change: PanelLinkState) => {
-    state = { ...state, ...change };
-    callEach([...listeners]);
-  };
+function panelLink(host: HostOf<"menu-panel">) {
+  const { get, put, subscribe } = held<PanelLinkState>({});
   host.onGate((gate) => put({ gate }));
   host.onLight((light) => put({ light }));
   host.onPresent((present) => put({ present }));
   host.onDevices((devices) => put({ devices }));
   host.onChannels((channels) => put({ channels }));
-  return {
-    get: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-  };
+  return { get, subscribe };
 }
 
 export type PanelLink = ReturnType<typeof panelLink>;
 
 /** The rows' Stop: `/stop` to the session's bot. A failed one is drawn nowhere: the row stays `Running` (P10 design 0). */
-function panelStop(host: HostApi, reading: ReadingStore, link: PanelLink): Stopper {
+function panelStop(host: HostOf<"menu-panel">, reading: ReadingStore, link: PanelLink): Stopper {
   const world = (channel: string, thread: string) => ({
     place: { channel, thread },
     reading: reading.snapshot().reading,
     devices: link.get().devices,
   });
   return {
-    subscribe(listener) {
-      const offReading = reading.subscribe(listener);
-      const offLink = link.subscribe(listener);
-      return () => {
-        offReading();
-        offLink();
-      };
-    },
+    subscribe: joined(reading, link),
     can: (channel, thread) => canCommand(world(channel, thread)),
     async press(channel, thread, key) {
       const message = stopWord(world(channel, thread), key);
@@ -80,7 +64,7 @@ function dropAtUnpairing(link: PanelLink, drop: () => void): void {
 }
 
 /** Tells the menu bar item its face, its count and whether a channel can be made, at each change, from the first the gate is known. */
-function tellIcon(host: HostApi, reading: ReadingStore, link: PanelLink): void {
+function tellIcon(host: HostOf<"menu-panel">, reading: ReadingStore, link: PanelLink): void {
   let told: string | undefined;
   // What the icon last said of the sessions, the face before any connection at first.
   let last: Pick<ArgOf<"panel:state">, "face" | "waiting"> = { face: "offline", waiting: 0 };
@@ -105,16 +89,11 @@ function tellIcon(host: HostApi, reading: ReadingStore, link: PanelLink): void {
 }
 
 /** The notification switches as the main process says them, all off until it has: nothing is shown that the owner may have turned off. */
-function notifyPrefs(host: HostApi): () => NotifyPrefs {
+function notifyPrefs(host: HostOf<"menu-panel">): () => NotifyPrefs {
   let set: NotifyPrefs = { notifications: false, notifyWaiting: false, notifyDone: false };
-  const heard = (next: Prefs) => {
+  hearPrefs(host, (next) => {
     set = next;
-  };
-  host.onPrefs(heard);
-  void host
-    .prefs()
-    .then(heard)
-    .catch(() => {});
+  });
   return () => set;
 }
 
@@ -122,8 +101,8 @@ function notifyPrefs(host: HostApi): () => NotifyPrefs {
  * Starts the page's stores and asks the link to say again what a window opened late or reloaded has not heard (`link:sync`). Call it
  * while the entry module is evaluated, before `createRoot`.
  */
-export function startPanel(host: HostApi) {
-  const reading = startReading(host, { messages: true, pages: false });
+export function startPanel(host: HostOf<"menu-panel">) {
+  const reading = startReading(host, { messages: true });
   const link = panelLink(host);
   const answers = createAnswers({ host, reading, link });
   const notifier = startNotifier({ host, reading, answers, link, prefs: notifyPrefs(host) });

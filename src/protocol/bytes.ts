@@ -1,4 +1,6 @@
+/// <reference lib="es2026.typedarrays" />
 import { type LabelName, labelBytes } from "./labels.ts";
+import type { Reference } from "./messages.ts";
 import type { Bytes } from "./platform.ts";
 import { fail, ok, type Result } from "./result.ts";
 
@@ -10,8 +12,12 @@ export const isBytes = (value: unknown): value is Bytes =>
   (value as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT === 1 &&
   Object.prototype.toString.call(value) === "[object Uint8Array]";
 
+/** Whether `value` is exactly `length` bytes. */
+export const sized = (value: unknown, length: number): value is Bytes =>
+  isBytes(value) && value.length === length;
+
 function need(value: unknown, length: number): Bytes {
-  if (!isBytes(value) || value.length !== length) throw new RangeError(`expected ${length} bytes`);
+  if (!sized(value, length)) throw new RangeError(`expected ${length} bytes`);
   return value;
 }
 
@@ -124,6 +130,24 @@ export const fromHex = (hex = ""): Bytes =>
     Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16),
   );
 
+/**
+ * The bytes of `text` in UTF-8, counted by hand with none made: the protocol uses no text API of an engine. A lone surrogate counts
+ * 3, as the U+FFFD an encoder writes for it.
+ */
+export function utf8Length(text: string): number {
+  let length = 0;
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    if (unit < 0x80) length += 1;
+    else if (unit < 0x800) length += 2;
+    else if (unit >= 0xd800 && unit < 0xdc00 && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      length += 4;
+      i++;
+    } else length += 3;
+  }
+  return length;
+}
+
 /** Whether two byte strings hold the same bytes. */
 export const bytesEqual = (a: Bytes, b: Bytes): boolean => compare(a, b) === 0;
 
@@ -205,6 +229,11 @@ export class Reader {
   }
 }
 
+/** A message named by its sender and its name, as every structure writes it: the device, then the name. */
+export const writeRef = (w: Writer, ref: Reference): Writer => w.b32(ref.device).b16(ref.name);
+/** Reads what `writeRef` wrote. */
+export const readRef = (r: Reader): Reference => ({ device: r.b32(), name: r.b16() });
+
 /** Reads all of `bytes` with `read`; a refusal or a byte left over is a failure, never a throw. */
 export function decode<T>(bytes: Bytes, read: (r: Reader) => T): Result<T> {
   if (!isBytes(bytes)) return fail("bad-input");
@@ -219,5 +248,18 @@ export function decode<T>(bytes: Bytes, read: (r: Reader) => T): Result<T> {
 }
 
 /** The lowercase hex text of `bytes`. */
-export const toHex = (bytes: Bytes): string =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+export const toHex = (bytes: Uint8Array): string => bytes.toHex();
+
+/** Whether `value` is a JSON object: not null, not a list. The package imports its own files alone, so `src/values.ts` holds the same for the rest. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The JSON object `text` holds; `undefined` for a text that is no JSON, or holds another value. */
+export function jsonObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const json: unknown = JSON.parse(text);
+    return isRecord(json) ? json : undefined;
+  } catch {
+    return undefined;
+  }
+}

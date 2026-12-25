@@ -26,9 +26,8 @@ clock). `AgentEntry.executable`, when a module gives it, names the agent's own c
 `pardner service install` receives the commands of the registry's agents, and
 `host/program.programOf` keeps the ones its terminal's `PATH` finds, whose folders
 `host/program.servicePath` puts on the service's `PATH`. `ChatEntry.build` returns a `ChatProvider` from a `ChatContext`: the variables, the folder
-sessions may start under, the instance's scratch folder (`ChatContext.scratchDir`), two clocks, the instance's name (`ChatContext.instance`), the agent's `AgentWords.brand` (`ChatContext.brand`), and `ChatContext.core`, which returns the `CorePort` once
-the daemon has built its sessions. The chat is built before the sessions exist, so `build` must
-not call `core`; a provider calls it when it first needs the core. `ChatEntry.setup` and `AgentEntry.setup`, when a module gives them, are what `pardner setup`
+sessions may start under, the instance's scratch folder (`ChatContext.scratchDir`), two clocks, the instance's name (`ChatContext.instance`), the agent's `AgentWords.brand` (`ChatContext.brand`) and what the agent reads as images (`ChatContext.images`, its
+`Capabilities.images`). `ChatEntry.setup` and `AgentEntry.setup`, when a module gives them, are what `pardner setup`
 asks for that module; the chat's takes the picked agent's `AgentEntry.brand`, the names a bot may not carry, so that the setup checks the bot's handle as the start does (`ModuleSetup`, in `src/module-setup.ts` since both seams use it: intro
 lines and questions, each with its check and the variables it may set, `sets`); the core runs the
 flow and writes the file. It takes `SetupModules` (`chats` and `agents` by name, as the registry
@@ -88,12 +87,12 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `models` | `AgentInfo.models` is ignored: a start reads every model as `default` and `AgentSession.setModel` is never called |
 | `commands` | `AgentInfo.commands` is ignored: a `/name` that is no word of the daemon is sent as typed, and `/help` lists no command of the agent |
 | `promptDuringTurn` | every prompt is sent at once: the agent takes it into the running turn or runs it next (the contract is on the seam) |
-| `sessionListing` | `/resume` answers that the agent keeps no list of its sessions (`texts.RESUME_UNLISTED`), and the cleanup never reads the agent's session list. A chat's session index, when it has one, does not check it: it calls `AgentBackend.listSessions` through the port (`HomeAgent`) for the titles of the threads it lists |
+| `sessionListing` | `/resume` answers that the agent keeps no list of its sessions (`texts.RESUME_UNLISTED`), and the cleanup never reads the agent's session list |
 | `folderTrust` | every folder counts as trusted, `/bind` offers every folder under the root (`texts.BIND_LIST_ANY`; the notice of an unbound channel, `texts.UNBOUND_ANY`, and the `/bind` line of `/help`, `texts.HELP_WORDS_ANY`, say nothing of trust either), and the daemon's own git runs in no folder, so the turn-end message shows no branch and no changes |
 | `loadedContext` | `AgentSession.loaded` is absent: `/memory` and `/skills` answer that the agent does not list what a session loaded (`texts.LOADED_UNAVAILABLE`), and neither `/help`, the suggestions nor `/guide` offer them |
 | `nextPrompts` | no `next_prompt` event is read, and `/next` answers that it is not offered (`texts.NEXT_UNAVAILABLE`); neither `/help` nor `/guide` offers it |
 | `daemonActions` | the third argument of `start` is ignored: the model is offered no tool for an action of the daemon's own (`DaemonActions`) |
-| `images` | optional: the types, the bytes of one image, its side, the images and the bytes of one message the agent reads (`ImageLimits`). The relay chat reads it, when a prompt has files, through `CorePort.agent`, and applies it to the owner's files; absent, every image is refused with the refusal of an unreadable type and no limit is read |
+| `images` | optional: the types, the bytes of one image, its side, the images and the bytes of one message the agent reads (`ImageLimits`). The relay chat is built with it (`ChatContext.images`) and, when a prompt has files, applies it to the owner's files; absent, every image is refused with the refusal of an unreadable type and no limit is read |
 
 | Chat capability | What the core does without it |
 |---|---|
@@ -101,16 +100,13 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `rootStatus` | the session asks for no status on the root, the crash repair sets no error status, `ChatProvider.statusMark` is absent and a channel's `/status` writes each session's status as a word |
 | `acknowledgement` | `ThreadChat.acknowledge` is absent and a word that took effect is not marked on the owner's message |
 | `activityLine` | `ThreadChat.showActivity` and `activityRefused` are absent, the session shows no activity line, and one message says that a restart waits (`texts.RESTART_WAITS_MESSAGE`) |
-| `fileUpload` | `ChatProvider.openFile` and `ThreadChat.share` are absent, `/open` and `ChatInbound.openFile` (which the core always provides) answer that the chat cannot show a file (`texts.OPEN_UNAVAILABLE`), and `/diff` is not offered |
+| `fileUpload` | `ThreadChat.share` is absent, `/open` and `ChatInbound.openFile` (which the core always provides) answer that the chat cannot show a file (`texts.OPEN_UNAVAILABLE`), and `/diff` is not offered |
 | `threadLists` | `ThreadChat.offer` is absent and `/diff`, `/rewind` and `/next` are not offered: `/help`, `/guide` and the suggestions leave them out, and typing one answers `texts.DIFF_UNAVAILABLE`, `texts.REWIND_UNAVAILABLE` or `texts.NEXT_UNAVAILABLE`. The picks of such a list reach the core as `diff-file`, `diff-view`, `rewind-point` and `rewind-action` (`ListPick`) |
 | `channelLists` | `ChannelChat.offer` is absent: `/bind`, `/resume` and the update notice answer with a line that says what each needs (`texts.BIND_NO_LIST`, `texts.RESUME_NO_LIST`, `texts.UPDATE_NOTICE_NO_LIST`), and `/pardner` does not offer the update from the chat |
 | `lookups` | `ChatProvider.channelState` and `threadState` are never called: the cleanup forgets no channel or thread on the chat's word (`cleanup.clean`'s `lookups` option) |
-| `messageFold` | `ThreadChat.fold` and `Reply.posted` are absent: `/rewind` still goes back, and a line says the replies after the prompt were not marked as removed (`texts.REWIND_NO_FOLD`) |
 | `threadTags` | `ChatProvider.tagThread` is absent, `/tag` and `/untag` answer that the chat cannot tag a thread (`texts.TAG_UNAVAILABLE`), and `/help` and `/guide` leave them out |
 | `threadPins` | `ChatProvider.pinThread` is absent, `/pin` and `/unpin` answer that the chat cannot pin a thread (`texts.PIN_UNAVAILABLE`), and `/help` and `/guide` leave them out |
 | `threadTitles` | `ChatProvider.titleThread` is absent and the core reads no title for the root, whatever the agent declares |
-| `threadDelete` | `ChatProvider.deleteThread` is absent, `/delete-thread` answers that the chat cannot delete a thread (`texts.DELETE_THREAD_UNAVAILABLE`), and `/help` and `/guide` leave it out |
-| `channelClean` | `ChatProvider.cleanChannel` is absent, `/clean-channel` answers `texts.CLEAN_UNAVAILABLE` and is left out of `/help` and `/guide` |
 | `threadOpen` | `ChannelChat.open` is absent and `/fork` answers `texts.FORK_UNAVAILABLE`, whatever the agent declares; the word is left out of `/help` and `/guide` |
 | `commandSuggestions` | `ChatProvider.suggestCommands` is absent: a `/word` that is no command goes to the agent as typed, and `/` alone is a prompt. [More](#commandsuggestions) |
 | `loopCard` | `ThreadChat.showLoop`, `loopCardLast` and `endLoop` are never called: a scheduled run is an ordinary reply, with the `scheduledRunLine` line before it when the chat declares that |
@@ -118,18 +114,21 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `nextPromptHint` | `ThreadChat.suggestNext` is absent: the guess is held for `/next` alone |
 | `lineImages` | `ReplySink.image` is absent and a call's images (`call_ended.images`) reach no chat; the renderer hands them over once after the call's line has its end, for a call of the turn's own and not a subagent's |
 
-A chat is required to receive a message, to write a reply it can edit, and to put a request or a
-form to the owner, and a session is a thread: none of these has a capability. Two things a chat
-may lack have none either, because the core does nothing differently without them. A chat with no
-index of the sessions leaves `ChatProvider.index` out, and `daemon.run` asks for none. A chat that
-cannot show a line to the owner alone posts what `ThreadChat.tell` and `ThreadChat.say` hand it
-as messages of the thread, which show the same text.
+Two members a chat may lack have no flag, since their presence says it. With no `ThreadChat.fold`,
+and so no `Reply.posted`, `/rewind` still goes back and a line says the replies after the prompt
+were not marked as removed (`texts.REWIND_NO_FOLD`). With no `ThreadChat.showRunning` the core
+builds no list of what still runs, and keeps no subagent's steps, which only that list reads.
 
-The core reaches a provider only through `src/core/port.ts`. `CorePort` has the members
-`sessions`, `state`, `approvals` and `agent`, each a set of `Pick` types over the class that
-answers, declared in a file of `src/core/port/` for the flow of the provider that uses it, so the
-classes themselves are the implementation. What a provider reads of a live session or a pending request is a plain value: `SessionManager.live` (whether the thread has a session), `Approvals.questions` (the questions of a request, read from the thread it was posted in). No `ThreadSession` and no `Pending` reaches a provider. The same file exports `ChatContext`, `ChatEntry` and the
-values of the core that a provider's own code works with.
+A chat is required to receive a message, to write a reply it can edit, and to put a request or a
+form to the owner, and a session is a thread: none of these has a capability. Showing a line to
+the owner alone has none either, because the core does nothing differently without it: a chat that
+cannot posts what `ThreadChat.tell` and `ThreadChat.say` hand it as messages of the thread, which
+show the same text.
+
+A provider imports `src/core/port.ts` and nothing else of the core. The file holds `ChatContext`,
+`ChatEntry` and the values of the core that a provider's own code works with. No object of the
+daemon's sessions, state or requests reaches a provider: what the owner does in the chat goes to
+the core through `ChatInbound`.
 
 Two tests hold the boundary. `test/imports.test.ts` allows a chat provider to import the chat seam,
 the agent seam's types and the core's port, and refuses any other import of the core, an import of
@@ -162,7 +161,7 @@ A test of the configuration the daemon ships (`test/config.test.ts`) names the r
 the top of `test/`. A test that runs the core or a chat provider
 over Claude's recorded streams, tool vocabulary, trust record or model list is a test of the Claude
 module and lives under `test/agent/claude/`: the sessions (`sessions/`), the reply over the recordings and the golden files (`reply/`), the folder trust
-under the turn-end message's git and `/open` (`files/`, `turn-end-git.test.ts`). `test/conformance/` runs every
+under the turn-end message's git and the folder listing (`files/`, `turn-end-git.test.ts`). `test/conformance/` runs every
 module the registry names against the checks of its seam; the scenarios run the plain agent and
 the memory chat.
 

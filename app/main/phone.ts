@@ -100,7 +100,7 @@ export function startPhoneMain(host: MainHost) {
     drafts: () => flows.drafts,
   });
   const half = createMainHalf<PhoneScreens>(
-    (router) => createPhoneScreens({ router, flows: () => flows, unpaired: () => file.forget() }),
+    () => createPhoneScreens({ flows: () => flows, unpaired: () => file.forget() }),
     () => file.save(),
     "iPhone",
   );
@@ -123,7 +123,7 @@ export function startPhoneMain(host: MainHost) {
   Object.assign(
     main,
     composerHandlers(drafts, setups, starts),
-    formHandlers({ windows, setups, router, setupOf: (from) => windows.setupOf(from.id) }),
+    formHandlers({ windows, setups, isSetup: (from) => windows.isSetup(from.id) }),
     systemHandlers({
       writeText,
       checkedLink: (url) => host.system.checkedLink(url),
@@ -132,7 +132,6 @@ export function startPhoneMain(host: MainHost) {
     {
       // No person's name is read off a phone: a joining device is offered its own.
       appInfo: () => ({
-        name: set === "dev" ? "Pardner Dev" : "Pardner",
         version,
         ...(build !== undefined && { build }),
         computerName: deviceName,

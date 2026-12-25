@@ -273,7 +273,11 @@ test("real keys filter the list, a click picks a folder, and Return sends it and
   assert.deepEqual(await sent(), [], "text that only filters is no folder");
   await page.click(row(1));
   assert.equal(await field(), API);
-  assert.equal(await focused(), "pd-field-input pd-setup-field", "the focus stays in the field");
+  assert.equal(
+    await focused(),
+    "pd-input pd-field-input pd-setup-field",
+    "the focus stays in the field",
+  );
   assert.equal((await labels()).length, 2, "the rows stay as they were");
   await page.type("\r");
   await sends(1);

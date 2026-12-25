@@ -8,11 +8,13 @@ import { Avatar } from "../avatar.tsx";
 export function WhoCard({
   id,
   name,
+  markName,
   pictures,
   description,
 }: {
   id: string;
   name: string;
+  markName: string;
   pictures?: readonly Uint8Array[] | undefined;
   description: string;
 }) {
@@ -28,7 +30,7 @@ export function WhoCard({
       {open && (
         <>
           <div className="pd-who-card-head">
-            <Avatar name={name} pictures={pictures} bot size={64} />
+            <Avatar name={markName} pictures={pictures} bot size={64} />
             <bdi className="pd-who-card-name">{name}</bdi>
           </div>
           <bdi className="pd-who-card-text">{description}</bdi>

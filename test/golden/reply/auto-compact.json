@@ -9,7 +9,6 @@
       "agent": null,
       "calls": 0,
       "details": null,
-      "folded": null,
       "id": "compaction:1",
       "message": false,
       "name": "",
@@ -27,7 +26,6 @@
       "agent": null,
       "calls": 0,
       "details": "67.9k → 10.6k tokens",
-      "folded": null,
       "id": "compaction:1",
       "message": false,
       "name": "",
@@ -49,7 +47,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01KoLbfiRVvcd4RcMT6nxuRp",
       "kind": "read",
       "message": false,
@@ -73,7 +70,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01KoLbfiRVvcd4RcMT6nxuRp",
       "kind": "read",
       "message": false,
@@ -97,7 +93,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01V19yNn7aUr4C2ueCBYvWe5",
       "kind": "read",
       "message": false,
@@ -121,7 +116,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01V19yNn7aUr4C2ueCBYvWe5",
       "kind": "read",
       "message": false,
@@ -145,7 +139,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01EbaWzuF2zhhtL9azrQDQsD",
       "kind": "read",
       "message": false,
@@ -169,7 +162,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01EbaWzuF2zhhtL9azrQDQsD",
       "kind": "read",
       "message": false,
@@ -209,7 +201,6 @@
      "agent": null,
      "calls": 0,
      "details": null,
-     "folded": null,
      "id": "compaction:1",
      "message": false,
      "name": "",
@@ -227,7 +218,6 @@
      "agent": null,
      "calls": 0,
      "details": "67.9k → 10.6k tokens",
-     "folded": null,
      "id": "compaction:1",
      "message": false,
      "name": "",
@@ -249,7 +239,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01KoLbfiRVvcd4RcMT6nxuRp",
      "kind": "read",
      "message": false,
@@ -273,7 +262,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01KoLbfiRVvcd4RcMT6nxuRp",
      "kind": "read",
      "message": false,
@@ -297,7 +285,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01V19yNn7aUr4C2ueCBYvWe5",
      "kind": "read",
      "message": false,
@@ -321,7 +308,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01V19yNn7aUr4C2ueCBYvWe5",
      "kind": "read",
      "message": false,
@@ -345,7 +331,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01EbaWzuF2zhhtL9azrQDQsD",
      "kind": "read",
      "message": false,
@@ -369,7 +354,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01EbaWzuF2zhhtL9azrQDQsD",
      "kind": "read",
      "message": false,

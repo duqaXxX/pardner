@@ -24,6 +24,8 @@ export const BOT_ID = hexOf(BOT, 32);
 
 export const T0 = 1_700_000_000_000;
 export const at = (seconds: number): number => T0 + seconds * 1000;
+/** The seconds after `T0` that are `seconds` before now. */
+export const ago = (seconds: number): number => (Date.now() - T0) / 1000 - seconds;
 
 /** A reference as `[sender byte, name byte]`. */
 export type Ref = [number, number];

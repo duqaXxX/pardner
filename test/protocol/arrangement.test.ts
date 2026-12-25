@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { type ArrangeAct, applyAct } from "../../src/protocol/arrangement-act.ts";
-import { KIND_DEVICE_NAME } from "../../src/protocol/messages.ts";
+import { KIND_DEVICE_NAME } from "../../src/protocol/kinds.ts";
 import {
   type Arrangement,
   encodeArrangement,

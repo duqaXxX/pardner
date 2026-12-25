@@ -1,29 +1,54 @@
 /**
- * What the view asks of the host (`window.host`, design 3.5), and nothing else: the page knows no address a text
- * could make it open, so a link passes the address of the parse result's list and the main process checks it again.
+ * What a drawn text asks of its window's host, and nothing else: the page knows no address a text could make it open, so
+ * a link passes the address of the parse result's list and the main process checks it again. The host is given by the
+ * page that draws the text (`TextHost`), which alone knows what its window may ask; this module holds none.
  */
+import { createContext, useContext } from "react";
 import type { HostApi } from "../../../host-interface.ts";
 
-// The page's `window`, as far as this file uses it: the Node tests of `desktop/` compile without the DOM's types.
-declare const window: { host: HostApi };
+export type TextHost = Pick<HostApi, "openLink" | "writeClipboard"> & {
+  /**
+   * Asks for the window of the table that is piece `piece` of `text`. Absent in a page that may open no table's window: a
+   * wide table then scrolls in its card, since a preview would leave out columns nothing could show.
+   */
+  openTable?(text: string, piece: number): void;
+};
+
+/** The host of the texts drawn under it, which each entry that draws a whole text gives. */
+export const TextHost = createContext<TextHost | undefined>(undefined);
+
+/** The host of the text that calls it; a text drawn with none throws. */
+export function useTextHost(): TextHost {
+  const host = useContext(TextHost);
+  if (host === undefined) throw new Error("no TextHost is given above this text");
+  return host;
+}
 
 /**
- * Makes one request of the host and drops the answer. A refusal (an address over the request's length, one the main
- * process will not open) is the host's answer and the page has nothing to do with it, so it is no unhandled rejection;
- * a page with no host, or a call that throws before it returns a promise, is the same refusal and as quiet.
+ * Makes one request and drops the answer. A refusal (an address over the request's length, one the main process will not
+ * open) is the host's answer and the page has nothing to do with it, so it is no unhandled rejection; a call that throws
+ * before it returns a promise is the same refusal and as quiet.
  */
-function send(request: (host: HostApi) => Promise<unknown>): void {
+function send(request: () => Promise<unknown>): void {
   try {
-    request(window.host).catch(() => {});
+    request().catch(() => {});
   } catch {}
 }
 
 /** Asks the host to open `url` in the browser. */
-export const openAddress = (url: string): void => send((host) => host.openLink({ url }));
+export const openAddress = (host: Pick<HostApi, "openLink">, url: string): void =>
+  send(() => host.openLink({ url }));
 
 /** Asks the host to put `text` on the clipboard. */
-export const copyText = (text: string): void => send((host) => host.writeClipboard({ text }));
+export const copyText = (host: Pick<HostApi, "writeClipboard">, text: string): void =>
+  send(() => host.writeClipboard({ text }));
 
-/** Asks the host for the window of the table that is piece `piece` of `text`, drawn from a message's paragraph size. */
-export const openTableWindow = (text: string, piece: number): void =>
-  send((host) => host.openWindow({ content: { kind: "table", text, piece, size: 14 } }));
+/** The text host of a window that may open a table's own window, drawn from a message's paragraph size. */
+export const withTables = (
+  host: Pick<HostApi, "openLink" | "writeClipboard" | "openWindow">,
+): TextHost => ({
+  openLink: (asked) => host.openLink(asked),
+  writeClipboard: (asked) => host.writeClipboard(asked),
+  openTable: (text, piece) =>
+    send(() => host.openWindow({ content: { kind: "table", text, piece, size: 14 } })),
+});

@@ -10,31 +10,20 @@ import { Avatar } from "../../shared/avatar.tsx";
 import { Button } from "../../shared/components/button.tsx";
 import { Dialog } from "../../shared/components/dialog.tsx";
 import { byteSize } from "../../shared/files/rules.ts";
-import { Runs } from "../../shared/markdown/inline.tsx";
-import { inlines } from "../../shared/markdown/inline-parser.ts";
-import { exceedsCharacters, shown, shownInProse } from "../../shared/markdown/marks.ts";
-import { type Inline, MOST_CHARACTERS } from "../../shared/markdown/tree.ts";
+import { Cross } from "../../shared/icons.tsx";
+import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
-import { contentOf, textChunks, typeWords } from "./content.ts";
+import { NOT_SAVED_FILE } from "../../shared/sentences.ts";
+import { Sentence } from "../column/sentence.tsx";
+import { contentOf, typeWords } from "./content.ts";
 import type { ViewerView } from "./model.ts";
 import { clampZoom, Picture } from "./picture.tsx";
+import { TextPieces } from "./text-pieces.tsx";
 import "./viewer.css";
 
 export type ViewerHost = Pick<HostApi, "savePanel" | "previewFile" | "closePreview">;
 
 type Held = NonNullable<ViewerView["file"]>;
-
-const Cross = () => (
-  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-    <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
-  </svg>
-);
-
-/** A bot's sentence as inline Markdown with its links removed; over the Markdown view's bound, as written. */
-const refusal = (words: string): Inline[] =>
-  exceedsCharacters(words, MOST_CHARACTERS)
-    ? [{ text: shownInProse(words) }]
-    : inlines(words, new Map(), [], false, true, false, () => false);
 
 /** The system's Quick Look panel over the app, at a press; it is closed as this goes, with its file. */
 function QuickLook({ host, file, onFail }: { host: ViewerHost; file: Held; onFail(): void }) {
@@ -65,17 +54,8 @@ const FileMarkdown = memo(Markdown);
 
 function Text({ text }: { text: string }) {
   // Marked before it is cut, so that a CR at a piece's end is still the line end it was. Save writes the file's own bytes.
-  const chunks = useMemo(() => textChunks(shown(text)), [text]);
-  return (
-    <div className="pd-viewer-text scroll">
-      {chunks.map((chunk, at) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a text's pieces keep their places
-        <div key={at} className="pd-viewer-piece">
-          {chunk}
-        </div>
-      ))}
-    </div>
-  );
+  const marked = useMemo(() => shown(text), [text]);
+  return <TextPieces text={marked} />;
 }
 
 export function FileViewer({
@@ -125,7 +105,7 @@ export function FileViewer({
     try {
       await host.savePanel({ name: viewerName(file.name), bytes: file.bytes });
     } catch {
-      setAlert("The file could not be saved.");
+      setAlert(NOT_SAVED_FILE);
     }
     saving.current = false;
   };
@@ -144,7 +124,7 @@ export function FileViewer({
   return (
     <div className="pd-viewer-file">
       <div className="pd-viewer-head" data-closes={onClose !== undefined || undefined}>
-        <Avatar name={header.sender} bot={header.isBot} pictures={header.pictures} />
+        <Avatar name={header.markName} bot={header.isBot} pictures={header.pictures} />
         <div className="pd-viewer-who">
           <bdi className="pd-viewer-sender">{header.sender}</bdi>
           <div className="pd-viewer-line" data-mono={header.mono || undefined} title={header.when}>
@@ -160,14 +140,14 @@ export function FileViewer({
             title="Close the viewer"
             onClick={onClose}
           >
-            <Cross />
+            <Cross size={13} stroke={1.8} />
           </Button>
         )}
       </div>
       <div className="pd-viewer-body" data-picture={content?.is === "image" || undefined}>
         {status && (
           <p className="pd-viewer-status">
-            {status.refused ? <Runs inlines={refusal(status.words)} links={[]} /> : status.words}
+            {status.refused ? <Sentence words={status.words} /> : status.words}
           </p>
         )}
         {file && content?.is === "image" && (

@@ -6,8 +6,9 @@
 import type { DeviceRow, DevicesState, Results } from "../../host-interface.ts";
 import { shown } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
-import { botName, isLabel, namedBot } from "../shared/reading/naming.ts";
+import { isLabel, namedBot } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
+import { NOT_READY } from "../shared/sentences.ts";
 import type { DevicePane, DevicesPaneState } from "./devices-model.ts";
 
 type Refused = Extract<Results["devices:inspect"], { is: "refused" }>["refusal"];
@@ -26,16 +27,17 @@ export const choices = (devices: DevicesState): DeviceRow[] =>
 
 /** The name a row shows: a bot's as everywhere else, none when only its short id names it; an app's label. */
 export const shownName = (row: DeviceRow, reading: ReadingState): string | undefined =>
-  row.kind === "bot" ? namedBot(row.id, reading, row.label) : row.label;
+  row.kind === "bot" ? namedBot(row.id, reading) : row.label;
 
 /** Whether the name a row shows is a claim of a pairing string, which is drawn in quotes. */
 export const isClaim = (row: DeviceRow, reading: ReadingState): boolean =>
-  row.kind !== "bot" || isLabel(row.id, reading, row.label);
+  row.kind !== "bot" || isLabel(row.id, reading);
 
-/** A row as its buttons name it to a screen reader. */
+/** A row as its buttons name it to a screen reader: a claim in quotes, a bot's chosen name bare. */
 export function titleOf(row: DeviceRow, reading: ReadingState): string {
   const name = shownName(row, reading);
-  return name === undefined ? kindName(row.kind) : `“${shown(name)}”`;
+  if (name === undefined) return kindName(row.kind);
+  return isClaim(row, reading) ? `“${shown(name)}”` : shown(name);
 }
 
 /** Who added a device: the app's words, or a name for the page to draw apart; nothing for a device a reset named. */
@@ -93,7 +95,9 @@ export function notice(
     return { ...said, words: `the ${subject.kind} ${subject.shortForm}` };
   const { id, label } = subject;
   if (subject.kind !== "bot") return { ...said, name: label, quoted: true };
-  return { ...said, name: botName(id, reading, label), quoted: isLabel(id, reading, label) };
+  // A bot whose add was refused is in no list, so the reading holds no label of it: the notice's own names it then.
+  const named = namedBot(id, reading);
+  return { ...said, name: named ?? label, quoted: named === undefined || isLabel(id, reading) };
 }
 
 /** The line of a removal in progress, if one runs. */
@@ -124,7 +128,6 @@ export const addHint = (owner: DevicePane): string =>
     ? "Run pardner setup on the bot's machine. It prints this string at its end. Paste it here."
     : "The new device shows it when its values are set. Paste it here.";
 
-const NOT_READY = "Pardner is still reading your devices. Try again in a moment.";
 // The refusals about the pasted text itself stand under its field.
 const OF_STRING: Partial<Record<Refused["is"], string>> = {
   "not-a-pairing-string": "This is not a pairing string. Copy it again from the new device.",

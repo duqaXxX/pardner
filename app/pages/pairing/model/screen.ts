@@ -3,6 +3,7 @@
  * words are this file's, the advice of a dead end is the link's.
  */
 import type { Device, Phase, RecoveryStep } from "../../../host-interface.ts";
+import { ADDRESS_FORM, ADDRESS_RULE, NAME_RULE_NO_AT } from "../../shared/sentences.ts";
 import type { FieldName, Refused } from "./fields.ts";
 import { type PairingState, settingUp } from "./pairing.ts";
 import {
@@ -119,7 +120,7 @@ export interface Screen {
 }
 
 const RECOVER = "Recover with your recovery key";
-const ADDRESS_ERROR = "Enter host:port, with a port from 1 to 65535. No scheme, no path.";
+const PERSON_ERROR = "The person id is 64 hexadecimal characters.";
 const KEY_ERROR = "The relay key must be 130 hexadecimal characters that make a P-256 public key.";
 
 const text = (said: string, tone: Extract<Block, { is: "text" }>["tone"] = "muted"): Block => ({
@@ -225,7 +226,7 @@ const firstDevice = (state: PairingState) =>
       "address",
       "Relay address",
       "The address pardner relay serve listens on, as host:port.",
-      ["address", ADDRESS_ERROR],
+      ["address", ADDRESS_RULE],
       ADDRESS,
     ),
     input(
@@ -249,7 +250,7 @@ const firstDevice = (state: PairingState) =>
       "name",
       "Your name",
       "Your name, the same on all your devices.",
-      ["name", "Use up to 64 characters, with no hidden characters and no @."],
+      ["name", NAME_RULE_NO_AT],
       { placeholder: "Your name" },
     ),
     ...formEnd(state, { act: "set-up", text: "Set up", label: "Set up with this relay" }),
@@ -266,7 +267,7 @@ const joinForm = (state: PairingState, device: Device) =>
       "joinAddress",
       "Relay address",
       "The first value your other device shows under Add a device, as host:port.",
-      ["address", ADDRESS_ERROR],
+      ["address", ADDRESS_RULE],
       ADDRESS,
     ),
     input(
@@ -282,7 +283,7 @@ const joinForm = (state: PairingState, device: Device) =>
       "person",
       "Person id",
       "The third value: 64 hexadecimal characters.",
-      ["person", "The person id is 64 hexadecimal characters."],
+      ["person", PERSON_ERROR],
       { mono: true },
     ),
     input(
@@ -448,10 +449,10 @@ function recoverForm(state: PairingState): Screen {
       "recoverPerson",
       "Person id",
       "64 hexadecimal characters.",
-      ["person", "The person id is 64 hexadecimal characters."],
+      ["person", PERSON_ERROR],
       { mono: true, pastes: true },
     ),
-    input(state, "recoverAddress", "Relay address", "As host:port.", ["address", ADDRESS_ERROR], {
+    input(state, "recoverAddress", "Relay address", ADDRESS_FORM, ["address", ADDRESS_RULE], {
       ...ADDRESS,
       pastes: true,
     }),

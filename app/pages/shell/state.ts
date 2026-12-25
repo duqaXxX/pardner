@@ -3,23 +3,27 @@
  * process tells a window's state events once, when its page has loaded, and the preload keeps none, so a listener set by a component
  * would miss them. No DOM here: the appearance is shown by what the owner gives.
  */
+import { serial } from "../../../src/serial.ts";
 import type {
   AppUpdate,
   ChannelsState,
   DevicesState,
   Events,
   HostApi,
+  HostOf,
   Phase,
   Prefs,
 } from "../../host-interface.ts";
 import type { OpenPanel } from "../panels/column/side.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
 import { createReveal, type RevealRequest, type RevealTarget } from "../shared/column/reveal.ts";
+import { hearPrefs } from "../shared/prefs.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
 import { startReading } from "../shared/reading/store.ts";
 import { isWord } from "../shared/reading/thread.ts";
+import { held } from "../shared/store.ts";
 import { FIRST_LIGHT, type Light } from "../sidebar/model/light.ts";
 import type { ThreadPlace } from "./search/thread-place.ts";
 
@@ -97,23 +101,6 @@ export function followAppLink(
   host.onPhase((phase) => put({ phase }));
   followThreadLink(host, put);
   host.onRelay(({ reachable, relay }) => put({ reachable, ...(relay && { relay }) }));
-}
-
-/** A value and its listeners, as `useSyncExternalStore` takes them. */
-export function held<T extends object>(initial: T) {
-  let value = initial;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => value,
-    put(change: Partial<T>) {
-      value = { ...value, ...change };
-      for (const listener of [...listeners]) listener();
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-  };
 }
 
 /**
@@ -200,7 +187,7 @@ export function openThread(
   return thread && !isWord(thread) ? thread.key : undefined;
 }
 
-function startLink(host: HostApi, choice: ReturnType<typeof threadChoice>) {
+function startLink(host: HostOf<"main">, choice: ReturnType<typeof threadChoice>) {
   const state = held<LinkState>({
     phase: { is: "starting" },
     light: FIRST_LIGHT,
@@ -264,16 +251,17 @@ export function startLayout(
   let resizing = false;
   let writing = 0;
   let read = false;
-  let queue: Promise<unknown> = Promise.resolve();
+  const inOrder = serial();
   /** One write at a time, in the order made; a refused one leaves the page's own choice until it reloads. */
   const write = (change: Parameters<HostApi["setPrefs"]>[0]) => {
     writing += 1;
-    queue = queue
-      .then(() => host.setPrefs(change))
-      .catch(() => {})
-      .then(() => {
-        writing -= 1;
-      });
+    inOrder(async () => {
+      try {
+        await host.setPrefs(change);
+      } finally {
+        writing -= 1; // before the next write starts
+      }
+    }).catch(() => {});
   };
   const heard = (prefs: Prefs) => {
     appearance(prefs);
@@ -303,11 +291,7 @@ export function startLayout(
       state.put({ lastChannel: prefs.lastChannel });
     }
   };
-  host.onPrefs(heard);
-  void host
-    .prefs()
-    .then(heard)
-    .catch(() => {});
+  hearPrefs(host, heard);
   const putPicks = (githubRepositories: NonNullable<Prefs["githubRepositories"]>) => {
     state.put({ githubRepositories });
     write({ githubRepositories });
@@ -374,8 +358,11 @@ export function startLayout(
  * Starts the main window's stores and asks the link to say again what a window opened late or reloaded has not heard (`link:sync`). Call
  * it while the entry module is evaluated, before `createRoot`.
  */
-export function startShell(host: HostApi, appearance: (prefs: Prefs) => void) {
-  const reading = startReading(host, { messages: true, pages: true });
+export function startShell(host: HostOf<"main">, appearance: (prefs: Prefs) => void) {
+  const reading = startReading(host, {
+    messages: true,
+    pages: { page: host.page, floor: host.floor, drop: host.drop },
+  });
   const threadWindows = startThreadWindows(host);
   const thread = threadChoice(threadWindows);
   const shell = {

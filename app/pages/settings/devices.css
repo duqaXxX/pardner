@@ -24,14 +24,6 @@
   overflow-wrap: anywhere;
 }
 
-.pd-devices-list,
-.pd-devices-candidate,
-.pd-devices-choice {
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
-}
-
 .pd-devices-row,
 .pd-devices-choice,
 .pd-devices-candidate {

@@ -5,7 +5,7 @@
  */
 import type { Content, Held, Results } from "../host-interface.ts";
 import type { Setups } from "./composer-setup.ts";
-import { type MainHandlers, Refusal, type Router, type Sender } from "./router.ts";
+import { type MainHandlers, Refusal, type Sender } from "./router.ts";
 
 /** A form's windows (the Mac) or screens (the phone). */
 export interface Forms {
@@ -15,14 +15,13 @@ export interface Forms {
   close(id: number): void;
 }
 
-/** `window:open`, `window:content`, `window:close` and `setup:step`; `setupOf` names the set-up the sender shows. */
+/** `window:open`, `window:content`, `window:close` and `setup:step`; `isSetup` says whether the sender shows a set-up. */
 export function formHandlers(deps: {
   windows: Forms;
   setups: Pick<Setups, "opened" | "step">;
-  router: Pick<Router, "deliver">;
-  setupOf(from: Sender): { channel: string; bot: string } | undefined;
+  isSetup(from: Sender): boolean;
 }) {
-  const { windows, setups, router } = deps;
+  const { windows, setups } = deps;
   return {
     openWindow: async (from, asked) => {
       const { content } = asked;
@@ -41,10 +40,7 @@ export function formHandlers(deps: {
     },
     setupStep: (from, { step }) => {
       // The router lets only a set-up's window, or the phone's page, send this.
-      const setup = deps.setupOf(from);
-      if (!setup) return;
-      router.deliver("setup:changed", { ...setup, step });
-      setups.step(from.id, step);
+      if (deps.isSetup(from)) setups.step(from.id, step);
     },
     windowContent: (from) => windows.take(from.id),
     closeWindow: (from) => {

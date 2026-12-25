@@ -399,7 +399,7 @@ test("a reply whose end failed shows no checkmark then the cross", async (t) => 
   assert.ok(!rootStatuses(h).includes("done"));
   // kept, so a crash right now is still repaired
   assert.equal(thread(h).status, "working");
-  // and the cross the root shows is what the session index reads
+  // and the cross the root shows is what `/status` reads
   assert.equal(thread(h).ended, "error");
   assert.deepEqual(thread(h).openReplies, [firstReply(h).id]);
 });
@@ -475,7 +475,7 @@ test("a close that cannot end a reply shows the cross and keeps what repair need
   assert.equal(rootStatuses(h).at(-1), "error");
   const stored = thread(h);
   assert.equal(stored.status, "working"); // repair covers it
-  assert.equal(stored.ended, "error"); // what the root shows, for the session index
+  assert.equal(stored.ended, "error"); // what the root shows, for `/status`
   assert.deepEqual(stored.openReplies, [firstReply(h).id]); // the reply the chat still holds open
 });
 

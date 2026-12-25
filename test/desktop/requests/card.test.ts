@@ -12,22 +12,15 @@ import { writeDraft } from "../../../app/link/writers.ts";
 import { cardControls, cardHeading } from "../../../app/pages/requests/cards/card.ts";
 import {
   type AnswerEntry,
-  chooseModel,
-  effortOptions,
-  modelOptions,
   NEW_ENTRY,
   pickOption,
   questionAnswer,
   questionChoice,
-  type SetupRequest,
-  setupSelection,
-  shownModel,
   withChoice,
 } from "../../../app/pages/requests/cards/entry.ts";
 import { cardState } from "../../../app/pages/requests/cards/state.ts";
 import { LIMIT, THEN_BYPASS } from "../../../app/pages/requests/cards/text.ts";
 import { ownerRequest } from "../../../app/pages/shared/reading/derived.ts";
-import { readOwnerRequest } from "../../../app/pages/shared/reading/owner-request.ts";
 import { emptyReading } from "../../../app/pages/shared/reading/reading.ts";
 import * as texts from "../../../src/core/texts.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
@@ -74,24 +67,8 @@ function other(card: Card, index: number, text: string) {
   });
 }
 
-function setupOf(request: unknown): SetupRequest {
-  const owner = readOwnerRequest(JSON.stringify({ thread: "t", request, title: "x" }));
-  assert.ok(owner?.is === "setup");
-  return owner;
-}
-
 /** What the owner does before pressing, and which button, for each case of the fixtures. */
 const PRESSES: Record<string, [("primary" | "secondary")?, ((card: Card) => void)?]> = {
-  "setup untouched": [],
-  "setup chosen": [
-    "primary",
-    (card) => {
-      const request = setupOf(fixture("setup chosen").request);
-      const chosen = chooseModel(request, setupSelection(request, card.entry), "opus");
-      card.entry = { ...card.entry, setup: { ...chosen, effort: "high", bypass: true } };
-    },
-  ],
-  "setup with no model list": [],
   "permission allow": [],
   "permission deny": ["secondary"],
   "question single": [
@@ -213,7 +190,6 @@ test("a multiple choice toggles, keeps the question's order, and with nothing pi
 
 test("testTheControlsOfEachTypeAndTheirNames", () => {
   const titles: [string, string, string | undefined, boolean][] = [
-    ["setup untouched", "Start", undefined, false],
     ["permission allow", "Allow", "Deny", false],
     ["question single", "Answer", "Skip", false],
     ["shell run", "Run", "Don’t run", false],
@@ -235,7 +211,6 @@ test("each type has its heading and its body", () => {
   const heading = (request: unknown, ended = false) =>
     cardHeading(session(request, "The bot’s\u{202E} title").request, ended);
   const title = "The bot’s[U+202E] title";
-  assert.equal(heading(fixture("setup untouched").request), "Set up this session");
   assert.equal(heading(fixture("shell run").request, true), "Run this command?");
   assert.equal(heading(fixture("hold send").request, true), "Send anyway?");
   assert.equal(heading(bash({ command: "ls" })), "Allow this command?");
@@ -572,76 +547,6 @@ test("testAHiddenCharacterInALongInputIsMarked", () => {
   }
 });
 
-test("testSetupControlsFollowTheModelListAndTheEffortsItTakes", () => {
-  const request = setupOf(fixture("setup untouched").request);
-  let selection = setupSelection(request, NEW_ENTRY);
-  const efforts = () => effortOptions(request, selection.model);
-  assert.deepEqual(
-    modelOptions(request).map((o) => o.name),
-    ["Sonnet", "Haiku"],
-  );
-  assert.equal(shownModel(request, selection), "sonnet", "default is its entry");
-  assert.deepEqual(efforts(), ["default", "low", "high"]);
-  selection = chooseModel(request, selection, "haiku");
-  assert.deepEqual(efforts(), [], "a model without effort hides the control");
-  selection = chooseModel(request, selection, "sonnet");
-  selection = chooseModel(request, { ...selection, effort: "high" }, "haiku");
-  assert.equal(selection.effort, "default");
-  const none = setupOf(fixture("setup with no model list").request);
-  assert.deepEqual(modelOptions(none), [], "Model is hidden");
-  assert.deepEqual(effortOptions(none, "default"), ["default", "medium"]);
-  const flat = fixture("setup untouched").request;
-  const unflagged = setupOf({
-    ...flat,
-    models: (flat.models as object[]).map((m) => ({ ...m, isDefault: false })),
-  });
-  assert.deepEqual(
-    modelOptions(unflagged).map((o) => o.name),
-    ["Default", "Sonnet", "Haiku"],
-  );
-  assert.equal(shownModel(unflagged, setupSelection(unflagged, NEW_ENTRY)), "default");
-});
-
-test("testChoosingTheDefaultEntryKeepsDefaultAndAStalePresetEffortGoesBack", () => {
-  const request = setupOf(fixture("setup untouched").request);
-  const haiku = chooseModel(request, setupSelection(request, NEW_ENTRY), "haiku");
-  assert.equal(chooseModel(request, haiku, "sonnet").model, "default");
-  const stale = setupOf({
-    ...fixture("setup untouched").request,
-    selection: { model: "haiku", effort: "high", bypass: false },
-  });
-  assert.equal(setupSelection(stale, NEW_ENTRY).effort, "default");
-});
-
-test("a setup card draws its pickers marked, and Bypass only where offered", () => {
-  const card = session({
-    ...fixture("setup untouched").request,
-    models: [
-      {
-        value: "m",
-        displayName: "M\u{202E}",
-        isDefault: true,
-        supportsEffort: true,
-        supportedEffortLevels: ["lo\u{202E}w"],
-      },
-    ],
-  });
-  assert.deepEqual(card.body, {
-    is: "setup",
-    models: [{ value: "m", name: "M[U+202E]" }],
-    model: "m",
-    efforts: [
-      { value: "default", name: "Default" },
-      { value: "lo\u{202E}w", name: "lo[U+202E]w" },
-    ],
-    effort: "default",
-    bypass: false,
-  });
-  const flat = session(fixture("setup with no model list").request).body;
-  assert.ok(flat.is === "setup");
-  assert.equal(flat.bypass, undefined);
-});
-
 test("testNoControlsWhenTheBotIsRemoved", () => {
   const card = session(permission);
   card.devices = devices(false);
@@ -671,6 +576,33 @@ test("a request the reading no longer holds is open with no controls", () => {
   const card = session(permission);
   const state = cardState({ ...card.world, reading: emptyReading() });
   assert.deepEqual(state, { is: "open", notes: [], line: "Waiting for you" });
+});
+
+test("a setup request of a bot older than v0.18.0 keeps its title, has no control and waits", () => {
+  // As v0.17.0 wrote it.
+  const card = session(
+    {
+      type: "setup",
+      models: [
+        {
+          value: "sonnet",
+          isDefault: true,
+          resolvedModel: null,
+          displayName: "Sonnet",
+          description: null,
+          supportsEffort: true,
+          supportedEffortLevels: ["low", "high"],
+        },
+      ],
+      efforts: [],
+      bypassOffered: true,
+      selection: { model: "default", effort: "default", bypass: false },
+    },
+    "Set up this session",
+  );
+  assert.equal(cardHeading(card.request, false), "Set up this session");
+  assert.deepEqual(card.body, { is: "none" });
+  assert.deepEqual(card.state, { is: "open", notes: [], line: "Waiting for you" });
 });
 
 test("testAnUnreadableRequestHasNoControls", () => {

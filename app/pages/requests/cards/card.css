@@ -94,9 +94,6 @@
 
 .pd-card-more {
   align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--color-agent-text);
   font-size: 12px;
   font-weight: 500;
@@ -105,13 +102,6 @@
 .pd-card-actions {
   display: flex;
   gap: var(--space-gap);
-}
-
-.pd-card-pick {
-  display: flex;
-  align-items: center;
-  gap: var(--space-gap);
-  font-size: 13px;
 }
 
 .pd-card-question {
@@ -129,9 +119,6 @@
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
   font-size: 13px;
   line-height: 18px;
   text-align: start;
@@ -150,12 +137,8 @@
 }
 
 .pd-card-option[aria-checked="true"] svg {
-  stroke: var(--color-agent-text);
-}
-
-.pd-card-option .pd-card-dot {
-  fill: var(--color-agent-text);
-  stroke: none;
+  color: var(--color-agent-text);
+  stroke: currentColor;
 }
 
 .pd-card-other {
@@ -167,14 +150,13 @@
   font-size: 13px;
 }
 
-.pd-card-set:disabled :is(.pd-card-more, .pd-card-option, .pd-card-pick, .pd-card-other) {
+.pd-card-set:disabled :is(.pd-card-more, .pd-card-option, .pd-card-other) {
   opacity: 0.4;
 }
 
 .pd-card-more:focus-visible,
 .pd-card-option:focus-visible,
 .pd-card-other:focus-visible {
-  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
@@ -188,11 +170,8 @@
 .pd-card-tool {
   flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
   font-size: 13px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-card-verdict > .pd-card-subject {

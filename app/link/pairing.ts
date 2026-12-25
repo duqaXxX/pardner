@@ -26,9 +26,18 @@ import {
   SIGN,
   type View,
 } from "../../src/protocol/index.ts";
+import type { ITEM, SubmitKind } from "../../src/protocol/kinds.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import type { RecoverOptions } from "../../src/protocol/recover.ts";
-import type { DevicesState, Events, Phase, Results } from "../host-interface.ts";
+import { readAddress, relayAddress } from "../../src/relay-address.ts";
+import { serial } from "../../src/serial.ts";
+import {
+  type DevicesState,
+  type Events,
+  failedPhase,
+  type Phase,
+  type Results,
+} from "../host-interface.ts";
 import { readJoinCode } from "../join-code.ts";
 import {
   JOIN_MISMATCH,
@@ -54,7 +63,7 @@ import type { Hub } from "./hub.ts";
 import { PairingFault, type PairingState } from "./pairing-store.ts";
 import { ProtocolFault, reason, sentence } from "./problem.ts";
 import { dropRecoveryKeys, launchRecovery } from "./recovery.ts";
-import { readAddress, readHex, readJoinValues, relayAddress } from "./relay-address.ts";
+import { readHex, readJoinValues } from "./relay-address.ts";
 import { type Forms, join, setUp } from "./setup.ts";
 import { type Answered, createAsks } from "./sheet.ts";
 import type { Stores } from "./stores.ts";
@@ -132,6 +141,10 @@ export interface PairingCore {
   phase(): Phase;
   /** Holds the phase and publishes `link:phase`. */
   setPhase(phase: Phase): void;
+  /** Sets the fault `failed`, which says `advice`. */
+  failed(advice: string): void;
+  /** The public halves of this Mac's two keys; throws a `KeyStoreFault` when one cannot be read. */
+  deviceKeys(): { kind: "app"; signing: Bytes; receiving: Bytes };
   /** The app quits: nothing more is started, written or erased. */
   readonly isShutDown: boolean;
   /** `pairing:cancel` asked the act in hand to stop; the act that starts one clears it. */
@@ -143,7 +156,11 @@ export interface PairingCore {
   /** Resolves once the connection ended and gave its store back. */
   stopConnection(): Promise<void>;
   /** Places a device log entry on the running connection; an answer `removed` ends this pairing. */
-  submit(kind: 1 | 2 | 3 | 4, signed: Bytes, sig: Bytes): Promise<Submitted>;
+  submit(
+    kind: Exclude<SubmitKind, typeof ITEM.deletion>,
+    signed: Bytes,
+    sig: Bytes,
+  ): Promise<Submitted>;
   /** Stops the connection on a fault of the protocol's code, said as the `failed` fault. */
   hostFaulted(why: string): Promise<void>;
   /** The connection, the keys, the link's files, the avatars, the card edits and, unless kept, the pairing; in that order. */
@@ -210,15 +227,19 @@ export function createPairing(env: LinkEnvironment): Pairing {
   let launching = false;
   const asks = createAsks();
 
-  /** The running connection, and the end of the handling of what it told so far. */
+  /** The running connection, and the queue in which what it tells is handled. */
   interface Run {
     connection: RelayConnection;
-    handled: Promise<void>;
+    readonly inOrder: ReturnType<typeof serial>;
   }
   let run: Run | undefined;
   let ending: Promise<void> = Promise.resolve();
-  let turns: Promise<unknown> = Promise.resolve();
-  let acts: Promise<unknown> = Promise.resolve();
+  const serially = serial();
+  /**
+   * `Pair again`, `Retry` and a recovery's start, which one screen offers together: each reads the
+   * phase once the one before it ended. Apart from `serially`, which each may take for an erase.
+   */
+  const inTurn = serial();
   /** A refusal 2 asked for the secret and none was retyped yet. */
   let refused = false;
   /** A retyped secret is on its way: the refusal of the old one may still arrive, until the next dial. */
@@ -236,7 +257,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     phase = next;
     env.hub.publish("link:phase", next);
   };
-  const failed = (advice: string) => setPhase({ is: "fault", kind: "failed", advice });
+  const failed = (advice: string) => setPhase(failedPhase(advice));
 
   // The light, the presence and the relay are said when they change.
   const said = new Map<string, string>();
@@ -293,10 +314,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
     platform ??= createPlatform(env.host.crypto, opened().keys, undefined, asks.person);
     return platform;
   };
-  function publicKey(name: string): Bytes {
-    const key = platformMade().publicKey(name);
-    if (!key.ok) throw new KeyStoreFault(reason(env.host, key.error));
-    return key.value;
+  function deviceKeys() {
+    const read = (name: string): Bytes => {
+      const key = platformMade().publicKey(name);
+      if (!key.ok) throw new KeyStoreFault(reason(env.host, key.error));
+      return key.value;
+    };
+    return { kind: "app" as const, signing: read(SIGN), receiving: read(RECEIVE) };
   }
   /** Holds the pairing, or none, and says its relay. */
   function hold(next: PairingState | undefined): void {
@@ -321,21 +345,6 @@ export function createPairing(env: LinkEnvironment): Pairing {
       return false;
     }
   }
-  function serially<T>(work: () => Promise<T>): Promise<T> {
-    const turn = turns.then(work);
-    turns = turn.catch(() => {});
-    return turn;
-  }
-  /**
-   * `Pair again`, `Retry` and a recovery's start, which one screen offers together: each reads the
-   * phase once the one before it ended. Apart from `serially`, which each may take for an erase.
-   */
-  function inTurn<T>(act: () => Promise<T>): Promise<T> {
-    const turn = acts.then(act);
-    acts = turn.catch(() => {});
-    return turn;
-  }
-
   // MARK: the connection
 
   function startConnection(
@@ -343,16 +352,14 @@ export function createPairing(env: LinkEnvironment): Pairing {
     options: Pick<RelayOptions, "enrol" | "recover"> = {},
   ): void {
     if (shutDown) return;
-    const store = opened().openLink({
-      signing: publicKey(SIGN),
-      receiving: publicKey(RECEIVE),
-      relay: next.relay.key,
-    });
-    const mine = { handled: Promise.resolve() } as Run;
+    const { signing, receiving } = deviceKeys();
+    const store = opened().openLink({ signing, receiving, relay: next.relay.key });
+    const mine = { inOrder: serial() } as Run;
     try {
       mine.connection = (env.connect ?? ((o) => new RelayConnection(o)))({
         host: env.host,
         platform: platformMade(),
+        keys: { signing, receiving },
         person: next.person as Bytes, // every stage that connects holds one (`pairing-store.ts`)
         endpoint: { host: next.relay.host, port: next.relay.port, pin: next.relay.key },
         store,
@@ -394,14 +401,14 @@ export function createPairing(env: LinkEnvironment): Pairing {
     await ended;
   }
   const markRemoved = () => end({ is: "removed" });
-  const hostFaulted = (why: string) => end({ is: "fault", kind: "failed", advice: why });
+  const hostFaulted = (why: string) => end(failedPhase(why));
 
   function on(mine: Run, event: RelayEvent): void {
     if (run !== mine) return;
     env.hub.heard(event);
     for (const hook of hooks) hook.heard?.(event);
-    mine.handled = mine.handled
-      .then(async () => {
+    mine
+      .inOrder(async () => {
         if (run !== mine) return;
         await handle(mine, event);
         for (const hook of hooks) {
@@ -455,7 +462,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
         await hostFaulted(event.sentence);
         break;
       case "store-failed":
-        await end({ is: "fault", kind: "failed", advice: STORE_FAILED });
+        await end(failedPhase(STORE_FAILED));
         break;
     }
   }
@@ -527,11 +534,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
   /** The joining screen of a stored join: the string is made again from the kept proof, signed once. */
   function joining(next: PairingState): Phase {
     const platform = platformMade();
-    const device = {
-      kind: "app" as const,
-      signing: publicKey(SIGN),
-      receiving: publicKey(RECEIVE),
-    };
+    const device = deviceKeys();
     const { proof, name = "" } = next;
     const text = proof && pairingString(platform, device, proof, name);
     const read = text?.ok ? inspectPairingString(platform, text.value) : undefined;
@@ -721,13 +724,12 @@ export function createPairing(env: LinkEnvironment): Pairing {
     const taken = new Promise<boolean>((resolve) => {
       settle = resolve;
     });
-    const marked = mine.handled.then(async () => {
+    const marked = mine.inOrder(async () => {
       if (!(await taken) || run !== mine || now().is !== "enrolling") return;
       // A refusal before this one says nothing of the new secret.
       [refused, secretRetyped] = [false, true];
       setPhase({ is: "enrolling", asksSecret: false });
     });
-    mine.handled = marked;
     let retyped = false;
     try {
       const { signed, sig } = genesis;
@@ -829,6 +831,8 @@ export function createPairing(env: LinkEnvironment): Pairing {
     save,
     phase: now,
     setPhase,
+    failed,
+    deviceKeys,
     get isShutDown() {
       return shutDown;
     },
@@ -910,7 +914,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       dropAsks();
       stopping = (async () => {
         await stopConnection();
-        await turns; // an erase in hand finishes on open stores
+        await serially(async () => {}); // an erase in hand finishes on open stores
         platform?.erase();
         stores?.close();
         stores = undefined;

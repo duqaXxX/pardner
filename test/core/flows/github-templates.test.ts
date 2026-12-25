@@ -163,7 +163,7 @@ test("a gh that is missing, signed out, failing, printing too much or printing n
     fill(texts.GITHUB_RUN_FAILED, { code: 1, line: "boom" }),
   );
   gh.behave({ api: { flood: "stdout" } });
-  assert.equal(refused(await templates()), fill(texts.GITHUB_RUN_TOO_LARGE, { size: 16 }));
+  assert.equal(refused(await templates()), "gh printed more than 16 MB and was stopped.");
   for (const stdout of ["", "not json", "[]", '{"data":{"repository":null}}', '{"errors":[]}']) {
     gh.behave({ api: { stdout } });
     assert.equal(refused(await templates()), texts.GITHUB_RUN_UNREADABLE, stdout);

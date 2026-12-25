@@ -1,12 +1,13 @@
 /**
  * What the person does in a set-up window and the run of its button (plan P6, section 4): each
  * word goes as a control prompt after the bot answered the one before, a refusal stops there and what was taken stays; Plan with bypass that
- * the bot did not take as both ends with plan on and the run failed. The composing windows
- * hold the message of a first set-up: `started` is where the message was taken, `done` where it sent it, `failed` where it put it back,
- * and a window closed halfway is told by the main process.
+ * the bot did not take as both ends with plan on and the run failed. The main process holds the
+ * message of a first set-up: `started` is where it takes it, `done` where it sends it, `failed` where it puts it back,
+ * and it puts it back itself when the window closes halfway.
  */
 
 import type { Device, HostApi, Sent } from "../../../host-interface.ts";
+import { closeWindow } from "../../shared/host.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
@@ -15,10 +16,11 @@ import {
   type SessionChoice,
   SessionWord,
   type Switches,
-  settleChoice,
   withSwitches,
 } from "../../shared/reading/session-settings.ts";
+import { held } from "../../shared/store.ts";
 import { notSentWords, SEND_FAILED } from "../cards/not-sent.ts";
+import { chosen } from "./choice.ts";
 import {
   NEW_SETUP,
   type SetupState,
@@ -60,17 +62,13 @@ function refusalOf(word: string, answer: Message, name: string): string | undefi
 export function botSetup(target: SetupTarget, door: SetupDoor) {
   const { channel, bot } = target;
   const { host, world } = door;
-  const listeners = new Set<() => void>();
-  let state: SetupState = NEW_SETUP;
+  const state = held<SetupState>(NEW_SETUP);
   let stopped = false;
   let wake: (() => void) | undefined;
 
-  const put = (change: Partial<SetupState>) => {
-    state = { ...state, ...change };
-    for (const listener of [...listeners]) listener();
-  };
-  const view = () => setupView(target, world.get(), state);
-  const kept = () => state.start ?? startOf(target, world.get());
+  const { put } = state;
+  const view = () => setupView(target, world.get(), state.get());
+  const kept = () => state.get().start ?? startOf(target, world.get());
   const step = async (name: "started" | "done" | "failed") => {
     if (target.mode === "first") await host.setupStep({ step: name }).catch(() => {});
   };
@@ -140,15 +138,12 @@ export function botSetup(target: SetupTarget, door: SetupDoor) {
     // The form stays off: the window closes, and the step is said before the main process says `closed`.
     await step("done");
     // A screen left while the step was out is closed already: a late close would end the one after it (the phone).
-    if (!stopped) await host.closeWindow();
+    if (!stopped) closeWindow(host);
   }
 
   return {
-    snapshot: () => state,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    snapshot: state.get,
+    subscribe: state.subscribe,
     /** The field's text; typing takes back what the last try answered. */
     type(text: string) {
       if (text === view().folder) put({ problem: undefined });
@@ -156,15 +151,14 @@ export function botSetup(target: SetupTarget, door: SetupDoor) {
     },
     /** A click on a listed folder. */
     pick(path: string) {
-      if (state.progress !== "editing") return;
+      if (state.get().progress !== "editing") return;
       put({ typed: path, picked: path, start: kept(), problem: undefined });
     },
     choose(change: Partial<SessionChoice>) {
       const { editing, pickersOff, choice } = view();
       if (!editing || pickersOff !== undefined) return;
-      const next = { ...choice, ...change };
       const models = world.get().reading.profiles.get(bot)?.models ?? [];
-      put({ draft: change.model === undefined ? next : settleChoice(models, next) });
+      put({ draft: chosen(models, choice, change) });
     },
     /** A pick of Mode or of Bypass: the other switch stays as it is. */
     flip(change: Partial<Switches>) {

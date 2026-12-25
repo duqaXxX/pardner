@@ -146,13 +146,6 @@ export interface TaskUpdate {
    */
   readonly step?: true;
   /**
-   * Null on every line the core hands to a sink. A provider that shows a run of calls as
-   * counts folds the lines itself and sets this on the lines it makes:
-   * what replaces the line once the reply's body has ended; empty removes it. A run's line that
-   * lists commands (`details`) keeps null: it stays, to be opened on them.
-   */
-  readonly folded: string | null;
-  /**
    * When a call the terminal times began (a shell command), in seconds on the clock the chat is
    * built with as `ChatContext.steady`; null for every other call. A task's line that a call launched keeps the call's start,
    * and a compaction's line carries its own. A chat that shows how long the call has run reads
@@ -286,7 +279,7 @@ export interface ChatCapabilities {
   readonly acknowledgement: boolean;
   /** `ThreadChat.showActivity` and `activityRefused`. */
   readonly activityLine: boolean;
-  /** `ChatProvider.openFile` and `ThreadChat.share`. */
+  /** `ThreadChat.share`. */
   readonly fileUpload: boolean;
   /** `ThreadChat.offer`: a list with a control per row, posted in a session's thread. */
   readonly threadLists: boolean;
@@ -301,21 +294,12 @@ export interface ChatCapabilities {
    * no channel or thread on the chat's word and logs nothing about it.
    */
   readonly lookups: boolean;
-  /**
-   * `ThreadChat.fold` and `Reply.posted`: the chat rewrites a message of the daemon's into one
-   * collapsed element that keeps what the message showed.
-   */
-  readonly messageFold: boolean;
   /** `ChatProvider.tagThread`. */
   readonly threadTags: boolean;
   /** `ChatProvider.pinThread`. */
   readonly threadPins: boolean;
   /** `ChatProvider.titleThread`. */
   readonly threadTitles: boolean;
-  /** `ChatProvider.deleteThread`. */
-  readonly threadDelete: boolean;
-  /** `ChatProvider.cleanChannel`. */
-  readonly channelClean: boolean;
   /** `ChannelChat.open`. */
   readonly threadOpen: boolean;
   /** `ChatProvider.suggestCommands`. */
@@ -455,7 +439,8 @@ export interface Reply extends ReplySink {
   readonly overtaken: boolean;
   /**
    * The messages of the thread this reply has posted so far, oldest first, a closing or turn-end message
-   * message included; none while it has written nothing. Present with `messageFold`.
+   * message included; none while it has written nothing. Present on the replies of a thread
+   * that has `ThreadChat.fold`.
    */
   posted?(): readonly MessageId[];
   /**
@@ -488,9 +473,10 @@ export type OpenMessageChange = (old: MessageId | null, fresh: MessageId | null)
 export interface ThreadChat {
   /**
    * What still runs in the thread, drawn above the turn-end message under its last reply at rest; null
-   * removes it. Takes effect at once and is written with that reply's next write.
+   * removes it. Takes effect at once and is written with that reply's next write. Present for a
+   * chat that draws the list: without it the core builds none.
    */
-  showRunning(list: RunningList | null): void;
+  showRunning?(list: RunningList | null): void;
   /**
    * A new reply in the thread. It writes nothing until it is given something to show.
    * `onOpenMessage` is told which of its messages a crash would leave unfinished. `prompt` is the
@@ -570,8 +556,8 @@ export interface ThreadChat {
    * Rewrites a message of the daemon's in this thread into one collapsed element titled `title`
    * that holds what the message showed, as text: the controls of the message, if any, are gone.
    * Nothing is deleted. Resolves with false, and changes nothing, when the message cannot be read
-   * or rewritten (it is gone, or the chat refused); never rejects for that. Present with
-   * `messageFold`.
+   * or rewritten (it is gone, or the chat refused); never rejects for that. Present for a chat
+   * that can, together with `Reply.posted`.
    */
   fold?(message: MessageId, title: string): Promise<boolean>;
   /**
@@ -920,14 +906,13 @@ export type ListPick =
     }
   /**
    * The control that installs `version`, the one the control names. `list` is the message of the
-   * offer it was pressed on, and `channel` its channel; both null when the control is the one on
-   * the chat's own page, which has no message.
+   * offer it was pressed on, and `channel` its channel.
    */
   | {
       readonly type: "update";
-      readonly channel: string | null;
+      readonly channel: string;
       readonly version: string;
-      readonly list: MessageId | null;
+      readonly list: MessageId;
     }
   /** The control of a file of a diff list: `path` as the row carried it, which is untrusted. */
   | {
@@ -1178,7 +1163,7 @@ export type AgentPanelEntry =
   | {
       readonly is: "call";
       readonly id: string;
-      readonly line: Omit<TaskUpdate, "id" | "name" | "folded">;
+      readonly line: Omit<TaskUpdate, "id" | "name">;
     };
 
 /** The details of a subagent's run; a fact the agent does not say is absent. */
@@ -1840,12 +1825,6 @@ export interface ChatInbound {
  */
 export type Presence = "gone" | "there" | "no answer";
 
-/** The list of every session the chat shows on a page of its own. */
-export interface SessionIndex {
-  /** The sessions of `changed` are no longer as shown; with none given, any may be. Never waits. */
-  refresh(changed?: Iterable<ThreadRef>): void;
-}
-
 /**
  * What `ChatProvider.resume` answers. With `handled` the chat holds the prompts as open again, and
  * the core calls it once: with `answer` true once the work that goes on for them ended, false when
@@ -1904,17 +1883,10 @@ export interface ChatProvider {
    */
   threadState?(ref: ThreadRef): Promise<Presence>;
   /**
-   * The chat's own control that runs the cleanup at once, named for the owner as the subject of
-   * a sentence in a notice (for example `Refresh on the sessions page`); absent when the chat offers none.
-   */
-  readonly cleanupControl?: string;
-  /**
    * The mark a root carries for `status`, written for a reference, so that a line about a session
    * shows what its thread shows. Present with `rootStatus`.
    */
   statusMark?(status: SessionStatus): string;
-  /** The chat's index of the sessions. A chat with none leaves it out, and nothing asks for one. */
-  readonly index?: SessionIndex;
   /**
    * The account the agent reported when a session connected, null when it does not say. A chat
    * that shows its bot's account to the bot's members takes it; one that does not leaves it out.
@@ -1967,11 +1939,6 @@ export interface ChatProvider {
    */
   readonly botState?: BotStateSink;
   /**
-   * `/open` typed in a session's thread: offers the files of `folder`, or shares the one
-   * `target` names, into the thread. Present with `fileUpload`.
-   */
-  openFile?(ref: ThreadRef, folder: string, target: string): Promise<void>;
-  /**
    * The most bytes `ThreadChat.share` takes as one file; the core shares nothing larger and tells
    * the owner. Present with `fileUpload`.
    */
@@ -2012,21 +1979,6 @@ export interface ChatProvider {
    */
   publishTitle?(ref: ThreadRef, title: string): Promise<boolean>;
   /**
-   * `/delete-thread` typed in an idle session's thread, or in a thread with no session (the core
-   * checks the channel is bound and no delete runs; the provider decides whether such a thread is
-   * the daemon's, and refuses otherwise): asks the owner alone to confirm, and on
-   * their yes deletes the thread's messages and forgets the thread, as the chat's index deletes
-   * one; a no leaves everything as it was. Resolves once the question is shown. Present with
-   * `threadDelete`.
-   */
-  deleteThread?(ref: ThreadRef): Promise<void>;
-  /**
-   * `/clean-channel` typed in a channel: asks the owner alone to confirm, and on their yes deletes
-   * its threads not in use or kept by the owner, and what sits outside them; the sessions stay. A no
-   * leaves everything as it was. Resolves once the question is shown. Present with `channelClean`.
-   */
-  cleanChannel?(channel: string): Promise<void>;
-  /**
    * A `/word` that is no command of the daemon's or the session's, typed in `ref`: shows the
    * owner alone, in the thread, a field holding exactly `typed` and the commands it could mean,
    * each a control that puts its `text` in the field. What the owner sends from the field is
@@ -2061,6 +2013,6 @@ export interface ChatProvider {
    * be dropped; a reply still writes, since the sessions end theirs after this.
    */
   stop(): Promise<void>;
-  /** After every session closed: what the chat shows of them is written one last time. */
+  /** After every session closed: the chat lets go of what their replies still wrote with. */
   close(): Promise<void>;
 }

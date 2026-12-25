@@ -1,4 +1,4 @@
-/** What a panel shows of a bot's refusal: its sentence, another device's text. */
+/** What a panel and the viewer show of a bot's refusal: its sentence, another device's text. */
 import { Runs } from "../../shared/markdown/inline.tsx";
 import { inlines } from "../../shared/markdown/inline-parser.ts";
 import { exceedsCharacters, shownInProse } from "../../shared/markdown/marks.ts";

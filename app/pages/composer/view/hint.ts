@@ -3,7 +3,7 @@
  * the next prompt in a session's thread. Pure: the words are text for the field's attributes, never markup.
  */
 import { shownInProse } from "../../shared/markdown/marks.ts";
-import { botName, channelName } from "../../shared/reading/naming.ts";
+import { channelName, shownBot } from "../../shared/reading/naming.ts";
 import { availabilityOf, sessionBot } from "../model/availability.ts";
 import { botChoices } from "../model/bots.ts";
 import type { Place } from "../model/place.ts";
@@ -36,10 +36,9 @@ export function suggestionOf(
   return suggestion({ place, reading, devices }, state.text, rowsOf(place, state, world));
 }
 
-/** A bot as the list and the chip name it (the list's own name while the bot is active), as text for the field. */
-export function botShown(place: Place, world: World, bot: string): string {
-  const choices = botChoices({ place, reading: world.reading, devices: world.devices });
-  return shownInProse(choices.find((one) => one.id === bot)?.shown ?? botName(bot, world.reading));
+/** A bot as the list and the chip name it, as text for the field. */
+export function botShown(world: World, bot: string): string {
+  return shownInProse(shownBot(bot, world.reading));
 }
 
 /** The words of the empty field: with ticked items, a request about them; else the channel's name (and how to reach a bot while none is named and one can be), or the thread's bot. */
@@ -58,7 +57,7 @@ export function placeholderOf(place: Place, state: ComposerState, world: World):
       : (() => {
           const bot = sessionBot(where);
           return availabilityOf(where).is === "ready" && bot
-            ? `Reply to ${botShown(place, world, bot.id)}`
+            ? `Reply to ${botShown(world, bot.id)}`
             : "Reply in the thread";
         })();
   return shownInProse(words);

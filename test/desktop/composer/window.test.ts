@@ -173,7 +173,7 @@ test("opening the window sets what was typed first, so that the window's page re
   const r = rig();
   const controller = await r.loaded();
   // Typed, and the frame that would set it has not come.
-  controller.edit({ read: () => shows({ text: "half a sentence" }), empty: false });
+  controller.edit({ read: () => shows({ text: "half a sentence" }) });
   r.composers.expand?.(CHANNEL_PLACE);
   assert.deepEqual(r.log, ["setDraft half a sentence", `expand ${CHANNEL_ID}`]);
 });

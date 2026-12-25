@@ -16,7 +16,6 @@ function model(value: string): ModelInfo {
     isDefault: false,
     resolvedModel: null,
     displayName: value,
-    description: null,
     supportsEffort: false,
     supportedEffortLevels: [],
   };

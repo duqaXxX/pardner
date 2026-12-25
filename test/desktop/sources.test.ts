@@ -11,6 +11,9 @@
  *   one stylesheet and a colour is written in one, so that the pointing hand and the themes have
  *   one place each.
  *
+ * And #698's: the declarations every page shares are written in `shared/base.css`, and the drawings in
+ * `shared/icons.tsx`, but for the places each rule names.
+ *
  * And one of the iPhone app design (M1, M2): what the phone's JavaScriptCore contexts run names no
  * global they lack. The type check of `app/tsconfig.phone.json`, which has the language alone, refuses
  * every name but the two the language's own types keep, and those are refused here.
@@ -22,10 +25,19 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { builtinModules } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import { test } from "node:test";
-import { blank } from "../support/source-scan.ts";
+import {
+  closure,
+  codeOf,
+  engineNeutral,
+  found,
+  isNodeOrElectron,
+  MODULE_SPECIFIER,
+  pageStorage,
+  type Rule,
+  withoutComments,
+} from "../support/source-rules.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const DESKTOP = join(ROOT, "desktop");
@@ -45,50 +57,14 @@ function files(folder: string): string[] {
   });
 }
 
-/** A source text without its comments, with strings, templates and markup as written. */
-function withoutComments(path: string, source: string): string {
-  if (path.endsWith(".css")) return source.replace(/\/\*[\s\S]*?\*\//g, " ");
-  if (path.endsWith(".html")) return source.replace(/<!--[\s\S]*?-->/g, " ");
-  return blank(source, { keepText: true });
-}
-
-/** A source text without its comments and the insides of its strings: what the code names. */
-function codeOf(path: string, source: string): string {
-  return /\.(?:tsx?|jsx?|mjs|cjs)$/.test(path) ? blank(source) : withoutComments(path, source);
-}
-
-type Rule = (path: string, source: string) => string[];
-
-/** The words of `words` that appear in the comment-free text, each as the one place it is found. */
-function found(text: string, words: readonly RegExp[]): string[] {
-  return words.flatMap((word) => (word.test(text) ? [String(word)] : []));
-}
-
-const MODULE_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]([^"'`]+)["'`]/g;
-
-function isNodeOrElectron(specifier: string): boolean {
-  const first = specifier.split("/")[0] ?? "";
-  return (
-    specifier.startsWith("node:") ||
-    first === "electron" ||
-    (!specifier.startsWith(".") && builtinModules.includes(first))
-  );
-}
-
-/** 3.4: no import of Electron or Node, no free use of `electron`, `process` or `require`. */
-export const engineNeutral: Rule = (path, source) => {
-  const text = withoutComments(path, source);
-  const imports = [...text.matchAll(MODULE_SPECIFIER)]
-    .map((match) => match[1] as string)
-    .filter(isNodeOrElectron)
-    .map((specifier) => `imports ${specifier}`);
-  const names = found(codeOf(path, source), [
-    // Not a property name (`{ process: 1 }`), not a member (`item.process`).
-    /(?<![\w$.])(?:process|require|electron)\b(?!\s*:)/i,
-    /\b(?:window|globalThis|self)\s*\.\s*(?:process|require|electron)\b/i,
+/**
+ * #696: `HostApi` holds every method of the contract, so a part typed with it may call what its window may not: it is named
+ * only to pick from it, or indexed.
+ */
+export const wholeHost: Rule = (path, source) =>
+  found(codeOf(path, source).replace(/^import\b[^;]*;/gm, " "), [
+    /(?<!\bPick<\s*)\bHostApi\b(?!\s*\[)/,
   ]);
-  return [...imports, ...names];
-};
 
 /** 3.4: what WebKit lacks before Safari 27 or 26.2, in CSS, in a style object or as an event. */
 export const webkitGaps: Rule = (path, source) =>
@@ -108,16 +84,6 @@ export const htmlSinks: Rule = (path, source) =>
     /srcdoc/i, // also React's `srcDoc`
     /\beval\b/,
     /\bFunction\s*\(/,
-  ]);
-
-/** 4.3: nothing in the engine's storage. */
-export const pageStorage: Rule = (path, source) =>
-  found(withoutComments(path, source), [
-    /localStorage/,
-    /sessionStorage/,
-    /indexedDB/i,
-    /\bcaches\b/,
-    /document\s*\.\s*cookie\b/,
   ]);
 
 /** The stylesheet that sets `cursor` (the pointing hand rule). */
@@ -363,6 +329,31 @@ test("no page keeps anything in the engine's storage", () => {
   assert.deepEqual(refused(pageStorage, PAGES), []);
 });
 
+// #696
+
+test("the whole contract as the type of a host is refused", () => {
+  assertRefuses(wholeHost, "a.ts", "declare const window: { host: HostApi };");
+  assertRefuses(wholeHost, "a.ts", "export function start(host: HostApi) {}");
+  assertRefuses(wholeHost, "a.tsx", "function Head(props: { host: HostApi }) {}");
+  assertRefuses(wholeHost, "a.ts", "export type TextHost = HostApi;");
+  assertRefuses(wholeHost, "a.ts", "const host: Partial<HostApi> = {};");
+  assertRefuses(wholeHost, "a.ts", "type Host = Pick<Other, keyof HostApi>;");
+  assert.deepEqual(
+    wholeHost(
+      "a.ts",
+      'import type { HostApi } from "h";\n' +
+        'type A = Pick<HostApi, "openLink"> & Partial<\n  Pick<HostApi, "drop">\n>;\n' +
+        'type B = Parameters<HostApi["setPrefs"]>[0];\n' +
+        "// a whole HostApi",
+    ),
+    [],
+  );
+});
+
+test("a page types its host by what it calls, or by its window's kind", () => {
+  assert.deepEqual(refused(wholeHost, PAGES), []);
+});
+
 // B4
 
 test("a `cursor` set outside the base stylesheet is refused", () => {
@@ -597,29 +588,6 @@ export const hostNeutral: Rule = (path, source) => [
     .map((specifier) => `imports ${specifier}`),
 ];
 
-// An import or a re-export that runs: not `import type`, and not one whose every name is a `type`.
-const RUNTIME_IMPORT =
-  /(?:^|\n)\s*(?:import|export)\s+(?!type\s)([^;'"]*?\bfrom\s+)?["']([^"']+)["']/g;
-
-/** The files a script holds: `entry` and every file its imports run, each once; a package is named. */
-function closure(entry: string): { files: string[]; packages: string[] } {
-  const seen = new Set<string>();
-  const packages: string[] = [];
-  const queue = [entry];
-  for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
-    if (seen.has(file)) continue;
-    seen.add(file);
-    const text = blank(readFileSync(file, "utf8"), { keepText: true });
-    for (const [, clause = "", specifier = ""] of text.matchAll(RUNTIME_IMPORT)) {
-      const named = /^\{([^}]*)\}\s*from\s+$/.exec(clause)?.[1]?.split(",");
-      if (named?.every((name) => /^\s*(?:type\s|$)/.test(name))) continue;
-      if (specifier.startsWith(".")) queue.push(join(dirname(file), specifier));
-      else packages.push(`${relative(ROOT, file)} imports ${specifier}`);
-    }
-  }
-  return { files: [...seen], packages };
-}
-
 test("the phone's scripts are type-checked with the language alone, and `typecheck` runs it", () => {
   const config = JSON.parse(readFileSync(join(APP, "tsconfig.phone.json"), "utf8")) as {
     compilerOptions: { types?: string[]; lib?: string[] };
@@ -697,10 +665,144 @@ test("no script of the desktop holds the codec of the phone's two contexts", () 
   for (const [entry, held] of [
     ["desktop/link-node/main.ts", "app/link/main.ts"],
     ["desktop/main/index.ts", "app/main/link-client.ts"],
-    ["desktop/preload/index.ts", "desktop/preload/index.ts"],
+    ["desktop/preload/index.ts", "app/window-host.ts"],
   ] as const) {
     const { files } = closure(join(ROOT, entry));
     assert.ok(files.includes(join(ROOT, held)), `${entry}: ${held}`);
     assert.ok(!files.includes(join(ROOT, "app", "codec.ts")), entry);
   }
+});
+
+// #698
+
+/** The drawings' file. */
+const ICONS = join(PAGES, "shared", "icons.tsx");
+
+const declares = (body: string, property: string, value: string) =>
+  new RegExp(String.raw`(?<![\w-])${property}\s*:\s*(?:${value})\s*(?:!important\s*)?;`).test(body);
+
+/**
+ * The declarations `shared/base.css` writes once: a button's three resets together, a cut line's three together, and the
+ * focus ring. One entry for each rule of a stylesheet that writes them again.
+ */
+export const sharedDeclarations: Rule = (path, source) => {
+  if (path === BASE_CSS || !path.endsWith(".css")) return [];
+  const rules = withoutComments(path, source).matchAll(/([^{};]+)\{([^{}]*)\}/g);
+  return [...rules].flatMap(([, selector = "", declarations = ""]) => {
+    const body = `;${declarations};`;
+    const name = selector.trim().replace(/\s+/g, " ");
+    return [
+      ...(declares(body, "padding", "0") &&
+      declares(body, "border", "0|none") &&
+      declares(body, "background", "none|transparent")
+        ? [`${name}: reset`]
+        : []),
+      ...(declares(body, "overflow", "hidden") &&
+      declares(body, "text-overflow", "ellipsis") &&
+      declares(body, "white-space", "nowrap")
+        ? [`${name}: cut`]
+        : []),
+      ...(/(?<![\w-])outline\s*:\s*2px\s+solid/.test(body) ? [`${name}: ring`] : []),
+    ];
+  });
+};
+
+/** A drawing written outside the drawings' file: once for each file that writes one. */
+export const svgOutsideIcons: Rule = (path, source) =>
+  path === ICONS || !/\.(?:tsx?|jsx?|html)$/.test(path)
+    ? []
+    : found(withoutComments(path, source), [/<svg\b/]).map(() => "svg");
+
+/** The rules that still write a shared declaration, as `<stylesheet under app/pages> <selector>: <which>`. */
+const STILL_WRITTEN = [
+  "composer/view/composer.css .pd-send-to-pick select: reset",
+  "composer/view/composer.css .pd-send-to-pick:has(select:focus-visible): ring",
+  "panels/files/files.css .pd-files-field input: reset",
+  "panels/github/card-frame.css .pd-github-card-line > *: cut",
+  "phone/phone.css .phone-sheet: reset",
+  "requests/cards/card.css .pd-card:focus: ring",
+  "requests/setup/setup.css .pd-setup-modes input:focus-visible + span: ring",
+  "settings/settings.css .pd-choice label:has(input:focus-visible): ring",
+  "shared/markdown/view.css .pd-md-table-open:focus-visible::after: ring",
+  "shell/bar/search-field.css .pd-search-field input: reset",
+];
+
+/** The files that still hold a drawing of their own, under `app/pages`. */
+const OWN_DRAWINGS = ["shared/files/files.tsx", "shared/logo.tsx", "shared/usage/boxes.tsx"];
+
+test("a shared declaration written again, or a drawing outside the icons' file, is refused", () => {
+  const reset = "padding: 0; border: 0; background: none;";
+  assertRefuses(sharedDeclarations, "a.css", `.a { ${reset} }`);
+  assertRefuses(sharedDeclarations, "a.css", ".a{padding:0;border:none;background:transparent}");
+  assertRefuses(
+    sharedDeclarations,
+    "a.css",
+    "@media (width > 1px) {\n  .a,\n  .b {\n    overflow: hidden;\n    text-overflow: ellipsis;\n    white-space: nowrap;\n  }\n}",
+  );
+  assertRefuses(sharedDeclarations, "a.css", ".a:focus-visible { outline: 2px solid var(--x); }");
+  assertRefuses(sharedDeclarations, "a.css", `.a { ${reset} outline: 2px solid red }`, 2);
+  for (const other of [
+    ".a { padding: 0 8px; border: 0; background: none; }",
+    ".a { padding: 0; border: 0; }",
+    ".a { overflow: hidden; text-overflow: ellipsis; white-space: pre; }",
+    ".a { outline: none; outline-offset: 2px; }",
+    `/* .a { ${reset} } */`,
+  ])
+    assert.deepEqual(sharedDeclarations("a.css", other), [], other);
+  assert.deepEqual(sharedDeclarations(BASE_CSS, `.a { ${reset} }`), []);
+  assertRefuses(svgOutsideIcons, "a.tsx", 'const Mark = () => <svg viewBox="0 0 1 1" />;');
+  assertRefuses(svgOutsideIcons, "a.html", "<svg></svg>");
+  assert.deepEqual(svgOutsideIcons(ICONS, "<svg />"), []);
+  assert.deepEqual(svgOutsideIcons("a.ts", "// no <svg> here"), []);
+});
+
+/** What `rule` refuses in the pages, each as its file under `app/pages` and what it found. */
+const inPages = (rule: Rule) =>
+  refused(rule, PAGES)
+    .map((entry) => entry.replace(`${relative(ROOT, PAGES)}/`, "").replace(": ", " "))
+    .sort();
+
+test("the pages write the shared declarations and their drawings only where named", () => {
+  assert.deepEqual(inPages(sharedDeclarations), [...STILL_WRITTEN].sort());
+  assert.deepEqual(inPages(svgOutsideIcons), [...OWN_DRAWINGS.map((path) => `${path} svg`)].sort());
+});
+
+// #699
+
+/** What one file of the pages owns, written nowhere else: a store's listeners, the page's root and its `window.host`. */
+const OWNED = [
+  {
+    what: "a set of listeners",
+    written: /\bSet<\(\) => void>/,
+    owners: ["shared/store.ts", "shared/reading/store.ts", "panels/exchange/exchange.ts"],
+  },
+  {
+    what: "the page's root",
+    written: /getElementById\(\s*["'`]root["'`]/,
+    owners: ["shared/page.ts"],
+  },
+  {
+    what: "the window's host",
+    written: /\bdeclare\s+(?:const|let|var)\s+window\b/,
+    owners: ["shared/host.ts"],
+  },
+] as const;
+
+/** A store, an entry or a host of a page's own, beside the shared one. */
+export const ownedElsewhere: Rule = (path, source) =>
+  OWNED.flatMap(({ what, written, owners }) =>
+    owners.some((owner) => path === join(PAGES, owner)) ||
+    !written.test(withoutComments(path, source))
+      ? []
+      : [what],
+  );
+
+test("a store, an entry or a host of a page's own is refused", () => {
+  assertRefuses(ownedElsewhere, "a.ts", "const listeners = new Set<() => void>();");
+  assertRefuses(ownedElsewhere, "a.ts", "let heard: Set<() => void>;");
+  assertRefuses(ownedElsewhere, "a.tsx", 'createRoot(document.getElementById("root"));');
+  assertRefuses(ownedElsewhere, "a.ts", 'declare const window: { host: HostOf<"main"> };');
+  assertRefuses(ownedElsewhere, join(DESKTOP, "shared", "store.ts"), "new Set<() => void>()");
+  assert.deepEqual(ownedElsewhere("a.ts", "new Set<Hex>(); // a Set<() => void>"), []);
+  assert.deepEqual(refused(ownedElsewhere, PAGES), []);
 });

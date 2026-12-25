@@ -4,10 +4,17 @@
  * a bot restarted mid-fetch reads the prompt again, and every end of a get but a drop is `undefined`.
  */
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
+import { relayChat } from "../../../src/chat/relay/module.ts";
+import type { ChatInbound, InboundMessage } from "../../../src/chat/seam.ts";
+import type { ChatContext } from "../../../src/core/port.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
+import { until } from "../../relay/bot-rig.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { fill } from "../../relay/world.ts";
+import { PLAIN_CAPABILITIES } from "../../support/plain-agent.ts";
+import { png } from "../../support/png.ts";
 import { hop } from "./hop.ts";
 import { botOn, incarnation, rig, waiting } from "./relay-rig.ts";
 
@@ -177,6 +184,53 @@ test(
       assert.equal(await b.connection.getBlob(id, 116), undefined, "and takes no more");
     } finally {
       await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "the module applies the context's image limits to a prompt's files: an image within them reaches the core",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const picture = png(20, 10);
+    const context = {
+      variables: {
+        RELAY_ADDRESS: `127.0.0.1:${r.port}`,
+        RELAY_KEY: Buffer.from(r.relayKey).toString("hex"),
+        RELAY_OWNER: Buffer.from(r.alice.id).toString("hex"),
+        PARDNER_BOT_HANDLE: "wired",
+      },
+      configDir: r.dir,
+      scratchDir: join(r.dir, "uploads"),
+      images: PLAIN_CAPABILITIES.images,
+    } as unknown as ChatContext;
+    const messages: InboundMessage[] = [];
+    let told = 0;
+    const core = {
+      message: async (m: InboundMessage) => {
+        messages.push(m);
+      },
+      caughtUp: async () => {
+        told++;
+      },
+    } as unknown as ChatInbound;
+    const provider = await relayChat().build(context);
+    try {
+      await provider.start(core);
+      await until(() => told === 1, "the catch-up");
+      await r.send({ to: r.botId, incarnation: await r.incarnation() }, { text: "see" }, [
+        { bytes: picture, type: "image/png", name: "s.png" },
+      ]);
+      await until(() => messages.length === 1, "the prompt");
+      assert.deepEqual(await messages[0]?.content(), [
+        { type: "text", text: "see" },
+        { type: "image", mediaType: "image/png", data: Buffer.from(picture).toString("base64") },
+      ]);
+    } finally {
+      await provider.stop();
+      await provider.close();
       await r.stop();
     }
   },

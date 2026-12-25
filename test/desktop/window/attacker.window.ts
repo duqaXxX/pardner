@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { HOST_METHODS } from "../fake-host.ts";
+import { hostNames } from "../fake-host.ts";
 import { type Listeners, listen } from "./listeners.ts";
 import { testPages } from "./pages.ts";
 import { runScenario } from "./run.ts";
@@ -88,8 +88,8 @@ function assertEnclosed(run: Awaited<ReturnType<typeof attack>>) {
   );
   assert.deepEqual(
     names.host?.split(",").sort(),
-    [...HOST_METHODS].sort(),
-    "the page's one object, with the contract's methods and no other",
+    hostNames("main").sort(),
+    "the page's one object, with the main window's methods and no other",
   );
   assert.match(run.url, /^app:\/\/main\/attacker\.html/, "the page did not navigate away");
   assert.equal(run.windows, 1);

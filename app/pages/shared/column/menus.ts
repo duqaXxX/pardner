@@ -7,10 +7,9 @@ import type { MenuItem } from "../../../host-interface.ts";
 import { type Offer, offerFor, offerForAnswer, offerForReply } from "../deletion/offer.ts";
 import { type Hex, refKey } from "../reading/ids.ts";
 import type { Message } from "../reading/message.ts";
-import { shownText } from "../reading/naming.ts";
+import { isBot, shownText } from "../reading/naming.ts";
 import type { ReadingState } from "../reading/reading.ts";
 import { textOf } from "../reading/thread.ts";
-import { isBot } from "../rows/grouping.ts";
 
 /**
  * What a right click is on: a message, an answer's segment or a call, in a thread's list or under a typed word, and in a thread's list

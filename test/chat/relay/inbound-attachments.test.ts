@@ -151,7 +151,7 @@ test("a file the rules refuse stops the message: the owner reads why, in the pro
   assert.equal(r.queued.filter((q) => q.draft.kind === 5).length, 1, "one answer per prompt");
 });
 
-test("the chat applies the limits of the agent the daemon runs, read when the message is", async () => {
+test("the chat applies the limits of the agent the daemon runs", async () => {
   const r = rig();
   const big = [{ bytes: png(500, 500), type: "image/png", name: "big.png" }];
   r.images.limits = PLAIN_CAPABILITIES.images; // smaller than the rules, which pass this image

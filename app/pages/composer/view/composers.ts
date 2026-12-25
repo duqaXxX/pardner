@@ -7,6 +7,7 @@
 import { opensThread, placeKey } from "../../../composer-rules.ts";
 import type { Device, HostApi } from "../../../host-interface.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { joined } from "../../shared/store.ts";
 import { canCommand, stop as stopWord } from "../model/control.ts";
 import type { Place } from "../model/place.ts";
 import type { Claims } from "../model/rows.ts";
@@ -15,7 +16,9 @@ import { createPart, type FieldPart, type PartDeps, type PartHost } from "./fiel
 import type { LinkStore } from "./hooks.ts";
 
 export interface ComposersDeps {
-  host: PartHost & Pick<HostApi, "onComposerChanged" | "moveDraft">;
+  host: PartHost & Pick<HostApi, "onComposerChanged">;
+  /** Moves what one place's draft holds to another's in the main process; only the main window moves a draft. */
+  move?: HostApi["moveDraft"];
   world(): World;
   changes(listener: () => void): () => void;
   frame(run: () => void): () => void;
@@ -45,14 +48,7 @@ export const composerSources = (
     const { devices, channels } = link.get();
     return { reading: reading.snapshot().reading, devices, channels };
   },
-  changes: (listener) => {
-    const offReading = reading.subscribe(listener);
-    const offLink = link.subscribe(listener);
-    return () => {
-      offReading();
-      offLink();
-    };
-  },
+  changes: joined(reading, link),
 });
 
 /** The Stop of a session: whether it can be pressed, and its press. */
@@ -216,7 +212,7 @@ export function createComposers(deps: ComposersDeps): Composers {
       // What either field typed since its last frame is main's first: the move is of main's drafts.
       controllers.get(source)?.flush();
       controllers.get(target)?.flush();
-      void deps.host.moveDraft({ from, to }).catch(() => {});
+      void deps.move?.({ from, to }).catch(() => {});
     },
     drop() {
       for (const controller of controllers.values()) controller.close();

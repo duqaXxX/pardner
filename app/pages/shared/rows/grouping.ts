@@ -6,7 +6,7 @@ import type { Channel } from "../reading/channel.ts";
 import { messageAt } from "../reading/derived.ts";
 import type { Hex } from "../reading/ids.ts";
 import { isNotice, type Message } from "../reading/message.ts";
-import { dated } from "../reading/naming.ts";
+import { calendar, isBot } from "../reading/naming.ts";
 import type { ReadingState } from "../reading/reading.ts";
 import { isWord, showsSummary } from "../reading/thread.ts";
 
@@ -16,15 +16,11 @@ export interface Head {
   readonly time: number;
 }
 
-/** The calendar day of a moment in the machine's time zone, as the day separators read it. */
-const dayOf = (ms: number): number => {
-  const date = new Date(dated(ms));
-  return date.getFullYear() * 10_000 + date.getMonth() * 100 + date.getDate();
-};
-
-/** Whether `head` stands under the head `above`: the same author on the same day. `above` is none when anything else is drawn between, or nothing is. */
+/** Whether `head` stands under the head `above`: the same author on the same day, as the day separators read it. `above` is none when anything else is drawn between, or nothing is. */
 export const joins = (above: Head | undefined, head: Head): boolean =>
-  above !== undefined && above.author === head.author && dayOf(above.time) === dayOf(head.time);
+  above !== undefined &&
+  above.author === head.author &&
+  calendar({})(above.time).day === calendar({})(head.time).day;
 
 /**
  * The positions of the messages that join the one above. `drawsBelow` says a summary or lines stand under a message, `isTinted` that its
@@ -66,10 +62,6 @@ export const channelJoins = (
     },
     (message) => opensThread(message, channel, open),
   );
-
-/** Whether `sender` is a bot: the device log names it one, or it published a profile, which only a bot can. */
-export const isBot = (sender: Hex, reading: ReadingState): boolean =>
-  reading.ownBots.has(sender) || reading.profiles.has(sender);
 
 /** Whether `message` is a bot's notice, which a thread draws as a compact system event: the one rule of its grouping and its drawing. */
 export const isSystemEvent = (message: Message, reading: ReadingState): boolean =>

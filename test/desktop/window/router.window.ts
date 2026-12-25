@@ -22,7 +22,6 @@ test("a page's calls reach the router with their shape, and its listeners hear t
   assert.match(requests.otherKind?.error ?? "", /refused: window:fit \(not allowed\)/);
   assert.equal(requests.recoveryKey?.value, null, "no sheet is showing");
   assert.deepEqual(requests.info?.value && Object.keys(requests.info.value), [
-    "name",
     "version",
     "computerName",
     "userName",

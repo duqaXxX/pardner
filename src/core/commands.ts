@@ -11,6 +11,7 @@ import type { CommandInfo } from "../agent/seam.ts";
 import type { CommandCandidate } from "../chat/seam.ts";
 import { compareCodePoints, PY_SPACE, strip } from "../text.ts";
 import { limitsPage } from "../version.ts";
+import { oneLine } from "./reply/words.ts";
 import * as texts from "./texts.ts";
 
 export interface Help {
@@ -92,7 +93,7 @@ export interface Resume {
 
 export interface Open {
   readonly kind: "open";
-  /** A path or words in one; empty offers a picker. */
+  /** A path, as typed; empty is answered with how the word is used. */
   readonly target: string;
 }
 
@@ -112,14 +113,6 @@ export interface Pin {
 
 export interface Unpin {
   readonly kind: "unpin";
-}
-
-export interface DeleteThread {
-  readonly kind: "delete-thread";
-}
-
-export interface Clean {
-  readonly kind: "clean-channel";
 }
 
 export interface Guide {
@@ -177,8 +170,6 @@ export type Word =
   | Untag
   | Pin
   | Unpin
-  | DeleteThread
-  | Clean
   | Pardner
   | Shell
   | Invalid;
@@ -213,8 +204,6 @@ export const WORD = {
   untag: "untag",
   pin: "pin",
   unpin: "unpin",
-  "delete-thread": "delete-thread",
-  "clean-channel": "clean-channel",
   pardner: "pardner",
   // Typed `!command`: pardner types commands as the terminal does, and the terminal's `!` is its bash mode.
   shell: SHELL_PREFIX,
@@ -228,7 +217,7 @@ export const DESCRIPTION_LIMIT = 100;
  * A thread's tag: 1 to 40 letters, digits, `.`, `_` or `-`, kept as typed. One rule for what
  * `/tag` accepts and for what a chat reads back as a tag.
  */
-export const TAG_NAME = /^[\p{L}\p{N}._-]{1,40}$/u;
+const TAG_NAME = /^[\p{L}\p{N}._-]{1,40}$/u;
 
 /** A mistyped `word` (typed in any case, as `parseCommand` reads it), with the rule it broke. */
 function invalid(word: string, rule: string | null = texts.RULE_NO_ARGUMENT): Invalid {
@@ -239,7 +228,6 @@ function invalid(word: string, rule: string | null = texts.RULE_NO_ARGUMENT): In
 const TRAILING = new RegExp(`[${PY_SPACE}]+$`);
 const STARTS_WITH_SPACE = new RegExp(`^[${PY_SPACE}]`);
 const WORD_AND_REST = new RegExp(`^([^${PY_SPACE}]+)(?:[${PY_SPACE}]+([\\s\\S]*))?$`);
-const RUNS_OF_SPACE = new RegExp(`[${PY_SPACE}]+`);
 
 /**
  * Map a `/word` message to the daemon's own command or a Claude Code passthrough; null when the
@@ -337,11 +325,6 @@ export function parseCommand(text: string, bare: string = text): Command | null 
       return rest === "" ? { kind: "pin" } : invalid(word);
     case "unpin":
       return rest === "" ? { kind: "unpin" } : invalid(word);
-    case "delete-thread":
-      // Anything after it is a mistake: the help shows how it is written, and nothing is deleted.
-      return rest === "" ? { kind: "delete-thread" } : invalid(word);
-    case "clean-channel":
-      return rest === "" ? { kind: "clean-channel" } : invalid(word);
     case "pardner":
       switch (named.toLowerCase()) {
         case "":
@@ -508,17 +491,6 @@ export function refusedInThread(
   return new Set([...own, ...aliases]);
 }
 
-/** `description` on one line, cut at `DESCRIPTION_LIMIT` code points (a unit-wise cut could split an emoji). */
-export function oneLine(description: string): string {
-  const joined = description
-    .split(RUNS_OF_SPACE)
-    .filter((word) => word !== "")
-    .join(" ");
-  const points = Array.from(joined);
-  if (points.length <= DESCRIPTION_LIMIT) return joined;
-  return `${points.slice(0, DESCRIPTION_LIMIT - 1).join("")}…`;
-}
-
 /**
  * `/name hint` written with `code`, the chat's code span (the hint comes from a command file of
  * the repository, so it is shown as typed and whatever it holds stays in the span), and the
@@ -531,7 +503,7 @@ export function commandParts(
   code: (text: string) => string,
 ): [usage: string, description: string] {
   const plain = `${COMMAND_PREFIX}${command.name} ${command.argumentHint}`.replace(TRAILING, "");
-  return [code(plain), oneLine(command.description)];
+  return [code(plain), oneLine(command.description, DESCRIPTION_LIMIT)];
 }
 
 /** A candidate with the other names that run it: they rank the command and are never shown. */
@@ -568,12 +540,11 @@ function distance(a: string, b: string): number {
 // The daemon's words a session's thread refuses (`/bind`, `/unbind`, `/resume`, and `/pardner update` or
 // `restart`, which are what `/pardner` is offered for): a suggestion made in a thread leaves
 // them out.
-const REFUSED_IN_THREAD: ReadonlySet<string> = new Set([
+export const REFUSED_IN_THREAD: ReadonlySet<string> = new Set([
   WORD.bind,
   WORD.unbind,
   WORD.resume,
   WORD.pardner,
-  WORD["clean-channel"],
 ]);
 
 /**
@@ -611,7 +582,7 @@ export function commandPool(
         {
           name,
           usage: usage[1] as string,
-          description: oneLine(described),
+          description: oneLine(described, DESCRIPTION_LIMIT),
           group: "daemon",
           text: bare ? `${COMMAND_PREFIX}${name}` : text(name),
           aliases: [],
@@ -627,7 +598,7 @@ export function commandPool(
       (c): Candidate => ({
         name: c.name,
         usage: `${COMMAND_PREFIX}${c.name} ${c.argumentHint}`.replace(TRAILING, ""),
-        description: oneLine(c.description),
+        description: oneLine(c.description, DESCRIPTION_LIMIT),
         group: "agent",
         text: text(c.name),
         aliases: c.aliases,

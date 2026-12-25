@@ -1,6 +1,5 @@
 /** The Notifications pane (`NotificationsPane`): whether this Mac notifies, and of which kinds. */
-import { useEffect, useState } from "react";
-import type { Results } from "../../host-interface.ts";
+import { useReadOnFocus } from "../shared/read-on-focus.ts";
 import { host } from "./host.ts";
 import { Pane, YesNoRow } from "./pane.tsx";
 import { storePref, usePrefs } from "./source.ts";
@@ -10,17 +9,7 @@ const REFUSAL = "macOS does not allow notifications from Pardner: System Setting
 
 /** Whether macOS refused the last notification, read when the pane shows and when the window comes back. */
 function useRefused(): boolean {
-  const [access, setAccess] = useState<Results["notifications:access"]>();
-  useEffect(() => {
-    const read = () =>
-      void host
-        .notificationAccess()
-        .then(setAccess)
-        .catch(() => {});
-    read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
-  }, []);
+  const [access] = useReadOnFocus(() => host.notificationAccess());
   return access === "refused";
 }
 

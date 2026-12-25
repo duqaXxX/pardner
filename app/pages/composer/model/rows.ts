@@ -4,6 +4,7 @@
  * The join of a call with its outbox item is by name and by content, so that the same inputs always
  * give the same rows and a restart rebuilds them from the outbox alone. What a panel's composer queued is drawn by that composer alone.
  */
+import { KIND_PROMPT, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
 import type { Entry } from "../../../composer-rules.ts";
 import type { ArgOf, OutboxItem } from "../../../host-interface.ts";
 import { parseObject, refKey } from "../../shared/reading/ids.ts";
@@ -93,7 +94,7 @@ export function acknowledgement(
   channel: string,
   item: { kind: number; name?: string },
 ): ArgOf<"channels:acknowledge"> | undefined {
-  return item.name !== undefined && (item.kind === 1 || item.kind === 2)
+  return item.name !== undefined && (item.kind === KIND_TEXT || item.kind === KIND_PROMPT)
     ? { channel, names: [item.name] }
     : undefined;
 }
@@ -106,13 +107,13 @@ const shownText = (fields: Record<string, unknown> | undefined) =>
       : "";
 
 /** The kind of the message an entry sent: a prompt to its bot, or a text. */
-const kindOf = (entry: Entry) => (entry.label === undefined ? 1 : 2);
+const kindOf = (entry: Entry) => (entry.label === undefined ? KIND_TEXT : KIND_PROMPT);
 
 /** Whether an outbox item is this place's to draw: a text or a prompt with its thread's key, never a reply, a click on a path or another place's. */
 function drawn(place: Place, item: OutboxItem, fields: Record<string, unknown> | undefined) {
   if (place.panel) return false; // the panel's composer draws only what its own calls queued
-  if (item.re !== undefined || (item.kind !== 1 && item.kind !== 2)) return false;
-  if (item.kind === 2 && fields?.open === true) return false;
+  if (item.re !== undefined || (item.kind !== KIND_TEXT && item.kind !== KIND_PROMPT)) return false;
+  if (item.kind === KIND_PROMPT && fields?.open === true) return false;
   return (item.thread && refKey(item.thread)) === place.thread;
 }
 

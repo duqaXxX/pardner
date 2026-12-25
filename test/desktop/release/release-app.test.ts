@@ -14,11 +14,10 @@ import { makeSigningKey } from "../../../desktop/build/app-signing-key.ts";
 import {
   parseUpdateKeys,
   type ReleaseDeps,
-  type Run,
   releaseApp,
-  versionIsAbove,
   windowRecheck,
 } from "../../../desktop/build/release-app.ts";
+import type { Run } from "../../../desktop/build/release-tools.ts";
 import { MAX_SIZE, openManifest } from "../../../desktop/main/app-manifest.ts";
 import { RELEASE_IDENTIFIER } from "../../../desktop/main/app-updater.ts";
 import { tempDirSync } from "../../support/temp.ts";
@@ -332,6 +331,8 @@ test("a name that is not v<major>.<minor>.<patch> and an Intel Mac refuse before
     "v0.19.0 x",
     "v0.19.0\n",
     "v01.2.3",
+    // A version of 65 characters, one over what a manifest may hold.
+    `v${"1".repeat(61)}.0.0`,
     "--help",
     "",
   ])
@@ -405,21 +406,6 @@ test("a minimum that the signed manifest cannot hold refuses before the download
   await refuses(world({ pkg: pkg({ bot: "0.18.0", relay: "0.17.0-1" }) }), /relay minimum/);
   // Nothing was asked of GitHub's releases before it: the declaration is read first.
   assert.ok(!bot.calls.some((call) => call.startsWith("git show v0.19.0:desktop")));
-});
-
-test("versionIsAbove compares x.y.z by number, and an equal or lower version is not above", () => {
-  for (const [version, previous, above] of [
-    ["0.19.0", "0.18.0", true],
-    ["0.10.0", "0.9.0", true],
-    ["1.0.0", "0.99.99", true],
-    ["0.0.2", "0.0.1", true],
-    ["0.19.0", "0.19.0", false],
-    ["0.18.9", "0.19.0", false],
-    ["0.9.0", "0.10.0", false],
-    ["0.19.0", "1.0.0", false],
-    ["0.19.1", "0.20.0", false],
-  ] as const)
-    assert.equal(versionIsAbove(version, previous), above, `${version} over ${previous}`);
 });
 
 test("a tag below the latest release refuses before the download, naming both; a higher one and a first release are fine", async () => {

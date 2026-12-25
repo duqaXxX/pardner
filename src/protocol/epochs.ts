@@ -1,4 +1,4 @@
-import { bytesEqual, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
+import { bytesEqual, decode, type Reader, refuse, sized, Writer } from "./bytes.ts";
 import {
   activeDevices,
   type DeviceKeys,
@@ -73,7 +73,7 @@ const readHead = (r: Reader): Head => {
   return { length, last: r.b32() };
 };
 function writeSeal(w: Writer, s: EpochSeal): Writer {
-  if (!isBytes(s.sealed) || s.sealed.length !== SEALED) throw new RangeError("a seal is 48 bytes");
+  if (!sized(s.sealed, SEALED)) throw new RangeError("a seal is 48 bytes");
   return w.b32(s.recipient).pk(s.enc).raw(s.sealed);
 }
 const readSeal = (r: Reader): EpochSeal => ({
@@ -148,7 +148,7 @@ export function epochCommitment(
   prev: Bytes | undefined,
   key: Bytes,
 ): Bytes {
-  if (!isBytes(key) || key.length !== 32) throw new RangeError("an epoch key is 32 bytes");
+  if (!sized(key, 32)) throw new RangeError("an epoch key is 32 bytes");
   const info = new Writer()
     .label("commit")
     .b32(channel)
@@ -165,7 +165,7 @@ export function sealEpochKey(
   receiving: Bytes,
   key: Bytes,
 ): Result<EpochSeal> {
-  if (!isBytes(key) || key.length !== 32) throw new RangeError("an epoch key is 32 bytes");
+  if (!sized(key, 32)) throw new RangeError("an epoch key is 32 bytes");
   const sealed = platform.hpkeSeal(receiving, epochSealInfo(channel, prev, recipient), EMPTY, key);
   return sealed.ok ? ok({ recipient, ...sealed.value }) : sealed;
 }
@@ -248,11 +248,7 @@ export function checkEpochEntry(
   const signerLog = logs.get(idKey(e.signerPerson));
   const signer = signerLog && activeDevices(platform, signerLog).get(idKey(e.signerDevice));
   if (!signer) return refused("device");
-  if (
-    !isBytes(signature) ||
-    signature.length !== 64 ||
-    !platform.verify(signer.signing, signed, signature)
-  )
+  if (!sized(signature, 64) || !platform.verify(signer.signing, signed, signature))
     return refused("signature");
   if (e.seq !== epochs.length) return refused("position");
   const last = epochs.at(-1);
@@ -303,11 +299,7 @@ export function checkHistorySeal(
   const known = named ?? (Array.isArray(devices) ? namedDevices(platform, devices) : undefined);
   const maker = known?.get(idKey(decoded.value.maker));
   if (!maker) return { ok: false, rule: "device" };
-  if (
-    !isBytes(signature) ||
-    signature.length !== 64 ||
-    !platform.verify(maker.signing, signed, signature)
-  )
+  if (!sized(signature, 64) || !platform.verify(maker.signing, signed, signature))
     return { ok: false, rule: "signature" };
   return decoded;
 }

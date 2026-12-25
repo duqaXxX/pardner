@@ -12,12 +12,13 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import type { HostApi } from "../../../host-interface.ts";
 import { Field } from "../../form/field.tsx";
 import { FormWindow } from "../../form/form-window.tsx";
 import { LinkQuestion, useAskToOpen } from "../../shared/markdown/link-question.tsx";
 import { shownInProse } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
-import { botName } from "../../shared/reading/naming.ts";
+import { shownBot } from "../../shared/reading/naming.ts";
 import { personName } from "../../shared/reading/reading.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { useReading } from "../../shared/reading/use-reading.ts";
@@ -65,7 +66,13 @@ const Texts = ({ name, about }: { name: string; about: string }) => (
 function Chooser({ list, form }: { list: IssueTemplates; form: IssueForm }) {
   const ask = useAskToOpen();
   const card = (key: string, name: string, about: string, act: () => void) => (
-    <button key={key} type="button" className="pd-issue-card" aria-label={name} onClick={act}>
+    <button
+      key={key}
+      type="button"
+      className="pd-issue-card pd-surface"
+      aria-label={name}
+      onClick={act}
+    >
       <Texts name={name} about={about} />
     </button>
   );
@@ -80,7 +87,7 @@ function Chooser({ list, form }: { list: IssueTemplates; form: IssueForm }) {
           const page = templatePage(template, list.repository);
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: a row is its place; two templates may have one name
-            <div key={`t${at}`} className="pd-issue-card pd-issue-locked">
+            <div key={`t${at}`} className="pd-issue-card pd-issue-locked pd-surface">
               <Texts name={template.name} about={template.description} />
               <span className="pd-issue-about">{TEMPLATE_WORDS.locked}</span>
               {page !== undefined && <Address url={page}>{TEMPLATE_WORDS.openOnGithub}</Address>}
@@ -156,7 +163,7 @@ function Fields({
   const control = (field: IssueField, id: string) => {
     const typed = {
       id,
-      className: "pd-field-input",
+      className: "pd-input pd-field-input",
       placeholder: shownInProse(field.placeholder ?? ""),
       value: textOf(answers, field),
       spellCheck: false,
@@ -176,7 +183,7 @@ function Fields({
           <Area
             {...typed}
             rows={4}
-            className="pd-field-input pd-issue-area pd-issue-few"
+            className="pd-input pd-field-input pd-issue-area pd-issue-few"
             onChange={(e) => set(withText(answers, field, e.target.value))}
           />
         );
@@ -267,11 +274,13 @@ function Note({ phase, bot }: { phase: Phase; bot: string }) {
 
 /** The New issue window over its form: `repository` is the one the panel's lists were of when it was opened. */
 export function IssueWindow({
+  host,
   form,
   reading,
   bot,
   repository,
 }: {
+  host: Pick<HostApi, "openLink">;
   form: IssueForm;
   reading: ReadingStore;
   bot: Hex;
@@ -279,7 +288,7 @@ export function IssueWindow({
 }) {
   const view = useSyncExternalStore(form.subscribe, form.get);
   // A bot names itself: its hidden code points are made visible before the name joins a sentence.
-  const name = useReading(reading, (snapshot) => shownInProse(botName(bot, snapshot.reading)));
+  const name = useReading(reading, (snapshot) => shownInProse(shownBot(bot, snapshot.reading)));
   const person = useReading(reading, (snapshot) => personName(snapshot.reading.names));
   const { step, phase, chosenForm } = view;
   const signature = person
@@ -287,7 +296,7 @@ export function IssueWindow({
     : "Opened from Pardner";
   const creates = step === "writing" && phase.is !== "opened";
   return (
-    <LinkQuestion>
+    <LinkQuestion host={host}>
       <FormWindow
         windowTitle="New issue"
         title="New issue"
@@ -343,7 +352,7 @@ function TextField({ text, hint, set }: { text: string; hint: string; set(text: 
       </label>
       <Area
         id={id}
-        className="pd-field-input pd-issue-area"
+        className="pd-input pd-field-input pd-issue-area"
         aria-label="Issue text"
         aria-describedby={`${id}-hint`}
         rows={6}

@@ -398,7 +398,7 @@ export function botOn(
     run,
     fetch: over.fetch?.(realFetch) ?? realFetch,
     uploads: join(dir, "uploads"),
-    images: () => IMAGE_LIMITS,
+    images: IMAGE_LIMITS,
     card: (request) => profile?.card(request),
     devices: () => connection.reading.devices,
     log: (l) => lines.push(l),

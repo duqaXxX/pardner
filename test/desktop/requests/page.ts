@@ -11,7 +11,20 @@ import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { BOT, keyOf, type Ref } from "../rows/session.ts";
 import { type KeyEvent, literal, type Page } from "../window/page-driver.ts";
-import { calls, frames, open, openedOn, paired, tell } from "../window/shell.ts";
+import {
+  answered,
+  arrived,
+  calls,
+  columnAnswered,
+  frames,
+  names,
+  open,
+  openedOn,
+  PREFS,
+  paired,
+  tell,
+} from "../window/shell.ts";
+import { type Deck, ONE_ID, T0, TWO_ID } from "./deck.ts";
 
 const CASES: { name: string; request: Record<string, unknown> }[] = JSON.parse(
   readFileSync(join(import.meta.dirname, "..", "..", "chat", "relay", "app-answers.json"), "utf8"),
@@ -32,6 +45,9 @@ export const bash = (command: string, more: Record<string, unknown> = {}) => ({
   plan: null,
   ...more,
 });
+
+/** Read marks under which every reply of a `Deck` is unread until it is marked. */
+export const READ = { ...PREFS, read: { floor: T0 - 1, marks: {} } };
 
 export const PANEL = "#pd-panel";
 export const CARD = `${PANEL} .pd-card`;
@@ -151,3 +167,41 @@ export const item = ([, at]: Ref, state: OutboxItem["state"], name = QUEUED): Ou
   state,
   files: [],
 });
+
+/** What the link tells of a deck, where a test needs other than the whole of it. */
+export interface Told {
+  /** The channels of the window and their names; `alpha` and `beta` by default. */
+  channels?: [string, string][];
+  /** Whether the link has told that it holds every state; true by default. */
+  stated?: boolean;
+  /** Whether the link stays live for a test to say threads are on their way again: it is not told `unreached`. False by default. */
+  coming?: boolean;
+  /** The channels whose history is whole; both by default. A channel not done is asked each page again. */
+  done?: string[];
+}
+
+/** `deck` delivered to `page`, with the rest a link tells of it, and the start cover gone. */
+export async function deliver(
+  page: Page,
+  deck: Deck,
+  { channels, done = [ONE_ID, TWO_ID], stated = true, coming = false }: Told = {},
+): Promise<void> {
+  await tell(
+    page,
+    { is: "delivered", views: deck.views as never },
+    names(
+      channels ?? [
+        [ONE_ID, "alpha"],
+        [TWO_ID, "beta"],
+      ],
+    ),
+    { is: "loaded" },
+    arrived,
+    ...(stated ? [{ is: "states" } as const] : []),
+    // Both readings: the column reads without the `Done` threads, the board with them.
+    ...done.flatMap((channel) => [answered(channel), columnAnswered(channel)]),
+    // A link with a thread on its way has not stopped.
+    ...(coming ? [] : [{ is: "unreached" } as const]),
+  );
+  await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
+}

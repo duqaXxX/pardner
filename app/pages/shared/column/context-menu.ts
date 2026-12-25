@@ -4,7 +4,7 @@
  * then (`menus.ts`). The event is not cancelled: selecting the word under the pointer is Chromium's default action of it, and Electron
  * draws no menu of its own.
  */
-import type { HostApi, MenuItem } from "../../../host-interface.ts";
+import type { HostApi } from "../../../host-interface.ts";
 import type { Ask } from "../deletion/ask.ts";
 import type { Hex } from "../reading/ids.ts";
 import type { ReadingState } from "../reading/reading.ts";

@@ -24,6 +24,7 @@ import { PanelComposer, useTicks } from "../../../../app/pages/composer/view/pan
 import { PendingRows } from "../../../../app/pages/composer/view/pending.tsx";
 import { StopButton } from "../../../../app/pages/composer/view/stop-button.tsx";
 import { webField } from "../../../../app/pages/composer/view/web-field.ts";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import { startReading } from "../../../../app/pages/shared/reading/store.ts";
 
 interface Shown {
@@ -52,7 +53,7 @@ declare global {
   var __releaseAttach: () => void;
 }
 
-const store = startReading(window.host, { messages: true, pages: false });
+const store = startReading(window.host, { messages: true });
 // The link's state: a new object at each change, which is what `useSyncExternalStore` needs of `get`.
 let state: { devices?: DevicesState; channels?: ChannelsState } = {};
 const heard = new Set<() => void>();
@@ -85,6 +86,8 @@ const host: HostApi = {
 };
 const composers = createComposers({
   host,
+  // A panel's `Send to` moves the draft, as in the main window.
+  move: host.moveDraft,
   frame: inFrame,
   field: webField,
   world: () => ({
@@ -148,6 +151,7 @@ const part: FieldPart = {
 };
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
+const texts = withTables(window.host);
 let current: Shown | undefined;
 const here = () =>
   composers.of({
@@ -157,7 +161,6 @@ const here = () =>
 globalThis.__edit = (text, label) =>
   here().edit({
     read: () => ({ text, first: text, caret: null, ...(label && { label }) }),
-    empty: text === "",
   });
 globalThis.__controller = () => here().get();
 
@@ -200,51 +203,59 @@ function render(): void {
   const controller = composers.of(place);
   if (shown.panel) {
     root.render(
+      <TextHost value={texts}>
+        <main
+          style={{
+            width: shown.width ?? 420,
+            height: 520,
+            display: "flex",
+            flexDirection: "column",
+            background: "var(--color-panel)",
+          }}
+        >
+          <Panel channel={shown.channel} {...shown.panel} />
+        </main>
+      </TextHost>,
+    );
+    return;
+  }
+  root.render(
+    <TextHost value={texts}>
       <main
         style={{
-          width: shown.width ?? 420,
+          width: shown.width ?? 760,
           height: 520,
           display: "flex",
           flexDirection: "column",
           background: "var(--color-panel)",
         }}
       >
-        <Panel channel={shown.channel} {...shown.panel} />
-      </main>,
-    );
-    return;
-  }
-  root.render(
-    <main
-      style={{
-        width: shown.width ?? 760,
-        height: 520,
-        display: "flex",
-        flexDirection: "column",
-        background: "var(--color-panel)",
-      }}
-    >
-      <Load controller={controller} />
-      <div style={{ flex: 1, padding: "0 20px" }}>
-        <PendingRows controller={controller} stores={stores} thread={shown.thread !== undefined} />
-        {shown.thread && (
-          <StopButton
-            stop={composers.stop}
-            channel={shown.channel}
-            thread={shown.thread}
-            className="pd-activity-stop"
-          >
-            Stop
-          </StopButton>
-        )}
-      </div>
-      <Composer
-        controller={controller}
-        stores={stores}
-        field={shown.real ? composers.part(place) : part}
-        {...(shown.expand && { expand: tool("expand") })}
-      />
-    </main>,
+        <Load controller={controller} />
+        <div style={{ flex: 1, padding: "0 20px" }}>
+          <PendingRows
+            controller={controller}
+            stores={stores}
+            thread={shown.thread !== undefined}
+          />
+          {shown.thread && (
+            <StopButton
+              stop={composers.stop}
+              channel={shown.channel}
+              thread={shown.thread}
+              className="pd-activity-stop"
+            >
+              Stop
+            </StopButton>
+          )}
+        </div>
+        <Composer
+          controller={controller}
+          stores={stores}
+          field={shown.real ? composers.part(place) : part}
+          {...(shown.expand && { expand: tool("expand") })}
+        />
+      </main>
+    </TextHost>,
   );
 }
 

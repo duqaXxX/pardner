@@ -1,7 +1,7 @@
 /**
  * The page's decoder and encoder for `picture.ts`: Chromium's own `createImageBitmap`, with the file's
  * orientation applied, and a 2D canvas, whose output carries none of the file's metadata. What it cannot
- * decode (HEIC, TIFF) goes to `picture:convert`.
+ * decode (HEIC, TIFF) goes to `picture:convert`, in a window that may ask it.
  */
 import type { HostApi } from "../../host-interface.ts";
 import type { PictureTools, Square } from "./picture.ts";
@@ -59,8 +59,8 @@ function squareOf(bitmap: ImageBitmap, side: number): Square {
   };
 }
 
-/** The picture tools of a page: its own decoder and encoder, and `sips` for what it cannot read. */
-export const webPictures = (host: Pick<HostApi, "convertPicture">): PictureTools => ({
+/** The page's own decoder and encoder alone: what it cannot read stays unread. */
+export const webDecoder: PictureTools = {
   async decode(bytes) {
     const bitmap = await createImageBitmap(new Blob([bytes.slice()]), {
       imageOrientation: "from-image",
@@ -73,5 +73,10 @@ export const webPictures = (host: Pick<HostApi, "convertPicture">): PictureTools
       }
     );
   },
+};
+
+/** The picture tools of a page that may ask `sips` for what it cannot read. */
+export const webPictures = (host: Pick<HostApi, "convertPicture">): PictureTools => ({
+  ...webDecoder,
   convert: (bytes) => host.convertPicture({ bytes }),
 });

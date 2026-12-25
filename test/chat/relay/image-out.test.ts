@@ -1,7 +1,7 @@
 /**
  * The images of a call as a text of the bot under its line (step E2 design 3.1): the content shape is
  * the shared vector file the app's tests read too; the outbox is a record whose `queueFile` is the one
- * G built. What matters most is the reply's chain: a put that never answers holds nothing behind it.
+ * G built. What matters most is the reply's queue: a put that never answers holds nothing behind it.
  */
 
 import assert from "node:assert/strict";
@@ -55,7 +55,6 @@ const line = (id: string, over: Partial<TaskUpdate> = {}): TaskUpdate => ({
   agent: null,
   calls: 0,
   preview: null,
-  folded: null,
   startedAt: null,
   ...over,
 });

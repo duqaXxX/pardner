@@ -18,7 +18,7 @@ export function BotList({
   onPick(bot: string): void;
 }) {
   return (
-    <div className="pd-bot-list scroll" role="listbox" aria-label="Bots">
+    <div className="pd-bot-list pd-surface scroll" role="listbox" aria-label="Bots">
       {choices.map((bot, at) => {
         const words = markedBot(bot);
         return (

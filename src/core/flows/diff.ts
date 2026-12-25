@@ -19,7 +19,8 @@ import {
   type ThreadRef,
 } from "../../chat/seam.ts";
 import { monotonicClock } from "../../clock.ts";
-import { shellQuote } from "../../text.ts";
+import { serial } from "../../serial.ts";
+import { shellQuote, sizeText } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import {
   type DiffStat,
@@ -58,7 +59,8 @@ export function diffFlow(deps: FlowDeps, talk: Talk): DiffFlow {
   const { agent, chat, sessions, state, names } = deps;
   const clock = deps.clock ?? monotonicClock;
   // Per list (channel and list message): the picks in the order they came, and what it holds. Memory only: after a restart an earlier file stays (invariant 3).
-  const chains = new Map<string, Promise<void>>();
+  // A list's queue goes with the last pick in it (`picks`), so one that arrives meanwhile joins it.
+  const chains = new Map<string, { readonly inTurn: ReturnType<typeof serial>; picks: number }>();
   const entries = new Map<string, Entry>();
   const keyOf = (ref: ThreadRef, list: string): string => JSON.stringify([ref.channel, list]);
 
@@ -196,7 +198,7 @@ export function diffFlow(deps: FlowDeps, talk: Talk): DiffFlow {
   }
 
   const tooLarge = (path: string, limit: number): string =>
-    fill(named(texts.DIFF_FILE_TOO_LARGE, names), { path, limit });
+    fill(named(texts.DIFF_FILE_TOO_LARGE, names), { path, limit: sizeText(limit) });
 
   /**
    * The diff of one file with the files and turns it was read beside, or null when it says why
@@ -404,17 +406,17 @@ export function diffFlow(deps: FlowDeps, talk: Talk): DiffFlow {
     },
 
     async picked(pick) {
-      // One pick at a time per list, the last click's the last applied: each link runs once the
-      // one before settles, whichever way, and an entry is deleted only if it is still this run's
-      // own, so a pick that arrived meanwhile is not dropped from the chain.
+      // One pick at a time per list, the last click's the last applied: each runs once the one
+      // before settles, whichever way.
       const key = keyOf(pick.ref, pick.list);
-      const run = () => pickOne(pick);
-      const next = (chains.get(key) ?? Promise.resolve()).then(run, run);
-      chains.set(key, next);
+      const chain = chains.get(key) ?? { inTurn: serial(), picks: 0 };
+      chains.set(key, chain);
+      chain.picks += 1;
       try {
-        await next;
+        await chain.inTurn(() => pickOne(pick));
       } finally {
-        if (chains.get(key) === next) chains.delete(key);
+        chain.picks -= 1;
+        if (chain.picks === 0) chains.delete(key);
       }
     },
   };

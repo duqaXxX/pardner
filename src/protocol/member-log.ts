@@ -1,4 +1,4 @@
-import { bytesEqual, decode, isBytes, refuse, Writer } from "./bytes.ts";
+import { bytesEqual, decode, refuse, sized, Writer } from "./bytes.ts";
 import { activeDevices, idKey, type LoggedEntry } from "./device-log.ts";
 import { signedId } from "./ids.ts";
 import type { Bytes, Platform } from "./platform.ts";
@@ -180,11 +180,7 @@ export function checkMemberEntry(
       ? activeDevices(platform, devices).get(idKey(e.signerDevice))
       : undefined;
   if (!signer) return fail("device");
-  if (
-    !isBytes(signature) ||
-    signature.length !== 64 ||
-    !platform.verify(signer.signing, signed, signature)
-  )
+  if (!sized(signature, 64) || !platform.verify(signer.signing, signed, signature))
     return fail("signature");
   if (e.seq !== log.length) return fail("position");
   const logged = (changesMembers: boolean): MemberVerdict => ({

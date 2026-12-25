@@ -4,6 +4,9 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DevicesState } from "../../../app/host-interface.ts";
+import { type ReadingState, setBotLabels } from "../../../app/pages/shared/reading/reading.ts";
+import { botLabels } from "../../../app/pages/shared/reading/store.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -15,6 +18,10 @@ export const filled = (value: number, length: number): Uint8Array =>
 /** The hex of `length` bytes that all hold `value`. */
 export const hexOf = (value: number, length: number): string =>
   value.toString(16).padStart(2, "0").repeat(length);
+
+/** `reading` with the labels of `list`'s bots, which the page's store takes from the same device list. */
+export const labelled = (reading: ReadingState, list: DevicesState | undefined): ReadingState =>
+  setBotLabels(reading, botLabels(list?.rows ?? []));
 
 export const CHANNEL = 1;
 export const SENDER = 3;

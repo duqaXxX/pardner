@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { relayChat } from "../../../src/chat/relay/module.ts";
 import type { ChatInbound, ModelInfo } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
-import { decodeMessage, KIND_PROFILE } from "../../../src/protocol/messages.ts";
+import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
+import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { installedVersion } from "../../../src/version.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
@@ -57,7 +58,6 @@ const model = (value: string, over: Partial<ModelInfo> = {}): ModelInfo => ({
   isDefault: false,
   resolvedModel: null,
   displayName: value.toUpperCase(),
-  description: null,
   supportsEffort: false,
   supportedEffortLevels: [],
   ...over,

@@ -167,7 +167,10 @@ export default async function (running: Running) {
     paths[name] = { main: counts(main).focused, one: counts(one).focused, heard: await heard() };
   };
   await ask("notification", () => windows.showMain({ kind: "main", ...target(T1) }), false);
-  await ask("showMain", () => page(main, `host.showMain(${JSON.stringify(target(T1))})`), false);
+  // The menu panel's to send; it is made at the app's start.
+  const panel = windows.panel();
+  await waitFor("the panel's load", () => !panel.webContents.isLoading());
+  await ask("showMain", () => page(panel, `host.showMain(${JSON.stringify(target(T1))})`), false);
   const mainContent = (asked: object) => opening({ kind: "main", ...target(T1), ...asked });
   await ask("openWindow", () => page(main, mainContent({})), false);
   await ask(

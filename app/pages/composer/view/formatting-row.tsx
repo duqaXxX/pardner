@@ -5,8 +5,6 @@
  * and while an input method composes.
  */
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { isOn, PARAGRAPH_STYLES, ROW, type ToolId } from "../field/tools.ts";
-import type { FieldPart, FieldView } from "./field-part.ts";
 import {
   Bold,
   BulletList,
@@ -18,7 +16,9 @@ import {
   Paragraph,
   Quote,
   Strike,
-} from "./icons.tsx";
+} from "../../shared/icons.tsx";
+import { isOn, PARAGRAPH_STYLES, ROW, type ToolId } from "../field/tools.ts";
+import type { FieldPart, FieldView } from "./field-part.ts";
 import { LinkPopover } from "./link-popover.tsx";
 import { Tool } from "./tool.tsx";
 import "./composer.css";

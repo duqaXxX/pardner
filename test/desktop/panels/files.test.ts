@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
+import { headerName, updatedWords } from "../../../app/pages/panels/column/words.ts";
 import {
   absolutePath,
   fileTree,
@@ -13,13 +14,7 @@ import {
   type TreeRow,
 } from "../../../app/pages/panels/files/list.ts";
 import { createFilesModel, keptAt } from "../../../app/pages/panels/files/model.ts";
-import {
-  changedWords,
-  headerName,
-  machineWords,
-  partialWords,
-  updatedWords,
-} from "../../../app/pages/panels/files/words.ts";
+import { changedWords, machineWords, partialWords } from "../../../app/pages/panels/files/words.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PLACE, SERVED, SHOWN, until } from "./rig.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);

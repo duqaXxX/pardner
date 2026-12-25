@@ -12,10 +12,8 @@
  * margin) before the draft and before the publication. Every `gh`, `git`, `ditto`, `plutil`, `codesign` and `security` call goes
  * through one injectable runner.
  */
-import { spawnSync } from "node:child_process";
-import { createHash, createPublicKey } from "node:crypto";
+import { createPublicKey } from "node:crypto";
 import {
-  createReadStream,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -28,6 +26,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { readDeclaration } from "../../src/requires.ts";
+import { isNewer } from "../../src/semver.ts";
+import { isRecord } from "../../src/values.ts";
 import {
   encodeSigned,
   keyIdOf,
@@ -35,24 +35,15 @@ import {
   openManifest,
   signManifest,
 } from "../main/app-manifest.ts";
-import { RELEASE_IDENTIFIER } from "../main/app-updater.ts";
+import { RELEASE_IDENTIFIER, zipName } from "../main/app-updater.ts";
 import { DEFAULT_FOLDER, KEYCHAIN_ITEM, loadSigningKey } from "./app-signing-key.ts";
+import { APP, isTag, mustRun, type Run, realRun, sha256 } from "./release-tools.ts";
 
 const REPO = "duqaXxX/pardner";
-const TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const KEYS_FILE = "desktop/main/update-keys.ts";
-const APP = "Pardner.app";
 const MANIFEST_ASSET = "app-manifest-arm64.bin";
 // `gh release list` stops here; a list that long may hide the release this run would duplicate.
 const MOST_RELEASES = 1000;
-
-export interface Output {
-  readonly code: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-/** Runs one program with its arguments (no shell) and never throws on a non-zero exit. */
-export type Run = (file: string, args: readonly string[], cwd?: string) => Output;
 
 export interface ReleaseDeps {
   readonly run: Run;
@@ -93,17 +84,6 @@ export function parseUpdateKeys(source: string): string[] {
   return [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1] as string);
 }
 
-/** Whether plain `x.y.z` `version` is strictly above `previous`, compared number by number (the app's own grammar, `app-manifest.ts`). */
-export function versionIsAbove(version: string, previous: string): boolean {
-  const parts = (text: string) => text.split(".").map(BigInt);
-  const [now, before] = [parts(version), parts(previous)];
-  for (const [at, part] of now.entries()) {
-    const other = before[at] as bigint;
-    if (part !== other) return part > other;
-  }
-  return false;
-}
-
 /** The keys of `source`, each checked as a P-256 key. */
 function carriedKeys(source: string, where: string): string[] {
   let keys: string[];
@@ -130,32 +110,18 @@ function json(text: string, what: string): unknown {
   }
 }
 
-async function sha256(path: string): Promise<Buffer> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
-  return hash.digest();
-}
-
 /** Signs and publishes the release of `tag`; throws, leaving at most a draft (named in the message), for any refusal or failure. */
 export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> {
   const { root, log } = deps;
   if (!deps.windowOpen)
     throw new Error("the publish window is closed, or the wrapper that checks it did not run");
-  const named = TAG.exec(tag);
-  if (named === null)
+  if (!isTag(tag))
     throw new Error(`${JSON.stringify(tag)} is not a tag of the form v<major>.<minor>.<patch>`);
   const version = tag.slice(1);
   if (deps.platform !== "darwin" || deps.arch !== "arm64")
     throw new Error("only an arm64 Mac signs this release (x64 is not built)");
 
-  const must = (file: string, args: string[], cwd = root): string => {
-    const done = deps.run(file, args, cwd);
-    if (done.code !== 0)
-      throw new Error(
-        `${file} ${args.slice(0, 3).join(" ")} failed: ${done.stderr.trim().slice(0, 400)}`,
-      );
-    return done.stdout;
-  };
+  const must = mustRun(deps.run, root);
   const gh = (...args: string[]) => must("gh", [...args, "--repo", REPO]);
 
   // Everything that needs no download and no passphrase comes first: the key file.
@@ -173,10 +139,7 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
     "gh run list",
   );
   const success = (entry: unknown) =>
-    typeof entry === "object" &&
-    entry !== null &&
-    (entry as Record<string, unknown>).status === "completed" &&
-    (entry as Record<string, unknown>).conclusion === "success";
+    isRecord(entry) && entry.status === "completed" && entry.conclusion === "success";
   if (!Array.isArray(runs) || runs.length === 0 || !runs.every(success))
     throw new Error(`the Release run on ${tag} (${sha.slice(0, 8)}) is not a success`);
 
@@ -205,15 +168,8 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
     );
   if (existing) throw new Error(`${tag} is already published`);
 
-  const manifestOfTag = json(
-    must("git", ["show", `${tag}:package.json`]),
-    `${tag}'s package.json`,
-  ) as Record<string, unknown>;
-  if (
-    typeof manifestOfTag !== "object" ||
-    manifestOfTag === null ||
-    manifestOfTag.version !== version
-  )
+  const manifestOfTag = json(must("git", ["show", `${tag}:package.json`]), `${tag}'s package.json`);
+  if (!isRecord(manifestOfTag) || manifestOfTag.version !== version)
     throw new Error(`${tag}'s package.json does not hold version ${version}`);
   const declaration = readDeclaration(manifestOfTag.pardner, version);
   if (declaration.kind === "unknown")
@@ -253,11 +209,11 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
         "published releases exist and none is the latest: the apps' source of updates is not known",
       );
     // The tag reaches `git show` below, and the version is compared before anything is made: a lower tag would be marked latest.
-    if (!TAG.test(previous.tagName))
+    if (!isTag(previous.tagName))
       throw new Error(
         `the latest release's tag ${JSON.stringify(previous.tagName)} is not of the form v<major>.<minor>.<patch>`,
       );
-    if (!versionIsAbove(version, previous.tagName.slice(1)))
+    if (!isNewer(version, previous.tagName.slice(1)))
       throw new Error(
         `${tag} is not above the latest release ${previous.tagName}: it would be marked latest and every app would see the older release (delete or fix the later release first)`,
       );
@@ -300,13 +256,13 @@ export async function releaseApp(tag: string, deps: ReleaseDeps): Promise<void> 
     mkdirSync(downloads);
     log(`downloading the zip of ${tag} from run ${runId}`);
     gh("run", "download", String(runId), "--name", `pardner-app-${tag}`, "--dir", downloads);
-    const zipName = `Pardner-${version}-arm64.zip`;
+    const name = zipName(version);
     const files = readdirSync(downloads, { recursive: true }).filter(
       (entry) => !lstatSync(join(downloads, String(entry))).isDirectory(),
     );
     const zip = join(downloads, String(files[0]));
-    if (files.length !== 1 || basename(zip) !== zipName || !lstatSync(zip).isFile())
-      throw new Error(`the run's artifact is not exactly one file ${zipName}`);
+    if (files.length !== 1 || basename(zip) !== name || !lstatSync(zip).isFile())
+      throw new Error(`the run's artifact is not exactly one file ${name}`);
     const size = statSync(zip).size;
     if (size === 0 || size > MAX_SIZE)
       throw new Error(`the zip is ${size} bytes: the app accepts 1 byte to 1 GiB`);
@@ -442,16 +398,6 @@ export function windowRecheck(check: string | undefined, run: Run): () => boolea
     return run(check, []).code === 0;
   };
 }
-
-/** The real runner: no shell, large output allowed. */
-const realRun: Run = (file, args, cwd) => {
-  const done = spawnSync(file, args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-  return {
-    code: done.status ?? 1,
-    stdout: done.stdout ?? "",
-    stderr: done.stderr || String(done.error ?? ""),
-  };
-};
 
 if (import.meta.main) {
   const args = process.argv.slice(2);

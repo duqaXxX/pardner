@@ -205,6 +205,7 @@ test("that avatar is drawn in a message and in a file's window", async () => {
       bytes: new TextEncoder().encode("hello"),
       name: "report.txt",
       sender: "Mini",
+      markName: "Mini",
       isBot: true,
       avatar,
       line: "report.txt",

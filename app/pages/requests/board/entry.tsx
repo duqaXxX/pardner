@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { Counting } from "../../shared/components/counting.tsx";
 import { Badge } from "../../shared/components/pill.tsx";
+import { Sessions } from "../../shared/icons.tsx";
 import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
 import { waitingTotal } from "./board.ts";
 import "./board.css";
@@ -34,10 +35,8 @@ export function SessionsEntry({
       aria-current={chosen ? "true" : undefined}
       onClick={onOpen}
     >
-      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-        <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.1M2.5 8h.1M2.5 12h.1" />
-      </svg>
-      <span className="pd-board-entry-name">Sessions</span>
+      <Sessions size={15} />
+      <span className="pd-board-entry-name pd-one-line">Sessions</span>
       {waiting === undefined ? <Counting /> : waiting > 0 && <Badge count={waiting} />}
     </button>
   );

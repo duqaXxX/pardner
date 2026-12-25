@@ -3,20 +3,22 @@
  * with nothing to draw closes.
  */
 import type { ReactNode } from "react";
-import { createRoot } from "react-dom/client";
-import { showAppearance } from "../shared/theme.ts";
+import { pageRoot } from "../shared/page.ts";
+import { followPrefs } from "../shared/theme.ts";
 import "../shared/tokens.css";
 import "../shared/fonts.css";
 import "../shared/base.css";
 import { BotSetup } from "../requests/setup/form.tsx";
-import { followWorld } from "../requests/setup/world.ts";
 import { NewThread } from "../requests/start/form.tsx";
 import { EditBot } from "../settings/bot-form.tsx";
 import { ChannelSettings } from "../settings/channel-panel.tsx";
+import { closeWindow } from "../shared/host.ts";
+import { FormFrame, FormScreen } from "./frame.ts";
 import { host } from "./host.ts";
 import { NewChannel } from "./new-channel.tsx";
 import { Rename } from "./rename.tsx";
 import type { Form } from "./types.ts";
+import { followWorld, openWorld } from "./world.ts";
 
 /** The forms this window shows, by `content.form.is`: a part that builds one adds its line. */
 const FORMS: { [Is in Form["is"]]?: (form: Extract<Form, { is: Is }>) => ReactNode } = {
@@ -28,17 +30,23 @@ const FORMS: { [Is in Form["is"]]?: (form: Extract<Form, { is: Is }>) => ReactNo
   start: (form) => <NewThread form={form} />,
 };
 
+/** What this window's forms stand in: the window itself is the frame, and its host is the one they ask. */
+const inWindow: FormScreen = { host, openWorld, device: "Mac" };
+
 // Before anything is drawn: what a set-up reads of the link is told once, when the page has loaded.
 followWorld();
 // The app's appearance. The answer and the events come in the order the main process sends them.
-host.onPrefs(showAppearance);
-void host.prefs().then(showAppearance);
+followPrefs(host);
 
-const root = document.getElementById("root");
-if (root === null) throw new Error("the page has no #root element");
+const root = pageRoot();
 void host.windowContent().then((content) => {
   const form = content?.kind === "form" ? content.form : undefined;
   const draw = form && (FORMS[form.is] as ((form: Form) => ReactNode) | undefined);
-  if (form && draw) createRoot(root).render(draw(form));
-  else void host.closeWindow();
+  if (form && draw)
+    root.render(
+      <FormFrame value={host}>
+        <FormScreen value={inWindow}>{draw(form)}</FormScreen>
+      </FormFrame>,
+    );
+  else closeWindow(host);
 });

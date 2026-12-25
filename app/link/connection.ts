@@ -22,15 +22,14 @@ import {
   type DeviceActError,
   type PageAnswer,
   type ProfileAnswer,
-  RECEIVE,
   type SearchAnswer,
   type SearchCandidate,
   type SearchFilters,
   type SearchScope,
   type SendError,
-  SIGN,
   type View,
 } from "../../src/protocol/index.ts";
+import type { ITEM, SubmitKind } from "../../src/protocol/kinds.ts";
 import { EXPORTER_LABEL } from "../../src/protocol/labels.ts";
 import type { Reference } from "../../src/protocol/messages.ts";
 import type { Draft } from "../../src/protocol/outbox.ts";
@@ -113,6 +112,8 @@ export interface RelayOptions {
   host: ConnectionHost;
   /** Holds the device's keys under the names `SIGN` and `RECEIVE`. */
   platform: Platform;
+  /** The public halves of those two keys. */
+  keys: { signing: Bytes; receiving: Bytes };
   /** The id of the person the device was paired for. */
   person: Bytes;
   endpoint: RelayEndpoint;
@@ -188,14 +189,12 @@ export class RelayConnection {
     this.#endpoint = o.endpoint;
     this.#store = o.store;
     this.#on = o.on;
-    const signing = o.platform.publicKey(SIGN);
-    const receiving = o.platform.publicKey(RECEIVE);
-    if (!signing.ok || !receiving.ok) throw new Error("a key this Mac needs is missing");
-    this.self = deviceId(o.platform, signing.value, receiving.value);
+    const { signing, receiving } = o.keys;
+    this.self = deviceId(o.platform, signing, receiving);
     const { identity } = o.store;
     if (
-      !bytesEqual(identity.signing, signing.value) ||
-      !bytesEqual(identity.receiving, receiving.value) ||
+      !bytesEqual(identity.signing, signing) ||
+      !bytesEqual(identity.receiving, receiving) ||
       !bytesEqual(identity.relay, o.endpoint.pin)
     )
       throw new LinkStoreMismatch("the link's store belongs to other keys or another relay");
@@ -206,8 +205,8 @@ export class RelayConnection {
       this.#link = (o.makeLink ?? appLink)(o.platform, {
         relay: o.endpoint.pin,
         person: o.person,
-        signing: signing.value,
-        receiving: receiving.value,
+        signing,
+        receiving,
         ...(stored && { stored }),
         ...(outbox && { outbox }),
         ...(o.enrol && { enrol: o.enrol }),
@@ -271,7 +270,11 @@ export class RelayConnection {
   }
 
   /** Sends one item at rest and says what came of it. */
-  submit(kind: 1 | 2 | 3 | 4, signed: Bytes, sig: Bytes): Promise<Submitted> {
+  submit(
+    kind: Exclude<SubmitKind, typeof ITEM.deletion>,
+    signed: Bytes,
+    sig: Bytes,
+  ): Promise<Submitted> {
     return this.#call<Submitted>("ended", (answer) => {
       const sent = this.#link.submit(kind, signed, sig, this.#time());
       if (typeof sent === "string") return answer(sent);

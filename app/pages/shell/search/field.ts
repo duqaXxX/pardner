@@ -4,6 +4,7 @@
  * a Return or a click hands out: show the full list of a scope, or open a result. A view renders `snapshot()` and calls the methods; keys that an input method owns are
  * told apart by `isImeKey`.
  */
+import { listenerSet } from "../../shared/store.ts";
 import { type Clock, realClock } from "./clock.ts";
 import type { Filters, Scope, SearchResult, SearchStore } from "./model.ts";
 import { EVERYWHERE, sameScope } from "./scope.ts";
@@ -22,14 +23,9 @@ export interface FieldSnapshot {
   readonly text: string;
   /** The scope of a field of one scope (the thread panel's), shown inside the field; the top bar's has none and searches everywhere. */
   readonly chip: Scope | undefined;
-  /** The scopes the rows offer: everywhere and where the window stands, each once; a field of one scope offers its own. */
-  readonly scopes: readonly Scope[];
-  /** The scope a new run takes. */
-  readonly firstScope: Scope;
   /** The scope the dropdown's matches are of: the run's while the field owns one, else the first. The labels and the last row say it. */
   readonly shownScope: Scope;
   readonly rows: readonly Row[];
-  readonly selected: Row | undefined;
   readonly selectedIndex: number | undefined;
   readonly isDropdownOpen: boolean;
   /** How many times the field was asked for the keyboard (⌘F, the thread's magnifier): the view takes it on each change. */
@@ -129,11 +125,11 @@ export function createField(search: SearchStore, options: FieldOptions = {}): Fi
   /** The search (`sessions`) this field started last: the run on screen is the field's while that search is open. */
   let session: number | undefined;
   let snap: FieldSnapshot | undefined;
-  const listeners = new Set<() => void>();
+  const { subscribe, tell, clear } = listenerSet();
 
   const changed = (): void => {
     snap = undefined;
-    for (const listener of [...listeners]) listener();
+    tell();
   };
   const offSearch = search.subscribe(changed);
 
@@ -176,11 +172,8 @@ export function createField(search: SearchStore, options: FieldOptions = {}): Fi
     snap = {
       text,
       chip,
-      scopes: scopes(),
-      firstScope: firstScope(),
       shownScope: shownScope(),
       rows: held,
-      selected,
       selectedIndex: index === undefined || index < 0 ? undefined : index,
       isDropdownOpen,
       focusRequests,
@@ -290,10 +283,7 @@ export function createField(search: SearchStore, options: FieldOptions = {}): Fi
 
   const model: FieldModel = {
     snapshot,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     other: undefined,
     showFullList: undefined,
     openResult: undefined,
@@ -401,7 +391,7 @@ export function createField(search: SearchStore, options: FieldOptions = {}): Fi
     dispose() {
       cancelWait();
       offSearch();
-      listeners.clear();
+      clear();
     },
   };
   return model;

@@ -4,7 +4,8 @@
  * keeps the bytes; the page holds none after. No DOM: the reading, the decoding and the encoding are ports, which `web.ts` fills.
  */
 import { fitsAsPicture, LIMITS, type Piece, refusal, UNTYPED } from "../../../composer-rules.ts";
-import { isPictureType, KEPT_TYPES, renamed, sniff, typeOfFile, typeOfName } from "./kinds.ts";
+import { imageType } from "../../shared/files/rules.ts";
+import { isPictureType, KEPT_TYPES, renamed, typeOfFile, typeOfName } from "./kinds.ts";
 
 /** What a page knows of a file before it reads it: a `File` is one. */
 export interface Source {
@@ -23,8 +24,6 @@ export interface Incoming<F extends Source> {
 export interface Chip extends Piece {
   /** A few kilobytes of an image the row shows; none for any other file. */
   readonly thumbnail?: Uint8Array;
-  /** The kind of file the page made of this one (a picture that goes as a file, such as a TIFF or a HEIC, or any other file). Nothing of the row reads it: an image with no thumbnail is a blank tile by its type, and any other file is a chip. */
-  readonly icon?: "image" | "file";
 }
 
 /** A file ready for `composer:attach`: the bytes cross once, and the page lets them go when the call has answered. */
@@ -73,7 +72,7 @@ type Made = Attachment | { readonly notice: string };
 async function thumbnailed(name: string, type: string, bytes: Uint8Array, ports: Ports<Source>) {
   const thumbnail = await ports.encode(bytes, type, THUMBNAIL_SIDE, THUMBNAIL_QUALITY);
   const chip = { name, type, size: bytes.length, bytes };
-  return thumbnail ? { ...chip, thumbnail } : { ...chip, icon: "image" as const };
+  return thumbnail ? { ...chip, thumbnail } : chip;
 }
 
 /** What `bytes` of a picture file become: kept, written again as a JPEG, or sent as the file they are when the page cannot decode them (decision 3). */
@@ -91,12 +90,13 @@ async function pictureOf<F extends Source>(
   } catch {
     return { notice };
   }
-  const kind = sniff(bytes);
+  // By the bytes and never the name: Chromium's own sniff is not reachable from a page.
+  const kind = imageType(bytes);
   const size = await ports.decode(bytes, kind ?? claimed);
   if (!size) {
     // Bytes of a type that Chromium reads and does not decode are corrupt; any other (TIFF, HEIC, SVG, a type the page does not know) is not a picture it can use.
     if (kind !== undefined || KEPT_TYPES.has(claimed)) return { notice };
-    return { ...chipOfFile(renamed(named, claimed), claimed, bytes), icon: "image" };
+    return chipOfFile(renamed(named, claimed), claimed, bytes);
   }
   const longest = Math.max(size.width, size.height);
   if (kind !== undefined && fitsAsPicture(bytes.length, longest))
@@ -117,7 +117,6 @@ const chipOfFile = (name: string, type: string, bytes: Uint8Array): Attachment =
   type,
   size: bytes.length,
   bytes,
-  icon: "file",
 });
 
 /** The type a file is taken for before a byte of it is read: its name's, or the clipboard's where it gave the file none. */

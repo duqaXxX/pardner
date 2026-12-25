@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { type ArgOf, REQUESTS } from "../../../app/host-interface.ts";
-import { MAX_CONTENT, writeDraft, writeNote, writeState } from "../../../app/link/writers.ts";
+import { writeDraft, writeNote, writeState } from "../../../app/link/writers.ts";
+import { MAX_CONTENT } from "../../../app/message-content.ts";
 import { imagePositions } from "../../../src/chat/relay/attachments.ts";
 import { fieldName } from "../../../src/protocol/fields.ts";
 import { fits } from "../../../src/protocol/messages.ts";
@@ -305,13 +306,9 @@ test("a reply is kind 10 to the request's sender, naming it, in the page's threa
   assert.equal(draft.files, undefined);
 });
 
-test("the six answer shapes, and a skipped question as answers: null", () => {
+test("the five answer shapes, and a skipped question as answers: null", () => {
   type Answer = Extract<Outgoing, { is: "reply" }>["answer"];
   const cases: [Answer, string][] = [
-    [
-      { type: "setup", selection: { model: "default", effort: "high", bypass: false } },
-      '{"selection":{"bypass":false,"effort":"high","model":"default"},"type":"setup"}',
-    ],
     [{ type: "permission", allow: false }, '{"allow":false,"type":"permission"}'],
     [
       { type: "question", answers: { "b?": ["y", "x"], "a?": "one/two" }, notes: {} },

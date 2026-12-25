@@ -1,6 +1,6 @@
 /**
  * The composer's link popover in a real window under the app's content policy (U6): the focus on its field as it
- * opens, the address it starts with, Add link off while what is typed is no web address (and Enter doing nothing then), Enter and the
+ * opens, Add link off while what is typed is no web address (and Enter doing nothing then), Enter and the
  * button applying what was typed, Remove link where the card gives it, Escape closing, the pointing hand on a button that works and the
  * arrow on one that does not, and no message of the page's own to a refusal. Nothing here waits for a time: each wait
  * is on a condition.
@@ -18,8 +18,7 @@ before(async () => {
 });
 after(() => page.close());
 
-const mount = (config: { initial?: string; remove?: boolean } = {}) =>
-  page.eval(`mount(${literal(config)}); true`);
+const mount = (config: { remove?: boolean } = {}) => page.eval(`mount(${literal(config)}); true`);
 const calls = () => page.eval<string[]>("globalThis.calls");
 const typed = () => page.eval<string>("document.querySelector('.pd-link-address').value");
 const add = () => page.eval<boolean>("document.querySelector('[type=submit]').disabled");
@@ -40,14 +39,6 @@ test("it opens with the focus on the address field, which is empty and has its w
   );
   assert.equal(await page.text("[type=submit]"), "Add link");
   assert.deepEqual(await page.eval("globalThis.__problems"), []);
-});
-
-test("an address it was given is shown selected, so that typing replaces it", async () => {
-  await mount({ initial: "example.com/a" });
-  assert.equal(await typed(), "example.com/a");
-  assert.equal(await add(), false);
-  await page.type("b.org");
-  assert.equal(await typed(), "b.org");
 });
 
 test("Add link is off, with the arrow, until what is typed is a web address; no refusal text is drawn", async () => {

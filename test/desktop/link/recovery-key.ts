@@ -1,8 +1,8 @@
 /** A recovery key as a person holds it: the text typed back, and its public keys and id. */
 import assert from "node:assert/strict";
-import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { createRecoveryKey, showRecoveryKey } from "../../../src/protocol/index.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 
 export function recoveryKey() {
   let secret = new Uint8Array(0);

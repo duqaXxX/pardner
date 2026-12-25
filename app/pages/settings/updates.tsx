@@ -18,7 +18,7 @@ import {
 import type { BotVersion } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
-import { botName, channelName } from "../shared/reading/naming.ts";
+import { botName, byName, channelName, shownBot } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import {
   botNotes,
@@ -26,7 +26,6 @@ import {
   RELAY_BY_HAND,
   TERMINAL_SENTENCE,
   updateCall,
-  versionWord,
 } from "../updates/view.ts";
 import { updateBot } from "./source.ts";
 
@@ -43,7 +42,7 @@ export function WithCommand({ sentence }: { sentence: string }) {
 }
 
 /** The words of a bot that cannot be updated here, with the command as code. */
-export const TerminalSentence = () => <WithCommand sentence={TERMINAL_SENTENCE} />;
+const TerminalSentence = () => <WithCommand sentence={TERMINAL_SENTENCE} />;
 
 /**
  * The question a press of Update found to ask (#632), with the running work: a row per thread of every channel, and the three
@@ -143,10 +142,10 @@ export function RelayRow({
   known: ReadingState;
 }) {
   return (
-    <div className="pd-settings-card">
+    <div className="pd-settings-card pd-surface">
       <div className="pd-devices-info">
         <div className="pd-devices-title">
-          {shownInProse(relay.name)} (on {shownInProse(botName(bot.bot, known))})
+          {shownInProse(relay.name)} (on {shownInProse(shownBot(bot.bot, known))})
         </div>
         <p className="pd-devices-muted">
           Version {relay.version}
@@ -162,7 +161,11 @@ export function RelayRow({
   );
 }
 
+/** `bots` in the order of every list of bots (`byName`): About and Relay draw them, and their relays, so. */
+export function botsByName(bots: readonly BotVersion[], known: ReadingState): BotVersion[] {
+  const named = (bot: BotVersion) => ({ id: bot.bot, name: botName(bot.bot, known) });
+  return [...bots].sort((a, b) => byName(named(a), named(b)));
+}
+
 export const relaysOf = (bots: readonly BotVersion[]) =>
   bots.flatMap((bot) => bot.relays.map((relay) => ({ bot, relay })));
-
-export { versionWord };

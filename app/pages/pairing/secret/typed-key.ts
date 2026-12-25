@@ -3,7 +3,9 @@
  * symbols' values in one fixed array, and no string of them. The sheet's typed-back key and the key typed to recover are both
  * this, drawn by `typed-key-field.tsx`.
  */
+
 import { RECOVERY_SYMBOL_COUNT, symbolValue } from "../../../recovery-text.ts";
+import { listenerSet } from "../../shared/store.ts";
 
 /** What a `keydown` says, with `isComposing` from its native event. */
 export interface Pressed {
@@ -17,18 +19,12 @@ export interface Pressed {
 export function createTypedKey() {
   const symbols = new Uint8Array(RECOVERY_SYMBOL_COUNT);
   let count = 0;
-  const listeners = new Set<() => void>();
-  const changed = () => {
-    for (const listener of [...listeners]) listener();
-  };
+  const { subscribe, tell: changed } = listenerSet();
   return {
     count: () => count,
     /** The values typed: a view of the one array, no copy, so a wipe zeroes it too. */
     values: () => symbols.subarray(0, count),
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     /** One `keydown`. True when the field took it; what it did not take passes on. */
     press({ key, metaKey, ctrlKey, isComposing }: Pressed): boolean {
       if (isComposing || metaKey || ctrlKey) return false;

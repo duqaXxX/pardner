@@ -4,25 +4,9 @@
  * app reads), through a `blob:` of that type, and only once the image has loaded, since a signature is no proof of an image.
  */
 import { type CSSProperties, type ReactNode, useLayoutEffect, useState } from "react";
-import { MAX_BOT_AVATAR } from "../../host-interface.ts";
+import { avatarType } from "./files/rules.ts";
+import { initial } from "./reading/naming.ts";
 import "./avatar.css";
-
-const MOST_BYTES = 65_536; // a profile's picture (`MAX_ICON`)
-const SIGNATURES = {
-  "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-  "image/jpeg": [0xff, 0xd8, 0xff],
-};
-
-const pictureType = (bytes: Uint8Array, bot: boolean): string | undefined =>
-  bytes.length > (bot ? MAX_BOT_AVATAR : MOST_BYTES)
-    ? undefined
-    : Object.entries(SIGNATURES).find(([, start]) => start.every((b, i) => bytes[i] === b))?.[0];
-
-/** The first character a person sees of `name`, upper-cased; `?` for none. */
-function initialOf(name: string): string {
-  const [first] = new Intl.Segmenter().segment(name);
-  return first ? first.segment.toUpperCase() : "?";
-}
 
 /** The initial's size for a mark's side: 10 to 12 in a small mark (18 to 22), 12 to 13 in a large one (28 to 36). */
 const initialSize = (side: number): number =>
@@ -34,7 +18,7 @@ interface Image {
   loaded: boolean;
 }
 
-/** The mark of `name`, `size` px across. */
+/** The mark of `name`, `size` px across. A bot's name is given bare (`botName`): a label's quotes are not its initial. */
 export function Avatar({
   name,
   pictures = [],
@@ -54,11 +38,11 @@ export function Avatar({
   const [broken, setBroken] = useState<ReadonlySet<Uint8Array>>(new Set());
   // The bytes, not the list, which a holder makes anew at each call: the same picture keeps its `blob:`.
   const picture = pictures.find(
-    (bytes) => !broken.has(bytes) && pictureType(bytes, bot) !== undefined,
+    (bytes) => !broken.has(bytes) && avatarType(bytes, bot) !== undefined,
   );
 
   useLayoutEffect(() => {
-    const type = picture && pictureType(picture, bot);
+    const type = picture && avatarType(picture, bot);
     if (!picture || !type) return;
     const url = URL.createObjectURL(new Blob([picture.slice()], { type }));
     setImage({ url, bytes: picture, loaded: false });
@@ -76,7 +60,7 @@ export function Avatar({
       aria-hidden="true"
       style={{ "--avatar-size": `${size}px`, fontSize: initialSize(size) } as CSSProperties}
     >
-      {!shown && (symbol ?? <bdi>{initialOf(name)}</bdi>)}
+      {!shown && (symbol ?? <bdi>{initial(name)}</bdi>)}
       {image && (
         <img
           key={image.url}

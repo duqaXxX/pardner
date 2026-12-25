@@ -10,7 +10,7 @@
  */
 import { reached } from "./drawn.ts";
 import { type Hex, isRecord, type Ref, readBytesId, readRef, refKey, refOfKey } from "./ids.ts";
-import type { HistoryDoor, HistoryFeed, ReadingHost } from "./store.ts";
+import type { HistoryDoor, HistoryFeed, PagingHost } from "./store.ts";
 import { threadState } from "./thread.ts";
 
 /** A channel's pages, or a thread's (`thread` is its key). */
@@ -79,9 +79,6 @@ export interface History {
   setBoard(board: (() => BoardInputs) | undefined): void;
 }
 
-/** The requests of the link the history sends. */
-type HistorySource = Pick<ReadingHost, "page" | "floor" | "drop">;
-
 /** What a page came to for its asker: nothing older is left, more is, or nothing was answered (refused, cut, or the floor did not move). */
 type End = "done" | "more" | "stuck";
 
@@ -106,7 +103,7 @@ function removed<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
 /** The history of one store: what the store tells it (`HistoryFeed`) and what the screens call (`screens`). */
 export function paging(
   door: HistoryDoor,
-  source: HistorySource,
+  source: PagingHost,
 ): HistoryFeed & { readonly screens: History } {
   /** The channel on screen (none on the board), whether the board is, and the thread open in the panel, whatever is shown. */
   let shown: Hex | undefined;
@@ -257,7 +254,7 @@ export function paging(
   /** What an answered page comes to: the channel's floors after it are noted here, before anyone who waits for the page goes on. */
   async function after(
     key: Key,
-    at: Parameters<HistorySource["floor"]>[0],
+    at: Parameters<PagingHost["floor"]>[0],
     since: number,
     how: End,
     before: number | null,
@@ -477,7 +474,7 @@ export function paging(
     });
     if (since !== epoch) return;
     try {
-      await source.drop({ channel, keep: keptOf(channel) });
+      await source.drop?.({ channel, keep: keptOf(channel) });
     } catch {
       // A request the router refuses lets nothing go.
     }
@@ -514,7 +511,7 @@ export function paging(
     if (left.length < done.size) door.write({ done: new Set(left) });
     if (since !== epoch) return;
     try {
-      await source.drop({ channel, upTo, keep });
+      await source.drop?.({ channel, upTo, keep });
     } catch {
       // A request the router refuses lets nothing go.
     }
@@ -675,8 +672,6 @@ export function paging(
       // A refusal elsewhere can end an ask before its page lands: what the page brought is drawn only from the floor it left.
       if (!waited && !root) void readFloor(channel);
     },
-    // The store says it: no page ends by it.
-    unreached() {},
     reset: startOver,
     stop() {
       over = true;

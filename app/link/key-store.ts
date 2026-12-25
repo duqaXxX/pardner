@@ -7,10 +7,9 @@
  * program of the same user on this Mac (security design, section 8).
  */
 import { type KeyStore, KeyStoreFault, type KeyUse } from "../../src/platform-js/key-store.ts";
-import { toHex } from "../../src/protocol/bytes.ts";
+import { toHex, utf8Length } from "../../src/protocol/bytes.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { fail, ok, type Result } from "../../src/protocol/result.ts";
-import { utf8Length } from "../utf8.ts";
 import type { Code, Enclaved, LinkHost } from "./host.ts";
 import { join } from "./path.ts";
 import { bytesRead, excluding, prepareStore, StoreError, type StoreFolder } from "./store-disk.ts";

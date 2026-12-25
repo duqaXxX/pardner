@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CodeBlock } from "./code-block.tsx";
-import { openTableWindow } from "./host.ts";
+import { useTextHost } from "./host.ts";
 import { Runs } from "./inline.tsx";
 import { type Gap, gaps, isLong, lineCount, SHOWN_LINES } from "./layout.ts";
 import { LinkQuestion } from "./link-question.tsx";
@@ -87,7 +87,7 @@ function BodyView({
   lead,
   openTable,
 }: {
-  openTable: () => void;
+  openTable: (() => void) | undefined;
   body: Body;
   links: readonly string[];
   foldKey: string | undefined;
@@ -112,7 +112,9 @@ function BodyView({
     case "code":
       return <CodeBlock language={body.language} text={body.text} foldKey={foldKey} />;
     case "table":
-      return <Table table={body.table} links={links} openWhole={openTable} />;
+      return (
+        <Table table={body.table} links={links} {...(openTable && { openWhole: openTable })} />
+      );
     case "rule":
       return <hr className="pd-md-rule" />;
   }
@@ -135,6 +137,7 @@ function Row({
 }) {
   const { piece, space } = entry;
   const lists = listLevels(piece);
+  const { openTable } = useTextHost();
   return (
     <div className="pd-md-row">
       {space.bars.map((gap, bar) => (
@@ -155,7 +158,7 @@ function Row({
           links={links}
           foldKey={foldKey === undefined ? undefined : codeKey(foldKey, entry.index)}
           lead={lead}
-          openTable={() => openTableWindow(source, entry.index)}
+          openTable={openTable && (() => openTable(source, entry.index))}
         />
       </div>
     </div>
@@ -166,7 +169,7 @@ function Row({
  * A message's text as the thread draws it (design 5.1): the pieces `parse` reads, one row each in a
  * flat column; a text the bounds refuse is drawn as written with its code spans as code. Text reaches the page only
  * as React children, and a link is inline text with the link role that asks first (`LinkQuestion`) and then has the host
- * open the address of the parse result's list.
+ * open the address of the parse result's list. The host is the `TextHost` above it, which every page that draws a text gives.
  * `foldKey` names the message or answer the text is of, so that its long code blocks keep their open state; without
  * it every block is drawn whole.
  * `lead` is a node before the first paragraph, in its line; on a line of its own when the text opens with a block or
@@ -184,6 +187,7 @@ export function Markdown({
   lead?: ReactNode;
   decision?: Decision;
 }) {
+  const host = useTextHost();
   const decision = given ?? read(text);
   // A text Markdown reads as no piece (a link reference definition) is drawn as typed, not as the lead alone.
   if (decision.type === "refused" || (lead !== undefined && decision.pieces.length === 0))
@@ -201,7 +205,7 @@ export function Markdown({
   const [first] = decision.pieces;
   const joined = first !== undefined && opens(first);
   return (
-    <LinkQuestion>
+    <LinkQuestion host={host}>
       <div className="pd-md">
         {lead !== undefined && !joined && <div className="pd-md-lead">{lead}</div>}
         {arrange(entries).map((one) =>

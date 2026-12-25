@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createNodePlatform } from "../platform-node/platform.ts";
+import { toHex } from "../protocol/bytes.ts";
 import { relayKeyId } from "../protocol/ids.ts";
 import { relayPublicKey } from "./directory.ts";
 import { type Exec, excludeFromBackup } from "./exclusion.ts";
@@ -93,7 +94,7 @@ export async function init(dir: string, deps: InitDeps): Promise<void> {
     sync(join(tmp, "blobs"));
     sync(tmp);
     await excludeFromBackup(tmp, deps.exec, deps.os);
-    text = `relay public key: ${Buffer.from(publicKey).toString("hex")}\nenrolment secret: ${secret.toString("hex")}\n`;
+    text = `relay public key: ${toHex(publicKey)}\nenrolment secret: ${secret.toString("hex")}\n`;
   } catch (error) {
     rmSync(tmp, { recursive: true, force: true });
     throw error;

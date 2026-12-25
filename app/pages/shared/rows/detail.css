@@ -63,9 +63,6 @@
 .pd-detail-more {
   display: block;
   margin-top: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-muted);
   font-size: 12px;
   line-height: 18px;

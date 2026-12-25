@@ -15,8 +15,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type Attention, type HostApi, MAX_MENU } from "../../host-interface.ts";
+import { cutAt } from "../../../src/core/reply/words.ts";
+import { type Attention, type HostOf, MAX_LABEL, MAX_MENU } from "../../host-interface.ts";
 import { Dot } from "../shared/components/dot.tsx";
+import { Cross, Menu } from "../shared/icons.tsx";
 import { carriesTab, TAB_TYPE, tabIdOf } from "../shared/tab-drag.ts";
 import { indexAfter, slotAt } from "./slots.ts";
 import type { StripStore } from "./state.ts";
@@ -28,15 +30,13 @@ interface Drag {
   readonly lifted: boolean;
 }
 
-/** A menu entry's label is at most 80 code points (the contract's), and the dot of `mark` leads it as the window's title does. */
-const LABEL = 80;
+/** The dot of `mark` leads a menu entry's label as it does the window's title, within the label's limit. */
 const entryOf = ({ id, title, mark }: { id: number; title: string; mark?: Attention }) => {
-  const words = Array.from(title);
-  const cut = words.length > LABEL - 2 ? `${words.slice(0, LABEL - 3).join("")}…` : title;
+  const cut = cutAt(title, MAX_LABEL - 2);
   return { is: "item" as const, id: String(id), label: mark === undefined ? cut : `● ${cut}` };
 };
 
-export function Strip({ host, store }: { host: HostApi; store: StripStore }) {
+export function Strip({ host, store }: { host: HostOf<"thread-frame">; store: StripStore }) {
   const { tabs, shown } = useSyncExternalStore(store.subscribe, store.get);
   const bar = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -253,7 +253,7 @@ export function Strip({ host, store }: { host: HostApi; store: StripStore }) {
               {mark !== undefined && (
                 <Dot waiting={mark === "waiting"} label="Needs your attention" />
               )}
-              <span className="pd-strip-title">
+              <span className="pd-strip-title pd-one-line">
                 <bdi>{title}</bdi>
               </span>
             </div>
@@ -264,9 +264,7 @@ export function Strip({ host, store }: { host: HostApi; store: StripStore }) {
               tabIndex={-1}
               onClick={() => ask(host.closeTab({ id }))}
             >
-              <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
-                <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
-              </svg>
+              <Cross size={10} stroke={1.8} />
             </button>
           </div>
         ))}
@@ -299,14 +297,7 @@ export function Strip({ host, store }: { host: HostApi; store: StripStore }) {
             );
           }}
         >
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <path
-              d="M2 4h12M2 8h12M2 12h12"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            />
-          </svg>
+          <Menu size={14} stroke={1.6} />
           {worst !== undefined && <Dot waiting={worst === "waiting"} />}
         </button>
       )}

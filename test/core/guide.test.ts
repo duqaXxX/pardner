@@ -27,7 +27,7 @@ const FULL_GUIDE = [
   "`/status` typed in the channel lists the folder and every session still live, each linked to its thread; inside a thread it shows that session's directory, mode and the session's values. `/stop` typed in the channel stops every running session and its background tasks; inside a thread it stops only that one. `/resume`, typed in the channel only, lists this folder's twenty newest sessions, from the terminal too, each with the start of its id and a **Resume** button; `/resume <id>` (that start is enough), or `/resume <title>` for a session that has one, resumes it in the thread of your `/resume` message. Inside a thread, `/memory` lists the memory files its session loaded and `/skills` the skills it can use, read only. Inside a thread, `/fork <prompt>` copies its session into a new thread of the channel, which starts on the prompt while this one goes on, as the terminal's `/fork` does. To continue a session in the terminal, run the `Terminal:` command `/status` shows in its thread, or send `/terminal` there, which moves a running turn too. Write from one side at a time: a terminal left open does not see what you write here, and is reopened before you write there again.",
   "",
   "**Files**",
-  "`/open`, sent inside a session's thread, offers the files changed in that session and a search over the folder's files; choosing one shares it into the thread, where Memory chat opens it in its file viewer, with Markdown rendered. `/open <path>` opens that file, and `/open <words>` the file whose path contains them, or lists the files that do. The search reads the folder from disk and leaves out what `.gitignore` excludes inside a git repository. A file over 1 MB is not opened.",
+  "`/open <path>`, sent inside a session's thread, sends that file into the thread when a call of the session read, created or changed it, or when it is inside the session's folder. A file over 1 MB is not sent.",
   "",
   "**Changes**",
   "`/diff`, sent inside a session's thread, lists the files that differ from HEAD in its git repository, untracked ones included, with the lines added and removed; **Diff** on a row shares that file's diff into the thread, where Memory chat opens it in its file viewer. Once the session has edited files, a selector also shows the edits of one turn. It works in a repository you trusted.",
@@ -55,12 +55,6 @@ const FULL_GUIDE = [
   "",
   "**Shell commands**",
   "`!command`, sent inside a session's thread, is the terminal's `!command`: pardner shows it with **Run** and **Cancel**, then runs it with Bash in the session's folder and shows its output; Plain gets the command and its output, and answers. `/stop` stops a command that runs.",
-  "",
-  "**Deleting a thread**",
-  "`/delete-thread`, sent inside a session's thread, asks you to confirm, then deletes every message of the thread from Memory chat, yours and the bot's. The session stays in Plain: `/resume` lists it again. A thread that is working or waiting for you is not deleted: `/stop` it first.",
-  "",
-  "**Cleaning a channel**",
-  "`/clean-channel`, sent in the channel, says how many threads would go and stay and asks you to confirm, then deletes them from Memory chat with what sits outside them. The sessions stay in Plain: `/resume` lists them again.",
   "",
   "**Updates**",
   "`/pardner` shows the version that runs and the latest one. `/pardner update`, typed in the channel, offers the latest version with a button that installs it: running turns finish first, then pardner restarts on the new version. `/pardner restart` restarts it without installing anything. Both work only while pardner runs as a service.",
@@ -96,7 +90,7 @@ const STEP_ONE = line("1. `/bind`");
 const COMMANDS = ["**Commands**", line("Plain's commands start")];
 const APPROVALS = line("When Plain asks permission");
 const SESSIONS = line("`/status` typed in the channel");
-const FILES = ["**Files**", line("`/open`, sent inside")];
+const FILES = ["**Files**", line("`/open <path>`, sent inside")];
 const CHANGES = ["**Changes**", line("`/diff`, sent inside")];
 const REWIND = ["**Going back**", line("`/rewind`, sent inside")];
 const NEXT = ["**Next prompt**", line("`/next`, sent inside")];
@@ -108,7 +102,6 @@ const DEFAULTS_TAIL =
 const DEFAULTS_ALL = `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`;
 const TAGS = ["**Tags**", line("`/tag <name>`, sent inside")];
 const PINS = ["**Pins**", line("`/pin`, sent inside")];
-const DELETE = ["**Deleting a thread**", line("`/delete-thread`, sent inside")];
 const SHELL = ["**Shell commands**", line("`!command`, sent inside")];
 
 test("with everything offered the guide is the one the owner reads today", () => {
@@ -253,14 +246,6 @@ test("without fileUpload the Files section is gone", () => {
   assert.deepEqual(added, []);
 });
 
-test("a chat that shares a file with no picker gets the typed `/open <path>` text and no search", () => {
-  const { removed, added } = difference(linesOf({ filePicker: false }));
-  assert.deepEqual(removed, FILES.slice(1));
-  assert.deepEqual(added, [
-    "`/open <path>`, sent inside a session's thread, sends that file into the thread when a call of the session read, created or changed it, or when it is inside the session's folder. A file over 1 MB is not sent.",
-  ]);
-});
-
 test("without diff the Changes section is gone", () => {
   const { removed, added } = difference(linesOf({ diff: false }));
   assert.deepEqual(removed, CHANGES);
@@ -294,21 +279,6 @@ test("without threadPins the Pins section is gone", () => {
 test("without shell the Shell commands section is gone", () => {
   const { removed, added } = difference(linesOf({ shell: false }));
   assert.deepEqual(removed, SHELL);
-  assert.deepEqual(added, []);
-});
-
-test("without channelClean the Cleaning a channel section is gone", () => {
-  const { removed, added } = difference(linesOf({ channelClean: false }));
-  assert.deepEqual(removed, [
-    "**Cleaning a channel**",
-    line("`/clean-channel`, sent in the channel"),
-  ]);
-  assert.deepEqual(added, []);
-});
-
-test("without threadDelete the Deleting a thread section is gone", () => {
-  const { removed, added } = difference(linesOf({ threadDelete: false }));
-  assert.deepEqual(removed, DELETE);
   assert.deepEqual(added, []);
 });
 

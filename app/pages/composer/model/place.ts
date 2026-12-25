@@ -5,7 +5,3 @@ export interface Place {
   readonly thread?: string;
   readonly panel?: boolean;
 }
-
-/** One string for a place, to key a draft or a window by. */
-export const placeKey = ({ channel, thread, panel }: Place): string =>
-  `${channel}/${thread ?? ""}${panel ? "/panel" : ""}`;

@@ -16,7 +16,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01Xdzy1JrqnyQh4m9GkKaQvo",
       "kind": "shell",
       "message": false,
@@ -43,7 +42,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01Xdzy1JrqnyQh4m9GkKaQvo",
       "kind": "shell",
       "message": false,
@@ -66,7 +64,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01LnSiTbh8GtkisVrbigeaKe",
       "kind": "read",
       "message": false,
@@ -90,7 +87,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01LnSiTbh8GtkisVrbigeaKe",
       "kind": "read",
       "message": false,
@@ -161,7 +157,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01Xdzy1JrqnyQh4m9GkKaQvo",
      "kind": "shell",
      "message": false,
@@ -188,7 +183,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01Xdzy1JrqnyQh4m9GkKaQvo",
      "kind": "shell",
      "message": false,
@@ -211,7 +205,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01LnSiTbh8GtkisVrbigeaKe",
      "kind": "read",
      "message": false,
@@ -235,7 +228,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01LnSiTbh8GtkisVrbigeaKe",
      "kind": "read",
      "message": false,

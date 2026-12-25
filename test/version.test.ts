@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readableBuild } from "../src/protocol/profile.ts";
 import {
   installedBuild,
   installedVersion,
@@ -60,6 +61,27 @@ test("a package's build is the commit of its build.json, null unless that is 7 t
   assert.equal(packageBuild(mark), "abcdef0");
   writeFileSync(mark, JSON.stringify({ commit: "a".repeat(40) }));
   assert.equal(packageBuild(mark), "a".repeat(40));
+});
+
+// The core reaches `src/version.ts` and never imports the protocol, so the build's test is written there too.
+test("the build a package reads of itself is the one the protocol takes", (t) => {
+  const copy = mkdtempSync(join(tmpdir(), "pardner-test-build-"));
+  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  const mark = join(copy, "build.json");
+  for (const commit of [
+    "",
+    "abcdef",
+    "abcdef0",
+    "ABCDEF0",
+    "g".repeat(7),
+    "a".repeat(40),
+    "a".repeat(41),
+    "abcdef0\n",
+    " abcdef0",
+  ]) {
+    writeFileSync(mark, JSON.stringify({ commit }));
+    assert.equal(packageBuild(mark), readableBuild(commit) ? commit : null, JSON.stringify(commit));
+  }
 });
 
 test("a run from the checkout has no build: src/ holds no build.json", () => {

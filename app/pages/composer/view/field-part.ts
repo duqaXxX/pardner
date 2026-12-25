@@ -5,8 +5,11 @@
  * controller says (a draft given to the field, the label, the world) is drawn through `refresh`. The field is not offered before the main process's draft is read, nor while the composer cannot take text. No DOM here: the field
  * is made by `make`, so that Node tests run this with a field of their own.
  */
+
+import { serial } from "../../../../src/serial.ts";
 import type { Piece } from "../../../composer-rules.ts";
 import type { DraftFile, HostApi } from "../../../host-interface.ts";
+import { listenerSet } from "../../shared/store.ts";
 import { isPictureType } from "../attachments/kinds.ts";
 import {
   type Attachment,
@@ -39,10 +42,9 @@ export interface PartDraft {
   readonly caret: Caret | null;
 }
 
-/** What the card hears of an edit: whether the field is blank now, and the draft to read when it wants it. */
+/** What the card hears of an edit: the draft to read when it wants it. */
 export interface PartChange {
   readonly read: () => PartDraft;
-  readonly empty: boolean;
 }
 
 /** What the field asks of the card. */
@@ -136,7 +138,7 @@ export function createPart(deps: PartDeps): FieldPart {
   const { controller, host, world, kit } = deps;
   const { place } = controller;
   const url = deps.url ?? blobUrls;
-  const listeners = new Set<() => void>();
+  const { subscribe, tell } = listenerSet();
   let field: PartField | undefined;
   let view: FieldView = { active: [], composing: false, reading: false, adding: [] };
   let composing = false;
@@ -149,7 +151,7 @@ export function createPart(deps: PartDeps): FieldPart {
   // The files being read or handed over, from before the first byte is read to the end of the drop: a Return or a Send press meanwhile sends nothing.
   let ingesting = 0;
   // One read at a time, in the order asked: a later drop read first would take the number an earlier tile shows.
-  let reads: Promise<unknown> = Promise.resolve();
+  const reads = serial();
   const thumbnails = new Map<string, string>();
   let unnamed = 0;
 
@@ -177,7 +179,7 @@ export function createPart(deps: PartDeps): FieldPart {
     )
       return;
     view = { active, composing, reading: busy, adding: pictures };
-    for (const listener of [...listeners]) listener();
+    tell();
   };
 
   /** What the controller or the world changed is drawn: the draft it gave, the label, the words of the empty field. */
@@ -247,7 +249,7 @@ export function createPart(deps: PartDeps): FieldPart {
     editable: ready,
     label() {
       const id = controller.get().label;
-      return id === undefined ? undefined : { id, name: `@${botShown(place, world(), id)}` };
+      return id === undefined ? undefined : { id, name: `@${botShown(world(), id)}` };
     },
     hint: () => ({
       placeholder: placeholderOf(place, controller.get(), world()),
@@ -302,9 +304,7 @@ export function createPart(deps: PartDeps): FieldPart {
     }
     try {
       update();
-      const read = reads.then(() => attachFiles(incoming, ports));
-      reads = read.catch(() => {});
-      notices.push(...(await read));
+      notices.push(...(await reads(() => attachFiles(incoming, ports))));
     } finally {
       // The read ends early where the composer stops taking files: those tiles go too.
       for (const one of incoming) coming.delete(one);
@@ -357,10 +357,7 @@ export function createPart(deps: PartDeps): FieldPart {
         update();
       };
     },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     get: () => view,
     tool(id, address) {
       const done = field?.tool(id, address) ?? false;

@@ -14,27 +14,26 @@ import {
 import type { HostApi } from "../../../host-interface.ts";
 import type { Stopper } from "../../composer/view/composers.ts";
 import { Counting } from "../../shared/components/counting.tsx";
+import { SideChevron } from "../../shared/icons.tsx";
 import type { BotsPresence } from "../../shared/presence.ts";
-import { listedChannels } from "../../shared/reading/derived.ts";
 import { DONE_ROWS } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName } from "../../shared/reading/naming.ts";
-import { isComing, isFilling, type ReadingStore } from "../../shared/reading/store.ts";
+import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
 import { type StateSources, StateTag, threadStatus } from "../../shared/state/control.tsx";
-import { Chevron } from "../../sidebar/icons.tsx";
 import type { Answers } from "../cards/store.ts";
-import { BoardBlank, NONE_NOTE, useBoardBlank } from "./blank.tsx";
-import { buildBoard, moved, OPEN_GROUPS, rowLooks, visible } from "./board.ts";
+import { BoardBlank, NONE_NOTE } from "./blank.tsx";
+import { buildBoard, moved, OPEN_GROUPS, visible } from "./board.ts";
 import { useHold } from "./hold.ts";
 import type { ReadMarks } from "./read-marks.ts";
 import { SessionRow } from "./row.tsx";
 import type { Row } from "./rows.ts";
-import { useShownDone } from "./shown-done.ts";
+import { useBoard, useListing } from "./sessions.ts";
 import "../../shared/components/spinner.css";
 import "../../thread/list.css";
 import "./board.css";
 
-/** The header over the board, as high as a channel's: `Sessions` and the summary. */
+/** The header over the board, as high as a channel's: `Sessions` and the summary, which the reading alone decides. */
 export function BoardHeader({ store }: { store: ReadingStore }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
   const summary = useMemo(() => buildBoard(snapshot).summary, [snapshot]);
@@ -90,36 +89,16 @@ export function SessionsBoard({
   onChannel,
   onShow,
 }: BoardProps) {
-  const { reading, history } = useSyncExternalStore(store.subscribe, store.snapshot);
-  const markState = useSyncExternalStore(marks.subscribe, marks.get);
-  const pages = store.pages;
-  const outboxes = useSyncExternalStore(
-    states.link.subscribe,
-    () => states.link.get().channels?.outboxes,
+  const sources = { reading: store, link: states.link, marks };
+  const board = useBoard(sources, presence, onScreen);
+  const { reading, look, blank, filling, counting, asking, done } = useListing(
+    sources,
+    board,
+    online,
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a mark that rose is a new `markState`
-  const board = useMemo(
-    () =>
-      buildBoard({
-        reading,
-        history,
-        marks,
-        presence,
-        outboxes,
-        ...(onScreen && { drawn: onScreen }),
-      }),
-    [reading, history, marks, markState, onScreen, presence, outboxes],
-  );
-  const channels = useMemo(() => listedChannels(reading), [reading]);
-  const look = useMemo(() => rowLooks(reading), [reading]);
-  const more = pages?.boardHasMore(board.horizonChannel, channels) ?? false;
-  const blank = useBoardBlank({ board, channels, history, pages, online });
-  const [shownDone, setShownDone] = useShownDone(pages, board.lacksFloor);
   const [picked, setPicked] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
-  const rows = visible(board, shownDone);
-  const filling = isFilling(history, online);
-  const counting = isComing(history);
+  const rows = visible(board, done.shown);
   const places = rows.map((row) => row.place);
   // Empty while the spinner or the empty board stands, as drawn.
   const answersHeld = useHold(blank === "loading" ? [] : board.waiting);
@@ -245,10 +224,10 @@ export function SessionsBoard({
       </section>
     );
   };
-  const open = shownDone > 0;
+  const open = done.shown > 0;
   const spinner = <span className="pd-spinner" role="img" aria-label="Loading older sessions" />;
-  const done = () => {
-    if (board.done.length === 0 && !more) return null;
+  const doneGroup = () => {
+    if (!done.listed) return null;
     const firstOf = drawn++ === 0;
     return (
       <section className="pd-board-group">
@@ -257,25 +236,21 @@ export function SessionsBoard({
             type="button"
             className="pd-board-fold"
             aria-expanded={open}
-            onClick={() => setShownDone(open ? 0 : DONE_ROWS)}
+            onClick={done.toggle}
           >
-            <Chevron folded={!open} />
+            <SideChevron folded={!open} />
             Done
           </button>
         </h2>
         {open && (
           <>
-            <div className="pd-board-rows">{board.done.slice(0, shownDone).map(drawRow)}</div>
-            {board.done.length > shownDone || more ? (
+            <div className="pd-board-rows">{done.rows.map(drawRow)}</div>
+            {done.more ? (
               <div className="pd-board-more">
-                <button
-                  type="button"
-                  className="pd-board-link"
-                  onClick={() => setShownDone(shownDone + DONE_ROWS)}
-                >
+                <button type="button" className="pd-board-link" onClick={done.grow}>
                   Show {DONE_ROWS} more
                 </button>
-                {history.boardAsking && spinner}
+                {asking && spinner}
               </div>
             ) : null}
           </>
@@ -295,7 +270,7 @@ export function SessionsBoard({
               <span className="pd-spinner" role="img" aria-label="Loading sessions" />
             </div>
           )}
-          {done()}
+          {doneGroup()}
         </div>
       </div>
     </div>

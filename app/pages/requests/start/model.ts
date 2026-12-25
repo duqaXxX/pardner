@@ -2,22 +2,13 @@
  * What the message window shows and what its button sends (new thread window design, section 4). Pure: the person's part is a
  * `StartState`, and the rest is read from the world each time. The window asks nothing of the bot: it is a message's last step before it goes.
  */
-import { shownInProse } from "../../shared/markdown/marks.ts";
+import { canBind } from "../../composer/model/setup.ts";
 import { botLight } from "../../shared/presence.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
-import { botName, isLabel } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import {
-  advisorOptions,
-  defaultSwitches,
-  effortOptions,
-  INITIAL_CHOICE,
-  modeHelp,
-  modelOptions,
-  PLAN_NOTE,
-  type SessionChoice,
-} from "../../shared/reading/session-settings.ts";
-import type { PickersView, SetupWorld } from "../setup/model.ts";
+import { INITIAL_CHOICE, type SessionChoice } from "../../shared/reading/session-settings.ts";
+import { type PickersView, pickersView, windowBot } from "../setup/choice.ts";
+import type { SetupWorld } from "../setup/model.ts";
 
 /** What the window was opened for: a new thread of `bot` in `channel`. */
 export interface StartTarget {
@@ -71,13 +62,7 @@ export const NOW_COMMAND = "The message is now a command: send it from the compo
 export function startView(target: StartTarget, world: SetupWorld, state: StartState): StartView {
   const { channel, bot } = target;
   const { reading, devices } = world;
-  const profile = reading.profiles.get(bot);
-  const device = devices?.rows.find((r) => r.id === bot && r.kind === "bot" && r.active);
-  const markName = botName(bot, reading, device?.label);
-  // A pairing label is a claim of its string: drawn in quotes.
-  const name = shownInProse(
-    isLabel(bot, reading, device?.label) ? `\u201c${markName}\u201d` : markName,
-  );
+  const { device, profile, markName, name } = windowBot(world, bot);
 
   const models = profile?.models ?? [];
   const pickersOff = !readsStart(reading, bot)
@@ -86,11 +71,11 @@ export function startView(target: StartTarget, world: SetupWorld, state: StartSt
       ? `${name} has not reported this channel's defaults yet: the message is sent with them.`
       : undefined;
   const choice = state.draft ?? state.initial ?? INITIAL_CHOICE;
-  const switches = defaultSwitches(choice);
-  const ready = (devices?.rows.length ?? 0) > 0 && !world.faulted.includes(channel);
+  const ready = canBind(devices, world, channel);
   const sending = state.progress === "sending";
 
   return {
+    ...pickersView(choice, models, pickersOff),
     title: `Send to ${name}`,
     name,
     markName,
@@ -98,14 +83,6 @@ export function startView(target: StartTarget, world: SetupWorld, state: StartSt
       botLight(bot, world.presence) === "offline"
         ? `${name} is offline: the message is sent when it is back.`
         : undefined,
-    choice,
-    switches,
-    models: modelOptions(models, choice.model),
-    efforts: effortOptions(models, choice.model, choice.effort),
-    advisors: advisorOptions(models, choice.advisor),
-    pickersOff,
-    modeHelp: modeHelp(switches),
-    planNote: switches.plan && pickersOff === undefined ? PLAN_NOTE : undefined,
     sending,
     canSend: !sending && ready && device !== undefined,
     sends: pickersOff === undefined ? choice : undefined,

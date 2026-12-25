@@ -1,4 +1,4 @@
-import { bytesEqual, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
+import { bytesEqual, decode, type Reader, refuse, sized, Writer } from "./bytes.ts";
 import { deviceId, recoveryKeyId, signedId } from "./ids.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import type { Result } from "./result.ts";
@@ -284,11 +284,7 @@ export function checkDeviceEntry(
       ? e.device.signing
       : (s.devices.get(idKey(e.signer)) ?? s.recoveries.get(idKey(e.signer)))?.signing;
   if (!signerKey) return { ok: false, rule: "authority" };
-  if (
-    !isBytes(signature) ||
-    signature.length !== 64 ||
-    !platform.verify(signerKey, signed, signature)
-  )
+  if (!sized(signature, 64) || !platform.verify(signerKey, signed, signature))
     return { ok: false, rule: "signature" };
   const fail = (rule: DeviceRule): DeviceVerdict => ({ ok: false, rule });
   const proven = e.kind === "add" ? e : e.kind === "reset" ? e.newDevice : undefined;

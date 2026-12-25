@@ -30,7 +30,7 @@ test("what the link told before the form was drawn reaches the set-up, and the l
       sync: async () => void synced++,
     },
   };
-  const { followWorld, openWorld } = await import("../../../app/pages/requests/setup/world.ts");
+  const { followWorld, openWorld } = await import("../../../app/pages/form/world.ts");
   scope.window = before;
 
   assert.deepEqual([...listeners.keys()], [], "importing the forms hears nothing");

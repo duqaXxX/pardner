@@ -5,6 +5,7 @@
  * be. A request is matched on its channel alone and the first list that takes it has it: two lists of one channel need a `Reveal` each.
  */
 import type { Hex } from "../reading/ids.ts";
+import { listenerSet } from "../store.ts";
 
 /** The `root` of a request for the top of the list, which has no row of its own (a thread's opening message draws no `data-row`): the row it is told of is the list's content. */
 export const TOP = "#top";
@@ -39,12 +40,12 @@ export const REVEAL_INPUTS = ["wheel", "pointerdown", "keydown"] as const;
 
 export function createReveal() {
   let wanted: RevealRequest | undefined;
-  const listeners = new Set<() => void>();
+  const { subscribe, tell } = listenerSet();
   return {
     /** Sends the list of `thread`'s channel to its row: at once, or when that list is drawn. */
     to(thread: RevealRequest): void {
       wanted = thread;
-      for (const listener of [...listeners]) listener();
+      tell();
     },
     /** The request the list of `channel` is to go to. A list just drawn lets a request for another channel go. */
     take(channel: Hex, drawn = false): RevealRequest | undefined {
@@ -56,10 +57,7 @@ export function createReveal() {
     cancel(request: RevealRequest): void {
       if (wanted === request) wanted = undefined;
     },
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
   };
 }
 

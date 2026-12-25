@@ -55,9 +55,9 @@ export default async function (running: Running) {
   const open = state(main);
   says(SHEET);
   const sheet = state(main);
-  // Neither the window's close nor the page's closes it under the sheet.
+  // The window's close does not close it under the sheet.
   main.close();
-  await page(main, "host.closeWindow(); host.appInfo().then(() => true)");
+  await page(main, "host.appInfo().then(() => true)");
   const stayed = !main.isDestroyed();
   focus(main, false);
   const blurred = state(main);

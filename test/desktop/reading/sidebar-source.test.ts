@@ -13,7 +13,7 @@ sidebarContract("the store's source", linkHarness);
 
 test("the person's name and picture are the ones the names show, and go with them", () => {
   const link = fakeLink();
-  const source = sidebarSource(startReading(link.host, { messages: true, pages: true }));
+  const source = sidebarSource(startReading(link.host, { messages: true, pages: link.host }));
   assert.equal(source.get().personName, undefined);
   assert.equal(source.get().personIcon, undefined);
   const icon = filled(7, 8);
@@ -36,7 +36,7 @@ test("the person's name and picture are the ones the names show, and go with the
 
 test("the channels are by id whatever order the model met them in", () => {
   const link = fakeLink();
-  const source = sidebarSource(startReading(link.host, { messages: true, pages: true }));
+  const source = sidebarSource(startReading(link.host, { messages: true, pages: link.host }));
   for (const [position, channel] of [9, 1, 5].entries())
     link.reading({
       is: "delivered",
@@ -62,7 +62,7 @@ test("the channels are by id whatever order the model met them in", () => {
 test("a source nobody asks holds nothing of what was read after a reset or a stop()", async () => {
   for (const end of ["reset", "stop"] as const) {
     const link = fakeLink();
-    const store = startReading(link.host, { messages: true, pages: true });
+    const store = startReading(link.host, { messages: true, pages: link.host });
     const source = sidebarSource(store);
     /** Weak references alone to what the source reads, made in a call of its own so that the test holds none. */
     const read = () => {
@@ -88,7 +88,7 @@ test("a source nobody asks holds nothing of what was read after a reset or a sto
 
 test("a channel is marked while a thread of it is on its way, and every channel while the start is", () => {
   const link = fakeLink();
-  const source = sidebarSource(startReading(link.host, { messages: true, pages: true }));
+  const source = sidebarSource(startReading(link.host, { messages: true, pages: link.host }));
   for (const [position, channel] of [1, 5].entries())
     link.reading({
       is: "delivered",

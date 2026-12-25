@@ -346,7 +346,7 @@ test("a failing close frees the hold rootGone took", async (t) => {
   const ref = await world.opened();
   const session = world.sessions.get(ref.channel, ref.thread);
   assert.ok(session !== null);
-  // `release` holds the thread first, then closes the idle session: a close that throws.
+  // `rootGone` holds the thread first, then closes the idle session: a close that throws.
   const failing = t.mock.method(session, "close", async () => {
     throw new Error("the close failed");
   });
@@ -364,7 +364,8 @@ test("a thread held by a delete under way is left to that delete, hold included"
   });
   const world = await MessagesWorld.make(t, { agent: new WithSessionTitle() });
   const ref = await world.opened();
-  assert.equal(await world.sessions.release(ref.channel, ref.thread), true); // the delete's hold
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true); // the delete's hold
+  await world.sessions.closeHeld(ref.channel, ref.thread);
   await world.inbound.rootGone(ref); // its own deletion coming back as an event
   assert.equal(world.sessions.held(ref.channel, ref.thread), true, "the hold is the delete's");
   assert.notEqual(world.state.thread(ref.channel, ref.thread), null, "the delete removes it");
@@ -417,7 +418,7 @@ test("/status draws the stored words with the chat's control characters escaped 
 test("a concurrent delete's hold survives a rootGone that took none", async (t) => {
   const world = await MessagesWorld.make(t, { agent: new WithSessionTitle() });
   const ref = await world.opened();
-  assert.equal(world.sessions.hold(ref.channel, ref.thread), true); // the delete's hold
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true); // the delete's hold
   // The check before it saw nothing held (the race): the hold it asks for is refused.
   t.mock.method(world.sessions, "held", () => false);
   await world.inbound.rootGone(ref);

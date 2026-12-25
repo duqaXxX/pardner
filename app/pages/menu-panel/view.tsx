@@ -2,13 +2,14 @@
  * The menu bar panel (P10 design 4.8): the header, the sessions board's rows that wait and run, the usage and a
  * footer; outside the paired screen a status line and the footer alone. The window takes the page's height.
  */
-import { type RefObject, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { HostApi } from "../../host-interface.ts";
+import { useMemo, useRef, useSyncExternalStore } from "react";
+import type { HostOf } from "../../host-interface.ts";
 import { rowLooks } from "../requests/board/board.ts";
 import { useHold } from "../requests/board/hold.ts";
 import { SessionRow } from "../requests/board/row.tsx";
 import type { Row } from "../requests/board/rows.ts";
 import { Counting } from "../shared/components/counting.tsx";
+import { useWindowFit } from "../shared/fit.ts";
 import { activeBotsOf } from "../shared/presence.ts";
 import { isComing } from "../shared/reading/store.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
@@ -18,39 +19,20 @@ import { panelBoard, panelStatus } from "./model/panel.ts";
 import "../thread/list.css";
 import "../requests/board/board.css";
 import "./menu-panel.css";
-
-/** The heights `window:fit` takes. */
-const LEAST = 100;
-const MOST = 4000;
+import { closeWindow } from "../shared/host.ts";
 
 /** Asks for the panel to be hidden: the main process turns its window's close into a hide. */
-export const hidePanel = (host: HostApi): void => void host.closeWindow().catch(() => {});
+export const hidePanel: (host: HostOf<"menu-panel">) => void = closeWindow;
 
 /**
  * A press that opens a window: it is asked for, and the panel is hidden. The page lives on, so the pressed button lets the keyboard go:
  * at the next opening a Return would press it again.
  */
-const away = (host: HostApi, asked: Promise<unknown>): void => {
+const away = (host: HostOf<"menu-panel">, asked: Promise<unknown>): void => {
   void asked.catch(() => {});
   (document.activeElement as HTMLElement | null)?.blur();
   hidePanel(host);
 };
-
-function useFit(host: HostApi, page: RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    const element = page.current as HTMLElement;
-    let sent: number | undefined;
-    const observer = new ResizeObserver(() => {
-      const whole = Math.ceil(element.getBoundingClientRect().height);
-      const height = Math.min(MOST, Math.max(LEAST, whole));
-      if (height === sent) return;
-      sent = height;
-      void host.fitWindow({ height }).catch(() => {});
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [host, page]);
-}
 
 /** The header, the two groups of rows and the usage boxes of the paired screen. */
 function Sessions({ panel }: { panel: Panel }) {
@@ -123,7 +105,7 @@ export function PanelView({ panel }: { panel: Panel }) {
   const { host } = panel;
   const { gate } = useSyncExternalStore(panel.link.subscribe, panel.link.get);
   const page = useRef<HTMLDivElement>(null);
-  useFit(host, page);
+  useWindowFit(host, [page]);
   const status = panelStatus(gate);
   return (
     <div ref={page} className="pd-panel" data-ground="side">

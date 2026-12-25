@@ -22,8 +22,8 @@ pardner runs Claude Code on the owner's machine on behalf of one owner, the pers
 - a suggested next prompt (`/next`) sent without the owner's Send, or with words other than the
   ones its offer showed;
 - a session started in a folder the owner has not trusted in Claude Code;
-- the daemon's own git (the turn-end message, `/status`, `/open`, `/diff`) run in a repository the owner has not
-  trusted in Claude Code, or `/diff` run git with an external diff or a text conversion filter: it
+- the daemon's own git (the turn-end message, `/status`, `/diff`, the app's Files and GitHub panels) run in a
+  repository the owner has not trusted in Claude Code, or `/diff` run git with an external diff or a text conversion filter: it
   reads the repository with plumbing commands, `--no-ext-diff` and `--no-textconv`, and never
   writes its index;
 - from 0.16.0 on, a version of the npm package that `.github/workflows/release.yml` did not

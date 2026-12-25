@@ -510,6 +510,34 @@ test("a string that is no version is never newer, nor older", () => {
   assert.equal(isNewer("0.3.0", "latest"), false);
 });
 
+// The app's updater and the release script judge a release by these.
+test("a plain x.y.z is above another by number, and neither an equal, a lower nor an unreadable one is", () => {
+  for (const [candidate, current, above] of [
+    ["0.19.0", "0.18.0", true],
+    ["0.10.0", "0.9.0", true],
+    ["0.10.0", "0.9.9", true],
+    ["1.0.0", "0.99.99", true],
+    ["0.0.2", "0.0.1", true],
+    ["0.19.0", "0.19.0", false],
+    ["0.18.9", "0.19.0", false],
+    ["0.9.0", "0.10.0", false],
+    ["0.19.0", "1.0.0", false],
+    ["0.19.1", "0.20.0", false],
+    ["1.0.0", "1.0.0-rc.1", true],
+    ["1.0.1-rc.1", "1.0.0", true],
+    ["1.0.0", "", false],
+    ["1.0.0", "unknown", false],
+    ["01.0.0", "0.9.0", false],
+    // Numbers above 2^53 are not told apart.
+    ["9007199254740993.0.0", "9007199254740992.0.0", false],
+  ] as const)
+    assert.equal(
+      isNewer(candidate, current),
+      above,
+      `${candidate} over ${JSON.stringify(current)}`,
+    );
+});
+
 // npm 11.21.3, @npmcli/config `loadProject`: the `.npmrc` of the nearest folder up from the working one
 // that holds a `package.json` or a `node_modules` is read, unless the command is global
 // ("global mode enabled, ignored"). A cloned repository's `.npmrc` can name the registry and send

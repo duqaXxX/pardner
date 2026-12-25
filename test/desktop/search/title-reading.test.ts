@@ -78,11 +78,8 @@ function rig() {
         return () => {};
       },
       onDevices: () => () => {},
-      page: async () => ({ is: "ended" }),
-      floor: async () => null,
-      drop: async () => undefined,
     } as never,
-    { messages: true, pages: false },
+    { messages: true },
   );
   const host = new FakeHost();
   const search = createSearch({

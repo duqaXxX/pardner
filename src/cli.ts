@@ -51,7 +51,7 @@ import {
   type ServiceAction,
   type ServiceManager,
 } from "./host/service/seam.ts";
-import { joined } from "./values.ts";
+import { errorCode, joined } from "./values.ts";
 import { changelogOf, installedVersion } from "./version.ts";
 
 export const USAGE = [
@@ -365,7 +365,7 @@ export const machineRestartHost: RestartHost = {
     try {
       process.kill(pid, "SIGTERM");
     } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      if (errorCode(error) !== "ESRCH") throw error;
     }
   },
   pause: (ms) => sleep(ms),

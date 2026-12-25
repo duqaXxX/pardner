@@ -64,7 +64,7 @@ import type { ChatProvider } from "./chat/seam.ts";
 import { answerCommand, answerSetup, parseArguments } from "./cli.ts";
 import { type Clock, monotonicClock, systemClock } from "./clock.ts";
 import { botStateSource } from "./core/bot-state.ts";
-import { CLEAN_EVERY_SECONDS, Cleanups, clean } from "./core/cleanup.ts";
+import { CLEAN_EVERY_SECONDS, clean } from "./core/cleanup.ts";
 import { ConfigError, loadConfig, privateConfigDir } from "./core/config.ts";
 import { buildFlows } from "./core/flows/flows.ts";
 import { rewriteRestartNotice } from "./core/flows/notices.ts";
@@ -86,7 +86,7 @@ import {
 } from "./core/lock.ts";
 import { LoginState } from "./core/login-state.ts";
 import { ModelWatch } from "./core/model-watch.ts";
-import type { ChatContext, CorePort } from "./core/port.ts";
+import type { ChatContext } from "./core/port.ts";
 import { Approvals } from "./core/requests.ts";
 import { trustedBy } from "./core/sessions/directory.ts";
 import { SessionManager } from "./core/sessions/manager.ts";
@@ -415,8 +415,8 @@ export async function run(options: RunOptions = {}): Promise<number> {
   const environment = options.environment ?? process.env;
   if (instance.name === null) delete environment[INSTANCE_VARIABLE];
   else environment[INSTANCE_VARIABLE] = instance.name;
-  // Wall time for what is dated (a reply's turn-end message, the page's hours), the monotonic clock for
-  // what is paced.
+  // Wall time for what is dated (a reply's turn-end message, the hour of an update check), the
+  // monotonic clock for what is paced.
   const wall = options.clock ?? systemClock;
   const steady = options.clock ?? monotonicClock;
 
@@ -437,9 +437,6 @@ export async function run(options: RunOptions = {}): Promise<number> {
     const chatEntry = registry.chat;
     const backend = agentEntry.build({ variables: config.agentVariables, clock: steady });
     const limits = backend.usageLimits?.bind(backend);
-    // The core exists once the sessions do, and the chat is built before them: it reads the core
-    // through `context.core()` when it first needs it.
-    let core: CorePort | null = null;
     const context: ChatContext = {
       variables: config.chatVariables,
       allowedRoot: config.allowedRoot,
@@ -449,10 +446,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
       steady,
       ...(instance.name !== null && { instance: instance.name }),
       ...(backend.words.brand && { brand: backend.words.brand }),
-      core: () => {
-        if (core === null) throw new Error("the core is read before the daemon built it");
-        return core;
-      },
+      images: backend.capabilities.images,
     };
     const chat = await chatEntry.build(context);
     // After the build, which knows what the daemon connects to in the chat, and before
@@ -532,21 +526,17 @@ export async function run(options: RunOptions = {}): Promise<number> {
       ...(usage !== null && { usage }),
     });
     const isStopping = (): boolean => sessions.draining || (stop?.received.length ?? 0) > 0;
-    // Every pass goes through `Cleanups`: the start's, the schedule's and the owner's Refresh never
-    // overlap, and none begins once a stop has.
-    const cleanups = new Cleanups(
-      () =>
-        clean((channel) => chat.channelState?.(channel) ?? Promise.resolve("no answer"), state, {
-          threadLookup: (ref) => chat.threadState?.(ref) ?? Promise.resolve("no answer"),
-          lookups: chat.capabilities.lookups,
-          stopping: isStopping,
-          live: () => sessions.liveThreads(),
-          chat: chat.name,
-          openedAt: (ref) => chat.openedAt(ref),
-        }),
-      isStopping,
-    );
-    core = { sessions, state, approvals, agent: backend, updates, cleanup: cleanups };
+    // The pass of the start and of the schedule, which run one after the other. It never rejects
+    // and does nothing once a stop has begun.
+    const cleanPass = (): Promise<void> =>
+      clean((channel) => chat.channelState?.(channel) ?? Promise.resolve("no answer"), state, {
+        threadLookup: (ref) => chat.threadState?.(ref) ?? Promise.resolve("no answer"),
+        lookups: chat.capabilities.lookups,
+        stopping: isStopping,
+        live: () => sessions.liveThreads(),
+        chat: chat.name,
+        openedAt: (ref) => chat.openedAt(ref),
+      });
     // The folders a new channel may be bound to, for a chat that tells its app (design 3.8).
     const rules = chat.agentFolderRules;
     const watched = backend.capabilities.folderTrust;
@@ -619,20 +609,14 @@ export async function run(options: RunOptions = {}): Promise<number> {
       // known to its workspace) works without it, and opening it is what starts delivering
       // events. A pruned thread's leftovers must be repaired first.
       await repair(chat, state);
-      await cleanups.request();
+      await cleanPass();
       cleaned = cleanEvery({
         seconds: CLEAN_EVERY_SECONDS,
-        clean: () => cleanups.request(),
+        clean: cleanPass,
         sessions,
         clock: steady,
         signal: cleaning.signal,
       });
-      // The session index (the session index the chat shows the owner): written once what the last run left is
-      // repaired and pruned, then again whenever state.json's sessions change.
-      state.onSessionsChange = (changed) => chat.index?.refresh(changed);
-      // The page also shows the update line: a check or a phase of an update redraws it.
-      updates.onChange = () => chat.index?.refresh();
-      chat.index?.refresh();
       // The registry is asked now and every 6 hours, never while the daemon stops.
       checked = checkEvery({
         seconds: UPDATE_CHECK_SECONDS,
@@ -688,16 +672,9 @@ export async function run(options: RunOptions = {}): Promise<number> {
         () => endInstall(updates, steady, progress, options.waitingForInstall),
         progress,
       );
-      // The schedule, and a pass the owner's Refresh started: neither may ask the chat once the chat
-      // has stopped or prune once the sessions have closed.
-      await step(
-        "stop the cleanup",
-        async () => {
-          await cleaned;
-          await cleanups.settled();
-        },
-        progress,
-      );
+      // A scheduled pass under way may neither ask the chat once the chat has stopped nor prune
+      // once the sessions have closed.
+      await step("stop the cleanup", async () => cleaned, progress);
       // Before the chat stops: a title given after would not be queued.
       await step("stop publishing titles", async () => published, progress);
       await step("stop the folder watch", async () => folders?.stop(), progress);
@@ -725,7 +702,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
         progress,
       );
       await step("close the sessions", () => sessions.closeAll(progress), progress);
-      // After the sessions: the page shows them as this stop left them.
+      // After the sessions, whose replies still write through the chat.
       await step("close the chat", () => chat.close(), progress);
       await step("close the agent", () => backend.close(), progress);
       // Last: a check in flight was ended with the stop's start and ends at once.

@@ -50,10 +50,12 @@ const devices = (app: PageSide, what: string, holds: (now: DevicesState) => bool
   state(app, "devices", what, holds);
 
 /** Adds the device of `pairingString` as the Add window does; gives what that window showed. */
-async function add(app: PageSide, pairingString: string) {
-  const shown = await app.call<Results["devices:inspect"]>("inspectDevice", { pairingString });
+async function add(app: ReturnType<typeof openApp>, pairingString: string) {
+  const shown = await app.callSettings<Results["devices:inspect"]>("inspectDevice", {
+    pairingString,
+  });
   assert.ok(shown.is === "candidate", JSON.stringify(shown));
-  assert.deepEqual(await app.call("confirmAdd", { token: shown.token }), {});
+  assert.deepEqual(await app.callSettings("confirmAdd", { token: shown.token }), {});
   return shown;
 }
 
@@ -77,7 +79,7 @@ test("a second device joins, is added and removed; a channel, a file, a refused 
   await first.setUp({ address, relayKey, secret: Buffer.from(target.secret).toString("hex") });
   await first.until("paired", phase("paired"), 0, 60_000);
   await devices(first, "the first device reads its log", (now) => now.rows.length === 1);
-  const values = await first.call<NonNullable<Results["devices:handoff"]>>("handoff");
+  const values = await first.callSettings<NonNullable<Results["devices:handoff"]>>("handoff");
   assert.equal(values.relayAddress, address);
   assert.equal(values.relayKey, relayKey);
 
@@ -143,7 +145,7 @@ test("a second device joins, is added and removed; a channel, a file, a refused 
   // The first removes the second, which ends removed.
   const removal = await second.mark();
   assert.deepEqual(
-    await first.call("confirmRemoval", { chosen: [added.id], clicked: added.id }),
+    await first.callSettings("confirmRemoval", { chosen: [added.id], clicked: added.id }),
     {},
   );
   await second.until("the removed screen", phase("removed"), removal, 60_000);

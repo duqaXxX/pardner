@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type MenuItem, REQUESTS } from "../../../app/host-interface.ts";
+import { cutLabel } from "../../../app/pages/shared/menu-label.ts";
 import {
   addMenu,
   afterDone,
   channelMenu,
-  cutLabel,
   fieldLoss,
   fieldReaction,
   headerMenu,

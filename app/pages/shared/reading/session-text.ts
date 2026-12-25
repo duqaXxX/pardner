@@ -2,6 +2,8 @@
  * The texts of the session's bot that carry no words of their own: a work's end, the session's title, a scheduled run's line and the guess at
  * the owner's next prompt (step D2 design, 3.1 and 3.2; step E1 design, 3.1 and 3.2), and the account's usage line.
  */
+import { MAX_COST } from "../../../../src/protocol/bot-state.ts";
+import { formatFixed, formatUntil } from "../../../../src/text.ts";
 import { isRecord, jsonNumber } from "./ids.ts";
 
 /** A limit window of the agent's login: the share used, and when it resets (epoch milliseconds), when that is known. */
@@ -20,10 +22,9 @@ export interface SessionUsage {
 }
 
 // Bounds a bot's numbers must keep, so that no value drawn later overflows: a share up to a million percent, a moment before the year 10000,
-// a cost of no more than a billion dollars.
+// a cost of no more than the protocol's `MAX_COST` dollars.
 const MOST_PERCENT = 1_000_000;
 const LAST_MOMENT = 253_402_300_800_000;
-const MOST_COST = 1_000_000_000;
 const moment = (time: number) => time >= 0 && time <= LAST_MOMENT;
 
 /** `{ percent, resetsAt }` with a number or null reset; `undefined` for anything else. */
@@ -48,8 +49,7 @@ export function readSessionUsage(value: unknown): SessionUsage | undefined {
   const money = none(value.cost) ? undefined : jsonNumber(value.cost);
   if (!none(value.session) && !session) return undefined;
   if (!none(value.week) && !week) return undefined;
-  if (!none(value.cost) && (money === undefined || money < 0 || money > MOST_COST))
-    return undefined;
+  if (!none(value.cost) && (money === undefined || money < 0 || money > MAX_COST)) return undefined;
   if (!session && !week && money === undefined) return undefined;
   return {
     at,
@@ -108,27 +108,6 @@ export function readSessionText(o: Record<string, unknown>): SessionText | undef
     default:
       return undefined;
   }
-}
-
-/** The core's `formatUntil` (`src/core/turn-end.ts`): minutes under 60, hours under 48, then days and hours. */
-export function formatUntil(delta: number): string {
-  const minutes = Math.max(0, Math.trunc(delta / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.trunc(minutes / 60);
-  if (hours < 48) return `${hours}h`;
-  return hours % 24 === 0 ? `${hours / 24}d` : `${Math.trunc(hours / 24)}d ${hours % 24}h`;
-}
-
-/**
- * `value` in dollars with two decimals as `String(format: "%.2f")` writes it: a tie that is exact in binary (0.125) goes to the even cent, where
- * `toFixed` takes the larger. The rule of `formatFixed` in `src/core/turn-end.ts`, written again because `turn-end.ts` needs Node, which a page has not.
- */
-function dollars(value: number): string {
-  const rounded = value.toFixed(2);
-  // `toFixed` writes the exact binary value up to 100 digits: a tie is a 5 and then zeros.
-  const exact = value.toFixed(32);
-  if (!/^50*$/.test(exact.slice(-30))) return rounded;
-  return Number(rounded.at(-1)) % 2 === 0 ? rounded : exact.slice(0, -30);
 }
 
 /** How far ahead a login's end shows: 5 days or fewer (login-end notice design, 3.4). The bot writes the date, so the app's constant moves it with no protocol change. */
@@ -207,7 +186,7 @@ export function usageLine(input: {
     if (!input.apiSeen) return undefined;
     parts.push("API");
     if (input.place === "composer" && cost?.cost !== undefined)
-      parts.push(`$${dollars(cost.cost)} this session`);
+      parts.push(`$${formatFixed(cost.cost, 2)} this session`);
   }
   return parts.join(" · ");
 }

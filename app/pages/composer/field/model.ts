@@ -248,10 +248,3 @@ export function sameBlock(x: Block, y: Block): boolean {
     return r.text === q.text && sameMarks(r.marks, q.marks);
   });
 }
-
-export function sameDoc(x: Doc, y: Doc): boolean {
-  return (
-    x.blocks.length === y.blocks.length &&
-    x.blocks.every((b, i) => sameBlock(b, y.blocks[i] as Block))
-  );
-}

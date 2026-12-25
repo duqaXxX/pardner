@@ -73,6 +73,7 @@ export function connection(o: Connecting = {}) {
   const store = o.store ?? storeOf(d, pin, words);
   const made: RelayConnection = new RelayConnection({
     platform: d.platform,
+    keys: { signing: d.signing, receiving: d.receiving },
     person: fill(1),
     ...o,
     // No network watch of this machine: a change of its addresses would dial in the middle of a test.

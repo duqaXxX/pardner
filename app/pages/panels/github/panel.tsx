@@ -9,32 +9,23 @@ import type { Composers } from "../../composer/view/composers.ts";
 import type { Stores } from "../../composer/view/hooks.ts";
 import { PanelComposer, useTicks } from "../../composer/view/panel-composer.tsx";
 import { Button } from "../../shared/components/button.tsx";
+import { OpenOut } from "../../shared/icons.tsx";
 import { LinkQuestion, useAskToOpen } from "../../shared/markdown/link-question.tsx";
-import { shownInProse } from "../../shared/markdown/marks.ts";
-import { senderName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { useReadingValue } from "../../shared/reading/use-reading.ts";
 import type { RepositoryPicks } from "../../shell/state.ts";
+import { usePanelBot } from "../column/bot.ts";
 import type { PanelAt } from "../column/column.tsx";
-import { PanelHead } from "../column/head.tsx";
-import { panelBot } from "../column/side.ts";
-import {
-  isWaiting,
-  type PanelPlace,
-  type PanelState,
-  samePlace,
-  waitingWords,
-} from "../exchange/exchange.ts";
-import { PanelFacts, useHeard } from "../files/panel.tsx";
-import { headerName, NOTHING_READ } from "../files/words.ts";
+import { PanelFacts } from "../column/facts.tsx";
+import { PanelHead, RefreshButton } from "../column/head.tsx";
+import { headerName, NO_BOT_HERE, NOTHING_READ } from "../column/words.ts";
+import { type PanelPlace, panelStatus, stateAt } from "../exchange/exchange.ts";
 import { Alert, type GithubOpeners, Listed } from "./content.tsx";
-import { type GithubList, repositoryMenu, repositoryPage, sourceFolder } from "./list.ts";
+import { repositoryMenu, repositoryPage, sourceFolder } from "./list.ts";
 import { type GithubModel, keptAt, openedPlace } from "./model.ts";
 import { Address } from "./rows.tsx";
-import { NO_BOT_HERE, UPDATE_THE_BOT } from "./words.ts";
+import { UPDATE_THE_BOT } from "./words.ts";
 import "./github.css";
-
-/** The state before anything is asked, which another place's state reads as. */
-const UNREAD: PanelState<GithubList> = { step: "idle", refused: false };
 
 export type GithubPanelProps = GithubOpeners & {
   at: PanelAt;
@@ -43,7 +34,7 @@ export type GithubPanelProps = GithubOpeners & {
   composers: Composers;
   stores: Stores;
   /** Pops the menu of the folder's repositories. */
-  host: Pick<HostApi, "popMenu">;
+  host: Pick<HostApi, "popMenu" | "openLink">;
   /** The repository picked for a channel and a bot, in a folder that holds its repositories in subfolders. */
   picks: RepositoryPicks;
   /** Opens the New issue window for `place`, whose repository its hint names. With none, the button is disabled. */
@@ -55,16 +46,7 @@ function PageButton({ url }: { url: string }) {
   const ask = useAskToOpen();
   return (
     <Button kind="icon" aria-label="Open on GitHub" title="Open on GitHub" onClick={() => ask(url)}>
-      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-        <path
-          d="M9.5 2.5h4v4M13.5 2.5 7.75 8.25M12 9.75v2.75a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h2.75"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <OpenOut size={13} stroke={1.5} />
     </Button>
   );
 }
@@ -103,18 +85,12 @@ export function GithubPanel({
   newIssue,
 }: GithubPanelProps) {
   const { channel, thread } = at;
-  const bot = useHeard(reading, (state) => panelBot(state, channel, thread));
+  const { bot, botName, bound } = usePanelBot(reading, channel, thread);
   const pick = useSyncExternalStore(picks.subscribe, () =>
     bot === undefined ? undefined : picks.of(channel, bot),
   );
-  const botName = useHeard(reading, (state) =>
-    bot === undefined ? undefined : shownInProse(senderName(bot, state)),
-  );
-  const bound = useHeard(reading, (state) =>
-    bot === undefined ? undefined : state.channels.get(channel)?.bound.get(bot)?.bind.folder,
-  );
   // A bot of before the cards lists no `github-item`; one whose profile is not read yet may.
-  const itemsServed = useHeard(reading, (state) => {
+  const itemsServed = useReadingValue(reading, (state) => {
     const profile = bot === undefined ? undefined : state.profiles.get(bot);
     return profile === undefined || profile.panels?.includes("github-item") === true;
   });
@@ -127,7 +103,7 @@ export function GithubPanel({
   // Of this place and thread from the first draw: the composer under the lists addresses its draft before the effect below runs.
   const kept = keptAt(useSyncExternalStore(model.subscribe, model.get), place, thread);
   // Until the effect below has followed the place, what is held may be of another one.
-  const state = samePlace(snapshot.place, place) ? snapshot : UNREAD;
+  const state = stateAt(snapshot, place);
   const { value, served, refused, sentence } = state;
 
   // The panel appears: it asks again, over the lists it holds too. A request that still waits is not replaced.
@@ -137,14 +113,9 @@ export function GithubPanel({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `place` is its parts, which are listed
   useLayoutEffect(() => model.follow(place, thread), [model, channel, thread, bot, pick, served]);
 
-  const status =
-    served === false && state.place
-      ? UPDATE_THE_BOT
-      : isWaiting(state)
-        ? waitingWords(botName ?? "")
-        : refused
-          ? undefined
-          : sentence;
+  // A bot's refusal is not the status: it is the alert in place of the lists, which an old bot's line does not take away.
+  const said = panelStatus(state, botName ?? "", UPDATE_THE_BOT);
+  const status = said?.refused ? undefined : said?.words;
   const page = repositoryPage(value?.repository);
   // Not from the answer of this place alone: a pick whose lists wait or never come must leave the way to another.
   const listing = place && model.repositories(place);
@@ -166,28 +137,11 @@ export function GithubPanel({
             .catch(() => {})
       : undefined;
   return (
-    <LinkQuestion>
+    <LinkQuestion host={host}>
       <PanelHead
         selector={at.selector}
         onClose={at.onClose}
-        actions={
-          <Button
-            kind="icon"
-            aria-label="Refresh"
-            title="Refresh"
-            disabled={place === undefined}
-            onClick={model.refresh}
-          >
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-              <path
-                d="M13 8a5 5 0 1 1-1.8-3.8M11.5 1.5v3h-3"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-              />
-            </svg>
-          </Button>
-        }
+        actions={<RefreshButton disabled={place === undefined} onRefresh={model.refresh} />}
       >
         <PanelFacts
           name={headerName(value?.repository ?? value?.selected, bound)}

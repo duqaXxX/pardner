@@ -17,7 +17,6 @@ import type { TurnEndFields } from "../../src/chat/seam.ts";
 import {
   formatStatusFields,
   formatTokens,
-  formatUntil,
   formatWorkDuration,
   gitState,
   sessionTokens,
@@ -25,6 +24,7 @@ import {
   type Usage,
   UsageCache,
 } from "../../src/core/turn-end.ts";
+import { formatUntil } from "../../src/text.ts";
 import { type Json, sdkRecords } from "../support/fixtures.ts";
 import { git, gitInit } from "../support/git-layouts.ts";
 import { ticked } from "../support/memory-chat/marking.ts";

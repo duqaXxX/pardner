@@ -16,7 +16,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01FRgsLwEyCG2zdHrXWMgQG6",
       "message": false,
       "name": "ToolSearch",
@@ -41,7 +40,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01FRgsLwEyCG2zdHrXWMgQG6",
       "message": false,
       "name": "ToolSearch",
@@ -66,7 +64,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
       "message": false,
       "name": "Monitor",
@@ -92,7 +89,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
       "message": false,
       "name": "Monitor",
@@ -117,7 +113,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
       "kind": "shell",
       "message": false,
@@ -144,7 +139,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
       "kind": "shell",
       "message": false,
@@ -170,7 +164,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
       "kind": "shell",
       "message": false,
@@ -197,7 +190,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
       "kind": "shell",
       "message": false,
@@ -223,7 +215,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
       "kind": "shell",
       "message": false,
@@ -250,7 +241,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
       "message": false,
       "name": "Monitor",
@@ -276,7 +266,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
       "message": false,
       "name": "Monitor",
@@ -301,7 +290,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
       "kind": "shell",
       "message": false,
@@ -328,7 +316,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
       "kind": "shell",
       "message": false,
@@ -458,7 +445,6 @@
         "Ran {n} shell command",
         "Ran {n} shell commands"
        ],
-       "folded": null,
        "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
        "kind": "shell",
        "message": false,
@@ -482,7 +468,6 @@
         "Ran {n} shell command",
         "Ran {n} shell commands"
        ],
-       "folded": null,
        "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
        "kind": "shell",
        "message": false,
@@ -518,7 +503,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bjx79rq2x",
       "message": false,
       "name": "task",
@@ -540,7 +524,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bjx79rq2x",
       "message": false,
       "name": "task",
@@ -581,7 +564,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bxfy5efvn",
       "message": false,
       "name": "task",
@@ -603,7 +585,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bxfy5efvn",
       "message": false,
       "name": "task",
@@ -667,7 +648,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01FRgsLwEyCG2zdHrXWMgQG6",
      "message": false,
      "name": "ToolSearch",
@@ -692,7 +672,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01FRgsLwEyCG2zdHrXWMgQG6",
      "message": false,
      "name": "ToolSearch",
@@ -717,7 +696,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
      "message": false,
      "name": "Monitor",
@@ -743,7 +721,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
      "message": false,
      "name": "Monitor",
@@ -768,7 +745,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
      "kind": "shell",
      "message": false,
@@ -795,7 +771,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
      "kind": "shell",
      "message": false,
@@ -821,7 +796,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
      "kind": "shell",
      "message": false,
@@ -848,7 +822,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
      "kind": "shell",
      "message": false,
@@ -874,7 +847,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
      "kind": "shell",
      "message": false,
@@ -901,7 +873,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
      "message": false,
      "name": "Monitor",
@@ -927,7 +898,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_017shEK34RSKqh2oQoxkuzMN",
      "message": false,
      "name": "Monitor",
@@ -952,7 +922,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
      "kind": "shell",
      "message": false,
@@ -979,7 +948,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_013jH6Smdz4mo3LjBdwnEusR",
      "kind": "shell",
      "message": false,
@@ -1108,7 +1076,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
      "kind": "shell",
      "message": false,
@@ -1135,7 +1102,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_012Yf74j8TrjBkGVzbviyDaR",
      "kind": "shell",
      "message": false,
@@ -1168,7 +1134,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
      "kind": "shell",
      "message": false,
@@ -1195,7 +1160,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_018N8Er6oPQ2FU8H3EDYPS4j",
      "kind": "shell",
      "message": false,

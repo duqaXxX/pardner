@@ -3,18 +3,18 @@
  * the rule of which profile a device shows. Written once for the bot and the app.
  */
 
-import { bytesEqual, toHex } from "./bytes.ts";
+import { bytesEqual, isRecord, jsonObject, toHex, utf8Length } from "./bytes.ts";
 import { idKey } from "./device-log.ts";
-import { Latest } from "./latest.ts";
 import {
   KIND_ARRANGEMENT,
   KIND_CHANNEL_NAME,
   KIND_DEVICE_NAME,
   KIND_PERSON_NAME,
   KIND_PROFILE,
-  type MessageHeader,
-} from "./messages.ts";
-import { hidden, hiddenInName } from "./name-rule.ts";
+} from "./kinds.ts";
+import { Latest } from "./latest.ts";
+import type { MessageHeader } from "./messages.ts";
+import { folderText, hidden, text } from "./name-rule.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, ok, type Result } from "./result.ts";
 
@@ -78,24 +78,12 @@ export interface Profile {
 
 const MAX_MODELS = 64;
 export const MAX_FOLDERS = 500;
-const MAX_FOLDER = 1_024;
 const MAX_LEVELS = 16;
 export const MAX_PANELS = 8;
 
-const MAX_ICON = 65_536;
+export const MAX_ICON = 65_536;
 const MAX_ICON_TEXT = 4 * Math.ceil(MAX_ICON / 3); // its base64, refused before it is decoded
 
-/** Whether `v` is text of `min` to `max` code points with no hidden one (`hiddenInName`): the codecs' one text rule. */
-export const text = (v: unknown, min: number, max: number): v is string => {
-  // A code point is one or two UTF-16 units: a longer string is refused before it is split.
-  if (typeof v !== "string" || v.length > 2 * max) return false;
-  const points = [...v];
-  return (
-    points.length >= min &&
-    points.length <= max &&
-    points.every((p) => !hiddenInName(p.codePointAt(0) as number))
-  );
-};
 /**
  * Whether a code point may not stand in a default name: what `hidden` names, and `@`. A default
  * name drops only these; one holding an invisible code point stops setup, which asks for a name.
@@ -185,12 +173,9 @@ function iconSide(b: Bytes): number | undefined {
   return undefined;
 }
 
-const record = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
 /** The entry a model of the list reads as, or `undefined`: a field it does not know is ignored. */
 function readModel(v: unknown): ProfileModel | undefined {
-  if (!record(v) || !text(v.value, 1, 128) || !text(v.name, 1, 128)) return undefined;
+  if (!isRecord(v) || !text(v.value, 1, 128) || !text(v.name, 1, 128)) return undefined;
   const model: ProfileModel = { value: v.value, name: v.name };
   // A field set to `undefined` is no field (JSON has none): a bot's own list may hold one.
   if (v.effort !== undefined) {
@@ -228,21 +213,6 @@ function readIcon(text: unknown): Bytes | undefined {
 /** The entries of `models` that read, the first 64: what a bot writes, so that one bad entry never makes the whole profile unreadable. */
 export function readableModels(models: readonly ProfileModel[]): ProfileModel[] {
   return models.filter((m) => readModel(m) !== undefined).slice(0, MAX_MODELS);
-}
-
-/**
- * Whether `v` is the text of a folder: 1 to 1,024 code points with no control character, line or
- * paragraph separator or lone surrogate (`hidden`). The rule of the folder list and of a channel's
- * folder in the bot's state; neither refuses an emoji's variation selector or joiner.
- */
-export function folderText(v: unknown): v is string {
-  if (typeof v !== "string" || v.length > 2 * MAX_FOLDER) return false;
-  let length = 0;
-  for (const point of v) {
-    length += 1;
-    if (hidden(point.codePointAt(0) as number)) return false;
-  }
-  return length >= 1 && length <= MAX_FOLDER;
 }
 
 /**
@@ -287,7 +257,7 @@ export function readableFolders(folders: readonly string[]): string[] {
 
 /** The card `v` reads as, or `undefined`: an unknown key is skipped, a known one that does not read refuses it. */
 export function readCard(v: unknown): ProfileCard | undefined {
-  if (!record(v)) return undefined;
+  if (!isRecord(v)) return undefined;
   const card: ProfileCard = {};
   // A field set to `undefined` is no field, as in a model's entry.
   if (v.name !== undefined) {
@@ -317,17 +287,12 @@ export function readCard(v: unknown): ProfileCard | undefined {
  * whose root holds such a code point.
  */
 export function readProfile(content: string): Result<Profile> {
-  let json: unknown;
-  try {
-    json = JSON.parse(content);
-  } catch {
-    return fail("bad-input");
-  }
-  if (!record(json) || !nameTaken(json.name)) return fail("bad-input");
+  const json = jsonObject(content);
+  if (json === undefined || !nameTaken(json.name)) return fail("bad-input");
   const profile: Profile = { name: json.name };
   if ("account" in json) {
     const a = json.account;
-    if (!record(a) || !short(a.name) || !(a.plan === null || short(a.plan)))
+    if (!isRecord(a) || !short(a.name) || !(a.plan === null || short(a.plan)))
       return fail("bad-input");
     // `login` is exactly "signed-out": any other value refuses the profile, as for a known field that does not read.
     if (a.login !== undefined && a.login !== "signed-out") return fail("bad-input");
@@ -447,7 +412,8 @@ export class Profiles extends Latest<Profile> {
 }
 
 // A channel's name is ASCII, as Slack's rule is (names design, header of 2026-11-22).
-const CHANNEL_NAME = /^[a-z0-9_-]{1,80}$/;
+export const MAX_CHANNEL_NAME = 80;
+const CHANNEL_NAME = new RegExp(`^[a-z0-9_-]{1,${MAX_CHANNEL_NAME}}$`);
 
 /**
  * Whether `name` may name something that a message of `kind` names: a channel in ASCII `a-z 0-9 - _`,
@@ -472,13 +438,8 @@ function nameFits(kind: number, name: unknown): name is string {
  */
 export function readName(kind: number, content: string): Result<string> {
   if (kind === KIND_PERSON_NAME) return fail("bad-input");
-  let json: unknown;
-  try {
-    json = JSON.parse(content);
-  } catch {
-    return fail("bad-input");
-  }
-  return record(json) && nameFits(kind, json.name) ? ok(json.name) : fail("bad-input");
+  const json = jsonObject(content);
+  return json !== undefined && nameFits(kind, json.name) ? ok(json.name) : fail("bad-input");
 }
 
 /** Whether `name` may be a person's: the rule kind 15 is read under (the app checks the name typed at setup with it; the platform is unused). */
@@ -515,21 +476,6 @@ export interface Arrangement {
   base: { sender: string; name: string } | null;
   sections: ArrangementSection[];
   carried: Record<string, unknown>;
-}
-
-// The bytes of a string in UTF-8, counted by hand: the protocol uses no text API of an engine. A lone surrogate counts 3.
-function utf8Length(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c < 0xdc00 && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-      n += 4;
-      i++;
-    } else n += 3;
-  }
-  return n;
 }
 
 // Whether a container of the parsed value sits deeper than `MAX_DEPTH` (the top one is level 1): an explicit stack, so no depth of input can exhaust the engine's.
@@ -588,7 +534,7 @@ export const panelsOf = (a: Arrangement): string | null =>
 
 // Whether `b` is a base: null, or the sender and message name of the message it was built over.
 const baseFits = (b: unknown): b is { sender: string; name: string } | null =>
-  b === null || (record(b) && hexOf(b.sender, HEX_CHANNEL) && hexOf(b.name, HEX_ID));
+  b === null || (isRecord(b) && hexOf(b.sender, HEX_CHANNEL) && hexOf(b.name, HEX_ID));
 
 /**
  * The arrangement of a message's content (sidebar sections design 2), or `bad-input`: whole, or not
@@ -602,7 +548,8 @@ export function readArrangement(content: string): Result<Arrangement> {
     if (typeof content !== "string" || utf8Length(content) > MAX_ARRANGEMENT)
       return fail("bad-input");
     const json: unknown = JSON.parse(content);
-    if (nestsPast(json) || !record(json) || !Array.isArray(json.sections)) return fail("bad-input");
+    if (nestsPast(json) || !isRecord(json) || !Array.isArray(json.sections))
+      return fail("bad-input");
     const b = json.base;
     if (!baseFits(b)) return fail("bad-input");
     if (json.sections.length > MAX_SECTIONS) return fail("bad-input");
@@ -612,7 +559,7 @@ export function readArrangement(content: string): Result<Arrangement> {
     const sections: ArrangementSection[] = [];
     let size = 0;
     for (const raw of json.sections as unknown[]) {
-      if (!record(raw) || !hexOf(raw.id, HEX_ID) || !Array.isArray(raw.channels))
+      if (!isRecord(raw) || !hexOf(raw.id, HEX_ID) || !Array.isArray(raw.channels))
         return fail("bad-input");
       const name = raw.name;
       if (!nameFits(KIND_DEVICE_NAME, name) || ids.has(raw.id)) return fail("bad-input");
@@ -699,7 +646,7 @@ export function readPersonProfile(content: string): Result<PersonProfile> {
     const json: unknown = JSON.parse(content);
     if (
       nestsPast(json) ||
-      !record(json) ||
+      !isRecord(json) ||
       !baseFits(json.base) ||
       !nameFits(KIND_PERSON_NAME, json.name)
     )

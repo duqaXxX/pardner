@@ -3,13 +3,16 @@
  * channel's messages alone, its link state, and an exchange that asks through the Panels channel the main window resolved and named in the
  * content. A window opened with no issue to write closes.
  */
-import { createRoot } from "react-dom/client";
-import type { HostApi, Prefs } from "../../host-interface.ts";
+import type { Prefs } from "../../host-interface.ts";
 import { linkStore } from "../composer/view/hooks.ts";
+import { FormFrame } from "../form/frame.ts";
 import { createExchange } from "../panels/exchange/exchange.ts";
 import { givenChannel } from "../panels/exchange/panels-channel.ts";
 import { createIssueForm } from "../panels/issue/form.ts";
 import { IssueWindow } from "../panels/issue/window.tsx";
+import { closeWindow, hostOf } from "../shared/host.ts";
+import { pageRoot } from "../shared/page.ts";
+import { hearPrefs } from "../shared/prefs.ts";
 import { personName } from "../shared/reading/reading.ts";
 import { startReading } from "../shared/reading/store.ts";
 import { showAppearance } from "../shared/theme.ts";
@@ -17,8 +20,7 @@ import "../shared/tokens.css";
 import "../shared/fonts.css";
 import "../shared/base.css";
 
-declare const window: { host: HostApi };
-const { host } = window;
+const host = hostOf<"issue">();
 
 // The `GitHub panel` setting, on until the prefs say otherwise.
 let githubPanel = true;
@@ -27,17 +29,15 @@ const takePrefs = (prefs: Prefs) => {
   showAppearance(prefs);
 };
 // The answer and the events come in the order the main process sends them.
-host.onPrefs(takePrefs);
-void host.prefs().then(takePrefs);
+hearPrefs(host, takePrefs);
 
 // Heard before the first draw: the link tells the devices once, when the page has loaded.
 const link = linkStore(host);
-const reading = startReading(host, { messages: true, pages: false });
+const reading = startReading(host, { messages: true });
 
-const root = document.getElementById("root");
-if (root === null) throw new Error("the page has no #root element");
+const root = pageRoot();
 void host.windowContent().then((content) => {
-  if (content?.kind !== "issue") return void host.closeWindow();
+  if (content?.kind !== "issue") return closeWindow(host);
   const { channel, bot, about, repository } = content;
   const exchange = createExchange({
     host,
@@ -57,8 +57,10 @@ void host.windowContent().then((content) => {
     person: () => personName(reading.snapshot().reading.names),
     githubPanel: () => githubPanel,
   });
-  createRoot(root).render(
-    <IssueWindow form={form} reading={reading} bot={bot} repository={repository} />,
+  root.render(
+    <FormFrame value={host}>
+      <IssueWindow host={host} form={form} reading={reading} bot={bot} repository={repository} />
+    </FormFrame>,
   );
   // The link says again what it told before this window was there; one that cannot answer leaves what it says from now on.
   void host.sync().catch(() => {});

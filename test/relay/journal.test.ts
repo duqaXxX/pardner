@@ -763,3 +763,84 @@ test("a short or failed write of the copy stops the relay with 75 before the ren
     assert.equal(again.journal.placed.length, 130);
   }
 });
+
+/**
+ * The bytes on disk, fixed: a relay reads at its start what an earlier version wrote, so they never
+ * change. One record of each item kind, the tombstone's made by the rewrite, under a fixed relay id.
+ */
+const FIXED_JOURNAL = [
+  // header
+  "15626c696e642d72656c61792f31206a6f75726e616c05050505050505050505050505050505050505050505" +
+    "05050505050505050505",
+  // device
+  "00000093000000000000000001000000066974656d20300a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" +
+    "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0acc" +
+    "8866b9d0af85d9dd31c0dce3dc1d8d9294976d7a94e132f9656ae427ac502d652c55636f0b9d2809f458bc11" +
+    "f1550c381fb7edc914c96589d38fbbaa3989e5",
+  // member
+  "00000093000000000000000102000000066974656d20310b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" +
+    "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b64" +
+    "0326f645c7b2bb2759f2517aa8b7700194d50af74a608f99a7ac6660a49e7ca804e31b93230f03ad0c825dfa" +
+    "4564ab3617b5356d3de86a757bc96753db4f25",
+  // epoch
+  "00000093000000000000000203000000066974656d20320c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" +
+    "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c04" +
+    "413fa3505a9e4510b3563e28552bb1e879d1bd7c7a1892d1c759364f7a106969f459005ad4e7d3d3de9c43c5" +
+    "85d92d69a03e0b196715bcb63a4c88cc3ad61b",
+  // message
+  "00000093000000000000000304000000066974656d20330d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" +
+    "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0df8" +
+    "6d3fa44beeb321744b5586ea4be829f20fb4a5d988e3df27d11e259e37126ad13f22ffdfee08410bf8d4dae1" +
+    "5e050de3303a7a5cca728892e2c5262a72b275",
+  // deletion
+  "00000093000000000000000406000000066974656d20340e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" +
+    "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a" +
+    "7f3cf24676e7b85c659d32e123e4df342e8120764b48be21b1b033c1068f049da56fe7088b16377bd5940ce1" +
+    "f0f3643258f080c7b8e410aa1cfb8378992fa1",
+  // tombstone
+  "0000011d000000000000000505cc7ff3eb6fcf9cba8ca799bedffc224f4aaabdb0aa321c56e2e210ded3e4ad" +
+    "6704070707070707070707070707070707070707070707070707070707070707070701010101010101010101" +
+    "0101010101010101010101010101010101010101010101020202020202020202020202020202020103030303" +
+    "0303030303030303030303030303030303030303030303030303030304040404040404040404040404040404" +
+    "0105050505050505050505050505050505050505050505050505050505050505050606060606060606060606" +
+    "060606060642487f6de51a71b0cf705feefa96b1a6e28747606e4008cdc468a7306be363b5faa0a30cb41d8a" +
+    "ace830d76c6ec10699b5966035d0b88dd1e1656dfeef47c390",
+].join("");
+
+test("the bytes of a journal and of each kind of record are fixed, written and read", async () => {
+  const s = setup();
+  const { journal } = await open(s.path, s);
+  const fixed = (kind: number, i: number) => ({
+    kind,
+    signed: new TextEncoder().encode(`item ${i}`),
+    sig: FILL(10 + i, 64),
+  });
+  [1, 2, 3, 4, 6, 4].forEach((kind, i) => {
+    journal.append(fixed(kind, i));
+  });
+  const lock = openSync(s.dir, "r");
+  const tombstone: Tombstone = {
+    id: (journal.placed[5] as Placed).id,
+    kind: 4,
+    channel: FILL(7),
+    header: {
+      sender: FILL(1),
+      name: FILL(2, 16),
+      re: { device: FILL(3), name: FILL(4, 16) },
+      thread: { device: FILL(5), name: FILL(6, 16) },
+    },
+  };
+  journal.rewrite(s.dir, lock, new Map([[5, tombstone]]));
+  closeSync(lock);
+  assert.equal(readFileSync(s.path).toString("hex"), FIXED_JOURNAL);
+
+  writeFileSync(s.path, Buffer.from(FIXED_JOURNAL, "hex"));
+  const again = await open(s.path, s);
+  assert.equal(again.dropped, 0);
+  assert.deepEqual(
+    again.journal.placed.map((p) => p.kind),
+    [1, 2, 3, 4, 6, 5],
+  );
+  assert.deepEqual(again.journal.read(4), fixed(6, 4));
+  assert.deepEqual(again.journal.read(5).tombstone, tombstone);
+});

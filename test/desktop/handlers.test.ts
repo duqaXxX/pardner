@@ -208,10 +208,6 @@ function harness(stageName?: () => string) {
   const versions = {
     tell: (state: unknown) => void calls.push(["versions.tell", state]),
     act: (asked: unknown) => void calls.push(["versions.act", asked]),
-    banner: (bot: string) => {
-      calls.push(["versions.banner", bot]);
-      return "a notice";
-    },
   };
   const handlers = createMainHandlers({
     windows,
@@ -249,7 +245,8 @@ test("the table has a method for each request the main process answers, but the 
     .map(([, request]) => request.as)
     .sort();
   assert.deepEqual(Object.keys(harness().handlers).sort(), wanted);
-  for (const channel of PHONES)
+  // And reading a join code, which the link answers: the Mac's pairing screens offer none of the three.
+  for (const channel of [...PHONES, "pairing:read-code"])
     assert.deepEqual(
       Object.entries(WINDOWS)
         .filter(([, window]) => (window.may as readonly string[]).includes(channel))
@@ -272,16 +269,14 @@ test("the notifications' messages go to the notifications, whose delivered ids a
   assert.deepEqual(delivered, []);
 });
 
-test("the versions' messages go to the versions store, whose notice is the answer", async () => {
+test("the versions' messages go to the versions store", async () => {
   const { handlers, calls } = harness();
   const state = { app: "0.9.0", bots: [] };
   handlers.tellVersions(from, state);
   handlers.actVersions(from, { is: "update", bot: ID });
-  assert.equal(await handlers.versionsBanner(from, { bot: ID }), "a notice");
   assert.deepEqual(calls, [
     ["versions.tell", state],
     ["versions.act", { is: "update", bot: ID }],
-    ["versions.banner", ID],
   ]);
 });
 
@@ -342,6 +337,7 @@ test("a window opens with its content, and a file's with what the viewer holds b
     bytes: new Uint8Array([1]),
     name: "a b.txt",
     sender: "Mini",
+    markName: "Mini",
     isBot: true,
     line: "",
   };
@@ -401,7 +397,14 @@ test("the text of a join code is drawn by the addon, and its refusal goes back t
 
 test("a window pulls what was held for it", () => {
   const { handlers, calls, answers } = harness();
-  answers.held = { bytes: new Uint8Array([1]), name: "a", sender: "", isBot: false, line: "" };
+  answers.held = {
+    bytes: new Uint8Array([1]),
+    name: "a",
+    sender: "",
+    markName: "",
+    isBot: false,
+    line: "",
+  };
   const file: Sender = { id: 11, kind: "file", binding: null };
   assert.equal(handlers.windowHeld(file, NONE), answers.held);
   assert.deepEqual(calls, [["takeHeld", 11]]);
@@ -422,20 +425,6 @@ test("an ask to open answers what the windows did", async () => {
     answers.opened = opened;
     assert.deepEqual(await handlers.openWindow(from, { content }), opened);
   }
-});
-
-test("a set-up's step is told to the windows with the channel and bot of the window's binding", () => {
-  const { handlers, delivered } = harness();
-  const other = "cd".repeat(32);
-  const window: Sender = { id: 9, kind: "form", binding: { channel: ID, bot: other } };
-  for (const step of ["started", "failed", "done"] as const) handlers.setupStep(window, { step });
-  assert.deepEqual(
-    delivered,
-    ["started", "failed", "done"].map((step) => [
-      "setup:changed",
-      { channel: ID, bot: other, step },
-    ]),
-  );
 });
 
 test("a window pulls its content, fits to its page's height, closes and shows the main window", async () => {
@@ -495,7 +484,7 @@ test("a menu answers the id of the item chosen, and null when none or nothing wa
   const { handlers, calls, answers } = harness();
   const items = [
     { is: "item", id: "open", label: "Open" },
-    { is: "item", id: "delete", label: "Delete", danger: true },
+    { is: "item", id: "delete", label: "Delete" },
   ] as const;
   answers.menu = 1;
   assert.equal(await handlers.popMenu(from, { items: [...items] }), "delete");
@@ -564,7 +553,7 @@ test("a submenu is shown with its own entries, and the index chosen counts every
         { is: "item", id: "new", label: "New Section…" },
       ],
     },
-    { is: "item", id: "delete", label: "Delete", danger: true },
+    { is: "item", id: "delete", label: "Delete" },
   ];
   const choose = async (index: number | null) => {
     answers.menu = index;
@@ -930,8 +919,8 @@ test("each of the composer's requests is the store's: it gets the sender and the
   }
 });
 
-test("a set-up's step is told to the flow of the held message with the id of its window, beside the event", () => {
-  const { handlers, calls, delivered } = harness();
+test("a set-up's step is told to the flow of the held message with the id of its window", () => {
+  const { handlers, calls } = harness();
   const other = "cd".repeat(32);
   const window: Sender = { id: 9, kind: "form", binding: { channel: ID, bot: other } };
   for (const step of ["started", "failed", "done"] as const) handlers.setupStep(window, { step });
@@ -939,7 +928,6 @@ test("a set-up's step is told to the flow of the held message with the id of its
     calls.map(([name, ...rest]) => [name, ...rest]),
     ["started", "failed", "done"].map((step) => ["setups.step", 9, step]),
   );
-  assert.equal(delivered.length, 3);
 });
 
 test("composer:start and start:send are the start flow's, answered whole, with the sender the router checked", async () => {

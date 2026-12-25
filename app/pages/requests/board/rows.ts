@@ -9,7 +9,7 @@ import type { Channel } from "../../shared/reading/channel.ts";
 import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { parseObject, refKey } from "../../shared/reading/ids.ts";
-import { type Message, refOf } from "../../shared/reading/message.ts";
+import type { Message } from "../../shared/reading/message.ts";
 import {
   elapsed,
   endedWords,
@@ -42,7 +42,6 @@ export const isAtRest = (group: Group): group is WorkState =>
 export type Chip =
   | "Needs approval"
   | "Asked you"
-  | "Needs setup"
   | "Asks to send"
   | "Asks to take over"
   | "Waiting for you"
@@ -159,8 +158,6 @@ export function chipOf(owner: OwnerRequest | undefined): Chip {
       return "Needs approval";
     case "question":
       return "Asked you";
-    case "setup":
-      return "Needs setup";
     case "hold":
       return "Asks to send";
     case "terminal":

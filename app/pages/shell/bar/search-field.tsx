@@ -3,13 +3,15 @@
  * `search/field.ts`'s; this draws its snapshot and turns the input's events into its calls. The keyboard is taken only when the model asks (⌘F, the thread's magnifier).
  */
 import { type KeyboardEvent, useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { Search } from "../../shared/icons.tsx";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import type { FieldModel } from "../search/field.ts";
 import type { SearchStore } from "../search/model.ts";
 import { chipWords, THREAD_LABEL } from "../search/words.ts";
 import { Dropdown, listId, optionId } from "./dropdown.tsx";
-import { channelWords, useReadingState } from "./names.ts";
+import { channelWords } from "./names.ts";
 import "./search-field.css";
+import { useReadingState } from "../../shared/reading/use-reading.ts";
 
 export interface SearchFieldProps {
   search: SearchStore;
@@ -76,15 +78,7 @@ export function SearchField({ search, field, reading, in: place = "bar" }: Searc
           if (event.target !== input.current) event.preventDefault();
         }}
       >
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <path
-            d="M2.3 7a4.7 4.7 0 1 0 9.4 0 4.7 4.7 0 1 0-9.4 0M10.4 10.4 14 14"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          />
-        </svg>
+        <Search size={14} stroke={1.5} />
         {snap.chip && (
           <span className="pd-search-chip">
             <span className="pd-search-chip-name">{chipWords(snap.chip, name)}</span>

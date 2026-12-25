@@ -1,6 +1,6 @@
 /**
  * The state of the update in memory (`src/core/updates.ts`): what a check learned, the phases of an
- * update, what the chat's own page is given, and the periodic check.
+ * update, the version it offers and notifies, and the periodic check.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8,7 +8,6 @@ import {
   checkEvery,
   npmReason,
   repairOf,
-  sharedCopyLine,
   UPDATE_CHECK_SECONDS,
   UPDATE_RETRY_LIMIT,
   UPDATE_RETRY_SECONDS,
@@ -23,45 +22,38 @@ function build(host = new FakeUpdatesHost()): { host: FakeUpdatesHost; updates: 
   return { host, updates: new Updates(host, { now: () => 1_780_000_000 }) };
 }
 
-test("before a check nothing is known and the page has no line", () => {
+/** The version on offer: newer, for a copy that updates, with no update under way or failed. */
+function offered(updates: Updates): string | null {
+  return updates.canUpdate && updates.phase.kind === "idle" ? updates.newer : null;
+}
+
+test("before a check nothing is known and nothing is offered", () => {
   const { updates } = build();
   assert.equal(updates.latest, null);
   assert.equal(updates.checkedAt, null);
   assert.equal(updates.newer, null);
-  assert.equal(updates.line(), null);
+  assert.equal(updates.canUpdate, false);
   assert.deepEqual(updates.phase, { kind: "idle" });
 });
 
 test("a check learns the latest version, when, and that the copy updates", async () => {
-  const { host, updates } = build();
-  let changes = 0;
-  updates.onChange = () => {
-    changes += 1;
-  };
+  const { updates } = build();
   await updates.check();
   assert.equal(updates.latest, "0.3.1");
   assert.equal(updates.newer, "0.3.1");
   assert.equal(updates.checkedAt, 1_780_000_000);
   assert.equal(updates.checkFailure, null);
   assert.equal(updates.canUpdate, true);
-  assert.equal(changes, 1, "the page is told once");
-  assert.deepEqual(updates.line(), {
-    installed: "0.3.0",
-    latest: "0.3.1",
-    changelog: host.changelog("0.3.1"),
-    phase: "available",
-    failure: null,
-    note: null,
-  });
+  assert.equal(updates.installed, "0.3.0");
+  assert.equal(offered(updates), "0.3.1");
 });
 
-test("the latest version the daemon already runs is no update, and has no line", async () => {
+test("the latest version the daemon already runs is no update", async () => {
   const { host, updates } = build();
   host.newest = { version: "0.3.0" };
   await updates.check();
   assert.equal(updates.latest, "0.3.0");
   assert.equal(updates.newer, null);
-  assert.equal(updates.line(), null);
 });
 
 test("a check that fails keeps the last version it learned and says why it failed", async () => {
@@ -93,14 +85,13 @@ test("two checks at once ask the host once", async () => {
   assert.equal(host.calls.filter((call) => call === "latest").length, 1);
 });
 
-test("a copy that does not update shows no line, and says why", async () => {
+test("a copy that does not update is offered nothing, and says why", async () => {
   const { host, updates } = build();
   host.copy = { refusal: { kind: "link" } };
   await updates.check();
   assert.equal(updates.newer, "0.3.1");
   assert.equal(updates.canUpdate, false);
   assert.deepEqual(updates.refusal, { kind: "link" });
-  assert.equal(updates.line(), null);
 });
 
 test("npm that cannot say whether the copy updates is a failed check, not a refusal", async () => {
@@ -109,7 +100,7 @@ test("npm that cannot say whether the copy updates is a failed check, not a refu
   await updates.check();
   assert.equal(updates.refusal, null);
   assert.deepEqual(updates.checkFailure, { kind: "network" });
-  assert.equal(updates.line(), null);
+  assert.equal(updates.canUpdate, false);
 });
 
 test("a copy another process is replacing keeps the previous answer, and the check is asked again soon", async () => {
@@ -174,7 +165,7 @@ test("an incomplete check is asked again after the short wait, a complete one af
 test("an entry file that stays gone ends the short retries, and the copy is no longer offered", async () => {
   const { host, updates } = build();
   await updates.check();
-  assert.equal(updates.line()?.phase, "available");
+  assert.equal(offered(updates), "0.3.1");
   // `npm uninstall -g` under a live daemon: the entry file does not come back.
   host.copy = { swapping: true };
   for (let tried = 1; tried < UPDATE_RETRY_LIMIT; tried += 1) {
@@ -183,7 +174,6 @@ test("an entry file that stays gone ends the short retries, and the copy is no l
   }
   assert.equal(await updates.check(), true, "the last try goes back to the long wait");
   assert.equal(updates.canUpdate, false, "an answer about a copy that is gone is not kept");
-  assert.equal(updates.line(), null);
   assert.equal(updates.noticeDue(null), null);
   host.copy = { copy: COPY };
   assert.equal(await updates.check(), true);
@@ -203,28 +193,21 @@ test("a click that finds the copy back counts the swaps from one again", async (
   assert.equal(await updates.check(), false, "the swaps before the copy came back do not count");
 });
 
-test("a daemon that no service runs offers no line and no notice, as a copy that cannot update", async () => {
+test("a daemon that no service runs is given no notice, as a copy that cannot update", async () => {
   const { host, updates } = build();
   await updates.check();
-  assert.equal(updates.line()?.phase, "available");
   assert.equal(updates.noticeDue(null), "0.3.1");
   host.service = false;
-  assert.equal(updates.line(), null);
   assert.equal(updates.noticeDue(null), null);
   host.service = true;
-  assert.equal(
-    updates.line()?.phase,
-    "available",
-    "a service that runs it again brings the line back",
-  );
+  assert.equal(updates.noticeDue(null), "0.3.1", "a service that runs it again brings it back");
 });
 
-test("the service is asked only when there is a line or a notice to show", async () => {
+test("the service is asked only when there is a notice to show", async () => {
   const { host, updates } = build();
   host.newest = { version: "0.3.0" };
   await updates.check();
   host.calls.length = 0;
-  assert.equal(updates.line(), null);
   assert.equal(updates.noticeDue(null), null);
   assert.ok(
     !host.calls.includes("supervised"),
@@ -238,39 +221,35 @@ test("a check that finds a version newer than the failed one offers it again", a
   updates.begin("0.3.1");
   updates.fail("0.3.1", "The update failed.");
   await updates.check();
-  assert.equal(updates.line()?.phase, "failed", "the same version still failed");
+  assert.equal(updates.phase.kind, "failed", "the same version still failed");
   host.newest = { version: "0.3.2" };
   await updates.check();
-  const line = updates.line();
-  assert.equal(line?.phase, "available");
-  assert.equal(line?.latest, "0.3.2");
-  assert.equal(line?.failure, null);
+  assert.equal(offered(updates), "0.3.2");
 });
 
-test("an update goes through its phases, and the page follows each", async () => {
+test("an update goes through its phases, and takes one claim at a time", async () => {
   const { updates } = build();
   await updates.check();
-  const seen: string[] = [];
-  updates.onChange = () => seen.push(updates.line()?.phase ?? "none");
   assert.equal(updates.begin("0.3.1"), true);
-  assert.equal(updates.line()?.phase, "installing");
+  assert.deepEqual(updates.phase, { kind: "installing", version: "0.3.1" });
   assert.equal(updates.begin("0.3.1"), false, "a second claim is refused");
   updates.restarting("0.3.1");
   assert.equal(updates.begin("0.3.1"), false);
-  assert.equal(updates.line()?.phase, "restarting");
-  assert.deepEqual(seen, ["installing", "restarting"]);
+  assert.deepEqual(updates.phase, { kind: "restarting", version: "0.3.1", note: null });
 });
 
-test("a failed update keeps its sentence on the line until the next claim", async () => {
+test("a failed update keeps its sentence until the next claim", async () => {
   const { updates } = build();
   await updates.check();
   updates.begin("0.3.1");
   updates.fail("0.3.1", "The update failed.");
-  const line = updates.line();
-  assert.equal(line?.phase, "failed");
-  assert.equal(line?.failure, "The update failed.");
+  assert.deepEqual(updates.phase, {
+    kind: "failed",
+    version: "0.3.1",
+    text: "The update failed.",
+  });
   assert.equal(updates.begin("0.3.1"), true, "a failed update may be tried again");
-  assert.equal(updates.line()?.failure, null);
+  assert.deepEqual(updates.phase, { kind: "installing", version: "0.3.1" });
 });
 
 test("abandoning a claim returns to what a check found", async () => {
@@ -278,7 +257,7 @@ test("abandoning a claim returns to what a check found", async () => {
   await updates.check();
   updates.begin("0.3.1");
   updates.abandon();
-  assert.equal(updates.line()?.phase, "available");
+  assert.equal(offered(updates), "0.3.1");
 });
 
 test("the notice is due once per version, never for a copy that does not update", async () => {
@@ -302,15 +281,6 @@ test("no notice while an update is under way", async () => {
   await updates.check();
   updates.begin("0.3.1");
   assert.equal(updates.noticeDue(null), null);
-});
-
-test("a page that throws does not break the state", async () => {
-  const { updates } = build();
-  updates.onChange = () => {
-    throw new Error("the page is gone");
-  };
-  await updates.check();
-  assert.equal(updates.latest, "0.3.1");
 });
 
 test("the check runs at start and every six hours, and ends with the stop", async () => {
@@ -411,20 +381,6 @@ test("cancelling the install aborts its signal, waits for the click, and refuses
   updates.abandon();
   assert.equal(updates.begin("0.3.1"), false, "no install starts once the stop is cancelling");
   void host;
-});
-
-test("the instances that restart with this one are named", () => {
-  assert.equal(sharedCopyLine([]), null);
-  assert.equal(sharedCopyLine(["work2"]), "Instance `work2` runs the same copy and restarts too.");
-  assert.equal(sharedCopyLine([null]), "The default instance runs the same copy and restarts too.");
-  assert.equal(
-    sharedCopyLine([null, "work2"]),
-    "Instances the default instance and `work2` run the same copy and restart too.",
-  );
-  assert.equal(
-    sharedCopyLine(["a", "b", "c"]),
-    "Instances `a`, `b` and `c` run the same copy and restart too.",
-  );
 });
 
 // The terminal and the chat both read these: each frames the clause in its own sentence.
@@ -595,10 +551,9 @@ test("a version is not offered before its declaration is read: no state shows a 
   });
   const checking = updates.check();
   await reaches(() => host.calls.includes("declaration 0.3.1"));
-  // The read is under way: the version is not offered yet, so a page asked now sees neither.
+  // The read is under way: the version is not offered yet, so whoever asks now sees neither.
   assert.equal(updates.newer, null);
   assert.equal(updates.declaration, null);
-  assert.equal(updates.line(), null);
   release();
   await checking;
   assert.equal(updates.newer, "0.3.1");

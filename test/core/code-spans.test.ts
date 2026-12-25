@@ -146,16 +146,13 @@ const HAND_WRITTEN_SPANS: Readonly<Record<string, readonly string[]>> = {
     "offered.plan ? `\\`${COMMAND_PREFIX}${WORD.plan} on|off\\`` : null,",
   ],
   "flows/defaults.ts": [".map((word) => `\\`${COMMAND_PREFIX}${word}\\``);"],
-  "updates.ts": ["name === null ? texts.UPDATE_DEFAULT_INSTANCE : `\\`${name}\\``,"],
   "commands.ts": [
     "if (word === WORD.shell) return line.startsWith(`\\`${SHELL_PREFIX}`);",
     "const open = `\\`${COMMAND_PREFIX}${word}`;",
     "return line.startsWith(`${open} `) || line.startsWith(`${open}\\``);",
   ],
   // A fence is always longer than any run of backticks in its text.
-  "github/issue-body.ts": ['const fence = "`".repeat(longest + 1);'],
   "reply/words.ts": ['const fence = "`".repeat(Math.max(3, longest + 1));'],
-  "shell.ts": ['const fence = "`".repeat(Math.max(3, longest + 1));'],
   "wizard.ts": [
     // The terminal wizard picks the quote mark that the value does not hold.
     'const quote = [\'"\', "\'", "`"].find((mark) => !value.includes(mark));',

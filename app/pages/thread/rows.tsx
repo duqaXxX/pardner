@@ -19,6 +19,7 @@ import {
 } from "../panels/viewer/openers.ts";
 import { CallImages, messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
+import { Note as NoteMark, Stopped } from "../shared/icons.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import { Markdown } from "../shared/markdown/view.tsx";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
@@ -110,13 +111,7 @@ function Notice({ message }: { message: Message }) {
   const stopped = text.startsWith("Stopped");
   return (
     <div className="pd-notice">
-      <svg viewBox="0 0 16 16" data-icon={stopped ? "stop" : "info"} aria-hidden="true">
-        {stopped ? (
-          <rect x="4" y="4" width="8" height="8" rx="1" />
-        ) : (
-          <path d="M8 1.75a6.25 6.25 0 1 0 0 12.5a6.25 6.25 0 1 0 0-12.5M8 7.25v4M8 4.75v.1" />
-        )}
-      </svg>
+      {stopped ? <Stopped data-icon="stop" /> : <NoteMark data-icon="info" />}
       <div className="pd-msg-body">
         <Markdown text={text} foldKey={`${message.key}:${text.length}`} />
       </div>

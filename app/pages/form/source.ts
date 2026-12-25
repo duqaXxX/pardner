@@ -8,38 +8,27 @@ import type { DevicesState, Versions } from "../../host-interface.ts";
 import { channelNames } from "../shared/reading/derived.ts";
 import { type ReadingSnapshot, startReading } from "../shared/reading/store.ts";
 import { useReading } from "../shared/reading/use-reading.ts";
+import { heldValue } from "../shared/store.ts";
+import { useHeld } from "../shared/use-held.ts";
 import { host } from "./host.ts";
 
-export const reading = startReading(host, { messages: false, pages: false });
+export const reading = startReading(host, { messages: false });
 
-let devices: DevicesState | undefined;
-const listeners = new Set<() => void>();
-host.onDevices((list) => {
-  devices = list;
-  for (const listener of listeners) listener();
-});
+const devices = heldValue<DevicesState | undefined>(undefined);
+host.onDevices(devices.put);
 // The versions, for the Edit bot form's version line: told once to a window opened late, then at each change.
-let versions: Versions | undefined;
-host.onVersions((next) => {
-  versions = next;
-  for (const listener of listeners) listener();
-});
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-};
+const versions = heldValue<Versions | undefined>(undefined);
+host.onVersions(versions.put);
 
 /** The log is read: before that the link refuses every act as not ready. */
 export const useReady = (): boolean =>
-  useSyncExternalStore(subscribe, () => (devices?.rows.length ?? 0) > 0);
+  useSyncExternalStore(devices.subscribe, () => (devices.get()?.rows.length ?? 0) > 0);
 
 /** The versions the main window last told, none before the first. */
-export const useVersions = (): Versions | undefined =>
-  useSyncExternalStore(subscribe, () => versions);
+export const useVersions = (): Versions | undefined => useHeld(versions);
 
 /** The last device list the link told, none before the first. */
-export const useDevices = (): DevicesState | undefined =>
-  useSyncExternalStore(subscribe, () => devices);
+export const useDevices = (): DevicesState | undefined => useHeld(devices);
 
 const names = (snapshot: ReadingSnapshot) => channelNames(snapshot.reading);
 

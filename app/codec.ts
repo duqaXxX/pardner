@@ -8,6 +8,7 @@
 
 /// <reference lib="esnext.typedarrays" />
 import { isBytes } from "../src/protocol/bytes.ts";
+import { isRecord } from "../src/values.ts";
 
 const TAG = "~";
 
@@ -33,7 +34,7 @@ export function encode(value: unknown): string {
     const kind = Object.prototype.toString.call(raw);
     if (kind === "[object Map]") return { [TAG]: [...(raw as Map<unknown, unknown>)] };
     if (kind === "[object Set]") throw new TypeError("the codec carries no Set");
-    if (typeof written !== "object" || written === null || Array.isArray(written)) return written;
+    if (!isRecord(written)) return written;
     return renamed(written, escaped);
   });
 }

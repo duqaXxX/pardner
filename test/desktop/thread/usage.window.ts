@@ -9,7 +9,7 @@ import type { DevicesState } from "../../../app/host-interface.ts";
 import { Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { all, count, handlers, rect, texts } from "../rows/page.ts";
-import { computed } from "../window/components.ts";
+import { computed, tabTo } from "../window/components.ts";
 import { literal, type Page } from "../window/page-driver.ts";
 import { GALLERY_HOSTILE } from "../window/pages/gallery-texts.ts";
 import { devices } from "../window/shell.ts";
@@ -437,6 +437,20 @@ test("the whole height of the title row over the refresh button is the refresh b
     ),
     Array(4).fill("pd-usage-refresh"),
   );
+});
+
+test("the keyboard's ring on a box's buttons is the sidebar's brand colour, inside the button", async () => {
+  await box();
+  for (const button of [REFRESH, TOGGLE]) {
+    await tabTo(page, button);
+    assert.equal(await page.style(button, "outline-style"), "solid", button);
+    assert.equal(await page.style(button, "outline-offset"), "-2px", button);
+    assert.equal(
+      await page.style(button, "outline-color"),
+      await computed(page, "color", "var(--color-side-brand)"),
+      button,
+    );
+  }
 });
 
 test("the refresh button is pressed from the keyboard, and the box stays as it is", async () => {

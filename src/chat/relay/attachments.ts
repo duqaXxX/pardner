@@ -12,9 +12,11 @@ import type { ImageLimits, ImagePart, PromptContent, TextPart } from "../../agen
 import type { Clock } from "../../clock.ts";
 import { fill } from "../../core/port.ts";
 import { getLogger } from "../../log.ts";
+import { MAX_BLOB } from "../../protocol/files.ts";
 import { readImageList } from "../../protocol/image-list.ts";
 import type { MessageFile } from "../../protocol/messages.ts";
 import type { Bytes } from "../../protocol/platform.ts";
+import { sizeOver } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import { toHex } from "./hex.ts";
 
@@ -29,7 +31,6 @@ const FORMATS: Record<string, { name: string; signature: string }> = {
   "image/webp": { name: "WebP", signature: "RIFF" },
 };
 const OCTET_STREAM = "application/octet-stream";
-export const FILE_LIMIT = 100 * 1024 * 1024;
 // The files that are not images the agent receives: any text/* type, plus these (the earlier Slack product, 2026-09-25).
 const FILE_TYPES = new Set([
   "application/pdf",
@@ -71,18 +72,6 @@ const TOO_HEAVY =
 /** A file could not be saved; the message says why, for the owner. */
 export class SaveFailed extends Error {
   override name = "SaveFailed";
-}
-
-const megabytes = (size: number) => `${(size / (1024 * 1024)).toFixed(1)}MB`;
-
-/** `size` and its `limit` as the owner reads them: a size over its limit never reads the same, so equal megabytes give bytes. */
-function overLimit(size: number, limit: number): { size: string; limit: string } {
-  if (megabytes(size) !== megabytes(limit))
-    return { size: megabytes(size), limit: megabytes(limit) };
-  return {
-    size: `${size.toLocaleString("en-US")} bytes`,
-    limit: `${limit.toLocaleString("en-US")} bytes`,
-  };
 }
 
 /**
@@ -171,7 +160,7 @@ export function refusal(
   if (isImage(type)) {
     const format = FORMATS[type];
     if (!images?.types.includes(type) || !format) return wrongType(type, images);
-    if (size > images.bytes) return fill(IMAGE_SIZE, overLimit(size, images.bytes));
+    if (size > images.bytes) return fill(IMAGE_SIZE, sizeOver(size, images.bytes));
     const side = imageSize(bytes);
     // Another device of the owner may not scale an image, so the side is checked here too. A header that cannot be
     // read, or that is not the declared type's, is refused with the type's reason.
@@ -188,8 +177,8 @@ export function refusal(
   } else if (type === OCTET_STREAM && !(isUtf8(bytes) && !bytes.includes(0))) {
     // A large text file may come labelled octet-stream (the earlier Slack product, 2026-11-07, #183): the bytes decide.
     return fill(FILE_TYPE, { mimetype: forRefusal(type) });
-  } else if (size > FILE_LIMIT) {
-    return fill(FILE_SIZE, overLimit(size, FILE_LIMIT));
+  } else if (size > MAX_BLOB) {
+    return fill(FILE_SIZE, sizeOver(size, MAX_BLOB));
   }
   return null;
 }
@@ -206,7 +195,7 @@ export function imagesRefusal(
   }
   const total = images.reduce((sum, f) => sum + f.bytes.length, 0);
   if (total <= limits.total) return null;
-  return fill(TOO_HEAVY, overLimit(total, limits.total));
+  return fill(TOO_HEAVY, sizeOver(total, limits.total));
 }
 
 /** `name` cut to `max` UTF-8 bytes, keeping its extension and never cutting through a character. */

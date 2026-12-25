@@ -2,11 +2,8 @@
    cannot. */
 .pd-note-popover {
   position-area: block-end span-inline-start;
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  inset: auto;
   width: 420px;
   max-width: calc(100vw - 16px);
-  margin: 6px 0;
   padding: var(--space-gap);
   outline: none;
   user-select: text;
@@ -70,12 +67,7 @@
   box-sizing: border-box;
   min-height: 142px;
   max-height: 260px;
-  padding: 7px calc(var(--space-gap) * 1.25);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
   color: var(--color-text);
-  line-height: 18px;
 }
 
 /* The composer's formatting row, under the field and with no rule of its own: the popover is the frame. */

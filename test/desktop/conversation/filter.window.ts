@@ -7,8 +7,8 @@ import { after, before, test } from "node:test";
 import type { Reading } from "../../../app/host-interface.ts";
 import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
-import { Deck, keyOf, ONE, ONE_ID, type Ref, T0, TWO, TWO_ID } from "../requests/deck.ts";
-import { bash, has, QUEUED } from "../requests/page.ts";
+import { Deck, keyOf, ONE, ONE_ID, type Ref, TWO, TWO_ID } from "../requests/deck.ts";
+import { bash, has, QUEUED, READ } from "../requests/page.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import {
   answered,
@@ -20,7 +20,6 @@ import {
   names,
   open,
   openedOn,
-  PREFS,
   paired,
   tell,
 } from "../window/shell.ts";
@@ -35,7 +34,6 @@ after(() => page.close());
 
 const CHIP = '.pd-channel-header [data-chip="state"]';
 const DOT = `${CHIP} .pd-dot`;
-const READ = { ...PREFS, read: { floor: T0 - 1, marks: {} } };
 const block = (ref: Ref) => `.pd-block[data-message="${keyOf(ref)}"]`;
 
 async function app(deck: Deck, fixtures: Fixtures = {}): Promise<void> {

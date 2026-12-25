@@ -7,10 +7,10 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { hop } from "../../chat/relay/hop.ts";
 import { platform } from "../../relay/support.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 import { fakeRelay } from "../../support/scripted-device/fake-relay.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { literal } from "../window/page-driver.ts";
@@ -112,7 +112,10 @@ test("after a crash of a paired session's link, what was written is in the outbo
   const other = await fakeRelay(platform, () => {});
   t.after(() => other.close());
   const moved = await app.mark();
-  assert.deepEqual(await app.call("changeRelay", { address: `localhost:${other.port}` }), {});
+  assert.deepEqual(
+    await app.callSettings("changeRelay", { address: `localhost:${other.port}` }),
+    {},
+  );
   await app.until("the light of another key", light("other-key"), moved);
   const { link, main } = await app.close();
 

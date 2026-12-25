@@ -23,8 +23,8 @@
  * `hasTrustDialogAccepted` in those measurements; an interactive start that is not trusted writes
  * `false`.
  *
- * The daemon's own git (the turn-end message, `/status`, `/open`) runs under the first rule alone: in a
- * repository whose key the owner trusted (`trustedRepository`).
+ * The daemon's own git (the turn-end message, `/status`, `/diff`, the app's Files and GitHub panels)
+ * runs under the first rule alone: in a repository whose key the owner trusted (`trustedRepository`).
  *
  * Which repository a folder belongs to is read from the filesystem and never asked of git there:
  * git would answer from the folder's own `.git` file, `commondir` and `core.worktree`, which
@@ -53,7 +53,7 @@ import { lstat, open, readFile, readlink, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { getLogger } from "../../log.ts";
-import { errorName } from "../../values.ts";
+import { errorCode, errorName, isRecord } from "../../values.ts";
 import type { Repository } from "../seam.ts";
 import { recordPath } from "./record.ts";
 
@@ -93,7 +93,7 @@ function isOsError(error: unknown): boolean {
 }
 
 function isValueError(error: unknown): boolean {
-  return error instanceof Error && (error as { code?: unknown }).code === "ERR_INVALID_ARG_VALUE";
+  return errorCode(error) === "ERR_INVALID_ARG_VALUE";
 }
 
 /**
@@ -105,7 +105,7 @@ function isFilesystemOddity(error: unknown): boolean {
 }
 
 function isMissing(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
+  const code = errorCode(error);
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
@@ -481,25 +481,14 @@ async function readTrusted(recordPath: string): Promise<ReadonlySet<string>> {
     logger.warning(`could not read Claude Code's trusted folders: ${errorName(error)}`);
     return new Set();
   }
-  const projects =
-    typeof record === "object" && record !== null && !Array.isArray(record)
-      ? (record as { projects?: unknown }).projects
-      : undefined;
-  if (typeof projects !== "object" || projects === null || Array.isArray(projects)) {
-    return new Set();
-  }
+  const projects = isRecord(record) ? record.projects : undefined;
+  if (!isRecord(projects)) return new Set();
   const accepted = new Set<string>();
   for (const [path, state] of Object.entries(projects)) {
     // A lone surrogate cannot be encoded as a path: Node would name the folder with a replacement
     // character. With the `u` flag a pair is one code point, so `\p{Surrogate}` finds only a lone
     // one (`isWellFormed` is not in the project's lib).
-    if (
-      !LONE_SURROGATE.test(path) &&
-      typeof state === "object" &&
-      state !== null &&
-      !Array.isArray(state) &&
-      (state as { hasTrustDialogAccepted?: unknown }).hasTrustDialogAccepted === true
-    ) {
+    if (!LONE_SURROGATE.test(path) && isRecord(state) && state.hasTrustDialogAccepted === true) {
       accepted.add(path);
     }
   }
@@ -582,8 +571,8 @@ async function isTrusted(path: string, home: string, configDir?: string): Promis
  * A trusted folder does not stand for a repository inside it: git runs the commands a
  * repository's own config names (a `clean` filter on `status` and `diff-files`), and a repository
  * can reach a trusted folder in an archive or a clone, with a config the owner never read. The
- * agent may `cd` into one, and `/open` looks for them below the session's folder. Nothing here
- * runs git.
+ * agent may `cd` into one, and the app's Files panel looks for them below the session's folder.
+ * Nothing here runs git.
  */
 export async function trustedRepository(
   directory: string,

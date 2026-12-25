@@ -69,7 +69,7 @@ test("stopping for the terminal ends the work with the process, then the turns a
   await session.stopForTerminal();
   assert.equal(h.clients[0]?.connected, false, "the process is closed");
   assert.equal(h.clients[0]?.interrupts, 0);
-  assert.equal(session.stillRunning, "");
+  assert.equal(session.runningKinds, "");
   await h.until(() => rootStatuses(h).at(-1) === "done");
   assert.equal(await session.writtenBesideWork(), "");
   assert.deepEqual(await session.takeForeignTurns(), WRITTEN.turns);

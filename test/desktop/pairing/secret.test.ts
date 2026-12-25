@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createSheet, type SheetHost } from "../../../app/pages/pairing/secret/sheet-model.ts";
 import { createTypedKey } from "../../../app/pages/pairing/secret/typed-key.ts";
-import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
+import { RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 
 const bytes = () => Uint8Array.from({ length: 32 }, (_, i) => (i * 7 + 1) & 255);
 /** The key as a person writes it down: 53 symbols with their dashes. */

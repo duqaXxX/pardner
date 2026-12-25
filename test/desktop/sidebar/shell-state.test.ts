@@ -144,7 +144,8 @@ test("every listener is there when the shell has started, and only then does it 
             }
           : () => {
               log.push(method);
-              return Promise.resolve(null);
+              // The settings are read into the layout, which takes no other shape.
+              return Promise.resolve(method === "prefs" ? PREFS : null);
             },
     },
   ) as HostApi;

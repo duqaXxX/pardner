@@ -23,14 +23,8 @@ export function lists(deps: FlowDeps, talk: Talk): Lists {
     resume: { word: resume.word },
     bind: { to: bind.to, list: bind.list, unbind: bind.unbind },
     picks: {
-      // A failure after the provider's checks reaches the owner in the channel, where the list
-      // was posted. The thread of the guard is the list's own: it names a message of the channel.
       picked: (pick) =>
-        talk.replyOnFailure(
-          { channel: pick.channel, thread: pick.list },
-          () => (pick.type === "folder" ? bind.picked(pick) : resume.picked(pick)),
-          (told) => talk.inChannel(pick.channel, told),
-        ),
+        talk.ofPick(pick, () => (pick.type === "folder" ? bind.picked(pick) : resume.picked(pick))),
     },
   };
 }

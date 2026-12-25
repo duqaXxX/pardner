@@ -16,7 +16,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { getLogger } from "../../log.ts";
-import { errorName } from "../../values.ts";
+import { errorName, isRecord } from "../../values.ts";
 import { recordPath } from "./record.ts";
 
 export const logger = getLogger("pardner.agent.claude.chrome");
@@ -40,10 +40,5 @@ export async function chromeEnabled(
     logger.warning(`could not read Claude Code's Chrome setting: ${errorName(error)}`);
     return false;
   }
-  return (
-    typeof record === "object" &&
-    record !== null &&
-    !Array.isArray(record) &&
-    (record as Record<string, unknown>).claudeInChromeDefaultEnabled === true
-  );
+  return isRecord(record) && record.claudeInChromeDefaultEnabled === true;
 }

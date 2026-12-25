@@ -12,7 +12,8 @@
 import type { ModelInfo } from "../../agent/seam.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { activeDevices, idKey } from "../../protocol/device-log.ts";
-import { KIND_PROFILE, openMessage } from "../../protocol/messages.ts";
+import { KIND_PROFILE } from "../../protocol/kinds.ts";
+import { openMessage } from "../../protocol/messages.ts";
 import type { Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import {

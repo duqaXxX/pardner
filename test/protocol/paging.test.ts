@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idKey } from "../../src/protocol/device-log.ts";
+import { refKey } from "../../src/protocol/device-reader.ts";
 import type { MessageHeader, Reference } from "../../src/protocol/messages.ts";
 import {
   fallbacks,
@@ -18,6 +19,7 @@ import {
 } from "../../src/protocol/paging.ts";
 import type { Stub } from "../../src/protocol/reading.ts";
 import { fill } from "../relay/world.ts";
+import { lcg } from "../support/lcg.ts";
 
 const ALICE = fill(1);
 const BOT = fill(2);
@@ -57,7 +59,7 @@ class Heads {
     this.add({ kind, name, sender: BOT, ...over });
 }
 const ref = (s: Stub): Reference => ({ device: s.h.sender, name: s.h.name });
-const positions = (list: Stub[] | undefined) => list?.map((s) => s.position);
+const positions = (list: readonly Stub[] | undefined) => list?.map((s) => s.position);
 const none = () => false;
 
 test("a thread is open while it holds a prompt no answer, cut or not-read of its bot names, or a request no edit of its bot names [model L5]", () => {
@@ -257,7 +259,7 @@ test("two messages of one sender and name make no thread's bot undefined: the ro
   };
   for (const order of ["plain first", "root first"] as const) {
     const t = forged(order);
-    let open: Map<string, Stub[]> | undefined;
+    let open: Map<string, readonly Stub[]> | undefined;
     assert.doesNotThrow(() => {
       open = openThreads(t.list);
     }, order);
@@ -329,4 +331,51 @@ test("every function of the file reads a list in which two messages of one sende
     s === member ? "state" : undefined,
   );
   assert.deepEqual(positions(fields), [member.position]);
+});
+
+// The threads are kept for a list of headers, which only grows: a rewind gives another list.
+test("the threads of a list that has not grown are the ones already found, and a longer list is read again", () => {
+  const t = new Heads();
+  const root = t.prompt(1);
+  const found = threadsOf(t.list);
+  assert.equal(threadsOf(t.list), found);
+  t.bot(ANSWER, 2, { re: ref(root) });
+  const grown = threadsOf(t.list);
+  assert.notEqual(grown, found);
+  assert.deepEqual(positions(grown.get(idKey(ALICE) + idKey(root.h.name))?.members), [0, 1]);
+});
+
+test("the threads kept for a growing list are those a fresh reading of it finds, in the same order", () => {
+  const pick = lcg(701n);
+  let threads = 0;
+  for (let round = 0; round < 40; round++) {
+    const t = new Heads();
+    for (let step = 0; step < 40; step++) {
+      // Six names among two senders: roots of one key twice, and links to names that come later.
+      const sender = pick(2) === 0 ? ALICE : BOT;
+      const named = (): Reference => ({
+        device: pick(2) === 0 ? ALICE : BOT,
+        name: fill(1 + pick(6), 16),
+      });
+      t.add({
+        kind: PROMPT,
+        name: 1 + pick(6),
+        sender,
+        ...(pick(3) === 0 && { to: BOT }),
+        ...(pick(3) === 0 && { thread: named() }),
+        ...(pick(3) === 0 && { re: named() }),
+      });
+      const kept = threadsOf(t.list);
+      assert.deepEqual([...kept], [...threadsOf([...t.list])], `round ${round}, step ${step}`);
+      for (const { root, members } of kept.values()) {
+        const first = t.list.find(
+          (s) => s.h.to && !s.h.thread && refKey(ref(s)) === refKey(ref(root)),
+        );
+        assert.equal(root, first, `round ${round}, step ${step}`);
+        assert.deepEqual(members, membersOf(t.list, ref(root)), `round ${round}, step ${step}`);
+      }
+    }
+    threads += threadsOf(t.list).size;
+  }
+  assert.ok(threads > 100, `${threads} threads in the generated lists`);
 });

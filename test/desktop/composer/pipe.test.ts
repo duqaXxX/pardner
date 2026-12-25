@@ -111,7 +111,6 @@ function system() {
 
 const say = (text: string) => ({
   read: () => shows({ text, label: id(MINI) }),
-  empty: text === "",
 });
 
 async function send(s: ReturnType<typeof system>, text: string, place: Place = CHANNEL_PLACE) {
@@ -170,7 +169,7 @@ test("a word of the bot, a text for people, a thread's send and a panel's send a
   const c = people.composers.of(CHANNEL_PLACE);
   void c.load();
   await people.pump();
-  c.edit({ read: () => shows({ text: "hello all", label: undefined }), empty: false });
+  c.edit({ read: () => shows({ text: "hello all", label: undefined }) });
   people.frame();
   await people.pump();
   const said = c.send();

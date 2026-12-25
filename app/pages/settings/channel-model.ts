@@ -6,9 +6,10 @@
 import { canBind, needsSetup } from "../composer/model/setup.ts";
 import type { SetupWorld } from "../requests/setup/model.ts";
 import { shown, shownInProse } from "../shared/markdown/marks.ts";
+import { activeBots, isActiveBot } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { Bind } from "../shared/reading/message.ts";
-import { botName, isLabel, senderName } from "../shared/reading/naming.ts";
+import { botName, byName, shownBot } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { SessionChoice } from "../shared/reading/session-settings.ts";
 import { choiceFacts } from "../shared/usage/session-facts.ts";
@@ -65,28 +66,26 @@ export function botCards(
   world: Pick<SetupWorld, "reading" | "devices" | "faulted">,
   channel: Hex,
 ): readonly BotCard[] {
-  const { reading, devices, faulted } = world;
+  const { reading, devices } = world;
   const read = reading.channels.get(channel);
   if (!read) return [];
-  const takes = canBind(devices, { faulted: [...faulted] }, channel);
+  const takes = canBind(devices, world, channel);
   const cards = [...read.bound.values()].map(({ bot, bind, unbound }): BotCard => {
-    const name = senderName(bot, reading);
+    const name = botName(bot, reading);
     const facts = startsFacts(read.defaults.get(bot), bot, reading);
     return {
       bot,
       name,
-      shownName: shownInProse(name),
+      shownName: shownInProse(shownBot(bot, reading)),
       folder: shown(bind.folder),
       inRoot: shown(pathBelow(bind.folder, reading.profiles.get(bot)?.root)),
       starts: facts.length === 0 ? NOT_KNOWN : facts.join(FACTS_JOINER),
       facts,
       state: unbound ? "No folder" : STATE_WORDS[bind.state],
-      canChange:
-        takes &&
-        devices?.rows.some((row) => row.id === bot && row.kind === "bot" && row.active) === true,
+      canChange: takes && isActiveBot(devices, bot),
     };
   });
-  return byName(cards);
+  return inNameOrder(cards);
 }
 
 /** What the channel's header says of its bots: one line, and every bot's line for the tooltip. */
@@ -135,15 +134,9 @@ export function channelFacts(reading: ReadingState, channel: Hex): ChannelFacts 
   };
 }
 
-/** The bots in the order of their names, then of their ids. */
-function byName<T extends { readonly bot: Hex; readonly name: string }>(bots: T[]): T[] {
-  const key = (one: T) => [one.name.toLowerCase(), one.bot] as const;
-  return bots.sort((a, b) => {
-    const [[name, id], [other, otherId]] = [key(a), key(b)];
-    if (name !== other) return name < other ? -1 : 1;
-    return id < otherId ? -1 : 1;
-  });
-}
+/** The cards or offers in the order of their bots (`byName`). */
+const inNameOrder = <T extends { readonly bot: Hex; readonly name: string }>(bots: T[]): T[] =>
+  bots.sort((a, b) => byName({ id: a.bot, name: a.name }, { id: b.bot, name: b.name }));
 
 /** A bot the window offers to set up in the channel. */
 export interface SetUpOffer {
@@ -162,26 +155,18 @@ export function botsToSetUp(
   world: Pick<SetupWorld, "reading" | "devices" | "faulted">,
   channel: Hex,
 ): readonly SetUpOffer[] {
-  const { reading, devices, faulted } = world;
-  const takes = canBind(devices, { faulted: [...faulted] }, channel);
+  const { reading, devices } = world;
+  const takes = canBind(devices, world, channel);
   const bound = reading.channels.get(channel)?.bound;
-  const offers = (devices?.rows ?? [])
-    .filter(
-      (row) =>
-        row.kind === "bot" &&
-        row.active &&
-        !bound?.has(row.id) &&
-        needsSetup(reading, channel, row.id),
-    )
-    .map((row): SetUpOffer => {
-      const name = botName(row.id, reading, row.label);
-      const label = isLabel(row.id, reading, row.label);
-      return {
+  const offers = activeBots(devices)
+    .filter((row) => !bound?.has(row.id) && needsSetup(reading, channel, row.id))
+    .map(
+      (row): SetUpOffer => ({
         bot: row.id,
-        name,
-        shownName: shownInProse(label ? `\u201c${name}\u201d` : name),
+        name: botName(row.id, reading),
+        shownName: shownInProse(shownBot(row.id, reading)),
         canSetUp: takes,
-      };
-    });
-  return byName(offers);
+      }),
+    );
+  return inNameOrder(offers);
 }

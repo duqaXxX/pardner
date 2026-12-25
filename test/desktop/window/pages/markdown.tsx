@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
 import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import { Markdown } from "../../../../app/pages/shared/markdown/view.tsx";
 
 declare global {
@@ -22,12 +23,16 @@ const hear = (event: SyntheticEvent) => {
 };
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
+// As the app's entries give it: the reply window's page may open no table's window.
+const texts = location.host === "reply" ? window.host : withTables(window.host);
 globalThis.show = (text, foldKey) =>
   flushSync(() =>
     root.render(
       // biome-ignore lint/a11y/noStaticElementInteractions: a listener the test page puts around the message, as a thread row will
       <div onClick={hear} onKeyDown={hear} onKeyUp={hear}>
-        <Markdown text={text} foldKey={foldKey} />
+        <TextHost value={texts}>
+          <Markdown text={text} foldKey={foldKey} />
+        </TextHost>
       </div>,
     ),
   );

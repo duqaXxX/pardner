@@ -20,7 +20,6 @@ declare global {
       type: string;
       size: number;
       thumbnail: number;
-      icon?: string;
       sniff: number[];
     }[];
     after?: { width: number; height: number };
@@ -76,7 +75,6 @@ globalThis.readFile = async (name, bytes, type, nameless) => {
       type: a.type,
       size: a.size,
       thumbnail: a.thumbnail?.length ?? 0,
-      icon: a.icon,
       sniff: [...a.bytes.slice(0, 3)],
     })),
     after: first ? await webPorts.decode(first.bytes, first.type) : undefined,

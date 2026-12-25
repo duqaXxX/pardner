@@ -7,6 +7,7 @@
  */
 import type { LinkStore } from "../../composer/view/hooks.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
+import { joined, listenerSet } from "../../shared/store.ts";
 import type { Exchange, PanelWords } from "../exchange/exchange.ts";
 import { type AgentAnswer, type AgentEntry, type AgentFacts, readAgentAnswer } from "./answer.ts";
 import type { AgentContent } from "./content.ts";
@@ -57,7 +58,7 @@ export function createAgentModel({
   const panel = exchange.panel({ word: "agent", words: WORDS, read: readAgentAnswer });
   panel.use({ channel: about.channel, thread: about.thread, bot });
 
-  const listeners = new Set<() => void>();
+  const { subscribe, tell: round } = listenerSet();
   let state: AgentState = { entries: [], following: true };
   let entries: readonly AgentEntry[] = [];
   let facts: AgentFacts | undefined;
@@ -135,25 +136,20 @@ export function createAgentModel({
       ...(facts && { facts }),
       ...(sentence !== undefined && { sentence }),
     };
-    for (const listener of [...listeners]) listener();
+    round();
   }
 
   // A subscribed panel also asks again for a blob the link could not give.
-  const off = [panel.subscribe(update), reading.subscribe(update), link.subscribe(update)];
+  const off = joined(panel, reading, link)(update);
   update();
 
   return {
     snapshot: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     live(on) {
       onScreen = on;
       if (on && owed && run !== undefined) ask(run);
     },
-    stop() {
-      for (const unsubscribe of off) unsubscribe();
-    },
+    stop: off,
   };
 }

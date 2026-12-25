@@ -24,9 +24,11 @@ import { fileView, hexOf } from "../reading/fixtures.ts";
 import { pageEvent } from "../reading/history-rig.ts";
 import { count } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { WIDE } from "../table/wide.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { calls, devices, frames, names, PREFS, tell } from "./shell.ts";
 import { driveDrags, TYPE } from "./tab-drive.ts";
+import { waitFor } from "./wait.ts";
 
 let page: Page;
 before(async () => {
@@ -171,6 +173,27 @@ const deletion = (covered: { device: Uint8Array; name: Uint8Array }[], scope = "
     is: "delivered",
     views: [{ do: "deletion", channel: fromHex(CHANNEL_ID), scope, covered }] as never,
   });
+
+test("a bot known only by its pairing label is named in quotes in the window's title and its caption", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  talk.line("Run: make test", { task: true, status: "in_progress" });
+  await load(contentOf(talk));
+  await page.emit("window:seen", true);
+  const list = devices();
+  const rows = list.rows.map((row) => (row.kind === "bot" ? { ...row, label: "studio" } : row));
+  await page.emit("link:devices", { ...list, rows });
+  await tell(page, { is: "reset" }, names([[CHANNEL_ID, "one"]]), delivered(talk), {
+    is: "loaded",
+  });
+  await titled("go · #one · “studio”");
+  assert.equal(await read(`${HEAD} .pd-thread-caption`), "#one · “studio”");
+  // The bot's marks take their initial from the label, not from the quote it is drawn in.
+  await page.until(has(`${LIST} .pd-avatar-bot`));
+  assert.equal(await read(`${LIST} .pd-avatar-bot`), "S");
+  await page.until(has(".pd-activity .pd-avatar-bot"));
+  assert.equal(await read(".pd-activity .pd-avatar-bot"), "S");
+});
 
 test("it draws the thread panel whole, with its actions and no close button, under a title of session, channel and bot", async () => {
   const talk = new Talk();
@@ -1117,4 +1140,16 @@ test("an agent's step of a bot that is not the person's is no button", async () 
   // The bot is the person's: the same line is the button.
   await page.emit("link:devices", devices());
   await page.until(has("button.pd-call-head"));
+});
+
+test("a wide table of an answer is a preview that asks for the table's window", async () => {
+  const talk = new Talk();
+  talk.answer(WIDE);
+  await open(talk, { openWindow: { is: "opened" } });
+  await page.until(has(".pd-md-table-open"));
+  await page.click(".pd-md-table-open");
+  await waitFor("the open", async () => (await calls(page, "openWindow")).length === 1);
+  assert.deepEqual(await calls(page, "openWindow"), [
+    { content: { kind: "table", text: WIDE, piece: 0, size: 14 } },
+  ]);
 });

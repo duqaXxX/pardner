@@ -4,9 +4,9 @@
  * text. The label is the bot's id kept apart from the text; the `@name` leaves the text where it stood. Pure: the state in, the state out. In a
  * thread `@` is plain text and no list exists.
  */
-import type { DeviceRow } from "../../../host-interface.ts";
 import { shownInProse, startsWithAlone } from "../../shared/markdown/marks.ts";
-import { botName, isLabel } from "../../shared/reading/naming.ts";
+import { activeBots } from "../../shared/presence.ts";
+import { orderedBots } from "../../shared/reading/naming.ts";
 import { ATOM, type Caret, type Pos } from "../field/model.ts";
 import { availabilityOf, type Where } from "./availability.ts";
 
@@ -15,34 +15,24 @@ export interface BotChoice {
   readonly id: string;
   /** What the person types after `@` to name it. */
   readonly name: string;
-  /** The name is the label its pairing string gave, a claim: drawn in quotes. */
-  readonly isLabel: boolean;
   /** The profile's name, when the display name hides it: `@` matches it too and the list draws it beside the name. */
   readonly handle?: string;
   /** The name as the list draws it. */
   readonly shown: string;
 }
 
-// By name as Finder sorts, as the usage boxes sort their bots: digits compare as numbers, and a capital is no letter of its own.
-const BY_NAME = new Intl.Collator("en", { numeric: true });
-
 /** The person's active bots by the name each shows, the id breaking a tie; none until the device list is read. */
 export function botChoices({ reading, devices }: Where): BotChoice[] {
-  const rows: DeviceRow[] = devices?.rows.filter((row) => row.kind === "bot" && row.active) ?? [];
-  return rows
-    .map(({ id, label }): BotChoice => {
-      const name = botName(id, reading, label);
-      const handle = reading.profiles.get(id)?.name;
-      const claim = isLabel(id, reading, label);
-      return {
-        id,
-        name,
-        isLabel: claim,
-        ...(handle !== undefined && handle !== name && { handle }),
-        shown: claim ? `“${name}”` : name,
-      };
-    })
-    .sort((a, b) => BY_NAME.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const ids = activeBots(devices).map((row) => row.id);
+  return orderedBots(ids, reading).map(({ id, name, shown }): BotChoice => {
+    const handle = reading.profiles.get(id)?.name;
+    return {
+      id,
+      name,
+      ...(handle !== undefined && handle !== name && { handle }),
+      shown,
+    };
+  });
 }
 
 /** A bot's name and handle as text for a page to draw: another device's words, so a direction override is a number and marks past the limit are counted. */
@@ -103,13 +93,6 @@ export interface Typing {
   /** The `@name` a pick or a typed mention made the label of: the field takes it out of the text, and the controller reads the text again. */
   readonly cut?: Cut | undefined;
 }
-
-export const START: Typing = {
-  text: "",
-  at: null,
-  closed: false,
-  index: 0,
-};
 
 const isSpace = (char: string | undefined) => char !== undefined && /^\p{White_Space}$/u.test(char);
 

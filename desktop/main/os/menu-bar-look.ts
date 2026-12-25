@@ -1,5 +1,6 @@
 /** What the menu bar item shows for the panel's `panel:state`, and where its panel opens (P10 design 4.7). */
 import type { ArgOf } from "../../../app/host-interface.ts";
+import { kept } from "./window-place.ts";
 
 export type PanelState = ArgOf<"panel:state">;
 
@@ -19,7 +20,7 @@ export function panelPlace(
 ): { x: number; y: number } {
   const centred = Math.round(icon.x + (icon.width - width) / 2);
   return {
-    x: Math.max(area.x, Math.min(centred, area.x + area.width - width)),
+    x: kept(centred, area.x, area.width - width),
     y: Math.max(area.y, icon.y + icon.height),
   };
 }

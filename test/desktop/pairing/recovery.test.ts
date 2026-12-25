@@ -6,10 +6,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Phase, RecoveryStep } from "../../../app/host-interface.ts";
-import { FAILED } from "../../../app/pages/form/sentences.ts";
 import { conversations } from "../../../app/pages/pairing/model/recovery.ts";
 import { createEntry, type EntryHost } from "../../../app/pages/pairing/secret/entry-model.ts";
-import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
+import { FAILED } from "../../../app/pages/shared/sentences.ts";
+import { RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 import { buttons, field, lines, type Rig, rig, words } from "./rig.ts";
 
 const PERSON = "ab".repeat(32);
@@ -28,7 +29,7 @@ const at = (step: RecoveryStep): Phase => ({ is: "recovering", step });
 const opening = (
   waiting: Extract<RecoveryStep, { is: "opening" }>["waiting"],
   more: Partial<Extract<RecoveryStep, { is: "opening" }>> = {},
-): RecoveryStep => ({ is: "opening", unsealed: 0, refusedKey: false, waiting, ...more });
+): RecoveryStep => ({ is: "opening", refusedKey: false, waiting, ...more });
 const EARLIER = "02".repeat(32);
 const CURRENT = "03".repeat(32);
 const missing = (key: string, isCurrent = false) => ({ key, isCurrent, epochs: [] });
@@ -578,7 +579,7 @@ const cards = (model: Rig) =>
   });
 
 test("the opening step says what waits and offers each key, never giving up the current one", () => {
-  const model = rig(at(opening([], { unsealed: 1 })));
+  const model = rig(at(opening([])));
   assert.equal(model.screen().title, "Opening your history");
   assert.deepEqual(lines(model.screen()), [
     "Pardner is sealing your history to your recovery key.",
@@ -662,9 +663,9 @@ test("the confirmation names the conversations, and its Type the key closes it a
 test("a confirmation ends when its key is no longer waiting", () => {
   const model = rig(at(opening([missing(EARLIER)])));
   model.model.askToGiveUp(EARLIER);
-  model.to(at(opening([missing(EARLIER)], { unsealed: 1 })));
+  model.to(at(opening([missing(EARLIER), missing(CURRENT, true)])));
   assert.equal(model.model.get().givingUp, EARLIER, "still waiting: it stands");
-  model.to(at(opening([], { unsealed: 1 })));
+  model.to(at(opening([])));
   assert.equal(model.model.get().givingUp, undefined);
 });
 

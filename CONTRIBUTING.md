@@ -37,7 +37,7 @@ may find a seam that needs a change: open an issue before writing one.
    `ThreadChat` and `ChannelChat` of `src/chat/seam.ts`. A chat provider checks that it was the
    owner on every inbound path before it calls `ChatInbound`; for the deletion of a root
    (`rootGone`), where the chat's event does not say who deleted it, it checks that the deleted
-   message's author is the owner. It reaches the core through
+   message's author is the owner. Of the core it imports
    `src/core/port.ts` alone. An agent also gives its words (`AgentWords`): what it is called,
    the prefix of its commands (`commandPrefix`), and the names of its own commands that start a new session, log in and log out, which the core
    answers itself, the shell lines that continue a session (null with no terminal) and open the agent to trust a folder,

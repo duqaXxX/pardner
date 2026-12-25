@@ -12,7 +12,7 @@ import { MessagesWorld, PLAIN_NAMES } from "./messages-world.ts";
 
 const LOADED = {
   memoryFiles: [{ path: "/etc/claude/CLAUDE.md", tokens: 1200 }],
-  skills: [{ name: "loop", source: "built-in", tokens: 86 }],
+  skills: [{ name: "loop", source: "built-in" }],
 };
 
 test("/memory and /skills inside a thread list what its session loaded", async (t) => {

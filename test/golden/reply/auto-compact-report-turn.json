@@ -13,7 +13,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01KQBBbM87jm3tLZFvPivBaW",
       "kind": "read",
       "message": false,
@@ -37,7 +36,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01KQBBbM87jm3tLZFvPivBaW",
       "kind": "read",
       "message": false,
@@ -61,7 +59,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01CEC8Te58RpePUngJB4MwTa",
       "kind": "read",
       "message": false,
@@ -85,7 +82,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01CEC8Te58RpePUngJB4MwTa",
       "kind": "read",
       "message": false,
@@ -109,7 +105,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01RL4WcyU1EgEKBWXV2YuB6M",
       "kind": "read",
       "message": false,
@@ -133,7 +128,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01RL4WcyU1EgEKBWXV2YuB6M",
       "kind": "read",
       "message": false,
@@ -160,7 +154,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
       "kind": "shell",
       "message": false,
@@ -187,7 +180,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
       "kind": "shell",
       "message": false,
@@ -221,7 +213,6 @@
         "Ran {n} shell command",
         "Ran {n} shell commands"
        ],
-       "folded": null,
        "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
        "kind": "shell",
        "message": false,
@@ -256,7 +247,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bc6460gsr",
       "message": false,
       "name": "task",
@@ -278,7 +268,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bc6460gsr",
       "message": false,
       "name": "task",
@@ -296,7 +285,6 @@
       "agent": null,
       "calls": 0,
       "details": null,
-      "folded": null,
       "id": "compaction:1",
       "message": false,
       "name": "",
@@ -314,7 +302,6 @@
       "agent": null,
       "calls": 0,
       "details": "68.2k → 10.7k tokens",
-      "folded": null,
       "id": "compaction:1",
       "message": false,
       "name": "",
@@ -336,7 +323,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01FmbweB6gRA6C1wsCZVQG4L",
       "kind": "read",
       "message": false,
@@ -360,7 +346,6 @@
        "Read {n} file",
        "Read {n} files"
       ],
-      "folded": null,
       "id": "toolu_01FmbweB6gRA6C1wsCZVQG4L",
       "kind": "read",
       "message": false,
@@ -488,7 +473,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01KQBBbM87jm3tLZFvPivBaW",
      "kind": "read",
      "message": false,
@@ -512,7 +496,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01KQBBbM87jm3tLZFvPivBaW",
      "kind": "read",
      "message": false,
@@ -536,7 +519,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01CEC8Te58RpePUngJB4MwTa",
      "kind": "read",
      "message": false,
@@ -560,7 +542,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01CEC8Te58RpePUngJB4MwTa",
      "kind": "read",
      "message": false,
@@ -584,7 +565,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01RL4WcyU1EgEKBWXV2YuB6M",
      "kind": "read",
      "message": false,
@@ -608,7 +588,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01RL4WcyU1EgEKBWXV2YuB6M",
      "kind": "read",
      "message": false,
@@ -635,7 +614,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
      "kind": "shell",
      "message": false,
@@ -662,7 +640,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
      "kind": "shell",
      "message": false,
@@ -695,7 +672,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
      "kind": "shell",
      "message": false,
@@ -722,7 +698,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_01S4Zo6WwvXe5mEVGuBqBXoL",
      "kind": "shell",
      "message": false,
@@ -741,7 +716,6 @@
      "agent": null,
      "calls": 0,
      "details": null,
-     "folded": null,
      "id": "compaction:1",
      "message": false,
      "name": "",
@@ -759,7 +733,6 @@
      "agent": null,
      "calls": 0,
      "details": "68.2k → 10.7k tokens",
-     "folded": null,
      "id": "compaction:1",
      "message": false,
      "name": "",
@@ -781,7 +754,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01FmbweB6gRA6C1wsCZVQG4L",
      "kind": "read",
      "message": false,
@@ -805,7 +777,6 @@
       "Read {n} file",
       "Read {n} files"
      ],
-     "folded": null,
      "id": "toolu_01FmbweB6gRA6C1wsCZVQG4L",
      "kind": "read",
      "message": false,

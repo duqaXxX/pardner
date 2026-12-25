@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { oneLine, spaced, splitLines } from "../../../src/core/reply/words.ts";
+import { fenced, oneLine, spaced, splitLines } from "../../../src/core/reply/words.ts";
 
 test("a text on one line has its runs of white space as one space", () => {
   assert.equal(spaced("  ls   -la\n/x\t"), "ls -la /x");
@@ -44,4 +44,10 @@ test("a text is cut in lines where Python cuts it", () => {
   ]);
   // A unit separator is white space to Python and no line boundary.
   assert.deepEqual(splitLines("a\x1fb"), ["a\x1fb"]);
+});
+
+test("a fence is longer than the longest run, however many runs the text holds", () => {
+  // A call that spreads the runs as arguments overflows the stack well before this many.
+  const text = "` ".repeat(200_000).concat("````");
+  assert.equal(fenced(text), ["`````", text, "`````"].join("\n"));
 });

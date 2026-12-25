@@ -3,16 +3,18 @@
  * description) and one line more for each thing that needs attention, with `Edit…` and `Remove`; its details are in the Edit window.
  * Until the device list is read, the bots whose profile the channels carry, with nothing to press.
  */
-import { useEffect, useReducer, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { DeviceRow, DevicesState } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
-import { botLight, type Presence } from "../shared/presence.ts";
+import { useNow } from "../shared/now.ts";
+import { activeBots, botLight, type Presence } from "../shared/presence.ts";
 import { apiBots, windows } from "../shared/reading/derived.ts";
-import { botDescription, isLabel } from "../shared/reading/naming.ts";
+import { botDescription, botName, isLabel } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { loginNote, usageLine } from "../shared/reading/session-text.ts";
 import type { UsageBot } from "../shared/reading/usage-box.ts";
+import { READING_DEVICES } from "../shared/sentences.ts";
 import { usageBots } from "../shared/usage/bots.ts";
 import { botLine, RELAY_NOTE } from "../updates/view.ts";
 import { BotMark } from "./bot-mark.tsx";
@@ -32,15 +34,6 @@ const edit = (bot: string) =>
     .openWindow({ content: { kind: "form", form: { is: "edit-bot", bot } } })
     .catch(() => {});
 
-/** Draws again each minute, so that a reset counts down and goes once it has passed. */
-function useMinutes(): void {
-  const [, tick] = useReducer((beat: number) => beat + 1, 0);
-  useEffect(() => {
-    const timer = setInterval(tick, 60_000);
-    return () => clearInterval(timer);
-  }, []);
-}
-
 function Bot(props: {
   bot: UsageBot;
   /** The device list's row; none until it is read. */
@@ -50,7 +43,9 @@ function Bot(props: {
   presence: Presence;
 }) {
   const { bot, row, state, known } = props;
-  const { id, name, profile } = bot;
+  // The box's name is as drawn, a label in quotes; the card's own title quotes it by `Name`, and its mark takes it bare.
+  const { id, name: shownName, profile } = bot;
+  const name = botName(id, known);
   const version = useVersions()?.bots.find((entry) => entry.bot === id);
   const devices: DevicesState = state.devices;
   const light = botLight(id, props.presence);
@@ -91,7 +86,7 @@ function Bot(props: {
       </span>
       <div className="pd-devices-info">
         <div className="pd-devices-title">
-          <Name name={name} quoted={isLabel(id, known, row?.label)} />
+          <Name name={name} quoted={isLabel(id, known)} />
         </div>
         {handle !== undefined && handle !== name && (
           <p className="pd-devices-muted">{shownInProse(handle)}</p>
@@ -115,12 +110,12 @@ function Bot(props: {
           </p>
         )}
         {version && <BotNotes bot={version} card />}
-        {version && <RestartQuestion bot={version} name={name} known={known} />}
+        {version && <RestartQuestion bot={version} name={shownName} known={known} />}
       </div>
       {row && (
         <div className="pd-devices-acts">
-          {version && <UpdateButton bot={version} name={name} />}
-          <Button aria-label={`Edit ${shownInProse(name)}`} onClick={() => edit(id)}>
+          {version && <UpdateButton bot={version} name={shownName} />}
+          <Button aria-label={`Edit ${shownInProse(shownName)}`} onClick={() => edit(id)}>
             Edit…
           </Button>
           <Button
@@ -139,18 +134,17 @@ function Bot(props: {
 function BotList({ state, known }: { state: DevicesPaneState; known: ReadingState }) {
   const { light } = useLink();
   const { present } = useSyncExternalStore(presence.subscribe, presence.get);
-  useMinutes();
+  // Draws again each minute, so that a reset counts down and goes once it has passed.
+  useNow(60_000);
   const { devices } = state;
   const bots = usageBots(known, devices);
-  const rows = new Map(
-    devices.rows.filter((row) => row.kind === "bot" && row.active).map((row) => [row.id, row]),
-  );
+  const rows = new Map(activeBots(devices).map((row) => [row.id, row]));
   return (
     <>
       <Status devices={devices} pane="Bots" reading={known} />
       {bots.length === 0 && (
         <p className="pd-devices-muted">
-          {ready(devices) ? "No bots yet. Add one with Add a bot." : "Reading your devices…"}
+          {ready(devices) ? "No bots yet. Add one with Add a bot." : READING_DEVICES}
         </p>
       )}
       {bots.map((bot) => (

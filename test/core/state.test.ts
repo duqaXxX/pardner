@@ -12,13 +12,18 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { ThreadRef } from "../../src/chat/seam.ts";
 import {
-  channelRecord,
+  type ChannelRecord,
   parseThread,
   StateError,
   StateStore,
   threadState,
   UnknownChannel,
 } from "../../src/core/state.ts";
+
+/** A `ChannelRecord` bound to `directory`, with no threads unless given; `fields` may give `directory: null` for one unbound. */
+function channelRecord(directory: string, fields: Partial<ChannelRecord> = {}): ChannelRecord {
+  return { directory, last: directory, defaults: null, threads: new Map(), ...fields };
+}
 
 const POSIX_ONLY = {
   skip: process.platform === "win32" && "file modes and a directory's sync are POSIX",
@@ -800,24 +805,6 @@ test("a cross shown over a kept status keeps both", () => {
   );
 });
 
-test("an observer that raises does not break the write", () => {
-  const dir = scratch();
-  const warnings: string[] = [];
-  const store = new StateStore(join(dir, "state.json"), {
-    modules: MODULES,
-    warn: (m) => warnings.push(m),
-  });
-  store.bind(CHANNEL, join(dir, "project"));
-
-  store.onSessionsChange = () => {
-    throw new TypeError("no running event loop");
-  };
-  store.openThread(CHANNEL, THREAD);
-  assert.notEqual(store.thread(CHANNEL, THREAD), null);
-  assert.ok(warnings.some((message) => message.includes("TypeError")));
-  assert.ok(warnings.every((message) => !message.includes("no running event loop")));
-});
-
 test("an ended reaction is nothing for crash repair to find", () => {
   const dir = scratch();
   const store = new StateStore(join(dir, "state.json"), { modules: MODULES });
@@ -948,89 +935,7 @@ test("threads lists every thread of every channel", () => {
   ]);
 });
 
-test("the observer hears what the session index and the line show, and nothing else", () => {
-  const dir = scratch();
-  const store = new StateStore(join(dir, "state.json"), { modules: MODULES });
-  const heard: (readonly ThreadRef[])[] = [];
-  store.onSessionsChange = (changed) => heard.push(changed);
-
-  store.bind(CHANNEL, join(dir, "project")); // a new channel is a new group on the page
-  assert.deepEqual(store.channels(), [CHANNEL]);
-  assert.deepEqual(heard, [[]]); // no thread of its own yet
-  store.openThread(CHANNEL, THREAD);
-  store.openThread(CHANNEL, OTHER_THREAD);
-  store.setSession(CHANNEL, THREAD, SESSION);
-  store.setStatusPending(CHANNEL, THREAD, "working");
-  store.setStatusPending(CHANNEL, THREAD, null, "done");
-  assert.equal(heard.length, 6);
-  // Each time, the thread the write touched and no other.
-  assert.deepEqual(heard[1], [{ channel: CHANNEL, thread: THREAD }]);
-  assert.deepEqual(heard[2], [{ channel: CHANNEL, thread: OTHER_THREAD }]);
-  for (const changed of heard.slice(3))
-    assert.deepEqual(changed, [{ channel: CHANNEL, thread: THREAD }]);
-
-  // What neither the index nor the channel's line shows: a reply's bookkeeping, bypass, effort,
-  // a rebind.
-  store.replaceOpenReply(CHANNEL, THREAD, null, "msg-6");
-  store.setBypass(CHANNEL, THREAD, true);
-  store.setEffort(CHANNEL, THREAD, "low");
-  store.bind(CHANNEL, join(dir, "elsewhere"));
-  assert.equal(heard.length, 6);
-
-  store.removeThread(CHANNEL, THREAD);
-  assert.deepEqual(heard.slice(6), [[{ channel: CHANNEL, thread: THREAD }]]);
-});
-
-test("the observer hears a prune that removed something", () => {
-  const dir = scratch();
-  const store = new StateStore(join(dir, "state.json"), { modules: MODULES });
-  store.bind(CHANNEL, join(dir, "project"));
-  store.openThread(CHANNEL, THREAD, SESSION);
-  store.openThread(CHANNEL, OTHER_THREAD);
-  const heard: (readonly ThreadRef[])[] = [];
-  store.onSessionsChange = (changed) => heard.push(changed);
-
-  assert.equal(store.prune(opened, ROOT_TIME).length, 0);
-  assert.deepEqual(heard, []);
-  assert.equal(store.prune(opened, OTHER_ROOT_TIME + 2 * 86_400).length, 1);
-  assert.deepEqual(heard, [[{ channel: CHANNEL, thread: OTHER_THREAD }]]);
-});
-
-// #88: whether a thread asks the owner (an approval, a question or a same-folder hold open) changes
-// with its requests, and the channel's line reads it; it can change while the root's status stays
-// waiting, as when a question is written after the status or the last open request is answered.
-test("a request is announced when it changes whether the thread asks the owner", () => {
-  const dir = scratch();
-  const store = new StateStore(join(dir, "state.json"), { modules: MODULES });
-  store.bind(CHANNEL, join(dir, "project"));
-  store.openThread(CHANNEL, THREAD, SESSION);
-  const heard: (readonly ThreadRef[])[] = [];
-  store.onSessionsChange = (changed) => heard.push(changed);
-  const ref = { channel: CHANNEL, thread: THREAD };
-  store.addRequest(CHANNEL, THREAD, "msg-7", "hold");
-  assert.deepEqual(heard, [[ref]]);
-  // A second request while one asks already: the line has nothing new to draw.
-  store.addRequest(CHANNEL, THREAD, "msg-8", "question");
-  assert.deepEqual(heard, [[ref]]);
-  store.removeRequest(CHANNEL, THREAD, "msg-7"); // the question alone asks still
-  assert.deepEqual(heard, [[ref]]);
-  store.removeRequest(CHANNEL, THREAD, "msg-8");
-  assert.deepEqual(heard, [[ref], [ref]]);
-  heard.length = 0;
-  store.addRequest(CHANNEL, THREAD, "msg-9", "shell"); // the owner set it off
-  assert.deepEqual(heard, []);
-  // `setup` is only an older daemon's leftover that the repair withdraws: it asks nothing.
-  store.addRequest(CHANNEL, THREAD, "msg-12", "setup");
-  assert.deepEqual(heard, []);
-  heard.length = 0;
-  store.addRequest(CHANNEL, THREAD, "msg-10", "question");
-  store.addRequest(CHANNEL, THREAD, "msg-11", "approval"); // asks already
-  store.removeRequest(CHANNEL, THREAD, "msg-10");
-  store.removeRequest(CHANNEL, THREAD, "msg-11");
-  assert.deepEqual(heard, [[ref], [ref]]);
-});
-
-test("remove channel forgets the channel and its threads and says which", () => {
+test("remove channel forgets the channel and its threads", () => {
   const dir = scratch();
   const path = join(dir, "state.json");
   const store = new StateStore(path, { modules: MODULES });
@@ -1038,18 +943,16 @@ test("remove channel forgets the channel and its threads and says which", () => 
   store.bind(OTHER_CHANNEL, join(dir, "other"));
   store.openThread(CHANNEL, THREAD, SESSION);
   store.openThread(OTHER_CHANNEL, OTHER_THREAD);
-  const heard: (readonly ThreadRef[])[] = [];
-  store.onSessionsChange = (changed) => heard.push(changed);
 
   store.removeChannel(CHANNEL);
   assert.deepEqual(store.channels(), [OTHER_CHANNEL]);
   assert.equal(store.thread(CHANNEL, THREAD), null);
   assert.deepEqual(Object.keys(read(path).channels), [OTHER_CHANNEL]);
-  assert.deepEqual(heard, [[{ channel: CHANNEL, thread: THREAD }]]);
   assert.deepEqual(new StateStore(path, { modules: MODULES }).channels(), [OTHER_CHANNEL]); // it stays forgotten after a restart
 
-  store.removeChannel(CHANNEL); // not there any more: nothing written, nothing announced
-  assert.deepEqual(heard, [[{ channel: CHANNEL, thread: THREAD }]]);
+  const before = statSync(path, { bigint: true });
+  store.removeChannel(CHANNEL); // not there any more: nothing written
+  assert.equal(statSync(path, { bigint: true }).ino, before.ino);
 });
 
 test("unbind removes the channel's folder, keeps its threads, defaults and last folder, and says whether it did", () => {
@@ -1060,8 +963,6 @@ test("unbind removes the channel's folder, keeps its threads, defaults and last 
   store.bind(CHANNEL, join(dir, "project"));
   store.setDefaults(CHANNEL, defaults);
   store.openThread(CHANNEL, THREAD, SESSION);
-  const heard: (readonly ThreadRef[])[] = [];
-  store.onSessionsChange = (changed) => heard.push(changed);
 
   assert.equal(store.unbind(CHANNEL), true);
   assert.deepEqual(
@@ -1075,7 +976,6 @@ test("unbind removes the channel's folder, keeps its threads, defaults and last 
   assert.deepEqual(store.channels(), [CHANNEL], "the channel still has a record");
   assert.equal(read(path).channels[CHANNEL]?.directory, join(dir, "project"));
   assert.equal(read(path).channels[CHANNEL]?.unbound, true);
-  assert.deepEqual(heard, [], "no row of the session index changes");
 
   assert.equal(store.unbind(CHANNEL), false, "a channel with no folder has none to remove");
   assert.equal(store.unbind(OTHER_CHANNEL), false, "a channel never bound has none either");
@@ -1346,18 +1246,6 @@ test("a version told that is not a text is read as never told", () => {
   assert.equal(new StateStore(path, { modules: MODULES }).updateNotice, null);
 });
 
-test("setting the version told announces no change of the session index", () => {
-  const path = join(scratch(), "state.json");
-  const store = new StateStore(path, { modules: MODULES });
-  store.bind(CHANNEL, "/work/app");
-  let announced = 0;
-  store.onSessionsChange = () => {
-    announced += 1;
-  };
-  store.setUpdateNotice("0.3.1");
-  assert.equal(announced, 0);
-});
-
 // The message to rewrite once the daemon is back from a restart it asked for: a
 // second top-level key, additive like `update_notice`. `version` is the one an update asked for,
 // null for a plain restart.
@@ -1450,19 +1338,6 @@ for (const [name, value] of [
     assert.equal(new StateStore(path, { modules: MODULES }).restartNotice, null);
   });
 }
-
-test("setting the restart notice announces no change of the session index", () => {
-  const path = join(scratch(), "state.json");
-  const store = new StateStore(path, { modules: MODULES });
-  store.bind(CHANNEL, "/work/app");
-  let announced = 0;
-  store.onSessionsChange = () => {
-    announced += 1;
-  };
-  store.setRestartNotice({ channel: CHANNEL, message: "1.1", version: null });
-  store.clearRestartNotice({ channel: CHANNEL, message: "1.1", version: null });
-  assert.equal(announced, 0);
-});
 
 test("forgetting a restart notice leaves a different one in place", () => {
   const path = join(scratch(), "state.json");
@@ -1850,17 +1725,6 @@ test("a defaults key that does not read is read as none", () => {
     );
     assert.equal(new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults, null);
   }
-});
-
-test("setting the defaults announces no change of the session index", () => {
-  const store = new StateStore(join(scratch(), "state.json"), { modules: MODULES });
-  store.bind(CHANNEL, "/work/app");
-  let announced = 0;
-  store.onSessionsChange = () => {
-    announced += 1;
-  };
-  store.setDefaults(CHANNEL, PLAN_DEFAULTS);
-  assert.equal(announced, 0);
 });
 
 // The card of the question before a restart and the process whose stop waits (#632): two more

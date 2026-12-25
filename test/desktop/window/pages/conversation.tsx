@@ -22,6 +22,7 @@ import { Scroller } from "../../../../app/pages/shared/column/scroller.tsx";
 import type { Ask } from "../../../../app/pages/shared/deletion/ask.ts";
 import { personDevices } from "../../../../app/pages/shared/deletion/offer.ts";
 import { createFileStore } from "../../../../app/pages/shared/files/files.tsx";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import type { History } from "../../../../app/pages/shared/reading/history.ts";
 import type { Hex } from "../../../../app/pages/shared/reading/ids.ts";
 import { shownText } from "../../../../app/pages/shared/reading/naming.ts";
@@ -77,7 +78,7 @@ globalThis.__stream = {
   left: () => held.length,
 };
 
-const store = startReading(host, { messages: true, pages: true });
+const store = startReading(host, { messages: true, pages: host });
 const history = store.pages as History;
 globalThis.__tops = [];
 const told = (what: "shown" | "left", { channel }: Parameters<History["leftTop"]>[0]) =>
@@ -164,6 +165,7 @@ const states = {
 };
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
+const texts = withTables(window.host);
 globalThis.showColumn = ({
   channel,
   open,
@@ -180,30 +182,32 @@ globalThis.showColumn = ({
 }) => {
   if (paged) pages.show(channel);
   root.render(
-    <BlockRenders.Provider value={measure}>
-      {/* No text of the window's own is selected, as `shell.css` has it. */}
-      <main style={{ display: "flex", width: 800, height: "100vh", userSelect: "none" }}>
-        <section style={{ display: "flex", flexDirection: "column", width: panel ? 400 : 800 }}>
-          <Conversation
-            reading={store}
-            channel={channel}
-            open={open}
-            unread={new Set(unread)}
-            detached={new Set(detached)}
-            presence={{ light, present, activeBots: new Set(bots) }}
-            faulted={faulted}
-            unreadable={unreadable}
-            files={files}
-            onOpenThread={choose}
-            pages={paged ? pages : undefined}
-            reveal={reveal}
-            menus={stated ? { ...menus, status: threadStatus(store, states) } : menus}
-            states={stated ? states : undefined}
-          />
-        </section>
-        {panel && <Panel channel={channel} />}
-      </main>
-    </BlockRenders.Provider>,
+    <TextHost value={texts}>
+      <BlockRenders.Provider value={measure}>
+        {/* No text of the window's own is selected, as `shell.css` has it. */}
+        <main style={{ display: "flex", width: 800, height: "100vh", userSelect: "none" }}>
+          <section style={{ display: "flex", flexDirection: "column", width: panel ? 400 : 800 }}>
+            <Conversation
+              reading={store}
+              channel={channel}
+              open={open}
+              unread={new Set(unread)}
+              detached={new Set(detached)}
+              presence={{ light, present, activeBots: new Set(bots) }}
+              faulted={faulted}
+              unreadable={unreadable}
+              files={files}
+              onOpenThread={choose}
+              pages={paged ? pages : undefined}
+              reveal={reveal}
+              menus={stated ? { ...menus, status: threadStatus(store, states) } : menus}
+              states={stated ? states : undefined}
+            />
+          </section>
+          {panel && <Panel channel={channel} />}
+        </main>
+      </BlockRenders.Provider>
+    </TextHost>,
   );
 };
 document.documentElement.dataset.ready = "true";

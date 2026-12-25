@@ -4,6 +4,7 @@ import { app, dialog } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { electronSystem } from "../../../../desktop/main/system.ts";
 import { appWindows, pairWindows } from "../app-windows.ts";
+import { ask as askIn } from "../drafts.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -32,18 +33,12 @@ export default async function (running: Running, params: { folder: string; picke
   system.setLoginItem = note("setLoginItem", "enabled" as const);
 
   const page = running.window.webContents;
-  const ask = (call: string) =>
-    page.executeJavaScript(
-      `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
-    );
+  const ask = (call: string) => askIn(running.window, call);
   // The login item and the notification access are the settings window's alone.
   await pairWindows(running);
   await ask('host.openWindow({ content: { kind: "settings" } })');
   const settings = appWindows(running).find((w) => w !== running.window);
-  const askSettings = (call: string) =>
-    settings?.webContents.executeJavaScript(
-      `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
-    );
+  const askSettings = (call: string) => settings && askIn(settings, call);
   await page.executeJavaScript("globalThis.heard = []; host.onPrefs((p) => heard.push(p)); 0");
 
   const answers = {

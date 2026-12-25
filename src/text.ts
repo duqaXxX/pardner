@@ -1,7 +1,9 @@
 /**
  * Strings the way Python's `str` treats them, where JavaScript's `String` differs: what counts
  * as whitespace, and the order of two strings, and the quoting of a word for a shell. The texts the daemon cuts and sorts come out as
- * Python cut and sorted them, and the goldens hold those results. Any layer imports this.
+ * Python cut and sorted them, and the goldens hold those results. Beside them, what the daemon and the app's screens write one way:
+ * a number's decimals, a size, the time to a reset, the order of two names, and the trim and the cut of a text. Any layer imports
+ * this, a page too.
  */
 
 // What Python's `str.split()`, `str.strip()` and `\s` take for whitespace (`str.isspace`), as
@@ -25,7 +27,7 @@ export function escaped(code: number): string {
 }
 
 /** The body of a regular expression class that matches Python's whitespace: `[${PY_SPACE}]`. */
-export const PY_SPACE = SPACE_RANGES.map(([first, last]) =>
+export const PY_SPACE: string = SPACE_RANGES.map(([first, last]) =>
   first === last ? escaped(first) : `${escaped(first)}-${escaped(last)}`,
 ).join("");
 
@@ -35,15 +37,20 @@ export function isSpace(code: number): boolean {
 }
 
 /**
- * Python's `text.strip()`. Read by code from each end: a pattern that ends on `$` would start
- * again from every run of spaces, which is quadratic on a long text.
+ * `text` without the characters `blank` takes at its two ends, each one UTF-16 unit; a pattern given as `blank` has no `g` or `y`
+ * flag. By index: a pattern anchored at the end would start again from every run of blanks, which is quadratic on a long text.
  */
-export function strip(text: string): string {
+export function trimEnds(text: string, blank: Pick<RegExp, "test">): string {
   let start = 0;
   let end = text.length;
-  while (start < end && isSpace(text.charCodeAt(start))) start += 1;
-  while (end > start && isSpace(text.charCodeAt(end - 1))) end -= 1;
+  while (start < end && blank.test(text.charAt(start))) start += 1;
+  while (end > start && blank.test(text.charAt(end - 1))) end -= 1;
   return text.slice(start, end);
+}
+
+/** Python's `text.strip()`. */
+export function strip(text: string): string {
+  return trimEnds(text, { test: (character) => isSpace(character.charCodeAt(0)) });
 }
 
 /** Whether `text` holds nothing but whitespace: Python's `not text.strip()`. */
@@ -64,6 +71,62 @@ export function compareCodePoints(a: string, b: string): number {
     if (x !== y) return (x.codePointAt(0) as number) - (y.codePointAt(0) as number);
   }
   return left.length - right.length;
+}
+
+const NAMES = new Intl.Collator("en", { numeric: true });
+
+/** The order of two names as a list shows them, their numbers as numbers: `mac2` before `mac10`. */
+export function compareNames(a: string, b: string): number {
+  return NAMES.compare(a, b);
+}
+
+/**
+ * `value` with `digits` decimals as Python's `format` writes it. A tie such as 6.5 or 12.25
+ * (exact in binary) goes to the even digit there and to the larger one in `toFixed`.
+ */
+export function formatFixed(value: number, digits: number): string {
+  const rounded = value.toFixed(digits);
+  // `toFixed` writes the exact binary value up to 100 digits: a tie is a 5 and then zeros.
+  const exact = value.toFixed(digits + 30);
+  const tail = exact.slice(exact.length - 30);
+  if (!/^50*$/.test(tail)) {
+    return rounded;
+  }
+  const kept = exact.slice(0, exact.length - 30).replace(/\.$/, "");
+  return Number(rounded.at(-1)) % 2 === 0 ? rounded : kept;
+}
+
+const MEBIBYTE = 1 << 20;
+
+const byteCount = (bytes: number) => `${bytes.toLocaleString("en-US")} bytes`;
+
+/** A size as the owner reads it: `30 MB` or `7.2 MB`, in mebibytes with at most one decimal, and `300 bytes` under one. */
+export function sizeText(bytes: number): string {
+  return bytes >= MEBIBYTE
+    ? `${(bytes / MEBIBYTE).toFixed(1).replace(/\.0$/, "")} MB`
+    : byteCount(bytes);
+}
+
+/** A size over its `limit`, both as the owner reads them: the two never read the same, so equal words give both in bytes. */
+export function sizeOver(size: number, limit: number): { size: string; limit: string } {
+  const read = { size: sizeText(size), limit: sizeText(limit) };
+  return read.size === read.limit ? { size: byteCount(size), limit: byteCount(limit) } : read;
+}
+
+/** The time to a reset, `delta` in milliseconds: minutes, then hours, then days and hours. */
+export function formatUntil(delta: number): string {
+  const minutes = Math.max(0, Math.floor(delta / 60_000));
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  let hours = Math.floor(minutes / 60);
+  if (hours < 48) {
+    return `${hours}h`;
+  }
+  // Days and hours, as the terminal's weekly reset timer (ccstatusline) counts down a week.
+  const days = Math.floor(hours / 24);
+  hours %= 24;
+  return hours ? `${days}d ${hours}h` : `${days}d`;
 }
 
 /** Whether the UTF-16 unit `code` opens a surrogate pair. */
@@ -88,13 +151,21 @@ export function len(text: string): number {
   return count;
 }
 
-const ANSI_C: Record<string, string> = {
+const ANSI_C: Readonly<Record<string, string>> = {
   "\n": "\\n",
   "\r": "\\r",
   "\t": "\\t",
   "\\": "\\\\",
   "'": "\\'",
 };
+
+/** The length of the longest run of backticks in `text`, which a fence has to outlast; 0 for none. */
+export function longestBackticks(text: string): number {
+  let longest = 0;
+  // A loop: spreading 125,000 runs as arguments overflows the stack.
+  for (const run of text.matchAll(/`+/g)) longest = Math.max(longest, run[0].length);
+  return longest;
+}
 
 /**
  * `shlex.quote`: the word as one shell argument, quoted only when it needs to be. A word with a control character or a line
@@ -129,9 +200,9 @@ function largest(low: number, high: number, fits: (n: number) => boolean): numbe
   return best;
 }
 
-/** The first `count` UTF-16 units of `text`, none cut inside a surrogate pair. */
-function prefix(text: string, count: number): string {
-  return text.slice(0, isHigh(text.charCodeAt(count - 1)) ? count - 1 : count);
+/** The first `count` UTF-16 units of `text`, none cut inside a surrogate pair; none for a count of 0 or less. */
+export function prefix(text: string, count: number): string {
+  return text.slice(0, Math.max(0, isHigh(text.charCodeAt(count - 1)) ? count - 1 : count));
 }
 
 /** The last `count` units of `text`, none cut inside a surrogate pair. */

@@ -2,8 +2,10 @@
  * Whether a composer takes text, and if not why: the device list read, the thread's opening message
  * read, and the session's bot still one of the person's active devices.
  */
+import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
 import type { DeviceRow, DevicesState } from "../../../host-interface.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
+import { READING_DEVICES, REMOVED_BOT } from "../../shared/sentences.ts";
 import type { Place } from "./place.ts";
 
 export type Availability =
@@ -27,7 +29,7 @@ export interface Where {
 export function sessionBot({ place, reading, devices }: Where): DeviceRow | undefined {
   if (place.thread === undefined) return undefined;
   const root = reading.channels.get(place.channel)?.threads.get(place.thread)?.root;
-  if (root?.kind !== 2 || root.to === undefined) return undefined;
+  if (root?.kind !== KIND_PROMPT || root.to === undefined) return undefined;
   return devices?.rows.find((row) => row.id === root.to && row.kind === "bot");
 }
 
@@ -48,10 +50,10 @@ export function disabledLine(availability: Availability): string | undefined {
     case "ready":
       return undefined;
     case "reading-devices":
-      return "Reading your devices…";
+      return READING_DEVICES;
     case "reading-thread":
       return "Reading this thread…";
     case "bot-removed":
-      return "This bot was removed from your devices.";
+      return REMOVED_BOT;
   }
 }

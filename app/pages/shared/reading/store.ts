@@ -3,16 +3,20 @@
  * device list, takes them in order through one queue, and holds one snapshot, replaced only when the model or the history's state changed.
  * What it holds is the page's memory alone, emptied by a reset and by `stop()` (plan 3).
  */
+import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
 import type { DevicesState, HostApi, PendingCard, Reading } from "../../../host-interface.ts";
+import { callEach } from "../store.ts";
 import { answerName } from "./answer-name.ts";
 import { listedChannels } from "./derived.ts";
 import { type History, paging } from "./history.ts";
 import { type Hex, isRecord, type Ref, readBytesId, readHex, refKey, toHex } from "./ids.ts";
 import {
   emptyReading,
+  listOf,
   type ReadingState,
   setBotAvatars,
   setBotCards,
+  setBotLabels,
   setBotNames,
   setOwn,
   takeArrangement,
@@ -123,7 +127,6 @@ export interface HistoryFeed {
   loaded(): void;
   /** The value of a `page` event. */
   page(effect: unknown): void;
-  unreached(): void;
   /** The store has already put every field of `HistoryState` back to its start: what is left is the history's own state. */
   reset(): void;
   /** The store stopped: nothing is to be asked or written after. */
@@ -143,7 +146,10 @@ export interface ReadingStore {
 }
 
 /** The members of `window.host` the reading uses, and no other. */
-export type ReadingHost = Pick<HostApi, "onReading" | "onDevices" | "page" | "floor" | "drop">;
+export type ReadingHost = Pick<HostApi, "onReading" | "onDevices">;
+
+/** What a window that pages asks older messages with; without `drop` it lets none of them go. */
+export type PagingHost = Pick<HostApi, "page" | "floor"> & Partial<Pick<HostApi, "drop">>;
 
 const START: HistoryState = {
   loaded: false,
@@ -162,12 +168,10 @@ const START: HistoryState = {
   boardOpened: false,
 };
 
-const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
-
 /** The references of the prompts among `views`, whose answer names are made before the batch is folded. */
 const promptsOf = (views: readonly unknown[]): Ref[] =>
   views.flatMap((view) => {
-    if (!isRecord(view) || view.do !== "message" || view.kind !== 2) return [];
+    if (!isRecord(view) || view.do !== "message" || view.kind !== KIND_PROMPT) return [];
     const device = readBytesId(view.sender, 32);
     const name = readBytesId(view.name, 16);
     return device === undefined || name === undefined ? [] : [{ device, name }];
@@ -226,9 +230,20 @@ function byDevice<V>(record: unknown, read: (value: unknown) => V | undefined): 
   );
 }
 
+/** The pairing label of each bot of a device list's rows, a removed one's too; a row that does not read gives none. */
+export function botLabels(rows: readonly unknown[]): Map<Hex, string> {
+  return new Map(
+    rows.flatMap((row) => {
+      if (!isRecord(row) || row.kind !== "bot" || typeof row.label !== "string") return [];
+      const id = readHex(row.id, 32);
+      return id === undefined ? [] : [[id, row.label] as const];
+    }),
+  );
+}
+
 /**
  * One device list: the person's own apps are the active ones, the own bots every one the log names, removed ones
- * too, and the bots' display names, avatars and pending card edits. Their bytes are the event's own, a copy made for this page: the model
+ * too, and the bots' labels, display names, avatars and pending card edits. Their bytes are the event's own, a copy made for this page: the model
  * keeps those very arrays, so nothing here writes into them.
  */
 function withDevices(reading: ReadingState, list: unknown): ReadingState {
@@ -254,21 +269,9 @@ function withDevices(reading: ReadingState, list: unknown): ReadingState {
   const cards = byDevice(list.cards, (card) =>
     isRecord(card) ? (card as PendingCard) : undefined,
   );
-  const named = setBotNames(setOwn(reading, apps, bots, gone), names);
+  const own = setOwn(reading, apps, bots, gone);
+  const named = setBotLabels(setBotNames(own, names), botLabels(list.rows));
   return setBotCards(setBotAvatars(named, avatars), cards);
-}
-
-/** Calls each listener that `skip` lets through, also after one threw, so that none is left holding the reading; then throws the first error. */
-export function callEach(listeners: readonly (() => void)[], skip = () => false): void {
-  let failed: { error: unknown } | undefined;
-  for (const listener of listeners) {
-    try {
-      if (!skip()) listener();
-    } catch (error) {
-      failed ??= { error };
-    }
-  }
-  if (failed !== undefined) throw failed.error;
 }
 
 interface Job {
@@ -279,14 +282,13 @@ interface Job {
 
 /**
  * Starts the window's one store, which listens before this returns: call it while the entry module is evaluated, before `createRoot`
- * (plan 2.3). `messages: false` is a window that draws no message and so holds none; `pages` is the window that may ask older ones, and
- * `history` makes what asks them (`history.ts`), told of every event of the link that concerns it.
+ * (plan 2.3). `messages: false` is a window that draws no message and so holds none; `pages` is what a window that may ask older ones
+ * asks them with, and `history` makes what does (`history.ts`), told of every event of the link that concerns it.
  */
 export function startReading(
   host: ReadingHost,
-  options: { messages: boolean; pages: boolean },
-  history: (door: HistoryDoor) => HistoryFeed = (door) =>
-    paging(door, { page: host.page, floor: host.floor, drop: host.drop }),
+  options: { messages: boolean; pages?: PagingHost },
+  history: (door: HistoryDoor, source: PagingHost) => HistoryFeed = paging,
 ): ReadingStore {
   let snapshot: ReadingSnapshot = { reading: emptyReading(), history: START };
   let told = snapshot;
@@ -347,17 +349,18 @@ export function startReading(
         break;
       case "unreached":
         put(reading, { stopped: true });
-        pages?.unreached();
         break;
       case "reset": {
         // The list and the readings are two streams: a new connection's list can come before its reset, so what it said stays.
-        const { generation, ownApps, ownBots, goneBots, botNames, botAvatars, botCards } = reading;
+        const { generation, ownApps, ownBots, goneBots } = reading;
+        const { botNames, botLabels, botAvatars, botCards } = reading;
         const kept = {
           generation: generation + 1,
           ownApps,
           ownBots,
           goneBots,
           botNames,
+          botLabels,
           botAvatars,
           botCards,
         };
@@ -423,16 +426,19 @@ export function startReading(
     pump();
   }
 
-  pages = options.pages
-    ? history({
+  pages =
+    options.pages &&
+    history(
+      {
         snapshot: () => snapshot,
         write(change) {
           if (stopped) return;
           put(snapshot.reading, change);
           if (!taking) tell();
         },
-      })
-    : undefined;
+      },
+      options.pages,
+    );
 
   const offReading = host.onReading((event) => {
     if (stopped || !isRecord(event)) return;

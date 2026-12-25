@@ -24,7 +24,6 @@ import {
   move,
   moved,
   pick,
-  START,
   startMention,
   type Typing,
 } from "../../../app/pages/composer/model/bots.ts";
@@ -42,7 +41,7 @@ import {
   STUDIO,
   threadPlace,
 } from "./rig.ts";
-import { where, withLabelled, withNames, withProfile } from "./world.ts";
+import { START, where, withLabelled, withNames, withProfile } from "./world.ts";
 
 /** Named bots: `studio` read as `alpha`, `mini` as `Mini Dev`, and a third bot known only by its pairing string's label `zeta`. */
 function named(): Env {
@@ -226,8 +225,8 @@ test("a typed name and a space at the start of the text become the label, and th
 
 test("two bots of one name make no label", () => {
   const twins: BotChoice[] = [
-    { id: id(MINI), name: "twin", isLabel: false, shown: "twin" },
-    { id: id(STUDIO), name: "Twin", isLabel: false, shown: "Twin" },
+    { id: id(MINI), name: "twin", shown: "twin" },
+    { id: id(STUDIO), name: "Twin", shown: "Twin" },
   ];
   assert.equal(mention("@twin hi", twins), undefined);
   const one = [twins[0] as BotChoice];

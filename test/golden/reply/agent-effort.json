@@ -16,7 +16,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01AgentCall",
       "kind": "agent",
       "message": false,
@@ -43,7 +42,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01AgentCall",
       "kind": "agent",
       "message": false,
@@ -71,7 +69,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01AgentCall",
       "kind": "agent",
       "message": false,
@@ -99,7 +96,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01AgentCall",
       "kind": "agent",
       "message": false,
@@ -141,7 +137,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01AgentCall",
      "kind": "agent",
      "message": false,
@@ -168,7 +163,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01AgentCall",
      "kind": "agent",
      "message": false,
@@ -196,7 +190,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01AgentCall",
      "kind": "agent",
      "message": false,
@@ -224,7 +217,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01AgentCall",
      "kind": "agent",
      "message": false,

@@ -6,28 +6,27 @@
  */
 import { Button } from "../shared/components/button.tsx";
 import { shownInProse } from "../shared/markdown/marks.ts";
-import { botName } from "../shared/reading/naming.ts";
-import { useReading } from "../shared/reading/use-reading.ts";
-import { appUpdateView, appVersionWord } from "../updates/view.ts";
+import { shownBot } from "../shared/reading/naming.ts";
+import { useReadingState } from "../shared/reading/use-reading.ts";
+import { NO_RELAY } from "../shared/sentences.ts";
+import { appUpdateView, appVersionWord, versionWord } from "../updates/view.ts";
 import { Pane } from "./pane.tsx";
 import { reading, updateApp, useLink, useVersions } from "./source.ts";
 import {
   BotNotes,
+  botsByName,
   RelayRow,
   RestartQuestion,
   relaysOf,
   UpdateButton,
-  versionWord,
 } from "./updates.tsx";
 
-const NO_RELAY =
-  "No bot reports a relay that runs from its copy, so the version of the relay is not known here.";
 const NOT_READ = "Pardner has not read the versions yet.";
 
 export function AboutPane() {
   const versions = useVersions();
-  const known = useReading(reading, (snapshot) => snapshot.reading);
-  const bots = versions?.bots ?? [];
+  const known = useReadingState(reading);
+  const bots = botsByName(versions?.bots ?? [], known);
   // The app's own update is told from the launch, before the main window has read the bots: a state with no reading is not "no bots".
   const read = versions !== undefined && versions.unread !== true;
   const relays = relaysOf(bots);
@@ -37,14 +36,14 @@ export function AboutPane() {
     <Pane title="About" subtitle="The versions of Pardner on this Mac, your bots and their relays.">
       <div className="pd-settings-field">
         <h3>This app</h3>
-        <div className="pd-settings-card">
+        <div className="pd-settings-card pd-surface">
           <span className="pd-settings-state">Pardner</span>
           <span className="pd-settings-value" data-value="app-version">
             {versions === undefined ? "unknown" : (appVersionWord(versions) ?? "unknown")}
           </span>
         </div>
         {own !== undefined && (
-          <div className="pd-settings-card">
+          <div className="pd-settings-card pd-surface">
             <div className="pd-devices-info">
               {own.notes.map((note) => (
                 <p key={note} className="pd-devices-muted" data-value="app-update">
@@ -70,17 +69,17 @@ export function AboutPane() {
         {!read && <p className="pd-settings-note">{NOT_READ}</p>}
         {read && bots.length === 0 && <p className="pd-settings-note">No bots yet.</p>}
         {bots.map((bot) => (
-          <div className="pd-settings-card" key={bot.bot}>
+          <div className="pd-settings-card pd-surface" key={bot.bot}>
             <div className="pd-devices-info">
-              <div className="pd-devices-title">{shownInProse(botName(bot.bot, known))}</div>
+              <div className="pd-devices-title">{shownInProse(shownBot(bot.bot, known))}</div>
               <p className="pd-devices-muted" data-value="bot-version">
                 Version {versionWord(bot)}
                 {bot.newer !== undefined && `, ${bot.newer} is out`}
               </p>
               <BotNotes bot={bot} />
-              <RestartQuestion bot={bot} name={botName(bot.bot, known)} known={known} />
+              <RestartQuestion bot={bot} name={shownBot(bot.bot, known)} known={known} />
             </div>
-            <UpdateButton bot={bot} name={botName(bot.bot, known)} />
+            <UpdateButton bot={bot} name={shownBot(bot.bot, known)} />
           </div>
         ))}
       </div>

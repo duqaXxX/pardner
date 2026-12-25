@@ -164,23 +164,17 @@ test("the action shows when the keyboard reaches the row or the action, and not 
   );
 });
 
-test("the action is a menu: a click on it opens it, chooses nothing, and the action stays while the menu is open", async () => {
+test("a click on the trailing action is its own: the row is not chosen", async () => {
   await showGallery(page);
   await hover(page, "#row-action .pd-row-main"); // its click chooses the row: the log's first entry
   await page.click("#row-action .pd-row-action button");
-  await page.until("document.querySelector('#row-action [role=menu]') !== null");
-  assert.equal(await logged(page), "row-action", "the action's click chose nothing");
-  await page.click("#row-rest .pd-row-main"); // the pointer leaves the row, the menu is closed by the click outside
-  await page.until("document.querySelector('#row-action [role=menu]') === null");
-  assert.equal(await opacity("#row-action .pd-row-action"), "0");
+  await page.until("document.getElementById('log').textContent === 'row-action,row-more'");
 });
 
-test("a menu open on the keyboard keeps the action in view when the pointer is elsewhere", async () => {
+test("the action's button reached by the keyboard stays in view when the pointer is elsewhere", async () => {
   await showGallery(page);
   await page.click("#row-rest .pd-row-main");
   await tabTo(page, "#row-action .pd-row-action button");
-  await page.press("Down");
-  await page.until("document.querySelector('#row-action [role=menu]') !== null");
   assert.equal(await opacity("#row-action .pd-row-action"), "1");
 });
 

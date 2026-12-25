@@ -99,12 +99,6 @@ test("a tool the vocabulary does not name stays generic", async () => {
   assert.equal(sink.tasks.at(-1)?.status, "complete");
 });
 
-test("a failed call is counted only for a tool that declares it", () => {
-  assert.ok(PLAIN.failsCounted("run"));
-  assert.ok(!PLAIN.failsCounted("change"));
-  assert.ok(!PLAIN.failsCounted("Bash"));
-});
-
 test("an agent that declares no plan tool has no plan", () => {
   assert.equal(new Previews(NO_TOOL_WORDS).plan("propose", { steps: "x" }), null);
 });

@@ -8,7 +8,7 @@ import {
   takeProfile,
 } from "../../../app/pages/shared/reading/reading.ts";
 import { usageBots } from "../../../app/pages/shared/usage/bots.ts";
-import { filled, hexOf } from "../reading/fixtures.ts";
+import { filled, hexOf, labelled } from "../reading/fixtures.ts";
 import { devices } from "../window/shell.ts";
 
 const id = (byte: number) => hexOf(byte, 32);
@@ -43,14 +43,13 @@ const profiled = (...bots: [number, string, string?][]) =>
   );
 
 test("the boxes are made of the person's active bots, with their profiles", () => {
-  const reading = profiled([3, "mini", "Claude Max"]);
+  const devices = list([3], [4, "studio"], [5, "gone", false]);
+  const reading = labelled(profiled([3, "mini", "Claude Max"]), devices);
   assert.deepEqual(
-    usageBots(reading, list([3], [4, "studio"], [5, "gone", false])).map(
-      ({ id, name, profile }) => [id, name, profile?.plan],
-    ),
+    usageBots(reading, devices).map(({ id, name, profile }) => [id, name, profile?.plan]),
     [
       [id(3), "mini", "Claude Max"],
-      [id(4), "studio", undefined],
+      [id(4), "\u201cstudio\u201d", undefined],
     ],
   );
 });
@@ -74,6 +73,15 @@ test("a bot is named as every place names it, and listed by name as Finder sorts
     usageBots(emptyReading(), list([3])).map((bot) => bot.name),
     [id(3).slice(0, 8)],
     "no name at all: the short id",
+  );
+});
+
+test("a bot known only by its pairing label is listed in quotes, in the place its bare name has", () => {
+  const devices = list([3], [4, "b-label"], [5]);
+  const reading = labelled(profiled([3, "a"], [5, "c"]), devices);
+  assert.deepEqual(
+    usageBots(reading, devices).map((bot) => bot.name),
+    ["a", "\u201cb-label\u201d", "c"],
   );
 });
 

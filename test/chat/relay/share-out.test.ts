@@ -27,11 +27,10 @@ function setup(says: "queued" | "too-large" | "refused" | "not-queued", gate?: P
   return { provider, drafts };
 }
 
-test("the relay chat declares file upload with a 30 MB limit and no provider openFile", () => {
+test("the relay chat declares file upload with a 30 MB limit", () => {
   const { provider } = setup("queued");
   assert.equal(provider.capabilities.fileUpload, true);
   assert.equal(provider.fileLimit, 31_457_280);
-  assert.equal((provider as { openFile?: unknown }).openFile, undefined);
 });
 
 test("share writes a file row with the file and resolves only once it is appended", async () => {

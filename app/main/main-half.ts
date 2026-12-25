@@ -7,7 +7,12 @@
 
 import type { Device, Phase, PlaceRef } from "../host-interface.ts";
 import { markingBeside } from "./beside.ts";
-import { createDrafts, followingPhases, forgettingRemovals } from "./composer-drafts.ts";
+import {
+  createDrafts,
+  followingPhases,
+  forgettingRemovals,
+  type HeldUpdate,
+} from "./composer-drafts.ts";
 import { createSetups } from "./composer-setup.ts";
 import { createStarts } from "./composer-start.ts";
 import type { ComposerWindows } from "./composer-windows.ts";
@@ -25,7 +30,11 @@ export interface MainWindows extends ComposerWindows {
 /** What an app gives the link's client, its wrappers and what follows its phases. */
 export type LinkWiring = Omit<Parameters<typeof createLinkClient>[0], "router"> & {
   prefs: Pick<PrefsStore, "get">;
-  versions?: { clear(): void };
+  versions?: {
+    clear(): void;
+    banner(bot: string): HeldUpdate | undefined;
+    onTold(listener: () => void): void;
+  };
   /** The app's own wrappers of the link's requests, over the client's. */
   wrapped?(link: LinkInterface): Partial<LinkInterface>;
 };
@@ -44,12 +53,15 @@ export function createMainHalf<W extends MainWindows>(
   const link = unbuilt("link");
   const router = createRouter({ main, link });
   const windows = windowsOf(router);
+  // The versions of the link's wiring, which say a bot's update; the phone gives none.
+  let updates: LinkWiring["versions"];
   // The composer's drafts live here, in memory (P7 plan 5.5). Their send goes to the link as the page's own `channels:send` would.
   const drafts = createDrafts({
     router,
     send: async (from, message) => link.send(from, { message }),
     windowOpen: (place) => windows.composerOpen(place),
     closeWindow: (place) => windows.closeComposer(place),
+    update: (bot) => updates?.banner(bot),
     ...(draftsChanged && { changed: draftsChanged }),
     ...(device && { device }),
   });
@@ -58,6 +70,9 @@ export function createMainHalf<W extends MainWindows>(
 
   /** Forks the link and fills its table; call it once. */
   function forkLink({ prefs, versions, wrapped, ...client }: LinkWiring) {
+    updates = versions;
+    // The update's words a place holds are judged again at each state of the versions.
+    versions?.onTold(() => drafts.judgeUpdates());
     const forked = createLinkClient({
       ...client,
       // The drafts and the windows follow the phase; a link process coming back is no pairing ending.

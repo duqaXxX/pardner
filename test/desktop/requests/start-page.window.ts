@@ -286,6 +286,12 @@ test("a message that no longer mentions the bot, or no message, leaves the windo
     "document.querySelector('.pd-form-problem')?.textContent",
     "There is no message to send.",
   );
+  await page.set({ sendStart: { is: "refused", line: "This message is too long to send." } });
+  await page.click(".pd-form-actions button:nth-of-type(2)");
+  await says(
+    "document.querySelector('.pd-form-problem')?.textContent",
+    "This message is too long to send.",
+  );
   assert.equal(await closes(), 0);
   assert.equal(await page.eval(`${button("Send")}.disabled`), false, "it can be tried again");
 });

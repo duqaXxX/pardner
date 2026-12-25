@@ -14,7 +14,7 @@ export default async function (running: Running) {
   const main = running.window;
   const open = (text: string) =>
     main.webContents.executeJavaScript(
-      `host.openWindow({ content: ${JSON.stringify(CONTENT.file)}, held: { bytes: new TextEncoder().encode(${JSON.stringify(text)}), name: "a b.txt", sender: "Mini", isBot: true, line: "/srv/a b.txt" } }).then(() => true)`,
+      `host.openWindow({ content: ${JSON.stringify(CONTENT.file)}, held: { bytes: new TextEncoder().encode(${JSON.stringify(text)}), name: "a b.txt", sender: "Mini", markName: "Mini", isBot: true, line: "/srv/a b.txt" } }).then(() => true)`,
     );
   const others = () => appWindows(running).filter((window) => window !== main);
 

@@ -129,9 +129,9 @@ test("a multi-line text goes into the middle of a styled line, a heading and ove
   assert.deepEqual(lines(into("abc", 1, "", 2)), ["p:ac:-"]);
 });
 
-// ---- row 5: the card is told in a thunk, serialized once, at the cost of the emptiness check
+// ---- row 5: the card is told in a thunk, serialized once
 
-test("an edit tells the card a thunk and the field's emptiness, and serializes nothing until the thunk is read (F3)", () => {
+test("an edit tells the card a thunk, and serializes nothing until the thunk is read (F3)", () => {
   const { editor, seen } = rig();
   editor.paste(log(8000));
   seen.changes.length = 0;
@@ -139,7 +139,6 @@ test("an edit tells the card a thunk and the field's emptiness, and serializes n
   for (let i = 0; i < 20; i++) editor.input("insertText", "x");
   const per = (performance.now() - t) / 20;
   assert.equal(seen.changes.length, 20);
-  assert.equal(seen.changes[0]?.empty, false);
   // The draft of 335 KB took 30 ms an edit; the edit with no read costs what the model's edit costs.
   assert.ok(per < 15, `an edit on 335 KB took ${per.toFixed(1)} ms with no read`);
 });
@@ -161,14 +160,14 @@ test("the thunk gives the draft of the model now, one object for one document ho
   assert.equal(editor.draft(), editor.draft());
 });
 
-test("the change says whether the field is empty: an emptied field and a field with a letter", () => {
+test("a change reads as the field holds it: an emptied field and a field with a letter", () => {
   const { editor, seen } = rig();
   type(editor, "a");
-  assert.equal(seen.changes.at(-1)?.empty, false);
+  assert.equal(seen.changes.at(-1)?.read().text, "a");
   editor.input("deleteContentBackward", null);
-  assert.equal(seen.changes.at(-1)?.empty, true);
+  assert.equal(seen.changes.at(-1)?.read().text, "");
   type(editor, "b");
-  assert.equal(seen.changes.at(-1)?.empty, false);
+  assert.equal(seen.changes.at(-1)?.read().text, "b");
 });
 
 const type = (editor: Editor, text: string) => editor.input("insertText", text);

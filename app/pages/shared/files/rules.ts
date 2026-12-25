@@ -2,8 +2,10 @@
  * What a page decides about a file before it draws it:
  * which bytes are an image, which names and messages ask for one, a text file's first lines and the words of a size.
  */
+import { MAX_BOT_AVATAR, MAX_PICTURE } from "../../../host-interface.ts";
 import { characters, shown } from "../markdown/marks.ts";
 import type { Body, FileInfo } from "../reading/message.ts";
+import { LINE_END } from "../text.ts";
 
 /** The four types drawn as an image, each with its first bytes; `null` stands for any byte (a WebP's length). */
 const SIGNATURES: [string, (number | null)[]][] = [
@@ -17,6 +19,13 @@ const SIGNATURES: [string, (number | null)[]][] = [
 /** The image type `bytes` say they are, whatever the file was named or its sender said; none for any other bytes. */
 export const imageType = (bytes: Uint8Array): string | undefined =>
   SIGNATURES.find(([, start]) => start.every((b, i) => b === null || bytes[i] === b))?.[0];
+
+/** The type a sender's picture is drawn as: a PNG or a JPEG, the two the app reads, within the bytes of its sender's kind. */
+export function avatarType(bytes: Uint8Array, isBot: boolean): string | undefined {
+  if (bytes.length > (isBot ? MAX_BOT_AVATAR : MAX_PICTURE)) return undefined;
+  const type = imageType(bytes);
+  return type === "image/png" || type === "image/jpeg" ? type : undefined;
+}
 
 /** The last part of a path, as `lastPathComponent` reads it; empty for a path of slashes alone. */
 function lastPart(path: string): string {
@@ -49,8 +58,6 @@ export const PREVIEW_MOST = 20 << 20;
 export const PREVIEW_COLUMNS = 77;
 const PREVIEW_PREFIX = 4096;
 const PREVIEW_LINES = 12;
-/** What the system reads as a line end. */
-const LINE_END = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/;
 
 /**
  * The first lines of a file that is wholly UTF-8 text with no NUL, each cut to the card's columns, with no empty one at the end:

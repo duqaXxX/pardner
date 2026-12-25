@@ -5,16 +5,16 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Entered } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
-import { useReading } from "../shared/reading/use-reading.ts";
+import { useReadingState } from "../shared/reading/use-reading.ts";
+import { ADDRESS_FORM, ADDRESS_RULE, NO_RELAY } from "../shared/sentences.ts";
 import { PairAgainQuestion } from "../shell/other-key.tsx";
 import { asksPairAgain, lightColour, lightWord } from "../sidebar/model/light.ts";
 import { relayBehind } from "../updates/view.ts";
 import { host } from "./host.ts";
 import { Pane } from "./pane.tsx";
 import { reading, useLink, useVersions } from "./source.ts";
-import { RelayRow, relaysOf, WithCommand } from "./updates.tsx";
+import { botsByName, RelayRow, relaysOf, WithCommand } from "./updates.tsx";
 
-const ADDRESS_PROBLEM = "Enter host:port, with a port from 1 to 65535. No scheme, no path.";
 const CANNOT_CHANGE = "Pardner cannot change the address now.";
 const NOT_PAIRED = "Pardner could not pair this Mac again. Try again.";
 const SILENT = "The relay does not report its version.";
@@ -42,7 +42,7 @@ function Address({ current }: { current: string }) {
     return (
       <div className="pd-settings-field">
         <h3>Address</h3>
-        <div className="pd-settings-card">
+        <div className="pd-settings-card pd-surface">
           <span className="pd-settings-value" data-value="address">
             {current}
           </span>
@@ -58,7 +58,7 @@ function Address({ current }: { current: string }) {
   const save = async () => {
     if (busy.current) return;
     // The host takes no request for these, and neither is an address.
-    if (text === "" || text.length > MOST) return setEdit({ text, problem: ADDRESS_PROBLEM });
+    if (text === "" || text.length > MOST) return setEdit({ text, problem: ADDRESS_RULE });
     busy.current = true;
     setSaving(true);
     const answer = await host
@@ -66,8 +66,7 @@ function Address({ current }: { current: string }) {
       .catch((): Entered => ({ failed: CANNOT_CHANGE }));
     busy.current = false;
     setSaving(false);
-    const refused =
-      answer.refused && (answer.refused === "address" ? ADDRESS_PROBLEM : CANNOT_CHANGE);
+    const refused = answer.refused && (answer.refused === "address" ? ADDRESS_RULE : CANNOT_CHANGE);
     const next = answer.failed ?? refused;
     setEdit(next === undefined ? undefined : { text, problem: next });
   };
@@ -90,7 +89,7 @@ function Address({ current }: { current: string }) {
       <input
         ref={field}
         type="text"
-        className="pd-settings-input"
+        className="pd-input pd-settings-input"
         aria-label="Relay address"
         aria-describedby={id}
         aria-invalid={problem === undefined ? undefined : true}
@@ -101,7 +100,7 @@ function Address({ current }: { current: string }) {
         onChange={(event) => setEdit({ ...edit, text: event.target.value })}
       />
       <p id={id} className={problem === undefined ? "pd-settings-hint" : "pd-settings-problem"}>
-        {problem ?? "As host:port."}
+        {problem ?? ADDRESS_FORM}
       </p>
       <div className="pd-settings-actions">
         <Button
@@ -145,9 +144,9 @@ function PairAgain({ onConfirm }: { onConfirm(): void }) {
  */
 function RelayVersions() {
   const bots = useVersions()?.bots ?? [];
-  const known = useReading(reading, (snapshot) => snapshot.reading);
+  const known = useReadingState(reading);
   const { relay } = useLink();
-  const relays = relaysOf(bots);
+  const relays = relaysOf(botsByName(bots, known));
   // A relay row of a bot's copy that runs this relay's version and has a newer one says the same, by hand, in its own row: the notice is
   // not said twice. A row on another version may be another relay, and the notice stays for this one.
   const rowsSay = relays.some(
@@ -173,10 +172,7 @@ function RelayVersions() {
         </p>
       )}
       {relays.length === 0 && relay?.version === undefined && !relay?.silent && (
-        <p className="pd-devices-muted">
-          No bot reports a relay that runs from its copy, so the version of the relay is not known
-          here.
-        </p>
+        <p className="pd-devices-muted">{NO_RELAY}</p>
       )}
       {relays.map(({ bot, relay }) => (
         <RelayRow key={`${bot.bot} ${relay.name}`} bot={bot} relay={relay} known={known} />
@@ -199,7 +195,7 @@ export function RelayPane() {
       {relay && <Address current={relay.address} />}
       <div className="pd-settings-field">
         <h3>State</h3>
-        <div className="pd-settings-card">
+        <div className="pd-settings-card pd-surface">
           <span
             className="pd-settings-dot"
             style={{ background: `var(${lightColour(light)})` }}
@@ -213,7 +209,7 @@ export function RelayPane() {
       {relay && (
         <div className="pd-settings-field">
           <h3>Relay key</h3>
-          <div className="pd-settings-card">
+          <div className="pd-settings-card pd-surface">
             <span className="pd-settings-value" data-value="key">
               {relay.key}
             </span>

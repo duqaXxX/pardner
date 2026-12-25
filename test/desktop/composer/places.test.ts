@@ -6,10 +6,12 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMITS, type Outgoing, SEAL } from "../../../app/composer-rules.ts";
+import { LIMITS, type Outgoing } from "../../../app/composer-rules.ts";
 import type { Events, PlaceRef, Sent } from "../../../app/host-interface.ts";
 import { createDrafts, type Offered } from "../../../app/main/composer-drafts.ts";
 import type { Sender } from "../../../app/main/router.ts";
+import { MAX_CONTENT } from "../../../app/message-content.ts";
+import { SEAL_OVERHEAD } from "../../../src/protocol/files.ts";
 
 const ID = "ab".repeat(32);
 const BOT = "cd".repeat(32);
@@ -164,6 +166,19 @@ test("the first set-up's held send closes the place's window, as a send does", (
   assert.deepEqual(r.closed, [], "the message is only held");
   r.drafts.sendHeld(MAIN, CHANNEL);
   assert.deepEqual(r.closed, [CHANNEL]);
+});
+
+test("a held message that a thread's start takes past the frame goes back to the draft, and nothing is sent", () => {
+  const r = rig();
+  const { generation } = r.drafts.draft(MAIN, { place: CHANNEL });
+  // With `beside` alone it fits to the byte: the start is what passes the limit.
+  const longest = "x".repeat(MAX_CONTENT - `{"beside":true,"text":""}`.length);
+  r.drafts.set(MAIN, { place: CHANNEL, generation, text: longest, label: BOT });
+  assert.equal(r.drafts.hold(CHANNEL, BOT), true);
+  const start = { model: "opus", effort: "high", mode: "normal" } as const;
+  assert.equal(r.drafts.sendHeld(MAIN, CHANNEL, { start }), false);
+  assert.deepEqual(r.closed, []);
+  assert.equal(r.drafts.draft(MAIN, { place: CHANNEL }).text, longest);
 });
 
 test("a held send leaves the place's window open where its field holds the next message", async () => {
@@ -776,7 +791,7 @@ test("a file the page attaches during a pick's last read is counted when the pic
   const answer = await picked;
   const { files } = r.drafts.draft(MAIN, { place: CHANNEL });
   assert.ok(
-    files.reduce((sum, file) => sum + file.size + SEAL, 0) <= LIMITS.message,
+    files.reduce((sum, file) => sum + file.size + SEAL_OVERHEAD, 0) <= LIMITS.message,
     `the draft holds ${files.map((file) => `${file.name} ${file.size / MIB} MiB`).join(", ")}`,
   );
   assert.equal(z.is, "attached");

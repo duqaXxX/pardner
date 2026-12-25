@@ -3,8 +3,9 @@ import { spawn } from "node:child_process";
 import type { AgentAccount, ModelTokens, Repository } from "../agent/seam.ts";
 import type { TurnEndFields, UsageLimit } from "../chat/seam.ts";
 import { getLogger } from "../log.ts";
-import { strip } from "../text.ts";
+import { formatFixed, formatUntil, strip } from "../text.ts";
 import { errorName } from "../values.ts";
+import { cancellable } from "./sessions/tasks.ts";
 
 export const logger = getLogger("pardner.core.turn-end");
 
@@ -27,7 +28,6 @@ const SHORTSTAT_INSERTIONS = /(\d+) insertions?\(\+\)/;
 const SHORTSTAT_DELETIONS = /(\d+) deletions?\(-\)/;
 // Variables of an outer git (a hook) that would send ours elsewhere.
 const GIT_REDIRECTS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
-const MINUTE_MS = 60_000;
 
 /**
  * The account's limits, with the account they were read for; a limit the account does not have,
@@ -285,8 +285,8 @@ export interface GitRead {
 
 /**
  * `git` on `repository`: its output, or null when it fails. The caller holds the time limit
- * (`gitState` here, `openfile` for `/open`) through `signal`, which kills the process and
- * rejects with its reason, and chooses commands that never write the index (see `changesOf`).
+ * (`gitReading` here, `files/waiting.within` elsewhere) through `signal`, which kills the process
+ * and rejects with its reason, and chooses commands that never write the index (see `changesOf`).
  * With `maxBytes`, the process is killed once it has written more than that, and what was read
  * so far (more than `maxBytes` bytes) is the answer: a caller that bounds what it keeps needs
  * no more.
@@ -425,19 +425,6 @@ async function changesOf(
   return [added + addedStaged, removed + removedStaged];
 }
 
-/** `promise`, or the signal's reason when it aborts first. */
-function until<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
-}
-
 /**
  * What the agent's record of trust says of the repository holding a folder: `trusted` where git
  * may run, `untrusted` where only the owner's trust is missing, null for no repository or one
@@ -490,7 +477,7 @@ export async function gitReading(
   const timer = setTimeout(() => limit.abort(new Error("git timeout")), timeout);
   const { signal } = limit;
   try {
-    const decided = await until(verdict(here), signal);
+    const decided = await cancellable(verdict(here), signal);
     if (decided !== null && "untrusted" in decided) {
       return { state: [null, null], untrusted: decided.untrusted };
     }
@@ -523,22 +510,6 @@ export function sessionTokens(tokens: Readonly<Record<string, ModelTokens>>): nu
   return models.reduce((sum, t) => sum + t.input + t.output + t.cacheRead + t.cacheCreation, 0);
 }
 
-/**
- * `value` with `digits` decimals as Python's `format` writes it. A tie such as 6.5 or 12.25
- * (exact in binary) goes to the even digit there and to the larger one in `toFixed`.
- */
-function formatFixed(value: number, digits: number): string {
-  const rounded = value.toFixed(digits);
-  // `toFixed` writes the exact binary value up to 100 digits: a tie is a 5 and then zeros.
-  const exact = value.toFixed(digits + 30);
-  const tail = exact.slice(exact.length - 30);
-  if (!/^50*$/.test(tail)) {
-    return rounded;
-  }
-  const kept = exact.slice(0, exact.length - 30).replace(/\.$/, "");
-  return Number(rounded.at(-1)) % 2 === 0 ? rounded : kept;
-}
-
 export function formatTokens(count: number): string {
   if (count >= 1_000_000) {
     return `${formatFixed(count / 1_000_000, 1)}M`;
@@ -547,22 +518,6 @@ export function formatTokens(count: number): string {
     return `${formatFixed(count / 1_000, 1)}k`;
   }
   return String(count);
-}
-
-/** The time to a reset, `delta` in milliseconds: minutes, then hours, then days and hours. */
-export function formatUntil(delta: number): string {
-  const minutes = Math.max(0, Math.floor(delta / MINUTE_MS));
-  if (minutes < 60) {
-    return `${minutes}m`;
-  }
-  let hours = Math.floor(minutes / 60);
-  if (hours < 48) {
-    return `${hours}h`;
-  }
-  // Days and hours, as the terminal's weekly reset timer (ccstatusline) counts down a week.
-  const days = Math.floor(hours / 24);
-  hours %= 24;
-  return hours ? `${days}d ${hours}h` : `${days}d`;
 }
 
 /**

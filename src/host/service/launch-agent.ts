@@ -21,7 +21,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { errorCode } from "../../values.ts";
+import { compareCodePoints, compareNames } from "../../text.ts";
+import { errorCode, isRecord } from "../../values.ts";
 import { copyVersion } from "../program.ts";
 import type { InstanceListing, InstanceRow, Report, Run } from "./seam.ts";
 
@@ -410,10 +411,10 @@ function plistFacts(run: Run, file: string): PlistFacts | { reason: string } {
   if (result.status !== 0) return unreadable;
   try {
     const parsed: unknown = JSON.parse(result.stdout);
-    if (typeof parsed !== "object" || parsed === null) return unreadable;
-    const args = "ProgramArguments" in parsed ? parsed.ProgramArguments : null;
+    if (!isRecord(parsed)) return unreadable;
+    const args = parsed.ProgramArguments;
     if (!Array.isArray(args) || !args.every((item) => typeof item === "string")) return unreadable;
-    const label = "Label" in parsed && typeof parsed.Label === "string" ? parsed.Label : null;
+    const label = typeof parsed.Label === "string" ? parsed.Label : null;
     return label === null ? { reason: "it has no Label" } : { label, args };
   } catch {
     return unreadable;
@@ -477,7 +478,11 @@ export function listAgents(kind: AgentKind, machine: LaunchdMachine): InstanceLi
         entry: copy === undefined ? "unreadable" : { copy, version: copyVersion(copy) },
       });
     }
-    rows.sort((a, b) => (a.instance ?? "").localeCompare(b.instance ?? ""));
+    // `mac02` and `mac2` compare equal as numbers: the name itself then orders them, whatever order they were read in.
+    rows.sort((a, b) => {
+      const [first, second] = [a.instance ?? "", b.instance ?? ""];
+      return compareNames(first, second) || compareCodePoints(first, second);
+    });
     return { rows, refused };
   });
   return "failure" in attempted ? attempted : attempted.done;

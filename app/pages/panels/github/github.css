@@ -27,13 +27,7 @@
   margin: 14px var(--space-margin) 0;
 }
 
-.pd-github-tabs .pd-github-count {
-  margin-left: 6px;
-  font-weight: 500;
-  opacity: 0.8;
-}
-
-.pd-github-tabs[data-narrow] .pd-github-count {
+.pd-github-tabs[data-narrow] .pd-selector-count {
   display: none;
 }
 
@@ -152,9 +146,6 @@
 .pd-github-title {
   min-width: 0;
   max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--color-text);
   font-size: 13px;
   font-weight: 600;
@@ -175,14 +166,11 @@
 
 /* One line; the padding keeps a link's focus ring inside what is cut. */
 .pd-github-line {
-  overflow: hidden;
   margin: 0 -3px;
   padding: 0 3px;
   color: var(--color-muted);
   font-size: 12px;
   line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-github-sha {

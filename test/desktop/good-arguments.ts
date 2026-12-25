@@ -80,7 +80,6 @@ export const GOOD: Record<string, unknown[]> = {
       },
     },
     ...[
-      { type: "setup", selection: { model: "m", effort: "e", bypass: false } },
       { type: "permission", allow: true },
       { type: "question", answers: { q: ["a"] }, notes: { q: "n" } },
       { type: "question", answers: { q: "a" }, notes: {} },
@@ -162,7 +161,7 @@ export const GOOD: Record<string, unknown[]> = {
     {
       items: [
         { is: "item", id: "copy", label: "Copy" },
-        { is: "item", id: "delete", label: "Delete", danger: true },
+        { is: "item", id: "delete", label: "Delete" },
       ],
     },
     { items: [{ is: "item", id: "copy", label: "Copy" }], at: { x: 12, y: 340 } },
@@ -173,7 +172,7 @@ export const GOOD: Record<string, unknown[]> = {
           label: "Move to Section",
           items: [
             { is: "item", id: "to-a", label: "A" },
-            { is: "item", id: "new", label: "New Section…", danger: false },
+            { is: "item", id: "new", label: "New Section…" },
           ],
         },
         { is: "item", id: "rename", label: "Rename…" },
@@ -260,7 +259,6 @@ export const GOOD: Record<string, unknown[]> = {
     { is: "update", bot: ID, restart: "cancel" },
     { is: "update-app" },
   ],
-  "versions:banner": [{ bot: ID }],
   "panel:state": [{ face: "waiting", waiting: 2, canCreate: true }],
   "notify:show": [
     { id: NOTICE, group: THREAD, title: "t", subtitle: "s", body: "b", buttons: "permission" },
@@ -359,6 +357,7 @@ export const GOOD: Record<string, unknown[]> = {
     { place: { channel: ID, thread: "t", panel: true }, source: { bot: ID } },
   ],
   "composer:settled": [{ place: COMPOSER_PLACE, entries: ["e1", "e2"] }],
+  "composer:close-update": [{ place: COMPOSER_PLACE }],
   "composer:setup": [{ place: COMPOSER_PLACE, bot: ID }],
   "composer:start": [{ place: COMPOSER_PLACE, bot: ID }],
   "start:send": [
@@ -446,6 +445,7 @@ export const HELD = {
   bytes: new Uint8Array(3),
   name: "a.txt",
   sender: "Mini",
+  markName: "Mini",
   isBot: true,
   avatar: new Uint8Array(2),
   line: "src/a.txt",
@@ -474,7 +474,7 @@ export const FILE_OPEN = [
       bot: ID,
       source: { is: "path", path: "a/b.ts" },
     },
-    held: { bytes: new Uint8Array(0), name: "", sender: "", isBot: false, line: "" },
+    held: { bytes: new Uint8Array(0), name: "", sender: "", markName: "", isBot: false, line: "" },
   },
 ];
 

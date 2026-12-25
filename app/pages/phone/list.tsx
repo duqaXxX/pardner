@@ -4,15 +4,17 @@
  */
 import { useState, useSyncExternalStore } from "react";
 import { unreadChannels } from "../requests/board/board.ts";
-import { useClock } from "../requests/board/clock.ts";
-import { type Row, timeWords } from "../requests/board/rows.ts";
+import type { Row } from "../requests/board/rows.ts";
+import { useBoard, useTimeWords } from "../requests/board/sessions.ts";
 import { Counting } from "../shared/components/counting.tsx";
 import { Dot } from "../shared/components/dot.tsx";
 import { Badge } from "../shared/components/pill.tsx";
+import { PhoneFold } from "../shared/icons.tsx";
 import { Logo } from "../shared/logo.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { senderName } from "../shared/reading/naming.ts";
 import { isComing } from "../shared/reading/store.ts";
+import { usePresence } from "../shared/use-presence.ts";
 import { lightColour, lightWord } from "../sidebar/model/light.ts";
 import {
   comingOf,
@@ -26,20 +28,19 @@ import {
   visibleSections,
   waitingSum,
 } from "../sidebar/model/tree.ts";
-import { Glyph } from "./parts.tsx";
-import { Mark, useBoard } from "./sessions.tsx";
+import { Mark } from "./sessions.tsx";
 import type { Phone } from "./state.ts";
 
 /** A session under its channel: its title, then its bot and what it does. */
 function Under({ row, bot, onOpen }: { row: Row; bot: string; onOpen(): void }) {
-  const now = useClock(1000);
-  const time = row.group === "running" ? timeWords(row.time, now) : undefined;
+  const words = useTimeWords(row);
+  const time = row.group === "running" ? words : undefined;
   return (
     <button type="button" className="phone-under" data-thread={row.thread} onClick={onOpen}>
       <Mark row={row} />
       <span className="phone-under-text">
-        <bdi className="phone-under-title">{row.title}</bdi>
-        <span className="phone-under-state">
+        <bdi className="phone-under-title pd-one-line">{row.title}</bdi>
+        <span className="phone-under-state pd-one-line">
           <bdi>{bot}</bdi> {["", row.chip, ...(time ? [time] : [])].join(" \u00b7 ").trim()}
         </span>
       </span>
@@ -50,7 +51,7 @@ function Under({ row, bot, onOpen }: { row: Row; bot: string; onOpen(): void }) 
 /** The first screen: the channels by section, with their running and waiting sessions, and the tiles into the sessions screen. */
 export function ChannelList({ phone }: { phone: Phone }) {
   const side = useSyncExternalStore(phone.source.subscribe, phone.source.get);
-  const board = useBoard(phone);
+  const board = useBoard(phone, usePresence(phone.link));
   const { reading, history } = useSyncExternalStore(
     phone.reading.subscribe,
     phone.reading.snapshot,
@@ -77,7 +78,7 @@ export function ChannelList({ phone }: { phone: Phone }) {
         <span aria-hidden="true" className="phone-hash">
           #
         </span>
-        <bdi>{rowName(side.names.channels, id)}</bdi>
+        <bdi className="pd-one-line">{rowName(side.names.channels, id)}</bdi>
         {coming.has(id) ? (
           <Counting />
         ) : (
@@ -141,7 +142,7 @@ export function ChannelList({ phone }: { phone: Phone }) {
               aria-expanded={!folded}
               onClick={() => setOpen(toggleOpen(open, group.id))}
             >
-              <Glyph d={folded ? "M6 3l5 5-5 5" : "M3 6l5 5 5-5"} size={12} />
+              <PhoneFold open={!folded} className="phone-glyph" size={12} />
               <bdi>{group.name}</bdi>
               <span className="phone-section-marks">
                 {folded && holdsUnread(tree, group.id, unread) && <Dot label="Unread reply" />}

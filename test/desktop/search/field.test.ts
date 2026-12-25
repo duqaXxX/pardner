@@ -43,6 +43,10 @@ function make(options: { scoped?: boolean } = {}) {
   const f = () => field.snapshot();
   const s = () => search.snapshot();
   const kinds = () => f().rows.map((row) => row.is);
+  /** The highlighted row, none with no highlight. */
+  const picked = () => f().rows[f().selectedIndex ?? -1];
+  /** The scopes the scope rows offer; a field with one scope has no scope row. */
+  const offered = () => f().rows.flatMap((row) => (row.is === "scope" ? [row.scope] : []));
 
   /** Types `text` and lets the wait end, with the link listing `positions`; returns once the run asked for its batch. */
   async function typeAndSearch(text: string, positions: number[] = []) {
@@ -63,7 +67,22 @@ function make(options: { scoped?: boolean } = {}) {
     for (const p of positions.toSorted((a, b) => a - b)) reading.found(found(run, p, say(words)));
     reading.found(done(run));
   }
-  return { host, reading, waits, search, field, shown, opened, f, s, kinds, typeAndSearch, tell };
+  return {
+    host,
+    reading,
+    waits,
+    search,
+    field,
+    shown,
+    opened,
+    f,
+    s,
+    kinds,
+    picked,
+    offered,
+    typeAndSearch,
+    tell,
+  };
 }
 
 const resultRow = (f: FieldModel, index: number) => f.snapshot().rows[index];
@@ -297,34 +316,34 @@ test("a composition that commits nothing, over a wait ⌘F cut short, does not r
 });
 
 test("a composition that commits nothing, over a wait, keeps the row the owner moved to", async () => {
-  const { waits, field, f, typeAndSearch } = make();
+  const { waits, field, typeAndSearch, picked } = make();
   field.setPlace([IN_A]);
   await typeAndSearch("ne");
   field.setText("nee"); // a key: the wait is pending over the open dropdown
   assert.equal(field.move(1), true);
-  const row = f().selected;
+  const row = picked();
   assert.equal(row?.is, "scope");
   field.compositionStart();
   field.compositionEnd(); // the text did not change: no new key
   assert.equal(waits.sleeping, 1, "the wait is back");
-  assert.deepEqual(f().selected, row, "the owner's row stays");
+  assert.deepEqual(picked(), row, "the owner's row stays");
 });
 
 // scopes
 
 test("the scope rows are everywhere then where the window stands", () => {
-  const { field, f } = make();
+  const { field, f, offered } = make();
   field.setPlace([IN_A, IN_THREAD]);
-  assert.deepEqual(f().scopes, [EVERYWHERE, IN_A, IN_THREAD]);
-  assert.deepEqual(f().firstScope, EVERYWHERE, "the run is everywhere's");
+  assert.deepEqual(offered(), [EVERYWHERE, IN_A, IN_THREAD]);
+  assert.deepEqual(f().shownScope, EVERYWHERE, "the run is everywhere's");
   field.setPlace([IN_A, EVERYWHERE, IN_A]);
-  assert.deepEqual(f().scopes, [EVERYWHERE, IN_A], "each scope once");
+  assert.deepEqual(offered(), [EVERYWHERE, IN_A], "each scope once");
 });
 
 test("a window with no channel offers everywhere alone and no scope rows", async () => {
-  const { field, f, kinds, typeAndSearch, tell } = make();
+  const { field, f, kinds, typeAndSearch, tell, offered } = make();
   field.setPlace([]);
-  assert.deepEqual(f().scopes, [EVERYWHERE]);
+  assert.deepEqual([offered(), f().shownScope], [[], EVERYWHERE]);
   await typeAndSearch("needle", [5]);
   tell([5]);
   assert.deepEqual(kinds(), ["result", "all"], "one scope is no choice: the last row says it");
@@ -350,12 +369,11 @@ test("the chip asks for the keyboard", () => {
 });
 
 test("a field of one scope offers its chip's and no other", () => {
-  const { field, f } = make({ scoped: true });
+  const { field, f, offered } = make({ scoped: true });
   field.setPlace([IN_A]);
-  assert.deepEqual(f().scopes, []);
+  assert.deepEqual([offered(), f().shownScope], [[], EVERYWHERE], "not where the window stands");
   field.setChip(IN_THREAD);
-  assert.deepEqual(f().scopes, [IN_THREAD]);
-  assert.deepEqual(f().firstScope, IN_THREAD);
+  assert.deepEqual([offered(), f().shownScope], [[], IN_THREAD]);
 });
 
 // rows and selection
@@ -404,16 +422,16 @@ test("the arrows are not taken while the dropdown is closed", () => {
 });
 
 test("the selection stays on its result when the list moves under it", async () => {
-  const { reading, field, f, typeAndSearch, tell } = make();
+  const { reading, field, f, typeAndSearch, tell, picked } = make();
   await typeAndSearch("needle", [3, 2, 1]);
   tell([1, 2, 3]);
   for (let i = 0; i < 3; i++) assert.equal(field.move(1), true);
-  const selected = f().selected;
+  const selected = picked();
   assert.equal(selected?.is === "result" && selected.result.position, 1);
   assert.equal(f().selectedIndex, 2, "the oldest of three results is the third row");
   // A deletion above it moves the list: a batch tells the readers at its end, so a new match cannot arrive mid-batch, but a deletion can.
   reading.delivered(deletion(A, [[ALICE, nameOf(3)]]));
-  const after = f().selected;
+  const after = picked();
   assert.equal(after?.is === "result" && after.result.position, 1);
   assert.equal(f().selectedIndex, 1, "a row above it went; the selection followed its result");
 });
@@ -423,9 +441,9 @@ test("typing clears the selection", async () => {
   await typeAndSearch("needle", [1]);
   tell([1]);
   field.move(1);
-  assert.notEqual(f().selected, undefined);
+  assert.notEqual(f().selectedIndex, undefined);
   field.setText("needles");
-  assert.equal(f().selected, undefined);
+  assert.equal(f().selectedIndex, undefined);
 });
 
 // Return and clicks
@@ -442,13 +460,13 @@ test("Return with no selection shows the full list of the first scope", async ()
 });
 
 test("Return on a scope row runs that scope and shows its list", async () => {
-  const { host, field, f, shown, s, typeAndSearch, tell } = make();
+  const { host, field, shown, s, typeAndSearch, tell, picked } = make();
   field.setPlace([IN_A]);
   await typeAndSearch("needle", [1]);
   tell([1]);
   field.move(1);
   field.move(1); // the second scope row: in the channel
-  assert.deepEqual(f().selected, { is: "scope", scope: IN_A });
+  assert.deepEqual(picked(), { is: "scope", scope: IN_A });
   assert.equal(field.returnPressed(), true);
   assert.deepEqual(shown, [IN_A]);
   await until("the run is the channel's", () => s().scope.is === "channel");
@@ -456,7 +474,7 @@ test("Return on a scope row runs that scope and shows its list", async () => {
 });
 
 test("Return on a result opens it and on the last row shows all", async () => {
-  const { field, f, shown, opened, typeAndSearch, tell } = make();
+  const { field, f, shown, opened, typeAndSearch, tell, picked } = make();
   await typeAndSearch("needle", [1, 2]);
   tell([1, 2]);
   field.move(1);
@@ -469,11 +487,11 @@ test("Return on a result opens it and on the last row shows all", async () => {
   assert.deepEqual(shown, []);
   field.focused(); // the dropdown comes back over the run that goes on, with nothing selected
   assert.equal(f().isDropdownOpen, true);
-  assert.equal(f().selected, undefined);
+  assert.equal(f().selectedIndex, undefined);
   field.move(1);
   field.move(1);
   field.move(1);
-  assert.equal(f().selected?.is, "all");
+  assert.equal(picked()?.is, "all");
   assert.equal(field.returnPressed(), true);
   assert.deepEqual(shown, [EVERYWHERE]);
 });
@@ -723,13 +741,13 @@ test("the keyboard gone closes the dropdown and keeps the search, and its return
 // the scope that runs
 
 test("the dropdown reopened on focus is of the scope that runs", async () => {
-  const { field, f, s, typeAndSearch, tell } = make();
+  const { field, f, s, typeAndSearch, tell, picked } = make();
   field.setPlace([IN_A]);
   await typeAndSearch("ne", [5]);
   tell([5]);
   field.move(1);
   field.move(1);
-  assert.deepEqual(f().selected, { is: "scope", scope: IN_A });
+  assert.deepEqual(picked(), { is: "scope", scope: IN_A });
   assert.equal(field.returnPressed(), true);
   // The message is in the cache: the channel's run matches it at once and asks the link for nothing.
   await until(
@@ -865,24 +883,24 @@ test("the selection is cleared where a row closes the dropdown, and a chosen row
   tell([5]);
   field.move(1);
   field.move(1);
-  assert.notEqual(f().selected, undefined);
+  assert.notEqual(f().selectedIndex, undefined);
   assert.equal(field.returnPressed(), true);
-  assert.equal(f().selected, undefined, "a scope row");
+  assert.equal(f().selectedIndex, undefined, "a scope row");
   await until(
     "the channel's run is done",
     () => s().scope.is === "channel" && s().state === "done",
   );
   field.focused();
   assert.equal(f().isDropdownOpen, true);
-  assert.equal(f().selected, undefined, "a reopened dropdown selects nothing");
+  assert.equal(f().selectedIndex, undefined, "a reopened dropdown selects nothing");
   field.dismiss();
   field.focused();
   field.move(1);
   field.move(1);
   field.move(1);
-  assert.notEqual(f().selected, undefined);
+  assert.notEqual(f().selectedIndex, undefined);
   field.choose(f().rows[2] as never); // the result
-  assert.equal(f().selected, undefined, "a result");
+  assert.equal(f().selectedIndex, undefined, "a result");
   assert.deepEqual(
     opened.map((r) => r.position),
     [5],

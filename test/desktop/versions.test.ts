@@ -201,10 +201,23 @@ test("a bot's first message of a launch has a notice when it has an update, and 
   const h = harness();
   h.versions.tell(state(bot(BOT, { newer: "0.18.0", relays: [{ name: "r", version: "0.17.0" }] })));
   const first = h.versions.banner(BOT);
-  assert.match(first ?? "", /0\.17\.0/);
-  assert.match(first ?? "", /0\.18\.0/);
-  assert.match(first ?? "", /Settings, About/);
+  assert.equal(first?.bot, BOT);
+  assert.match(first?.words ?? "", /0\.17\.0/);
+  assert.match(first?.words ?? "", /0\.18\.0/);
+  assert.match(first?.words ?? "", /Settings, About/);
   assert.equal(h.versions.banner(BOT), undefined);
+});
+
+test("the words of an update stand while the bot's profile is not read again, and go when it serves no updates", () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  const words = h.versions.banner(BOT);
+  assert.equal(words?.stands(), true);
+  // A new connection to the relay (the address changed) reads the profiles again: until then nothing says what the bot serves.
+  h.versions.tell(state(bot(BOT, { served: false, unread: true, newer: "0.18.0" })));
+  assert.equal(words?.stands(), true);
+  h.versions.tell(state(bot(BOT, { served: false, newer: "0.18.0" })));
+  assert.equal(words?.stands(), false);
 });
 
 test("a bot with no update, or one not known, has no notice, and it is kept for when one comes", () => {
@@ -223,7 +236,8 @@ test("each bot has its own notice, and a bot with no version known says so", () 
   assert.notEqual(h.versions.banner(BOT), undefined);
   const other = h.versions.banner(OTHER);
   assert.notEqual(other, undefined);
-  assert.doesNotMatch(other ?? "", /undefined/);
+  assert.match(other?.words ?? "", /an older pardner/);
+  assert.doesNotMatch(other?.words ?? "", /undefined/);
 });
 
 test("a bot whose update the check finds too old has no notice and no notification, and one with a warning has both", async () => {
@@ -239,6 +253,14 @@ test("a bot whose update the check finds too old has no notice and no notificati
   await warned.settle();
   assert.notEqual(warned.versions.banner(BOT), undefined);
   assert.equal(warned.notes.length, 1);
+});
+
+test("a bot that does not serve updates has no notice and no notification: the app has no button for it", async () => {
+  const h = harness();
+  h.versions.tell(state(bot(BOT, { served: false, newer: "0.18.0" })));
+  await h.settle();
+  assert.equal(h.versions.banner(BOT), undefined);
+  assert.equal(h.notes.length, 0);
 });
 
 test("a bot that cannot be updated from the app (a dev copy, no service) has no notice and no notification", async () => {

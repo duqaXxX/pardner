@@ -18,11 +18,11 @@ import {
   readState,
   readUsage,
   startOf,
-  Usages,
   wireDefaults,
 } from "../../src/protocol/bot-state.ts";
-import { KIND_STATE, KIND_USAGE } from "../../src/protocol/messages.ts";
+import { KIND_STATE, KIND_USAGE } from "../../src/protocol/kinds.ts";
 import { readableFolder } from "../../src/protocol/profile.ts";
+import { Usages } from "../../src/protocol/usages.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
 
 const sender = (n: number) => n.toString(16).padStart(64, "0");

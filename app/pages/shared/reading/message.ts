@@ -2,12 +2,40 @@
  * A message as the screens read it (app data design, 4.1 and 6): the link's view, with its body read once by kind (relay chat module design,
  * 3.7 and 3.8). What the body does not say is `unreadable`, never a throw: the text comes from another device and is checked here as data.
  */
-import type { FieldSlot, FieldValue } from "../../../../src/protocol/fields.ts";
-import { readImageList } from "../../../../src/protocol/image-list.ts";
-import { fits, hidden, hiddenInName } from "./code-points.ts";
-import { FIELD_SLOTS, readFieldContent } from "./field-content.ts";
 import {
-  BYTE_ORDER_MARK,
+  BIND_STATES,
+  type BindState,
+  defaultsOf,
+  readState,
+} from "../../../../src/protocol/bot-state.ts";
+import {
+  FIELD_SLOTS,
+  type FieldSlot,
+  type FieldValue,
+  readField,
+  settingsOf,
+} from "../../../../src/protocol/fields.ts";
+import { readImageList } from "../../../../src/protocol/image-list.ts";
+import {
+  KIND_ANSWER,
+  KIND_ARRANGEMENT,
+  KIND_BUILD,
+  KIND_CHANNEL_NAME,
+  KIND_CUT,
+  KIND_DEVICE_NAME,
+  KIND_EDIT,
+  KIND_PART,
+  KIND_PERSON_NAME,
+  KIND_PROFILE,
+  KIND_PROMPT,
+  KIND_REPLY,
+  KIND_REQUEST,
+  KIND_START,
+  KIND_STATE,
+  KIND_TEXT,
+  KIND_UNREAD,
+} from "../../../../src/protocol/kinds.ts";
+import {
   type Hex,
   isRecord,
   jsonNumber,
@@ -19,12 +47,7 @@ import {
   refKey,
   refOfKey,
 } from "./ids.ts";
-import {
-  readChoice,
-  readThreadSettings,
-  type SessionChoice,
-  type ThreadSettings,
-} from "./session-settings.ts";
+import { type SessionChoice, type ThreadSettings, threadSettings } from "./session-settings.ts";
 import { readSessionText, type SessionText } from "./session-text.ts";
 
 export type LineStatus = "pending" | "in_progress" | "complete" | "error";
@@ -329,27 +352,27 @@ export type Body =
 /** The folder a bot's answer to `/bind` says the channel is bound to, and whether the bot can use it (channel folder design, 1). */
 export interface Bind {
   readonly folder: string;
-  readonly state: "usable" | "untrusted" | "missing" | "unreadable";
+  readonly state: BindState;
   /** Whether the bind took effect (true), or the reply only carries the stored folder (false); absent from a bot older than the field. */
   readonly applied?: boolean;
 }
-const BIND_STATES: readonly unknown[] = ["usable", "untrusted", "missing", "unreadable"];
 
 /** The `bind` of a kind 1 content; `undefined` unless it is an object with a folder and one of the four states: the text is then drawn alone. */
 function readBind(value: unknown): Bind | undefined {
-  if (!isRecord(value) || typeof value.folder !== "string" || !BIND_STATES.includes(value.state))
-    return undefined;
+  if (!isRecord(value) || typeof value.folder !== "string") return undefined;
+  const state = BIND_STATES.find((known) => known === value.state);
+  if (!state) return undefined;
   // Only a JSON boolean is `applied`: any other value is skipped alone, and the bind reads as an older bot's.
   return {
     folder: value.folder,
-    state: value.state as Bind["state"],
+    state,
     ...(typeof value.applied === "boolean" && { applied: value.applied }),
   };
 }
 
 /**
- * A channel's setup and defaults as its bot's kind 8 says them (paged-history design 4.8), read as the protocol's codec reads it (`readState`,
- * `src/protocol/bot-state.ts`): a known field that does not read leaves the whole item unread.
+ * A channel's setup and defaults as its bot's kind 8 says them (paged-history design 4.8), read by the protocol's codec (`readState`):
+ * a known field that does not read leaves the whole item unread.
  */
 export interface ChannelState {
   /** The folder and its state; `applied` is no part of a state. */
@@ -362,45 +385,17 @@ export interface ChannelState {
   /** The bot found a GitHub remote for the folder or for a direct subfolder of it: the GitHub tab shows only then. A bot that does not write the field says no. */
   readonly github: boolean;
 }
-const MOST_WORKING = 64;
 
-/** A thread's root in `working`: its sender's 64 lowercase hex digits and its name's 32. */
-const isRoot = (root: unknown): root is { sender: Hex; name: Hex } =>
-  isRecord(root) &&
-  typeof root.sender === "string" &&
-  /^[0-9a-f]{64}$/.test(root.sender) &&
-  typeof root.name === "string" &&
-  /^[0-9a-f]{32}$/.test(root.name);
-
-function readChannelState(o: Record<string, unknown>): ChannelState | undefined {
-  const state = o.state;
-  const defaults = readChoice(o.defaults);
-  if (
-    typeof o.folder !== "string" ||
-    !fits(o.folder, 1, 1_024, hidden) ||
-    !BIND_STATES.includes(state) ||
-    !defaults
-  )
-    return undefined;
-  if (!fits(defaults.model, 1, 128, hiddenInName) || !fits(defaults.effort, 1, 32, hiddenInName))
-    return undefined;
-  if (defaults.advisor !== undefined && !fits(defaults.advisor, 1, 128, hiddenInName))
-    return undefined;
-  if (!Array.isArray(o.working) || o.working.length > MOST_WORKING || !o.working.every(isRoot))
-    return undefined;
-  // An optional JSON boolean, as the codec reads it: any other value (`null` too) leaves the whole item unread, where `applied` of an answer is skipped alone.
-  const flag = (value: unknown) =>
-    value === undefined ? false : typeof value === "boolean" ? value : undefined;
-  const unbound = flag(o.unbound);
-  const github = flag(o.github);
-  if (unbound === undefined || github === undefined) return undefined;
-  const working = new Set(o.working.map(({ sender, name }) => refKey({ device: sender, name })));
+function readChannelState(content: string): ChannelState | undefined {
+  const read = readState(content);
+  if (!read.ok) return undefined;
+  const { folder, state, defaults, working, unbound, github } = read.value;
   return {
-    bind: { folder: o.folder, state: state as Bind["state"] },
+    bind: { folder, state },
     defaults,
-    working,
-    unbound,
-    github,
+    working: new Set(working.map(({ sender, name }) => refKey({ device: sender, name }))),
+    unbound: unbound === true,
+    github: github === true,
   };
 }
 
@@ -528,7 +523,7 @@ function readFiles(value: unknown): FileInfo[] {
 function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
   const markdown = str(o.markdown);
   switch (kind) {
-    case 1: {
+    case KIND_TEXT: {
       if (o.say === "file")
         return typeof o.title === "string" ? { is: "file", title: o.title } : { is: "unreadable" };
       if (o.say === "image") {
@@ -543,33 +538,33 @@ function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
         ? { is: "unreadable" }
         : { is: "text", markdown, ...(typeof o.say === "string" && { say: o.say }) };
     }
-    case 2:
+    case KIND_PROMPT:
       return typeof o.text === "string" ? { is: "prompt", text: o.text } : { is: "unreadable" };
-    case 3:
+    case KIND_START:
       return { is: "start" };
-    case 4:
+    case KIND_PART:
       return markdown === undefined ? { is: "unreadable" } : { is: "part", markdown };
-    case 5:
+    case KIND_ANSWER:
       return markdown === undefined ? { is: "unreadable" } : { is: "answer", markdown };
-    case 6:
+    case KIND_CUT:
       return { is: "cut", ...(o.why === "removed" && { why: "removed" as const }) };
-    case 7:
+    case KIND_UNREAD:
       return { is: "not-read", ...(o.why === "removed" && { why: "removed" as const }) };
-    case 8:
+    case KIND_STATE:
       return { is: "state" };
-    case 9: {
+    case KIND_REQUEST: {
       const type = isRecord(o.request) ? str(o.request.type) : undefined;
       return typeof o.title === "string" && isRecord(o.request)
         ? { is: "request", title: o.title, ...(type !== undefined && { type }), json: text }
         : { is: "unreadable" };
     }
-    case 10: {
+    case KIND_REPLY: {
       const type = isRecord(o.answer) ? str(o.answer.type) : undefined;
       return isRecord(o.answer)
         ? { is: "reply", ...(type !== undefined && { type }), json: text }
         : { is: "unreadable" };
     }
-    case 11: {
+    case KIND_EDIT: {
       if (isRecord(o.task)) {
         const fields = readLine(o.task);
         return fields ? { is: "line-edit", fields } : { is: "unreadable" };
@@ -581,14 +576,14 @@ function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
         ...(markdown !== undefined && { markdown }),
       };
     }
-    case 12:
+    case KIND_BUILD:
       return { is: "build" };
-    case 13:
+    case KIND_PROFILE:
       return { is: "profile" };
-    case 14:
-    case 15:
-    case 16:
-    case 17:
+    case KIND_CHANNEL_NAME:
+    case KIND_PERSON_NAME:
+    case KIND_DEVICE_NAME:
+    case KIND_ARRANGEMENT:
       return { is: "naming" };
     default:
       return { is: "unreadable" };
@@ -597,10 +592,12 @@ function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
 
 /** The link's tag of a field message, with the value of `content`; `undefined` for a tag that names no slot. */
 function readFieldTag(tag: unknown, content: string | undefined): MessageField | undefined {
-  if (!isRecord(tag) || !FIELD_SLOTS.includes(tag.slot as FieldSlot)) return undefined;
-  const slot = tag.slot as FieldSlot;
+  if (!isRecord(tag)) return undefined;
+  const slot = FIELD_SLOTS.find((known) => known === tag.slot);
+  if (!slot) return undefined;
   const kind = tag.senderKind === "app" || tag.senderKind === "bot" ? tag.senderKind : undefined;
-  const value = content === undefined ? undefined : readFieldContent(slot, content);
+  const read = content === undefined ? undefined : readField(slot, content);
+  const value = read?.ok ? read.value : undefined;
   return {
     slot,
     ...(kind && { senderKind: kind }),
@@ -634,16 +631,19 @@ export function readMessage(view: unknown): Message | undefined {
   const k = kind as number;
   const re = readRef(view.re);
   const to = readBytesId(view.to, 32);
-  const defaults = k === 1 ? readChoice(fields?.defaults) : undefined;
-  const settings = k === 1 ? readThreadSettings(fields?.settings) : undefined;
-  const bind = k === 1 ? readBind(fields?.bind) : undefined;
+  const defaults = k === KIND_TEXT ? defaultsOf(fields?.defaults) : undefined;
+  const line = k === KIND_TEXT ? settingsOf(fields?.settings) : undefined;
+  const settings = line && threadSettings(line);
+  const bind = k === KIND_TEXT ? readBind(fields?.bind) : undefined;
   const answers =
-    k === 1 && typeof fields?.answers === "string" ? refOfKey(fields.answers) : undefined;
-  const sessionText = k === 1 && fields ? readSessionText(fields) : undefined;
-  // The codec's `JSON.parse` refuses a leading byte order mark, which the system's reader skips.
+    k === KIND_TEXT && typeof fields?.answers === "string" ? refOfKey(fields.answers) : undefined;
+  const sessionText = k === KIND_TEXT && fields ? readSessionText(fields) : undefined;
+  // The codec reads the text itself: it skips a key it does not know however deep that nests, where `parseObject` gives the whole
+  // body up, so a state that reads has opened.
   const channelState =
-    k === 8 && fields && !bytes?.startsWith(BYTE_ORDER_MARK) ? readChannelState(fields) : undefined;
-  const modified = k === 5 ? jsonNumber(fields?.modified) : undefined;
+    k === KIND_STATE && bytes !== undefined ? readChannelState(bytes) : undefined;
+  const opened = fields ?? (channelState && {});
+  const modified = k === KIND_ANSWER ? jsonNumber(fields?.modified) : undefined;
   const field = readFieldTag(view.field, bytes);
   return {
     item: "message",
@@ -657,20 +657,20 @@ export function readMessage(view: unknown): Message | undefined {
     ...(to !== undefined && { to }),
     ...(re && { re }),
     ...(thread !== undefined && { thread }),
-    body: fields && bytes !== undefined ? bodyOf(k, fields, bytes) : { is: "unreadable" },
-    opened: fields !== undefined,
+    body: opened && bytes !== undefined ? bodyOf(k, opened, bytes) : { is: "unreadable" },
+    opened: opened !== undefined,
     // The body writes its files by blob id, so the order the owner placed the images in is the content's `images`.
-    files: k === 2 || k === 1 ? placed(held, fields) : held,
-    noSession: k === 5 && fields?.session === false,
+    files: k === KIND_PROMPT || k === KIND_TEXT ? placed(held, fields) : held,
+    noSession: k === KIND_ANSWER && fields?.session === false,
     ...(bind && { bind }),
     ...(channelState && { channelState }),
     ...(sessionText && { sessionText }),
-    control: k === 2 && holdsControl(fields, thread !== undefined),
+    control: k === KIND_PROMPT && holdsControl(fields, thread !== undefined),
     ...(defaults && { defaults }),
     ...(settings && { settings }),
     ...(answers && { answers }),
-    open: k === 2 && fields?.open === true,
-    ...(k === 2 && typeof fields?.panel === "string" && { panel: fields.panel }),
+    open: k === KIND_PROMPT && fields?.open === true,
+    ...(k === KIND_PROMPT && typeof fields?.panel === "string" && { panel: fields.panel }),
     ...(modified !== undefined && { modified }),
     ...(field && { field }),
   };

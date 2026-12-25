@@ -1,15 +1,11 @@
 /**
- * What a set-up window reads: a page's reading and link. The form window holds neither, so its entry starts to hear the link before the
- * first render: the device list, the light and the present bots are told once, when the page has loaded. A phone's page imports the same
- * forms and gives them its own. The reading, which holds the channels' text, is made for a set-up alone.
+ * What a set-up reads of the page it is drawn in: a view over that page's reading and link, which the form window makes for itself
+ * (`form/world.ts`) and the phone's page from its own stores.
  */
-import { useContext } from "react";
-import { FormScreen } from "../../form/frame.ts";
-import { host } from "../../form/host.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
-import { type ReadingStore, startReading } from "../../shared/reading/store.ts";
-import { followThreadLink, held, type ThreadLink } from "../../shell/state.ts";
-import { FIRST_LIGHT } from "../../sidebar/model/light.ts";
+import type { ReadingStore } from "../../shared/reading/store.ts";
+import { joined } from "../../shared/store.ts";
+import type { ThreadLink } from "../../shell/state.ts";
 import type { SetupWorld } from "./model.ts";
 import type { SetupDoor } from "./run.ts";
 
@@ -32,48 +28,6 @@ export function worldOver(
       }
       return seen.world;
     },
-    subscribe(listener) {
-      const offs = [reading.subscribe(listener), link.subscribe(listener)];
-      return () => {
-        for (const off of offs) off();
-      };
-    },
+    subscribe: joined(reading, link),
   };
 }
-
-let heard: ReturnType<typeof held<ThreadLink>> | undefined;
-
-/** The window's link, heard from the first call on. */
-export function followWorld() {
-  if (!heard) {
-    heard = held<ThreadLink>({ light: FIRST_LIGHT });
-    followThreadLink(host, heard.put);
-  }
-  return heard;
-}
-
-/** The window's own reading, with the messages, and the link asked to say again what it told before this window was there. */
-export function openWorld(): SetupDoor["world"] {
-  const link = followWorld();
-  const reading = startReading(
-    {
-      onReading: host.onReading,
-      // The list may have come before the form was drawn.
-      onDevices: (listener) => {
-        const { devices } = link.get();
-        if (devices) listener(devices);
-        return host.onDevices(listener);
-      },
-      page: host.page,
-      floor: host.floor,
-      drop: host.drop,
-    },
-    { messages: true, pages: false },
-  );
-  // A link that cannot answer leaves the window with what the link says from now on.
-  void host.sync().catch(() => {});
-  return worldOver(reading, link);
-}
-
-/** What opens a form's reading: the screen's, else the window's own. */
-export const useOpenWorld = () => useContext(FormScreen)?.openWorld ?? openWorld;

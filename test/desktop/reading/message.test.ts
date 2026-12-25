@@ -1062,6 +1062,54 @@ test("a channel's state is read as the codec reads it, and a byte order mark ref
   );
 });
 
+test("the defaults of a bot's answer are read as its state's: a model past 128 characters or a hidden one leaves them unread", () => {
+  const content = {
+    say: "notice",
+    markdown: "Bound this channel to `/srv/demo`.",
+    bind: { folder: "/srv/demo", state: "usable", applied: true },
+    defaults: { model: "x".repeat(128), effort: "e".repeat(32), mode: "plan" },
+  };
+  assert.deepEqual(read({ kind: 1, text: content }).defaults, content.defaults, "at the limits");
+  for (const [name, defaults] of Object.entries({
+    "a model of 129": { ...content.defaults, model: "x".repeat(129) },
+    "an effort of 33": { ...content.defaults, effort: "e".repeat(33) },
+    "an advisor of 129": { ...content.defaults, advisor: "x".repeat(129) },
+    "a model with an invisible code point": { ...content.defaults, model: "a\u200bb" },
+  })) {
+    const message = read({ kind: 1, text: { ...content, defaults } });
+    assert.equal(message.defaults, undefined, name);
+    // The rest of the answer is read as before: the bot's words and the folder.
+    assert.equal(message.bind?.folder, "/srv/demo", name);
+    assert.equal(message.body.is, "text", name);
+  }
+});
+
+test("a channel's state is read whatever an unknown key holds, as the codec reads it, though its body nests past 512 levels", () => {
+  const state = {
+    folder: "/srv/demo",
+    state: "usable",
+    defaults: { model: "opus", effort: "high", mode: "normal" },
+    working: [],
+  };
+  const nested = (body: object, levels: number) =>
+    `${JSON.stringify(body).slice(0, -1)},"later":${"[".repeat(levels)}0${"]".repeat(levels)}}`;
+  const message = read({ kind: 8, text: nested(state, 600) });
+  assert.equal(message.channelState?.bind.folder, "/srv/demo");
+  assert.equal(message.opened, true);
+  assert.deepEqual(message.body, { is: "state" });
+  // A state that does not read stays as any body so nested: it did not open.
+  const unread = read({ kind: 8, text: nested({ ...state, folder: "" }, 600) });
+  assert.equal(unread.channelState, undefined);
+  assert.equal(unread.opened, false);
+  assert.deepEqual(unread.body, { is: "unreadable" });
+  // A hostile depth is read or refused, never thrown at.
+  assert.doesNotThrow(() => read({ kind: 8, text: nested(state, 100_000) }));
+  assert.equal(read({ kind: 8, text: nested(state, 100_000) }).opened, true);
+  assert.equal(read({ kind: 8, text: nested(state, 1_000_000) }).kind, 8);
+  // A kind 1 so nested stays unread.
+  assert.equal(read({ kind: 1, text: nested({ markdown: "x" }, 600) }).opened, false);
+});
+
 test("a body with a byte order mark is read for any kind but 8's state", () => {
   const message = read({ kind: 1, text: `${BOM}${JSON.stringify({ markdown: "hi" })}` });
   assert.deepEqual(message.body, { is: "text", markdown: "hi" });

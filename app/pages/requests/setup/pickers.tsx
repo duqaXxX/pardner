@@ -9,7 +9,8 @@ import {
   type SessionChoice,
   type Switches,
 } from "../../shared/reading/session-settings.ts";
-import { ADVISOR_HINT, type PickersView } from "./model.ts";
+import type { PickersView } from "./choice.ts";
+import { ADVISOR_HINT } from "./model.ts";
 import "./setup.css";
 
 /** The two controls: each a pair of segments, off first. */

@@ -1,7 +1,7 @@
 /**
  * The set-up window of a bot in a channel (P6, unit U0): the window that sends `/bind` and what new
  * threads start with (`/model`, `/effort`, `/advisor`, `/plan`, `/bypass`), so it is bound to the channel
- * and bot it was opened with and may send those words and nothing else; what it tells the composing windows (`setup:step`, `setup:changed`); and who may open
+ * and bot it was opened with and may send those words and nothing else; the steps it sends (`setup:step`); and who may open
  * it. Each refusal has its own case, here against the contract and the router; the one form window of
  * the main process is `form-window.window.ts`'s.
  */
@@ -11,9 +11,6 @@ import {
   bindingOf,
   type Channel,
   type Content,
-  EVENT_METHODS,
-  EVENT_STATE,
-  type Events,
   REQUESTS,
   senderMayCall,
   WINDOWS,
@@ -46,17 +43,9 @@ const OTHERS: Form[] = [
 ];
 /** What the form kind could send before the set-up was bound: the other forms keep each. */
 const FORM_REQUESTS = [
-  ...["channels:create", "channels:alone", "channels:own-alone-named", "channels:set-name"],
-  ...[
-    "channels:delete",
-    "bots:set-note",
-    "bots:set-card",
-    "dialog:open",
-    "window:fit",
-    "link:sync",
-  ],
-  ...["window:content", "window:close", "menu:pop", "clipboard:write", "link:open", "prefs:get"],
-  ...["channels:send", "channels:delete-messages", "channels:acknowledge"],
+  ...["channels:create", "channels:set-name", "channels:send"],
+  ...["bots:set-note", "bots:set-card", "dialog:open", "window:fit", "link:sync"],
+  ...["window:content", "window:close", "prefs:get"],
 ] as Channel[];
 
 const message = (text: string, over: Record<string, unknown> = {}) => ({
@@ -212,7 +201,7 @@ test("a set-up's window is refused a word that is not that one shape", () => {
 test("a set-up's window sends its step, its words and what a window needs, and no other request", () => {
   const allowed = [
     ...["setup:step", "link:sync", "window:fit", "channels:send"],
-    ...["window:content", "window:close", "menu:pop", "clipboard:write", "link:open", "prefs:get"],
+    ...["window:content", "window:close", "prefs:get"],
   ];
   for (const channel of Object.keys(REQUESTS) as Channel[]) {
     const arguments_ = channel === "channels:send" ? [message("/plan on")] : goods(channel);
@@ -300,15 +289,6 @@ test("setup:step takes one of three words and nothing the main process knows by 
   assert.deepEqual(senders, ["form", "phone"]);
 });
 
-test("setup:changed is heard by the windows that compose, and is no state", () => {
-  assert.equal(EVENT_METHODS["setup:changed"], "onSetupChanged");
-  assert.equal(EVENT_STATE["setup:changed"], false);
-  const hearers = (Object.keys(WINDOWS) as WindowKind[]).filter((kind) =>
-    (WINDOWS[kind].hears as readonly string[]).includes("setup:changed"),
-  );
-  assert.deepEqual(hearers, ["main", "composer", "thread", "phone"]);
-});
-
 // Through the router
 
 function harness() {
@@ -323,32 +303,13 @@ function harness() {
     main: table("main") as unknown as MainHandlers,
     link: table("link") as unknown as LinkInterface,
   });
-  const sent: { id: number; channel: string; payload: unknown }[] = [];
-  const destroyed = new Map<number, () => void>();
-  const loaded = new Map<number, () => void>();
   let next = 1;
   const open = (kind: WindowKind, content?: Content) => {
     const id = next++;
-    router.add(
-      {
-        id,
-        send: (channel, payload) => sent.push({ id, channel, payload }),
-        once: (_event, listener) => destroyed.set(id, listener),
-        on: (_event, listener) => loaded.set(id, listener),
-      },
-      kind,
-      content,
-    );
+    router.add({ id, send: () => {}, once: () => {}, on: () => {} }, kind, content);
     return { id, origin: WINDOWS[kind].origin as string | undefined };
   };
-  return {
-    router,
-    heard,
-    sent,
-    open,
-    close: (id: number) => destroyed.get(id)?.(),
-    load: (id: number) => loaded.get(id)?.(),
-  };
+  return { router, heard, open };
 }
 
 test("the router holds a set-up's window to its binding, and gives its handler the channel and bot", async () => {
@@ -393,37 +354,4 @@ test("setup:step is refused to every window that is no set-up", async () => {
       /refused: setup:step \(not allowed\)/,
     );
   assert.deepEqual(h.heard, []);
-});
-
-test("a set-up's window that closes is told to the composing windows, with its channel and bot", () => {
-  const h = harness();
-  const kinds = (Object.keys(WINDOWS) as WindowKind[]).map((kind) => ({ kind, ...h.open(kind) }));
-  const others = [...OTHERS.map(form), SETTINGS].map((content) => h.open("form", content));
-  const window = h.open("form", setUp(ID, OTHER, "change"));
-  for (const other of others) h.close(other.id);
-  assert.deepEqual(h.sent, [], "another form that closes says nothing");
-  h.close(window.id);
-  const hearers = kinds.filter(({ kind }) =>
-    ["main", "composer", "thread", "phone"].includes(kind),
-  );
-  assert.deepEqual(
-    h.sent,
-    hearers.map(({ id }) => ({
-      id,
-      channel: "setup:changed",
-      payload: { ...BOUND_TO, step: "closed" },
-    })),
-  );
-});
-
-test("a window loaded after a step hears none of it", () => {
-  const h = harness();
-  const window = h.open("form", setUp());
-  const changed: Events["setup:changed"] = { ...BOUND_TO, step: "started" };
-  h.router.deliver("setup:changed", changed);
-  h.router.deliver("setup:changed", { ...BOUND_TO, step: "done" });
-  h.close(window.id);
-  h.sent.length = 0;
-  for (const kind of ["main", "composer"] as const) h.load(h.open(kind).id);
-  assert.deepEqual(h.sent, []);
 });

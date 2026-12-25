@@ -109,7 +109,7 @@ test("a reply queued behind the start is dropped while the thread is marked gone
 test("a thread held by a delete is not marked gone; a gone one is, until freed", async (t) => {
   const world = await MessagesWorld.make(t);
   const ref = await world.opened();
-  assert.equal(world.sessions.hold(ref.channel, ref.thread), true);
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
   assert.equal(world.sessions.gone(ref.channel, ref.thread), false);
   world.sessions.free(ref.channel, ref.thread);
   assert.equal(world.sessions.holdGone(ref.channel, ref.thread), true);
@@ -229,7 +229,7 @@ test("a start that fails while the thread is being forgotten tells nothing [CR2-
   await assertForgotten(world, ref);
 });
 
-test("a thread deleted with /delete-thread while its start's model command runs tells nothing [CR2-3]", async (t) => {
+test("a thread the chat reports deleted while its start's model command runs tells nothing [CR2-3]", async (t) => {
   t.mock.method(logger, "info", () => {});
   const { world, ref, sending, gate } = await stuckModelCommand(t);
   const before = world.inChannel();

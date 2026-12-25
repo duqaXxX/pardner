@@ -10,11 +10,8 @@ import fs from "node:fs";
 import { dirname, join } from "node:path";
 import type { ForkSource } from "../agent/seam.ts";
 import type { SessionStatus, ThreadRef } from "../chat/seam.ts";
-import { getLogger } from "../log.ts";
-import { errorName } from "../values.ts";
+import { errorCode, isRecord } from "../values.ts";
 import type { Choice } from "./setup.ts";
-
-export const logger = getLogger("pardner.core.state");
 
 // A thread with no session id that was opened longer ago than this never finished its first
 // turn: `prune` drops it. When it was opened is the chat's to say (`ChatProvider.openedAt`).
@@ -42,16 +39,10 @@ export interface StateModules {
 }
 
 /**
- * What an observer is told after a write: the threads it touched, as a set (no order, no
- * repeats).
- */
-export type SessionsChange = (changed: readonly ThreadRef[]) => void;
-
-/**
  * What a request message is, one word stored beside its id for the crash repair: a question or an
  * approval of a turn, the same-folder hold, the confirmation of a shell command. `setup` is only
  * an older daemon's leftover (its setup form, which no daemon asks any more) that the repair
- * withdraws.
+ * withdraws. Nothing tells `hold` from `shell` any more: both are words of the file on disk.
  */
 export type RequestKind = "question" | "approval" | "setup" | "hold" | "shell";
 
@@ -62,16 +53,6 @@ export type RequestKind = "question" | "approval" | "setup" | "hold" | "shell";
  */
 export function asksInTurn(kind: RequestKind | undefined): boolean {
   return kind === "question" || kind === "approval";
-}
-
-/**
- * Whether a request of `kind` waits for the owner's answer, the waits he is told of: a turn's
- * question or approval (`asksInTurn`), or a message of his held back, by another session at work
- * in the folder or by a terminal (`hold`), which he may have sent and left (#163). A shell
- * command's confirmation answers what he has just written.
- */
-export function asksOwner(kind: RequestKind | undefined): boolean {
-  return asksInTurn(kind) || kind === "hold";
 }
 
 const REQUEST_KINDS: ReadonlySet<unknown> = new Set<RequestKind>([
@@ -115,9 +96,9 @@ export interface ThreadState {
   // The root's status while it is working or waiting; cleared once done or error is requested.
   readonly status: SessionStatus | null;
   // The root's status once done or error is requested, cleared when it turns working or waiting
-  // again: what the session index shows for a session with nothing running. Never read by crash
-  // repair. Error stands here next to a kept `status` when an answer never reached the chat: the
-  // root shows the error, and repair still owes the thread its notice.
+  // again: what `/status` shows for a session with nothing running, and what crash repair tells of
+  // before `status`. Error stands here next to a kept `status` when an answer never reached the
+  // chat: the root shows the error, and repair still owes the thread its notice.
   readonly ended: SessionStatus | null;
   // The root's text as the chat showed it before the daemon replaced the root with the session's
   // title (`ChatProvider.titleThread`), kept so that `/status` can still show it: the one piece of
@@ -221,14 +202,6 @@ export function threadState(
   };
 }
 
-/** A `ChannelRecord` bound to `directory`, with no threads unless given; `fields` may give `directory: null` for one unbound. */
-export function channelRecord(
-  directory: string,
-  fields: Partial<ChannelRecord> = {},
-): ChannelRecord {
-  return { directory, last: directory, defaults: null, threads: new Map(), ...fields };
-}
-
 /** state.json exists but cannot be read; the daemon refuses to guess. */
 export class StateError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -273,13 +246,9 @@ class Malformed extends Error {
 
 type Raw = Record<string, unknown>;
 
-function isRaw(value: unknown): value is Raw {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** `value` as an object, or `Malformed` naming `what`. */
 function asRaw(value: unknown, what: string): Raw {
-  if (!isRaw(value)) throw new Malformed(`${what} must be an object`);
+  if (!isRecord(value)) throw new Malformed(`${what} must be an object`);
   return value;
 }
 
@@ -301,19 +270,19 @@ function stringOrNull(value: unknown): string | null {
 
 /** A thread's `fork_of`; one that is not whole is read as none. */
 function parseForkOf(value: unknown): ForkSource | null {
-  if (!isRaw(value)) return null;
+  if (!isRecord(value)) return null;
   const { session_id: session, at } = value;
   return typeof session === "string" && typeof at === "string" ? { session, at } : null;
 }
 
 /** One of a bare fork's flags in `fork_of`: true unless written false. */
 function forkFlag(value: unknown, key: "ran" | "named"): boolean {
-  return !isRaw(value) || value[key] !== false;
+  return !isRecord(value) || value[key] !== false;
 }
 
 /** A thread's `pending_cut`; one that is not whole is read as none. */
 function parsePendingCut(value: unknown): PendingCut | null {
-  if (!isRaw(value)) return null;
+  if (!isRecord(value)) return null;
   const { at, token } = value;
   if (typeof at !== "string" || (token !== null && typeof token !== "string")) return null;
   return { at, token };
@@ -321,15 +290,15 @@ function parsePendingCut(value: unknown): PendingCut | null {
 
 /** A thread's `restart`; one that is not whole is read as none. */
 function parseRestartMark(value: unknown): RestartMark | null {
-  if (!isRaw(value)) return null;
+  if (!isRecord(value)) return null;
   const { tasks, prompts, origins, plan } = value;
   if (typeof tasks !== "string" || !Array.isArray(prompts) || !Array.isArray(origins)) return null;
-  const bypass = isRaw(plan) ? plan.bypass : null;
+  const bypass = isRecord(plan) ? plan.bypass : null;
   return {
     tasks,
     prompts: stringList(prompts),
     origins: stringList(origins),
-    plan: isRaw(plan)
+    plan: isRecord(plan)
       ? { bypass: bypass === "owner" || bypass === "folder" ? bypass : null }
       : null,
   };
@@ -337,7 +306,7 @@ function parseRestartMark(value: unknown): RestartMark | null {
 
 /** The restart notice a file holds; one that is not whole is read as none, as `update_notice` is. */
 function parseRestartNotice(value: unknown): RestartNotice | null {
-  if (!isRaw(value)) return null;
+  if (!isRecord(value)) return null;
   const { channel, message, version } = value;
   if (typeof channel !== "string" || typeof message !== "string") return null;
   if (version !== null && typeof version !== "string") return null;
@@ -346,7 +315,7 @@ function parseRestartNotice(value: unknown): RestartNotice | null {
 
 /** The restart card a file holds; one that is not whole is read as none. */
 function parseRestartCard(value: unknown): RestartCard | null {
-  if (!isRaw(value)) return null;
+  if (!isRecord(value)) return null;
   const { channel, thread, message } = value;
   if (typeof channel !== "string" || typeof thread !== "string") return null;
   return typeof message === "string" ? { channel, thread, message } : null;
@@ -381,9 +350,9 @@ function requestKinds(
   requests: readonly string[],
 ): Readonly<Record<string, RequestKind>> {
   const kinds: Record<string, RequestKind> = {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return kinds;
+  if (!isRecord(value)) return kinds;
   for (const id of requests) {
-    const kind: unknown = Object.hasOwn(value, id) ? (value as Raw)[id] : undefined;
+    const kind: unknown = Object.hasOwn(value, id) ? value[id] : undefined;
     if (REQUEST_KINDS.has(kind)) kinds[id] = kind as RequestKind;
   }
   return kinds;
@@ -436,7 +405,7 @@ const MODES: ReadonlySet<unknown> = new Set(["normal", "plan", "bypass"]);
 
 /** A channel's `defaults`; one that is not whole is read as none. */
 function parseDefaults(value: unknown): Choice | null {
-  if (!isRaw(value)) return null;
+  if (!isRecord(value)) return null;
   const { model, effort, mode, bypass, advisor } = value;
   return typeof model === "string" && typeof effort === "string" && MODES.has(mode)
     ? {
@@ -522,27 +491,6 @@ export function threadsAtWork(path: string): {
 export const stopWaits = (found: { waitingPid: number | null }, pid: number | null): boolean =>
   pid !== null && found.waitingPid === pid;
 
-/**
- * What the session index (the chat's sessions page) and the channels' line show of `threads`: a write that
- * leaves this unchanged is not announced to `StateStore.onSessionsChange`.
- */
-function shown(threads: ReadonlyMap<string, ThreadState>): Map<string, string> {
-  return new Map(
-    // Whether the thread asks the owner (`asksOwner`), which the channel's line shows: a request
-    // can change it while the root's status stays waiting, and a turn's request is written after
-    // its status.
-    [...threads].map(([id, t]) => [
-      id,
-      JSON.stringify([
-        t.sessionId,
-        t.status,
-        t.ended,
-        Object.values(t.requestKinds).some(asksOwner),
-      ]),
-    ]),
-  );
-}
-
 /** The text Python's `json.dump(data, f, indent=2)` writes: ASCII only, no trailing newline. */
 function dumpJson(data: unknown): string {
   // `JSON.stringify` differs from `ensure_ascii=True` only in leaving DEL and everything from
@@ -559,8 +507,6 @@ function threadKey(channelId: string, threadId: string): string {
 }
 
 export interface StateStoreOptions {
-  /** Where a warning goes; ids and error names only, never message content. */
-  warn?: (message: string) => void;
   /**
    * The agent and the chat running now. A file written for others, or before the names were
    * written (versions 1 and 2), is refused (`StateError`) and never touched.
@@ -577,14 +523,9 @@ export interface StateStoreOptions {
 /** In-memory copy of state.json, written atomically on every change. */
 export class StateStore {
   private readonly path: string;
-  private readonly warn: (message: string) => void;
   private readonly sync: (fd: number) => void;
   private channelsById: Map<string, ChannelRecord>;
   private readonly modules: StateModules;
-  // Called after a write that changed which channels are bound, which threads exist, the
-  // session one holds, or a root's status: what the session index is built from. It is
-  // given the (channelId, threadId) of each thread the write touched. Never while loading.
-  onSessionsChange: SessionsChange | null = null;
   // The top-level keys beside `channels`, each absent from the file while null. Additive like
   // `bypass_off`, so the file stays at its version and code that does not know one ignores it.
   private readonly top: {
@@ -604,7 +545,6 @@ export class StateStore {
 
   constructor(path: string, options: StateStoreOptions) {
     this.path = path;
-    this.warn = options.warn ?? ((message) => logger.warning(message));
     this.modules = options.modules;
     this.sync = options.sync ?? fs.fsyncSync;
     this.channelsById = this.load();
@@ -615,7 +555,7 @@ export class StateStore {
     return this.top.told;
   }
 
-  /** Remembers that the owner was told of `version`; no session changes, so the index is not told. */
+  /** Remembers that the owner was told of `version`. */
   setUpdateNotice(version: string): void {
     this.setTop("told", version);
   }
@@ -665,7 +605,7 @@ export class StateStore {
     this.setTop("waitingPid", pid);
   }
 
-  /** One top-level key: written, or left as it was when the write fails. No session changes, so the index is not told. */
+  /** One top-level key: written, or left as it was when the write fails. */
   private setTop<K extends keyof StateStore["top"]>(key: K, value: StateStore["top"][K]): void {
     const before = this.top[key];
     if (before === value) return;
@@ -715,7 +655,6 @@ export class StateStore {
       threads: current?.threads ?? new Map(),
     });
     this.save();
-    if (current === undefined) this.announce(); // a new channel in the session index; a rebind changes no row
   }
 
   /**
@@ -743,16 +682,9 @@ export class StateStore {
 
   /** Forget a channel: its binding and every thread in it. A no-op for one that is not bound. */
   removeChannel(channelId: string): void {
-    const channel = this.channelsById.get(channelId);
-    if (channel === undefined) return;
-    this.channelsById.delete(channelId);
+    if (!this.channelsById.delete(channelId)) return;
     if (this.top.card?.channel === channelId) this.top.card = null;
     this.save();
-    this.announce(
-      [...channel.threads.keys()].map(
-        (threadId): ThreadRef => ({ channel: channelId, thread: threadId }),
-      ),
-    );
   }
 
   /**
@@ -1066,9 +998,9 @@ export class StateStore {
   /**
    * Remove a no-session thread that `openedAt` says was opened more than `ONE_DAY` before `now`
    * (one it cannot date is kept). A thread with a session id is never removed here, whether or
-   * not the agent still lists the session: its messages remain in the chat, and the Home lists
-   * it from this file. `keep` names the (channelId, threadId) to leave alone whatever they look
-   * like: the threads with a live session. Returns the entries removed, each with why.
+   * not the agent still lists the session: its messages remain in the chat. `keep` names the
+   * (channelId, threadId) to leave alone whatever they look like: the threads with a live
+   * session. Returns the entries removed, each with why.
    */
   prune(openedAt: OpenedAt, now: number, keep: Iterable<ThreadRef> = []): Pruned[] {
     const kept = new Set([...keep].map((ref) => threadKey(ref.channel, ref.thread)));
@@ -1099,16 +1031,8 @@ export class StateStore {
       );
     }
     if (removed.length > 0) {
-      const gone: ThreadRef[] = [];
-      for (const [channelId, channel] of this.channelsById) {
-        const after = updated.get(channelId)?.threads;
-        for (const threadId of channel.threads.keys()) {
-          if (!after?.has(threadId)) gone.push({ channel: channelId, thread: threadId });
-        }
-      }
       this.channelsById = updated;
       this.save();
-      this.announce(gone);
     }
     return removed;
   }
@@ -1122,24 +1046,6 @@ export class StateStore {
     const channel = this.channelsById.get(channelId) as ChannelRecord;
     this.channelsById.set(channelId, { ...channel, threads });
     this.save();
-    const before = shown(channel.threads);
-    const after = shown(threads);
-    const changed: ThreadRef[] = [];
-    for (const threadId of new Set([...before.keys(), ...after.keys()])) {
-      if (before.get(threadId) !== after.get(threadId))
-        changed.push({ channel: channelId, thread: threadId });
-    }
-    if (changed.length > 0) this.announce(changed);
-  }
-
-  /** The write is already on disk: an observer that fails must not fail its caller. */
-  private announce(changed: readonly ThreadRef[] = []): void {
-    if (this.onSessionsChange === null) return;
-    try {
-      this.onSessionsChange(changed);
-    } catch (error) {
-      this.warn(`the session index was not told of a change: ${errorName(error)}`);
-    }
   }
 
   private load(): Map<string, ChannelRecord> {
@@ -1147,7 +1053,7 @@ export class StateStore {
     try {
       bytes = fs.readFileSync(this.path);
     } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return new Map();
+      if (errorCode(error) === "ENOENT") return new Map();
       throw error;
     }
     let channels: Map<string, ChannelRecord>;
@@ -1177,9 +1083,7 @@ export class StateStore {
       const unreadable =
         error instanceof SyntaxError ||
         error instanceof Malformed ||
-        (error instanceof TypeError &&
-          "code" in error &&
-          error.code === "ERR_ENCODING_INVALID_ENCODED_DATA");
+        (error instanceof TypeError && errorCode(error) === "ERR_ENCODING_INVALID_ENCODED_DATA");
       if (!unreadable) throw error;
       throw new StateError(`${this.path} cannot be read (${error.message}); fix or delete it`, {
         cause: error,
@@ -1304,11 +1208,7 @@ export class StateStore {
       try {
         fs.unlinkSync(tmp);
       } catch (unlinkError) {
-        if (
-          !(unlinkError instanceof Error && "code" in unlinkError && unlinkError.code === "ENOENT")
-        ) {
-          throw unlinkError;
-        }
+        if (errorCode(unlinkError) !== "ENOENT") throw unlinkError;
       }
       throw error;
     }

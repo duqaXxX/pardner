@@ -2,31 +2,28 @@
  * A file's own window: the viewer over the bytes and the header the card held, taken once for each open, with zoom, Save and
  * Quick Look, titled by the file's name. It asks the bot nothing. Escape closes it; with nothing to show, as after a reload, it closes.
  */
-import { createRoot } from "react-dom/client";
-import type { HostApi } from "../../host-interface.ts";
 import { FileViewer } from "../panels/viewer/viewer.tsx";
 import { windowHeader } from "../panels/viewer/window-content.ts";
 import { closesOnEscape } from "../shared/escape.ts";
+import { closeWindow, hostOf } from "../shared/host.ts";
+import { TextHost } from "../shared/markdown/host.ts";
 import { shown } from "../shared/markdown/marks.ts";
-import { showAppearance } from "../shared/theme.ts";
+import { pageRoot } from "../shared/page.ts";
+import { followPrefs } from "../shared/theme.ts";
 import "../shared/tokens.css";
 import "../shared/fonts.css";
 import "../shared/base.css";
 
-declare const window: { host: HostApi };
-const { host } = window;
+const host = hostOf<"file">();
 
-const close = () => void host.closeWindow().catch(() => {});
+const close = () => closeWindow(host);
 
 // The app's appearance. The answer and the events come in the order the main process sends them.
-host.onPrefs(showAppearance);
-void host.prefs().then(showAppearance);
+followPrefs(host);
 
 closesOnEscape(close);
 
-const root = document.getElementById("root");
-if (root === null) throw new Error("the page has no #root element");
-const page = createRoot(root);
+const page = pageRoot();
 const asked = host.windowContent();
 
 /** Draws the file as the main process holds it for this window; false with nothing held to draw. */
@@ -38,12 +35,14 @@ async function draw(): Promise<boolean> {
   const type = content.source.is === "sent" ? content.source.type : "application/octet-stream";
   document.title = shown(name);
   page.render(
-    <div className="pd-file-window">
-      <FileViewer
-        view={{ header: windowHeader(content.source, held), file: { bytes, name, type } }}
-        host={host}
-      />
-    </div>,
+    <TextHost value={host}>
+      <div className="pd-file-window">
+        <FileViewer
+          view={{ header: windowHeader(content.source, held), file: { bytes, name, type } }}
+          host={host}
+        />
+      </div>
+    </TextHost>,
   );
   return true;
 }

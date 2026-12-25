@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import type { Content } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { count, rect } from "../rows/page.ts";
+import { WIDE } from "../table/wide.ts";
 import { problems } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { hostileTexts } from "../window/pages/hostile-texts.ts";
@@ -151,5 +152,18 @@ test("hostile text in the title and the output makes no element that runs or loa
     0,
   );
   assert.deepEqual(await page.eval("globalThis.__hits"), []);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a wide table scrolls in its card: the reply window opens no table's window", async () => {
+  await reply(WIDE);
+  await frames(page);
+  assert.equal(await count(page, ".pd-md-table-open"), 0);
+  assert.equal(
+    await page.eval(
+      "((c) => c.scrollWidth > c.clientWidth)(document.querySelector('.pd-md-table'))",
+    ),
+    true,
+  );
   assert.deepEqual(await problems(page), []);
 });

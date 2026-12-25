@@ -42,7 +42,6 @@ The sections of this page:
 | `SDKControlGetContextUsageResponse.skills` | `skillFrontmatter` | field | info.ts: loadedContext | package | none |
 | `SDKControlGetContextUsageResponse.skills.skillFrontmatter[]` | `name` | field | info.ts: loadedContext | package | none |
 | `SDKControlGetContextUsageResponse.skills.skillFrontmatter[]` | `source` | field | info.ts: loadedContext | package | none |
-| `SDKControlGetContextUsageResponse.skills.skillFrontmatter[]` | `tokens` | field | info.ts: loadedContext | package | none |
 | `SDKControlGetUsageResponse` | `rate_limits` | field | usage-structured.ts: structuredUsage | package | P51 |
 | `SDKControlGetUsageResponse` | `rate_limits_available` | field | usage-structured.ts: structuredUsage | package | P51 |
 | `SDKControlGetUsageResponse.rate_limits` | `five_hour` | field | usage-structured.ts: structuredUsage | package | P51 |

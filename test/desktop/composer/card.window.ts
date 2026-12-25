@@ -298,6 +298,47 @@ test("a refused send says why in the notice, over the field, which its button cl
   assert.equal((await calls(page, "sendDraft")).length, 0);
 });
 
+test("an update's words stand in the notice after the bot's name, under a refusal of the page's own; only their own close tells the main process", async () => {
+  const talk = await show();
+  const place = { channel: talk.channel.id };
+  const said = "runs pardner 0.17.0, and 0.18.0 is out. Update it in Settings, About.";
+  const update = { bot: "03".repeat(32), words: said };
+  const shownWords = () => texts(".pd-composer-notice p");
+  await page.emit("composer:changed", { place, state: { ...DRAFT, update } });
+  await page.until(`document.querySelector(".pd-composer-notice") !== null`);
+  // A bot with no name is written by its short id; its name takes the place once the page reads it.
+  assert.deepEqual(await shownWords(), [`03030303 ${said}`]);
+  await page.emit("link:reading", {
+    is: "profile",
+    value: {
+      do: "profile",
+      bot: new Uint8Array(32).fill(3),
+      profile: { name: "mini", models: [] },
+    } as unknown as Json,
+  });
+  await page.until(
+    `document.querySelector(".pd-composer-notice p").textContent.startsWith("mini ")`,
+  );
+  const words = `mini ${said}`;
+  assert.deepEqual(await shownWords(), [words]);
+  // A key leaves them, and a refusal of the page's own covers them.
+  await typed("/status");
+  assert.deepEqual(await shownWords(), [words]);
+  await page.click(SEND);
+  await page.until(
+    `document.querySelector(".pd-composer-notice p").textContent.startsWith("Mention a bot")`,
+  );
+  await page.click('[aria-label="Close notice"]');
+  assert.deepEqual(await shownWords(), [words]);
+  assert.equal((await calls(page, "closeUpdate")).length, 0);
+  await page.click('[aria-label="Close notice"]');
+  assert.deepEqual(await called("closeUpdate"), [{ place }]);
+  // The main process tells the place without them.
+  await page.emit("composer:changed", { place, state: DRAFT });
+  await page.until(`document.querySelector(".pd-composer-notice") === null`);
+  assert.deepEqual(await problems(), []);
+});
+
 test("a composer that is not ready says why, is dimmed, and offers nothing but its notice", async () => {
   await show({ unread: true, expand: true });
   assert.equal(await page.text(".pd-composer-line"), "Reading your devices…");
@@ -1177,7 +1218,7 @@ test("the images are tiles in a row above the field, each numbered by its place 
     ["pd-composer-image", "pd-composer-image", "pd-composer-image", "pd-file-chip"],
   );
   assert.deepEqual(await texts(".pd-composer-image-number"), ["1", "2", "3"]);
-  assert.deepEqual(await texts(".pd-file-name"), ["plan.pdf"]);
+  assert.deepEqual(await texts(".pd-file-chip-name"), ["plan.pdf"]);
   assert.deepEqual(
     await page.eval("[...document.querySelectorAll('.pd-composer-image-thumb')].map((i) => i.alt)"),
     ["a.png, number 1", "b.png, number 2"],

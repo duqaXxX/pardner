@@ -13,6 +13,7 @@ import { hostileTexts } from "../window/pages/hostile-texts.ts";
 import { testPages } from "../window/pages.ts";
 import { calls, frames, PREFS } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
+import { grid, row, WORD } from "./wide.ts";
 
 let page: Page;
 before(async () => {
@@ -22,14 +23,6 @@ after(() => page.close());
 
 const SCROLL = ".pd-table-scroll";
 const COPY = ".pd-table-foot button";
-
-const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
-function grid(columns: number, cell: string, rows = 3): string {
-  const header = Array.from({ length: columns }, (_, n) => `h${n}`);
-  const body = Array.from({ length: rows - 1 }, () => row(Array(columns).fill(cell)));
-  return [row(header), row(Array(columns).fill("---")), ...body].join("\n");
-}
-const WORD = "abcdefghijklmnopqrst";
 
 /** The window of `content`, with its page run up to its drawing. */
 async function load(content: Content | null, fixtures: Fixtures = {}) {

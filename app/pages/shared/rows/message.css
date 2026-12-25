@@ -64,9 +64,6 @@
 
 /* The mark and the name of a bot with a description are buttons that open its card, and look as they do without one. */
 .pd-who {
-  padding: 0;
-  border: 0;
-  background: none;
   text-align: start;
 }
 

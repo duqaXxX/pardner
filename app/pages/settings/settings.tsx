@@ -4,18 +4,18 @@
  */
 import { type ReactNode, useEffect } from "react";
 import { Avatar } from "../shared/avatar.tsx";
-import { Gear, Info, Person } from "../sidebar/icons.tsx";
+import { Bell, Gear, Info, Laptop, Network, Person } from "../shared/icons.tsx";
 import { AboutPane } from "./about.tsx";
 import { BotsPane } from "./bots.tsx";
 import { DevicesPane } from "./devices.tsx";
 import { GeneralPane } from "./general.tsx";
 import { host } from "./host.ts";
-import { Bell, Laptop, Network } from "./icons.tsx";
 import { NotificationsPane } from "./notifications.tsx";
 import { ProfilePane } from "./profile.tsx";
 import { RelayPane } from "./relay.tsx";
 import { choosePane, type PaneName, usePane } from "./source.ts";
 import "./settings.css";
+import { closeWindow } from "../shared/host.ts";
 
 /** The panes, in the list's order: each its mark and what draws it, from a file of its own. */
 const PANES: Record<PaneName, { mark: ReactNode; Content: () => ReactNode }> = {
@@ -38,7 +38,7 @@ function useEscape(): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
-      if (document.querySelector("dialog:modal") === null) void host.closeWindow();
+      if (document.querySelector("dialog:modal") === null) closeWindow(host);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

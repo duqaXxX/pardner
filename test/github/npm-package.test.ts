@@ -3,6 +3,7 @@
  * own, with `npm/README.md` as its README, its links pinned to the version's tag.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -95,6 +96,25 @@ function repository(t: { after(fn: () => void): void }, built = true): string {
   }
   return root;
 }
+
+test("the build compiles no test vectors of the protocol into the package", {
+  timeout: 120_000,
+}, () => {
+  // `assemble` copies `dist` whole, so what the build compiles is what npm publishes. The list
+  // also holds a file an import of `src` would pull back past the configuration's `exclude`.
+  const listed = execFileSync(
+    process.execPath,
+    [
+      join(ROOT, "node_modules", "typescript", "bin", "tsc"),
+      "-p",
+      "tsconfig.build.json",
+      "--listFilesOnly",
+    ],
+    { cwd: ROOT, encoding: "utf8", timeout: 100_000 },
+  );
+  assert.match(listed, /src\/protocol\/index\.ts$/m);
+  assert.doesNotMatch(listed, /src\/protocol\/vectors\.ts$/m);
+});
 
 test("the folder holds the package, with npm's README and its version in the links", (t) => {
   const root = repository(t);

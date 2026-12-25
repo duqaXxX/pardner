@@ -85,7 +85,7 @@ export function Numbered({ number, line, url }: { number: number; line: string; 
   const mark = `#${number}`;
   const page = address(url);
   return (
-    <p className="pd-github-line">
+    <p className="pd-github-line pd-one-line">
       {page === undefined ? (
         line
       ) : (
@@ -102,7 +102,7 @@ export function Numbered({ number, line, url }: { number: number; line: string; 
 
 /** The line of a commit: its short sha, then `line`, its author and day. */
 export const Hashed = ({ commit, line }: { commit: GithubCommit; line: string }) => (
-  <p className="pd-github-line">
+  <p className="pd-github-line pd-one-line">
     <span className="pd-github-sha">{shown(commit.sha.slice(0, 7))}</span>
     {line}
   </p>

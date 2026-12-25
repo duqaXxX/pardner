@@ -16,7 +16,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01MJGutPenwisjAow67jmTGs",
       "message": false,
       "name": "ToolSearch",
@@ -41,7 +40,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01MJGutPenwisjAow67jmTGs",
       "message": false,
       "name": "ToolSearch",
@@ -67,7 +65,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
       "kind": "message",
       "message": false,
@@ -95,7 +92,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
       "kind": "message",
       "message": false,
@@ -148,7 +144,6 @@
         "Called {n} tool",
         "Called {n} tools"
        ],
-       "folded": null,
        "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
        "kind": "message",
        "message": false,
@@ -186,7 +181,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
       "kind": "shell",
       "message": false,
@@ -213,7 +207,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
       "kind": "shell",
       "message": false,
@@ -236,7 +229,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-af22137d3f2cf9aa4",
       "message": false,
       "name": "task",
@@ -258,7 +250,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-af22137d3f2cf9aa4",
       "message": false,
       "name": "task",
@@ -303,7 +294,6 @@
         "Ran {n} shell command",
         "Ran {n} shell commands"
        ],
-       "folded": null,
        "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
        "kind": "shell",
        "message": false,
@@ -338,7 +328,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bu05w70lu",
       "message": false,
       "name": "task",
@@ -360,7 +349,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-bu05w70lu",
       "message": false,
       "name": "task",
@@ -424,7 +412,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01MJGutPenwisjAow67jmTGs",
      "message": false,
      "name": "ToolSearch",
@@ -449,7 +436,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01MJGutPenwisjAow67jmTGs",
      "message": false,
      "name": "ToolSearch",
@@ -475,7 +461,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
      "kind": "message",
      "message": false,
@@ -503,7 +488,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
      "kind": "message",
      "message": false,
@@ -553,7 +537,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
      "kind": "shell",
      "message": false,
@@ -580,7 +563,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
      "kind": "shell",
      "message": false,
@@ -608,7 +590,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
      "kind": "message",
      "message": false,
@@ -636,7 +617,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
      "kind": "message",
      "message": false,
@@ -681,7 +661,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
      "kind": "shell",
      "message": false,
@@ -708,7 +687,6 @@
       "Ran {n} shell command",
       "Ran {n} shell commands"
      ],
-     "folded": null,
      "id": "toolu_012CKNu57KhBcSoxaTiGrCsj",
      "kind": "shell",
      "message": false,
@@ -736,7 +714,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
      "kind": "message",
      "message": false,
@@ -764,7 +741,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01WkGwHEw38zhqwH5z9i74kE",
      "kind": "message",
      "message": false,

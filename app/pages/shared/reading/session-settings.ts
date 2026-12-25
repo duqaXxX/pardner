@@ -2,11 +2,11 @@
  * What a session runs with, as the bot says it (session settings design 3.1, 3.3, 3.5): the three values, the model list of a bot's profile,
  * the options a picker offers over them, and the terminal's words that change them.
  */
+import type { FieldSettings } from "../../../../src/protocol/fields.ts";
 import { isRecord } from "./ids.ts";
 
 /** The mode as the bot writes it, one of three; what a person picks is the two `Switches`. `normal` is the one the owner's Claude Code settings give. */
 export type SessionMode = "normal" | "plan" | "bypass";
-const MODES: readonly unknown[] = ["normal", "plan", "bypass"];
 
 /** `default` stands for a model or a level left to the agent. */
 export const DEFAULT_WORD = "default";
@@ -56,16 +56,6 @@ export const threadSwitches = ({ choice, bypass }: ThreadSettings): Switches =>
     ? { plan: true, bypass }
     : { plan: false, bypass: choice.mode === "bypass" };
 
-/** The two switches as one name, for a line that says what new threads start with. */
-export const switchesTitle = ({ plan, bypass }: Switches): string =>
-  plan
-    ? bypass
-      ? "Plan, then bypass permissions"
-      : "Plan"
-    : bypass
-      ? "Bypass permissions"
-      : "Default";
-
 /** What a pair of switches does, under the two controls. */
 export function modeHelp({ plan, bypass }: Switches): string {
   if (plan)
@@ -84,26 +74,6 @@ export const PLAN_NOTE =
 /** Said under the bots' cards of Channel Settings and in the `Change...` window, larger and in the brand's colour: a change of what new threads start with is not seen in a thread that is already open. */
 export const OPEN_THREADS_NOTE = "Threads already open keep what they use.";
 
-/** The fields a bot's `defaults` and its `settings` share; a value that is no text, or is empty, leaves the whole choice unread. */
-function readValues(value: unknown): SessionChoice | undefined {
-  if (!isRecord(value)) return undefined;
-  const { model, effort, mode, advisor } = value;
-  if (typeof model !== "string" || model === "" || typeof effort !== "string" || effort === "")
-    return undefined;
-  if (advisor !== undefined && (typeof advisor !== "string" || advisor === "")) return undefined;
-  return MODES.includes(mode)
-    ? { model, effort, mode: mode as SessionMode, ...(advisor !== undefined && { advisor }) }
-    : undefined;
-}
-
-/** The `defaults` of a bot's notice or of its state, or `undefined`: `plan` is `true` beside the bypass mode or absent. */
-export function readChoice(value: unknown): SessionChoice | undefined {
-  const choice = readValues(value);
-  const plan = isRecord(value) ? value.plan : undefined;
-  if (!choice || plan === undefined) return choice;
-  return plan === true && choice.mode === "bypass" ? { ...choice, plan } : undefined;
-}
-
 /** The `settings` of the bot's line to `/model`, `/effort`, `/bypass` or `/plan` in a thread, and of its turn-end message: what the session runs with, whether bypass is on (in plan: for after the approval) and, from a bot that says it, the name of the mode in force. */
 export interface ThreadSettings {
   readonly choice: SessionChoice;
@@ -111,23 +81,14 @@ export interface ThreadSettings {
   readonly runs?: string;
 }
 
-const MOST_RUNS = 64;
-
-/** A name of the mode in force: 1 to 64 characters, counted as code points. */
-export const isRuns = (value: unknown): value is string =>
-  // A code point is one or two UTF-16 units: a longer string is refused before it is split.
-  typeof value === "string" &&
-  value !== "" &&
-  value.length <= 2 * MOST_RUNS &&
-  [...value].length <= MOST_RUNS;
-
-/** The settings a line carries, `undefined` when its choice is not well formed, its `bypass` is no boolean or its `runs` is no name. */
-export function readThreadSettings(value: unknown): ThreadSettings | undefined {
-  const choice = readValues(value);
-  if (!choice || !isRecord(value)) return undefined;
-  const { bypass, runs } = value;
-  if (typeof bypass !== "boolean" || (runs !== undefined && !isRuns(runs))) return undefined;
-  return { choice, bypass, ...(runs !== undefined && { runs }) };
+/** The settings a line or a settings field carries (`settingsOf` of the protocol reads them), as the reading holds them. */
+export function threadSettings(read: FieldSettings): ThreadSettings {
+  const { model, effort, mode, advisor, bypass, runs } = read;
+  return {
+    choice: { model, effort, mode, ...(advisor !== undefined && { advisor }) },
+    bypass,
+    ...(runs !== undefined && { runs }),
+  };
 }
 
 /** One model of a bot's list (its profile's `models`): what `/model` takes, its name and the levels it takes. */

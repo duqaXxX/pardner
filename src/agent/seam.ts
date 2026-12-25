@@ -412,11 +412,6 @@ export interface ToolVocabulary {
    * whether it runs in the background, where the terminal writes a launch line and no card.
    */
   readonly launchers: readonly string[];
-  /**
-   * The tools whose failed call the terminal counts with the others of its run and says nothing
-   * more of. A failure of any other tool keeps a card that says why.
-   */
-  readonly failsCounted: readonly string[];
   /** The tools whose running call is titled by one input, by its key: a command's description. */
   readonly described: Readonly<Record<string, string>>;
   /** The tools whose call names a file, by the input key that holds its path. */
@@ -456,7 +451,6 @@ export const NO_TOOL_WORDS: ToolVocabulary = Object.freeze({
   previews: Object.freeze({}),
   askers: Object.freeze([]),
   launchers: Object.freeze([]),
-  failsCounted: Object.freeze([]),
   described: Object.freeze({}),
   files: Object.freeze({}),
   writes: Object.freeze({}),
@@ -597,7 +591,6 @@ export interface LoadedFile {
 export interface LoadedSkill {
   readonly name: string;
   readonly source: string;
-  readonly tokens: number;
 }
 
 /** What a live session has loaded, as `AgentSession.loaded` lists it. */
@@ -627,7 +620,6 @@ export interface ModelInfo {
   readonly displayName: string;
   /** The name with the model's version, set only when `displayName` has none: an agent's head names it (`versionedName`). */
   readonly fullName?: string;
-  readonly description: string | null;
   readonly supportsEffort: boolean;
   readonly supportedEffortLevels: readonly string[];
 }
@@ -792,7 +784,6 @@ export type GoalChange =
  * owner asked for, a reminder. `prompt` is what the agent runs when it fires, possibly clipped.
  */
 export interface ScheduledJob {
-  readonly id: string;
   /** A cron expression (minute hour day month weekday): when the job fires. */
   readonly schedule: string;
   /** False for a job that fires once. */
@@ -1153,17 +1144,16 @@ export type SessionEvent =
       readonly parentCallId: string | null;
     }
   /**
-   * The model refused a request. `fallbackModel` is the model that answers instead, or null
-   * when none did. `text` is the agent's own sentence about it, which can be empty. `retracted`:
-   * the agent withdrew what the refused attempt had written, and the reply still holds it.
-   * Said when the agent decides, so a switch of the session's model (`model_changed`) follows
-   * it. A refusal says which attempt it concerns by position only: it carries no call.
+   * The model refused a request. `text` is the agent's own sentence about it, which can be
+   * empty. `retracted`: the agent withdrew what the refused attempt had written, and the reply
+   * still holds it. Said when the agent decides, so a switch of the session's model to the one
+   * that answers instead (`model_changed`), when there is one, follows it. A refusal says which
+   * attempt it concerns by position only: it carries no call.
    */
   | {
       readonly type: "model_refused";
       readonly text: string;
       readonly originalModel: string;
-      readonly fallbackModel: string | null;
       readonly category: string | null;
       readonly retracted: boolean;
     }

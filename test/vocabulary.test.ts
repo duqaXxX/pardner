@@ -66,9 +66,9 @@ export const WORDS = wordsOf(SRC);
 /** Where the words belong: a path under `src/` with forward slashes, or a folder of it. */
 export const HOMES = [...moduleDirectories(SRC), "registry.ts"];
 
-// The relay chat's protocol, the relay itself and the dial to it are that chat's own pieces: its name
-// is at home there, and every other module's words are not.
-const RELAY_PIECES = ["protocol/", "relay/", "relay-link/"];
+// The relay chat's protocol, the relay itself, the dial to it and the address it is dialled at are that
+// chat's own pieces: its name is at home there, and every other module's words are not.
+const RELAY_PIECES = ["protocol/", "relay/", "relay-link/", "relay-address.ts"];
 const RELAY = "relay";
 
 // The files that start the relay's program, which runs as a process of its own (relay design 2.1),
@@ -154,6 +154,8 @@ test("the protocol and the relay may say relay and no other module's word", () =
   assert.deepEqual(strayWords("protocol/x.ts", "const relayKey = 1;"), []);
   assert.deepEqual(strayWords("relay/x.ts", "const relayKey = 1;"), []);
   assert.deepEqual(strayWords("relay-link/x.ts", "const relayKey = 1;"), []);
+  assert.deepEqual(strayWords("relay-address.ts", "const relayKey = 1;"), []);
+  assert.deepEqual(strayWords("relay-address.ts", 'const agent = "claude";'), ["1: claude"]);
   assert.deepEqual(strayWords("relay-link/x.ts", 'const agent = "claude";'), ["1: claude"]);
   assert.deepEqual(strayWords("protocol/x.ts", 'const agent = "claude";'), ["1: claude"]);
   assert.deepEqual(strayWords("relay/x.ts", 'const agent = "claude";'), ["1: claude"]);
@@ -447,7 +449,6 @@ export function toolNames(tools: ToolVocabulary): string[] {
     ...Object.keys(tools.previews),
     ...tools.askers,
     ...tools.launchers,
-    ...tools.failsCounted,
     ...Object.keys(tools.described),
     ...Object.keys(tools.commanded),
     ...Object.keys(tools.inputs),

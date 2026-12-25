@@ -9,10 +9,20 @@ import {
   type PanelFields,
   type PanelPlace,
   type PanelSpec,
+  type PanelWords,
+  saidOf,
 } from "../exchange/exchange.ts";
 
 /** The most details a card holds. */
 export const CARD_CACHE = 8;
+
+/** The sentences of a card's request: a card has its own `unreadable` line alone. */
+export const requestWords = (unreadable: string): PanelWords => ({
+  unreadable,
+  notSent: "The request could not be sent. Read again.",
+  restarted: (bot) => `${bot} restarted before it answered. Read again.`,
+  notRead: (bot) => `${bot} could not read the request. Read again.`,
+});
 
 /** What stands where the detail of the entry shown will be: each card says it in its own words. */
 export type CardNote =
@@ -106,14 +116,10 @@ export function createCardReader<V>(
     detail: () => (asked === undefined ? undefined : cache.get(asked)),
     note(on) {
       if (asked === undefined || cache.has(asked)) return undefined;
-      const state = panel.snapshot();
-      if (state.served === false) return { is: "update" };
-      if (isWaiting(state)) return { is: "waiting" };
+      const said = saidOf(panel.snapshot());
+      if (said?.is === "update" || said?.is === "waiting") return said;
       if (!on) return { is: "off" };
-      const { sentence, refused } = state;
-      return sentence === undefined
-        ? undefined
-        : { is: "sentence", words: sentence, again: !refused };
+      return said && { is: "sentence", words: said.words, again: !said.refused };
     },
     show(place, key) {
       // The exchange tells of a new place before the entry is asked here: nothing is asked from there.

@@ -5,10 +5,11 @@
  */
 import { BOT_WORDS, type Exchange, isWaiting, type Panel } from "../panels/exchange/exchange.ts";
 import { shownInProse } from "../shared/markdown/marks.ts";
-import { type BotLight, botLight, type Presence } from "../shared/presence.ts";
+import { botLight, type Presence } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { readSessionUsage, type SessionUsage } from "../shared/reading/session-text.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
+import { heldValue } from "../shared/store.ts";
 import type { RefreshIcon, UsageRefresh } from "../shared/usage/refresh.ts";
 
 /**
@@ -30,7 +31,7 @@ export interface UsageRefreshDeps {
   readonly exchange: Pick<Exchange, "panel">;
   readonly reading: Pick<ReadingStore, "snapshot">;
   readonly link: {
-    get(): { readonly light: Presence["light"]; readonly present?: Presence["present"] };
+    get(): Presence;
     subscribe(listener: () => void): () => void;
   };
   readonly timers?: { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -58,24 +59,18 @@ export function createUsageRefresh(deps: UsageRefreshDeps): UsageRefreshModel {
     clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   };
   const tracks = new Map<Hex, Track>();
-  const listeners = new Set<() => void>();
   let stopped = false;
-  let snapshot = {};
+  /** Another object at each change, which is all a view asks of it. */
+  const changes = heldValue({});
   let merged:
     | { from: ReadonlyMap<Hex, SessionUsage>; value: ReadonlyMap<Hex, SessionUsage> }
     | undefined;
 
-  function tell(): void {
-    snapshot = {};
-    for (const listener of [...listeners]) listener();
-  }
+  const tell = (): void => changes.put({});
 
   const lists = (bot: Hex): boolean =>
     reading.snapshot().reading.profiles.get(bot)?.panels?.includes("usage") === true;
-  const lightOf = (bot: Hex): BotLight => {
-    const { light, present } = link.get();
-    return botLight(bot, { light, present });
-  };
+  const lightOf = (bot: Hex) => botLight(bot, link.get());
   const targetsOf = (bots: readonly Hex[]): Hex[] =>
     bots.filter((bot) => lists(bot) && lightOf(bot) === "online");
   const spins = (bots: readonly Hex[]): boolean => bots.some((bot) => tracks.get(bot)?.waiting);
@@ -139,11 +134,8 @@ export function createUsageRefresh(deps: UsageRefreshDeps): UsageRefreshModel {
   });
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    snapshot: () => snapshot,
+    subscribe: changes.subscribe,
+    snapshot: changes.get,
     icon(bots): RefreshIcon {
       const spinning = spins(bots);
       if (targetsOf(bots).length === 0)

@@ -52,7 +52,6 @@ function modelOf(entry: WireRecord): ModelInfo | null {
     resolvedModel,
     displayName,
     ...(full !== null && { fullName: full }),
-    description: words(entry.description),
     supportsEffort,
     supportedEffortLevels: supportsEffort ? strings(entry.supportedEffortLevels) : [],
   };
@@ -131,7 +130,7 @@ export function loadedContext(usage: unknown): LoadedContext {
     skills: front.flatMap((skill) => {
       const name = isRecord(skill) ? string(skill.name) : null;
       if (name === null) return [];
-      return [{ name, source: string(skill.source) ?? "", tokens: number(skill.tokens) ?? 0 }];
+      return [{ name, source: string(skill.source) ?? "" }];
     }),
   };
 }

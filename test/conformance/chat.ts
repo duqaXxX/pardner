@@ -55,6 +55,9 @@ function loopOf(thread: ThreadChat): LoopThread {
   return thread as LoopThread;
 }
 
+/** Why a check of the list of what still runs is skipped. */
+const NO_RUNNING_LIST = "no showRunning: the chat draws no list of what still runs";
+
 // ---- the adapter
 
 /** Where a read looks: a thread, or with no `thread` the channel's main view. */
@@ -174,6 +177,8 @@ export interface ChatRig {
   readonly ownerOnlyNotices: boolean;
   /** What `scope` shows now, in the order the messages were written. */
   read(scope: Scope): readonly Shown[];
+  /** What the chat shows of `thread` where the owner looks at the channel: its tag, and whether it is pinned. */
+  marks(thread: ThreadRef): { readonly tag: string | null; readonly pinned: boolean };
   /** Lets the provider write what it holds back (a chat that streams writes a text after a pause). */
   settle(): Promise<void>;
   /** From now on the chat refuses what is written in it. */
@@ -328,7 +333,6 @@ function line(id: string, title: string, status: TaskUpdate["status"]): TaskUpda
     agent: null,
     calls: 0,
     preview: null,
-    folded: null,
     startedAt: null,
   };
 }
@@ -618,19 +622,16 @@ export function chatConformance(
         assert.deepEqual(flags.map(([flag]) => flag).sort(), [
           "acknowledgement",
           "activityLine",
-          "channelClean",
           "channelLists",
           "commandSuggestions",
           "fileUpload",
           "lineImages",
           "lookups",
           "loopCard",
-          "messageFold",
           "nativeStreaming",
           "nextPromptHint",
           "rootStatus",
           "scheduledRunLine",
-          "threadDelete",
           "threadLists",
           "threadOpen",
           "threadPins",
@@ -671,7 +672,12 @@ export function chatConformance(
         all(present("showLoop", "loopCardLast", "endLoop"), capabilities.loopCard, "loopCard");
         all(present("scheduledRun"), capabilities.scheduledRunLine, "scheduledRunLine");
         all(present("suggestNext"), capabilities.nextPromptHint, "nextPromptHint");
-        all(present("fold"), capabilities.messageFold, "messageFold");
+        // Folding is offered by presence alone: the call and the ids it takes come together.
+        assert.equal(
+          thread.openReply(() => {}).posted !== undefined,
+          thread.fold !== undefined,
+          "ThreadChat.fold and Reply.posted",
+        );
         assert.equal(
           thread.openReply(() => {}).image !== undefined,
           capabilities.lineImages,
@@ -699,10 +705,6 @@ export function chatConformance(
         );
         const rules = provider.agentFolderRules;
         if (rules !== undefined) assert.ok(Number.isInteger(rules.limit) && rules.limit > 0);
-      });
-
-      check("has openFile exactly when it declares fileUpload", async ({ provider }) => {
-        assert.equal(typeof provider.openFile === "function", provider.capabilities.fileUpload);
       });
 
       check(
@@ -751,20 +753,6 @@ export function chatConformance(
         assert.equal(
           typeof provider.titleThread === "function",
           provider.capabilities.threadTitles,
-        );
-      });
-
-      check("has deleteThread exactly when it declares threadDelete", async ({ provider }) => {
-        assert.equal(
-          typeof provider.deleteThread === "function",
-          provider.capabilities.threadDelete,
-        );
-      });
-
-      check("has cleanChannel exactly when it declares channelClean", async ({ provider }) => {
-        assert.equal(
-          typeof provider.cleanChannel === "function",
-          provider.capabilities.channelClean,
         );
       });
 
@@ -1134,8 +1122,9 @@ export function chatConformance(
 
       check(
         "shows what still runs under the thread's last reply at rest, above the turn-end message, and nowhere else",
-        async (s) => {
+        async (s, t) => {
           const thread = s.provider.thread(s.ref);
+          if (thread.showRunning === undefined) return t.skip(NO_RUNNING_LIST);
           const title = "1 agent · 1 shell still running";
           const running = {
             title,
@@ -1180,8 +1169,9 @@ export function chatConformance(
         },
       );
 
-      check("an empty list removes it", async (s) => {
+      check("an empty list removes it", async (s, t) => {
         const thread = s.provider.thread(s.ref);
+        if (thread.showRunning === undefined) return t.skip(NO_RUNNING_LIST);
         const title = "1 shell still running";
         const reply = thread.openReply(() => {});
         await reply.text("Started a command");
@@ -1407,6 +1397,58 @@ export function chatConformance(
         thread.showActivity({ kind: "restart-wait", counts: "1 shell · 2 agents", single: false });
         thread.showActivity(null);
       });
+    });
+
+    describe("a thread's tag and pin", () => {
+      const tag = (s: Started, value: string | null): Promise<void> => {
+        assert.ok(s.provider.tagThread !== undefined, "threadTags declared, tagThread absent");
+        return s.provider.tagThread(s.ref, value);
+      };
+      const pin = (s: Started, pinned: boolean): Promise<void> => {
+        assert.ok(s.provider.pinThread !== undefined, "threadPins declared, pinThread absent");
+        return s.provider.pinThread(s.ref, pinned);
+      };
+
+      gated("shows a tag on the thread, replaces it and takes it away", "threadTags", async (s) => {
+        for (const value of ["ops", "devops", null]) {
+          await tag(s, value);
+          await s.rig.settle();
+          assert.equal(s.rig.marks(s.ref).tag, value);
+        }
+        s.rig.refuseWrites();
+        await assert.rejects(tag(s, "ops"), ChatError);
+      });
+
+      gated(
+        "pins and unpins a thread, and asking for what holds is no failure",
+        "threadPins",
+        async (s) => {
+          for (const pinned of [true, true, false, false]) {
+            await pin(s, pinned);
+            await s.rig.settle();
+            assert.equal(s.rig.marks(s.ref).pinned, pinned);
+          }
+          s.rig.refuseWrites();
+          await assert.rejects(pin(s, true), ChatError);
+        },
+      );
+
+      check(
+        "keeps a thread's tag and pin apart: taking one away leaves the other",
+        async (s, t) => {
+          const { threadTags, threadPins } = s.provider.capabilities;
+          if (!threadTags || !threadPins) return t.skip(`${name} lacks tags or pins`);
+          await tag(s, "ops");
+          await pin(s, true);
+          await tag(s, null);
+          await s.rig.settle();
+          assert.deepEqual(s.rig.marks(s.ref), { tag: null, pinned: true });
+          await tag(s, "ops");
+          await pin(s, false);
+          await s.rig.settle();
+          assert.deepEqual(s.rig.marks(s.ref), { tag: "ops", pinned: false });
+        },
+      );
     });
 
     describe("the scheduled run's line and the next prompt hint", () => {
@@ -2193,20 +2235,20 @@ export function chatConformance(
         },
       );
 
-      gated(
+      check(
         "folds a message into its title with what it showed inside, and a message that is gone is not folded",
-        "messageFold",
-        async (s) => {
+        async (s, t) => {
           const thread = s.provider.thread(s.ref);
+          if (thread.fold === undefined) return t.skip("no fold: the chat folds no message");
           await thread.notice("an answer to fold");
           const where = { channel: s.rig.channel, thread: s.ref.thread };
           const old = s.rig.read(where).find((m) => m.text.includes("an answer to fold"));
           assert.ok(old?.id, "the notice is a message");
-          assert.equal(await thread.fold?.(old.id, "Removed by rewind"), true);
+          assert.equal(await thread.fold(old.id, "Removed by rewind"), true);
           const folded = s.rig.read(where).find((m) => m.id === old.id);
           assert.ok(folded?.text.includes("Removed by rewind"));
           assert.ok(folded?.text.includes("an answer to fold"), "what it showed is kept inside");
-          assert.equal(await thread.fold?.("not-a-message", "Removed by rewind"), false);
+          assert.equal(await thread.fold("not-a-message", "Removed by rewind"), false);
         },
       );
 

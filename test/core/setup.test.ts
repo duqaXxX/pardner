@@ -54,7 +54,6 @@ test("the default choice is the entry the list marks, whatever its value", () =>
     isDefault,
     resolvedModel: null,
     displayName: `Name of ${value}`,
-    description: null,
     supportsEffort: levels.length > 0,
     supportedEffortLevels: levels,
   });

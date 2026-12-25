@@ -79,7 +79,7 @@ test("a cron with no plain reading is shown as written", () => {
 });
 
 test("a job that fires once says so", () => {
-  const job: ScheduledJob = { id: "a", schedule: "30 9 * * *", recurring: false, prompt: "x" };
+  const job: ScheduledJob = { schedule: "30 9 * * *", recurring: false, prompt: "x" };
   assert.equal(cadenceOf(job), "once, every day at 09:30");
   assert.equal(cadenceOf({ ...job, recurring: true }), "every day at 09:30");
 });
@@ -106,7 +106,7 @@ async function withLoop(
 test("the session keeps the jobs the agent lists, and /status names them", async (t) => {
   const [, session] = await withLoop(t);
   assert.deepEqual(session.scheduledJobs, [
-    { id: "a1b2c3d4", schedule: "*/1 * * * *", recurring: true, prompt: "check the build" },
+    { schedule: "*/1 * * * *", recurring: true, prompt: "check the build" },
   ]);
   const status = await session.status();
   assert.ok(status.includes("\nLoop `every minute`: check the build"), status);

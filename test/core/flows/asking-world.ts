@@ -61,6 +61,10 @@ export interface WorldOptions {
   readonly resumes?: boolean;
   /** The chat's replies take the daemon's steps (`ReplySink.step`). */
   readonly steps?: boolean;
+  /** The chat draws the activity line: `showActivity` is recorded. */
+  readonly activityLine?: boolean;
+  /** The thread chat has no `showRunning`: it draws no list of what still runs. */
+  readonly noRunningList?: boolean;
   /** The usage cache the sessions share; none by default. */
   readonly usage?: UsageCache;
   /** Whether another process is updating pardner (`SessionDeps.updating`); no by default. */
@@ -156,6 +160,8 @@ export class AskingWorld {
         botState: options.botState === true,
         steps: options.steps === true,
         resumes: options.resumes === true,
+        activityLine: options.activityLine === true,
+        running: options.noRunningList !== true,
       });
     const provider = await chat.build({
       variables: {},
@@ -163,9 +169,7 @@ export class AskingWorld {
       scratchDir: join(folder, "scratch"),
       clock: { sleep: async () => {}, time: () => 1_780_000_000 },
       steady: { sleep: async () => {}, time: () => 1_780_000_000 },
-      core: () => {
-        throw new Error("the memory chat never reads the core");
-      },
+      images: undefined,
     });
     const world = new AskingWorld(
       folder,

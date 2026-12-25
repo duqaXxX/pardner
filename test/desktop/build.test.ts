@@ -11,11 +11,11 @@ import { resolveConfig } from "vite";
 import { WINDOWS } from "../../app/host-interface.ts";
 import { pagesHandler } from "../../desktop/main/scheme.ts";
 import { tempDirSync } from "../support/temp.ts";
+import { PRELOAD_CONFIG } from "./built-chunks.ts";
 import { builtKindPages } from "./window/pages.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const CONFIG = join(ROOT, "desktop", "build", "vite.config.ts");
-const PRELOAD_CONFIG = join(ROOT, "desktop", "build", "vite.preload.config.ts");
 
 test("the config builds into desktop/out/pages, with a relative base and no inlined asset", async () => {
   const config = await resolveConfig({ configFile: CONFIG }, "build");

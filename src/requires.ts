@@ -6,6 +6,7 @@
  * `semver.ts`.
  */
 import { isNewer, isVersion } from "./semver.ts";
+import { isRecord } from "./values.ts";
 
 /** For each part, the oldest version of each other part that it works with; a part or a key that is absent has no minimum. */
 export type Requires = Readonly<Record<string, Readonly<Record<string, string>>>>;
@@ -23,9 +24,6 @@ const MOST_VERSION = 64;
 // does match: an own key of a plain object, which touches no prototype).
 const NAME = /^[a-z][a-z-]{0,15}$/;
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /**
  * The declaration in `field`, the `pardner` field of the manifest of the release `own`: `none` for
  * no field, `unknown` for one that does not read. A minimum above `own` does not read, so a typo
@@ -35,11 +33,11 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 export function readDeclaration(field: unknown, own: string): Declaration {
   if (field === undefined) return { kind: "none" };
   const unknown: Declaration = { kind: "unknown" };
-  const parts = isObject(field) ? field.requires : undefined;
-  if (!isObject(parts) || Object.keys(parts).length > MOST_ENTRIES) return unknown;
+  const parts = isRecord(field) ? field.requires : undefined;
+  if (!isRecord(parts) || Object.keys(parts).length > MOST_ENTRIES) return unknown;
   const requires: Record<string, Record<string, string>> = {};
   for (const [part, minimums] of Object.entries(parts)) {
-    if (!NAME.test(part) || !isObject(minimums) || Object.keys(minimums).length > MOST_ENTRIES)
+    if (!NAME.test(part) || !isRecord(minimums) || Object.keys(minimums).length > MOST_ENTRIES)
       return unknown;
     const read: Record<string, string> = {};
     for (const [other, minimum] of Object.entries(minimums)) {

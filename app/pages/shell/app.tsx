@@ -53,14 +53,16 @@ import { boardInputs, unreadChannels, unreadThreads } from "../requests/board/bo
 import { SessionsEntry } from "../requests/board/entry.tsx";
 import { placeKey } from "../requests/board/read-marks.ts";
 import { BoardHeader, SessionsBoard } from "../requests/board/view.tsx";
-import { webPictures } from "../settings/picture-web.ts";
+import { webDecoder } from "../settings/picture-web.ts";
 import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions } from "../shared/deletion/deletions.ts";
 import { channelAsk } from "../shared/deletion/offer.ts";
 import type { History } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { channelName } from "../shared/reading/naming.ts";
+import { useReadingValue } from "../shared/reading/use-reading.ts";
 import { stateView } from "../shared/state/state.ts";
+import { joined } from "../shared/store.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import { EmptyWindow } from "../sidebar/empty.tsx";
 import { asksPairAgain } from "../sidebar/model/light.ts";
@@ -104,7 +106,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     openUsage,
   } = useSyncExternalStore(layout.subscribe, layout.get);
   // A picked repository goes with its channel once that is deleted, and every one with the pairing.
-  const erased = useSyncExternalStore(reading.subscribe, () => reading.snapshot().reading.erased);
+  const erased = useReadingValue(reading, (state) => state.erased);
   const unpaired = link.phase.is === "unpaired" || link.phase.is === "removed";
   // biome-ignore lint/correctness/useExhaustiveDependencies: the settings may be read after the pairing is known to be over
   useEffect(
@@ -144,7 +146,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
       reading,
       link: shell.link,
       host,
-      tools: webPictures(host),
+      // A bot's picture is a PNG this app made: the window asks no conversion, which runs a decoder on a peer's bytes.
+      tools: webDecoder,
     });
     return {
       exchange,
@@ -259,6 +262,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     deletions,
     marks: shell.marks,
     sending: openSent.sending,
+    move: host.moveDraft,
   });
   const versions = useSyncExternalStore(panels.updates.subscribe, panels.updates.get);
   const appWord = appVersionWord(versions);
@@ -411,17 +415,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const placed = at === undefined || open === undefined ? undefined : placeKey(at, open);
   // The channels the sidebar marks unread and the threads the shown channel's list marks, by the same reading of the marks as the
   // board's rows. Each is read as one string, so that a delivery that changes neither renders nothing.
-  const readOrDelivered = useCallback(
-    (listener: () => void) => {
-      const offReading = reading.subscribe(listener);
-      const offMarks = shell.marks.subscribe(listener);
-      return () => {
-        offReading();
-        offMarks();
-      };
-    },
-    [reading, shell.marks],
-  );
+  const readOrDelivered = useMemo(() => joined(reading, shell.marks), [reading, shell.marks]);
   const drawnPlace = onScreen ? placed : undefined;
   const unreadIds = useSyncExternalStore(readOrDelivered, () =>
     unreadChannels(reading.snapshot().reading, shell.marks, drawnPlace),

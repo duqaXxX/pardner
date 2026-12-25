@@ -11,26 +11,16 @@
   flex: 0 1 auto;
   min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: 17px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Takes the room the name leaves, and so is cut first; it also pushes the buttons to the right. */
 .pd-channel-facts {
   flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
   color: var(--color-muted);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pd-channel-header svg {
-  fill: currentColor;
 }
 
 /* `← Results`, at the left of the name while the search's list waits behind it. */

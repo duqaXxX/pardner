@@ -27,7 +27,6 @@ test("the server info gives each model with what the setup shows of it", () => {
       isDefault: true,
       resolvedModel: "claude-opus-5-5",
       displayName: "Default (recommended)",
-      description: "Opus 5.5 · Best for everyday, complex tasks",
       supportsEffort: true,
       supportedEffortLevels: LEVELS,
     },
@@ -36,7 +35,6 @@ test("the server info gives each model with what the setup shows of it", () => {
       isDefault: false,
       resolvedModel: "claude-opus-5-5",
       displayName: "Opus 5.5",
-      description: "For complex work and everyday tasks",
       supportsEffort: true,
       supportedEffortLevels: LEVELS,
     },
@@ -53,7 +51,6 @@ test("a model without effort has no level", () => {
     isDefault: false,
     resolvedModel: "claude-haiku-4-5-20251001",
     displayName: "Haiku 4.5",
-    description: "Fastest for quick answers",
     supportsEffort: false,
     supportedEffortLevels: [],
   });
@@ -78,7 +75,6 @@ test("a model with no name of its own is shown by its value", () => {
       isDefault: false,
       resolvedModel: null,
       displayName: "opus",
-      description: null,
       supportsEffort: false,
       supportedEffortLevels: [],
     });
@@ -256,7 +252,7 @@ test("the context usage lists the skills a session loaded, and its memory files"
   const loaded = loadedContext(sdkJson("context-usage"));
   assert.deepEqual(loaded.memoryFiles, []);
   assert.equal(loaded.skills.length, 13);
-  assert.deepEqual(loaded.skills[0], { name: "dataviz", source: "built-in", tokens: 362 });
+  assert.deepEqual(loaded.skills[0], { name: "dataviz", source: "built-in" });
   const files = loadedContext({
     memoryFiles: [
       { path: "/home/dev/.claude/CLAUDE.md", type: "User", tokens: 40 },

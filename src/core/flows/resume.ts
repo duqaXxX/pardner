@@ -96,12 +96,7 @@ export function resuming(deps: FlowDeps, talk: Talk): Resuming {
       return fill(texts.RESUME_ELSEWHERE, { link: name });
     }
     const hours = String(CLEAN_EVERY_SECONDS / 3600);
-    const control = chat.cleanupControl;
-    const free =
-      control === undefined
-        ? fill(texts.RESUME_FREE_LATER, { hours })
-        : fill(texts.RESUME_FREE_NOW, { control, hours });
-    return fill(texts.RESUME_HELD_UNREACHABLE, { thread: holder.thread, free });
+    return fill(texts.RESUME_HELD_UNREACHABLE, { thread: holder.thread, hours });
   };
 
   /**

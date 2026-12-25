@@ -15,6 +15,9 @@ const MOST_CARRIED_KEYS = 2;
 const MOST_VERSION = 64;
 const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 
+/** Whether `text` is a version a manifest holds: plain `x.y.z`, of at most 64 characters. A release's tag names one. */
+export const isReleaseVersion = (text: string) => text.length <= MOST_VERSION && VERSION.test(text);
+
 /** The largest zip the app downloads: 1 GiB (the bundle is 252 MB); the smallest is 1 byte. */
 export const MAX_SIZE = 2 ** 30;
 /** The largest manifest the app reads: 1 MiB, before anything else. */
@@ -91,10 +94,9 @@ function checkFields(manifest: AppManifest): void {
     Number.isSafeInteger(manifest.size) &&
     manifest.size >= 1 &&
     manifest.size <= MAX_SIZE &&
-    VERSION.test(manifest.version) &&
-    manifest.version.length <= MOST_VERSION &&
+    isReleaseVersion(manifest.version) &&
     [manifest.botMin, manifest.relayMin].every(
-      (minimum) => minimum === "" || (VERSION.test(minimum) && minimum.length <= MOST_VERSION),
+      (minimum) => minimum === "" || isReleaseVersion(minimum),
     );
   if (!fine) throw new RangeError("a field outside what the app accepts");
 }

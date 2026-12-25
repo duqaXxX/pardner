@@ -1,8 +1,7 @@
 /**
  * The memory chat: a second chat provider held in memory, for the tests of the seam. Its
- * capabilities are all false (no native streaming, no reactions, no activity line, no session
- * index, no file upload, no line for the owner alone) unless a test asks for command suggestions,
- * and it implements every required member of the chat seam for real. It is written against the seam and the core's port alone, and places the
+ * capabilities are all false (no native streaming, no reactions, no activity line, no file
+ * upload, no line for the owner alone) unless a test asks for command suggestions, and it implements every required member of the chat seam for real. It is written against the seam and the core's port alone, and places the
  * turn-end message and the list by a rule of its own model.
  *
  * `memoryChat()` is a registry entry that is also the handle on what the provider it builds
@@ -54,10 +53,16 @@ export interface MemoryChatOptions {
   /** The provider declares `fileUpload` and keeps the files shared into a thread (`Room.shared`). */
   readonly files?: boolean;
   /**
-   * The provider declares `messageFold`: a rewind folds a message into its title, and the message
-   * keeps its text behind it (`ShownMessage.inside`).
+   * The thread chat has `fold` and its replies `posted`: a rewind folds a message into its title,
+   * and the message keeps its text behind it (`ShownMessage.inside`).
    */
   readonly folds?: boolean;
+  /** The provider declares `threadTags` and keeps each thread's tag (`Room.marks`). */
+  readonly tags?: boolean;
+  /** The provider declares `threadPins` and keeps whether each thread is pinned (`Room.marks`). */
+  readonly pins?: boolean;
+  /** False: the thread chat has no `showRunning`, as one that draws no list of what still runs. */
+  readonly running?: boolean;
   /**
    * With `lists`: the provider can draw a diff in a list's own message (`ThreadChat.fitsList`) up
    * to this many characters of it; absent, it has no `fitsList` and a diff is shared as a file.
@@ -103,8 +108,6 @@ export interface MemoryChatOptions {
   readonly botState?: boolean;
   /** The provider names a thread's origins (`MemoryChat.devices`) and takes cut work up again. */
   readonly resumes?: boolean;
-  /** The provider has a session index that records its refreshes (`Recorded.index`). */
-  readonly index?: { readonly page?: () => unknown };
   /**
    * How a thread is named: by a name of its own (the default, never the id of the message that
    * opened it), or by the id of its opening message (`opening`).
@@ -227,10 +230,12 @@ export function memoryChat(options: MemoryChatOptions = {}): MemoryChat {
       steps: options.steps,
       channelLists: options.channelLists,
       lookups: options.lookups,
-      index: options.index,
       folders: options.folders,
       botState: options.botState,
       resumes: options.resumes,
+      running: options.running,
+      tags: options.tags,
+      pins: options.pins,
     },
   );
   chat.noUnshare = options.unshare === false;

@@ -38,7 +38,7 @@ import { constants, lstatSync, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { isRecord } from "../../values.ts";
+import { errorCode, isRecord } from "../../values.ts";
 import { projectFolder, projectKey } from "./listing.ts";
 
 /** The `entrypoint` a thread's session runs under: the SDK's own default (see the module doc). */
@@ -180,7 +180,7 @@ export class Transcript {
       const found = statOfMark(this.#path);
       return found.isFile() ? found.size : null;
     } catch (error) {
-      return isRecord(error) && error.code === "ENOENT" && this.#offset === 0 ? 0 : null;
+      return errorCode(error) === "ENOENT" && this.#offset === 0 ? 0 : null;
     }
   }
 
@@ -233,7 +233,7 @@ export class Transcript {
         await file.close();
       }
     } catch (error) {
-      if (!isRecord(error) || error.code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
       // Not written yet, or not where it was worked out to be: the next read looks where it is.
       if (this.#guessed && this.#session !== null) {
         const found = await this.#find(this.#session);

@@ -18,7 +18,7 @@ import { checkDirectory, repositoryBy, trustedBy } from "./directory.ts";
 import { DirectoryUnavailable, SessionClosed } from "./errors.ts";
 import type { RewindMemory } from "./rewind-memory.ts";
 import { logger, type RestartHeld, ThreadSession } from "./session.ts";
-import type { Event } from "./tasks.ts";
+import { Cancelled, type Event } from "./tasks.ts";
 
 function keyOf(channelId: string, threadId: string): string {
   return `${channelId}\n${threadId}`;
@@ -50,7 +50,7 @@ export class SessionManager {
   private readonly startChoices = new Map<string, Choice>();
   /** What `/rewind` remembers of a thread whose session object was dropped, until it is rebuilt. */
   private readonly rewinds = new Map<string, Kept>();
-  /** The threads being deleted (`release`): no session is handed out or built in one. */
+  /** The threads being deleted (`holdDeleted`, `holdGone`): none is given or builds a session. */
   private readonly heldThreads = new Set<string>();
   /** The held threads whose first message is gone (`holdGone`). */
   private readonly goneThreads = new Set<string>();
@@ -92,7 +92,7 @@ export class SessionManager {
   /**
    * The repository holding `directory` when the daemon's git may run in it: the trusted
    * half of the turn-end message's own lookup (`verdictBy`, built on `repositoryBy`), so what runs git for
-   * `/open` is what runs it for the turn-end message.
+   * `/diff` is what runs it for the turn-end message.
    */
   repository(directory: string): Promise<Repository | null> {
     return repositoryBy(this.deps.agent)(directory);
@@ -145,14 +145,6 @@ export class SessionManager {
   agentRuns(channelId: string, threadId: string): AgentRuns | null {
     const session = this.sessions.get(keyOf(channelId, threadId));
     return session !== undefined && !session.closed ? session.agentRuns : null;
-  }
-
-  /**
-   * Whether `get` would give the thread a session. Asking does what `get` does: it touches the
-   * session, or rebuilds one from `state.json`, so a clip is told what a message would be.
-   */
-  live(channelId: string, threadId: string): boolean {
-    return this.get(channelId, threadId) !== null;
   }
 
   /**
@@ -363,33 +355,14 @@ export class SessionManager {
   }
 
   /**
-   * Close the thread's live session so the thread can be deleted, and wait for its teardown.
-   * False, with nothing closed, when the session is not idle or waits for the owner: the same
-   * test the idle close makes, so the close is as silent. True holds the thread until `free`:
-   * `get` answers null for it meanwhile and `held` says so, so a message sent in a thread that
-   * is being deleted is told it holds no session. False once a stop closed the sessions: no
-   * thread is held for a delete the stop would cut short.
-   */
-  async release(channelId: string, threadId: string): Promise<boolean> {
-    if (!this.hold(channelId, threadId)) return false;
-    await this.closeHeld(channelId, threadId);
-    return true;
-  }
-
-  /**
-   * The first half of `release`, in one synchronous step: holds the thread unless the manager is
-   * closed, the thread is held already or its session is in use, and says whether it did. A
-   * caller that gets true owns the hold, and ends it with `free`; one that gets false took none,
-   * and so never ends another's.
-   */
-  hold(channelId: string, threadId: string): boolean {
-    return this.take(channelId, threadId, (session) => session.inUse);
-  }
-
-  /**
-   * `hold` for a thread whose first message is gone: a session whose only use is the owner's
-   * question (a same-folder hold, about to be cancelled) does not refuse it. A turn,
-   * a rewind or an approval still do.
+   * Holds a thread whose first message is gone, in one synchronous step, and says whether it did:
+   * false, with nothing held, when the thread is held already, its session is in use (a turn, a
+   * rewind or an approval; the owner's question of a same-folder hold, about to be cancelled, does
+   * not count) or a stop closed the sessions, since no thread is held for a delete the stop would
+   * cut short. A caller that gets true owns the hold, and ends it with `free`: until then `get`
+   * answers null for the thread and `held` says so, so a message sent in a thread that is being
+   * deleted is told it holds no session. One that gets false took none, and so never ends
+   * another's.
    */
   holdGone(channelId: string, threadId: string): boolean {
     const taken = this.take(channelId, threadId, (session) => session.inUseBesidesHold);
@@ -406,9 +379,9 @@ export class SessionManager {
   }
 
   /**
-   * `hold` for a thread the owner deleted: a turn, a rewind or an approval in use do not refuse it, since
-   * closing the session ends them. Still false for a thread held already (a delete under way owns it) and
-   * once a stop closed the sessions.
+   * `holdGone` for a thread the owner deleted: a turn, a rewind or an approval in use do not
+   * refuse it, since closing the session ends them. Still false for a thread held already (a delete
+   * under way owns it) and once a stop closed the sessions.
    */
   holdDeleted(channelId: string, threadId: string): boolean {
     return this.take(channelId, threadId, () => false);
@@ -431,9 +404,9 @@ export class SessionManager {
   }
 
   /**
-   * The second half of `release`: closes the thread's session, if any, once `hold` took it. `deletion` closes it
-   * for a deletion, silently (`Session.close`): `forget` is false for a thread that stays (a deletion only touched
-   * it), whose `/rewind` memory stays too.
+   * Closes the held thread's session, if any, once `holdGone` or `holdDeleted` took it.
+   * `deletion` closes it for a deletion, silently (`Session.close`): `forget` is false for a thread
+   * that stays (a deletion only touched it), whose `/rewind` memory stays too.
    */
   async closeHeld(
     channelId: string,
@@ -480,7 +453,7 @@ export class SessionManager {
     return this.heldThreads.has(keyOf(channelId, threadId));
   }
 
-  /** End the hold `release` put on a thread: its delete ended, either way. */
+  /** End the hold on a thread: its delete ended, either way. */
   free(channelId: string, threadId: string): void {
     this.heldThreads.delete(keyOf(channelId, threadId));
     this.goneThreads.delete(keyOf(channelId, threadId));
@@ -571,6 +544,36 @@ export class SessionManager {
     const { agent } = this.deps;
     if (!agent.capabilities.sessionListing || agent.datedSessions === undefined) return [];
     return agent.datedSessions(directory, found);
+  }
+
+  /**
+   * What the agent lists of `sessions`, by id, each looked up in its own folder; `dated`, with the
+   * time of its last message (`dated` above). One with no id yet is not looked up. A folder that
+   * cannot be listed is logged and left out; a cancellation passes.
+   */
+  async listed(
+    sessions: readonly { readonly directory: string; readonly sessionId: string | null }[],
+    options: { readonly dated?: boolean } = {},
+  ): Promise<Map<string, ListedSession>> {
+    const byDirectory = new Map<string, Set<string>>();
+    for (const { directory, sessionId } of sessions) {
+      if (sessionId === null) continue;
+      const ids = byDirectory.get(directory) ?? new Set<string>();
+      ids.add(sessionId);
+      byDirectory.set(directory, ids);
+    }
+    const known = new Map<string, ListedSession>();
+    for (const [directory, ids] of byDirectory) {
+      try {
+        const found = (await this.sessionsIn(directory)).filter((session) => ids.has(session.id));
+        const listed = options.dated ? await this.dated(directory, found) : found;
+        for (const session of listed) known.set(session.id, session);
+      } catch (error) {
+        if (error instanceof Cancelled) throw error;
+        logger.warning(`could not list a folder's sessions: ${errorName(error)}`);
+      }
+    }
+    return known;
   }
 
   /**

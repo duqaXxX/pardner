@@ -5,13 +5,11 @@
  * the relay serves this device, then the past opened until done is declared. No secret is stored: a
  * restart asks for the key again.
  */
-import { KeyStoreFault } from "../../src/platform-js/key-store.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
 import {
   createRecoveryKey,
   enterRecoveryKey,
   makePairingProof,
-  RECEIVE,
   SIGN,
   showRecoveryKey,
 } from "../../src/protocol/index.ts";
@@ -22,7 +20,7 @@ import { LINK_FAULT, RECOVERY_QUIT, RETRY } from "./advice.ts";
 import type { RecoveryReading, RelayEvent } from "./connection.ts";
 import type { PairingCore } from "./pairing.ts";
 import { PairingFault, type PairingLog, type PairingState } from "./pairing-store.ts";
-import { EntryRefused, RecoveryRefused, reason, sentence } from "./problem.ts";
+import { EntryRefused, RecoveryRefused, sentence } from "./problem.ts";
 import { readJoinValues } from "./relay-address.ts";
 import { made, makeKeys, none, sheetContext } from "./setup.ts";
 import type { Handlers } from "./table.ts";
@@ -139,7 +137,7 @@ export async function abandonRecovery(core: PairingCore): Promise<string | undef
     core.setPhase({ is: "unpaired" });
   } catch (error) {
     const advice = sentence(core.env.host, "Pardner could not erase the recovery", error, RETRY);
-    core.setPhase({ is: "fault", kind: "failed", advice });
+    core.failed(advice);
     return advice;
   }
 }
@@ -202,7 +200,7 @@ export async function enterKey(core: PairingCore): Promise<void> {
     dropRecoveryKeys(core);
     const next = reset ? RETRY : "Retry starts the recovery over: type the recovery key again.";
     const advice = sentence(core.env.host, "Pardner could not start the recovery", error, next);
-    core.setPhase({ is: "fault", kind: "failed", advice });
+    core.failed(advice);
   }
 }
 
@@ -392,19 +390,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
         }
         replacement = { signing: fresh.signing, receiving: fresh.receiving };
       }
-      const publicKey = (name: string) => {
-        const held = platform.publicKey(name);
-        if (!held.ok) throw new KeyStoreFault(reason(core.env.host, held.error));
-        return held.value;
-      };
-      const proof = made(
-        makePairingProof(platform, SIGN, person, {
-          kind: "app",
-          signing: publicKey(SIGN),
-          receiving: publicKey(RECEIVE),
-        }),
-        EntryRefused,
-      );
+      const proof = made(makePairingProof(platform, SIGN, person, core.deviceKeys()), EntryRefused);
       const { intent: _, ...rest } = state;
       const keepOthers = kept.length > 0; // no row ticked is the reset of `Yes`
       const reset = {
@@ -436,7 +422,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
         error,
         retry,
       );
-      core.setPhase({ is: "fault", kind: "failed", advice });
+      core.failed(advice);
       return stopped(error);
     }
     at(core, { is: "sending" });
@@ -518,7 +504,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     const progress = progressOf(reading, memory);
     const { current } = reading;
     if (current && progress.waiting.length === 0 && progress.unsealed === 0) return finish(current);
-    at(core, { is: "opening", ...progress, refusedKey });
+    at(core, { is: "opening", waiting: progress.waiting, refusedKey });
   }
 
   /** Done: the store is `paired`, the keys to destroy are named and every one held goes (2.2). */
@@ -591,7 +577,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
         error,
         RETRY,
       );
-      core.setPhase({ is: "fault", kind: "failed", advice });
+      core.failed(advice);
       return;
     }
     if (!mine()) return;
@@ -670,7 +656,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
       const stored = why === "older-log" && step?.is === "refused" && step.stored;
       if (why !== "no-longer-current" && why !== "person-gone" && !stored) return false;
       // Nothing is erased: the keys, the reset and the stage stay for Retry or the next launch.
-      core.setPhase({ is: "fault", kind: "failed", advice: RECOVERY_QUIT });
+      core.failed(RECOVERY_QUIT);
       return true;
     },
     "pairing:recovery-done": () => {

@@ -12,6 +12,7 @@ import { Button } from "../shared/components/button.tsx";
 import { Dot } from "../shared/components/dot.tsx";
 import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
+import { Cross, Ellipsis, Search } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
 import type { BotProfile } from "../shared/reading/reading.ts";
@@ -26,7 +27,6 @@ import {
   sessionLine,
 } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
-import { Ellipsis } from "../sidebar/icons.tsx";
 import { menuPoint } from "../sidebar/keys.ts";
 import {
   NoteButton,
@@ -242,7 +242,7 @@ export function ThreadHead({
   const heading = agent
     ? agent.title
     : title !== undefined && (
-        <h2 className="pd-thread-title">
+        <h2 className="pd-thread-title pd-one-line">
           <bdi>{title}</bdi>
         </h2>
       );
@@ -266,15 +266,7 @@ export function ThreadHead({
           aria-pressed={search.open}
           onClick={search.onSearch}
         >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            <path
-              d="M2.3 7a4.7 4.7 0 1 0 9.4 0 4.7 4.7 0 1 0-9.4 0M10.4 10.4 14 14"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
+          <Search size={16} stroke={1.5} />
         </Button>
       )}
       {selector === undefined && state}
@@ -288,7 +280,7 @@ export function ThreadHead({
             void actions(event.detail === 0 ? menuPoint(event.currentTarget) : undefined)
           }
         >
-          <Ellipsis side={16} />
+          <Ellipsis size={16} />
         </Button>
       )}
       {thread.root !== undefined && (
@@ -330,9 +322,7 @@ export function ThreadHead({
           {buttons}
           {onClose && (
             <Button kind="icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
-              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.8" />
-              </svg>
+              <Cross size={13} stroke={1.8} />
             </Button>
           )}
         </div>

@@ -1,53 +1,15 @@
 /**
- * The core's port: everything of the core a chat provider may call and read. A provider imports
- * this file, the two seams and the files any layer may import, and nothing else of the core.
+ * The core's port: everything of the core a chat provider may import. A provider imports this
+ * file, the two seams and the files any layer may import, and nothing else of the core.
  *
- * `CorePort` is the core as a provider reaches it while the daemon runs. What each flow of a
- * provider may call is declared, whole, in that flow's file under `port/`; the members here are
- * those together. The rest of this file is what a provider is built with (`ChatContext`,
- * `ChatEntry`) and the core's values a provider's own code works with, exported again from
- * where they are defined.
+ * It holds what a provider is built with (`ChatContext`, `ChatEntry`) and the core's values a
+ * provider's own code works with, exported again from where they are defined.
  */
-import type { AgentBackend } from "../agent/seam.ts";
+import type { ImageLimits } from "../agent/seam.ts";
 import type { ChatProvider } from "../chat/seam.ts";
 import type { Clock } from "../clock.ts";
 import type { ModuleSetup, ModuleWords } from "../module-setup.ts";
 import type { Instance } from "./instance.ts";
-import type { CleanupPage } from "./port/cleanup.ts";
-import type { FilesSessions, FilesState } from "./port/file-flows.ts";
-import type { HomeAgent, HomeState } from "./port/home.ts";
-import type { RequestsApprovals, RequestsSessions } from "./port/requests.ts";
-import type { ThreadsSessions, ThreadsState } from "./port/threads.ts";
-import type { UpdatesPage } from "./port/updates.ts";
-
-/** The live sessions, as every flow of a provider together may reach them. */
-export type SessionsPort = RequestsSessions & FilesSessions & ThreadsSessions;
-
-/** What the daemon keeps of its channels and threads. */
-export type StatePort = FilesState & ThreadsState & HomeState;
-
-/** The requests of the agent that wait for the owner. */
-export type ApprovalsPort = RequestsApprovals;
-
-/** What a provider reads of the agent. */
-export type AgentPort = HomeAgent & Pick<AgentBackend, "name" | "words" | "tools" | "capabilities">;
-
-/** What a provider reads of the cleanup: a way to ask for a pass now. */
-export type { CleanupPage } from "./port/cleanup.ts";
-/** What a provider reads of the update: the line of its own page. */
-export type { UpdatesPage } from "./port/updates.ts";
-
-/** The core as a provider reaches it while the daemon runs. */
-export interface CorePort {
-  readonly sessions: SessionsPort;
-  readonly state: StatePort;
-  readonly approvals: ApprovalsPort;
-  readonly agent: AgentPort;
-  /** Absent in a daemon built without a way to update itself. */
-  readonly updates?: UpdatesPage;
-  /** Absent in a daemon built without a cleanup of its own; a provider then offers no way to ask. */
-  readonly cleanup?: CleanupPage;
-}
 
 /** What a chat provider is built with. */
 export interface ChatContext {
@@ -71,10 +33,11 @@ export interface ChatContext {
   /** `AgentWords.brand` of the agent the daemon runs: names the chat's bot may not carry (invariant 6). */
   readonly brand?: readonly string[];
   /**
-   * The core. It exists once the daemon has built its sessions, which is before the first call
-   * it makes on the provider it built; `build` itself must not read it.
+   * What the agent reads as images (`Capabilities.images`), undefined for one that reads none:
+   * the chat then refuses every image. A required key, so that a daemon that forgot it would not
+   * compile.
    */
-  core(): CorePort;
+  readonly images: ImageLimits | undefined;
 }
 
 /** One chat the daemon can be driven from, as the registry holds it. */
@@ -108,38 +71,8 @@ export interface ChatEntry {
 
 // ---- the core's values a provider's own code works with
 
-export type { ChannelLookup, ThreadLookup } from "./cleanup.ts";
-export { TAG_NAME } from "./commands.ts";
 export { ConfigError } from "./config.ts";
-export { changedIn } from "./files/changed.ts";
-export { looksBinary } from "./files/diff.ts";
-export type { Found } from "./files/listing.ts";
-export { Listings } from "./files/listing.ts";
-export {
-  NotAFile,
-  newestFirst,
-  readOpenable,
-  regularFiles,
-  TooLarge,
-  titleOf,
-} from "./files/read.ts";
-export { FOLDER_ROWS } from "./folders.ts";
-export { configDirOf, type Instance } from "./instance.ts";
-export { AlreadyRunning, type InstanceLock, singleInstance } from "./lock.ts";
-export { Previews } from "./reply/previews.ts";
-export { formatDuration } from "./reply/renderer.ts";
-export { oneLine, STOPPED, TITLE_LIMIT } from "./reply/words.ts";
-export { answerOf } from "./requests.ts";
-export { DirectoryUnavailable, SessionClosed, SessionGone } from "./sessions/errors.ts";
-export { Cancelled, cancellable, Mutex, Semaphore, Task } from "./sessions/tasks.ts";
-export type { Choice } from "./setup.ts";
-export { choiceOf, DEFAULT, effortLevels } from "./setup.ts";
-export type { RequestKind } from "./state.ts";
-export { asksOwner } from "./state.ts";
-export type { Names } from "./texts.ts";
 export * as texts from "./texts.ts";
-export { fill, Named, named } from "./texts.ts";
-export type { TurnEndField, TurnEndKey } from "./turn-end.ts";
+export { fill } from "./texts.ts";
 export { formatWorkDuration, turnEndFields, valueWithDetail } from "./turn-end.ts";
-export type { UpdateLine } from "./updates.ts";
-export { sharedCopyLine } from "./updates.ts";
+export type { Instance };

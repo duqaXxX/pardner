@@ -13,6 +13,7 @@ import { createReveal } from "../../../../app/pages/shared/column/reveal.ts";
 import type { Ask } from "../../../../app/pages/shared/deletion/ask.ts";
 import { personDevices } from "../../../../app/pages/shared/deletion/offer.ts";
 import { createFileStore } from "../../../../app/pages/shared/files/files.tsx";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import type { History } from "../../../../app/pages/shared/reading/history.ts";
 import type { Hex } from "../../../../app/pages/shared/reading/ids.ts";
 import type { Message } from "../../../../app/pages/shared/reading/message.ts";
@@ -38,7 +39,7 @@ declare global {
   }
 }
 
-const store = startReading(window.host, { messages: true, pages: true });
+const store = startReading(window.host, { messages: true, pages: window.host });
 const history = store.pages as History;
 const reveal = createReveal();
 globalThis.__revealRow = reveal.to;
@@ -78,6 +79,7 @@ const onOpenReply = (reply: Reply) => void globalThis.__replies.push(reply);
 const card = (request: Message) => <div className="test-card">card of {request.key}</div>;
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
+const texts = withTables(window.host);
 globalThis.showList = ({
   channel,
   thread,
@@ -98,49 +100,51 @@ globalThis.showList = ({
   const presence = { light, present, activeBots: new Set(bots) };
   const sending = pending === undefined ? undefined : <div className="test-pending">{pending}</div>;
   root.render(
-    <ReplyRenders.Provider value={measure}>
-      {/* No text of the window's own is selected, as `shell.css` has it. */}
-      <main
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          width,
-          height: "100vh",
-          userSelect: "none",
-        }}
-      >
-        {composer === undefined ? (
-          <ThreadList
-            reading={store}
-            channel={channel}
-            thread={thread}
-            presence={presence}
-            files={files}
-            reveal={reveal}
-            menus={withStatus}
-            onOpenReply={replies ? onOpenReply : undefined}
-            card={carded ? card : undefined}
-            pending={sending}
-            target={target}
-          />
-        ) : (
-          <ThreadPanel
-            reading={store}
-            channel={channel}
-            thread={thread}
-            presence={presence}
-            files={files}
-            menus={withStatus}
-            notes={notes}
-            onOpenReply={onOpenReply}
-            onClose={() => {}}
-            pending={sending}
-            composer={<div className="test-composer">{composer}</div>}
-            target={target}
-          />
-        )}
-      </main>
-    </ReplyRenders.Provider>,
+    <TextHost value={texts}>
+      <ReplyRenders.Provider value={measure}>
+        {/* No text of the window's own is selected, as `shell.css` has it. */}
+        <main
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            width,
+            height: "100vh",
+            userSelect: "none",
+          }}
+        >
+          {composer === undefined ? (
+            <ThreadList
+              reading={store}
+              channel={channel}
+              thread={thread}
+              presence={presence}
+              files={files}
+              reveal={reveal}
+              menus={withStatus}
+              onOpenReply={replies ? onOpenReply : undefined}
+              card={carded ? card : undefined}
+              pending={sending}
+              target={target}
+            />
+          ) : (
+            <ThreadPanel
+              reading={store}
+              channel={channel}
+              thread={thread}
+              presence={presence}
+              files={files}
+              menus={withStatus}
+              notes={notes}
+              onOpenReply={onOpenReply}
+              onClose={() => {}}
+              pending={sending}
+              composer={<div className="test-composer">{composer}</div>}
+              target={target}
+            />
+          )}
+        </main>
+      </ReplyRenders.Provider>
+    </TextHost>,
   );
 };
 document.documentElement.dataset.ready = "true";

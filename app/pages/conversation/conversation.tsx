@@ -27,6 +27,7 @@ import { dayLabels } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { isSession } from "../shared/reading/thread.ts";
+import { useReadingState } from "../shared/reading/use-reading.ts";
 import { channelJoins, opensThread } from "../shared/rows/grouping.ts";
 import { offlineBot } from "../shared/rows/sender.ts";
 import type { StateSources } from "../shared/state/control.tsx";
@@ -198,7 +199,7 @@ export function Conversation({
   states,
   ...rest
 }: ConversationProps) {
-  const reading = useSyncExternalStore(store.subscribe, () => store.snapshot().reading);
+  const reading = useReadingState(store);
   // One object while what it holds is the same: a block is drawn again when it is another.
   const state = useMemo(() => states && { store, sources: states }, [store, states]);
   const channel = reading.channels.get(id);

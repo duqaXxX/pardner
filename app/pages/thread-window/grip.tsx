@@ -6,6 +6,7 @@
  * not torn out of itself.
  */
 import type { DragEvent } from "react";
+import { Grip as GripDots } from "../shared/icons.tsx";
 import { fromType, TAB_TYPE } from "../shared/tab-drag.ts";
 
 const LABEL = "Drag onto another thread window to join it as a tab";
@@ -30,14 +31,7 @@ export function Grip({ id }: { id: number }) {
       draggable
       onDragStart={start}
     >
-      <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" fill="currentColor">
-        <circle cx="4.5" cy="3" r="1.2" />
-        <circle cx="9.5" cy="3" r="1.2" />
-        <circle cx="4.5" cy="7" r="1.2" />
-        <circle cx="9.5" cy="7" r="1.2" />
-        <circle cx="4.5" cy="11" r="1.2" />
-        <circle cx="9.5" cy="11" r="1.2" />
-      </svg>
+      <GripDots size={14} />
     </span>
   );
 }

@@ -4,6 +4,7 @@
  * has no `data-row`, so the list goes to its top. A hit on the opening message itself carries no `thread` (a prompt that opens a thread is a message of the channel's timeline, which the
  * channel's opening takes), so the top is reached only as the nearest row before another hit. A hit on the session's title, which no row draws, opens the thread from its start. No DOM here.
  */
+import { KIND_ANSWER, KIND_PART } from "../../../../src/protocol/kinds.ts";
 import { TOP } from "../../shared/column/reveal.ts";
 import { fold, matches } from "../../shared/match.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
@@ -61,12 +62,12 @@ const segmentsOf = (thread: Thread, ref: Ref) =>
  * cut the match in two; a kind 4 part, the last segment of its answer that starts at or before it, which is its own when it joined the segment before.
  */
 function segmentOf(thread: Thread, channel: Channel, { result, query }: Opening) {
-  if (result.kind === 5) {
+  if (result.kind === KIND_ANSWER) {
     const own = segmentsOf(thread, { device: result.sender, name: result.name });
     const needle = fold(query);
     return own.find((segment) => matches(fold(segment.markdown), needle)) ?? own[0];
   }
-  const part = result.kind === 4 ? messageAt(channel, result.position)?.re : undefined;
+  const part = result.kind === KIND_PART ? messageAt(channel, result.position)?.re : undefined;
   return (
     part && segmentsOf(thread, part).findLast((segment) => segment.position <= result.position)
   );

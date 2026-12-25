@@ -96,7 +96,7 @@ class Link extends EventEmitter {
 /** What a page that was told `readings` holds. */
 async function held(readings: readonly Reading[]) {
   const page = fakeLink();
-  const store = startReading(page.host, { messages: true, pages: true });
+  const store = startReading(page.host, { messages: true, pages: page.host });
   page.devices(DEVICES);
   for (const event of readings) page.reading(event);
   await taken(page, store, { is: "found", value: { do: "found", run: 1, done: true } });

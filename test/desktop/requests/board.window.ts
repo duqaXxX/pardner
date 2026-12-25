@@ -19,14 +19,13 @@ import {
   names,
   open,
   openedOn,
-  PREFS,
   paired,
   tell,
 } from "../window/shell.ts";
 import { count } from "../window/sidebar.ts";
 import { waitFor } from "../window/wait.ts";
-import { Deck, keyOf, ONE, ONE_ID, type Ref, T0, TWO, TWO_ID } from "./deck.ts";
-import { bash, has, QUEUED, texts } from "./page.ts";
+import { ago, Deck, keyOf, ONE, ONE_ID, type Ref, TWO, TWO_ID } from "./deck.ts";
+import { bash, deliver, has, QUEUED, READ, type Told, texts } from "./page.ts";
 
 let page: Page;
 before(async () => {
@@ -38,28 +37,14 @@ after(() => page.close());
 const ENTRY = '[data-nav="board:"]';
 const BOARD = ".pd-board";
 const PANEL = "#pd-panel";
-/** The seconds after `T0` that are `seconds` before now. */
-const ago = (seconds: number): number => (Date.now() - T0) / 1000 - seconds;
-const READ = { ...PREFS, read: { floor: T0 - 1, marks: {} } };
 
-interface Setup {
+interface Setup extends Told {
   /** What the host answers; the owner's reads are all unread until marked. */
   fixtures?: Fixtures;
-  /** The channels of the window and their names. */
-  channels?: [string, string][];
-  /** Whether the link has told that it holds every state; true by default. */
-  stated?: boolean;
-  /** Whether the link stays live for a test to say threads are on their way again: it is not told `unreached`. False by default. */
-  coming?: boolean;
-  /** The channels whose history is whole; both by default. A channel not done is asked each page again. */
-  done?: string[];
 }
 
 /** The window paired with `deck` delivered, both channels named, the start cover gone; `alpha` is the one shown. */
-async function app(
-  deck: Deck,
-  { fixtures = {}, channels, done = [ONE_ID, TWO_ID], stated = true, coming = false }: Setup = {},
-): Promise<void> {
+async function app(deck: Deck, { fixtures = {}, ...told }: Setup = {}): Promise<void> {
   await open(page, {
     ...openedOn(ONE_ID),
     send: { is: "queued", name: QUEUED },
@@ -67,24 +52,7 @@ async function app(
     ...fixtures,
   });
   await paired(page);
-  await tell(
-    page,
-    { is: "delivered", views: deck.views as never },
-    names(
-      channels ?? [
-        [ONE_ID, "alpha"],
-        [TWO_ID, "beta"],
-      ],
-    ),
-    { is: "loaded" },
-    arrived,
-    ...(stated ? [{ is: "states" } as const] : []),
-    // Both readings: the column reads without the `Done` threads, the board with them.
-    ...done.flatMap((channel) => [answered(channel), columnAnswered(channel)]),
-    // A link with a thread on its way has not stopped.
-    ...(coming ? [] : [{ is: "unreached" } as const]),
-  );
-  await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
+  await deliver(page, deck, told);
   await frames(page);
 }
 
@@ -627,25 +595,28 @@ test("a channel arriving while Done is open is asked its first page, also after 
 
 test("no interval is left after the board is left", async () => {
   await app(world());
-  // The board's clocks are the intervals whose callback reads the time: the column's own watch of the day does not.
+  // The board's clocks are the rows': set while it is shown, a second or a minute long. The column's watch of the day, a minute
+  // long too, is not set then.
   await page.eval(`void ((live) => {
     window.__live = live;
     const set = window.setInterval.bind(window);
     const clear = window.clearInterval.bind(window);
-    window.setInterval = (...args) => { const id = set(...args); live.set(id, String(args[0])); return id; };
+    window.setInterval = (...args) => { const id = set(...args); live.set(id, args[1]); return id; };
     window.clearInterval = (id) => { live.delete(id); clear(id); };
   })(new Map())`);
-  const clocks = () =>
-    page.eval<number>(
-      `[...window.__live.values()].filter((text) => text.includes("Date.now")).length`,
-    );
-  assert.equal(await clocks(), 0);
   await enter();
-  assert.ok((await clocks()) >= 1, "the rows' times run");
+  const clocks = await page.eval<[number, number][]>(
+    "[...window.__live].filter(([, ms]) => ms === 1000 || ms === 60000)",
+  );
+  assert.ok(clocks.length >= 1, "the rows' times run");
   await page.click(`[data-channel="${ONE_ID}"] .pd-row-main`);
   await page.until(`document.querySelector(${literal(BOARD)}) === null`);
   await frames(page);
-  assert.equal(await clocks(), 0);
+  const left = await page.eval<number[]>("[...window.__live.keys()]");
+  assert.deepEqual(
+    clocks.filter(([id]) => left.includes(id)),
+    [],
+  );
 });
 
 // MARK: the read marks

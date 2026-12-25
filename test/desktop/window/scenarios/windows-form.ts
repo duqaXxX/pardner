@@ -3,16 +3,12 @@ import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
 import { CONTENT, ID } from "../contents.ts";
+import { ask, draftOf, typed } from "../drafts.ts";
 import { waitFor } from "../wait.ts";
 
 const BOT = "cd".repeat(32);
 const THIRD = "ef".repeat(32);
 
-/** A page's call, answered as `{ value }` or `{ error }`. */
-const ask = (window: BrowserWindow, call: string) =>
-  window.webContents.executeJavaScript(
-    `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
-  );
 const opening = (content: Content) => `host.openWindow(${JSON.stringify({ content })})`;
 const setUp = (
   channel = ID,
@@ -28,27 +24,26 @@ const asking = (channel = ID, bot = BOT) =>
 const SETTINGS: Content = { kind: "form", form: { is: "settings", channel: ID } };
 const forms = () =>
   BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL() === "app://form/");
-const listen = (window: BrowserWindow) =>
-  window.webContents.executeJavaScript(
-    "globalThis.setups = []; host.onSetupChanged((changed) => setups.push(changed)); 0",
-  );
-/** What `window` heard of the set-ups, once it has heard `count`. */
-const heard = async (window: BrowserWindow, count: number) => {
-  const read = () => window.webContents.executeJavaScript("setups") as Promise<unknown[]>;
-  await waitFor(`${count} set-up events`, async () => (await read()).length >= count);
-  return read();
+/** What the set-up did with the draft: its text, whether a message is held, and the messages sent. */
+const drafted = async (window: BrowserWindow) => {
+  const { text, held = false, entries } = await draftOf(window);
+  return { text, held, sent: entries.map((entry) => entry.text) };
+};
+/** The draft once no message is held, which is when the closing of a set-up has been heard. */
+const released = async (window: BrowserWindow) => {
+  await waitFor("the held message to be given back", async () => !(await draftOf(window)).held);
+  return drafted(window);
 };
 
 /**
  * The one form window of the app and what `window:open` answers (`desktop/main/windows.ts`), asked by
- * the pages themselves, and what the composing windows hear of a set-up.
+ * the pages themselves, and what a set-up does with the message it holds.
  */
 export default async function (running: Running) {
   const main = running.window;
-  await listen(main);
   await ask(main, opening(CONTENT.composer as Content));
   const composer = appWindows(running).find((w) => w !== main) as BrowserWindow;
-  await listen(composer);
+  await typed(composer, "do it", BOT);
 
   // The same first set-up asked twice at once, so that the second comes while the first loads. By one
   // window, whose asks arrive in the order made: two windows' may not.
@@ -77,18 +72,35 @@ export default async function (running: Running) {
   ];
 
   await ask(first, 'host.setupStep({ step: "started" })');
+  const held = await drafted(composer);
+  // What is typed meanwhile stays in the field, and the composer's window stays with it.
+  await typed(composer, "more", BOT);
   await ask(first, 'host.setupStep({ step: "done" })');
-  const steps = [await heard(main, 2), await heard(composer, 2)];
+  const done = await drafted(composer);
   first.destroy();
-  const closed = [(await heard(main, 3))[2], (await heard(composer, 3))[2]];
+
+  // A first set-up that closes before `done` gives the message back, whether its window is destroyed or its page closes it.
+  const closing = async (text: string, close: (window: BrowserWindow) => void) => {
+    await waitFor("no form", () => forms().length === 0);
+    await typed(composer, text, BOT);
+    await ask(composer, asking());
+    const [window] = forms() as [BrowserWindow];
+    await waitFor("the set-up to load", () => !window.webContents.isLoading());
+    await ask(window, 'host.setupStep({ step: "started" })');
+    const before = await drafted(composer);
+    close(window);
+    return [before, await released(composer)];
+  };
+  const closed = await closing("do it again", (window) => window.destroy());
+  const closedByPage = await closing("and once more", (window) => {
+    window.webContents.executeJavaScript("host.closeWindow()").catch(() => {});
+  });
+  await waitFor("no form", () => forms().length === 0);
 
   // A change of a bot's set-up is no first set-up: the same ask finds a window that is only busy.
-  // Closed by its own page, it is told as closed too.
   await ask(main, opening(setUp(ID, BOT, "change")));
   const changing = await ask(composer, asking());
-  const [change] = forms();
-  change?.webContents.executeJavaScript("host.closeWindow()").catch(() => {});
-  const closedByPage = (await heard(main, 4))[3];
+  forms()[0]?.destroy();
 
   // A set-up opened from the channel's settings is being set up as well: a mention of the same bot is told so, not that a window is open.
   await ask(main, opening(setUp(ID, BOT, "settings")));
@@ -116,7 +128,6 @@ export default async function (running: Running) {
   await waitFor("the set-up to load", () => !replacement.webContents.isLoading());
   const replaced = await ask(replacement, "host.windowContent()");
   const tracked = [await ask(main, opening(setUp())), forms().length];
-  const silent = (await heard(main, 4)).length;
 
   // Whoever asks, a composer's first mention takes the settings' place too.
   replacement.destroy();
@@ -168,10 +179,11 @@ export default async function (running: Running) {
     again,
     dropped,
     content,
-    steps,
+    held,
+    done,
     closed,
-    changing,
     closedByPage,
+    changing,
     fromSettings,
     created,
     busy,
@@ -181,7 +193,6 @@ export default async function (running: Running) {
     kept,
     replaced,
     tracked,
-    silent,
     answer,
     beside,
     messageWidth,

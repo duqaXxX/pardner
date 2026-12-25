@@ -114,7 +114,7 @@ test(
     const world = await MessagesWorld.make(t, { agent });
     const ref = await world.opened();
     agent.next(
-      scheduledJobs([{ id: "job-1", schedule: "*/10 * * * *", recurring: true, prompt: "deploy" }]),
+      scheduledJobs([{ schedule: "*/10 * * * *", recurring: true, prompt: "deploy" }]),
       say("Scheduled."),
     );
     await world.says("/loop 10m deploy", ref.thread);
@@ -207,7 +207,7 @@ test("a thread being deleted is neither stopped nor closed", LIMIT, async (t) =>
   const agent = new PlainAgent();
   const world = await MessagesWorld.make(t, { agent });
   const ref = await world.opened();
-  assert.equal(world.sessions.hold(ref.channel, ref.thread), true);
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
   assert.equal(await world.inbound.stop(ref, { quiet: true, close: true }), false);
   assert.equal(agent.sessions[0]?.closed, false);
 });

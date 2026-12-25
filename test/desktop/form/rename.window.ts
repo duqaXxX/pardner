@@ -10,6 +10,7 @@ import { problems } from "../window/components.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { hostileTexts } from "../window/pages/hostile-texts.ts";
 import { testPages } from "../window/pages.ts";
+import { frames } from "../window/shell.ts";
 import {
   asked,
   CHANNEL,
@@ -216,6 +217,27 @@ test("a hostile name now shown is the field's text alone", async () => {
   assert.deepEqual(await problems(page), []);
 });
 
+test("the window keeps the height the person gave it: a form that only grows wider asks for none", async () => {
+  await open(page, device);
+  await called(page, "fitWindow");
+  // A name one past the most: its sentence makes the form taller.
+  await paste(page, "a".repeat(65));
+  await on(page);
+  await page.type("\r");
+  await says(page, ".pd-form-problem", DEVICE_RULE);
+  await called(page, "fitWindow", 2);
+  const heights = await asked(page, "fitWindow");
+  const size = () =>
+    page.eval<[number, number]>(
+      "(({ width, height }) => [width, height])(document.querySelector('form').getBoundingClientRect())",
+    );
+  const [width, height] = await size();
+  await page.eval(`void (document.querySelector('form').style.width = '${width + 200}px')`);
+  await frames(page);
+  assert.deepEqual(await size(), [width + 200, height], "wider, and no taller");
+  assert.deepEqual(await asked(page, "fitWindow"), heights);
+});
+
 test("a form drawn as a screen leaves by the screen's door once its act is done", async () => {
   await page.load(
     "form-screen.html",
@@ -229,6 +251,7 @@ test("a form drawn as a screen leaves by the screen's door once its act is done"
   await page.type("\r");
   await page.until("document.body.dataset.left === 'screen'");
   assert.deepEqual(await asked(page, "closeWindow"), [], "not the window's own host");
+  assert.deepEqual(await asked(page, "fitWindow"), [], "a screen has its own size");
 });
 
 test("the app's own build serves the form's page to the form window", async () => {

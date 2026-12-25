@@ -17,6 +17,7 @@ import { botName } from "../../../app/pages/shared/reading/naming.ts";
 import {
   setBotAvatars,
   setBotCards,
+  setBotLabels,
   setBotNames,
   setOwn,
   takeNames,
@@ -54,6 +55,15 @@ test("a prompt the bot has not taken says its bot is offline while its light is 
   const talk = new Talk();
   const prompt = talk.prompted();
   assert.equal(line(talk, prompt), botName(BOT_ID, talk.state));
+});
+
+test("the offline line names a bot known only by its pairing label in quotes", () => {
+  const talk = new Talk();
+  const prompt = talk.prompted();
+  const thread = talk.channel.threads.get(keyOf(prompt));
+  const reading = setBotLabels(talk.state, new Map([[BOT_ID, "studio"]]));
+  const seen = { ...away, activeBots: new Set([BOT_ID]) };
+  assert.equal(offlineBot(talk.message(prompt), thread, seen, reading), "\u201cstudio\u201d");
 });
 
 test("nothing is drawn while the light is online or unknown", () => {

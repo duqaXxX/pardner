@@ -1,8 +1,7 @@
 /**
  * The bodies the app's cards send (requests design 4): each case of `app-answers.json`, whose `answer` is what the
  * cards' controls give, is fed to the bot's inbound path as the kind 10 it would be, for a
- * request of its type, and must reach the core as the answer the fixture names. The `setup` cases are the exception: the bot no longer
- * asks that card, though the app still draws it for one release (session settings design 3.6).
+ * request of its type, and must reach the core as the answer the fixture names.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -14,7 +13,7 @@ import { E1, inc, rig } from "./inbound-rig.ts";
 
 type Case = {
   name: string;
-  request: { type: OwnerAnswer["type"] | "setup" } & Record<string, unknown>;
+  request: { type: OwnerAnswer["type"] } & Record<string, unknown>;
   answer: OwnerAnswer;
 };
 const { cases } = JSON.parse(
@@ -24,7 +23,7 @@ const { cases } = JSON.parse(
 /** The thread the requests are in: the header's `thread`, which the body no longer holds. */
 const root = { device: fill(70, 32), name: fill(71, 16) };
 
-for (const c of cases.filter((c) => c.request.type !== "setup")) {
+for (const c of cases) {
   test(`the bot hands on the app's reply: ${c.name}`, async () => {
     const r = rig();
     const asked = r.bot.say({
@@ -62,37 +61,43 @@ for (const c of cases.filter((c) => c.request.type !== "setup")) {
   });
 }
 
-for (const c of cases.filter((c) => c.request.type === "setup")) {
-  test(`a setup card an older bot asked is never waited on, and its reply is not handed on: ${c.name}`, async () => {
-    const r = rig();
-    const asked = r.bot.say({
-      kind: 9,
-      re: { device: r.app.id, name: fill(60, 16) },
-      name: fill(1, 16),
-      thread: root,
-      content: JSON.stringify({ request: c.request, title: "x" }),
-    });
-    r.bot.flush(r.seq, E1, inc);
-    await r.feed();
-    assert.equal(r.inbound.waiting.size, 0, "the request is not rebuilt from its kind 9");
-    r.app.say({
-      kind: 10,
-      to: r.bot.id,
-      thread: { device: fill(70, 32), name: fill(71, 16) },
-      re: { device: r.bot.id, name: asked.name },
-      content: JSON.stringify({ answer: c.answer }),
-    });
-    r.app.flush(r.seq, E1, inc);
-    await r.feed();
-    await r.echo();
-    assert.deepEqual(r.answers, []);
-    const verdict = r.queued.find((q) => q.draft.kind === 5);
-    assert.equal(
-      JSON.parse(verdict?.draft.content ?? "{}").markdown,
-      "The bot is no longer waiting for this answer.",
-    );
+test("a setup card an older bot asked is never waited on, and its reply is not handed on", async () => {
+  const selection = { model: "default", effort: "default", bypass: false };
+  const request = {
+    type: "setup",
+    models: [],
+    efforts: ["medium"],
+    bypassOffered: false,
+    selection,
+  };
+  const r = rig();
+  const asked = r.bot.say({
+    kind: 9,
+    re: { device: r.app.id, name: fill(60, 16) },
+    name: fill(1, 16),
+    thread: root,
+    content: JSON.stringify({ request, title: "x" }),
   });
-}
+  r.bot.flush(r.seq, E1, inc);
+  await r.feed();
+  assert.equal(r.inbound.waiting.size, 0, "the request is not rebuilt from its kind 9");
+  r.app.say({
+    kind: 10,
+    to: r.bot.id,
+    thread: { device: fill(70, 32), name: fill(71, 16) },
+    re: { device: r.bot.id, name: asked.name },
+    content: JSON.stringify({ answer: { type: "setup", selection } }),
+  });
+  r.app.flush(r.seq, E1, inc);
+  await r.feed();
+  await r.echo();
+  assert.deepEqual(r.answers, []);
+  const verdict = r.queued.find((q) => q.draft.kind === 5);
+  assert.equal(
+    JSON.parse(verdict?.draft.content ?? "{}").markdown,
+    "The bot is no longer waiting for this answer.",
+  );
+});
 
 /**
  * The prompts the app's Stop and session menu send (`control-content.json`, whose `appBuilt` bodies are what the app

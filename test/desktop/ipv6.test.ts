@@ -1,11 +1,11 @@
 /**
- * The IPv6 literal test of shared code (`app/ipv6.ts`), which has no `node:net`: the same answers as
- * Node's `isIPv6`, the form a dial takes, zone ids included.
+ * The IPv6 literal test of the relay's address (`src/relay-address.ts`), which has no `node:net`: the
+ * same answers as Node's `isIPv6`, the form a dial takes, zone ids included.
  */
 import assert from "node:assert/strict";
 import { isIPv6 as nodeSays } from "node:net";
 import { test } from "node:test";
-import { isIPv6 } from "../../app/ipv6.ts";
+import { isIPv6 } from "../../src/relay-address.ts";
 
 const VECTORS = [
   "",

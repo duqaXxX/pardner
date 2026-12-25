@@ -55,7 +55,7 @@ function zoneAt(list: Element, x: number, y: number, open: readonly string[]) {
 /** The pill: the row's own text, the name isolated from the `#`. */
 function pillOf(grip: Element, item: Item): HTMLElement {
   const pill = document.createElement("div");
-  pill.className = "pd-side-ghost";
+  pill.className = "pd-side-ghost pd-one-line";
   const name = document.createElement("bdi");
   name.textContent = grip.querySelector(".pd-row-name, .pd-side-name")?.textContent ?? "";
   pill.append(...(item.is === "channel" ? ["# ", name] : [name]));

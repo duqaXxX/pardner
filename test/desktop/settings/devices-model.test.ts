@@ -23,12 +23,18 @@ import {
   apps,
   choices,
   confirmLabel,
+  isClaim,
   notice,
   removingNote,
+  shownName,
   soleWarning,
   titleOf,
 } from "../../../app/pages/settings/devices-words.ts";
-import { emptyReading } from "../../../app/pages/shared/reading/reading.ts";
+import {
+  emptyReading,
+  setBotLabels,
+  setBotNames,
+} from "../../../app/pages/shared/reading/reading.ts";
 
 const id = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
 const short = (byte: number) => Array(4).fill(String(byte).repeat(4)).join("-");
@@ -173,6 +179,14 @@ test("a row is told by its label in quotes, else its kind", () => {
   assert.equal(titleOf(row(5, { label: "a​b‮" }), reading), "“a[U+200B]b[U+202E]”");
 });
 
+test("a bot's row is told in quotes only while its name is the pairing label", () => {
+  const bot = row(2, { kind: "bot", label: "Zed" });
+  const labels = setBotLabels(emptyReading(), new Map([[bot.id, "Zed"]]));
+  assert.equal(titleOf(bot, labels), "“Zed”");
+  const named = setBotNames(labels, new Map([[bot.id, "a\u200bb"]]));
+  assert.equal(titleOf(bot, named), "a[U+200B]b", "a chosen name, its hidden code point written");
+});
+
 test("who added a device is a name, a short form, a removed device or the first device", () => {
   const reading = emptyReading();
   const devices = state();
@@ -216,6 +230,22 @@ test("a name that holds quotes cannot fake part of the app's sentence", () => {
     assert.ok(!`${told.headline}${told.detail ?? ""}`.includes(hostile), is);
     assert.ok(!told.headline.includes("“"), "the app's words carry no quote of their own");
   }
+});
+
+test("a bot with only a pairing label is named by it in quotes, by its row and by a notice about it", () => {
+  const bot = row(2, { kind: "bot", label: "Helper" });
+  const reading = setBotLabels(emptyReading(), new Map([[bot.id, "Helper"]]));
+  assert.equal(shownName(bot, reading), "Helper", "bare: the pane's `Name` quotes it");
+  assert.equal(isClaim(bot, reading), true);
+  const subject = { is: "label", kind: "bot", id: bot.id, label: "Helper" } as const;
+  const told = (seen: typeof reading) =>
+    notice(state({ notice: { is: "add-refused", subject } }), "Bots", seen);
+  // A refused add is in no list, so the reading holds no label of it: the notice's own names it.
+  for (const seen of [reading, emptyReading()])
+    assert.deepEqual([told(seen)?.name, told(seen)?.quoted], ["Helper", true]);
+  const named = setBotNames(reading, new Map([[bot.id, "Study"]]));
+  assert.deepEqual([told(named)?.name, told(named)?.quoted], ["Study", false]);
+  assert.equal(isClaim(bot, named), false);
 });
 
 test("a notice says what failed, names a device with no name in the app's words, and stands in its kind's pane", () => {

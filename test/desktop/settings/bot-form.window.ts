@@ -39,8 +39,12 @@ const devices = (more: Partial<DevicesState> = {}): DevicesState => ({
   ...more,
 });
 
-/** The form's window, with the bot's handle told, then the device list `list`. */
-async function open(list: DevicesState = devices(), fixtures: Fixtures = {}): Promise<void> {
+/** The form's window, with the bot's handle told (`seen` false: none, the history loaded), then the device list `list`. */
+async function open(
+  list: DevicesState = devices(),
+  fixtures: Fixtures = {},
+  seen = true,
+): Promise<void> {
   const content: Content = { kind: "form", form: { is: "edit-bot", bot: BOT } };
   await page.load(
     "form.html",
@@ -56,14 +60,20 @@ async function open(list: DevicesState = devices(), fixtures: Fixtures = {}): Pr
     { kind: "form", content },
   );
   await page.until("document.querySelector('h1')");
-  await page.emit("link:reading", {
-    is: "profile",
-    value: {
-      do: "profile",
-      bot: new Uint8Array(Buffer.from(BOT, "hex")),
-      profile: { name: "mini", models: [] },
-    } as unknown as Json,
-  });
+  await page.emit(
+    "link:reading",
+    seen
+      ? {
+          is: "profile",
+          value: {
+            do: "profile",
+            bot: new Uint8Array(Buffer.from(BOT, "hex")),
+            profile: { name: "mini", models: [] },
+          } as unknown as Json,
+        }
+      : // With no profile to read, the fields are filled once the history is loaded.
+        { is: "loaded" },
+  );
   await page.emit("link:devices", list);
 }
 
@@ -106,6 +116,15 @@ test("the form is filled with what was set, with its words, and the name has the
   assert.equal(await page.text(".pd-avatar"), "S");
   await page.until("window.host !== undefined");
   assert.deepEqual(await problems(page), []);
+});
+
+test("the mark of a bot known by its pairing label takes the label's initial, until a name is typed", async () => {
+  const rows = devices().rows.map((row) => (row.id === BOT ? { ...row, label: "Zed" } : row));
+  await open(devices({ rows }), {}, false);
+  await filled();
+  await says(".pd-avatar", "Z");
+  await type(NAME, "Den");
+  await says(".pd-avatar", "D");
 });
 
 test("Return and a field losing focus keep a changed field, once", async () => {

@@ -8,15 +8,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-const CSS = readFileSync(
-  join(import.meta.dirname, "..", "..", "..", "app", "pages", "composer", "view", "composer.css"),
-  "utf8",
-).replace(/\/\*[\s\S]*?\*\//g, " ");
+const sheet = (...path: string[]): string =>
+  readFileSync(
+    join(import.meta.dirname, "..", "..", "..", "app", "pages", ...path),
+    "utf8",
+  ).replace(/\/\*[\s\S]*?\*\//g, " ");
+const CSS = sheet("composer", "view", "composer.css");
+/** The base of every page, which places every popover. */
+const BASE = sheet("shared", "base.css");
 
 /** The declarations of every rule whose selector list holds `selector`, in one object (the last wins, as the cascade of equal rules). */
-function rule(selector: string): Record<string, string> {
+function rule(selector: string, css = CSS): Record<string, string> {
   const found: Record<string, string> = {};
-  for (const [, selectors, body] of CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!selectors?.split(",").some((one) => one.trim() === selector)) continue;
     for (const [, property, value] of (body ?? "").matchAll(/([\w-]+)\s*:\s*([^;]+);/g))
       found[property as string] = (value as string).trim();
@@ -42,7 +46,8 @@ test("the link popover flips to the other side where it would pass the window's 
   const pop = rule(".pd-link-pop");
   assert.equal(pop["position-area"], "block-end span-inline-end");
   assert.match(pop["position-try-fallbacks"] ?? "", /\bflip-inline\b/);
-  assert.match(rule(".pd-settings")["position-try-fallbacks"] ?? "", /\bflip-inline\b/);
+  assert.equal(rule(".pd-settings")["position-try-fallbacks"], undefined, "the base's sides");
+  assert.match(rule(":where([popover])", BASE)["position-try-fallbacks"] ?? "", /\bflip-inline\b/);
 });
 
 test("a long bot name breaks inside the list, and a long list scrolls", () => {
@@ -58,7 +63,7 @@ test("a long bot name breaks inside the list, and a long list scrolls", () => {
   );
   assert.match(
     list,
-    /className="pd-bot-list scroll"/,
+    /className="pd-bot-list pd-surface scroll"/,
     "the shared scroll class gives the overflow",
   );
   assert.match(list, /className="pd-bot-name"/);

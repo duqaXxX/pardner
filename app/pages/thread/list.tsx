@@ -4,15 +4,7 @@
  * lazily or virtualised. How the list scrolls is `shared/column/scroller.tsx`'s, what its rows offer on a right click
  * `shared/column/context-menu.ts`'s. The panel mounts one list for the thread it has open.
  */
-import {
-  Fragment,
-  type MouseEvent,
-  type ReactNode,
-  useCallback,
-  useId,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Fragment, type MouseEvent, type ReactNode, useCallback, useId, useState } from "react";
 import type { OpenAgent } from "../panels/agent/content.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
@@ -36,6 +28,7 @@ import {
   type Thread,
   type WorkLine,
 } from "../shared/reading/thread.ts";
+import { useReadingState } from "../shared/reading/use-reading.ts";
 import type { Found } from "../shared/rows/found.ts";
 import { isSystemEvent } from "../shared/rows/grouping.ts";
 import { callKey, callKeys, type Reply, stepHides } from "../shared/rows/line.ts";
@@ -279,7 +272,7 @@ export function ThreadList({
   menus,
   ...rest
 }: ThreadListProps) {
-  const reading = useSyncExternalStore(store.subscribe, () => store.snapshot().reading);
+  const reading = useReadingState(store);
   const channel = reading.channels.get(id);
   const thread = channel?.threads.get(key);
   if (!channel || !thread) return null;

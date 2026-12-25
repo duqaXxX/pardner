@@ -39,7 +39,6 @@ class EditorField implements PartField {
       changed: (c) =>
         port.change({
           read: () => ({ ...c.read(), label: port.label()?.id, caret: this.editor.caret() }),
-          empty: c.empty,
         }),
       composing: (on) => port.composing?.(on),
     });
@@ -203,7 +202,6 @@ async function composer(place: Place = CHANNEL_PLACE) {
       editor.load(next);
       port.change({
         read: () => ({ ...editor.draft(), label: undefined, caret: editor.caret() }),
-        empty: false,
       });
       frame();
     },

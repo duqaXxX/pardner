@@ -34,7 +34,7 @@ export function TypedKeyField({
     // biome-ignore lint/a11y/useSemanticElements: an input would take a paste and hold the characters
     <div
       ref={field}
-      className="pd-typed-key"
+      className="pd-typed-key pd-surface"
       role="textbox"
       tabIndex={0}
       aria-label={label}

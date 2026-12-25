@@ -30,11 +30,3 @@
   outline: none;
   background: var(--color-select);
 }
-
-.pd-menu-destructive {
-  color: var(--color-del-text);
-}
-
-.pd-menu-item[aria-disabled="true"] {
-  opacity: 0.4;
-}

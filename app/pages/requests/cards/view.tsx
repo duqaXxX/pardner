@@ -13,28 +13,20 @@ import {
 import { selectedText } from "../../shared/column/selection.ts";
 import { Button } from "../../shared/components/button.tsx";
 import { Pill } from "../../shared/components/pill.tsx";
+import { Checkbox, Close, Radio, TickCard } from "../../shared/icons.tsx";
 import { ownerRequest } from "../../shared/reading/derived.ts";
 import type { Message } from "../../shared/reading/message.ts";
+import { useReadingState } from "../../shared/reading/use-reading.ts";
 import { Cut, Mark } from "../../shared/rows/call.tsx";
 import { type CardBody, type Controls, cardBody, cardHeading } from "./card.ts";
-import {
-  chooseModel,
-  pickOption,
-  questionChoice,
-  type SetupSelection,
-  setupSelection,
-  withChoice,
-} from "./entry.ts";
+import { pickOption, questionChoice, withChoice } from "./entry.ts";
 import { type CardState, type CardWorld, cardState } from "./state.ts";
 import type { Answers } from "./store.ts";
 import "./card.css";
 
 /** What the card of `request` is drawn from, drawn again at each change of the reading, of the link and of its entry. */
 export function useCardWorld(answers: Answers, request: Message): CardWorld {
-  const reading = useSyncExternalStore(
-    answers.reading.subscribe,
-    () => answers.reading.snapshot().reading,
-  );
+  const reading = useReadingState(answers.reading);
   const devices = useSyncExternalStore(answers.link.subscribe, () => answers.link.get().devices);
   const channels = useSyncExternalStore(answers.link.subscribe, () => answers.link.get().channels);
   const entry = useSyncExternalStore(answers.subscribe, () => answers.entry(request));
@@ -42,8 +34,8 @@ export function useCardWorld(answers: Answers, request: Message): CardWorld {
 }
 
 // The controls that act on Return themselves. A question's option does not: Return passes it to the card.
-const OWN_RETURN = 'select, button:not([role="radio"], [role="checkbox"])';
-const CONTROL = "button, input, select";
+const OWN_RETURN = 'button:not([role="radio"], [role="checkbox"])';
+const CONTROL = "button, input";
 // The buttons that answer: a press on one gives nothing the focus, so that a press dragged away from
 // `Allow` leaves no button for a Return to press. The card's other buttons (`Show full command`, an option) keep what their press gives.
 const ANSWER = ".pd-card-actions button:enabled";
@@ -225,7 +217,7 @@ function Ended({
   return (
     <div className="pd-card-verdict">
       <Mark mark="call" />
-      <bdi className="pd-card-tool">{permission.tool}</bdi>
+      <bdi className="pd-card-tool pd-one-line">{permission.tool}</bdi>
       {/* A command or a path is drawn in the order it is run; the heading that stands in for one is prose. */}
       <Cut
         className={
@@ -234,9 +226,7 @@ function Ended({
         text={permission.subject ?? heading}
       />
       <Pill tone={permission.allowed ? "good" : "bad"}>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d={permission.allowed ? "m3 8.5 3.2 3.2L13 5" : "M4 4l8 8M12 4l-8 8"} />
-        </svg>
+        {permission.allowed ? <TickCard /> : <Close />}
         {words}
       </Pill>
     </div>
@@ -260,63 +250,6 @@ function Body({ answers, world, body }: { answers: Answers; world: CardWorld; bo
     </>
   );
   switch (body.is) {
-    case "setup": {
-      if (owner?.is !== "setup") return null;
-      const setup = (to: (selection: SetupSelection) => SetupSelection) =>
-        answers.change(request, (held) => ({ ...held, setup: to(setupSelection(owner, held)) }));
-      // The words beside a control are no `<label>`: that one would be clickable under the arrow, the hand being the base stylesheet's alone.
-      return (
-        <>
-          {body.models.length > 0 && (
-            <div className="pd-card-pick">
-              <span>Model</span>
-              <select
-                aria-label="Model"
-                className="pd-card-model"
-                value={body.model}
-                onChange={({ target: { value } }) => setup((s) => chooseModel(owner, s, value))}
-              >
-                {body.models.map(({ value, name }) => (
-                  <option key={value} value={value}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {body.efforts.length > 0 && (
-            <div className="pd-card-pick">
-              <span>Effort</span>
-              <select
-                aria-label="Effort"
-                className="pd-card-effort"
-                value={body.effort}
-                onChange={({ target: { value } }) => setup((s) => ({ ...s, effort: value }))}
-              >
-                {body.efforts.map(({ value, name }) => (
-                  <option key={value} value={value}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {body.bypass !== undefined && (
-            <div className="pd-card-pick">
-              <input
-                type="checkbox"
-                role="switch"
-                aria-label="Bypass permissions"
-                aria-checked={body.bypass}
-                checked={body.bypass}
-                onChange={({ target: { checked } }) => setup((s) => ({ ...s, bypass: checked }))}
-              />
-              <span>Bypass permissions</span>
-            </div>
-          )}
-        </>
-      );
-    }
     case "command": {
       const folded = body.folds && !entry.showAll;
       return (
@@ -381,7 +314,11 @@ function Body({ answers, world, body }: { answers: Answers; world: CardWorld; bo
                 aria-checked={option.picked}
                 onClick={() => choose(option.label)}
               >
-                <Tick multi={question.multiSelect} picked={option.picked} />
+                {question.multiSelect ? (
+                  <Checkbox on={option.picked} />
+                ) : (
+                  <Radio on={option.picked} />
+                )}
                 <span>
                   <span className="pd-card-label">{option.shown}</span>
                   {option.description !== undefined && (
@@ -418,20 +355,3 @@ function Body({ answers, world, body }: { answers: Answers; world: CardWorld; bo
       return null;
   }
 }
-
-/** The mark of an option: a radio for one choice, a box for several. */
-const Tick = ({ multi, picked }: { multi: boolean; picked: boolean }) => (
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    {multi ? (
-      <>
-        <rect x="2" y="2" width="12" height="12" rx="2.5" />
-        {picked && <path d="m4.8 8.3 2.2 2.2 4.2-4.6" />}
-      </>
-    ) : (
-      <>
-        <circle cx="8" cy="8" r="6.2" />
-        {picked && <circle className="pd-card-dot" cx="8" cy="8" r="3" />}
-      </>
-    )}
-  </svg>
-);

@@ -3,7 +3,7 @@
  * in a thread that holds no session) it is answered by a normal post in the channel; typed
  * inside a session's thread it is answered for the owner alone under the owner's message, or by
  * a mark on it, so nothing rings a phone; `/stop` is answered by a post that stays in the
- * thread, and `/open` shows its files there.
+ * thread, and `/open` shares its file there.
  */
 import { ChatError, type MessageId, type StopOptions, type ThreadRef } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
@@ -119,8 +119,6 @@ export function unservedWords(deps: FlowDeps, others: OtherFlows): ReadonlySet<s
     unserved.add(WORD.pin);
     unserved.add(WORD.unpin);
   }
-  if (!chat.capabilities.threadDelete) unserved.add(WORD["delete-thread"]);
-  if (!chat.capabilities.channelClean) unserved.add(WORD["clean-channel"]);
   if (!agent.capabilities.shellCommands || !deps.shellCommands) unserved.add(WORD.shell);
   // A daemon built without a way to update itself offers no `/pardner`.
   if (others.pardner === undefined) unserved.add(WORD.pardner);
@@ -212,7 +210,7 @@ export function wordFlow(
   const stopThread = threadStop(deps, talk);
   const unserved = unservedWords(deps, others);
 
-  // `/open <path>` in a chat with no picker shares the file by the rule of a click on a call's line.
+  // `/open <path>` shares the file by the rule of a click on a call's line.
   const shareTyped = async (ref: ThreadRef, session: ThreadSession, target: string) => {
     const thread = chat.thread(ref);
     const limit = chat.fileLimit;
@@ -320,15 +318,12 @@ export function wordFlow(
           loadedContext: have.loadedContext,
           forks: !unserved.has(WORD.fork),
           fileUpload: chat.capabilities.fileUpload,
-          filePicker: chat.openFile !== undefined,
           ...(chat.fileLimit !== undefined && { fileLimit: chat.fileLimit }),
           diff: !unserved.has(WORD.diff),
           rewind: !unserved.has(WORD.rewind),
           next: !unserved.has(WORD.next),
           threadTags: chat.capabilities.threadTags,
           threadPins: chat.capabilities.threadPins,
-          threadDelete: chat.capabilities.threadDelete,
-          channelClean: chat.capabilities.channelClean,
           shell: have.shellCommands && deps.shellCommands,
           updates: pardner !== undefined,
         };
@@ -540,12 +535,8 @@ export function wordFlow(
       case "open":
         if (session === null) {
           await talk.inChannel(channel, texts.OPEN_TOP_LEVEL, answers);
-        } else if (!chat.capabilities.fileUpload) {
-          await talk.tell(ref, named(texts.OPEN_UNAVAILABLE, names));
-        } else if (chat.openFile === undefined) {
-          await shareTyped(ref, session, command.target);
         } else {
-          await chat.openFile(ref, session.directory, command.target);
+          await shareTyped(ref, session, command.target);
         }
         return;
       case "tag":
@@ -592,37 +583,6 @@ export function wordFlow(
         await talk.acknowledge(ref, message);
         return;
       }
-      case "delete-thread":
-        if (session === null && !outside) {
-          await talk.inChannel(channel, texts.DELETE_THREAD_TOP_LEVEL, answers);
-        } else if (!chat.capabilities.threadDelete || chat.deleteThread === undefined) {
-          await talk.tell(ref, named(texts.DELETE_THREAD_UNAVAILABLE, names));
-        } else if (outside && sessions.held(channel, thread)) {
-          // A delete of the thread already runs.
-          await talk.tell(ref, texts.DELETE_THREAD_BUSY);
-        } else if (outside && !state.channels().includes(channel)) {
-          await talk.tell(ref, texts.DELETE_THREAD_UNBOUND);
-        } else if (session?.inUse) {
-          // Refused before the owner is asked; the delete checks again on their yes, since the
-          // thread may have started working meanwhile.
-          await talk.tell(ref, texts.DELETE_THREAD_BUSY);
-        } else {
-          // A thread with no session is the chat's to judge: it deletes one `state.json` no
-          // longer holds only when it can tell the thread is the daemon's.
-          await chat.deleteThread(ref);
-        }
-        return;
-      case "clean-channel":
-        if (session !== null || outside) {
-          await talk.tell(ref, fill(texts.WORD_IN_THREAD, { word: WORD["clean-channel"] }));
-        } else if (!chat.capabilities.channelClean || chat.cleanChannel === undefined) {
-          await talk.inChannel(channel, named(texts.CLEAN_UNAVAILABLE, names), answers);
-        } else {
-          // The deleter cleans only a bound channel: nothing is asked of what it would not touch.
-          if (state.channels().includes(channel)) await chat.cleanChannel(channel);
-          else await talk.inChannel(channel, texts.CLEAN_UNBOUND, answers);
-        }
-        return;
       case "pardner":
         if (pardner === undefined) {
           await showHelp("");

@@ -214,11 +214,6 @@ export class Previews {
     return this.#tools.launchers.includes(name);
   }
 
-  /** Whether a failed call of that tool is counted in its run with the calls that ended well. */
-  failsCounted(name: string): boolean {
-    return this.#tools.failsCounted.includes(name);
-  }
-
   /** The terminal's title for a call that runs, where it has one of its own; null for any other. */
   described(name: string, input: Readonly<Record<string, unknown>>): string | null {
     const said = inputText(this.#tools.described, name, input);
@@ -293,20 +288,6 @@ export class Previews {
   foldWords(name: string): readonly [one: string, many: string] | null {
     const { words } = this.#tools;
     return Object.hasOwn(words, name) ? (words[name] ?? null) : null;
-  }
-
-  /**
-   * How `n` finished calls of `name` read in a folded line. The terminal's words take a capital
-   * only when they open the line (for example `Read 1 file, ran 4 shell commands`); a tool's name is its own.
-   */
-  folded(name: string, n: number, first = true): string {
-    const { words } = this.#tools;
-    const sentence = Object.hasOwn(words, name) ? words[name] : undefined;
-    if (sentence === undefined) {
-      return n === 1 ? name : `${name} ×${n}`;
-    }
-    const said = fill(n === 1 ? sentence[0] : sentence[1], { n });
-    return first ? said : said.charAt(0).toLowerCase() + said.slice(1);
   }
 
   /**

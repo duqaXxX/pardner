@@ -16,6 +16,7 @@ import { defined, sameValue } from "../../same-value.ts";
 import { BOT_WORDS, type Exchange, type Panel } from "../panels/exchange/exchange.ts";
 import { type PictureTools, personPicture } from "../settings/picture.ts";
 import { imageType } from "../shared/files/rules.ts";
+import { activeBots } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { takesCard } from "../shared/reading/naming.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
@@ -190,8 +191,8 @@ export function createBotCards({ exchange, reading, link, host, tools }: BotCard
     const { devices } = link.get();
     if (stopped || !devices) return;
     const { profiles } = reading.snapshot().reading;
-    for (const { id: bot, kind, active } of devices.rows) {
-      if (kind !== "bot" || !active || !takesCard(profiles, bot)) continue;
+    for (const { id: bot } of activeBots(devices)) {
+      if (!takesCard(profiles, bot)) continue;
       const card = profiles.get(bot)?.card;
       const track = tracks.get(bot) ?? make(bot);
       tracks.set(bot, track);

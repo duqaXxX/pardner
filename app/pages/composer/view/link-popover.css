@@ -1,6 +1,6 @@
 /*
  * The link popover's content: a 240 point field with the two buttons under it, Remove at the start and
- * Add at the end. The popover's own frame is the card's. The field draws no ring: the caret says where the focus is.
+ * Add at the end. The popover's own frame is the card's.
  */
 .pd-link-popover {
   display: flex;
@@ -11,12 +11,6 @@
 
 .pd-link-address {
   width: 240px;
-  padding: 7px calc(var(--space-gap) * 1.25);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  outline: none;
-  background: var(--color-surface);
-  line-height: 18px;
 }
 
 .pd-link-actions {

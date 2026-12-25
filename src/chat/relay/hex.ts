@@ -1,11 +1,12 @@
 /** Hex text and the sentence that tells the owner to pair again, shared by the pairing and the store. */
+import { toHex } from "../../protocol/bytes.ts";
 import type { Reference } from "../../protocol/messages.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 
 /** The wizard refuses an existing `.env`, so a start says to move it. */
 export const AGAIN = "move the instance's .env away, then run setup again";
 
-export const toHex = (bytes: Bytes) => Buffer.from(bytes).toString("hex");
+export { toHex };
 export const fromHex = (text: unknown): Bytes =>
   typeof text === "string" ? Uint8Array.from(Buffer.from(text, "hex")) : new Uint8Array(0);
 

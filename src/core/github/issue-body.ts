@@ -5,6 +5,7 @@
  * window enforces too, since the bot trusts no one's window.
  */
 import type { IssueAnswers } from "../../chat/seam.ts";
+import { fenced } from "../reply/words.ts";
 import type { Element } from "./issue-templates.ts";
 
 /** Why answers are refused: a required one is missing, or they do not belong to the form. */
@@ -31,14 +32,6 @@ const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 const isBooleans = (value: unknown): value is boolean[] =>
   Array.isArray(value) && value.every((item) => typeof item === "boolean");
-
-/** A fenced block, its fence longer than any run of backticks in `value`. */
-function fenced(language: string, value: string): string {
-  let longest = 2;
-  for (const run of value.matchAll(/`+/g)) longest = Math.max(longest, run[0].length); // a loop: spreading 125,000 runs overflows the stack
-  const fence = "`".repeat(longest + 1);
-  return `${fence}${language.replace(/[\s`]+/g, "")}\n${value}\n${fence}`;
-}
 
 /** What the owner gave for `element`, checked against its type: text, chosen values or a tick for each option. */
 function answerOf(element: Element, given: unknown): string | string[] | boolean[] | undefined {
@@ -125,7 +118,7 @@ export function buildBody(
             : (value as string)
       ).trimEnd();
       if (element.type === "textarea" && element.render !== undefined) {
-        blocks.push(block(fenced(element.render, text)));
+        blocks.push(block(fenced(text, element.render.replace(/[\s`]+/g, ""))));
       } else blocks.push(block(text.trim() === "" ? NO_RESPONSE : text));
     }
   }

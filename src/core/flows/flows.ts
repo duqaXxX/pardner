@@ -58,16 +58,8 @@ export function buildFlows(deps: FlowDeps): Built {
   const all = messages(deps, talk, flows, inFlight);
   // A suggestion that arrives while a prompt of the thread is on its way belongs to the turn before.
   deps.sessions.suggestions.promptOnItsWay = (ref) => inFlight.has(ref);
-  // A failure after the provider's checks reaches the owner in the channel of the offer; a click
-  // on the chat's own page has none, and that page shows the state.
-  const updatePicked = (pick: Extract<ListPick, { type: "update" }>): Promise<void> => {
-    const { channel } = pick;
-    if (pardner === undefined) return Promise.resolve();
-    return talk.replyOnFailure(
-      { channel: channel ?? "page", thread: pick.list ?? "page" },
-      () => pardner.picked(pick),
-      (told) => (channel === null ? Promise.resolve() : talk.inChannel(channel, told)),
-    );
+  const updatePicked = async (pick: Extract<ListPick, { type: "update" }>): Promise<void> => {
+    if (pardner !== undefined) await talk.ofPick(pick, () => pardner.picked(pick));
   };
   return {
     restartQuestion: question,

@@ -4,6 +4,7 @@
  * store's (`model.ts`). No DOM here.
  */
 import type { Hex } from "../../shared/reading/ids.ts";
+import { listenerSet } from "../../shared/store.ts";
 import type { Filters, SearchResult, SearchStore } from "./model.ts";
 
 /** A result the owner opened, from the list or the dropdown: the window shows its channel and brings its row into view (`shell/opening.ts`; one of a thread is the next unit's). */
@@ -92,17 +93,15 @@ export function createResults(
   let serial = 0;
   let version = 0;
   let snap: { version: number; of: object; value: ResultsSnapshot } | undefined;
-  const listeners = new Set<() => void>();
+  const { subscribe, tell } = listenerSet();
 
   const changed = (): void => {
     version++;
-    for (const listener of [...listeners]) listener();
+    tell();
   };
 
   // The search opening, closing or starting again changes what is listed: its readers are told too. The store ends with the search it reads.
-  search.subscribe(() => {
-    for (const listener of [...listeners]) listener();
-  });
+  search.subscribe(tell);
 
   function snapshot(): ResultsSnapshot {
     const now = search.snapshot();
@@ -129,10 +128,7 @@ export function createResults(
 
   const model: ResultsStore = {
     snapshot,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     listTop: undefined,
     showList(panel = false) {
       const { sessions } = search.snapshot();

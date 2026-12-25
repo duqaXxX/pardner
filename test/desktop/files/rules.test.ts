@@ -6,7 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MAX_BOT_AVATAR, MAX_PICTURE } from "../../../app/host-interface.ts";
 import {
+  avatarType,
   byteSize,
   firstLines,
   imageType,
@@ -207,4 +209,44 @@ test("a file over 20 MiB gives no lines, and one of 20 MiB does", () => {
   assert.deepEqual(firstLines(new Uint8Array(PREVIEW_MOST).fill(0x61)), [
     "a".repeat(PREVIEW_COLUMNS),
   ]);
+});
+
+/** A sender's picture as `shared/avatar.tsx` read it, before the mark and the file window shared one rule (#699). */
+function pictureType(of: Uint8Array, bot: boolean): string | undefined {
+  const signatures = {
+    "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    "image/jpeg": [0xff, 0xd8, 0xff],
+  };
+  return of.length > (bot ? MAX_BOT_AVATAR : MAX_PICTURE)
+    ? undefined
+    : Object.entries(signatures).find(([, start]) => start.every((b, i) => of[i] === b))?.[0];
+}
+
+test("a sender's picture is a PNG or a JPEG within its bytes, as the mark read it", () => {
+  const starts = [
+    [],
+    [0x89, "PNG\r\n", 0x1a, "\n"],
+    [0x89, "PNG\r\n", 0x1a],
+    [0xff, 0xd8, 0xff],
+    [0xff, 0xd8],
+    ["GIF89a"],
+    ["RIFF", 0, 0, 0, 0, "WEBP"],
+    ["<svg"],
+  ].map((start) => bytes(...start));
+  for (const bot of [false, true]) {
+    const most = bot ? MAX_BOT_AVATAR : MAX_PICTURE;
+    for (const start of starts) {
+      for (const size of [start.length, most, most + 1]) {
+        const picture = new Uint8Array(size);
+        picture.set(start.subarray(0, size));
+        assert.equal(
+          avatarType(picture, bot),
+          pictureType(picture, bot),
+          `${bot} ${size} ${start}`,
+        );
+      }
+    }
+  }
+  assert.equal(avatarType(bytes(0xff, 0xd8, 0xff), true), "image/jpeg");
+  assert.equal(avatarType(bytes("GIF89a"), true), undefined, "an image a mark does not draw");
 });

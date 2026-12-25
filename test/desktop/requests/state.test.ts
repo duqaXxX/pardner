@@ -154,17 +154,8 @@ const ANSWERED: [unknown, unknown, string][] = [
   [{ type: "hold", link: "l" }, { send: false }, "Not sent"],
   [{ type: "terminal", state: "open" }, { go: true }, "Sent here"],
   [{ type: "terminal", state: "busy" }, { go: false }, "Not sent"],
-  [
-    {
-      type: "setup",
-      models: [],
-      efforts: [],
-      bypassOffered: false,
-      selection: { model: "default", effort: "default", bypass: false },
-    },
-    { type: "setup" },
-    "Answered",
-  ],
+  // A setup, which an older bot asks: this device cannot read it.
+  [{ type: "setup" }, { type: "setup" }, "Answered"],
 ];
 
 function question() {

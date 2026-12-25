@@ -73,27 +73,6 @@ export function messageAt(channel: Channel, position: number): Message | undefin
   return undefined;
 }
 
-/**
- * Whether every message read is a panel's request or an answer to one, or a name (kind 14), a channel with none being such too: what is not known
- * to be panel traffic counts as an ordinary message. `prompts` are requests the person's device deleted: a bot's late reply to one is panel traffic still.
- */
-export function holdsOnlyPanelMessages(
-  channel: Channel,
-  lateRepliesTo: ReadonlySet<string> = new Set(),
-): boolean {
-  return channel.messages.every((m) => {
-    if (m.kind === 14) return true;
-    if (m.panel !== undefined && m.body.is === "prompt") return true;
-    const re = m.re && refKey(m.re);
-    return (
-      re !== undefined &&
-      m.kind >= 3 &&
-      m.kind <= 7 &&
-      (channel.panelPrompts.has(re) || lateRepliesTo.has(re))
-    );
-  });
-}
-
 const channelNamesOf = new WeakMap<
   ReadonlyMap<Hex, string>,
   { erased: ReadonlySet<Hex>; panels: Hex | undefined; value: ReadonlyMap<Hex, string> }

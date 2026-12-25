@@ -10,6 +10,7 @@ import type {
   TaskUpdate,
   ThreadChat,
 } from "../../../src/chat/seam.ts";
+import { defaultsOf } from "../../../src/protocol/bot-state.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
@@ -254,7 +255,6 @@ test(
         agent: null,
         calls: 0,
         preview: null,
-        folded: null,
         startedAt: null,
         kind: "agent",
         fold: ["Finished {n} agent", "Finished {n} agents"],
@@ -516,6 +516,39 @@ test("a channel notice is placed in the outbox at the call, first piece with its
   assert.equal(JSON.parse(placed[1]?.content as string).bind, undefined);
 });
 
+test("a channel notice cuts its defaults to what the app reads, as the channel's state does", async () => {
+  const placed: Array<{ content: string }> = [];
+  const outbox = {
+    queue: async (_channel: unknown, draft: { content: string }) => {
+      placed.push(draft);
+      return true;
+    },
+  };
+  const relay = new RelayProvider(
+    new Uint8Array(32),
+    outbox as never,
+    {} as never,
+    platform,
+    inertOrder(new Uint8Array(32)),
+  );
+  const channel = relay.channel("ab".repeat(32));
+  const written = async (defaults: ChannelDefaults) => {
+    await channel.notice("Bound.", undefined, undefined, defaults);
+    return JSON.parse(placed.at(-1)?.content as string).defaults;
+  };
+  const kept = { model: "m".repeat(128), effort: "e".repeat(32), mode: "plan" } as const;
+  assert.deepEqual(await written(kept), kept, "at the limits");
+  const cut = await written({
+    model: "m".repeat(129),
+    effort: "e".repeat(33),
+    mode: "plan",
+    bypass: true,
+    advisor: "a\u2028b",
+  });
+  assert.deepEqual(cut, { model: "default", effort: "default", mode: "bypass", plan: true });
+  assert.ok(defaultsOf(cut), "the app's reader takes them");
+});
+
 /** A clock that moves only when a test says so: `pending` counts the waits not yet over or aborted since `mark`. */
 class FakeClock implements Clock {
   #now = 0;
@@ -572,7 +605,6 @@ const call = (id: string): TaskUpdate => ({
   agent: null,
   calls: 0,
   preview: null,
-  folded: null,
   startedAt: null,
 });
 

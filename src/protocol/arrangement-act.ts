@@ -2,7 +2,7 @@
  * The five acts of the sidebar's sections (sidebar sections design 3) and the one that names the Panels channel (files panel design 4): the arrangement an act makes of the one a
  * device shows, built whole. The base, the encoding and the limits are the caller's.
  */
-import { KIND_DEVICE_NAME } from "./messages.ts";
+import { KIND_DEVICE_NAME } from "./kinds.ts";
 import {
   type Arrangement,
   carriedFits,

@@ -25,7 +25,7 @@ terminal on the bot's machine to install it.` and `/pardner` ends with the same 
 answers the app's Updates panel (see [The Updates panel](#the-updates-panel)), which reads this state.
 
 `/pardner update`, typed in a channel of a chat that draws lists, offers the update: `Update pardner <installed> →
-<latest>`, with the wait for running turns and the other instances that restart with this one. Once
+<latest>`, with the address of what changed and the other instances that restart with this one. Once
 you accept, it installs exactly the version the offer shows, even if a newer one came out since,
 and then:
 
@@ -204,8 +204,7 @@ before the update existed qualify as they are.
 
 Every loaded instance whose service runs that same copy is restarted, each after its own running
 turns finish (up to 29 minutes), since all of them run the package folder the install replaces. The
-offer names them (`Instance <name> runs the same copy and restarts too.`). An instance on another
-copy is not touched.
+offer carries their names. An instance on another copy is not touched.
 
 A relay is updated by hand, because one relay is shared by several people: an update from the chat or an
 app never restarts it. When a relay service (running or not) is loaded from the copy, the app's update and the click of a chat's offer refuse with ``This copy also runs a relay, and a relay is updated by hand. Run

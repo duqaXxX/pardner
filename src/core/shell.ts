@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import type { Socket } from "node:net";
 import type { ShellRun } from "../agent/seam.ts";
 import type { Clock } from "../clock.ts";
+import { fenced } from "./reply/words.ts";
 import * as texts from "./texts.ts";
 
 // The characters of each stream the session reads; past them, the head and the tail are kept.
@@ -218,7 +219,5 @@ export function shellHead(run: ShellRun): string {
     ...(left > 0 ? [texts.fill(texts.SHELL_LINES_LEFT_OUT, { count: left })] : []),
     ...shown,
   ].join("\n");
-  const longest = Math.max(0, ...[...block.matchAll(/`+/g)].map((m) => m[0].length));
-  const fence = "`".repeat(Math.max(3, longest + 1));
-  return `${ending(run)}\n${fence}\n${block}\n${fence}`;
+  return `${ending(run)}\n${fenced(block)}`;
 }

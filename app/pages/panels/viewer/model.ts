@@ -9,16 +9,16 @@ import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { type Hex, refKey } from "../../shared/reading/ids.ts";
 import type { FileInfo } from "../../shared/reading/message.ts";
 import {
-  botName,
-  botPictures,
   channelName,
   dateTime,
+  isBot,
   type Region,
-  senderName,
+  shownBot,
   time,
 } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import { isBot } from "../../shared/rows/grouping.ts";
+import { senderOf } from "../../shared/rows/sender.ts";
+import { listenerSet } from "../../shared/store.ts";
 import {
   type Exchange,
   type FileTarget,
@@ -114,6 +114,8 @@ const FILE_WORDS: PanelWords = {
 /** The header's strings, which a file's own window is given as they are (`window:held`). */
 export interface ViewerHeader {
   readonly sender: string;
+  /** The sender's name with no quotes round a pairing label: its mark's initial. */
+  readonly markName: string;
   readonly isBot: boolean;
   readonly pictures: readonly Uint8Array[];
   /** When and where a sent file came and its name and type, or a path. */
@@ -150,11 +152,8 @@ export function viewOf(
     name: target.from === "sent" ? target.name : value.name,
     type: target.from === "sent" ? target.type : value.type,
   };
-  const who = {
-    sender: senderName(sender, reading),
-    isBot: isBot(sender, reading),
-    pictures: botPictures(sender, reading),
-  };
+  const { name, markName, pictures, bot } = senderOf(sender, reading);
+  const who = { sender: name, markName, isBot: bot, pictures };
   let header: ViewerHeader;
   if (target.from === "sent") {
     const channel = shownInProse(channelName(target.channel, reading));
@@ -188,7 +187,7 @@ export function viewOf(
     return status(state.sentence ?? FILE_WORDS.unreadable, state.refused);
   if (target.from === "sent") return status(`Opening ${shown(target.name)}…`);
   if (state.step === "fetching") return status(`Opening ${shown(state.file?.name ?? "")}…`);
-  return status(waitingWords(shownInProse(botName(sender, reading))));
+  return status(waitingWords(shownInProse(shownBot(sender, reading))));
 }
 
 export interface ViewerShot {
@@ -212,7 +211,7 @@ export interface Viewer {
 
 export function createViewer(exchange: Pick<Exchange, "file">): Viewer {
   const file = exchange.file(FILE_WORDS);
-  const listeners = new Set<() => void>();
+  const { subscribe, tell: round } = listenerSet();
   let target: ViewerTarget | undefined;
   let threadHidden = false;
   let shot: ViewerShot | undefined;
@@ -225,7 +224,7 @@ export function createViewer(exchange: Pick<Exchange, "file">): Viewer {
       : shot === undefined;
     if (same) return;
     shot = target && { target, state, threadHidden };
-    for (const listener of [...listeners]) listener();
+    round();
   }
 
   function close(): void {
@@ -241,10 +240,7 @@ export function createViewer(exchange: Pick<Exchange, "file">): Viewer {
 
   return {
     get: () => shot,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     open(next) {
       if (stopped) return;
       target = next;

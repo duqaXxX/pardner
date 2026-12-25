@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import type { Frame } from "../../src/protocol/frames.ts";
-import { KIND_BUILD } from "../../src/protocol/messages.ts";
+import { KIND_BUILD } from "../../src/protocol/kinds.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
 import { type Device, hold, relayOver, settle } from "./session.ts";
 import { platform } from "./support.ts";

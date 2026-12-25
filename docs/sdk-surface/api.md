@@ -110,7 +110,6 @@ The sections of this page:
 | `BaseHookInput` | `effort` | field | hooks.ts: stopHookEvents | reference | none |
 | `BaseHookInput.effort` | `level` | field | hooks.ts: stopHookEvents | package | none |
 | `PostModelSwitchHookInput` | `to_model` | field | hooks.ts: postModelSwitchHookEvents | reference | P26 |
-| `SessionCronSummary` | `id` | field | hooks.ts: scheduledJob | package | none |
 | `SessionCronSummary` | `prompt` | field | hooks.ts: scheduledJob | package | none |
 | `SessionCronSummary` | `recurring` | field | hooks.ts: scheduledJob | package | none |
 | `SessionCronSummary` | `schedule` | field | hooks.ts: scheduledJob | package | none |
@@ -119,7 +118,6 @@ The sections of this page:
 | `CanUseTool` | `signal` | field | session.ts: ClaudeSession.#options | package | none |
 | `CanUseTool` | `title` | field | requests.ts: toRequest, CallContext | package | none |
 | `CanUseTool` | `toolUseID` | field | requests.ts: toRequest, CallContext | reference | none |
-| `ModelInfo` | `description` | field | info.ts: modelOf | reference | none |
 | `ModelInfo` | `displayName` | field | info.ts: modelOf | reference | P17 |
 | `ModelInfo` | `resolvedModel` | field | info.ts: modelOf | package | none |
 | `ModelInfo` | `supportedEffortLevels` | field | info.ts: modelOf | reference | P17 |

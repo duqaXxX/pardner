@@ -23,17 +23,17 @@ import { spaceNonce } from "../../src/protocol/member-log.ts";
 import {
   answerName,
   decodeMessage,
-  KIND_PROFILE,
-  KIND_STATE,
   type MessageHeader,
   messageChecker,
   type Reference,
   sealMessage,
 } from "../../src/protocol/messages.ts";
+import { threadsOf } from "../../src/protocol/paging.ts";
 
 /** How many replies a thread of these tests holds: more than one screen of it. */
 const MANY = 10;
 
+import { KIND_PROFILE, KIND_STATE } from "../../src/protocol/kinds.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { encodeName, encodeProfile } from "../../src/protocol/profile.ts";
 import { type KeptItem, Reading, type Stub } from "../../src/protocol/reading.ts";
@@ -874,7 +874,7 @@ function erasing(w: World, position: number) {
           id: signedId(platform, f.signed),
           kind: 4,
           channel: w.s.channel,
-          header: { sender: h.sender, name: h.name, re: h.re },
+          header: { sender: h.sender, name: h.name, re: h.re, thread: h.thread },
         },
       };
     });
@@ -926,6 +926,63 @@ test("a deletion takes the messages it covers out of what the screens hold: a dr
     [kept.ref, kept.answer.ref],
     "the deleted message is none the screens hold",
   );
+});
+
+test("after a deletion and after a relay restart the threads a drop reads equal a fresh computation, and it gives back what it did [#701]", () => {
+  const w = world();
+  w.prompt(); // never answered: its thread stays
+  const gone = finished(w);
+  const kept = finished(w);
+  const channel = w.s.channel;
+  const lists: (readonly Stub[])[] = [];
+  const orig = Reading.prototype.headers;
+  Reading.prototype.headers = function (this: Reading, of: Bytes) {
+    const heads = orig.call(this, of);
+    if (toHex(of) === toHex(channel)) lists.push(heads);
+    return heads;
+  };
+  const same = (what: string) => {
+    const heads = lists.at(-1) as readonly Stub[];
+    assert.ok(threadsOf(heads).size > 0, what);
+    assert.deepEqual([...threadsOf(heads)], [...threadsOf([...heads])], what);
+    return heads;
+  };
+  try {
+    const a = app(w);
+    a.launch();
+    const paged = (now: number) => {
+      const page = a.link.page(channel, now);
+      assert.ok(typeof page === "object", "a page is asked");
+      a.serve(a.settle(page.effects, now), now);
+    };
+    paged(1);
+    const from = w.s.wire.items.length;
+    deletes(w, [gone.ref, gone.answer.ref]);
+    a.give(w.s.wire.push(from), 10);
+    assert.deepEqual(
+      messages(a.link.drop(channel, w.s.wire.items.length)),
+      [kept.ref, kept.answer.ref],
+      "after the deletion",
+    );
+    const before = same("after the deletion");
+    a.drop(11); // the connection
+    w.s.wire.incarnation = fill(8, 16);
+    a.serve(
+      a.connect(60_000, 0, (frames) =>
+        erasing(w, gone.answer.position)(erasing(w, gone.position)(frames)),
+      ),
+      60_000,
+    );
+    paged(60_001);
+    assert.deepEqual(
+      messages(a.link.drop(channel, w.s.wire.items.length)),
+      [kept.ref, kept.answer.ref],
+      "after the restart",
+    );
+    assert.notEqual(same("after the restart"), before, "a restart gives a new list of headers");
+  } finally {
+    Reading.prototype.headers = orig;
+  }
 });
 
 test("a message the screens held that a deletion read live erases stays answered: the floor read without `Done` stays where it was, and no page asks it again [stub headers design 2.2]", () => {
@@ -2767,7 +2824,7 @@ const steps: [string, string, RegExp, (w: World) => number][] = [
   ["the states of the second ask", "kind", /fallbacks/, (w) => w.say().position],
   [
     "the working threads of the third ask",
-    "thread",
+    "kind", // the threads were found earlier in the start and kept, so no header's `thread` is read here
     /#workingRoots/,
     (w) => {
       const root = w.prompt();

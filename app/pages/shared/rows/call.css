@@ -102,9 +102,6 @@ button.pd-call-head {
 
 .pd-call-open {
   max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
   text-align: left;
 }
 
@@ -123,9 +120,6 @@ button.pd-call-head {
 .pd-call-words {
   flex: 0 100000 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* A text cut in its middle: the start gives way first, then the end. */
@@ -224,9 +218,6 @@ button.pd-call-head {
   align-items: baseline;
   gap: 6px;
   max-width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-del-text);
   font-size: 12px;
   line-height: 16px;
@@ -239,9 +230,6 @@ button.pd-call-head {
 
 .pd-hook-words {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-call-hook:disabled {
@@ -436,9 +424,6 @@ pre.pd-body-text {
 
 .pd-body-fold,
 .pd-body-open {
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-muted);
   font-size: 12px;
   line-height: 18px;

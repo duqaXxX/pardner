@@ -174,7 +174,7 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/terminal` | Refused | Moves that session to a terminal, a running turn with it, and gives the command to run there |
 | `/fork [prompt]` | Refused | Copies that session into a new thread of the channel, which starts on the prompt or waits for your first message there |
 | `/help [text]` | Lists pardner's own words | Lists them and the session's commands |
-| `/open` | Refused | Offers the recent changed files and a search; `/open <path or words>` shares that file into the thread |
+| `/open <path>` | Refused | Shares that file into the thread: a file of the session's folder, or one a call of the session read, created or changed |
 | `/diff` | Refused | Lists the files that differ from HEAD in the session's git repository |
 | `/rewind` | Refused | Lists the session's prompts, to go back to one: restores its code, its conversation or both |
 | `/next` | Refused | Shows the prompt Claude Code suggests after a turn, to send or cancel |
@@ -182,8 +182,6 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/untag` | Refused | Takes the tag away |
 | `/pin` | Refused | Pins the thread's first message |
 | `/unpin` | Refused | Takes the pin away |
-| `/delete-thread` | Refused | Asks you to confirm, then deletes the thread |
-| `/clean-channel` | Asks you to confirm, then deletes the channel's threads and what sits outside them | Refused |
 | `!<command>` | Refused | Asks you to confirm, runs the command in the session's folder, and Claude answers its output |
 | `/resume` | Lists the sessions you can resume | Refused |
 | `/resume <id or name>` | Resumes that session in a new thread | Refused |
@@ -280,11 +278,10 @@ lists and marks are not drawn ([limits.md](../limits.md), "Limits of the relay c
 - `/help [text]`: says what makes a message a command, then lists pardner's own words; inside a
   thread it also lists every command that session offers now, and with a text only the lines whose
   name or description contains it.
-- `/open`, `/diff`, `/rewind`, `/next`: the terminal's file picker, `/diff`, `/rewind` and the
-  suggested next prompt, inside a session's thread, offered when the chat can show them.
-- `/tag <name>`, `/untag`, `/pin`, `/unpin`, `/delete-thread`, `/clean-channel`: act on the
-  thread's first message or on the channel's threads, and are offered when the chat supports
-  them. `/delete-thread` and `/clean-channel` ask before they delete.
+- `/open <path>`, `/diff`, `/rewind`, `/next`: share a file, the terminal's `/diff` and `/rewind`,
+  and the suggested next prompt, inside a session's thread, offered when the chat can show them.
+- `/tag <name>`, `/untag`, `/pin`, `/unpin`: act on the thread's first message, and are offered
+  when the chat supports them.
 - `!<command>`: the terminal's `!<command>`. It asks for confirmation with the whole command,
   then runs it with Bash in the session's folder, with the environment Claude Code would give it,
   and Claude answers its output. Refused at the top level, and when `PARDNER_SHELL` is `off`.

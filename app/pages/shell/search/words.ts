@@ -1,5 +1,7 @@
 /** The words of the search field and its dropdown, which the design fixes (2.2 to 2.4), in English. `channel` names a channel by its id. */
 import type { Hex } from "../../shared/reading/ids.ts";
+import { orderedBots } from "../../shared/reading/naming.ts";
+import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { Scope, SearchState } from "./model.ts";
 import { type DateChoice, sameSenders } from "./results.ts";
 
@@ -85,6 +87,10 @@ export interface SenderChoice {
   readonly label: string;
   readonly ids: readonly Hex[];
 }
+
+/** The person's bots as the From menu lists them, by name, each named as drawn. */
+export const senderBots = (reading: ReadingState): { id: Hex; name: string }[] =>
+  orderedBots(reading.ownBots, reading).map(({ id, shown }) => ({ id, name: shown }));
 
 /** `Anyone`, `You` for the person's own devices (when there are any), then each bot by name. */
 export function senderChoices(

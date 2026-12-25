@@ -3,8 +3,8 @@
  * requests, each with the shape of its argument (the router checks a page's argument with it, and
  * the page's type is read off it) and the type of its answer; the events a page receives; and the
  * window kinds, with the messages each may send and hear. The main side reads the tables; a page
- * imports types only (`HostApi` is what `window.host` is). The preload is written by hand against
- * `HostApi`, and a test checks it against these tables. A page that needs a message this file lacks
+ * imports types only (its `window.host` is `HostOf` its window's kind, picked from `HostApi`). `window-host.ts` builds that
+ * object from these tables, for the Mac's preload and the iPhone's page. A page that needs a message this file lacks
  * stops its part: the change is a unit of the base (design 3.5).
  *
  * The source of each message is in a private table (the plan's notes).
@@ -14,6 +14,10 @@
  * a refusal among them, is a union on the word `is`.
  */
 
+import { MODES } from "../src/protocol/bot-state.ts";
+import { MAX_NOTE } from "../src/protocol/fields.ts";
+import { MAX_BLOB, SEAL_OVERHEAD } from "../src/protocol/files.ts";
+import { MAX_CHANNEL_NAME, MAX_ICON } from "../src/protocol/profile.ts";
 import type { Entry } from "./composer-rules.ts";
 import type { JoinValues } from "./join-code.ts";
 import {
@@ -40,12 +44,13 @@ const attention = word("waiting", "unread");
 export type Attention = Of<typeof attention>;
 
 const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units never fit
-/** A thread's note at most, in code points, as the protocol reads one (`src/protocol/fields.ts`). */
-export const MAX_NOTE = 500;
 /** The most of a search's query a request for a row carries. */
 export const MAX_WORDS = 200;
-export const MAX_FILE = (100 << 20) - 16; // the relay's largest blob less the seal's tag
-export const MAX_PICTURE = 65_536; // a person's picture (`MAX_ICON`)
+export const MAX_FILE = MAX_BLOB - SEAL_OVERHEAD; // the relay's largest blob less the seal's tag
+/** The heights `window:fit` takes, in pixels. */
+export const FIT = { least: 100, most: 4000 } as const;
+/** A person's picture: the most a profile carries. */
+export const MAX_PICTURE = MAX_ICON;
 /** A bot's avatar, which the app alone keeps: a 256 pixel PNG of noise is 263,473 bytes (P9 design 4.1). */
 export const MAX_BOT_AVATAR = 300_000;
 /**
@@ -69,8 +74,8 @@ const tabId = int(1, 2 ** 31 - 1);
 /** A point of the screen, in points: negative on a screen left of or above the main one. */
 const coordinate = int(-1_000_000, 1_000_000);
 const section = hex(16); // a section's id is 16 random bytes (`HEX_ID` of `src/protocol/profile.ts`), a channel's 32
-// A channel's name is 1 to 80 ASCII characters (`CHANNEL_NAME` of `src/protocol/profile.ts`); which characters is the link's to judge.
-const channelName = text(80, 1);
+// A channel's name is ASCII, so its units are its characters; which characters is the link's to judge (`src/protocol/profile.ts`).
+const channelName = text(MAX_CHANNEL_NAME, 1);
 const ref = object({ device: id, name: hex(16) });
 const file = object({ bytes: bytes(MAX_FILE), type: text(255, 1), name: text(255, 1) });
 // A folder's name, which is how a subfolder holding a repository is named.
@@ -173,7 +178,7 @@ const textMessage = {
 const startFields = object({
   model: visibleCodePoints(128, 1),
   effort: visibleCodePoints(32, 1),
-  mode: word("normal", "plan", "bypass"),
+  mode: word(...MODES),
   plan: maybe(flag),
   advisor: maybe(visibleCodePoints(128, 1)),
 });
@@ -259,10 +264,6 @@ const outgoing = union(
     request: ref,
     thread: maybe(ref),
     answer: union(
-      object({
-        type: word("setup"),
-        selection: object({ model: text(128, 1), effort: text(64, 1), bypass: flag }),
-      }),
       object({ type: word("permission"), allow: flag }),
       object({
         type: word("question"),
@@ -304,7 +305,8 @@ const fileContent = object({
 const held = object({
   bytes: bytes(MAX_FILE),
   name: text(4096), // the file's, which a bot may send whole
-  sender: text(256),
+  sender: text(256), // as a message draws it, a pairing label in quotes
+  markName: text(256), // the same name without them: its mark is drawn from it
   isBot: flag,
   avatar: maybe(bytes(MAX_BOT_AVATAR)), // the sender may be a bot
   line: text(65_536), // the header's line: a call's path, or when and where a file was sent
@@ -333,7 +335,7 @@ const plainContent = union(
         is: word("rename"),
         what: word("channel"),
         target: maybe(id),
-        current: maybe(text(80)),
+        current: maybe(text(MAX_CHANNEL_NAME)),
       }),
       object({
         is: word("rename"),
@@ -486,11 +488,12 @@ export type Content = Of<typeof content>;
 const MAX_SUBMENU = 66;
 /** The most entries of a menu's own level: the repositories a bot lists for one folder are the longest, 20. */
 export const MAX_MENU = 20;
+/** The longest label of a menu's entry, in code points: a channel's name, which a section's (64) is shorter than. */
+export const MAX_LABEL = MAX_CHANNEL_NAME;
 const leaf = object({
   is: word("item"),
   id: text(32, 1), // a section's id (32) or an index is the bare id of an item
-  label: codePoints(80, 1), // a channel's name (80) or a section's (64 code points)
-  danger: maybe(flag),
+  label: codePoints(MAX_LABEL, 1),
   enabled: maybe(flag), // absent is on; an item that is off cannot be chosen
   checked: maybe(flag), // one of a set of choices, shown with the system's check while true; absent is a plain item
 });
@@ -499,7 +502,7 @@ const menuItem = union(
   leaf,
   object({
     is: word("submenu"),
-    label: codePoints(80, 1), // a channel's name (80) or a section's (64 code points)
+    label: codePoints(MAX_LABEL, 1),
     enabled: maybe(flag),
     items: list(leaf, MAX_SUBMENU, 1),
   }),
@@ -670,7 +673,7 @@ export const REQUESTS = {
   "window:content": toMain("windowContent", null), // what this window was opened with
   // What a file's window was opened with beside its content, taken once for each open: the main process then drops the bytes
   "window:held": toMain("windowHeld", null),
-  "window:fit": toMain("fitWindow", object({ height: int(100, 4000) })), // a `fits` window follows its page
+  "window:fit": toMain("fitWindow", object({ height: int(FIT.least, FIT.most) })), // a `fits` window follows its page
   "window:close": toMain("closeWindow", null),
   // A thread's window's Attach: the thread goes back to the main window and the window closes (#115)
   "window:attach": toMain("attachThread", null),
@@ -768,10 +771,9 @@ export const REQUESTS = {
   "notify:delivered": toMain("deliveredNotifications", null),
 
   // The versions the main window read from the bots, for Settings and the sidebar; an update the owner asks in Settings goes to the main
-  // window, which asks the bot. The composer asks for the notice of a bot's first message once for each launch.
+  // window, which asks the bot.
   "versions:tell": toMain("tellVersions", versions),
   "versions:act": toMain("actVersions", versionsAct),
-  "versions:banner": toMain("versionsBanner", object({ bot: id })),
 
   // The composer's drafts, kept by the main process (P7 plan 5.5): the page's text and label, the files it read, and the sends in flight
   "composer:draft": toMain("draft", object({ place })),
@@ -827,6 +829,8 @@ export const REQUESTS = {
   "composer:move": toMain("moveDraft", object({ from: place, to: place })),
   "composer:dismiss": toMain("dismiss", object({ place, entry: draftId })),
   "composer:settled": toMain("settled", object({ place, entries: list(draftId, 4096) })),
+  // The owner's close of the update's words (`DraftState.update`), in each window that shows the place.
+  "composer:close-update": toMain("closeUpdate", object({ place })),
   // The first mention of a bot not set up (plan 5.6): the main process opens the set-up and holds the message while it works. This is the
   // composer's only way to a set-up window, so that no ask goes unrecorded.
   "composer:setup": toMain("askSetup", object({ place, bot: id })),
@@ -842,7 +846,6 @@ export type Channel = keyof typeof REQUESTS;
 export type LinkChannel = {
   [C in Channel]: (typeof REQUESTS)[C]["to"] extends "link" ? C : never;
 }[Channel];
-export type MainChannel = Exclude<Channel, LinkChannel>;
 /** The argument of a request, `null` for none. */
 export type ArgOf<C extends Channel> =
   (typeof REQUESTS)[C]["arg"] extends Shape<infer T> ? T : null;
@@ -908,7 +911,6 @@ export interface Results {
   "agent:sweep": { before: number } | null;
   "agent:swept": undefined;
   "app:info": {
-    name: string;
     version: string;
     /** The commit a development app was packed from; a release has none. */
     build?: string;
@@ -1022,8 +1024,6 @@ export interface Results {
   "notify:delivered": string[];
   "versions:tell": undefined;
   "versions:act": undefined;
-  /** The notice of the bot's first message of this launch, when it or the relay has an update; none otherwise. */
-  "versions:banner": string | undefined;
   "composer:draft": DraftState;
   "composer:set": { kept: boolean; generation: number };
   "composer:attach": { is: "attached"; file: DraftFile } | { is: "refused"; line: string };
@@ -1038,12 +1038,16 @@ export interface Results {
   "composer:address": undefined;
   "composer:dismiss": undefined;
   "composer:settled": undefined;
+  "composer:close-update": undefined;
   "composer:setup": Results["window:open"];
   // `starting`: the message window of this composer's channel and bot was already open (raised, nothing said).
   "composer:start": { is: "opened" | "starting" } | undefined;
   // `no-mention`: the draft no longer carries the bot's label; `now-command`: it is now a word or a shell command, which opens no thread;
-  // `no-message`: the draft holds nothing that can be sent, or the send refused it. Nothing went.
-  "start:send": { is: "sent" | "no-mention" | "now-command" | "no-message" };
+  // `refused`: it cannot go as it is, and `line` says why; `no-message`: the draft holds nothing to send, or the
+  // send refused it. Nothing went.
+  "start:send":
+    | { is: "sent" | "no-mention" | "now-command" | "no-message" }
+    | { is: "refused"; line: string };
 }
 /**
  * One file of a pick with a place, as a page hears it: stored in the draft, a picture whose bytes come once for the page to make
@@ -1076,6 +1080,12 @@ export interface DraftState {
   window: boolean;
   /** A first mention of a bot is held while the set-up works (plan 5.6): the draft is then without it. */
   held?: true;
+  /**
+   * The update of a bot a message from here went to, said at its first one of a launch: until the next message from the
+   * place, the owner's close (`composer:close-update`), or versions that no longer say it. `words` follow the bot's name,
+   * which the page puts before them.
+   */
+  update?: { bot: string; words: string };
 }
 export interface Candidate {
   channel: string;
@@ -1118,6 +1128,8 @@ export type Phase =
         | "failed";
       advice: string;
     };
+/** The phase of a fault that no other kind names, which says `advice`. */
+export const failedPhase = (advice: string): Phase => ({ is: "fault", kind: "failed", advice });
 export type RecoveryStep =
   | { is: "starting" | "type-key" | "reading" | "ask-new-key" | "sending" | "placed" } // `type-key`: `pairing:key-answer`
   | {
@@ -1130,7 +1142,6 @@ export type RecoveryStep =
     }
   | {
       is: "opening";
-      unsealed: number;
       refusedKey: boolean;
       waiting: { key: string; isCurrent: boolean; epochs: Epoch[] }[];
     }
@@ -1257,8 +1268,6 @@ export interface Events {
   "link:channels": ChannelsState;
   "link:reading": Reading;
   "window:content-changed": undefined; // opened again: a window of a kind that has one, or a thread's, pulls `window:content`, a file's `window:held`
-  // A set-up's run, for the composer that holds the message: its page's steps, and `closed` from the main process
-  "setup:changed": { channel: string; bot: string; step: ArgOf<"setup:step">["step"] | "closed" };
   "prefs:changed": Prefs;
   // A place's draft changed other than by a page's typing: only the windows that asked for that place hear it, and the main process keeps nothing of it
   "composer:changed": { place: PlaceRef; state: DraftState };
@@ -1294,7 +1303,6 @@ export const EVENT_METHODS = {
   "link:channels": "onChannels",
   "link:reading": "onReading",
   "window:content-changed": "onContentChanged",
-  "setup:changed": "onSetupChanged",
   "prefs:changed": "onPrefs",
   "composer:changed": "onComposerChanged",
   "notify:press": "onNotificationPress",
@@ -1313,8 +1321,7 @@ export const EVENT_METHODS = {
  * Whether an event carries the current state, which a window opened after it has not heard: the
  * main process keeps the last payload of each and tells it to a window once its page has loaded.
  * `link:reading` and `link:channels` are not (they carry message text, design 3.1), nor is
- * `window:content-changed` (an announcement to one window, which holds what it announces),
- * `setup:changed` (a step that happened once: a window loaded later holds no message for it), nor
+ * `window:content-changed` (an announcement to one window, which holds what it announces), nor
  * `notify:press` and `window:edit` and `window:find` (an act of the owner, done once), nor
  * `window:seen` (one page's own, which the main process says again after that page loads).
  */
@@ -1330,7 +1337,6 @@ export const EVENT_STATE = {
   "link:channels": false,
   "link:reading": false,
   "window:content-changed": false,
-  "setup:changed": false,
   "prefs:changed": true,
   // A draft's text, which the router's `last` map must never keep
   "composer:changed": false,
@@ -1350,7 +1356,7 @@ export const EVENT_STATE = {
   "versions:ask": false,
 } as const satisfies Record<keyof Events, boolean>;
 
-/** What `window.host` is: one method for each request and one for each event, and nothing else. */
+/** Every method a `window.host` has a part of: one for each request and one for each event, and nothing else. */
 export type HostApi = {
   [C in Channel as (typeof REQUESTS)[C]["as"]]: ArgOf<C> extends null
     ? () => Promise<Results[C]>
@@ -1363,17 +1369,23 @@ export type HostApi = {
 
 // Window kinds
 
-/** Names separated by spaces, as the channels or events of a list. A test checks that each exists. */
-const names = <T extends string>(...lines: string[]) =>
-  lines.flatMap((line) => line.split(" ")) as T[];
-const SYSTEM = "window:content window:close menu:pop clipboard:write link:open prefs:get";
-const MESSAGES = "channels:send channels:delete-messages channels:acknowledge";
+/** The words of a line separated by spaces. */
+type Words<S extends string, Found extends string = never> = S extends `${infer A} ${infer B}`
+  ? Words<B, Found | A>
+  : Found | S;
+/**
+ * Names separated by spaces, as the channels or events of a list, each kept as its own type: a list's words are what `HostOf`
+ * reads, and `satisfies` refuses one that names no channel or event.
+ */
+const names = <const L extends readonly string[]>(...lines: L) =>
+  lines.flatMap((line) => line.split(" ")) as Words<L[number]>[];
+const SYSTEM = "window:content window:close prefs:get" as const;
+const MESSAGES = "channels:send channels:delete-messages channels:acknowledge" as const;
 const DRAFTS =
-  "composer:draft composer:set composer:attach composer:remove composer:send composer:tick composer:address composer:dismiss composer:settled composer:setup composer:start";
-const LIVE =
-  "link:light link:present link:relay link:devices link:channels link:reading prefs:changed";
+  "composer:draft composer:set composer:attach composer:remove composer:send composer:tick composer:address composer:dismiss composer:settled composer:close-update composer:setup composer:start" as const;
+const LIVE = "link:devices link:channels link:reading prefs:changed" as const;
 // A window that hears LIVE can ask for the state it missed (`link:sync`): the main process keeps none of the text events.
-const SYNC = "link:sync";
+const SYNC = "link:sync" as const;
 
 interface Spec {
   /** The origin its pages are served from: the sender check of every message keys on it. */
@@ -1403,81 +1415,88 @@ export const WINDOWS = {
     ...kind("app://main", ".", { width: 1440, height: 900 }, false),
     // The columns at their least widths (sidebar 200, conversation 420, panel 320) and two 1 px dividers; 560 high.
     least: { width: 942, height: 560 },
-    may: names<Channel>(
+    may: names(
       "app:info pairing:set-up pairing:retype-secret pairing:cancel pairing:pair-again pairing:retry pairing:join",
       "pairing:recover pairing:answer-devices pairing:answer-new-key pairing:another-key pairing:quit-recovery",
-      "pairing:recovery-done pairing:earlier-key pairing:give-up pairing:change-relay pairing:sheet-answer pairing:key-answer pairing:recovery-key",
-      "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff channels:create channels:alone",
+      "pairing:recovery-done pairing:earlier-key pairing:give-up pairing:sheet-answer pairing:key-answer pairing:recovery-key",
+      "channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "bots:card-settled",
-      "search:candidates search:open search:stop window:open window:show-main dialog:open dialog:save",
-      `emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell agent:sweep agent:swept`,
-      `${DRAFTS} ${SYSTEM} ${MESSAGES} ${SYNC}`,
+      "search:candidates search:open search:stop window:open dialog:open dialog:save",
+      "emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell agent:sweep agent:swept",
+      "window:content prefs:get menu:pop clipboard:write link:open",
+      `${DRAFTS} ${MESSAGES} ${SYNC}` as const,
     ),
-    hears: names<keyof Events>(
-      `link:phase window:content-changed setup:changed composer:changed window:edit window:find versions:ask versions:changed threads:detached ${LIVE}`,
+    hears: names(
+      "link:phase window:content-changed composer:changed window:edit window:find versions:ask versions:changed threads:detached",
+      `link:light link:present link:relay ${LIVE}` as const,
     ),
   },
   settings: {
     // Opens 720 high so that three bots show whole (about 170 each, issue #478) and 900 wide; it may be made smaller, down to 760 by 560.
     ...kind("app://settings", "settings", { width: 900, height: 720 }, false),
     least: { width: 760, height: 560 },
-    may: names<Channel>(
+    may: names(
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff devices:qr pairing:change-relay profile:set",
-      "pairing:pair-again channels:person-name-fits bots:set-note window:open dialog:open picture:convert prefs:set login-item:get",
-      `login-item:set notifications:access versions:act ${SYNC} ${SYSTEM}`,
+      "pairing:pair-again channels:person-name-fits window:open dialog:open picture:convert prefs:set login-item:get",
+      `login-item:set notifications:access versions:act clipboard:write ${SYNC} ${SYSTEM}` as const,
     ),
-    hears: names<keyof Events>(`window:content-changed versions:changed ${LIVE}`),
+    // No channel is drawn here, so none is heard of.
+    hears: names(
+      "window:content-changed versions:changed link:light link:present link:relay link:devices link:reading prefs:changed",
+    ),
   },
   form: {
     ...kind("app://form", "form", { width: 480, height: 400 }, true),
     // `setup:step` is a set-up's alone, `start:send` the message window's, and `window:open` a channel's settings form's (`senderMayCall`)
-    may: names<Channel>(
-      "channels:create channels:alone channels:own-alone-named channels:set-name channels:delete bots:set-note bots:set-card",
-      `dialog:open picture:convert window:fit setup:step start:send window:open ${SYNC} ${SYSTEM} ${MESSAGES}`,
+    may: names(
+      "channels:create channels:set-name bots:set-note bots:set-card",
+      `dialog:open picture:convert window:fit setup:step start:send window:open channels:send ${SYNC} ${SYSTEM}` as const,
     ),
     // `versions:changed` is for the Edit bot form, which shows the bot's version.
-    hears: names<keyof Events>(`versions:changed ${LIVE}`),
+    hears: names(`versions:changed link:light link:present ${LIVE}` as const),
   },
   issue: {
     ...kind("app://issue", "issue", { width: 520, height: 300 }, true),
     // It asks in the Panels channel as the panel does, fetches the answer and deletes its request
-    may: names<Channel>(
-      `files:fetch channels:alone channels:send channels:delete-messages window:fit ${SYNC} ${SYSTEM}`,
+    may: names(
+      `files:fetch channels:alone channels:send channels:delete-messages window:fit link:open ${SYNC} ${SYSTEM}` as const,
     ),
-    hears: names<keyof Events>(LIVE),
+    hears: names(LIVE),
   },
   reply: {
     ...kind("app://reply", "reply", { width: 640, height: 520 }, false),
-    may: names<Channel>(SYSTEM),
-    hears: names<keyof Events>("prefs:changed"),
+    may: names(`clipboard:write link:open ${SYSTEM}` as const),
+    hears: names("prefs:changed"),
   },
   file: {
     ...kind("app://file", "file", { width: 760, height: 600 }, false),
     // It draws the bytes it was opened with, then each new copy: it saves and previews them, and asks the link nothing
-    may: names<Channel>(`dialog:save file:preview file:preview-close window:held ${SYSTEM}`),
-    hears: names<keyof Events>("window:content-changed prefs:changed"),
+    may: names(
+      `dialog:save file:preview file:preview-close window:held clipboard:write link:open ${SYSTEM}` as const,
+    ),
+    hears: names("window:content-changed prefs:changed"),
   },
   table: {
     ...kind("app://table", "table", { width: 640, height: 480 }, true),
-    may: names<Channel>(`window:fit ${SYSTEM}`),
-    hears: names<keyof Events>("prefs:changed"),
+    may: names(`window:fit clipboard:write link:open ${SYSTEM}` as const),
+    hears: names("prefs:changed"),
   },
   composer: {
     ...kind("app://composer", "composer", { share: 0.6 }, false),
     // It opens no window itself: a set-up goes through `composer:setup`, which the main process records
-    may: names<Channel>(
-      `dialog:open emoji:show versions:banner ${DRAFTS} ${SYNC} ${SYSTEM} ${MESSAGES}`,
+    may: names(
+      `dialog:open emoji:show channels:send channels:acknowledge ${DRAFTS} ${SYNC} ${SYSTEM}` as const,
     ),
-    hears: names<keyof Events>(`setup:changed composer:changed window:edit ${LIVE}`),
+    hears: names(`composer:changed window:edit ${LIVE}` as const),
   },
   "menu-panel": {
     ...kind("app://menu-panel", "menu-panel", { width: 290, height: 480 }, true),
-    may: names<Channel>(
+    may: names(
       "panel:state notify:show notify:remove notify:delivered",
-      `channels:send window:open window:show-main window:fit ${SYNC} ${SYSTEM}`,
+      `channels:send window:open window:show-main window:fit window:close prefs:get ${SYNC}` as const,
     ),
-    hears: names<keyof Events>(`link:gate window:content-changed notify:press ${LIVE}`),
+    hears: names(`link:gate notify:press link:light link:present ${LIVE}` as const),
   },
   // A thread's own window (#115): the thread panel, so the main window's requests for a thread, fewer of them (`senderMayCall` narrows
   // some on the argument). It never drops the older history. Its height is set to the main window's as it opens, unless the size of a thread window is followed.
@@ -1486,15 +1505,17 @@ export const WINDOWS = {
     ...kind("app://thread", "thread-window", { width: 640, height: 900 }, false),
     // The panel's least width, and a height that holds its head, some rows and the composer.
     least: { width: 320, height: 400 },
-    may: names<Channel>(
+    may: names(
       "files:fetch history:page history:floor window:open window:attach dialog:open dialog:save emoji:show",
-      "file:preview file:preview-close versions:banner prefs:set tabs:report tabs:join channels:alone",
+      "file:preview file:preview-close prefs:set tabs:report tabs:join channels:alone",
       // A thread's composer makes no first mention and draws no panel's item: it asks no set-up or start, and ticks and addresses none.
       "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
-      `${SYSTEM} ${MESSAGES} ${SYNC}`,
+      "composer:close-update menu:pop clipboard:write link:open",
+      `${SYSTEM} ${MESSAGES} ${SYNC}` as const,
     ),
-    hears: names<keyof Events>(
-      `window:content-changed composer:changed setup:changed window:edit window:seen window:tabbed window:view ${LIVE}`,
+    hears: names(
+      "window:content-changed composer:changed window:edit window:seen window:tabbed window:view",
+      `link:light link:present ${LIVE}` as const,
     ),
   },
   // The iPhone app's one page (iPhone app design, M5), which draws every screen itself: the pairing of an added device, the channels
@@ -1503,25 +1524,40 @@ export const WINDOWS = {
   // `channels:alone` is for a shown agent, as a thread's window (#617).
   phone: {
     ...kind("app://phone", "phone", { width: 393, height: 852 }, false),
-    may: names<Channel>(
+    may: names(
       "app:info pairing:join pairing:read-code pairing:cancel pairing:pair-again pairing:retry qr:scan share:open",
-      `${MESSAGES} files:fetch history:page history:floor history:drop channels:alone`,
+      `${MESSAGES} files:fetch history:page history:floor history:drop channels:alone` as const,
       "composer:draft composer:set composer:send composer:dismiss composer:settled composer:setup composer:start start:send",
-      `setup:step window:open window:content window:close clipboard:write link:open prefs:get prefs:set ${SYNC}`,
+      `setup:step window:open window:content window:close clipboard:write link:open prefs:get prefs:set ${SYNC}` as const,
     ),
-    hears: names<keyof Events>(`link:phase setup:changed composer:changed ${LIVE}`),
+    hears: names(`link:phase composer:changed link:light link:present link:relay ${LIVE}` as const),
   },
   // The host of the thread windows (#571, point 6): its own page is the strip of tabs, and each thread is a view over it (`desktop/main/tab-groups.ts`).
   // It is the size of a thread's window. It asks for its own tabs (`tab-groups.ts` checks that each id is one of this window's) and hears their list.
   "thread-frame": {
     ...kind("app://thread-frame", "thread-frame", { width: 640, height: 900 }, false),
     least: { width: 320, height: 400 },
-    may: names<Channel>("tabs:select tabs:close tabs:reorder tabs:tear tabs:join menu:pop"),
-    hears: names<keyof Events>("tabs:changed"),
+    may: names("tabs:select tabs:close tabs:reorder tabs:tear tabs:join menu:pop"),
+    hears: names("tabs:changed"),
   },
 } as const satisfies Record<string, Spec>;
 
 export type WindowKind = keyof typeof WINDOWS;
+
+/** The kind whose pages `origin` serves, compared whole and never parsed; undefined for any other origin. */
+export function kindOf(origin: string): WindowKind | undefined {
+  return (Object.keys(WINDOWS) as WindowKind[]).find((kind) => WINDOWS[kind].origin === origin);
+}
+
+/** What `window.host` holds in a page of kind `K`: a method for each request it may send and each event it hears. */
+export type HostOf<K extends WindowKind> = Pick<
+  HostApi,
+  | (typeof REQUESTS)[(typeof WINDOWS)[K]["may"][number]]["as"]
+  | (typeof EVENT_METHODS)[(typeof WINDOWS)[K]["hears"][number]]
+>;
+
+/** The methods of the contract that `window.host` does not hold in a page of kind `K`. */
+export type Unheld<K extends WindowKind> = Exclude<keyof HostApi, keyof HostOf<K>>;
 
 // What a window is bound to
 
@@ -1557,7 +1593,9 @@ export const setupOf = (kind: WindowKind, binding: Binding | null) =>
     : undefined;
 
 /** What a set-up's window sends of the form kind's list; its `channels:send` is one of the words below. */
-const SETUP = names<Channel>(`setup:step channels:send window:fit ${SYNC} ${SYSTEM}`);
+const SETUP: readonly Channel[] = names(
+  `setup:step channels:send window:fit ${SYSTEM} ${SYNC}` as const,
+);
 const LINE = "[^\\p{Cc}\\u2028\\u2029]";
 /**
  * The words of a set-up, each the whole of a one line prompt: the folder, and what
@@ -1773,17 +1811,6 @@ export function senderMayCall(
     key === "about" ? aboutIs(id, binding.about) : id === binding[key as "channel" | "bot"],
   );
 }
-
-/**
- * Whether a page at `origin` may open a table's own window. Where it may not, a wide table scrolls in its card: a preview would
- * leave out columns nothing could show.
- */
-export const opensTables = (origin: string): boolean =>
-  (Object.keys(WINDOWS) as WindowKind[]).some(
-    (kind) =>
-      WINDOWS[kind].origin === origin &&
-      senderMayCall(kind, null, "window:open", { content: { kind: "table" } }),
-  );
 
 /** What the pages' words call the device they are drawn on. */
 export type Device = "Mac" | "iPhone";

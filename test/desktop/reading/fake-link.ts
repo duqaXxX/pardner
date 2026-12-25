@@ -4,10 +4,14 @@
  */
 
 import type { DevicesState, Reading } from "../../../app/host-interface.ts";
-import type { ReadingHost, ReadingStore } from "../../../app/pages/shared/reading/store.ts";
+import type {
+  PagingHost,
+  ReadingHost,
+  ReadingStore,
+} from "../../../app/pages/shared/reading/store.ts";
 
 export interface FakeLink {
-  readonly host: ReadingHost;
+  readonly host: ReadingHost & PagingHost;
   /** Tells every listener of the readings. */
   reading(event: Reading): void;
   devices(state: DevicesState): void;

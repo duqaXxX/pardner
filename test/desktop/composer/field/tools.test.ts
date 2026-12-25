@@ -23,7 +23,6 @@ import {
   PARAGRAPH_STYLES,
   ROW,
   type ToolId,
-  toolOff,
 } from "../../../../app/pages/composer/field/tools.ts";
 import { md, range, selecting, state } from "./rig.ts";
 
@@ -226,11 +225,6 @@ test("on the empty field every tool answers, and isOn reads only what the field 
     ALL.filter((id) => isOn(flags(empty), id)),
     ["p"],
   );
-});
-
-test("the row is off, with no reason to give, while the composer cannot take edits, and on otherwise", () => {
-  assert.equal(toolOff(true), undefined);
-  assert.equal(toolOff(false), "");
 });
 
 const key = (k: string, more: object = {}) => ({

@@ -1,6 +1,6 @@
 /** The small composer's place while the place's window is open (`WindowStub`): one line and a link to the window, so that one draft is never in two fields. */
+import { Pencil } from "../../shared/icons.tsx";
 import { STUB } from "../model/window.ts";
-import { Pencil } from "./icons.tsx";
 import "./composer.css";
 
 export function WindowStub({ show }: { show: (() => void) | undefined }) {

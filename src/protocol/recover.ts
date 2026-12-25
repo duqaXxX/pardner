@@ -6,7 +6,7 @@
  * last frame and answers one log request and one submit, so nothing waits on the person here.
  * Sans-I/O like `Upload`: frames in with the time, frames to send or the outcome out.
  */
-import { bytesEqual, isBytes } from "./bytes.ts";
+import { bytesEqual, sized } from "./bytes.ts";
 import { buildReset } from "./device-builders.ts";
 import {
   activeDevices,
@@ -19,6 +19,7 @@ import {
 } from "./device-log.ts";
 import type { Frame } from "./frames.ts";
 import { recoveryKeyId } from "./ids.ts";
+import { ITEM } from "./kinds.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
 import type { Bytes } from "./platform.ts";
 import { type Proof, sessionOf, signProof } from "./proofs.ts";
@@ -46,8 +47,6 @@ export interface RecoveryConnection extends RecoverOptions {
   sign: string;
   patience: number;
 }
-
-const sized = (b: unknown, n: number): boolean => isBytes(b) && b.length === n;
 
 /** Whether `o` has the shape `Link.recover` takes: values of the wrong length would throw later, inside a connection. */
 export function shapedRecover(o: RecoverOptions | undefined): boolean {
@@ -185,7 +184,7 @@ export class Recovery {
     if (!built.ok) return end({ fault: "a reset the log would refuse" });
     this.#phase = "submit";
     const { signed, sig } = built.value;
-    return { send: [{ type: "submit", request: SUBMIT, kind: 1, signed, sig }] };
+    return { send: [{ type: "submit", request: SUBMIT, kind: ITEM.device, signed, sig }] };
   }
 }
 

@@ -5,6 +5,7 @@
  */
 import type { DeviceRow, DevicesState } from "../../host-interface.ts";
 import { Pill } from "../shared/components/pill.tsx";
+import { Laptop } from "../shared/icons.tsx";
 import { shown, shownInProse } from "../shared/markdown/marks.ts";
 import { dateTime } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
@@ -20,7 +21,6 @@ import {
   removingNote,
   shownName,
 } from "./devices-words.ts";
-import { Laptop } from "./icons.tsx";
 
 const TOGETHER =
   "This Mac read part of the log in one go, so some of the times below are one moment, not the moments the devices were added.";

@@ -9,6 +9,7 @@ import type { Content, Held } from "../../../app/host-interface.ts";
 import { png } from "../../support/png.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { count, rect } from "../rows/page.ts";
+import { WIDE } from "../table/wide.ts";
 import { problems } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
@@ -45,6 +46,7 @@ const HELD: Held = {
   bytes: bytes("hello"),
   name: "report.txt",
   sender: "Mini",
+  markName: "Mini",
   isBot: true,
   line: "10:13 in #build · report.txt · Plain text",
 };
@@ -104,6 +106,12 @@ test("the window shows what the card held under the file's name, and asks nothin
   assert.deepEqual([...asked].sort(), ["prefs", "windowContent", "windowHeld"]);
   assert.equal((await calls(page, "windowHeld")).length, 1);
   assert.deepEqual(await problems(page), []);
+});
+
+test("the mark of a sender known by its pairing label takes the label's initial", async () => {
+  await opened(SENT, { ...HELD, sender: "\u201cstudio\u201d", markName: "studio" });
+  assert.equal(await read(".pd-viewer-sender"), "\u201cstudio\u201d");
+  assert.equal(await read(".pd-avatar-bot"), "S");
 });
 
 test("a path's header has the path to select, its size and time, and the change after its call", async () => {
@@ -283,5 +291,19 @@ test("a hostile name, sender and line make no element and show their marks", asy
   assert.equal(await page.eval(`document.querySelectorAll("img, iframe, a[href]").length`), 0);
   assert.equal(await page.eval(`document.title.includes("\\u202e")`), false);
   assert.deepEqual(await page.eval("globalThis.__hits ?? []"), []);
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a wide table of a Markdown file scrolls in its card: the file's window opens no table's window", async () => {
+  await opened(SENT, { ...HELD, name: "wide.md", bytes: bytes(WIDE) });
+  await page.until(has(".pd-md-table"));
+  await frames(page);
+  assert.equal(await count(page, ".pd-md-table-open"), 0);
+  assert.equal(
+    await page.eval(
+      "((c) => c.scrollWidth > c.clientWidth)(document.querySelector('.pd-md-table'))",
+    ),
+    true,
+  );
   assert.deepEqual(await problems(page), []);
 });

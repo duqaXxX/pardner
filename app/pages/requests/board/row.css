@@ -35,7 +35,6 @@
 }
 
 .pd-board-hit:focus-visible {
-  outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
 
@@ -140,9 +139,6 @@
   min-width: 0;
   max-width: 100%;
   min-height: 20px;
-  padding: 0;
-  border: 0;
-  background: none;
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
@@ -189,10 +185,7 @@
 .pd-board-channel {
   flex: 0 1 auto;
   min-width: 0;
-  padding: 0;
   overflow: hidden;
-  border: 0;
-  background: none;
   color: var(--color-brand-text);
   font-size: 12px;
   font-weight: 600;
@@ -219,9 +212,6 @@
   min-width: min-content;
   /* The line is kept when it has no words: a row is three lines high whatever its session shows. */
   min-height: 1lh;
-  padding: 0;
-  border: 0;
-  background: none;
   font-size: 12px;
   line-height: 17px;
   text-align: left;
@@ -519,7 +509,6 @@
 }
 
 .pd-board-act:focus-visible {
-  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
@@ -558,12 +547,9 @@
 .pd-board-whole {
   position-anchor: var(--pd-anchor);
   position-area: block-end span-inline-end;
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  inset: auto;
   width: 464px;
   max-width: calc(100vw - 16px);
   max-height: 504px;
-  margin: 6px 0;
   padding: 12px;
   font-size: 14px;
   font-weight: 400;

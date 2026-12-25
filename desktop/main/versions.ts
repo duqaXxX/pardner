@@ -1,11 +1,14 @@
 /**
  * The versions the main window reads from the bots, as the main process keeps them (versions and updates design, unit 2): told to
  * Settings (and the app's own update to the sidebar's dot), an Update pressed there sent back to the main window (the page that holds the panels' channel), the notification of a
- * newer version and the notice of a bot's first message. Nothing here is written to disk but the one string of the last notification.
+ * newer version and the update a bot's first message says. Nothing here is written to disk but the one string of the last notification.
  */
 import type { AppUpdate, ArgOf, BotVersion, Prefs, Versions } from "../../app/host-interface.ts";
+import type { HeldUpdate } from "../../app/main/composer-drafts.ts";
 import type { Router } from "../../app/main/router.ts";
-import { installable } from "../../app/pages/updates/view.ts";
+import { startable, underWay } from "../../app/pages/updates/view.ts";
+import { readableBuild } from "../../src/protocol/profile.ts";
+import { serial } from "../../src/serial.ts";
 import type { PrefsChange } from "./prefs.ts";
 
 /** The id of the notification of an update: a press on it opens Settings, About. */
@@ -15,12 +18,8 @@ export const UPDATES_NOTICE = "updates";
 export const NO_MAIN_WINDOW =
   "Pardner cannot ask this bot now: the main window is closed. Open it, then press Update again.";
 
-/**
- * A part the owner can update from the app: it has a newer version and nothing keeps it from installing. A notice that sends the owner
- * to a button that is off would be no help.
- */
-const updatable = (bot: BotVersion): bot is BotVersion & { newer: string } =>
-  bot.newer !== undefined && installable(bot);
+/** A bot the owner can update from the app. A notice that sends the owner to a button that is off, or to none, would be no help. */
+const updatable = (bot: BotVersion): bot is BotVersion & { newer: string } => startable(bot);
 
 export interface VersionsDeps {
   readonly router: Pick<Router, "deliver" | "has" | "onEnd">;
@@ -34,7 +33,7 @@ export interface VersionsDeps {
 /** The commit a development app's manifest carries: seven to forty lowercase hex digits, the rule of a bot's `build`; none for a release. */
 export function appBuild(manifest: object): string | undefined {
   const build = "build" in manifest ? manifest.build : undefined;
-  return typeof build === "string" && /^[0-9a-f]{7,40}$/.test(build) ? build : undefined;
+  return readableBuild(build) ? build : undefined;
 }
 
 export function createVersions({ router, prefs, storePrefs, notify, pressApp }: VersionsDeps) {
@@ -44,10 +43,14 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
   let read = false;
   // The bots whose notice was given in this launch.
   const noticed = new Set<string>();
+  // The bots the main window has read a newer version of. One opened again tells what it has before the bots answer it, which
+  // is no finding about them.
+  const answered = new Set<string>();
+  const listeners: (() => void)[] = [];
   // Whether this launch has had its turn: the owner asked for one notification when the app opens, not one at each later check.
   let launched = false;
   // One judgement at a time: two states told together would both find the set new.
-  let judging: Promise<void> = Promise.resolve();
+  const judging = serial();
 
   // The app's own update, held here: the main process owns it, so what a page tells never carries it.
   let appUpdate: AppUpdate | undefined;
@@ -83,9 +86,22 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
     });
   }
 
+  /**
+   * Whether the versions still say that `bot` runs `version` and that `newer` is out for it. An update under way keeps it so, and so
+   * does a profile not read yet, which says nothing of what the bot serves.
+   */
+  function stands(bot: string, version: string | undefined, newer: string): boolean {
+    const entry = current.bots.find((one) => one.bot === bot);
+    if (entry && (underWay(entry) || entry.unread)) return true;
+    if (entry?.version !== undefined && entry.version !== version) return false;
+    if (!answered.has(bot)) return true;
+    return entry !== undefined && updatable(entry) && entry.newer === newer;
+  }
+
   // The main window holds the model that reads the bots: with it gone nothing is read, and what Settings shows is what was last said.
   router.onEnd((kind) => {
     if (kind !== "main") return;
+    answered.clear();
     current = {
       ...current,
       // The question about the running work is the model's: nothing could take its answer.
@@ -99,8 +115,14 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
     tell({ appUpdate: _ignored, unread: _unread, ...next }: Versions): void {
       current = next;
       read = true;
+      for (const { bot, newer } of next.bots) if (newer !== undefined) answered.add(bot);
       deliver();
-      judging = judging.then(judge).catch(() => {});
+      for (const listener of listeners) listener();
+      judging(judge).catch(() => {});
+    },
+    /** `listener` is called at each state the main window tells. */
+    onTold(listener: () => void): void {
+      listeners.push(listener);
     },
     /** The owner's Update in Settings: the main window asks the bot, or the bot's row says there is none to ask. */
     act(asked: ArgOf<"versions:act">): void {
@@ -134,15 +156,21 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
         bots: [],
       };
       noticed.clear();
+      answered.clear();
       deliver();
     },
-    /** The notice of `bot`'s first message of this launch when it can be updated; none after it, or when it cannot. */
-    banner(bot: string): string | undefined {
+    /** The update to say at `bot`'s first message of this launch when it can be updated; none after it, or when it cannot. */
+    banner(bot: string): HeldUpdate | undefined {
       const entry = current.bots.find((one) => one.bot === bot);
       if (!entry || !updatable(entry) || noticed.has(bot)) return undefined;
       noticed.add(bot);
-      const runs = entry.version === undefined ? "an older pardner" : `pardner ${entry.version}`;
-      return `This bot runs ${runs}, and ${entry.newer} is out. Update it in Settings, About.`;
+      const { version, newer } = entry;
+      const runs = version === undefined ? "an older pardner" : `pardner ${version}`;
+      return {
+        bot,
+        words: `runs ${runs}, and ${newer} is out. Update it in Settings, About.`,
+        stands: () => stands(bot, version, newer),
+      };
     },
   };
 }

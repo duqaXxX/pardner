@@ -1,6 +1,7 @@
 /**
- * The one rule of which code points a name may not hold, for a person, a device and a bot alike:
- * written once, so that the profile and the pairing string agree.
+ * The one rule of which code points a name may not hold, for a person, a device and a bot alike,
+ * and of which texts read as a name or as a folder: written once, so that the profile, the bot's state,
+ * the pairing string and the app agree.
  */
 
 // Only what needs no Unicode table, so that Node and a future iPhone shell's JavaScriptCore give one verdict
@@ -42,3 +43,32 @@ const INVISIBLE: readonly (readonly [number, number])[] = [
 /** Whether a code point may not stand in a person's, a device's or a bot's name. */
 export const hiddenInName = (c: number): boolean =>
   hidden(c) || INVISIBLE.some(([from, to]) => c >= from && c <= to);
+
+/** Whether `v` is text of `min` to `max` code points with no hidden one (`hiddenInName`): the codecs' one text rule. */
+export const text = (v: unknown, min: number, max: number): v is string => {
+  // A code point is one or two UTF-16 units: a longer string is refused before it is split.
+  if (typeof v !== "string" || v.length > 2 * max) return false;
+  const points = [...v];
+  return (
+    points.length >= min &&
+    points.length <= max &&
+    points.every((p) => !hiddenInName(p.codePointAt(0) as number))
+  );
+};
+
+const MAX_FOLDER = 1_024;
+
+/**
+ * Whether `v` is the text of a folder: 1 to 1,024 code points with no control character, line or
+ * paragraph separator or lone surrogate (`hidden`). The rule of the folder list and of a channel's
+ * folder in the bot's state; neither refuses an emoji's variation selector or joiner.
+ */
+export function folderText(v: unknown): v is string {
+  if (typeof v !== "string" || v.length > 2 * MAX_FOLDER) return false;
+  let length = 0;
+  for (const point of v) {
+    length += 1;
+    if (hidden(point.codePointAt(0) as number)) return false;
+  }
+  return length >= 1 && length <= MAX_FOLDER;
+}

@@ -22,14 +22,16 @@ import type {
 } from "../../chat/seam.ts";
 import { monotonicClock } from "../../clock.ts";
 import type { Logger } from "../../log.ts";
-import { strip } from "../../text.ts";
+import { sizeText, strip } from "../../text.ts";
 import { errorCode, errorName } from "../../values.ts";
 import { GIT_CHAINS, repositoryFolders, usable } from "../files/listing.ts";
 import { TIMED_OUT, within } from "../files/waiting.ts";
 import { compareFolders } from "../folders.ts";
+import { FAILED, newestRuns, PASSED, rawState } from "../github/checks.ts";
 import { GH_MAX_OUTPUT, type GhResult, runGh } from "../github/gh.ts";
 import { buildBody } from "../github/issue-body.ts";
 import { type Folder, offered, readFolder, TEMPLATE_QUERY } from "../github/issue-templates.ts";
+import { list, object, text } from "../github/read.ts";
 import { ABSENT } from "../paths.ts";
 import { strictVerdictBy } from "../sessions/directory.ts";
 import { Semaphore } from "../sessions/tasks.ts";
@@ -67,20 +69,10 @@ const SUBFOLDER_LIMIT = 20;
 const TITLE_LIMIT = 256;
 /** The longest name of the owner that goes into an issue's last line. */
 const NAME_LIMIT = 100;
-const MIB = 1024 * 1024;
 const PULL_FIELDS =
   "number,title,author,updatedAt,isDraft,headRefName,baseRefName,reviewDecision,statusCheckRollup,url";
 // Fields of the commit's line: sha, author name, author date, subject, apart by the unit separator.
 const LOG_FORMAT = "--format=%H%x1f%an%x1f%aI%x1f%s";
-export const FAILED = new Set([
-  "FAILURE",
-  "ERROR",
-  "TIMED_OUT",
-  "CANCELLED",
-  "STARTUP_FAILURE",
-  "ACTION_REQUIRED",
-]);
-export const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 // The address `gh issue create` prints last: the host, owner, name and the issue's number.
 const ISSUE_URL = /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/issues\/(\d+)$/;
 const CONTROL = /\p{Cc}/u;
@@ -89,37 +81,7 @@ type Refusal = { readonly refusal: string };
 /** One run: its rows, the sentence of its failure (the others still answer), or a refusal of the whole panel. */
 type Listed<T> = { readonly rows: readonly T[] } | { readonly error: string } | Refusal;
 
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const object = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 const exit = (code: number | null): string => (code === null ? "unknown" : String(code));
-
-/**
- * The newest run of each check, as `gh pr checks` keeps them (cli/cli `pkg/cmd/pr/checks/aggregate.go`,
- * `eliminateDuplicates`, trunk 9171e63e, 2026-12-03): a status context by its `context`, a check run
- * by its name and workflow; the latest `startedAt` wins, a run with none is the oldest, and of equal
- * starts the first in the list stays. The rollup carries no event, which gh's key also holds.
- */
-export function newestRuns(rollup: readonly unknown[]): Record<string, unknown>[] {
-  const started = (check: Record<string, unknown>) => Date.parse(text(check.startedAt)) || 0;
-  const seen = new Set<string>();
-  const kept: Record<string, unknown>[] = [];
-  for (const check of rollup.map(object).sort((a, b) => started(b) - started(a))) {
-    const context = text(check.context);
-    const key =
-      context === "" ? `run:${text(check.name)}/${text(check.workflowName)}` : `status:${context}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    kept.push(check);
-  }
-  return kept;
-}
-
-/** A check's state in GitHub's words: a status context has a `state`; a check run is done when it has a `conclusion`. */
-export function rawState(check: Record<string, unknown>): string {
-  if (check.__typename === "StatusContext") return text(check.state);
-  return text(check.status) === "COMPLETED" ? text(check.conclusion) : "PENDING";
-}
 
 /**
  * The state of a pull request's checks as a short state, from gh's `statusCheckRollup`: `none`,
@@ -165,7 +127,7 @@ const issueOf = (entry: unknown): GithubIssue | null => {
   const issue = object(entry);
   const number = Number(issue.number) || 0;
   if (number <= 0 || "pull_request" in issue) return null;
-  const labels = Array.isArray(issue.labels) ? issue.labels : [];
+  const labels = list(issue.labels);
   // Planning status is in public preview: any shape but a named object is no status.
   const status = text(object(issue.status).name);
   return {
@@ -204,7 +166,7 @@ function failure(result: GhResult | typeof TIMED_OUT): Refusal | { readonly erro
         refusal: fill(texts.GITHUB_SIGNED_OUT, { code: exit(result.code), line: result.line }),
       };
     case "too-large":
-      return { error: fill(texts.GITHUB_RUN_TOO_LARGE, { size: GH_MAX_OUTPUT / MIB }) };
+      return { error: fill(texts.GITHUB_RUN_TOO_LARGE, { size: sizeText(GH_MAX_OUTPUT) }) };
     case "failed":
       return {
         error: fill(texts.GITHUB_RUN_FAILED, { code: exit(result.code), line: result.line }),

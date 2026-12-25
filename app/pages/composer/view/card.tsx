@@ -6,16 +6,6 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 import { isPicture, referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
-import { shown } from "../../shared/markdown/marks.ts";
-import { availabilityOf, disabledLine } from "../model/availability.ts";
-import { canMention, envOf, isPicking, matches } from "../model/bots.ts";
-import { canSend } from "../model/send.ts";
-import { heldLine, sendHint } from "../model/window.ts";
-import { BotList } from "./bot-list.tsx";
-import { type Controller, draftOf, typingOf } from "./controller.ts";
-import type { FieldPart } from "./field-part.ts";
-import { FormattingRow } from "./formatting-row.tsx";
-import { type Stores, useComposer, useWorld } from "./hooks.ts";
 import {
   ArrowUp,
   At,
@@ -31,11 +21,34 @@ import {
   PullRequest,
   Video,
   Warning,
-} from "./icons.tsx";
+} from "../../shared/icons.tsx";
+import { shown } from "../../shared/markdown/marks.ts";
+import { availabilityOf, disabledLine } from "../model/availability.ts";
+import { canMention, envOf, isPicking, matches } from "../model/bots.ts";
+import { canSend } from "../model/send.ts";
+import { heldLine, sendHint } from "../model/window.ts";
+import { BotList } from "./bot-list.tsx";
+import { type Controller, draftOf, typingOf } from "./controller.ts";
+import type { FieldPart } from "./field-part.ts";
+import { FormattingRow } from "./formatting-row.tsx";
+import { botShown } from "./hint.ts";
+import { type Stores, useComposer, useWorld } from "./hooks.ts";
 import { SessionSettings } from "./settings.tsx";
 import { Tool } from "./tool.tsx";
 import "../../shared/components/pill.css";
 import "./composer.css";
+
+/** A tool of the composer's row. Send is none, nor is the hint of the key that sends. */
+export type ComposerTool =
+  | "attach"
+  | "formatting"
+  | "emoji"
+  | "mention"
+  | "video"
+  | "audio"
+  | "commands"
+  | "settings"
+  | "window";
 
 export interface ComposerProps {
   controller: Controller;
@@ -45,6 +58,8 @@ export interface ComposerProps {
   expand?: () => void;
   /** This is the composer's own window: the card fills it, Command-Return is the key that sends, and there is no window to open. */
   inWindow?: boolean;
+  /** The tools of the row that are drawn; all when absent. */
+  tools?: ReadonlySet<ComposerTool> | undefined;
 }
 
 const NOT_YET = {
@@ -77,7 +92,7 @@ function FieldHost({
 const FOCUSABLE =
   'textarea, input, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
 
-/** Why the composer refused the last action, over the field. `keyboard` tells a close made with Enter or Space from a click. */
+/** What the composer says over the field: why it refused the last action, or a bot's update. `keyboard` tells a close made with Enter or Space from a click. */
 function Notice({ text, onClose }: { text: string; onClose(keyboard: boolean): void }) {
   return (
     <div className="pd-composer-notice">
@@ -191,10 +206,10 @@ function Attachments({ controller, field }: { controller: Controller; field: Fie
         const name = shown(file.name);
         return (
           <span key={file.id} className="pd-file-chip">
-            <span className="pd-file-icon">
+            <span className="pd-file-chip-icon">
               <Doc />
             </span>
-            <bdi className="pd-file-name">{name}</bdi>
+            <bdi className="pd-file-chip-name pd-one-line">{name}</bdi>
             <RemoveButton name={name} onRemove={() => void controller.removeFile(file.id)} />
           </span>
         );
@@ -216,7 +231,7 @@ function ReferenceChips({ controller }: { controller: Controller }) {
       // An item is held once: all it says is its identity.
       <span key={JSON.stringify(item)} className="pd-ref-chip">
         <Icon />
-        <bdi className="pd-ref-name">{name}</bdi>
+        <bdi className="pd-ref-name pd-one-line">{name}</bdi>
         <RemoveButton name={name} onRemove={() => controller.tick(refs.source, item, false)} />
       </span>
     );
@@ -224,7 +239,15 @@ function ReferenceChips({ controller }: { controller: Controller }) {
   return <div className="pd-composer-refs scroll">{refs.items.map(chip)}</div>;
 }
 
-export function Composer({ controller, stores, field, expand, inWindow = false }: ComposerProps) {
+export function Composer({
+  controller,
+  stores,
+  field,
+  expand,
+  inWindow = false,
+  tools,
+}: ComposerProps) {
+  const draws = (tool: ComposerTool) => tools?.has(tool) ?? true;
   const state = useComposer(controller);
   const world = useWorld(stores);
   const { place } = controller;
@@ -233,6 +256,9 @@ export function Composer({ controller, stores, field, expand, inWindow = false }
   const ready = availability.is === "ready";
   const line = disabledLine(availability);
   const held = heldLine(state.held);
+  const update = state.update && `${botShown(world, state.update.bot)} ${state.update.words}`;
+  // The page's own notice covers the update's words, which main holds: each is closed by its own call.
+  const words = state.notice?.text ?? update;
   const thread = place.thread !== undefined;
   const typing = typingOf(state);
   const env = envOf(where);
@@ -294,12 +320,13 @@ export function Composer({ controller, stores, field, expand, inWindow = false }
       <div ref={cardRef} className="pd-composer-card">
         {/* The region is there before a notice, so that a screen reader holds it when the words come; `key` puts the same words in again. */}
         <div role="status">
-          {state.notice !== undefined && (
+          {words !== undefined && (
             <Notice
-              key={state.notice.count}
-              text={state.notice.text}
+              key={state.notice?.count ?? "update"}
+              text={words}
               onClose={(keyboard) => {
-                controller.closeNotice();
+                if (state.notice === undefined) controller.closeUpdate();
+                else controller.closeNotice();
                 // The button that had the focus goes with the notice: after a key press the focus goes back to the field, and stays where it is when the field has nothing to take it.
                 if (keyboard) host.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
               }}
@@ -315,61 +342,81 @@ export function Composer({ controller, stores, field, expand, inWindow = false }
           <ReferenceChips controller={controller} />
           <FieldHost part={field} host={host} zone={cardRef} onBlur={controller.flush} />
           <div className="pd-composer-tools" role="toolbar" aria-label="Message tools">
-            <Tool label="Attach a file" off={ready ? undefined : ""} onClick={() => field.attach()}>
-              <Plus />
-            </Tool>
-            <Tool
-              label="Formatting"
-              title={state.formatting ? "Hide formatting" : "Show formatting"}
-              chosen={state.formatting}
-              onClick={() => controller.toggleFormatting()}
-            >
-              <Format />
-            </Tool>
-            <Tool
-              label="Emoji"
-              off={ready ? undefined : ""}
-              onClick={() => {
-                // The palette types into the field, which takes the keyboard first.
-                field.focus();
-                void controller.emoji();
-              }}
-            >
-              <Emoji />
-            </Tool>
+            {draws("attach") && (
+              <Tool
+                label="Attach a file"
+                off={ready ? undefined : ""}
+                onClick={() => field.attach()}
+              >
+                <Plus />
+              </Tool>
+            )}
+            {draws("formatting") && (
+              <Tool
+                label="Formatting"
+                title={state.formatting ? "Hide formatting" : "Show formatting"}
+                chosen={state.formatting}
+                onClick={() => controller.toggleFormatting()}
+              >
+                <Format />
+              </Tool>
+            )}
+            {draws("emoji") && (
+              <Tool
+                label="Emoji"
+                off={ready ? undefined : ""}
+                onClick={() => {
+                  // The palette types into the field, which takes the keyboard first.
+                  field.focus();
+                  void controller.emoji();
+                }}
+              >
+                <Emoji />
+              </Tool>
+            )}
             {/* A thread's `@` is plain text, so only a channel's composer opens the bot list. */}
-            <Tool
-              label="Mention a bot"
-              off={
-                thread ? "In a thread, @ is plain text" : canMention(typing, env) ? undefined : ""
-              }
-              onClick={() => field.mention()}
-            >
-              <At />
-            </Tool>
-            <Tool label="Record a video" off={NOT_YET.video}>
-              <Video />
-            </Tool>
-            <Tool label="Record an audio message" off={NOT_YET.audio}>
-              <Mic />
-            </Tool>
-            {/* biome-ignore lint/a11y/useSemanticElements lint/a11y/useFocusableInteractive: a button that cannot be pressed yet is no button the keyboard reaches; its word is for the eye and its reason for the pointer */}
-            <span
-              className="pd-commands"
-              title={NOT_YET.commands}
-              aria-label="Commands"
-              aria-disabled="true"
-              role="button"
-            >
-              <span aria-hidden="true">/</span>
-              <span className="pd-commands-word">Commands</span>
-            </span>
+            {draws("mention") && (
+              <Tool
+                label="Mention a bot"
+                off={
+                  thread ? "In a thread, @ is plain text" : canMention(typing, env) ? undefined : ""
+                }
+                onClick={() => field.mention()}
+              >
+                <At />
+              </Tool>
+            )}
+            {draws("video") && (
+              <Tool label="Record a video" off={NOT_YET.video}>
+                <Video />
+              </Tool>
+            )}
+            {draws("audio") && (
+              <Tool label="Record an audio message" off={NOT_YET.audio}>
+                <Mic />
+              </Tool>
+            )}
+            {draws("commands") && (
+              // biome-ignore lint/a11y/useSemanticElements lint/a11y/useFocusableInteractive: a button that cannot be pressed yet is no button the keyboard reaches; its word is for the eye and its reason for the pointer
+              <span
+                className="pd-commands"
+                title={NOT_YET.commands}
+                aria-label="Commands"
+                aria-disabled="true"
+                role="button"
+              >
+                <span aria-hidden="true">/</span>
+                <span className="pd-commands-word">Commands</span>
+              </span>
+            )}
             {/* The right of the row stays together: where the row has not the room it wraps as a whole, Send at its right. */}
             <div className="pd-composer-end">
-              {thread && <SessionSettings where={where} controller={controller} />}
+              {thread && draws("settings") && (
+                <SessionSettings where={where} controller={controller} />
+              )}
               <span className="pd-composer-hint">{sendHint(inWindow)}</span>
               {/* The window's own field has nothing to open. */}
-              {!inWindow && (
+              {!inWindow && draws("window") && (
                 <Tool
                   label="Write in a window (⌃G)"
                   off={ready && expand ? undefined : ""}

@@ -31,7 +31,7 @@ declare global {
   var __boardKeys: number;
 }
 
-const store = startReading(window.host, { messages: true, pages: false });
+const store = startReading(window.host, { messages: true });
 // The link's devices, which a card's buttons wait for.
 let devices: DevicesState | undefined;
 const heard = new Set<() => void>();

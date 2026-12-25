@@ -9,6 +9,7 @@ import "../../../../app/pages/shared/tokens.css";
 import "../../../../app/pages/shared/fonts.css";
 import "../../../../app/pages/shared/base.css";
 import { useOpened } from "../../../../app/pages/shared/markdown/fold.ts";
+import { TextHost, withTables } from "../../../../app/pages/shared/markdown/host.ts";
 import { refKey } from "../../../../app/pages/shared/reading/ids.ts";
 import {
   type AnswerGroup,
@@ -176,17 +177,20 @@ function Row({ spec }: { spec: Spec }) {
 }
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
+const texts = withTables(window.host);
 globalThis.showRows = (text) => {
   const specs = JSON.parse(text, revive) as Spec[];
   flushSync(() =>
     root.render(
-      <div className="test-column" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {specs.map((spec, at) => (
-          <div key={at} className="test-row">
-            <Row spec={spec} />
-          </div>
-        ))}
-      </div>,
+      <TextHost value={texts}>
+        <div className="test-column" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {specs.map((spec, at) => (
+            <div key={at} className="test-row">
+              <Row spec={spec} />
+            </div>
+          ))}
+        </div>
+      </TextHost>,
     ),
   );
 };

@@ -5,10 +5,13 @@ import { test } from "node:test";
 import {
   blank,
   compareCodePoints,
+  compareNames,
   cutLines,
   isSpace,
   PY_SPACE,
   shellQuote,
+  sizeOver,
+  sizeText,
   strip,
 } from "../src/text.ts";
 
@@ -176,4 +179,38 @@ test("cutLines keeping the end gives the first line the room the last lines leav
   assert.ok(two.endsWith("\nerror: a short end"));
   const many = ["x".repeat(2500), ...Array.from({ length: 40 }, (_, i) => `l${i}`)].join("\n");
   assert.ok(cutLines(many, 4000, { lines: 30, keepEnd: true }).startsWith(`${"x".repeat(2500)}\n`));
+});
+
+test("names are in order with their numbers as numbers", () => {
+  const names = ["mac10", "beta", "mac2", "Alpha", "mac", "mac1", "", "\u00e9t\u00e9"];
+  assert.deepEqual(names.sort(compareNames), [
+    "",
+    "Alpha",
+    "beta",
+    "\u00e9t\u00e9",
+    "mac",
+    "mac1",
+    "mac2",
+    "mac10",
+  ]);
+  // A leading zero is no difference, nor is the decomposed form of a letter: a list breaks the tie by its own id.
+  assert.equal(compareNames("mac02", "mac2"), 0);
+  assert.equal(compareNames("\u00e9", "e\u0301"), 0);
+});
+
+test("a size reads in megabytes of 1,048,576 bytes with at most one decimal, in bytes under one", () => {
+  assert.equal(sizeText(300), "300 bytes");
+  assert.equal(sizeText(1_048_575), "1,048,575 bytes");
+  assert.equal(sizeText(1_048_576), "1 MB");
+  assert.equal(sizeText(7_500_000), "7.2 MB");
+  assert.equal(sizeText(31_457_280), "30 MB");
+  assert.equal(sizeText(104_857_584), "100 MB");
+});
+
+test("a size over its limit never reads as the limit does: equal words give both in bytes", () => {
+  assert.deepEqual(sizeOver(8_000_000, 7_500_000), { size: "7.6 MB", limit: "7.2 MB" });
+  assert.deepEqual(sizeOver(104_857_601, 104_857_600), {
+    size: "104,857,601 bytes",
+    limit: "104,857,600 bytes",
+  });
 });

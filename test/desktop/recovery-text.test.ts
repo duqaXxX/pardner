@@ -9,13 +9,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  formatRecoveryKey,
   RECOVERY_SYMBOLS,
   readRecoveryKey,
   readRecoverySymbols,
   recoverySymbols,
   symbolValue,
 } from "../../app/recovery-text.ts";
+import { formatRecoveryKey } from "../support/recovery-text.ts";
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const secret = (h: string) => new Uint8Array(Buffer.from(h, "hex"));

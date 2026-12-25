@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 /** A bot for the tests: a party that reads the sequence in order and acts through its `BotReader`. */
-import { BotReader, type Place, restartBot } from "../../src/protocol/bot-reader.ts";
+import { BotReader, type Place } from "../../src/protocol/bot-reader.ts";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
 import {
   checkDeviceEntry,
   encodeDeviceEntry,
   type LoggedEntry,
 } from "../../src/protocol/device-log.ts";
-import { Seen } from "../../src/protocol/device-reader.ts";
 import type { Message, MessageFile } from "../../src/protocol/messages.ts";
-import { Run, readBack } from "../../src/protocol/outbox.ts";
+import { dropStarts, Run, readBack } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { makeProof } from "./proof.ts";
+import { Seen } from "./seen.ts";
 import { epochOf, keyOf, Party, type Sequence, SIGN } from "./sequence.ts";
 
 export const hex = (b: Bytes) => Buffer.from(b).toString("hex");
@@ -120,17 +120,15 @@ export class Bot extends Party {
   /** A restart: a new run, what was started cut, the starts of the outbox gone, the sequence read again. */
   restart(): void {
     this.run = new Run(this.platform);
-    const restarted = restartBot(
+    this.reader = new BotReader(
       this.platform,
       this.id,
       this.incarnation,
-      this.reader.decided,
-      this.outbox,
       this.run,
+      this.reader.decided,
     );
-    this.reader = restarted.reader;
-    this.outbox = restarted.outbox;
-    this.seen = restarted.seen;
+    this.outbox = dropStarts(this.outbox);
+    this.seen = new Seen();
     this.cursor = 0;
   }
 }

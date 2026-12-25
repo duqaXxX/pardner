@@ -9,6 +9,7 @@ import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { calls, frames } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
+import { grid, row, WIDE, WORD } from "./wide.ts";
 
 let page: Page;
 before(async () => {
@@ -31,16 +32,6 @@ async function draw(text: string, width = 400, kind: "main" | "reply" = "main"):
 }
 const widen = (width: number) =>
   page.eval(`void (document.getElementById("root").style.width = "${width}px")`);
-
-const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
-/** A table of `columns` columns of `cell`, a header and `rows - 1` body rows. */
-function grid(columns: number, cell: string, rows = 3): string {
-  const header = Array.from({ length: columns }, (_, n) => `h${n}`);
-  const body = Array.from({ length: rows - 1 }, () => row(Array(columns).fill(cell)));
-  return [row(header), row(Array(columns).fill("---")), ...body].join("\n");
-}
-const WORD = "abcdefghijklmnopqrst";
-const WIDE = grid(20, WORD);
 
 const CARD = ".pd-md-table";
 const OPEN = ".pd-md-table-open";

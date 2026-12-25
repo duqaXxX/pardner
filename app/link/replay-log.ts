@@ -5,7 +5,7 @@
  */
 import { toHex } from "../../src/protocol/bytes.ts";
 import type { DeletionView, MessageView, NameShown, View } from "../../src/protocol/index.ts";
-import type { Bytes } from "../../src/protocol/platform.ts";
+import { KIND_STATE, KIND_TEXT } from "../../src/protocol/kinds.ts";
 import type { Json, Reading } from "../host-interface.ts";
 
 type Said = Exclude<View, MessageView | DeletionView>;
@@ -18,8 +18,6 @@ interface Held {
   /** By position: a message delivered again takes its own place. */
   readonly messages: Map<number, MessageView>;
 }
-
-const hex = (bytes: Uint8Array): string => toHex(bytes as Bytes);
 
 /**
  * What makes a page hold a channel with no message, as a window that saw its messages go does: a message with nothing in it, then the
@@ -37,7 +35,7 @@ function emptied(channel: Uint8Array): View[] {
       name,
       epoch: device,
       time: 0,
-      kind: 1,
+      kind: KIND_TEXT,
       blobs: [],
       again: false,
     },
@@ -98,13 +96,13 @@ export class ReplayLog {
       }
       case "names":
         for (const name of (event.value as unknown as { names: NameShown[] }).names)
-          this.#names.set(`${name.kind} ${hex(name.target)}`, name);
+          this.#names.set(`${name.kind} ${toHex(name.target)}`, name);
         break;
       case "profile":
-        this.#profiles.set(hex((event.value as { bot: Uint8Array }).bot), event);
+        this.#profiles.set(toHex((event.value as { bot: Uint8Array }).bot), event);
         break;
       case "usage":
-        this.#usages.set(hex((event.value as { bot: Uint8Array }).bot), event);
+        this.#usages.set(toHex((event.value as { bot: Uint8Array }).bot), event);
         break;
       case "arrangement":
         this.#arrangement = event;
@@ -181,7 +179,7 @@ export class ReplayLog {
 
   #view(view: View): void {
     if (view.do === "message") {
-      const key = hex(view.channel);
+      const key = toHex(view.channel);
       const held = this.#channels.get(key) ?? {
         id: new Uint8Array(view.channel),
         messages: new Map<number, MessageView>(),
@@ -203,8 +201,8 @@ export class ReplayLog {
       }
       this.#said.set(view.do, view);
     } else if (view.scope === "channel") {
-      this.#channels.delete(hex(view.channel));
-      this.#erased.set(hex(view.channel), view);
+      this.#channels.delete(toHex(view.channel));
+      this.#erased.set(toHex(view.channel), view);
     } else this.#remove(view.channel, view.covered, false);
   }
 
@@ -213,11 +211,11 @@ export class ReplayLog {
   }
 
   #remove(channel: Uint8Array, refs: DeletionView["covered"], keepingStates: boolean): void {
-    const messages = this.#channels.get(hex(channel))?.messages;
+    const messages = this.#channels.get(toHex(channel))?.messages;
     if (!messages) return;
-    const gone = new Set(refs.map((ref) => hex(ref.device) + hex(ref.name)));
+    const gone = new Set(refs.map((ref) => toHex(ref.device) + toHex(ref.name)));
     for (const [position, m] of messages)
-      if (gone.has(hex(m.sender) + hex(m.name)) && !(keepingStates && m.kind === 8))
+      if (gone.has(toHex(m.sender) + toHex(m.name)) && !(keepingStates && m.kind === KIND_STATE))
         messages.delete(position);
   }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Question, QuestionAnswer } from "../../src/agent/seam.ts";
-import { APPROVE, Approvals, answerOf, DENY, toAnswer } from "../../src/core/requests.ts";
+import { APPROVE, Approvals, DENY, toAnswer } from "../../src/core/requests.ts";
 import { DENY_MESSAGE, SKIP_MESSAGE } from "../../src/core/texts.ts";
 import { CHANNEL, OTHER_CHANNEL, OTHER_THREAD, THREAD } from "../support/ids.ts";
 
@@ -25,30 +25,6 @@ const TWO: readonly Question[] = [
     multiSelect: true,
   },
 ];
-
-test("questions are read by id, only from the thread the request was posted in", () => {
-  const approvals = new Approvals();
-  const [approvalId] = approvals.open(CHANNEL, THREAD, "q", TWO);
-  assert.deepEqual(approvals.questions(approvalId, CHANNEL, THREAD), TWO);
-  assert.equal(approvals.questions(approvalId, OTHER_CHANNEL, THREAD), null);
-  assert.equal(approvals.questions(approvalId, CHANNEL, OTHER_THREAD), null);
-  assert.equal(approvals.questions("no-such-request", CHANNEL, THREAD), null);
-});
-
-test("a request with no questions, or an empty list of them, has none to read", () => {
-  const approvals = new Approvals();
-  const [permission] = approvals.open(CHANNEL, THREAD, "Bash: ls");
-  const [empty] = approvals.open(CHANNEL, THREAD, "q", []);
-  assert.equal(approvals.questions(permission, CHANNEL, THREAD), null);
-  assert.equal(approvals.questions(empty, CHANNEL, THREAD), null);
-});
-
-test("a request that is gone has no questions to read", () => {
-  const approvals = new Approvals();
-  const [approvalId] = approvals.open(CHANNEL, THREAD, "q", TWO);
-  approvals.discard(approvalId);
-  assert.equal(approvals.questions(approvalId, CHANNEL, THREAD), null);
-});
 
 test("resolve only in the same channel and thread and only once", async () => {
   const approvals = new Approvals();
@@ -99,28 +75,6 @@ test("ids are unguessable and unique", () => {
   const ids = new Set(Array.from({ length: 100 }, () => approvals.open(CHANNEL, THREAD, "t")[0]));
   assert.equal(ids.size, 100);
   assert.ok([...ids].every((id) => id.length >= 16));
-});
-
-test("an answer is the labels picked and the text typed under other", () => {
-  const [colour, sizes] = TWO as [Question, Question];
-  assert.equal(answerOf(colour, [], "purple"), "purple");
-  assert.deepEqual(answerOf(sizes, [0], "xl"), ["s", "xl"]);
-  assert.equal(answerOf(colour, [1], undefined), "blue");
-  assert.deepEqual(answerOf(sizes, [1, 0], undefined), ["l", "s"]);
-  // Typed text is the answer itself on a single choice, even beside a pick.
-  assert.equal(answerOf(colour, [0], "purple"), "purple");
-  assert.deepEqual(answerOf(sizes, [], "xl"), ["xl"]);
-});
-
-test("a question with neither a pick nor a typed text has no answer", () => {
-  const [colour, sizes] = TWO as [Question, Question];
-  assert.equal(answerOf(colour, [], undefined), null);
-  assert.equal(answerOf(sizes, [], ""), null);
-});
-
-test("a pick that names no option is refused", () => {
-  const [colour] = TWO as [Question];
-  assert.throws(() => answerOf(colour, [2], undefined), RangeError);
 });
 
 test("the owner's decision becomes the seam's answer", () => {

@@ -7,7 +7,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { isRecord } from "../../values.ts";
+import { errorCode, isRecord } from "../../values.ts";
 import { projectFolder } from "./listing.ts";
 
 /** The distinct folders a transcript names that are kept, the newest last. */
@@ -45,7 +45,7 @@ async function newestFolderIn(file: string): Promise<string | null> {
       if (seen.size > KEPT_FOLDERS) seen.delete(seen.values().next().value as string);
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return null;
     throw error;
   } finally {
     lines.close();

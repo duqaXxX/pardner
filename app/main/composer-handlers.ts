@@ -13,6 +13,7 @@ export const composerHandlers = (drafts: Drafts, setups: Setups, starts: Starts)
     sendDraft: (from, argument) => drafts.send(from, argument),
     dismiss: (from, argument) => drafts.dismiss(from, argument),
     settled: (from, argument) => drafts.settled(from, argument),
+    closeUpdate: (from, argument) => drafts.closeUpdate(from, argument),
     moveDraft: (from, argument) => drafts.move(from, argument),
     tickDraft: (from, argument) => drafts.tick(from, argument),
     addressDraft: (from, argument) => drafts.address(from, argument),

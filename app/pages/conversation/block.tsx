@@ -183,6 +183,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
         <MessageRow
           message={message}
           name={sender.name}
+          markName={sender.markName}
           pictures={sender.pictures}
           bot={sender.bot}
           description={sender.description}

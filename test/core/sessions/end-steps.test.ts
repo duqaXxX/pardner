@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import type { Capabilities, SessionEvent, TaskKind, TaskOutcome } from "../../../src/agent/seam.ts";
+import type { Capabilities, SessionEvent } from "../../../src/agent/seam.ts";
 import type { TaskUpdate } from "../../../src/chat/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import {
@@ -16,6 +16,7 @@ import {
   say,
 } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
+import { taskEnded, taskStarted } from "../../support/task-events.ts";
 import { AskingWorld } from "../flows/asking-world.ts";
 
 /** A plain agent that runs background tasks and takes a prompt while they run. */
@@ -37,42 +38,6 @@ async function until(what: string, test: () => boolean): Promise<void> {
 async function settle(): Promise<void> {
   for (let round = 0; round < 20; round += 1) await settledTurn();
 }
-
-const started = (
-  taskId: string,
-  kind: TaskKind,
-  extra: Partial<Extract<SessionEvent, { type: "task_started" }>> = {},
-): SessionEvent => ({
-  type: "task_started",
-  taskId,
-  kind,
-  taskType: null,
-  description: `${taskId} work`,
-  callId: null,
-  agentType: null,
-  effort: null,
-  background: true,
-  parentTaskId: null,
-  ...extra,
-});
-
-const ended = (
-  taskId: string,
-  status: TaskOutcome,
-  extra: Partial<Extract<SessionEvent, { type: "task_ended" }>> = {},
-): SessionEvent => ({
-  type: "task_ended",
-  taskId,
-  status,
-  summary: "",
-  durationMs: null,
-  calls: null,
-  callId: null,
-  report: null,
-  reportSent: false,
-  foldNamed: false,
-  ...extra,
-});
 
 /** A thread whose first prompt's turn runs and is held open, on a chat with or without steps. */
 async function prompted(t: TestContext, steps = true) {
@@ -104,14 +69,14 @@ const read = (steps: readonly TaskUpdate[]) =>
 test("an agent's end is a step: finished, failed with its reason, stopped", async (t) => {
   const r = await prompted(t);
   await r.says(
-    started("a", "subagent"),
-    ended("a", "completed", { durationMs: 4000, calls: 3 }),
-    started("b", "subagent"),
-    ended("b", "failed", { summary: "out of turns", durationMs: 1000 }),
-    started("c", "subagent"),
-    ended("c", "stopped"),
-    started("d", "subagent"),
-    ended("d", "killed"),
+    taskStarted("a", { kind: "subagent" }),
+    taskEnded("a", { status: "completed", durationMs: 4000, calls: 3 }),
+    taskStarted("b", { kind: "subagent" }),
+    taskEnded("b", { status: "failed", summary: "out of turns", durationMs: 1000 }),
+    taskStarted("c", { kind: "subagent" }),
+    taskEnded("c", { status: "stopped" }),
+    taskStarted("d", { kind: "subagent" }),
+    taskEnded("d", { status: "killed" }),
   );
   assert.deepEqual(read(r.recorded("step")), [
     ['Agent "a work" finished · 4s · 3 calls', "complete", null, "agent", texts.AGENTS_FINISHED],
@@ -132,13 +97,13 @@ test("an agent's end is a step: finished, failed with its reason, stopped", asyn
 test("an agent that waits on its own work is a step of its own words, then finished", async (t) => {
   const r = await prompted(t);
   await r.says(
-    started("a", "subagent"),
-    started("sleep", "command", { parentTaskId: "a" }),
-    ended("a", "completed", { durationMs: 2000 }),
+    taskStarted("a", { kind: "subagent" }),
+    taskStarted("sleep", { kind: "command", parentTaskId: "a" }),
+    taskEnded("a", { status: "completed", durationMs: 2000 }),
   );
   await r.says(
-    ended("sleep", "completed", { summary: 'Background command "sleep" completed' }),
-    ended("a", "completed", { durationMs: 5000 }),
+    taskEnded("sleep", { status: "completed", summary: 'Background command "sleep" completed' }),
+    taskEnded("a", { status: "completed", durationMs: 5000 }),
   );
   assert.deepEqual(read(r.recorded("step")), [
     [`Agent "a work" ${texts.AGENT_WAITING} · 2s`, "complete", null, "agent", texts.AGENTS_WAITING],
@@ -150,13 +115,17 @@ test("a command's end is a shell step, its summary the title", async (t) => {
   const r = await prompted(t);
   const summary = (end: string) => `Background command "build" ${end}`;
   await r.says(
-    started("a", "command"),
-    ended("a", "completed", { summary: summary("completed (exit code 0)"), durationMs: 3000 }),
-    started("b", "command"),
-    ended("b", "failed", { summary: summary("failed with exit code 1") }),
-    started("c", "command"),
+    taskStarted("a", { kind: "command" }),
+    taskEnded("a", {
+      status: "completed",
+      summary: summary("completed (exit code 0)"),
+      durationMs: 3000,
+    }),
+    taskStarted("b", { kind: "command" }),
+    taskEnded("b", { status: "failed", summary: summary("failed with exit code 1") }),
+    taskStarted("c", { kind: "command" }),
     // A stopped command's summary is its bare description, as the recordings have it.
-    ended("c", "stopped", { summary: "idle watch" }),
+    taskEnded("c", { status: "stopped", summary: "idle watch" }),
   );
   assert.deepEqual(read(r.recorded("step")), [
     [
@@ -173,7 +142,10 @@ test("a command's end is a shell step, its summary the title", async (t) => {
 
 test("a task of another kind ends as a step of no kind", async (t) => {
   const r = await prompted(t);
-  await r.says(started("a", "other"), ended("a", "failed", { summary: "boom" }));
+  await r.says(
+    taskStarted("a", { kind: "other" }),
+    taskEnded("a", { status: "failed", summary: "boom" }),
+  );
   assert.deepEqual(read(r.recorded("step")), [
     ['Task "a work" failed', "error", null, undefined, texts.TASKS_FINISHED],
   ]);
@@ -190,8 +162,8 @@ const drawnIn = (r: Awaited<ReturnType<typeof prompted>>) =>
 test("a completed agent's end and its report are one row, among the agents finished", async (t) => {
   const r = await prompted(t);
   await r.says(
-    started("a", "subagent", { agentType: "explorer" }),
-    ended("a", "completed", { report: "found it", durationMs: 4000, calls: 3 }),
+    taskStarted("a", { kind: "subagent", agentType: "explorer" }),
+    taskEnded("a", { status: "completed", report: "found it", durationMs: 4000, calls: 3 }),
   );
   assert.deepEqual(
     drawnIn(r).map((u) => [u.title, u.details, u.output, u.kind, u.fold, u.message]),
@@ -213,7 +185,10 @@ test("a completed agent's end and its report are one row, among the agents finis
 
 test("a report's row holds no time and no calls when the end counts none", async (t) => {
   const r = await prompted(t);
-  await r.says(started("a", "subagent"), ended("a", "completed", { report: "found it" }));
+  await r.says(
+    taskStarted("a", { kind: "subagent" }),
+    taskEnded("a", { status: "completed", report: "found it" }),
+  );
   assert.deepEqual(
     drawnIn(r).map((u) => [u.title, u.details]),
     [["Report from Agent(a work)", null]],
@@ -223,11 +198,11 @@ test("a report's row holds no time and no calls when the end counts none", async
 test("a report already shown leaves the end its own step, and a failed end keeps its two", async (t) => {
   const r = await prompted(t);
   await r.says(
-    started("a", "subagent"),
-    started("w", "command", { parentTaskId: "a" }),
-    ended("a", "completed", { report: "so far", reportSent: true }),
-    ended("w", "completed"),
-    ended("a", "completed", { report: "so far", reportSent: true }),
+    taskStarted("a", { kind: "subagent" }),
+    taskStarted("w", { kind: "command", parentTaskId: "a" }),
+    taskEnded("a", { status: "completed", report: "so far", reportSent: true }),
+    taskEnded("w", { status: "completed" }),
+    taskEnded("a", { status: "completed", report: "so far", reportSent: true }),
   );
   const titles = drawnIn(r).map((u) => u.title);
   assert.ok(titles.includes("Message from Agent"), "shown while it waits on its own work");
@@ -240,7 +215,7 @@ test("a report already shown leaves the end its own step, and a failed end keeps
 
 test("a chat whose replies take no steps gets the end as text", async (t) => {
   const r = await prompted(t, false);
-  await r.says(started("a", "subagent"), ended("a", "completed"));
+  await r.says(taskStarted("a", { kind: "subagent" }), taskEnded("a", { status: "completed" }));
   assert.deepEqual(r.recorded("step"), []);
   assert.ok(
     r.w.chat.calls("text").some((c) => String(c.args[0]).includes('✓ Agent "a work" finished')),
@@ -251,7 +226,7 @@ test("a command's end that lands in another reply than its line's is still a ste
   const r = await prompted(t);
   await r.says(
     { type: "call_started", callId: "c1", toolName: "run", input: {}, parentCallId: null },
-    started("a", "command", { callId: "c1" }),
+    taskStarted("a", { kind: "command", callId: "c1" }),
     {
       type: "call_ended",
       callId: "c1",
@@ -264,7 +239,9 @@ test("a command's end that lands in another reply than its line's is still a ste
     },
   );
   await r.finish();
-  await r.says(ended("a", "completed", { summary: 'Background command "a" completed' }));
+  await r.says(
+    taskEnded("a", { status: "completed", summary: 'Background command "a" completed' }),
+  );
   assert.deepEqual(r.recorded("step"), [], "its own line says the end");
   r.agent.next(say("Seen."));
   await r.session.submit("and now");

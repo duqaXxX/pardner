@@ -1,7 +1,7 @@
 /**
  * The memory chat's provider: the chat seam implemented over a `Room`, with every capability
- * false. Nothing streams, nothing reacts, no activity line, no session index, no file upload,
- * and a line for the owner alone is a message of the thread.
+ * false. Nothing streams, nothing reacts, no activity line, no file upload, and a line for the
+ * owner alone is a message of the thread.
  *
  * The seam is read as written. A member that "never rejects" swallows a refusal of the room; one
  * that rejects with `ChatError` lets the room's through. A call for a capability this chat lacks
@@ -34,7 +34,6 @@ import {
   type Reply,
   type RootStatus,
   type RunningList,
-  type SessionIndex,
   type SessionStatus,
   type StatusOptions,
   type TaskUpdate,
@@ -55,12 +54,9 @@ const CAPABILITIES: ChatCapabilities = {
   threadLists: false,
   channelLists: true,
   lookups: true,
-  messageFold: false,
   threadTags: false,
   threadPins: false,
   threadTitles: false,
-  threadDelete: false,
-  channelClean: false,
   threadOpen: true,
   commandSuggestions: false,
   loopCard: true,
@@ -92,12 +88,6 @@ export interface Recorded {
   /** The memory chat declares `lookups` unless false, as the relay does not. */
   readonly lookups?: boolean;
   /**
-   * The provider has a session index (`ChatProvider.index`) and records each `refresh` as the
-   * call `index.refresh`, with the sessions it names (none: any may have changed) and what
-   * `page` answers at that moment, the way a page read when it is drawn.
-   */
-  readonly index?: { readonly page?: () => unknown };
-  /**
    * The provider takes the folders the daemon's scan finds (`ChatProvider.agentFolders`) and
    * records each as the call `agentFolders`. Off by default: the daemon scans only for a chat that
    * takes them.
@@ -110,6 +100,10 @@ export interface Recorded {
    * `resume` and each call of the `handled` it gives; `Room.refusesResume` makes it refuse.
    */
   readonly resumes?: boolean;
+  /** False: the thread chat has no `showRunning`. */
+  readonly running?: boolean;
+  readonly tags?: boolean;
+  readonly pins?: boolean;
 }
 
 /** The turn-end message as one line of words. */
@@ -155,10 +149,9 @@ export function releasing<T>(call: Promise<T>, signal: AbortSignal | undefined):
 
 /**
  * One reply: a single message whose content grows. Its text and its task lines stand in the
- * order they first came; a task line changes where it stands. After `finish` a line of a run of
- * calls shows its folded words, or goes when they are empty, and from `rest` or `closeOut` on the
- * list of what still runs (on the reply the room names) and the turn-end message are added. The message is
- * always an edit, so `rest` only lets them show.
+ * order they first came; a task line changes where it stands. From `rest` or `closeOut` on the
+ * list of what still runs (on the reply the room names) and the turn-end message are added. The
+ * message is always an edit, so `rest` only lets them show.
  */
 class MemoryReply implements Reply, Placed {
   readonly #room: Room;
@@ -178,7 +171,7 @@ class MemoryReply implements Reply, Placed {
   readonly #landing: Promise<boolean>;
   #resolveLanding: (landed: boolean) => void = () => {};
 
-  /** Present with `messageFold`. */
+  /** Present with `folds`. */
   readonly posted?: () => readonly MessageId[];
 
   /** Present with `lineImages`; the call is recorded and nothing is drawn. */
@@ -384,8 +377,7 @@ class MemoryReply implements Reply, Placed {
   #render(): string {
     const lines = this.#segments.flatMap((segment) => {
       if (segment.kind === "text") return [segment.text.trim()];
-      const { folded, preview, status, title } = segment.update;
-      if (this.#finished && folded !== null) return [folded];
+      const { preview, status, title } = segment.update;
       // The preview is where the core keeps an answered question's answers: under the line.
       const shown = preview === null ? [] : [preview.title, preview.summary, preview.body];
       return [`[${status}] ${title}`, ...shown];
@@ -498,8 +490,10 @@ class MemoryThread implements ThreadChat {
   readonly unshare?: (file: string) => Promise<void>;
   /** Present with `threadLists` and a limit on what a list holds. */
   readonly fitsList?: (list: ThreadList, title: string) => boolean;
-  /** Present with `messageFold`. */
+  /** Present with `folds`. */
   readonly fold?: (message: MessageId, title: string) => Promise<boolean>;
+  /** Absent with `Recorded.running` false. */
+  readonly showRunning?: (list: RunningList | null) => void;
   /** Present with `rootStatus`: the call is recorded, and the status is shown unless refused. */
   readonly showStatus?: (status: RootStatus, options?: StatusOptions) => Promise<boolean>;
   /** Present with `rootStatus`. */
@@ -534,6 +528,9 @@ class MemoryThread implements ThreadChat {
     this.#folds = folds;
     this.#images = recorded.lineImages === true;
     this.#steps = recorded.steps === true;
+    if (recorded.running !== false) {
+      this.showRunning = (list) => room.showRunning(ref, list);
+    }
     if (recorded.rootStatus === true) {
       this.showStatus = async (status, options) => {
         room.record(ref, "showStatus", [status, options]);
@@ -640,10 +637,6 @@ class MemoryThread implements ThreadChat {
       this.#images,
       this.#steps,
     );
-  }
-
-  showRunning(list: RunningList | null): void {
-    this.#room.showRunning(this.#ref, list);
   }
 
   written(): void {}
@@ -851,8 +844,10 @@ export class MemoryProvider implements ChatProvider {
   readonly fileLimit?: number;
   /** Present with `commandSuggestions`: the suggestion is a message the owner sends a text from. */
   readonly suggestCommands?: (ref: ThreadRef, suggestion: CommandSuggestion) => Promise<void>;
-  /** Present with `Recorded.index`. */
-  readonly index?: SessionIndex;
+  /** Present with `Recorded.tags`. */
+  readonly tagThread?: (ref: ThreadRef, tag: string | null) => Promise<void>;
+  /** Present with `Recorded.pins`. */
+  readonly pinThread?: (ref: ThreadRef, pinned: boolean) => Promise<void>;
   /** Present with `Recorded.folders`. */
   readonly agentFolders?: (folders: readonly string[] | null, root: string) => void;
   /** Present with `Recorded.botState`. */
@@ -897,7 +892,6 @@ export class MemoryProvider implements ChatProvider {
       threadLists: lists,
       channelLists: recorded.channelLists !== false,
       lookups: recorded.lookups !== false,
-      messageFold: folds,
       fileUpload: files,
       nativeStreaming: recorded.nativeStreaming === true,
       rootStatus: recorded.rootStatus === true,
@@ -908,6 +902,8 @@ export class MemoryProvider implements ChatProvider {
       scheduledRunLine: recorded.scheduledRunLine === true,
       nextPromptHint: recorded.nextPromptHint === true,
       lineImages: recorded.lineImages === true,
+      threadTags: recorded.tags === true,
+      threadPins: recorded.pins === true,
     };
     if (recorded.lookups !== false) {
       this.channelState = async (channel) => {
@@ -938,15 +934,11 @@ export class MemoryProvider implements ChatProvider {
         return { handled: (answer) => room.record(ref, "handled", [prompts, answer]) };
       };
     }
-    if (recorded.index !== undefined) {
-      const page = recorded.index.page;
-      this.index = {
-        refresh: (changed) =>
-          room.record(null, "index.refresh", [
-            changed === undefined ? null : [...changed],
-            page?.(),
-          ]),
-      };
+    if (recorded.tags === true) {
+      this.tagThread = async (ref, tag) => room.mark("tagThread", ref, tag);
+    }
+    if (recorded.pins === true) {
+      this.pinThread = async (ref, pinned) => room.mark("pinThread", ref, pinned);
     }
     if (recorded.rootStatus === true) {
       this.statusMark = (status: SessionStatus) => {
@@ -1008,10 +1000,6 @@ export class MemoryProvider implements ChatProvider {
 
   openedAt(ref: ThreadRef): number | null {
     return this.#room.openedAt(ref);
-  }
-
-  get cleanupControl(): string | undefined {
-    return this.#room.cleanupControl ?? undefined;
   }
 
   /** Present with `lookups`. */

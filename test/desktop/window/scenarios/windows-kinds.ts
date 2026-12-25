@@ -2,18 +2,15 @@ import { app, BrowserWindow, screen } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { placeIn } from "../../../../desktop/main/os/window-place.ts";
+import { anyChannel } from "../any-channel.ts";
 import { appWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
+import { ask } from "../drafts.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A page's call, answered as `{ value }` or `{ error }`: the page's own view of what the main process did. */
-const ask = (window: BrowserWindow, call: string) =>
-  pageOf(window).executeJavaScript(
-    `${call}.then((value) => ({ value }), (error) => ({ error: String(error.message) }))`,
-  );
 const others = (had: Set<number>) => BrowserWindow.getAllWindows().filter((w) => !had.has(w.id));
 const ids = () => new Set(BrowserWindow.getAllWindows().map((w) => w.id));
 
@@ -26,6 +23,7 @@ export default async function (running: Running) {
   const opened: Record<string, unknown> = {};
   const windows: Record<string, BrowserWindow> = {};
   await pairWindows(running);
+  await anyChannel();
   for (const [kind, content] of Object.entries(CONTENT)) {
     const had = ids();
     const answer = await ask(main, opening(content));
@@ -55,9 +53,9 @@ export default async function (running: Running) {
       visible: window.isVisible(),
       throttling: contents.getBackgroundThrottling(),
       page,
-      // Another kind's request: only the main window sends `app:info`.
-      appInfo: await ask(window, "host.appInfo()"),
-      showMain: await ask(window, "host.showMain({})"),
+      // Another kind's request: only the main window sends `app:info`. A window's `host` holds neither unless its kind sends it.
+      appInfo: await ask(window, 'anyChannel.invoke("app:info")'),
+      showMain: await ask(window, 'anyChannel.invoke("window:show-main", {})'),
     };
   }
 
@@ -253,12 +251,15 @@ export default async function (running: Running) {
     announcedToMain = await main.webContents.executeJavaScript("announced");
   }
 
-  // `window:show-main` raises the main window, which is told and pulls the thread to show; so does a
+  // `window:show-main`, the menu panel's to send, raises the main window, which is told and pulls the thread to show; so does a
   // `window:open` of the main kind, sent by another window.
   await main.webContents.executeJavaScript(listen("heard"));
   let mainRaised = 0;
   main.focus = () => void mainRaised++;
-  const shown = await ask(main, `host.showMain({ channel: "${ID}", thread: "t1" })`);
+  // The panel is made at the app's start.
+  const panel = running.windows.panel();
+  await waitFor("the panel's load", () => !panel.webContents.isLoading());
+  const shown = await ask(panel, `host.showMain({ channel: "${ID}", thread: "t1" })`);
   // Each target is pulled before the next is asked: the content is the window's single latest one, so
   // a pull that comes after the second ask would take that one and the first would be lost (a slow
   // runner did this, the page answering the second pull with null: the accepted case of the ledger).

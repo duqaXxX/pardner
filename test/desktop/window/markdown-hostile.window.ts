@@ -75,8 +75,11 @@ const ATTRIBUTES = new Set([
     "aria-controls",
     "tabindex",
   ],
+  // The copy button's drawing.
   ...["viewBox", "x", "y", "width", "height", "rx"],
 ]);
+/** The paint every drawing of `shared/icons.tsx` has: of these two attributes, no other value. */
+const PAINT = new Set(["fill=none", "stroke=currentColor"]);
 
 /** What the tree asks for, by the counts the page reports. */
 function expected(text: string) {
@@ -114,7 +117,9 @@ function check(text: string, found: Found, label: string) {
     `${label}: an icon for each copy button and no other svg`,
   );
   const attributes = found.attributes.filter(
-    (pair) => !ATTRIBUTES.has(/^\S+ ([^=]+)=/.exec(pair)?.[1] ?? ""),
+    (pair) =>
+      !ATTRIBUTES.has(/^\S+ ([^=]+)=/.exec(pair)?.[1] ?? "") &&
+      !PAINT.has(pair.replace(/^svg /, "")),
   );
   assert.deepEqual(attributes, [], `${label}: attributes no text can make`);
   assert.deepEqual(

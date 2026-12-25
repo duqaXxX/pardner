@@ -5,7 +5,7 @@
  */
 import type { Rectangle } from "electron";
 import { WINDOWS } from "../../../app/host-interface.ts";
-import { cascadeFrom } from "./window-place.ts";
+import { cascadeFrom, heightIn, kept } from "./window-place.ts";
 
 const LEAST = WINDOWS.thread.least;
 /** A rectangle that covers this much of its screen's work area is a zoomed window's, not one the owner placed. */
@@ -72,10 +72,8 @@ export function threadBounds(from: {
 /** `rect`'s size cut to `area` and kept above the least, at its place or cascaded from it, kept whole on `area`. */
 function fitted(rect: Rectangle, area: Rectangle, cascade: boolean): Rectangle {
   const width = Math.max(LEAST.width, Math.min(rect.width, area.width));
-  const height = Math.max(LEAST.height, Math.min(rect.height, area.height));
+  const height = heightIn(area, rect.height, LEAST.height);
   if (cascade) return { ...cascadeFrom(rect, [width, height], area), width, height };
-  const kept = (at: number, from: number, room: number) =>
-    Math.max(from, Math.min(at, from + room));
   return {
     x: kept(rect.x, area.x, area.width - width),
     y: kept(rect.y, area.y, area.height - height),

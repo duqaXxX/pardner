@@ -24,7 +24,7 @@ interface Fake {
   jpeg?: (quality: number) => number;
   /** The page's decoder refuses the file's own bytes: only a conversion's PNG decodes. */
   foreign?: boolean;
-  converted?: Awaited<ReturnType<PictureTools["convert"]>> | "rejects";
+  converted?: Awaited<ReturnType<NonNullable<PictureTools["convert"]>>> | "rejects";
   /** The conversion's PNG does not decode either. */
   junk?: boolean;
 }
@@ -145,6 +145,13 @@ test("a conversion's refusal, its failure and a PNG the page cannot decode are r
     const { tools } = fake({ foreign: true, ...options });
     assert.deepEqual(await personPicture(file(), tools), { refused });
   }
+});
+
+test("in a window with no conversion, a file the page cannot decode is unreadable", async () => {
+  const { tools, asked } = fake({ foreign: true });
+  const decoder: PictureTools = { decode: tools.decode };
+  assert.deepEqual(await botAvatar(file(), decoder), { refused: "unreadable" });
+  assert.deepEqual(asked, ["decode file"]);
 });
 
 test("an opaque picture whose PNG fits stays a PNG", async () => {

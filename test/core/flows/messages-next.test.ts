@@ -243,7 +243,7 @@ test("a thread with no session tells nothing when its first message is gone", as
   assert.ok(held);
   const session = world.state.thread(ref.channel, ref.thread)?.sessionId;
   assert.ok(session);
-  assert.equal(world.sessions.hold(ref.channel, ref.thread), true);
+  assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
   world.sessions.suggestions.hold(ref, GUESS);
   const again = world.sessions.suggestions.held(ref);
   assert.ok(again);

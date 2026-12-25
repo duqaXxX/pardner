@@ -57,7 +57,6 @@
 }
 
 .pd-settings-side button:focus-visible {
-  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -202,9 +201,6 @@
   align-items: center;
   gap: var(--space-gap);
   padding: calc(var(--space-gap) * 1.25);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-container);
-  background: var(--color-surface);
 }
 
 .pd-settings-card > .pd-button {
@@ -233,12 +229,6 @@
 }
 
 .pd-settings-input {
-  min-width: 0;
-  padding: 7px calc(var(--space-gap) * 1.25);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  outline: none;
-  background: var(--color-surface);
   font: 400 12px/18px var(--font-mono);
 }
 

@@ -9,14 +9,12 @@
  * not asked about first: the protocol refuses a bad one, and the check says which it was.
  */
 import type { ArgOf, Sent } from "../../host-interface.ts";
-import { FAILED, NOT_CONNECTED, NOT_READY } from "../form/sentences.ts";
+import { codePoints } from "../../shape.ts";
 import type { ShownProfile } from "../shared/reading/reading.ts";
+import { FAILED, NAME_RULE_NO_AT, NOT_CONNECTED, NOT_READY } from "../shared/sentences.ts";
+import { held } from "../shared/store.ts";
 import { type Made, type PictureSource, REFUSAL_LINES } from "./picture.ts";
-import { createStore } from "./store.ts";
 
-/** The most code points `profile:set` takes of a name, the protocol's own limit. */
-const MOST = 64;
-const NAME_RULE = "Use up to 64 characters, with no hidden characters and no @.";
 const NOT_SAVED = "Pardner could not store your profile on this Mac.";
 const BAD_PICTURE = "This file is not a picture Pardner can use.";
 const BAD_PROFILE = "Pardner could not save your profile: check your name and try again.";
@@ -74,7 +72,7 @@ export function picturesShown(state: ProfileState, shown: ShownProfile): readonl
 
 /** The Profile pane: the owner's edits of name and picture, and the commits it asks of the link. */
 export function createProfileModel(calls: ProfileCalls) {
-  const store = createStore<ProfileState>({});
+  const store = held<ProfileState>({});
   // The value of each field in flight: a commit of the same one is skipped.
   let nameSent: string | undefined;
   let pictureSent: Picture | undefined;
@@ -89,12 +87,12 @@ export function createProfileModel(calls: ProfileCalls) {
     if (patch.name !== undefined && nameSent === patch.name) nameSent = undefined;
     if (patch.picture === undefined) return;
     if (same(pictureSent, patch.picture)) pictureSent = undefined;
-    if (dropPicture && same(store.get().picture, patch.picture)) store.set({ picture: undefined });
+    if (dropPicture && same(store.get().picture, patch.picture)) store.put({ picture: undefined });
   }
 
   function refuseName(patch: Patch): void {
     release(patch, false);
-    store.set({ problem: NAME_RULE });
+    store.put({ problem: NAME_RULE_NO_AT });
   }
 
   async function finish(answer: Sent, patch: Patch): Promise<void> {
@@ -113,15 +111,15 @@ export function createProfileModel(calls: ProfileCalls) {
     else if (answer.is === "ended") problem = NOT_CONNECTED;
     else if (badInput) problem = patch.picture instanceof Uint8Array ? BAD_PICTURE : BAD_PROFILE;
     else if (answer.why === "not-ready") problem = NOT_READY;
-    store.set({ problem });
+    store.put({ problem });
   }
 
   function send(patch: Patch): void {
     nameSent = patch.name ?? nameSent;
     pictureSent = patch.picture ?? pictureSent;
-    store.set({ problem: undefined });
+    store.put({ problem: undefined });
     // The host takes no longer name, and would refuse the request whole.
-    if (patch.name !== undefined && [...patch.name].length > MOST) {
+    if (patch.name !== undefined && !codePoints(64).is(patch.name)) {
       refuseName(patch);
       return;
     }
@@ -129,7 +127,7 @@ export function createProfileModel(calls: ProfileCalls) {
       (answer) => finish(answer, patch),
       () => {
         release(patch, true);
-        store.set({ problem: FAILED });
+        store.put({ problem: FAILED });
       },
     );
   }
@@ -144,7 +142,7 @@ export function createProfileModel(calls: ProfileCalls) {
   return {
     get: store.get,
     subscribe: store.subscribe,
-    type: (text: string) => store.set({ edited: text }),
+    type: (text: string) => store.put({ edited: text }),
     /**
      * A trigger of the name's commit: Return, the field losing focus, leaving the pane, the window losing
      * focus or closing. A name equal to the shown one, or empty, drops the edit.
@@ -155,7 +153,7 @@ export function createProfileModel(calls: ProfileCalls) {
       const shown = calls.shown();
       const name = edited.trim();
       if (name === "" || name === shown.name) {
-        store.set({ edited: undefined });
+        store.put({ edited: undefined });
         return;
       }
       if (!shown.current || name === nameSent) return;
@@ -167,38 +165,38 @@ export function createProfileModel(calls: ProfileCalls) {
     /** The file chosen or dropped becomes the picture, committed when it is made. */
     async choose(source: PictureSource): Promise<void> {
       const mine = ++choices;
-      store.set({ pictureProblem: undefined });
+      store.put({ pictureProblem: undefined });
       const made = await calls.picture(source).catch((): Made => ({ refused: "unreadable" }));
       if (mine !== choices) return;
       if ("refused" in made) {
-        store.set({ pictureProblem: REFUSAL_LINES[made.refused] });
+        store.put({ pictureProblem: REFUSAL_LINES[made.refused] });
         return;
       }
       const shown = calls.shown();
       if (!shown.current) return;
-      store.set({ picture: same(made.bytes, shown.icon) ? undefined : made.bytes });
+      store.put({ picture: same(made.bytes, shown.icon) ? undefined : made.bytes });
       commitPicture();
     },
     removePicture(): void {
       choices++;
       const picture = calls.shown().icon === undefined ? undefined : ("remove" as const);
-      store.set({ picture, pictureProblem: undefined });
+      store.put({ picture, pictureProblem: undefined });
       commitPicture();
     },
     /** One `profile-write` effect was folded into the reading: an edit it shows is saved and goes. */
     written(): void {
       const shown = calls.shown();
       const { edited, picture } = store.get();
-      if (edited !== undefined && edited.trim() === shown.name) store.set({ edited: undefined });
+      if (edited !== undefined && edited.trim() === shown.name) store.put({ edited: undefined });
       if (nameSent === shown.name) nameSent = undefined;
-      if (saved(picture, shown)) store.set({ picture: undefined });
+      if (saved(picture, shown)) store.put({ picture: undefined });
       if (saved(pictureSent, shown)) pictureSent = undefined;
       commitPicture();
     },
     /** The pane opened: the person's id is read, for the line that shows it. */
     open(): void {
       void calls.person().then(
-        (person) => store.set({ person }),
+        (person) => store.put({ person }),
         () => {},
       );
     },

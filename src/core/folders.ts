@@ -7,10 +7,12 @@
  * session starts nowhere else. It never descends into a git repository: its subfolders belong to
  * that one project. The Bind button rows are the chat provider's.
  */
+import type { Dirent } from "node:fs";
 import { lstat, opendir, readdir, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { getLogger } from "../log.ts";
 import { compareCodePoints } from "../text.ts";
+import { errorCode } from "../values.ts";
 import { ABSENT } from "./paths.ts";
 
 export const logger = getLogger("pardner.core.folders");
@@ -20,10 +22,6 @@ export const FOLDER_DEPTH = 3;
 // Each trust check reads the filesystem: a batch at a time, so a root with many untrusted folders
 // lists in a few rounds, and the check stops soon after the rows are filled.
 export const TRUST_BATCH = 8;
-
-function code(error: unknown): string {
-  return (error as { code?: unknown } | null)?.code as string;
-}
 
 async function isFolder(directory: string, name: string): Promise<boolean> {
   // A symlink could lead outside the root; hidden folders are tooling (.git, .venv, .claude).
@@ -43,19 +41,25 @@ async function descends(folder: string): Promise<boolean> {
     await stat(join(folder, ".git"));
     return false;
   } catch (error) {
-    return ABSENT.has(code(error));
+    return ABSENT.has(errorCode(error) ?? "");
   }
 }
 
 async function children(folder: string): Promise<string[]> {
-  let names: string[];
+  let entries: Dirent[];
   try {
-    names = (await readdir(folder)).toSorted(compareCodePoints);
+    entries = await readdir(folder, { withFileTypes: true });
   } catch (error) {
     // A subfolder the daemon may not open (macOS privacy, permissions) lists nothing.
-    logger.debug(`skipped an unreadable folder: ${code(error)}`);
+    logger.debug(`skipped an unreadable folder: ${errorCode(error)}`);
     return [];
   }
+  // The listing's kind only spares the `lstat` of what is no folder, nearly every entry: `isFolder` keeps the last word, as it
+  // refuses a folder whose attributes cannot be read or whose path is too long, which the listing names a folder.
+  const names = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .toSorted(compareCodePoints);
   const found: string[] = [];
   for (const name of names) {
     if (await isFolder(folder, name)) found.push(join(folder, name));

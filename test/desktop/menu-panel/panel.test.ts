@@ -11,6 +11,7 @@ import { waiting } from "../../../app/pages/shared/reading/derived.ts";
 import {
   emptyReading,
   type ReadingState,
+  setBotLabels,
   takeArrangement,
 } from "../../../app/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
@@ -179,6 +180,12 @@ test("a row's line names the sections of its channel, the channel and the bot", 
     { channel: "#11111111", bot, path: ["Work", "Apps"] },
     { channel: `#${TWO_ID.slice(0, 8)}`, bot, path: [] },
   ]);
+});
+
+test("a row names a bot known only by its pairing label, in quotes", () => {
+  const deck = new Deck();
+  const look = rowLooks(setBotLabels(deck.reading, new Map([[BOT_ID, "studio"]])));
+  assert.equal(look({ channel: ONE_ID, bot: BOT_ID }).bot, "\u201cstudio\u201d");
 });
 
 test("a running row whose bot goes offline says so, and the icon stays running", () => {

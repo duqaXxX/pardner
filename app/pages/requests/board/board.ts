@@ -27,13 +27,10 @@ export interface Board {
   readonly publish: readonly Row[];
   /** The done rows at or above the horizon, the newest first: folded, and shown a page at a time. */
   readonly done: readonly Row[];
-  /** The time before which a done session is not shown yet; none with no horizon. */
-  readonly horizon?: number;
   /** The channel whose next page moves the horizon. */
   readonly horizonChannel?: Hex;
   /** Whether a listed channel that is not done has no floor time yet: no done row is shown. */
   readonly lacksFloor: boolean;
-  readonly waitingTotal: number;
   /** The header's words under `Sessions`. */
   readonly summary: string;
 }
@@ -50,11 +47,8 @@ export function rowLooks(reading: ReadingState) {
 }
 
 /** The count on the sidebar's `Sessions` entry, without the rows: the sum of the channels' badges. */
-export const waitingTotal = (
-  reading: ReadingState,
-  channels: readonly Hex[] = listedChannels(reading),
-): number =>
-  channels.reduce((total, id) => {
+export const waitingTotal = (reading: ReadingState): number =>
+  listedChannels(reading).reduce((total, id) => {
     const channel = reading.channels.get(id);
     return total + (channel ? waitingIn(channel) : 0);
   }, 0);
@@ -238,9 +232,7 @@ export function buildBoard(world: BoardWorld): Board {
           .filter((row) => row.at >= from)
           .sort(newest),
     lacksFloor,
-    ...(horizon !== undefined && { horizon }),
     ...(horizonChannel !== undefined && { horizonChannel }),
-    waitingTotal: waitingTotal(reading, channels),
     summary: summaryOf(waiting, running),
   };
 }

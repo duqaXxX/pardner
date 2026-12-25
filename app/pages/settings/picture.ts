@@ -45,8 +45,8 @@ export interface PictureTools {
   decode(
     bytes: Uint8Array,
   ): Promise<{ width: number; height: number; square(side: number): Square } | undefined>;
-  /** `picture:convert`: what `sips` makes of a file the page cannot decode. */
-  convert(bytes: Uint8Array): Promise<Results["picture:convert"]>;
+  /** `picture:convert`: what `sips` makes of a file the page cannot decode. A window that may not ask it has none. */
+  convert?(bytes: Uint8Array): Promise<Results["picture:convert"]>;
 }
 
 export type Made = { bytes: Uint8Array } | { refused: Refusal };
@@ -60,7 +60,7 @@ async function squareOf(source: PictureSource, tools: PictureTools): Promise<Squ
   if (bytes.length > MAX_PICTURE_SOURCE) return "too-large";
   let picture = await tools.decode(bytes);
   if (picture === undefined) {
-    const converted = await tools.convert(bytes).catch(() => undefined);
+    const converted = await tools.convert?.(bytes).catch(() => undefined);
     if (converted?.is === "refused") return converted.why;
     picture = converted && (await tools.decode(converted.bytes));
   }

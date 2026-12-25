@@ -47,7 +47,7 @@ export function Summary({
       aria-current={open || undefined}
       onClick={onOpen}
     >
-      {bot && <Avatar name={bot.name} pictures={bot.pictures} bot size={18} />}
+      {bot && <Avatar name={bot.markName} pictures={bot.pictures} bot size={18} />}
       {unread && <Dot />}
       <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
       {last !== undefined && <span className="pd-summary-last">{last}</span>}

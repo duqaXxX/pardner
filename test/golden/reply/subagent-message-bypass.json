@@ -15,7 +15,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
       "kind": "agent",
       "message": false,
@@ -41,7 +40,6 @@
        "Started {n} agent",
        "Started {n} agents"
       ],
-      "folded": null,
       "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
       "kind": "agent",
       "message": false,
@@ -81,7 +79,6 @@
         "Started {n} agent",
         "Started {n} agents"
        ],
-       "folded": null,
        "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
        "kind": "agent",
        "message": false,
@@ -122,7 +119,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01SmiBP25PJ2TRrhCQqi5wAz",
       "kind": "message",
       "message": false,
@@ -149,7 +145,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01SmiBP25PJ2TRrhCQqi5wAz",
       "kind": "message",
       "message": false,
@@ -175,7 +170,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01UbprGk22bj89cSGJBoT4a8",
       "message": false,
       "name": "ToolSearch",
@@ -200,7 +194,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01UbprGk22bj89cSGJBoT4a8",
       "message": false,
       "name": "ToolSearch",
@@ -226,7 +219,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_016XNRKJSuHXQU8csppvMVYf",
       "kind": "message",
       "message": false,
@@ -253,7 +245,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_016XNRKJSuHXQU8csppvMVYf",
       "kind": "message",
       "message": false,
@@ -285,7 +276,6 @@
        "Ran {n} shell command",
        "Ran {n} shell commands"
       ],
-      "folded": null,
       "id": "toolu_01SFZY22x3oGU6aLnmZJYgy7",
       "kind": "shell",
       "message": false,
@@ -402,7 +392,6 @@
         "Ran {n} shell command",
         "Ran {n} shell commands"
        ],
-       "folded": null,
        "id": "toolu_01SFZY22x3oGU6aLnmZJYgy7",
        "kind": "shell",
        "message": false,
@@ -435,7 +424,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-afb61a70a642ac9b1",
       "message": false,
       "name": "task",
@@ -457,7 +445,6 @@
        "Finished {n} task",
        "Finished {n} tasks"
       ],
-      "folded": null,
       "id": "task-afb61a70a642ac9b1",
       "message": false,
       "name": "task",
@@ -610,7 +597,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
      "kind": "agent",
      "message": false,
@@ -636,7 +622,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
      "kind": "agent",
      "message": false,
@@ -675,7 +660,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
      "kind": "agent",
      "message": false,
@@ -702,7 +686,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
      "kind": "agent",
      "message": false,
@@ -729,7 +712,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
      "kind": "agent",
      "message": false,
@@ -762,7 +744,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
      "kind": "agent",
      "message": false,
@@ -879,7 +860,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
      "kind": "agent",
      "message": false,
@@ -906,7 +886,6 @@
       "Started {n} agent",
       "Started {n} agents"
      ],
-     "folded": null,
      "id": "toolu_01Kp573c45pYDkwxwReQg6wN",
      "kind": "agent",
      "message": false,

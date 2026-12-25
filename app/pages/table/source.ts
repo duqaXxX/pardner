@@ -2,6 +2,7 @@
  * What the table window reads from its content: the table that is piece `piece` of a text, its
  * title, and the Markdown `Copy` rebuilds from its cells, since the reading keeps no range of the source. No DOM.
  */
+import { longestBackticks } from "../../../src/text.ts";
 import { autolinkReader } from "../shared/markdown/autolinks.ts";
 import { parse } from "../shared/markdown/parse.ts";
 import { FILE_BOUNDS, type Inline, type Table, textOf } from "../shared/markdown/tree.ts";
@@ -59,8 +60,7 @@ function escaped(text: string): string {
 
 /** A code span: its fence one backtick longer than the longest run inside, padded where the text begins or ends with a backtick. */
 function codeSpan(text: string): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = "`".repeat(longest + 1);
+  const fence = "`".repeat(longestBackticks(text) + 1);
   const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
   return `${fence}${pad}${text}${pad}${fence}`;
 }

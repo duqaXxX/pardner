@@ -2,7 +2,7 @@
  * What the history's tests are built on: a store over a link that answers each page as the
  * protocol's `AppLink` does, the page's messages as one batch and then its `page` effect, with the floors the pages move. Synthetic ids.
  */
-import type { Reading } from "../../../app/host-interface.ts";
+import type { HostApi, Reading } from "../../../app/host-interface.ts";
 import {
   type BoardInputs,
   type History,
@@ -11,7 +11,7 @@ import {
 } from "../../../app/pages/shared/reading/history.ts";
 import { fromHex, type Hex, type Ref, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
-  type ReadingHost,
+  type PagingHost,
   type ReadingStore,
   startReading,
 } from "../../../app/pages/shared/reading/store.ts";
@@ -87,7 +87,7 @@ export function pageEvent(key: Key, done: boolean, id = 1): Reading {
   return { is: "page", value: effect } as unknown as Reading;
 }
 
-type Arg = Parameters<ReadingHost["page"]>[0];
+type Arg = Parameters<PagingHost["page"]>[0];
 const keyOfArg = (at: Arg): string =>
   at.channel + (at.root ? refKey(at.root) : at.open ? "open" : "");
 
@@ -95,7 +95,7 @@ export class FakeHistory {
   /** Each key's floor: the position below which a page asks next. A key's starts at 100. */
   readonly floors = new Map<string, number>();
   asked: string[] = [];
-  readonly drops: Parameters<ReadingHost["drop"]>[0][] = [];
+  readonly drops: Parameters<HostApi["drop"]>[0][] = [];
   /** How many times each of the three requests was sent. */
   sent = 0;
   /** What `page` answers: `asked`, a refusal, `ended`, a rejection as the router makes one, or what the test says later (`later`). */
@@ -132,7 +132,7 @@ export class FakeHistory {
     this.onRequest?.();
   }
 
-  readonly floor: ReadingHost["floor"] = async (at) => {
+  readonly floor: PagingHost["floor"] = async (at) => {
     this.#count();
     if (!at.root && at.channel === this.gateChannel && --this.gateCountdown === 0) {
       this.gateChannel = undefined;
@@ -144,7 +144,7 @@ export class FakeHistory {
     return this.floorAt(keyOfArg(at));
   };
 
-  readonly drop: ReadingHost["drop"] = async (argument) => {
+  readonly drop: HostApi["drop"] = async (argument) => {
     this.#count();
     this.drops.push(argument);
     if (this.dropRejects) throw new Error("refused");
@@ -155,7 +155,7 @@ export class FakeHistory {
     return undefined;
   };
 
-  readonly page: ReadingHost["page"] = async (at) => {
+  readonly page: PagingHost["page"] = async (at) => {
     this.#count();
     const key = keyOfArg(at);
     this.asked.push(key);
@@ -212,7 +212,7 @@ export function rig(options: { loaded?: boolean } = {}): Rig {
   const link = fakeLink();
   const source = new FakeHistory(link);
   const { page, floor, drop } = source;
-  const store = startReading({ ...link.host, page, floor, drop }, { messages: true, pages: true });
+  const store = startReading(link.host, { messages: true, pages: { page, floor, drop } });
   if (options.loaded ?? true) {
     link.reading({ is: "loaded" });
     link.reading(ARRIVED);

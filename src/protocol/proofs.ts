@@ -1,4 +1,4 @@
-import { bytesEqual, decode, isBytes, type Reader, Writer } from "./bytes.ts";
+import { bytesEqual, decode, type Reader, sized, Writer } from "./bytes.ts";
 import { type DeviceKeys, type PublicKeys, readDevice, writeDevice } from "./device-log.ts";
 import { deviceId, recoveryKeyId, relayKeyId } from "./ids.ts";
 import type { LabelName } from "./labels.ts";
@@ -81,7 +81,7 @@ export function signProof(platform: Platform, name: string, proof: Proof): Bytes
 export const decodeProof = (bytes: Bytes, kind: ProofKind): Result<Proof> =>
   Object.hasOwn(LABELS, kind) ? decode(bytes, (r) => readProof(r, kind)) : fail("bad-input");
 
-const isSig = (s: unknown): s is Bytes => isBytes(s) && s.length === 64;
+const isSig = (s: unknown): s is Bytes => sized(s, 64);
 
 /** Whether `signature` is the relay key `relayKey`'s over `head`, and `head` names that key's id. */
 export const checkHead = (

@@ -27,7 +27,7 @@ function provider(): ChatProvider {
     run: new Run(platform),
     fetch: async () => undefined,
     uploads: "uploads",
-    images: () => undefined,
+    images: undefined,
     card: () => undefined,
     log: () => {},
   });

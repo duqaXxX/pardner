@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readJoinValues, readRelay, relayAddress } from "../../../app/link/relay-address.ts";
+import { readJoinValues, readRelay } from "../../../app/link/relay-address.ts";
 import { nodePrimitives } from "../../../src/platform-node/primitives.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
+import { relayAddress } from "../../../src/relay-address.ts";
 import { fill } from "./driver-rig.ts";
 import { launched, RELAY_KEY, type Rig, refused, rig, stored } from "./pairing-rig.ts";
 

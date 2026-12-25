@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Answered } from "../../../app/link/sheet.ts";
-import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import type { LoggedEntry } from "../../../src/protocol/device-log.ts";
 import { encodeDevicePossession } from "../../../src/protocol/device-log.ts";
 import type { Frame } from "../../../src/protocol/frames.ts";
@@ -20,6 +19,7 @@ import { type RecoverOptions, Recovery } from "../../../src/protocol/recover.ts"
 import { receivingOf, scene } from "../../protocol/reading-world.ts";
 import { platform } from "../../relay/support.ts";
 import { keyed } from "../../relay/world.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 import { fill } from "./driver-rig.ts";
 import {
   launched,

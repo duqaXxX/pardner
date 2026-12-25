@@ -16,7 +16,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01M4wXxNGYyzchDmEEKhsLpn",
       "message": false,
       "name": "ToolSearch",
@@ -41,7 +40,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01M4wXxNGYyzchDmEEKhsLpn",
       "message": false,
       "name": "ToolSearch",
@@ -66,7 +64,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01Benf7vkgUAhiQSn9eeYePn",
       "message": false,
       "name": "CronCreate",
@@ -92,7 +89,6 @@
        "Called {n} tool",
        "Called {n} tools"
       ],
-      "folded": null,
       "id": "toolu_01Benf7vkgUAhiQSn9eeYePn",
       "message": false,
       "name": "CronCreate",
@@ -156,7 +152,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01M4wXxNGYyzchDmEEKhsLpn",
      "message": false,
      "name": "ToolSearch",
@@ -181,7 +176,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01M4wXxNGYyzchDmEEKhsLpn",
      "message": false,
      "name": "ToolSearch",
@@ -206,7 +200,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01Benf7vkgUAhiQSn9eeYePn",
      "message": false,
      "name": "CronCreate",
@@ -232,7 +225,6 @@
       "Called {n} tool",
       "Called {n} tools"
      ],
-     "folded": null,
      "id": "toolu_01Benf7vkgUAhiQSn9eeYePn",
      "message": false,
      "name": "CronCreate",

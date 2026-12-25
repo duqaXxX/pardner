@@ -39,10 +39,9 @@ export interface DraftText {
   readonly first: string;
 }
 
-/** What the card is told of an edit: whether the field is blank, and the draft to read when it wants it (one object for one document). */
+/** What the card is told of an edit: the draft to read when it wants it (one object for one document). */
 export interface Change {
   readonly read: () => DraftText;
-  readonly empty: boolean;
 }
 
 /** What the editor asks of the page that draws it. */
@@ -285,9 +284,9 @@ export class Editor {
     this.#hooks.changed(this.#change());
   }
 
-  /** What the card is told: the emptiness now, and the draft as it reads it later (the model's draft then, serialized once for a document). */
+  /** What the card is told: the draft as it reads it later (the model's draft then, serialized once for a document). */
   #change(): Change {
-    return { read: () => this.draft(), empty: isBlank(this.state.doc) };
+    return { read: () => this.draft() };
   }
 
   /** A draft the card gave: its model, the caret at its end, no history (a text that is set drops the undo). */

@@ -12,16 +12,12 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Repository } from "../../../src/agent/seam.ts";
 import {
   folderFiles,
-  Listings,
-  logger,
   projectFiles,
   type RepositoryLookup,
-  rank,
   repositoriesOf,
   usable,
   walkFiles,
 } from "../../../src/core/files/listing.ts";
-import { regularFiles } from "../../../src/core/files/read.ts";
 import { AsyncEvent, FakeClock } from "../../support/fake-clock.ts";
 import {
   commitAll,
@@ -68,8 +64,14 @@ async function roots(folder: string, lookup: RepositoryLookup): Promise<string[]
   return (await repositoriesOf(folder, lookup)).map((found) => found.root).toSorted();
 }
 
-async function filesOf(listing: Listings, folder: string): Promise<readonly string[]> {
-  return (await listing.of(folder)).files;
+/** A budget no listing of a test uses up, on a loaded machine too. */
+const ROOMY = 60;
+
+/** The files of `folder` as the Files panel lists them: its repositories looked up, then listed. */
+async function filesOf(lookup: RepositoryLookup, folder: string): Promise<readonly string[]> {
+  const [files, complete] = await folderFiles(folder, await repositoriesOf(folder, lookup), ROOMY);
+  assert.ok(complete);
+  return files;
 }
 
 function fakeRepository(root: string): Repository {
@@ -85,29 +87,6 @@ class WatchedClock extends FakeClock {
     return super.sleep(seconds, signal);
   }
 }
-
-// --- ranking ---
-
-test("basename matches come first then the shorter path", () => {
-  const paths = [
-    "setup/readme.md",
-    "src/pardner/setup.py",
-    "tests/test_setup.py",
-    "docs/setup.md",
-    "SETUP",
-  ];
-  assert.deepEqual(rank(paths, "setup"), [
-    "SETUP",
-    "docs/setup.md",
-    "tests/test_setup.py",
-    "src/pardner/setup.py",
-    "setup/readme.md",
-  ]);
-});
-
-test("ranking ignores case and leaves out what does not contain the words", () => {
-  assert.deepEqual(rank(["Docs/Setup.md", "src/app.py"], "sETUP.m"), ["Docs/Setup.md"]);
-});
 
 // --- the file index ---
 
@@ -211,7 +190,7 @@ test("hidden folders are not searched for a repository", async () => {
   assert.deepEqual(await roots(folder, lookup), []);
 });
 
-// --- what the folder offers to search ---
+// --- what a folder lists ---
 
 test("a folder inside a repository lists what git does not ignore", async () => {
   const folder = app();
@@ -219,14 +198,13 @@ test("a folder inside a repository lists what git does not ignore", async () => 
   writeAll(folder, "src/tracked.py");
   commitAll(folder);
   writeAll(folder, "src/new.py", ".venv/lib/pkg.py", "debug.log");
-  const listing = new Listings(anyRepository);
-  assert.deepEqual((await filesOf(listing, folder)).toSorted(), [
+  assert.deepEqual((await filesOf(anyRepository, folder)).toSorted(), [
     ".gitignore",
     "README",
     "src/new.py",
     "src/tracked.py",
   ]);
-  assert.deepEqual((await filesOf(new Listings(anyRepository), join(folder, "src"))).toSorted(), [
+  assert.deepEqual((await filesOf(anyRepository, join(folder, "src"))).toSorted(), [
     "new.py",
     "tracked.py",
   ]);
@@ -243,8 +221,7 @@ test("the files of nested repositories come from git and the rest from disk", as
   trustAlso(folder, home, nested, deep);
   writeAll(deep, "x.txt", ".venv/y.txt");
   writeAll(folder, "notes.md", "a/readme.md");
-  const listing = new Listings(lookup);
-  assert.deepEqual((await filesOf(listing, folder)).toSorted(), [
+  assert.deepEqual((await filesOf(lookup, folder)).toSorted(), [
     "a/b/c/.venv/y.txt",
     "a/b/c/x.txt",
     "a/readme.md",
@@ -262,7 +239,7 @@ test("the files of a repository that is not usable are walked", BOTH, async () =
   symlinkSync(elsewhere, join(folder, "link"));
   trustAlso(folder, home, elsewhere);
   write(folder, "plain.txt");
-  assert.deepEqual(await filesOf(new Listings(lookupIn(home)), folder), ["plain.txt"]);
+  assert.deepEqual(await filesOf(lookupIn(home), folder), ["plain.txt"]);
 });
 
 test("a walk that runs out of time returns what it found and says so", async () => {
@@ -278,272 +255,33 @@ test("a walk that runs out of time returns what it found and says so", async () 
   assert.ok(complete);
 });
 
-test("a listing is kept for a short time", async () => {
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, "first.txt");
-  const clock = new FakeClock();
-  clock.now = 100;
-  const listing = new Listings(anyRepository, { ttl: 10, clock });
-  assert.deepEqual(await filesOf(listing, plain), ["first.txt"]);
-  writeAll(plain, "second.txt");
-  clock.now = 105;
-  assert.deepEqual(await filesOf(listing, plain), ["first.txt"]); // a keystroke later: not walked again
-  clock.now = 111;
-  assert.deepEqual((await filesOf(listing, plain)).toSorted(), ["first.txt", "second.txt"]);
-});
-
-test("the listings of two folders are kept apart", async () => {
-  writeAll(join(tmp.dir, "x"), "x.txt");
-  writeAll(join(tmp.dir, "y"), "y.txt");
-  const listing = new Listings(anyRepository);
-  assert.deepEqual(await filesOf(listing, join(tmp.dir, "x")), ["x.txt"]);
-  assert.deepEqual(await filesOf(listing, join(tmp.dir, "y")), ["y.txt"]);
-});
-
-test("a lookup that fails lists nothing and never raises", async (t) => {
-  const warnings: string[] = [];
-  t.mock.method(logger, "warning", (message: string) => warnings.push(message));
-  const broken: RepositoryLookup = async () => {
-    throw new Error("EIO");
-  };
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, "a.txt");
-  assert.deepEqual(await filesOf(new Listings(broken), plain), []);
-  assert.deepEqual(warnings, ["could not list a folder's files: Error"]);
-});
-
-test("concurrent requests for one folder share one listing", async () => {
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, "a.txt");
-  const lookups: string[] = [];
-  const asked = new AsyncEvent();
-  const release = new AsyncEvent();
-  const slow: RepositoryLookup = async (directory) => {
-    lookups.push(directory);
-    asked.set();
-    await release.wait();
-    return null;
-  };
-  const listing = new Listings(slow);
-  const answers = Promise.all(Array.from({ length: 6 }, () => filesOf(listing, plain)));
-  await asked.wait();
-  release.set();
-  assert.deepEqual(await answers, Array(6).fill(["a.txt"]));
-  assert.equal(lookups.length, 1); // one listing, not six
-});
-
-test("a request that gives up does not stop the listing the others wait for", async () => {
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, "a.txt");
-  const asked = new AsyncEvent();
-  const release = new AsyncEvent();
-  let lookups = 0;
-  const slow: RepositoryLookup = async () => {
-    lookups += 1;
-    asked.set();
-    await release.wait();
-    return null;
-  };
-  const listing = new Listings(slow);
-  const waiting = filesOf(listing, plain);
-  await asked.wait();
-  const giving = new AbortController();
-  const keystroke = listing.of(plain, { signal: giving.signal }); // a keystroke whose time ran out
-  giving.abort(new Error("gave up"));
-  await assert.rejects(keystroke, /gave up/);
-  release.set();
-  assert.deepEqual(await waiting, ["a.txt"]);
-  assert.deepEqual(await filesOf(listing, plain), ["a.txt"]); // kept: the listing finished all the same
-  assert.equal(lookups, 1);
-});
-
-test("a listing that ran out of time is not kept as complete", async () => {
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, "first.txt");
-  const clock = new FakeClock();
-  clock.now = 100;
-  const lookups: string[] = [];
-  const counting: RepositoryLookup = async (directory) => {
-    lookups.push(directory);
-    return null;
-  };
-  // A budget of nothing: the walk is out of time at once and finds nothing. The repositories are
-  // not kept, so that each lookup counts a listing made.
-  const listing = new Listings(counting, {
-    ttl: 30,
-    partialTtl: 3,
-    repositoriesTtl: 0,
-    budget: 0,
-    clock,
-  });
-  assert.deepEqual(await filesOf(listing, plain), []);
-  const built = lookups.length;
-  clock.now = 102;
-  await filesOf(listing, plain);
-  assert.equal(lookups.length, built); // a moment later: the same answer, not asked again
-  clock.now = 104;
-  await filesOf(listing, plain);
-  assert.ok(lookups.length > built); // past its short life: built again, not kept for 30 seconds
-});
-
-test("a listing whose git part timed out is not kept as complete", BOTH, async () => {
+test("a listing whose git part timed out says it is not complete", BOTH, async () => {
   const folder = app();
   write(folder, "src/found.py");
   commitAll(folder);
+  const repositories = await repositoriesOf(folder, anyRepository);
   const clock = new WatchedClock();
   clock.now = 100;
-  const listing = new Listings(anyRepository, { ttl: 30, partialTtl: 3, budget: 0.2, clock });
   const stub = join(tmp.dir, "bin", "git");
   write(join(tmp.dir, "bin"), "git", "#!/bin/sh\nexec sleep 30\n");
   chmodSync(stub, 0o755);
   const path = process.env.PATH ?? "";
   process.env.PATH = `${join(tmp.dir, "bin")}:${path}`;
   try {
-    const pending = filesOf(listing, folder);
+    const pending = folderFiles(folder, repositories, 0.2, { clock });
     await clock.slept.wait(); // the budget's clock is running: git does not answer in time
     await clock.advance(0.2);
-    assert.deepEqual(await pending, []);
+    assert.deepEqual(await pending, [[], false]);
   } finally {
     process.env.PATH = path;
   }
-  clock.now = 102;
-  assert.deepEqual(await filesOf(listing, folder), []); // still the short-lived answer
-  clock.now = 104;
-  assert.ok((await filesOf(listing, folder)).includes("src/found.py")); // asked again, long before 30 seconds
 });
 
-test("a listing that fails is not kept", async (t) => {
-  t.mock.method(logger, "warning", () => {});
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, "a.txt");
-  let failing = true;
-  const flaky: RepositoryLookup = async () => {
-    if (failing) throw new Error("EIO");
-    return null;
-  };
-  const listing = new Listings(flaky);
-  assert.deepEqual(await filesOf(listing, plain), []);
-  failing = false;
-  assert.deepEqual(await filesOf(listing, plain), ["a.txt"]);
-});
-
-test("the kept listings are bounded and the expired ones go", async () => {
-  const clock = new FakeClock();
-  clock.now = 100;
-  const listing = new Listings(anyRepository, { ttl: 10, limit: 3, clock });
-  const folders = Array.from({ length: 5 }, (_, index) => join(tmp.dir, `f${index}`));
-  for (const folder of folders) {
-    writeAll(folder, "a.txt");
-    await filesOf(listing, folder);
-  }
-  assert.deepEqual(listing.keptListings(), folders.slice(2)); // the oldest went first
-  clock.now = 111;
-  await filesOf(listing, folders[0] as string);
-  assert.deepEqual(listing.keptListings(), [folders[0]]); // the others expired and were removed
-});
-
-test("a kept listing that finds no match is made again before saying so", async () => {
+test("a folder with no time left to be walked is listed as not complete", async () => {
   const plain = join(tmp.dir, "plain");
   writeAll(plain, "first.txt");
-  const clock = new FakeClock();
-  clock.now = 100;
-  const listing = new Listings(anyRepository, { ttl: 30, clock });
-  assert.deepEqual((await listing.search(plain, "second")).paths, []);
-  writeAll(plain, "second.txt");
-  clock.now = 105; // well inside the listing's life
-  const found = await listing.search(plain, "second");
-  assert.deepEqual(found.paths, ["second.txt"]);
-  assert.equal(found.count, 1);
-  assert.ok(found.complete);
-  // A match in the kept listing is answered from it, as before: no second walk.
-  writeAll(plain, "second-more.txt");
-  clock.now = 106;
-  assert.deepEqual((await listing.search(plain, "second")).paths, ["second.txt"]);
-});
-
-test("a listing made for the request is not made again", async () => {
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, "first.txt");
-  const walks: string[] = [];
-  const counting: RepositoryLookup = async (directory) => {
-    walks.push(directory);
-    return null;
-  };
-  const listing = new Listings(counting, { repositoriesTtl: 0 });
-  assert.deepEqual((await listing.search(plain, "nothing")).paths, []);
-  assert.equal(walks.length, 1); // nothing was kept: the one listing is fresh, and it is the answer
-});
-
-test("a search says whether the listing it came from was cut", async () => {
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, "first.txt");
-  const cut = new Listings(anyRepository, { budget: 0 }); // out of time at once
-  const found = await cut.search(plain, "first");
-  assert.deepEqual(found.paths, []);
-  assert.ok(!found.complete);
-  const whole = await new Listings(anyRepository).search(plain, "first");
-  assert.deepEqual(whole.paths, ["first.txt"]);
-  assert.ok(whole.complete);
-});
-
-test("a search checks files only until the limit and counts by name past it", async () => {
-  const plain = join(tmp.dir, "plain");
-  writeAll(plain, ...Array.from({ length: 40 }, (_, i) => `part${String(i).padStart(2, "0")}.csv`));
-  // A path is checked as it is taken from the iterable `regularFiles` is given, so the paths
-  // taken are the paths checked.
-  const checked: string[] = [];
-  const counting: typeof regularFiles = (folder, relatives, limit) => {
-    function* watched(): Generator<string> {
-      for (const relative of relatives) {
-        checked.push(relative);
-        yield relative;
-      }
-    }
-    return regularFiles(folder, watched(), limit);
-  };
-  const listing = new Listings(anyRepository, { regular: counting });
-  const found = await listing.search(plain, "part", { limit: 10 });
-  assert.equal(found.paths.length, 10);
-  assert.equal(found.count, 40);
-  assert.equal(checked.length, 10);
-  checked.length = 0;
-  // Fewer files than the limit: every match was checked, so the count is exact.
-  const few = await listing.search(plain, "part0", { limit: 20 });
-  assert.equal(few.paths.length, 10);
-  assert.equal(few.count, 10);
-  assert.equal(checked.length, 10);
-  checked.length = 0;
-  assert.equal((await listing.search(plain, "part")).paths.length, 40); // no limit: all are checked
-  assert.equal(checked.length, 40);
-});
-
-test("the repositories of a folder are kept for a short while", async () => {
-  const { work: folder, home, lookup } = work();
-  trustAlso(folder, home, gitInit(join(folder, "one")));
-  const asked: string[] = [];
-  const clock = new FakeClock();
-  clock.now = 100;
-  const counting: RepositoryLookup = async (directory) => {
-    asked.push(directory);
-    return lookup(directory);
-  };
-  const listing = new Listings(counting, { repositoriesTtl: 5, clock });
-  const first = await listing.repositories(folder);
-  let made = asked.length;
-  assert.deepEqual(
-    first.map((found) => found.root),
-    [join(folder, "one")],
-  );
-  assert.ok(made > 0);
-  clock.now = 104;
-  assert.deepEqual(await listing.repositories(folder), first);
-  assert.equal(asked.length, made);
-  assert.deepEqual(await listing.repositories(folder, { again: true }), first);
-  assert.ok(asked.length > made);
-  made = asked.length;
-  clock.now = 110;
-  await listing.repositories(folder);
-  assert.ok(asked.length > made); // past its short life
+  assert.deepEqual(await folderFiles(plain, [], 0), [[], false]);
+  assert.deepEqual(await folderFiles(plain, [], ROOMY), [["first.txt"], true]);
 });
 
 test("a nested repository s index is relative to the folder above it", async () => {

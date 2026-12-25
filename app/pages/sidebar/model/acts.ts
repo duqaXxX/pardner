@@ -2,9 +2,12 @@
  * The acts on the sidebar's sections (sidebar sections design 6): one act in flight and the rest in
  * the order the person made them, the sentence of each refusal, and the `before` of Move Up and Move Down.
  */
+
 import type { ArgOf, HostApi, Sent } from "../../../host-interface.ts";
-import { fits } from "../../shared/reading/code-points.ts";
+import { codePoints } from "../../../shape.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
+import { NAME_RULE, NOT_CONNECTED } from "../../shared/sentences.ts";
+import { listenerSet } from "../../shared/store.ts";
 import { homeOf, type Tree } from "./tree.ts";
 
 /** An act as `sections:arrange` takes it; an absent `section`, `parent` or `before` is none, the top level and last. */
@@ -13,7 +16,6 @@ export type Act = ArgOf<"sections:arrange">["act"];
 /** How one act ended: made (queued for the relay), or not, with the sentence that says why, none when nothing is to be said. */
 export type End = { is: "made" } | { is: "not-made"; sentence?: string };
 
-const NAME_RULE = "Use up to 64 characters, with no hidden characters.";
 const SPACE_RULE = "A name cannot start or end with a space.";
 const FAILED = "Pardner could not do this: an unexpected error. Try again.";
 
@@ -30,7 +32,7 @@ export function endOf(sent: Sent, act: Act): End {
     case "not-saved":
       return notMade("Pardner could not save the change. Try again.");
     case "ended":
-      return notMade("Pardner is not connected. Try again in a moment.");
+      return notMade(NOT_CONNECTED);
     case "refused":
       switch (sent.why) {
         // The reading moved between the check and the call: the person acts again.
@@ -55,7 +57,7 @@ export function endOf(sent: Sent, act: Act): End {
 
 /** A name the router refuses for its length before the link can answer `bad-input` for it. */
 const unsendable = (act: Act): boolean =>
-  (act.is === "new" || act.is === "rename") && !fits(act.name, 1, 64, () => false);
+  (act.is === "new" || act.is === "rename") && !codePoints(64, 1).is(act.name);
 
 export interface ActQueue {
   /**
@@ -76,7 +78,7 @@ export interface ActQueue {
 /** The queue over the host's `arrange`; `current` says whether the device has read everything (design 4.1). */
 export function actQueue(host: { arrange: HostApi["arrange"]; current(): boolean }): ActQueue {
   const queue: { act: Act; then: ((end: End) => void) | undefined }[] = [];
-  const listeners = new Set<() => void>();
+  const { subscribe, tell } = listenerSet();
   let working = false;
   // The line's sentence, and the one drawn: the same but while the line is held.
   let problem: string | undefined;
@@ -86,7 +88,7 @@ export function actQueue(host: { arrange: HostApi["arrange"]; current(): boolean
   const draw = () => {
     if (holds > 0 || drawn === problem) return;
     drawn = problem;
-    for (const listener of [...listeners]) listener();
+    tell();
   };
   const say = (sentence: string | undefined) => {
     problem = sentence;
@@ -146,10 +148,7 @@ export function actQueue(host: { arrange: HostApi["arrange"]; current(): boolean
         draw();
       });
     },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
   };
 }
 

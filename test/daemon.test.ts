@@ -31,7 +31,6 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { isDeepStrictEqual } from "node:util";
 import { claudeAgent } from "../src/agent/claude/module.ts";
 import type { AgentModels, ModelInfo } from "../src/agent/seam.ts";
 import {
@@ -54,7 +53,6 @@ import { CLEAN_EVERY_SECONDS, logger as cleanupLog } from "../src/core/cleanup.t
 import { AlreadyRunning, identityDirectory, singleInstance, updateLock } from "../src/core/lock.ts";
 import { RETRY_LIMIT_SECONDS, RETRY_SECONDS } from "../src/core/model-watch.ts";
 import type { ChatContext, ChatEntry } from "../src/core/port.ts";
-import type { SessionManager } from "../src/core/sessions/manager.ts";
 import { StateError, StateStore } from "../src/core/state.ts";
 import * as texts from "../src/core/texts.ts";
 import { UPDATE_CHECK_SECONDS } from "../src/core/updates.ts";
@@ -80,7 +78,7 @@ import { AsyncEvent, FakeClock } from "./support/fake-clock.ts";
 import { FakeSdk } from "./support/fake-query.ts";
 import { MEMORY_IDENTITY, type MemoryChat, memoryChat, OWNER } from "./support/memory-chat.ts";
 import { NAMES } from "./support/names.ts";
-import { hold, PlainAgent, say } from "./support/plain-agent.ts";
+import { hold, PLAIN_CAPABILITIES, PlainAgent, say } from "./support/plain-agent.ts";
 import { FakeAgentBackend, type Script, sdkMessages } from "./support/scripted-agent.ts";
 import { heldByARunningDaemon, realWorkDone } from "./support/settle.ts";
 import { FakeMachine, FakeService } from "./support/updates.ts";
@@ -136,7 +134,6 @@ const LISTED_MODEL: ModelInfo = {
   isDefault: false,
   resolvedModel: null,
   displayName: "Big",
-  description: null,
   supportsEffort: false,
   supportedEffortLevels: [],
 };
@@ -197,7 +194,7 @@ class Daemon {
     this.machine = new FakeMachine(this.dir, installedVersion());
     this.backend = new FakeAgentBackend(options.scripts ?? []);
     this.agent = options.agent ?? this.backend;
-    // `rootStatus` for the repair of a root a crash left working, `index` for the page.
+    // `rootStatus` for the repair of a root a crash left working.
     this.chat = memoryChat({
       identities,
       lookups: options.lookups,
@@ -205,12 +202,6 @@ class Daemon {
       botState: options.botState,
       resumes: options.resumes,
       rootStatus: true,
-      index: {
-        page: () => ({
-          line: this.context?.core().updates?.line() ?? null,
-          channels: this.context?.core().state.channels() ?? [],
-        }),
-      },
     });
     this.channel = this.chat.openChannel("work");
     this.signals.setMaxListeners(0);
@@ -337,15 +328,6 @@ class Daemon {
   /** The owner writes `text` in `thread`: resolves once the daemon has taken it. */
   says(text: string, thread: string): Promise<unknown> {
     return this.chat.as(OWNER).says(this.channel, text, { thread });
-  }
-
-  /** The owner's control that runs the cleanup at once, as a chat reads it from the port. */
-  refresh(): Promise<unknown> {
-    const context = this.context;
-    assert.ok(context !== null, "the daemon did not build the chat");
-    const cleanup = context.core().cleanup;
-    assert.ok(cleanup !== undefined, "the core has no cleanup");
-    return cleanup.request();
   }
 
   options(extra: RunOptions = {}): RunOptions {
@@ -568,6 +550,14 @@ test("the chat is given a named instance's name and the agent's brand words", as
   assert.equal(d.context?.instance, "work");
   assert.ok(d.backend.words.brand?.length, "the agent declares its brand");
   assert.deepEqual(d.context?.brand, d.backend.words.brand);
+  await d.stop();
+});
+
+test("the chat is given what the agent reads as images", async (t) => {
+  const d = new Daemon(t, { agent: new PlainAgent() });
+  d.start();
+  await d.booted();
+  assert.deepEqual(d.context?.images, PLAIN_CAPABILITIES.images);
   await d.stop();
 });
 
@@ -970,68 +960,26 @@ test("the agent's record of trust is watched through the seam: a folder trusted 
   await d.stop();
 });
 
-test("run publishes the session index once started and after a change", async (t) => {
-  const d = new Daemon(t);
-  const threadTs = "thread-1";
-  const state = new StateStore(d.path, { modules: MODULES });
-  state.bind(d.channel, d.dir);
-  state.openThread(d.channel, threadTs, "some-id");
-  state.setStatusPending(d.channel, threadTs, "working"); // a crash left it
-  const ref = d.adopt(threadTs);
-  d.backend.listed = [
-    {
-      id: "some-id",
-      title: "Fix the turn-end message",
-      customTitle: null,
-      branch: null,
-      size: null,
-      lastModified: Date.now(),
-    },
-  ];
-  const stores: StateStore[] = [];
-  const refreshes = () => d.chat.calls("index.refresh");
-  // The first page is written once the repair and the prune are done, before the connection opens.
-  const connect = d.receiver.start.bind(d.receiver);
-  let drawn = -1;
-  t.mock.method(d.receiver, "start", async () => {
-    drawn = refreshes().length;
-    await connect();
-  });
-
-  d.start({
-    openState: (path) => {
-      stores.push(new StateStore(path, { modules: MODULES }));
-      return stores[0] as StateStore;
-    },
-  });
-  await d.booted();
-  // Published after the repair, which ended what the crash left working; none names a session.
-  const order = d.chat.calls().map((call) => call.call);
-  assert.ok(order.includes("showStatus"), "the repair showed no status");
-  assert.ok(order.indexOf("showStatus") < order.indexOf("index.refresh"));
-  assert.equal(refreshes()[0]?.args[0], null);
-  assert.ok(drawn > 0, "the first page was not written before the connection");
-  (stores[0] as StateStore).setStatusPending(d.channel, threadTs, "waiting");
-  // The change names the session whose line is no longer as drawn.
-  await d.until(() => refreshes().some((call) => isDeepStrictEqual(call.args[0], [ref])));
-  await d.stop();
-});
-
-test("run checks for an update at start and shows it on the chat's session index, and again every 6 hours", async (t) => {
+test("run checks for an update at start, and again every 6 hours", async (t) => {
   const d = new Daemon(t);
   d.machine.newest = "99.0.0";
   d.supervise();
-  // What the chat's page reads at each refresh: the update line of the core.
-  const pages = (): string[] =>
-    d.chat.calls("index.refresh").map((call) => JSON.stringify(call.args[1]));
+  const asked = () => d.machine.npm.filter((args) => args[0] === "view" && args[1] === "pardner");
+  // `/pardner` waits for a check under way, and asks none of its own once one has run.
+  const latest = async (): Promise<string> => {
+    await d.chat.as(OWNER).says(d.channel, "/pardner");
+    return /latest (\S+), checked/.exec(d.chat.texts(d.channel).at(-1) ?? "")?.[1] ?? "";
+  };
   d.start();
   await d.booted();
-  await d.until(() => pages().some((page) => page.includes('"latest":"99.0.0"')));
-  const asked = () => d.machine.npm.filter((args) => args[0] === "view" && args[1] === "pardner");
+  // The start's own check, asked before any `/pardner` could ask for one.
+  await d.until(() => asked().length === 1);
+  assert.equal(await latest(), "99.0.0");
   assert.equal(asked().length, 1);
   d.machine.newest = "99.1.0";
   await d.clock.advance(UPDATE_CHECK_SECONDS);
-  await d.until(() => pages().some((page) => page.includes('"latest":"99.1.0"')));
+  await d.until(() => asked().length === 2);
+  assert.equal(await latest(), "99.1.0");
   assert.equal(asked().length, 2);
   await d.stop();
   // Nothing asks once the daemon stopped.
@@ -1123,7 +1071,7 @@ async function installUnderWay(
     );
     await npm.release.wait();
     npm.ended = true;
-    // The click lets the update lock go once npm has ended: from here `until` waits for that.
+    // The update lets its lock go once npm has ended: from here `until` waits for that.
     d.held = HELD;
     return npm.signalled ? { status: 1, stdout: "", stderr: "" } : run(command, args, signal);
   };
@@ -1133,11 +1081,12 @@ async function installUnderWay(
     ...(failure !== undefined && { failure }),
   });
   await d.booted();
-  await d.until(() => d.machine.npm.some((args) => args[0] === "view" && args[1] === "pardner"));
-  // Outside macOS the update lock the click takes is a listening socket, open for the whole
+  // `/pardner` waits for the start's check: the panel installs only a version the bot knows.
+  await d.chat.as(OWNER).says(d.channel, "/pardner");
+  // Outside macOS the update lock the ask takes is a listening socket, open for the whole
   // install: counted as held, or every `until` would wait for it to its limit.
   d.held = heldByARunningDaemon(2, true);
-  void d.chat.as(OWNER).picksOnPage("99.0.0");
+  void (d.inbound as ChatInbound).panelUpdate?.("99.0.0");
   await d.until(() => npm.started);
   const returned: { code: number | null } = { code: null };
   const watch = (stopping: Promise<number>): void => {
@@ -1342,7 +1291,7 @@ test("the start's cleanup asks a chat with no lookups nothing, a chat with looku
   }
 });
 
-test("the chat's refresh control runs the cleanup at once, and the page is written without the channel", async (t) => {
+test("a scheduled cleanup forgets a channel removed while the daemon runs", async (t) => {
   const d = new Daemon(t);
   const state = new StateStore(d.path, { modules: MODULES });
   const late = d.chat.openChannel("late");
@@ -1354,20 +1303,14 @@ test("the chat's refresh control runs the cleanup at once, and the page is writt
   await d.booted();
   await tick();
   assert.deepEqual(bound(), [d.channel, late]);
-  const refreshes = () => d.chat.calls("index.refresh").length;
-  d.chat.removeChannel(late); // deleted while the daemon runs, a long way from the next scheduled pass
-  const before = refreshes();
-  await d.refresh();
+  d.chat.removeChannel(late); // deleted while the daemon runs
+  await d.clock.advance(CLEAN_EVERY_SECONDS);
   await d.until(() => bound().join() === d.channel);
-  // The page is drawn again once the channel is forgotten: the last one no longer lists it.
-  await d.until(() => refreshes() > before);
-  const page = d.chat.calls("index.refresh").at(-1)?.args[1] as { channels: string[] };
-  assert.deepEqual(page.channels, [d.channel]);
   await d.stop("SIGINT");
 });
 
-test("the chat's refresh control runs no cleanup while the daemon drains for a stop", async (t) => {
-  const folder = mkdtempSync(join(tmpdir(), "pardner-test-refresh-"));
+test("a cleanup that comes due while the daemon drains for a stop forgets nothing", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "pardner-test-drain-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const state = new StateStore(join(folder, "state.json"), { modules: MODULES });
   const { d, npm, returned, watch } = await installUnderWay(t, undefined, (daemon, extra) =>
@@ -1377,17 +1320,19 @@ test("the chat's refresh control runs no cleanup while the daemon drains for a s
   state.bind(d.channel, d.dir);
   state.bind(late, d.dir);
   d.chat.removeChannel(late);
+  // The stop begins just short of the next pass, which then comes due inside the drain's own limit.
+  await d.clock.advance(CLEAN_EVERY_SECONDS - 10 - d.clock.now);
   watch(d.stop("SIGTERM")); // npm holds the drain open
-  await d.clock.advance(1);
-  await d.refresh();
+  await d.clock.advance(20);
   await tick();
   assert.deepEqual(state.channels(), [d.channel, late], "no channel is forgotten mid-drain");
+  assert.equal(npm.signalled, false, "the drain has not reached its limit");
   assert.equal(returned.code, null);
   npm.release.set();
   await d.until(() => returned.code !== null);
 });
 
-test("a stop waits for a cleanup pass the chat's refresh control started", async (t) => {
+test("a stop waits for a scheduled cleanup pass under way", async (t) => {
   const d = new Daemon(t);
   const state = new StateStore(d.path, { modules: MODULES });
   const late = d.chat.openChannel("late");
@@ -1398,7 +1343,7 @@ test("a stop waits for a cleanup pass the chat's refresh control started", async
   // The pass is held inside its first question to the chat.
   const open = new AsyncEvent();
   d.gate = open;
-  void d.refresh();
+  await d.clock.advance(CLEAN_EVERY_SECONDS);
   await d.gated.wait();
   const returned: { code: number | null } = { code: null };
   void d.stop("SIGINT").then((code) => {
@@ -1590,12 +1535,12 @@ test("a chat that does not take the lines holds the stop for 5 seconds and no lo
   assert.equal(await stopped, 0);
 });
 
-test("a stop closes the connection before the last page of the session index", async (t) => {
+test("a stop closes the connection before it closes the chat", async (t) => {
   const d = new Daemon(t);
   d.onClose = () => d.events.push("close");
   d.start();
   await d.booted();
-  // The chat is closed after the connection and the sessions: its last page shows them as they ended.
+  // The chat is closed after the connection and the sessions.
   await d.stop();
   assert.deepEqual(d.events, ["connect", "app.stop", "close"]);
 });
@@ -2279,10 +2224,10 @@ test("a stop that cuts a turn marks its thread; one a SIGINT ended does not", as
     await d.booted();
     await d.chat.as(OWNER).says(d.channel, "publish");
     await d.until(() => agent.sessions[0]?.holding === true);
+    const infos = written(t, logger, "info");
     d.signals.emit("SIGTERM");
-    await d.until(
-      () => (d.context?.core().sessions as SessionManager | undefined)?.draining === true,
-    );
+    // The sessions drain in the same turn of the event loop as this line is written.
+    await d.until(() => infos().includes("stopping: letting running turns finish"));
     if (cut === "limit") await d.clock.advance(DRAIN_LIMIT_SECONDS);
     else d.signals.emit(cut);
     await d.running;
@@ -2396,12 +2341,14 @@ for (const [text, signal] of [
   test(`a listener still on the channel check does nothing once the daemon stopped [${text}]`, async (t) => {
     const d = new Daemon(t);
     storedThread(d);
+    // A root a crash left working: the start repairs it through the view.
+    new StateStore(d.path, { modules: MODULES }).setStatusPending(d.channel, IN_THREAD, "working");
     d.start();
     await d.booted();
     assert.equal(await d.stop(signal), 0);
     const file = readFileSync(d.path, "utf8");
     const shown = d.chat.written(d.channel).length;
-    // The view records what the daemon asks of the chat (the start's pages are there), so a call
+    // The view records what the daemon asks of the chat (the start's repair is there), so a call
     // made for the late message would show in it.
     const made = d.chat.calls().length;
     assert.ok(made > 0, "the chat records no call");

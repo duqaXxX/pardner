@@ -2,6 +2,7 @@
  * What a menu offers to delete (deletion design 3.4, D6, D8). Each function reads the
  * reading as it is when it is called: a menu that answers late calls it again with what is held then.
  */
+import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
 import type { DevicesState } from "../../../host-interface.ts";
 import type { Channel } from "../reading/channel.ts";
 import { threadOf } from "../reading/derived.ts";
@@ -84,13 +85,16 @@ export function offerFor(
 ): Offer | undefined {
   const ref = refOf(message);
   const member = threadOf(channel, ref);
-  if (message.kind !== 2 && member && message.sender === member.bot) {
+  if (message.kind !== KIND_PROMPT && member && message.sender === member.bot) {
     const exchange = offerForReply(member, message.re, devices);
     if (exchange) return exchange;
   }
   if (!devices.has(message.sender)) return undefined;
   const opened = channel.threads.get(message.key);
-  if (opened?.root?.key === message.key && (message.kind === 2 || opened.items.length > 0))
+  if (
+    opened?.root?.key === message.key &&
+    (message.kind === KIND_PROMPT || opened.items.length > 0)
+  )
     return { title: "Delete Thread…", ask: threadAsk(message, opened) };
   const prompt = message.body.is === "prompt";
   return {

@@ -12,6 +12,7 @@ import {
   createComposers,
 } from "../composer/view/composers.ts";
 import { opensComposer } from "../composer/view/expand.ts";
+import type { PartHost } from "../composer/view/field-part.ts";
 import { webField } from "../composer/view/web-field.ts";
 import type { Viewer } from "../panels/viewer/model.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
@@ -29,6 +30,13 @@ import type { ReadingStore } from "../shared/reading/store.ts";
 import { threadStatus } from "../shared/state/control.tsx";
 import { usePresence } from "../shared/use-presence.ts";
 import type { ThreadLink } from "../shell/state.ts";
+import type { NoteSources } from "./note.tsx";
+
+/** What the wiring and the parts it makes ask of the window's host: the main window's answers it, and a thread's through `threadHost`. */
+export type WiringHost = PartHost &
+  Menus["host"] &
+  NoteSources["host"] &
+  Pick<HostApi, "onComposerChanged" | "openWindow" | "fetchFile">;
 
 /** The link's state as a page holds it, of which the thread's parts read `ThreadLink`. */
 export interface ThreadLinkStore {
@@ -45,8 +53,9 @@ export function useThreadWiring({
   deletions,
   marks,
   sending,
+  move,
 }: {
-  host: HostApi;
+  host: WiringHost;
   reading: ReadingStore;
   link: ThreadLinkStore;
   /** What a click on a file or on a call's path opens in. */
@@ -55,6 +64,8 @@ export function useThreadWiring({
   marks: ReadMarks;
   /** Hears a send of a channel's own composer that opens a thread, in a window that has one. */
   sending?: ComposersDeps["sending"];
+  /** Moves a draft between places, in a window that may. */
+  move?: ComposersDeps["move"];
 }) {
   const { devices } = useSyncExternalStore(link.subscribe, link.get);
   const presence = usePresence(link);
@@ -74,6 +85,7 @@ export function useThreadWiring({
     createComposers({
       host,
       ...(sending && { sending }),
+      ...(move && { move }),
       frame: inFrame,
       field: webField,
       // Control-G, the window button and the stub's `Show`: the place's window of its own.

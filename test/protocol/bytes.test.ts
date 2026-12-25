@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { inspect } from "node:util";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
-import { decode, type Reader, Writer } from "../../src/protocol/bytes.ts";
+import { decode, isRecord, type Reader, Writer } from "../../src/protocol/bytes.ts";
 import { deviceId, recoveryKeyId, relayKeyId, signedId } from "../../src/protocol/ids.ts";
 import { EXPORTER_LABEL, labelBytes } from "../../src/protocol/labels.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
+import { isRecord as isRecordOfValues } from "../../src/values.ts";
 
 const platform = createNodePlatform();
 
@@ -111,4 +113,28 @@ test("a view that is not a Uint8Array is a failure for decode, never a throw", (
   Object.defineProperty(fake, Symbol.toStringTag, { value: "Uint8Array" });
   assert.equal(decode(fake as never, (r) => r.u8()).ok, false);
   assert.equal(decode(new Int8Array(1) as never, (r) => r.u8()).ok, false);
+});
+
+// The protocol imports its own files alone, so it holds its own of `src/values.ts`'s test of a JSON object.
+test("the package's test of a JSON object answers as src/values.ts does", () => {
+  const values: [unknown, boolean][] = [
+    [{}, true],
+    [{ a: 1 }, true],
+    [Object.create(null), true],
+    [new Uint8Array(2), true],
+    [new Map(), true],
+    [[], false],
+    [[{}], false],
+    [null, false],
+    [undefined, false],
+    [0, false],
+    ["", false],
+    ["{}", false],
+    [false, false],
+    [() => {}, false],
+  ];
+  for (const [value, record] of values) {
+    assert.equal(isRecord(value), record, inspect(value));
+    assert.equal(isRecordOfValues(value), record, inspect(value));
+  }
 });

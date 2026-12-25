@@ -17,10 +17,13 @@ import { checkPairingName, decodePairingString, shortForm } from "../../protocol
 import type { Bytes } from "../../protocol/platform.ts";
 import {
   encodeProfile,
+  MAX_ICON,
   type Profile,
   readableIcon,
   refusedInName,
 } from "../../protocol/profile.ts";
+import { readAddress } from "../../relay-address.ts";
+import { sizeText } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import { installedBuild, installedVersion } from "../../version.ts";
 import type { ChatProvider } from "../seam.ts";
@@ -55,20 +58,11 @@ function onCurve(hex: string): boolean {
   }
 }
 
-const ADDRESS = /^(?:\[[0-9a-f:.]+\]|[\w.-]+):(\d{1,5})$/i;
 const BAD_ADDRESS = "write the address as host:port, for example 127.0.0.1:4433.";
-
-/** Whether `address` is `host:port` with a port of 1 to 65535: the setup's check and the start's. */
-const validAddress = (address: string) => {
-  const port = Number(ADDRESS.exec(address)?.[1]);
-  return port >= 1 && port <= 65535;
-};
 
 const NAME_RULE =
   "PARDNER_BOT_HANDLE: write 1 to 32 characters, with no @, no control or invisible character and no space at either end.";
-const MAX_ICON_FILE = 65_536;
-const ICON_RULE =
-  "PARDNER_BOT_ICON: the icon is a square PNG or JPEG of 16 to 256 pixels a side, 65,536 bytes at most.";
+const ICON_RULE = `PARDNER_BOT_ICON: the icon is a square PNG or JPEG of 16 to 256 pixels a side, ${sizeText(MAX_ICON)} at most.`;
 const folded = (text: string) => text.toLowerCase().replace(/[\s._-]/g, "");
 /** The default name: the host's up to its first dot, then `-<instance>`, cut to what a profile takes; `bot` when nothing is left. */
 function defaultName(host: string, instance: string | undefined, branded: (n: string) => boolean) {
@@ -114,7 +108,7 @@ export function configuredIcon(path: string): Bytes {
   try {
     // Its size before its bytes: a file past what a profile takes, or no file at all, is never read.
     const file = statSync(path);
-    if (!file.isFile() || file.size > MAX_ICON_FILE) throw new ConfigError(ICON_RULE);
+    if (!file.isFile() || file.size > MAX_ICON) throw new ConfigError(ICON_RULE);
     icon = new Uint8Array(readFileSync(path));
   } catch (error) {
     if (error instanceof ConfigError) throw error;
@@ -208,7 +202,7 @@ export function relaySetup(
       secret: false,
       optional: false,
       async check(answer): Promise<Check> {
-        return validAddress(answer) ? {} : { refusal: BAD_ADDRESS };
+        return readAddress(answer) ? {} : { refusal: BAD_ADDRESS };
       },
     },
     {
@@ -313,9 +307,9 @@ export function relayChat(): ChatEntry {
       // Opens the store: one that does not read stops the start; one of another pairing is reset.
       const platform = botPlatform(context.configDir);
       try {
-        const address = context.variables.RELAY_ADDRESS ?? "";
+        const relay = readAddress(context.variables.RELAY_ADDRESS ?? "");
         // Before the store opens: a start that cannot go on must not reset a store of another pairing.
-        if (!validAddress(address)) throw new ConfigError(`RELAY_ADDRESS: ${BAD_ADDRESS}`);
+        if (!relay) throw new ConfigError(`RELAY_ADDRESS: ${BAD_ADDRESS}`);
         const identity = identityOf(platform, pairing.device, pairing.relay);
         const store = Store.open(context.configDir, identity);
         const cards = new CardFile(context.configDir, identity);
@@ -327,17 +321,13 @@ export function relayChat(): ChatEntry {
           ),
         );
         let sweeping: AbortController | undefined;
-        const colon = address.lastIndexOf(":");
         const self = deviceId(platform, pairing.device.signing, pairing.device.receiving);
         const run = new Run(platform);
         const log = (line: string) => logger.info(line);
         const clock = realClock;
         const connection = new Connection({
           clock,
-          address: () => ({
-            host: address.slice(0, colon).replace(/^\[|\]$/g, ""),
-            port: Number(address.slice(colon + 1)),
-          }),
+          address: () => relay,
           pairing,
           platform,
           store,
@@ -375,7 +365,7 @@ export function relayChat(): ChatEntry {
           run,
           fetch: (id, size) => connection.getBlob(id, size),
           uploads,
-          images: () => context.core().agent.capabilities.images,
+          images: context.images,
           card: (request) => profile.card(request),
           log,
           owner: { person: pairing.person, reading: connection.reading },

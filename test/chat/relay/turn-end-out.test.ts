@@ -17,9 +17,9 @@ import {
   type Reply,
   type TurnEndFields,
 } from "../../../src/chat/seam.ts";
-import { formatUntil } from "../../../src/core/turn-end.ts";
 import type { LoggedMember } from "../../../src/protocol/member-log.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
+import { formatUntil } from "../../../src/text.ts";
 import { platform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
 

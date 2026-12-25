@@ -4,7 +4,7 @@
  * the model's ends with ` [model]`.
  */
 import assert from "node:assert/strict";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { encodeHistorySeal } from "../../src/protocol/epochs.ts";
@@ -13,7 +13,8 @@ import { Seals } from "../../src/relay/seals.ts";
 import { SealsFile } from "../../src/relay/seals-file.ts";
 import { Code } from "../../src/relay/sequence.ts";
 import { makeProof } from "../protocol/proof.ts";
-import { openAppending, platform } from "./support.ts";
+import { tempDirSync } from "../support/temp.ts";
+import { fakeSeam, openAppending, platform } from "./support.ts";
 import {
   channelled,
   epochEntry,
@@ -506,4 +507,33 @@ test("3.4 4a-N1: a start cuts at a first seal whose recipient is known and whose
   assert.deepEqual(again.list(w.a), []);
   assert.deepEqual(again.dropped, { bytes: lostBytes, seals: 2 });
   assert.equal(statSync(w.path).size, size);
+});
+
+/** The bytes on disk, fixed: a relay reads at its start what an earlier version wrote. */
+const FIXED_SEALS =
+  "13626c696e642d72656c61792f31207365616c73050505050505050505050505050505050505050505050505" +
+  "05050505050505050000006a000000067365616c203014141414141414141414141414141414141414141414" +
+  "1414141414141414141414141414141414141414141414141414141414141414141414141414141414140a52" +
+  "b43fc399888c1cd8468f8d93843e061ea573eec74a2aa1b189099bfb5b02";
+
+test("the bytes of the seals file are fixed, appended, rewritten and read", async () => {
+  const dir = tempDirSync("pardner-test-relay-");
+  const path = join(dir, "seals");
+  const relay = fill(5);
+  writeFileSync(path, fileHeader("seals", relay));
+  const { rounds } = fakeSeam();
+  const record = { signed: new TextEncoder().encode("seal 0"), sig: fill(20, 64) };
+  const { file } = await SealsFile.open(platform, rounds, openAppending(path), relay);
+  file.append(record);
+  assert.equal(readFileSync(path).toString("hex"), FIXED_SEALS);
+
+  const lock = openSync(dir, "r");
+  file.rewrite(dir, lock, [record]);
+  closeSync(lock);
+  assert.equal(readFileSync(path).toString("hex"), FIXED_SEALS);
+
+  writeFileSync(path, Buffer.from(FIXED_SEALS, "hex"));
+  const again = await SealsFile.open(platform, rounds, openAppending(path), relay);
+  assert.equal(again.dropped, 0);
+  assert.deepEqual(again.entries, [record]);
 });

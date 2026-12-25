@@ -25,10 +25,7 @@
 .pd-picture-mark {
   display: flex;
   flex: none;
-  padding: 0;
-  border: 0;
   border-radius: 50%;
-  background: transparent;
 }
 
 /* A bot's mark is a rounded square: the focus ring follows it. */
@@ -41,7 +38,6 @@
 }
 
 .pd-picture-mark:focus-visible {
-  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 

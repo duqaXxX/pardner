@@ -7,7 +7,6 @@
 import { type BigIntStats, constants, type Stats } from "node:fs";
 import { open, readlink, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, posix, sep } from "node:path";
-import { compareCodePoints } from "../../text.ts";
 import { relativeTo } from "./paths.ts";
 
 // What `scanOpenable` reads at a time.
@@ -214,52 +213,4 @@ export async function scanOpenable(
   } finally {
     await handle.close().catch(() => {});
   }
-}
-
-/**
- * The paths of `relatives` that are regular files inside `folder`, in order, at most `limit`. The
- * iterable is read only as far as the checks need.
- */
-export async function regularFiles(
-  folder: string,
-  relatives: Iterable<string>,
-  limit?: number,
-): Promise<string[]> {
-  const real = await realpathLoose(folder);
-  const found: string[] = [];
-  if (limit !== undefined && limit <= 0) return found;
-  for (const relative of relatives) {
-    try {
-      await locate(real, relative);
-    } catch (error) {
-      if (error instanceof NotAFile) continue;
-      throw error;
-    }
-    found.push(relative);
-    // Checked here, not before the next path is taken: the iterable is not read past the limit.
-    if (limit !== undefined && found.length >= limit) break;
-  }
-  return found;
-}
-
-/**
- * The paths of `relatives` that are regular files inside `folder`, each once, the most recently
- * modified first (ties by path).
- */
-export async function newestFirst(folder: string, relatives: Iterable<string>): Promise<string[]> {
-  const real = await realpathLoose(folder);
-  const dated: Array<[bigint, string]> = [];
-  for (const relative of new Set(relatives)) {
-    try {
-      const { found } = await locate(real, relative);
-      dated.push([found.mtimeNs, relative]);
-    } catch (error) {
-      if (error instanceof NotAFile) continue;
-      throw error;
-    }
-  }
-  dated.sort(([leftTime, left], [rightTime, right]) =>
-    leftTime === rightTime ? compareCodePoints(left, right) : leftTime > rightTime ? -1 : 1,
-  );
-  return dated.map(([, relative]) => relative);
 }

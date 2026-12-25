@@ -131,7 +131,7 @@ export function exchangeRig(
       return next as Results["files:fetch"];
     },
   };
-  const reading = startReading(host, { messages: true, pages: true });
+  const reading = startReading(host, { messages: true, pages: host });
   const link = linkStore(host);
   let githubPanel = options.githubPanel ?? true;
   const exchange = mainExchange({

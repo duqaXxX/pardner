@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { listSessions as sdkListSessions } from "@anthropic-ai/claude-agent-sdk";
 import { getLogger } from "../../log.ts";
-import { isRecord } from "../../values.ts";
+import { errorCode, isRecord } from "../../values.ts";
 import type { ListedSession } from "../seam.ts";
 import { listedSession } from "./info.ts";
 import { string } from "./wire.ts";
@@ -83,7 +83,7 @@ async function directoryState(path: string): Promise<boolean | null> {
   try {
     return (await stat(path)).isDirectory();
   } catch (error) {
-    const code = isRecord(error) ? error.code : undefined;
+    const code = errorCode(error);
     return code === "ENOENT" || code === "ENOTDIR" ? false : null;
   }
 }

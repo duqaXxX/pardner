@@ -14,13 +14,13 @@ import {
   type Piece,
   putBack,
   refusal,
-  SEAL,
   startsThread,
   tooLarge,
   uniqueNames,
 } from "../../../app/composer-rules.ts";
 import { MAX_FILE } from "../../../app/host-interface.ts";
 import { parseCommand, SHELL_PREFIX, WORD } from "../../../src/core/commands.ts";
+import { SEAL_OVERHEAD } from "../../../src/protocol/files.ts";
 import { hexOf } from "../reading/fixtures.ts";
 
 const MIB = 1024 * 1024;
@@ -36,17 +36,17 @@ test("the figures are the Swift app's", () => {
     file: 100 * MIB,
     message: 256 * MIB,
   });
-  assert.equal(SEAL, 16);
+  assert.equal(SEAL_OVERHEAD, 16);
   assert.equal(
-    LIMITS.file - SEAL,
+    LIMITS.file - SEAL_OVERHEAD,
     MAX_FILE,
     "the contract's largest file is the limit less the tag",
   );
 });
 
 test("a file is sealed at its bytes plus 16: the limit holds at 100 MiB less 16 and not one byte more", () => {
-  assert.equal(refusal(file("a.zip", 100 * MIB - SEAL), []), undefined);
-  assert.equal(refusal(file("a.zip", 100 * MIB - SEAL + 1), []), tooLarge("a.zip"));
+  assert.equal(refusal(file("a.zip", 100 * MIB - SEAL_OVERHEAD), []), undefined);
+  assert.equal(refusal(file("a.zip", 100 * MIB - SEAL_OVERHEAD + 1), []), tooLarge("a.zip"));
   assert.equal(tooLarge("a.zip"), "“a.zip” is over 100 MiB, the most one file can be.");
 });
 
@@ -92,12 +92,12 @@ test("the pictures of a message add up to 15 MiB unsealed, at the limit and one 
 });
 
 test("the files of a message add up to 256 MiB sealed, at the limit and one past", () => {
-  const each = 100 * MIB - SEAL;
+  const each = 100 * MIB - SEAL_OVERHEAD;
   const held = [file("a", each), file("b", each)];
   // 2 * 100 MiB sealed, 56 MiB left: a file of 56 MiB less its tag fits and one byte more does not.
-  assert.equal(refusal(file("c", 56 * MIB - SEAL), held), undefined);
+  assert.equal(refusal(file("c", 56 * MIB - SEAL_OVERHEAD), held), undefined);
   assert.equal(
-    refusal(file("c", 56 * MIB - SEAL + 1), held),
+    refusal(file("c", 56 * MIB - SEAL_OVERHEAD + 1), held),
     "The files of a message can add up to 256 MiB at most.",
   );
 });

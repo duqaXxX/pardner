@@ -1,9 +1,9 @@
-import { rmSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Results } from "../../app/host-interface.ts";
 import { Refusal } from "../../app/main/router.ts";
 import { runWithin } from "./computer-name.ts";
+import { createScratch } from "./scratch.ts";
 
 const SIPS = "/usr/bin/sips"; // by its path, and run with no shell
 const LIMIT_MS = 30_000; // for each run: the input is at most 32 MB
@@ -23,13 +23,7 @@ export function createPictures(
   root: string,
   run: typeof runWithin = runWithin,
 ): { convert(bytes: Uint8Array): Promise<Answer>; sweep(): void } {
-  // A removal can meet the file `sips` is writing under it (ENOTEMPTY): it never fails its caller,
-  // and the sweep takes what is left.
-  const remove = (folder: string) => {
-    try {
-      rmSync(folder, { recursive: true, force: true });
-    } catch {}
-  };
+  const scratch = createScratch(root, "c-");
 
   /** The picture of the file `input`, which `sips` may fail to read, as a PNG at `output`. */
   const converted = async (input: string, output: string): Promise<Answer> => {
@@ -52,9 +46,7 @@ export function createPictures(
       try {
         let input: string;
         try {
-          await mkdir(root, { recursive: true, mode: 0o700 });
-          await chmod(root, 0o700);
-          folder = await mkdtemp(join(root, "c-"));
+          folder = await scratch.make();
           input = join(folder, "in");
           await writeFile(input, bytes, { flag: "wx", mode: 0o600 });
         } catch {
@@ -63,9 +55,9 @@ export function createPictures(
         }
         return await converted(input, join(folder, "out.png")).catch(() => UNREADABLE);
       } finally {
-        if (folder !== undefined) remove(folder);
+        if (folder !== undefined) scratch.remove(folder);
       }
     },
-    sweep: () => remove(root),
+    sweep: scratch.sweep,
   };
 }

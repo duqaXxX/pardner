@@ -1,10 +1,10 @@
 /**
  * The desktop's forms as screens of the phone (iPhone app screens, choice 2): a bot's set-up and a
  * channel's settings are pushed screens, a new thread's settings a sheet over the message's screen. Each form
- * is the desktop's own, given the phone's host and reading (`form/frame.ts`).
+ * is the desktop's own, given a frame that leaves the screen and the phone's host and reading (`form/frame.ts`).
  */
 import { type ReactNode, useMemo } from "react";
-import { FormScreen } from "../form/frame.ts";
+import { FormFrame, FormScreen } from "../form/frame.ts";
 import { BotSetup } from "../requests/setup/form.tsx";
 import { NewThread } from "../requests/start/form.tsx";
 import { ChannelSettings } from "../settings/channel-panel.tsx";
@@ -15,15 +15,16 @@ import type { Phone } from "./state.ts";
 
 /** What the form of the screen `view` stands in: leaving takes that screen alone, never one that took its place. */
 function Framed({ phone, view, children }: { phone: Phone; view: View; children: ReactNode }) {
-  const screen = useMemo((): FormScreen => {
+  const { frame, screen } = useMemo(() => {
     const leave = () => phone.drop((one) => one === view);
-    return {
+    const closeWindow = async () => {
+      leave();
+      return undefined;
+    };
+    const screen: FormScreen = {
       host: {
         ...phone.host,
-        async closeWindow() {
-          leave();
-          return undefined;
-        },
+        closeWindow,
         // `sent`: the thread is already under the sheet, which the main half closed (D11).
         async sendStart(asked) {
           const answer = await phone.host.sendStart(asked);
@@ -34,8 +35,13 @@ function Framed({ phone, view, children }: { phone: Phone; view: View; children:
       openWorld: phone.openWorld,
       device: "iPhone",
     };
+    return { frame: { closeWindow }, screen };
   }, [phone, view]);
-  return <FormScreen.Provider value={screen}>{children}</FormScreen.Provider>;
+  return (
+    <FormFrame value={frame}>
+      <FormScreen value={screen}>{children}</FormScreen>
+    </FormFrame>
+  );
 }
 
 /** A form over its Back, which the form's title stands beside. */

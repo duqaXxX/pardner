@@ -11,24 +11,21 @@ import "./link-popover.css";
  * afterwards. The card mounts it open and takes the focus back to the field in `onClose`.
  */
 export function LinkPopover({
-  initial = "",
   onApply,
   onRemove,
   onClose,
 }: {
-  initial?: string;
   onApply: (address: string) => void;
   onRemove?: (() => void) | undefined;
   onClose: () => void;
 }) {
-  const [address, setAddress] = useState(initial);
+  const [address, setAddress] = useState("");
   const addressField = useRef<HTMLInputElement>(null);
   const valid = linkAddress(address) !== null;
 
-  // The focus is on the field of the address as the popover opens, an address that was given selected so that typing replaces it.
+  // The focus is on the field of the address as the popover opens.
   useEffect(() => {
     addressField.current?.focus();
-    addressField.current?.select();
   }, []);
 
   const add = (event: FormEvent) => {
@@ -54,7 +51,7 @@ export function LinkPopover({
       <input
         ref={addressField}
         type="text"
-        className="pd-link-address"
+        className="pd-input pd-link-address"
         aria-label="Link address"
         placeholder="Link address"
         autoComplete="off"

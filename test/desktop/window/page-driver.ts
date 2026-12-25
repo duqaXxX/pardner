@@ -8,7 +8,7 @@
  * window may not send, with the router's own text.
  *
  *   const page = await openPage({ pages: testPages() });   // `pages`: built folder; default, the app's
- *   await page.load("index.html", { appInfo: { name: "Fake", version: "1", computerName: "Mac" } });  // fixtures: `Fixtures`
+ *   await page.load("index.html", { appInfo: { version: "1", computerName: "Mac" } });  // fixtures: `Fixtures`
  *   await page.load("index.html", fixtures, { kind: "file", content });  // a page of another kind, with its content
  *   await page.set({ prefs: {...} });          // change answers; `emit("prefs:changed", p)` pushes an event
  *   await page.hold("printWindow");            // the method's calls wait for `release("printWindow")`

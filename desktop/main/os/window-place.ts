@@ -21,6 +21,10 @@ const CASCADE = 20;
 export const heightIn = (area: { height: number }, height: number, least: number): number =>
   Math.max(least, Math.min(height, area.height));
 
+/** `at` moved into the run of `room` points from `from`; `from` where there is no room. */
+export const kept = (at: number, from: number, room: number) =>
+  Math.max(from, Math.min(at, from + room));
+
 /** The top left of a window of `size` in `area`: centred, or under its top. One larger than the area keeps its top left in it. */
 export function placeIn(
   area: Rectangle,
@@ -43,7 +47,7 @@ export function centredOver(
 ): Rectangle {
   const fit = (from: number, size: number, start: number, room: number) => {
     const cut = Math.min(size, room);
-    return [Math.max(start, Math.min(from, start + room - cut)), cut] as const;
+    return [kept(from, start, room - cut), cut] as const;
   };
   const [x, w] = fit(Math.round(over.x + (over.width - width) / 2), width, area.x, area.width);
   const [y, h] = fit(Math.round(over.y + (over.height - height) / 2), height, area.y, area.height);
@@ -56,8 +60,6 @@ export function cascadeFrom(
   [width, height]: [number, number],
   area: Rectangle,
 ): { x: number; y: number } {
-  const kept = (at: number, from: number, room: number) =>
-    Math.max(from, Math.min(at, from + room));
   return {
     x: kept(prior.x + CASCADE, area.x, area.width - width),
     y: kept(prior.y + CASCADE, area.y, area.height - height),

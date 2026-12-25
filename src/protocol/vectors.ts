@@ -7,7 +7,6 @@ import {
   readState,
   readUsage,
   type Usage,
-  Usages,
   type WorkingRoot,
 } from "./bot-state.ts";
 import { decode, fromHex, isBytes, type Reader, toHex, Writer } from "./bytes.ts";
@@ -47,6 +46,7 @@ import { type FieldSlot, fieldName } from "./fields.ts";
 import { openBlob, sealBlobUnderKey } from "./files.ts";
 import { decodeFrame, encodeFrame, type Frame, frameLength, type Side } from "./frames.ts";
 import { deviceId, recoveryKeyId, relayKeyId, signedId } from "./ids.ts";
+import { KIND_CHANNEL_NAME, KIND_PERSON_NAME } from "./kinds.ts";
 import { EXPORTER_LABEL, type LabelName, labelBytes, labelText } from "./labels.ts";
 import {
   checkMemberEntry,
@@ -103,6 +103,7 @@ import {
 } from "./proofs.ts";
 import { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
 import type { Result } from "./result.ts";
+import { Usages } from "./usages.ts";
 
 /** The test-only constructor that puts a private key under a name (design 3.3); never part of `Platform`. */
 export type ImportKey = (name: string, use: "sign" | "receive", privateKey: Bytes) => Result<Bytes>;
@@ -1012,9 +1013,9 @@ function nameCase(c: Case): string {
       const [kind, id, device] = (c.text ?? "").split(":");
       const at = fromHex(id ?? "");
       const name =
-        kind === "14"
+        kind === String(KIND_CHANNEL_NAME)
           ? names.channel(at)
-          : kind === "15"
+          : kind === String(KIND_PERSON_NAME)
             ? names.person(at)?.name
             : names.device(at, fromHex(device ?? ""));
       return name ?? "none";

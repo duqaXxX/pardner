@@ -5,7 +5,7 @@
  * answer waits for the ticket it returns (design 3.6). The connection's proof, rule 11's check and
  * the frames are the caller's. This part holds the device logs; the channels come after it.
  */
-import { bytesEqual } from "../protocol/bytes.ts";
+import { bytesEqual, toHex } from "../protocol/bytes.ts";
 import {
   ClosureIndex,
   Covered,
@@ -35,6 +35,7 @@ import {
 } from "../protocol/epochs.ts";
 import { GET_MAX } from "../protocol/frames.ts";
 import { deviceId, recoveryKeyId, signedId } from "../protocol/ids.ts";
+import { ITEM, KIND_BUILD } from "../protocol/kinds.ts";
 import {
   checkMemberEntry,
   decodeMemberEntry,
@@ -43,7 +44,6 @@ import {
 } from "../protocol/member-log.ts";
 import {
   decodeMessage,
-  KIND_BUILD,
   type MessageHeader,
   type MessageVerdict,
   messageChecker,
@@ -69,8 +69,6 @@ export const Code = {
   /** The item is covered by a deletion, or its channel is deleted (deletion design 3.5, point 5). */
   deleted: 12,
 } as const;
-/** The item kinds of a `submit` frame, and the tombstone (5) that only a journal holds. */
-const KIND = { device: 1, member: 2, epoch: 3, message: 4, tombstone: 5, deletion: 6 } as const;
 const ZERO = new Uint8Array(32);
 
 /** What a proof established: the person, the device, and for a recovery the recovery key's id. */
@@ -268,21 +266,21 @@ export class Sequence {
     if (this.devices.size > 0 || !secret()) return null;
     const verdict = checkDeviceEntry(this.#platform, [], signed, sig);
     if (!verdict.ok || verdict.value.entry.kind !== "genesis") return null;
-    return this.#append(KIND.device, signed, sig, { device: verdict.value }).ticket;
+    return this.#append(ITEM.device, signed, sig, { device: verdict.value }).ticket;
   }
 
   /** The item of a `submit`, in the model's order. */
   submit(conn: Conn, kind: number, signed: Bytes, sig: Bytes): Outcome {
     const log = this.devices.get(idKey(conn.person));
     if (!log) return this.#out(Code.refused);
-    if (kind === KIND.device) return this.#device(conn, log, signed, sig);
+    if (kind === ITEM.device) return this.#device(conn, log, signed, sig);
     // Every other duty is an active device's: a removed or unknown one is told so.
     if (!this.#view(conn.person, log).active.has(idKey(conn.device)))
       return this.#out(Code.removed);
-    if (kind === KIND.member) return this.#member(conn, signed, sig);
-    if (kind === KIND.epoch) return this.#epoch(conn, signed, sig);
-    if (kind === KIND.deletion) return this.#deletion(conn, signed, sig);
-    return kind === KIND.message ? this.#message(conn, signed, sig) : this.#out(Code.refused);
+    if (kind === ITEM.member) return this.#member(conn, signed, sig);
+    if (kind === ITEM.epoch) return this.#epoch(conn, signed, sig);
+    if (kind === ITEM.deletion) return this.#deletion(conn, signed, sig);
+    return kind === ITEM.message ? this.#message(conn, signed, sig) : this.#out(Code.refused);
   }
 
   /** Whether the person's log holds the connection's device as active. */
@@ -436,7 +434,9 @@ export class Sequence {
     const todo = this.#unerased.splice(0);
     const tombstones = new Map<number, Tombstone>();
     const read = new Map(todo.map(({ deletion: d }) => [idKey(d.channel), new Rows()]));
-    for (const { placed, item } of todo.length > 0 ? this.#journal.scan([3, 4, 5]) : []) {
+    for (const { placed, item } of todo.length > 0
+      ? this.#journal.scan([ITEM.epoch, ITEM.message, ITEM.tombstone])
+      : []) {
       const row = rowOf(placed, item);
       if (row) read.get(idKey(row.channel))?.add(row);
     }
@@ -450,7 +450,7 @@ export class Sequence {
         const { sender, name, re, thread } = r.message ?? {};
         tombstones.set(r.placed.position, {
           id: r.placed.id,
-          kind: r.message ? KIND.message : KIND.epoch,
+          kind: r.message ? ITEM.message : ITEM.epoch,
           channel: d.channel,
           header: r.message && { sender, name, re, thread },
         } as Tombstone);
@@ -510,7 +510,7 @@ export class Sequence {
     for (const blob of h.blobs) {
       for (const ref of this.#named.get(idKey(blob)) ?? [])
         if (ref.position === position) ref.erased = true;
-      this.toCheck.add(Buffer.from(blob).toString("hex"));
+      this.toCheck.add(toHex(blob));
     }
   }
 
@@ -562,7 +562,7 @@ export class Sequence {
     if (e.kind !== "reset" && !bytesEqual(e.signer, conn.device)) return this.#out(Code.refused);
     const verdict = checkDeviceEntry(this.#platform, log, signed, sig);
     if (!verdict.ok) return this.#out(verdict.rule === "position" ? Code.position : Code.refused);
-    const { ticket } = this.#append(KIND.device, signed, sig, { device: verdict.value });
+    const { ticket } = this.#append(ITEM.device, signed, sig, { device: verdict.value });
     const after = this.#view(conn.person, log).active;
     const removed = [...view.active]
       .filter(([k]) => !after.has(k))
@@ -593,7 +593,7 @@ export class Sequence {
     // S1: a person's space is the first of its class that is placed; the next is answered like a position taken.
     if (verdict.value.space && this.#spaces.has(idKey(e.signerPerson)))
       return this.#out(Code.position);
-    return this.#placed(KIND.member, signed, sig, { member: verdict.value });
+    return this.#placed(ITEM.member, signed, sig, { member: verdict.value });
   }
 
   #epoch(conn: Conn, signed: Bytes, sig: Bytes): Outcome {
@@ -623,7 +623,7 @@ export class Sequence {
       e.memberHead.length === held.members.length &&
       e.deviceHeads.every((h) => this.devices.get(idKey(h.person))?.length === h.length);
     if (!current) return this.#out(Code.position);
-    return this.#placed(KIND.epoch, signed, sig, { epoch: verdict.value });
+    return this.#placed(ITEM.epoch, signed, sig, { epoch: verdict.value });
   }
 
   #message(conn: Conn, signed: Bytes, sig: Bytes): Outcome {
@@ -647,7 +647,7 @@ export class Sequence {
     const unheld = h.blobs.filter((b) => !this.#deps.held?.(b));
     if (unheld.some((b) => this.wanted(b) === false)) return this.#out(Code.gone);
     if (unheld.length > 0) return this.#out(Code.missing);
-    return this.#placed(KIND.message, signed, sig, { header: h });
+    return this.#placed(ITEM.message, signed, sig, { header: h });
   }
 
   /** Whether a deletion of the channel covers the arrival; asked only of one that passed the package's check, as `Covered.covers` grows the closure. */
@@ -701,7 +701,7 @@ export class Sequence {
     };
     const verdict = checkDeletion(this.#platform, world, signed, sig);
     if (!verdict.ok) return this.#out(Code.refused);
-    return this.#placed(KIND.deletion, signed, sig, { deletion: d, id: verdict.value.id });
+    return this.#placed(ITEM.deletion, signed, sig, { deletion: d, id: verdict.value.id });
   }
 
   /**
@@ -749,19 +749,19 @@ export class Sequence {
       return;
     }
     const { signed, sig } = item;
-    if (item.kind === KIND.deletion) {
+    if (item.kind === ITEM.deletion) {
       const d = decodeDeletion(signed);
       if (!d.ok) throw bad();
       this.#index(placed, { deletion: d.value, id: placed.id });
       return;
     }
-    if (item.kind === KIND.device) {
+    if (item.kind === ITEM.device) {
       const d = decodeDeviceEntry(signed);
       if (!d.ok) throw bad();
       this.#index(placed, { device: { entry: d.value, id: placed.id } });
       return;
     }
-    if (item.kind === KIND.member) {
+    if (item.kind === ITEM.member) {
       const d = decodeMemberEntry(signed);
       if (!d.ok) throw bad();
       const members = this.channels.get(idKey(d.value.channel ?? placed.id))?.members ?? [];
@@ -771,14 +771,14 @@ export class Sequence {
       this.#index(placed, { member: verdict.value });
       return;
     }
-    if (item.kind === KIND.epoch) {
+    if (item.kind === ITEM.epoch) {
       const d = decodeEpochEntry(signed);
       if (!d.ok) throw bad();
       this.#index(placed, { epoch: { entry: d.value, id: placed.id } });
       return;
     }
     const d = decodeMessage(signed);
-    if (item.kind !== KIND.message || !d.ok) throw bad();
+    if (item.kind !== ITEM.message || !d.ok) throw bad();
     this.#index(placed, { header: d.value.header });
   }
 
@@ -882,7 +882,7 @@ export class Sequence {
       this.#buildBlobs.delete(sender);
     }
     for (const blob of h.blobs) {
-      const key = Buffer.from(blob).toString("hex");
+      const key = toHex(blob);
       // A start removes what its sequence no longer wants: only a message placed since is looked at.
       if (this.#journal) this.toCheck.add(key);
       if (build) {
@@ -928,7 +928,7 @@ function rowOf(placed: Placed, item: Item): Row | undefined {
     const { header, channel } = item.tombstone;
     return header && { placed, channel, held: header };
   }
-  if (item.kind === KIND.epoch) {
+  if (item.kind === ITEM.epoch) {
     const e = decodeEpochEntry(item.signed);
     return e.ok ? { placed, channel: e.value.channel } : undefined;
   }

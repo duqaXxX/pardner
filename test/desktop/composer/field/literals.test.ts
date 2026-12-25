@@ -22,6 +22,7 @@ import {
   range,
   STRIKE,
   STRONG,
+  selectAll,
   selecting,
   state,
   string,
@@ -340,7 +341,7 @@ test("a block tool turned on in an empty field turns off again", () => {
 
 test("a block tool over all of a list and its empty last line takes the list off", () => {
   const st = ops.setBlock(
-    ops.selectAll(ops.newline(range(state(field([["bullet", [["a"]]]])), 1))),
+    selectAll(ops.newline(range(state(field([["bullet", [["a"]]]])), 1))),
     "bullet",
   );
   assert.deepEqual([st.doc.blocks[0]?.type, md(st).includes("- ")], ["p", false]);

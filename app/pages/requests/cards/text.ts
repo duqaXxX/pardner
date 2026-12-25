@@ -3,6 +3,7 @@
  * one line of a command or a file, which the board's rows draw too. Each is linear in the text, which an agent wrote.
  */
 
+import { trimEnds } from "../../../../src/text.ts";
 import {
   codePoints,
   exceedsCharacters,
@@ -12,13 +13,13 @@ import {
 } from "../../shared/markdown/marks.ts";
 import { parseObject } from "../../shared/reading/ids.ts";
 import { relativePath } from "../../shared/rows/tool-title.ts";
+import { LINE_END } from "../../shared/text.ts";
 
 /** The most Characters of an input drawn until `Show all`, and the most scalars of a one line text. */
 export const LIMIT = 4_000;
 
 /** A command past this many Characters, or two lines, is drawn on two lines until the owner opens it. */
 const FOLDED = 140;
-const LINE_END = /\r\n|[\n\v\f\r\x85\u2028\u2029]/;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** What the bot ends a request's title with when approving it turns bypass on: `PLAN_THEN_BYPASS` of the bot's texts. */
@@ -98,10 +99,4 @@ export function toolSubject(input: string, folder: string | undefined): string |
 const BLANK = /[\p{White_Space}\u200b]/u;
 
 /** `text` without the blanks at its two ends, for what the owner types. */
-export function trimmed(text: string): string {
-  let from = 0;
-  let to = text.length;
-  while (from < to && BLANK.test(text.charAt(from))) from++;
-  while (to > from && BLANK.test(text.charAt(to - 1))) to--;
-  return text.slice(from, to);
-}
+export const trimmed = (text: string): string => trimEnds(text, BLANK);

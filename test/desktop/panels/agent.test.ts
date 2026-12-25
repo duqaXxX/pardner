@@ -18,7 +18,11 @@ import {
   transcriptOf,
 } from "../../../app/pages/panels/agent/transcript.ts";
 import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
-import { type ReadingHost, startReading } from "../../../app/pages/shared/reading/store.ts";
+import {
+  type PagingHost,
+  type ReadingHost,
+  startReading,
+} from "../../../app/pages/shared/reading/store.ts";
 import { opensAgent } from "../../../app/pages/shared/rows/line.ts";
 import { buildRows } from "../../../app/pages/shared/rows/thread-rows.ts";
 import { fakeLink } from "../reading/fake-link.ts";
@@ -1122,7 +1126,7 @@ function started(t: TestContext) {
   let pages = 0;
   let done = 0;
   const deleted: unknown[] = [];
-  const host: ReadingHost = {
+  const host: ReadingHost & PagingHost = {
     ...fake.host,
     floor: async () => 10,
     page: async () => {
@@ -1139,7 +1143,7 @@ function started(t: TestContext) {
       return { is: "asked", page: pages };
     },
   };
-  const reading = startReading(host, { messages: true, pages: true });
+  const reading = startReading(host, { messages: true, pages: host });
   assert.ok(reading.pages);
   const stop = startAgentSweep({
     host: {

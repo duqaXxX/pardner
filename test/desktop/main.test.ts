@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { test } from "node:test";
-import { EVENT_METHODS, REQUESTS } from "../../app/host-interface.ts";
 import { blank } from "../support/source-scan.ts";
 import { tempDirSync } from "../support/temp.ts";
 
@@ -251,110 +250,36 @@ test("the data folder is named by the identifier, which the manifest holds", () 
   assert.equal(manifest.main, "main/index.ts");
 });
 
-/** What each method of the preload's `host` calls on `ipcRenderer`: the verb, the literal channel and what follows it. */
-type Calls = [verb: string, channel: string, rest: string][];
-
 /**
- * The methods of the preload's object (two spaces in, `name: ...`), each with its `ipcRenderer`
- * calls, and every use of `ipcRenderer` that is not a call with a literal channel.
+ * Where the preload reaches further than its carrier needs: `ipcRenderer` used other than to call `invoke`, `on` or `off`, a
+ * second object for the page or one under another name, or a way to Node or to a page's files. What it exposes is built from the
+ * contract and checked by running it (`window-host.test.ts`).
  */
-function preloadMethods(source: string): { methods: Map<string, Calls>; stray: string[] } {
-  const methods = new Map<string, Calls>();
-  const stray: string[] = [];
-  const [head = "", ...blocks] = source.split(/\n {2}(?=\w+: )/);
-  for (const block of blocks) {
-    const name = /^(\w+): /.exec(block)?.[1] ?? "";
-    const calls = [...block.matchAll(/ipcRenderer\.(\w+)\("([\w:-]+)"(.{0,20})/g)].map(
-      (m) => [m[1], m[2], m[3]] as Calls[number],
-    );
-    methods.set(name, calls);
-    const uses = [...block.matchAll(/ipcRenderer\b/g)].length;
-    if (uses !== calls.length) stray.push(name);
-  }
-  if (/ipcRenderer\.(?!\w+\()/.test(head)) stray.push("head");
-  return { methods, stray };
-}
-
-/** Where `source` departs from the contract: a method missing or extra, a channel or a verb that is not the message's. */
-function preloadAgainst(source: string): string[] {
-  const { methods, stray } = preloadMethods(source);
-  // For each method, the calls it makes in order: the verb, the channel, and how the call ends
-  // (an `invoke` passes the argument only where the request takes one; an event is added and removed as `heard`).
-  const wanted = new Map<string, [string, string, RegExp][]>();
-  for (const [channel, request] of Object.entries(REQUESTS))
-    wanted.set(request.as, [["invoke", channel, request.arg === null ? /^\)/ : /^, argument\)/]]);
-  for (const [channel, method] of Object.entries(EVENT_METHODS))
-    wanted.set(method, [
-      ["on", channel, /^, heard\)/],
-      ["off", channel, /^, heard\)/],
-    ]);
-  const found = stray.map(
-    (name) => `${name}: ipcRenderer used outside a call with a literal channel`,
-  );
-  for (const name of methods.keys())
-    if (!wanted.has(name)) found.push(`${name}: not a message of the contract`);
-  for (const [name, calls] of wanted) {
-    const has = methods.get(name);
-    if (has === undefined) found.push(`${name}: missing`);
-    else if (
-      has.length !== calls.length ||
-      !calls.every(
-        ([verb, channel, end], i) =>
-          has[i]?.[0] === verb && has[i]?.[1] === channel && end.test(has[i]?.[2] ?? ""),
-      )
-    )
-      found.push(`${name}: calls ${JSON.stringify(has)}`);
-  }
+function preloadStrays(source: string): string[] {
+  const body = source.replace(/^import .*$/gm, "");
+  const found: string[] = [];
+  if (/ipcRenderer\b(?!\.(?:invoke|on|off)\()/.test(body)) found.push("ipcRenderer");
+  const exposed = [...body.matchAll(/exposeInMainWorld\(\s*("[^"]*"|\w+)/g)].map((m) => m[1]);
+  if (exposed.length !== 1 || exposed[0] !== '"host"') found.push(`exposes ${exposed.join()}`);
+  if (/webUtils|require\(/.test(body)) found.push("require or webUtils");
   return found;
 }
 
-test("the preload has one method for each message of the contract, each with its own channel", () => {
-  const source = blank(readFileSync(join(DESKTOP, "preload", "index.ts"), "utf8"), {
-    keepText: true,
-  });
-  assert.deepEqual(preloadAgainst(source), []);
-  const { methods } = preloadMethods(source);
-  assert.equal(methods.size, Object.keys(REQUESTS).length + Object.keys(EVENT_METHODS).length);
-  assert.equal(/webUtils|require\(/.test(source), false);
-  // Nothing of Electron reaches the page: one object under one name, and no unsubscribe returns the ipc.
-  assert.equal([...source.matchAll(/exposeInMainWorld\(/g)].length, 1);
-  assert.match(source, /exposeInMainWorld\("host", host\)/);
-  assert.equal(
-    [...source.matchAll(/return \(\) => void ipcRenderer\.off\(/g)].length,
-    Object.keys(EVENT_METHODS).length,
-  );
-});
-
-test("the preload check catches each way the preload can depart from the contract", () => {
+test("the preload only invokes, listens and stops listening on `ipcRenderer`, and exposes one object", () => {
   const good = readFileSync(join(DESKTOP, "preload", "index.ts"), "utf8");
-  const found = (from: string | RegExp, to: string) => {
-    const changed = good.replace(from, to);
-    assert.notEqual(changed, good, String(from));
-    return preloadAgainst(blank(changed, { keepText: true })).join("\n");
-  };
-  const info = 'appInfo: () => ipcRenderer.invoke("app:info"),';
-  assert.match(found('invoke("app:info")', 'invoke("app:infos")'), /^appInfo: calls/);
-  assert.match(found('invoke("app:info")', 'invoke("app:info", 1)'), /^appInfo: calls/);
-  assert.match(found(info, ""), /^appInfo: missing/);
-  assert.match(
-    found(info, `${info}\n  extra: (name) => ipcRenderer.invoke(name),`),
-    /extra: .*literal/,
-  );
-  assert.match(
-    found(info, `${info}\n  other: () => ipcRenderer.invoke("app:info"),`),
-    /other: not a message/,
-  );
-  assert.match(
-    found('ipcRenderer.on("link:phase"', 'ipcRenderer.on("link:light"'),
-    /^onPhase: calls/,
-  );
-  assert.match(
-    found('ipcRenderer.off("link:phase"', 'ipcRenderer.removeAllListeners("link:phase"'),
-    /^onPhase: calls/,
-  );
-  assert.match(found('"pairing:set-up", argument', '"pairing:set-up"'), /^setUp: calls/);
-  assert.match(
-    found("const host: HostApi = {", "const host: HostApi = {\n  raw: ipcRenderer,"),
-    /raw: /,
-  );
+  const strays = (source: string) => preloadStrays(blank(source, { keepText: true }));
+  assert.deepEqual(strays(good), []);
+  // The check itself sees each way the preload can reach further.
+  for (const [added, wanted] of [
+    ["const raw = ipcRenderer;", ["ipcRenderer"]],
+    ["ipcRenderer.send(channel);", ["ipcRenderer"]],
+    ['ipcRenderer.removeAllListeners("link:phase");', ["ipcRenderer"]],
+    ['contextBridge.exposeInMainWorld("raw", {});', ['exposes "raw","host"']],
+    ['const fs = require("node:fs");', ["require or webUtils"]],
+  ] as const)
+    assert.deepEqual(
+      strays(good.replace("const kind = ", `${added}\nconst kind = `)),
+      wanted,
+      added,
+    );
 });

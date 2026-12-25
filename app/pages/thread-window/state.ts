@@ -3,12 +3,15 @@
  * the reading with the history of its one thread, the link's state, what the window was opened with, whether the main process says it is seen
  * and whether it holds two or more tabs. It never drops the older history, and it closes the window, which attaches nothing, once the thread or its channel is deleted.
  */
-import type { Content, HostApi } from "../../host-interface.ts";
+import type { Content, HostOf } from "../../host-interface.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
+import { closeWindow } from "../shared/host.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { type ReadingStore, startReading } from "../shared/reading/store.ts";
-import { followThreadLink, held, type ThreadLink } from "../shell/state.ts";
+import { held } from "../shared/store.ts";
+import { followThreadLink, type ThreadLink } from "../shell/state.ts";
 import { FIRST_LIGHT } from "../sidebar/model/light.ts";
+import { threadHost } from "./thread-host.ts";
 
 /** The row of the thread's list a search result names, as the content has it; `n` is one for each time the window was asked for one. */
 export interface WantedRow {
@@ -57,9 +60,13 @@ export function closeWhenDeleted(
   };
 }
 
-/** Starts the window's stores on `host` and asks what it was opened with; call it once, before anything is drawn. */
-export function startThreadWindow(host: HostApi) {
-  const reading = startReading(host, { messages: true, pages: true });
+/** Starts the window's stores on `pageHost` and asks what it was opened with; call it once, before anything is drawn. */
+export function startThreadWindow(pageHost: HostOf<"thread">) {
+  const host = threadHost(pageHost);
+  const reading = startReading(host, {
+    messages: true,
+    pages: { page: host.page, floor: host.floor },
+  });
   const link = held<ThreadLink>({ light: FIRST_LIGHT });
   followThreadLink(host, link.put);
   const view = held<{
@@ -75,7 +82,7 @@ export function startThreadWindow(host: HostApi) {
   // Told the same way: with two or more tabs the strip over the page holds the traffic lights and moves the window.
   host.onTabbed((tabbed) => view.put({ tabbed }));
   host.onView((id) => view.put({ id }));
-  const close = () => void host.closeWindow().catch(() => {});
+  const close = () => closeWindow(host);
   let asked = 0;
 
   /** Takes what the window was opened with: the thread once, which its window keeps, and the row of each time it was asked for one. */

@@ -13,6 +13,8 @@ import {
 } from "../../../app/pages/settings/channel-model.ts";
 import {
   emptyReading,
+  setBotLabels,
+  setBotNames,
   setOwn,
   takeProfile,
   takeViews,
@@ -159,12 +161,14 @@ test("Starts names the advisor only while one is set, by the bot's name for it o
 test("the name, the folder, the model and the effort are marked, the folder as monospace text", () => {
   const stacked = "\u0301".repeat(32);
   const written = `${"\u0301".repeat(30)}[U+0301][+1 more]`;
+  // An effort is read to 32 code points (`defaultsOf`): one letter and 31 marks, one past the stack that is drawn.
+  const effort = `e${"\u0301".repeat(31)}`;
   const card = first(
     bind(MINI, `/srv/e${stacked}/a\u200bb\u202ec`),
-    started(MINI, `retired${stacked}`, `high${stacked}`, "normal"),
+    started(MINI, `retired${stacked}`, effort, "normal"),
   );
   assert.equal(card.folder, `/srv/e${written}/a[U+200B]b[U+202E]c`);
-  assert.equal(card.starts, `retired${written} · effort high${written}`);
+  assert.equal(card.starts, `retired${written} · effort e${"\u0301".repeat(30)}[U+0301]`);
 
   const named = world(bind(MINI, A));
   named.reading = takeProfile(named.reading, {
@@ -315,6 +319,39 @@ test("a channel offers a set-up of each active bot of this release that has no f
     "a bot with a card is changed, not set up",
   );
   assert.deepEqual(botsToSetUp(world(), CHANNEL_ID), [], "an older bot has no root to list");
+});
+
+test("the cards and the offers of a channel go by name, numbers as numbers", () => {
+  // `mini` comes first by id and by code unit, and second by number.
+  const numbered = (from: ReturnType<typeof ofThisRelease>) => ({
+    ...from,
+    reading: setBotNames(
+      from.reading,
+      new Map([
+        [MINI_ID, "mac10"],
+        [PICO_ID, "mac2"],
+      ]),
+    ),
+  });
+  assert.deepEqual(
+    botCards(numbered(ofThisRelease(bind(MINI, A), bind(PICO, A))), CHANNEL_ID).map(
+      (card) => card.name,
+    ),
+    ["mac2", "mac10"],
+  );
+  assert.deepEqual(
+    botsToSetUp(numbered(ofThisRelease()), CHANNEL_ID).map((offer) => offer.name),
+    ["mac2", "mac10"],
+  );
+});
+
+test("the card of a bot known only by its pairing label draws it in quotes, its initial taken bare", () => {
+  const made = world(bind(GONE, A));
+  const [card] = botCards(
+    { ...made, reading: setBotLabels(made.reading, new Map([[GONE_ID, "old"]])) },
+    CHANNEL_ID,
+  );
+  assert.deepEqual([card?.name, card?.shownName], ["old", "\u201cold\u201d"]);
 });
 
 test("a set-up is offered but off while the channel takes none", () => {

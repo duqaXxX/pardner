@@ -38,7 +38,8 @@ closed when the start returns (`ThreadSession.connect`).
   Claude Code's own record (`projects["<path>"].hasTrustDialogAccepted` in `~/.claude.json`) by its
   rules, without running git: a repository's root decides, a trusted parent does not cover it, and
   outside a repository a trusted folder covers its subdirectories. The daemon's own git (turn-end message,
-  `/status`, `/open`) runs only in a repository whose key is trusted (`trust.trustedRepository`).
+  `/status`, `/diff`, the app's Files and GitHub panels) runs only in a repository whose key is trusted
+  (`trust.trustedRepository`).
   An untrusted folder starts nothing, and the reply says to open `claude` there in the terminal
   once and accept the dialog; `/bind` runs the same checks (`directory.checkDirectory`: missing,
   unreadable, untrusted) and gives the reason instead of promising a session. What the owner does
@@ -90,8 +91,7 @@ closed when the start returns (`ThreadSession.connect`).
   (measured: "Resume of an unknown session"). The thread's entry stays (#148: its messages remain in
   the chat, and a transcript that comes back is used again), the session ends
   (`SessionGone`), and its reply, and every reply still waiting in it, says so
-  (`texts.SESSION_GONE`); a prompt that raced the close reads it too (`ThreadSession.resumeRefused`,
-  in memory). The next message in that thread builds a new session from the entry and tries the
+  (`texts.SESSION_GONE`). The next message in that thread builds a new session from the entry and tries the
   resume again, 1 to 5 seconds to a refusal. Any other failure of a start leaves the thread as it is, and its next
   message tries again. If the thread's directory no longer exists, nothing starts and the reply says
   so (`texts.DIRECTORY_MISSING`). If macOS privacy protection denies the daemon the directory (a
@@ -271,8 +271,8 @@ closed when the start returns (`ThreadSession.connect`).
 - Each `ThreadSession` also has the thread's activity line (`ThreadChat.showActivity`; for a chat
   that declares `activityLine` only), which the provider draws as the chat's line under the thread's last message, saying what
   `ThreadSession.threadActivity` gives in the chat's own words . `Working…`
-  while a prompt of the owner's is owed its answer: being submitted, queued, taken, sent and not
-  yet started, or its turn running (`ThreadSession.promptOwed`), and while the agent says it
+  while a prompt of the owner's is owed its answer: queued, taken, sent and not yet started, or
+  its turn running (`ThreadSession.promptOwed`), and while the agent says it
   works (the event `state_changed`, for an agent that declares `declaredState`): a turn it
   starts to report a task, from before that turn's first event, and the wait for a subagent
   left in the background. A turn that ends under `Working…` keeps it, a stop excepted, until

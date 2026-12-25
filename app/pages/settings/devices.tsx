@@ -33,7 +33,7 @@ function AppList(state: DevicesPaneState, known: ReadingState) {
         <p className="pd-devices-muted">Pardner is still reading your devices.</p>
       )}
       {rows.length > 0 && (
-        <div className="pd-devices-list">
+        <div className="pd-surface">
           {rows.map((row) => (
             <div key={row.id} className="pd-devices-row">
               <DeviceInfo devices={devices} row={row} reading={known} />

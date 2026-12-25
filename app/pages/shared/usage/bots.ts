@@ -1,21 +1,17 @@
 /** The bots the usage boxes are made of: the sidebar's and, later, the menu bar panel's. */
 import type { DevicesState } from "../../../host-interface.ts";
-import { botName } from "../reading/naming.ts";
+import { activeBots } from "../presence.ts";
+import { orderedBots } from "../reading/naming.ts";
 import type { ReadingState } from "../reading/reading.ts";
 import type { UsageBot } from "../reading/usage-box.ts";
 
-// By name as Finder sorts: digits compare as numbers (`bot2` before `bot10`), and a capital is no letter of its own.
-const BY_NAME = new Intl.Collator("en", { numeric: true });
-
-/** The person's active bots, by name and then id; until the device list is read, the bots whose profile the reading holds. */
+/** The person's active bots, by name and then id, each named as drawn; until the device list is read, the bots whose profile the reading holds. */
 export function usageBots(reading: ReadingState, devices: DevicesState | undefined): UsageBot[] {
-  const listed: readonly { id: string; label?: string }[] = devices?.rows.length
-    ? devices.rows.filter((row) => row.kind === "bot" && row.active)
-    : [...reading.profiles.keys()].map((id) => ({ id }));
-  return listed
-    .map(({ id, label }) => {
-      const profile = reading.profiles.get(id);
-      return { id, name: botName(id, reading, label), ...(profile && { profile }) };
-    })
-    .sort((a, b) => BY_NAME.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const listed = devices?.rows.length
+    ? activeBots(devices).map((row) => row.id)
+    : [...reading.profiles.keys()];
+  return orderedBots(listed, reading).map(({ id, shown }) => {
+    const profile = reading.profiles.get(id);
+    return { id, name: shown, ...(profile && { profile }) };
+  });
 }

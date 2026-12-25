@@ -17,9 +17,7 @@ test("relayRows: a withdrawn request card below a reply keeps it not last, as th
     scratchDir: "/scratch",
     clock: CLOCK,
     steady: CLOCK,
-    core: () => {
-      throw new Error("unused");
-    },
+    images: undefined,
   });
   const channel = chat.openChannel("work");
   const ref = chat.openThread(channel);

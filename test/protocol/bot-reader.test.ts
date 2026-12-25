@@ -13,12 +13,14 @@ import { test } from "node:test";
 import { BotReader, type Place } from "../../src/protocol/bot-reader.ts";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
 import type { LoggedEntry } from "../../src/protocol/device-log.ts";
-import { promptState, refKey, Seen } from "../../src/protocol/device-reader.ts";
+import { refKey } from "../../src/protocol/device-reader.ts";
 import { fieldDraft, WORK_STATES } from "../../src/protocol/fields.ts";
 import { cutName, type Message, unreadName } from "../../src/protocol/messages.ts";
 import type { OutboxItem } from "../../src/protocol/outbox.ts";
 import { Run, rebuild } from "../../src/protocol/outbox.ts";
 import { Bot, hex } from "./bot.ts";
+import { promptState } from "./prompt-state.ts";
+import { Seen } from "./seen.ts";
 import { channel, epochOf, fill, Party, Sequence } from "./sequence.ts";
 
 const inc = fill(9, 16);

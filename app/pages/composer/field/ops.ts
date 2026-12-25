@@ -3,6 +3,7 @@
  * rules of a macOS text field (NSTextView's own newline
  * and delete under them). Pure: the page decides which key or event calls which.
  */
+import { trimEnds } from "../../../../src/text.ts";
 import {
   ATOM,
   type Block,
@@ -43,6 +44,10 @@ const MARK_NAMES: readonly MarkName[] = ["strong", "em", "strike", "code"];
 function replace(d: Doc, from: number, to: number, blocks: readonly Block[]): Doc {
   return doc([...d.blocks.slice(0, from), ...blocks, ...d.blocks.slice(to + 1)]);
 }
+
+/** `d` with `change` applied to each block, the list rebuilt once for each tool, not once for each line; a block `change` returns as given stays the same object. */
+const mapBlocks = (d: Doc, change: (b: Block, i: number) => Block): Doc =>
+  doc(d.blocks.map(change));
 
 const blockAt = (d: Doc, i: number): Block => d.blocks[i] as Block;
 
@@ -211,6 +216,15 @@ function parts(d: Doc, S: Pos, E: Pos): [number, number, number][] {
   return out;
 }
 
+/** `d` with `f` given the marks of every run between S and E. */
+function markParts(d: Doc, S: Pos, E: Pos, f: (m: Marks) => Marks): Doc {
+  const spans = parts(d, S, E);
+  return mapBlocks(d, (b, i) => {
+    const span = spans[i - S.b];
+    return span ? mapMarks(b, span[1], span[2], f) : b;
+  });
+}
+
 function carriesAll(d: Doc, S: Pos, E: Pos, test: (m: Marks) => boolean): boolean {
   let any = false;
   for (const [i, s, e] of parts(d, S, E)) {
@@ -237,10 +251,7 @@ export function toggleMark(st: FieldState, name: MarkName): FieldState {
   }
   const [S, E] = ordered(st.sel);
   const all = carriesAll(st.doc, S, E, (m) => !!m[name]);
-  let d = st.doc;
-  for (const [i, s, e] of parts(d, S, E)) {
-    d = replace(d, i, i, [mapMarks(blockAt(d, i), s, e, (m) => marksOf({ ...m, [name]: !all }))]);
-  }
+  const d = markParts(st.doc, S, E, (m) => marksOf({ ...m, [name]: !all }));
   return { doc: d, sel: st.sel, pending: null };
 }
 
@@ -275,8 +286,8 @@ export function touched(d: Doc, s: Selection): number[] {
 export function setBlock(st: FieldState, type: BlockType): FieldState {
   const list = touched(st.doc, st.sel);
   const target = list.every((i) => blockAt(st.doc, i).type === type) ? "p" : type;
-  let d = st.doc;
-  for (const i of list) d = replace(d, i, i, [block(target, blockAt(d, i).runs)]);
+  const set = new Set(list);
+  const d = mapBlocks(st.doc, (b, i) => (set.has(i) ? block(target, b.runs) : b));
   return { doc: d, sel: st.sel, pending: st.pending };
 }
 
@@ -289,7 +300,7 @@ const encoded = (part: string): string =>
   NOT_ALLOWED.test(part) ? part.replace(ENCODED, (c) => encodeURIComponent(c)) : part;
 
 /** Foundation's `whitespacesAndNewlines`: the Z categories, U+0009 to U+000D and U+0085; not JS's `trim`, which keeps NEL and drops the BOM. */
-const FOUNDATION_BLANKS = /^[\p{Z}\t\n\v\f\r\u0085]+|[\p{Z}\t\n\v\f\r\u0085]+$/gu;
+const FOUNDATION_BLANKS = /[\p{Z}\t\n\v\f\r\u0085]/u;
 
 /**
  * An address a link takes: http or https with a host, nothing else (no `javascript:`, no `mailto:`); a bare host takes
@@ -299,7 +310,7 @@ const FOUNDATION_BLANKS = /^[\p{Z}\t\n\v\f\r\u0085]+|[\p{Z}\t\n\v\f\r\u0085]+$/g
  * the host is encoded where Foundation drops it, and a BOM before the host is dropped by the URL parser where Foundation keeps it.
  */
 export function linkAddress(typed: string): string | null {
-  const t = typed.replace(FOUNDATION_BLANKS, "");
+  const t = trimEnds(typed, FOUNDATION_BLANKS);
   const s = t.includes("://") ? t : `https://${t}`;
   // `new URL` drops a tab or a line end inside the scheme, which Foundation refuses: the typed text itself must start with it.
   if (!/^https?:\/\//i.test(s)) return null;
@@ -357,22 +368,8 @@ export function setLink(st: FieldState, url: string | null): FieldState {
     };
   }
   const [S, E] = ordered(st.sel);
-  let out = d;
-  for (const [i, s, e] of parts(d, S, E)) {
-    out = replace(out, i, i, [
-      mapMarks(blockAt(out, i), s, e, (m) => (url ? marksOf({ ...m, link: url }) : withoutLink(m))),
-    ]);
-  }
+  const out = markParts(d, S, E, (m) => (url ? marksOf({ ...m, link: url }) : withoutLink(m)));
   return { doc: out, sel: st.sel, pending: null };
-}
-
-export function selectAll(st: FieldState): FieldState {
-  const n = st.doc.blocks.length;
-  return {
-    ...st,
-    sel: sel(pos(0, 0), pos(n - 1, lengthOf(blockAt(st.doc, n - 1)))),
-    pending: null,
-  };
 }
 
 /** What the row shows as on: the typing marks at a caret, the marks all through a selection, the caret's block. */

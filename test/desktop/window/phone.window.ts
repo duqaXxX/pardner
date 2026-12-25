@@ -50,7 +50,7 @@ after(async () => {
 
 const PHONE: Fixtures = {
   ...FIXTURES,
-  appInfo: { name: "Pardner", version: "1", computerName: "iPhone", userName: "" },
+  appInfo: { version: "1", computerName: "iPhone", userName: "" },
   prefs: PREFS,
   draft: { text: "", files: [], generation: 0, window: false, entries: [] },
   setDraft: { kept: true, generation: 1 },
@@ -149,7 +149,7 @@ test("Scan QR code fills the form from the code read, and Share… hands on the 
   };
   const fixtures: Fixtures = {
     ...PHONE,
-    appInfo: { name: "Pardner", version: "1", computerName: "iPhone", userName: "", scans: true },
+    appInfo: { version: "1", computerName: "iPhone", userName: "", scans: true },
     scanCode: { is: "scanned", text: "a code" },
     readJoinCode: values,
     shareText: undefined,
@@ -317,6 +317,27 @@ test("a channel opens on its conversation and composer", async () => {
   await page.until(`document.querySelector("main:not([inert]) .pd-send:not(:disabled)") !== null`);
   await tap(".pd-send");
   assert.equal((await asked("sendDraft")).length, 1);
+  await clean();
+});
+
+test("the composer's row holds the iPhone's tools and no other: a mention in a channel, the settings in a thread", async () => {
+  /** What the top screen's tool row draws to press, by name, what a stylesheet hides included. */
+  const drawn = () =>
+    page.eval<string[]>(
+      `[...document.querySelectorAll("main:not([inert]) .pd-composer-tools > :is(button, [role=button]), main:not([inert]) .pd-composer-end > button")].map((b) => b.getAttribute("aria-label"))`,
+    );
+  await open();
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await until("main:not([inert]) .pd-composer");
+  assert.deepEqual(await drawn(), ["Mention a bot", "Send"]);
+  await tap('[aria-label="Back"]');
+  await on("list");
+  await tap(".phone-tile");
+  await tap(`[data-thread="${RUNNING}"]`);
+  await on("thread");
+  await until("main:not([inert]) .pd-composer");
+  assert.deepEqual(await drawn(), ["Session settings", "Send"]);
   await clean();
 });
 
@@ -1718,6 +1739,12 @@ const titled = (words: string) =>
 
 test("a tap on an agent's step shows the agent in the thread's place, follows it and offers Copy report alone", async () => {
   await launchedThread();
+  // What opening the thread asks comes on later frames, and is past the point counted from: the channel's column asks its first
+  // page and one more as its top row shows, and the thread asks its own. Each is answered as ended, so nothing follows them.
+  await waitFor("the thread's opening to have asked its pages", async () => {
+    const pages = (await calls(page, "page")) as { channel: string }[];
+    return pages.filter(({ channel }) => channel === GENERAL).length >= 3;
+  });
   const before = (await page.calls()).length;
   await openAgent();
   await titled("implementer \u00b7 Check the docs");

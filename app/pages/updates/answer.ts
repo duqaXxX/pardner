@@ -1,13 +1,15 @@
 /**
  * What the app reads of the bot's two answers: `updates.json` and `update.json` (`UpdatesPanel` and `UpdateAnswer` of
- * `src/chat/seam.ts`, `docs/setup/updating.md`, "The Updates panel"). A field that does not read refuses the whole answer (but `declaration`, which reads as `unknown`), a sentence
+ * `src/chat/seam.ts`, `docs/setup/updating.md`, "The Updates panel"). A field the app uses that does not read refuses the whole answer (but `declaration`, which reads as `unknown`), a sentence
  * longer than the host contract takes is cut, and a relay that does not read is left out of the list.
  */
+import { readableBuild, readableVersion } from "../../../src/protocol/profile.ts";
 import { type Hex, isRecord, readHex } from "../shared/reading/ids.ts";
 
 const MOST_RELAYS = 64;
 const MOST_ROWS = 256;
-const MOST_SENTENCE = 2000;
+/** The longest sentence the host contract takes. */
+export const MOST_SENTENCE = 2000;
 const MOST_CLAUSE = 500;
 
 /** Why a bot cannot be updated from the app; `by-hand` and `by-hand-unlisted` are a copy that runs a relay, which is updated by hand. */
@@ -45,7 +47,6 @@ export type Declared = { readonly version: string } & (
 export interface UpdatesState {
   readonly installed: string;
   readonly newer: string | null;
-  readonly checkedAt: number | null;
   readonly checkFailure: string | null;
   readonly phase: UpdatesPhase;
   readonly blocked: { readonly kind: BlockedKind; readonly text: string } | null;
@@ -77,7 +78,7 @@ export interface Work {
 export type UpdateOutcome =
   | { readonly kind: "started" }
   | { readonly kind: "stale" }
-  | { readonly kind: "refused"; readonly why: string; readonly text: string };
+  | { readonly kind: "refused"; readonly text: string };
 
 export interface UpdateState extends UpdatesState {
   readonly outcome: UpdateOutcome;
@@ -86,16 +87,10 @@ export interface UpdateState extends UpdatesState {
 const cut = (value: string, most: number) => value.slice(0, most);
 const sentence = (value: unknown, most: number): string | undefined =>
   typeof value === "string" ? cut(value, most) : undefined;
-// The project's version grammar: three numbers and an optional pre-release, no build metadata, at most 64 characters. Copied from
-// `readableVersion` of `src/protocol/profile.ts`, which the bot checks before it writes a version: nothing a page shows is read
-// from a bot's answer without it, so a direction mark or a line break never reaches a line.
-const VERSION =
-  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
-const MOST_VERSION = 64;
+// Nothing a page shows is read from a bot's answer without the protocol's own test, so a direction mark or a line break never
+// reaches a line.
 const version = (value: unknown): string | undefined =>
-  typeof value === "string" && value.length <= MOST_VERSION && VERSION.test(value)
-    ? value
-    : undefined;
+  readableVersion(value) ? value : undefined;
 
 function phaseOf(value: unknown): UpdatesPhase | undefined {
   if (!isRecord(value)) return undefined;
@@ -186,28 +181,25 @@ function stateOf(value: unknown): UpdatesState | undefined {
   if (!isRecord(value)) return undefined;
   const installed = version(value.installed);
   const newer = value.newer === null ? null : version(value.newer);
-  const { checkedAt } = value;
   const checkFailure =
     value.checkFailure === null ? null : sentence(value.checkFailure, MOST_CLAUSE);
   const phase = phaseOf(value.phase);
   const blocked = blockedOf(value.blocked);
-  // A release has none; a dev pack's commit is 7 to 40 lowercase hex digits (`readableBuild` of the protocol).
+  // A release has none.
   const build = value.build ?? null;
   if (
     installed === undefined ||
     newer === undefined ||
-    (checkedAt !== null && !Number.isFinite(checkedAt)) ||
     checkFailure === undefined ||
     phase === undefined ||
     blocked === undefined ||
-    (build !== null && !(typeof build === "string" && /^[0-9a-f]{7,40}$/.test(build)))
+    (build !== null && !readableBuild(build))
   )
     return undefined;
   const work = workOf(value.work);
   return {
     installed,
     newer,
-    checkedAt: checkedAt as number | null,
     checkFailure,
     phase,
     blocked,
@@ -237,7 +229,7 @@ export function readUpdate(bytes: Uint8Array): UpdateState | undefined {
   if (!state || !isRecord(raw)) return undefined;
   if (raw.kind === "started" || raw.kind === "stale")
     return { ...state, outcome: { kind: raw.kind } };
-  const [why, text] = [sentence(raw.why, 64), sentence(raw.text, MOST_SENTENCE)];
-  if (raw.kind !== "refused" || !why || text === undefined) return undefined;
-  return { ...state, outcome: { kind: "refused", why, text } };
+  const text = sentence(raw.text, MOST_SENTENCE);
+  if (raw.kind !== "refused" || text === undefined) return undefined;
+  return { ...state, outcome: { kind: "refused", text } };
 }

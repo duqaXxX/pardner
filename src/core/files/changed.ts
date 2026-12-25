@@ -85,8 +85,8 @@ export interface ChangedParts {
 /**
  * The files in the part of the repository that is `folder` or inside it, added or modified since
  * `start`, committed or not, and the untracked ones that are not ignored, as paths from `folder`,
- * told apart by whether they are committed. Not checked for existence: a deleted file may be named
- * (`newestFirst` drops it). With no `start`, only what is not committed. Null when git fails.
+ * told apart by whether they are committed. Not checked for existence: a deleted file may be named.
+ * With no `start`, only what is not committed. Null when git fails.
  */
 export async function changedParts(
   repository: Repository,
@@ -146,18 +146,7 @@ export async function changedParts(
   };
 }
 
-/** `changedParts` as one list: the uncommitted files, then the committed ones, each once. Null when git fails. */
-export async function changedSince(
-  repository: Repository,
-  folder: string,
-  start: string | null,
-  signal?: AbortSignal,
-): Promise<string[] | null> {
-  const found = await changedParts(repository, folder, start, signal);
-  return found === null ? null : [...new Set([...found.uncommitted, ...found.committed])];
-}
-
-export interface ChangedInOptions {
+export interface ChangedAcrossOptions {
   readonly clock?: Clock;
   /** How many repositories git runs in at once. */
   readonly chains?: number;
@@ -187,7 +176,7 @@ export async function changedAcross(
   folder: string,
   repositories: readonly Repository[],
   startedAt: number | null,
-  options: ChangedInOptions = {},
+  options: ChangedAcrossOptions = {},
 ): Promise<ChangedAcross> {
   const clock = options.clock ?? monotonicClock;
   const start = options.start ?? startCommit;
@@ -211,14 +200,4 @@ export async function changedAcross(
     committed: [...new Set(found.flatMap((answer) => answer.committed))],
     complete: found.length === answers.length,
   };
-}
-
-/** The changed files of every repository (`changedAcross`), whether or not each one answered. */
-export async function changedIn(
-  folder: string,
-  repositories: readonly Repository[],
-  startedAt: number | null,
-  options: ChangedInOptions = {},
-): Promise<string[]> {
-  return (await changedAcross(folder, repositories, startedAt, options)).paths;
 }

@@ -13,17 +13,11 @@
 
 .pd-activity-name {
   min-width: 0;
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-activity-open {
   flex: none;
-  padding: 0;
-  border: 0;
-  background: transparent;
   anchor-name: --pd-tasks;
 }
 
@@ -83,11 +77,8 @@
 .pd-tasks {
   position-anchor: --pd-tasks;
   position-area: block-start span-inline-end;
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  inset: auto;
   width: 320px;
   max-height: 320px;
-  margin: 6px 0;
   padding: 4px 0;
   user-select: none;
 }
@@ -110,7 +101,6 @@
 
 /* Inside the row: the list's scroll would clip a ring around it. */
 .pd-task:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--color-brand));
   outline-offset: -2px;
 }
 

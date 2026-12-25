@@ -14,6 +14,7 @@ import {
   decodeDeletion,
   ownDevices,
   type Tombstone,
+  writeKeptHeader,
 } from "./deletion.ts";
 import {
   activeDevices,
@@ -35,6 +36,7 @@ import {
 } from "./epochs.ts";
 import { type Frame, GET_MAX } from "./frames.ts";
 import { deviceId, relayKeyId, signedId } from "./ids.ts";
+import { ITEM } from "./kinds.ts";
 import { labelBytes } from "./labels.ts";
 import { checkMemberEntry, decodeMemberEntry, type LoggedMember } from "./member-log.ts";
 import {
@@ -44,7 +46,6 @@ import {
   type Message,
   type MessageHeader,
   messageChecker,
-  type Reference,
 } from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { chainLink, checkHead, type RelayHead } from "./proofs.ts";
@@ -153,34 +154,25 @@ const ZERO = new Uint8Array(32);
 
 /** The label each item kind's structure opens with (package design 5), by kind. */
 const LABELS: Partial<Record<number, Bytes>> = {
-  1: labelBytes("device-entry"),
-  2: labelBytes("member-entry"),
-  3: labelBytes("epoch-entry"),
-  4: labelBytes("message"),
-  6: labelBytes("deletion"),
+  [ITEM.device]: labelBytes("device-entry"),
+  [ITEM.member]: labelBytes("member-entry"),
+  [ITEM.epoch]: labelBytes("epoch-entry"),
+  [ITEM.message]: labelBytes("message"),
+  [ITEM.deletion]: labelBytes("deletion"),
 };
 
 /** The digest of a message header's sender, name, `re` and thread: what a tombstone of the message and a stub of it carry too. */
 export function headerDigest(platform: Platform, h: NonNullable<Tombstone["header"]>): Bytes {
-  const target = (w: Writer, t: Reference) => w.b32(t.device).b16(t.name);
-  return platform.sha256(
-    new Writer()
-      .label("kept-header")
-      .b32(h.sender)
-      .b16(h.name)
-      .opt(h.re, target)
-      .opt(h.thread, target)
-      .bytes(),
-  );
+  return platform.sha256(writeKeptHeader(new Writer().label("kept-header"), h).bytes());
 }
 
 /** What a device keeps of an item it read whole at a position: its id binds the rest, so it is only ever filled from it. */
 function wholeItem(platform: Platform, kind: number, signed: Bytes): KeptItem {
-  if (kind === 3) {
+  if (kind === ITEM.epoch) {
     const d = decodeEpochEntry(signed);
     return d.ok ? { kind, channel: d.value.channel } : { kind };
   }
-  if (kind === 4) {
+  if (kind === ITEM.message) {
     const d = decodeMessage(signed);
     return d.ok
       ? { kind, channel: d.value.header.channel, header: headerDigest(platform, d.value.header) }
@@ -333,7 +325,10 @@ export class Reading {
     return this.#seals.filter((s) => s.ok).map((s) => s.seal);
   }
 
-  /** Every message of `channel` a light reading holds the header of (a stub, or a whole message that passed 5.6), in position order: the start set and the pages are chosen from it (design 4.3 point 4, 5.2). */
+  /**
+   * Every message of `channel` a light reading holds the header of (a stub, or a whole message that passed 5.6), in position order: the start set and the pages are chosen from it (design 4.3 point 4, 5.2).
+   * A channel's list is only added to, and a rewind gives another: `threadsOf` keeps the threads it found in one while it holds as many headers.
+   */
   headers(channel: Bytes): readonly Stub[] {
     return this.#heads.get(idKey(channel)) ?? [];
   }
@@ -430,7 +425,7 @@ export class Reading {
       case "item": {
         const { platform } = this.#r;
         // A tombstone counts in the running hash by its stored id (deletion design 4).
-        if (f.kind === 5) {
+        if (f.kind === ITEM.tombstone) {
           const t = f.tombstone;
           const said = {
             kind: t.kind,
@@ -458,8 +453,12 @@ export class Reading {
           return this.#served ? this.#ask() : [];
         const h = decodeHeader(f.header);
         const said: KeptItem = h.ok
-          ? { kind: 4, channel: h.value.channel, header: headerDigest(this.#r.platform, h.value) }
-          : { kind: 4 };
+          ? {
+              kind: ITEM.message,
+              channel: h.value.channel,
+              header: headerDigest(this.#r.platform, h.value),
+            }
+          : { kind: ITEM.message };
         return this.#item(
           f.position,
           f.id,
@@ -621,7 +620,7 @@ export class Reading {
     const label = LABELS[kind];
     if (!label || !bytesEqual(signed.subarray(0, label.length), label))
       return this.#fault("an item that is not of its kind");
-    if (kind === 1) {
+    if (kind === ITEM.device) {
       const v = checkDeviceEntry(platform, this.#log, signed, sig);
       if (!v.ok) return bad("a device entry");
       if (this.#log.length === 0 && !bytesEqual(v.value.id, person))
@@ -634,7 +633,7 @@ export class Reading {
         .filter(([id]) => !after.has(id))
         .map(([, d]) => deviceId(platform, d.signing, d.receiving));
       if (devices.length) return [{ do: "removed", devices, position }];
-    } else if (kind === 2) {
+    } else if (kind === ITEM.member) {
       const d = decodeMemberEntry(signed);
       if (!d.ok) return bad("a member entry");
       const id = d.value.channel ?? signedId(platform, signed);
@@ -648,7 +647,7 @@ export class Reading {
       c.members.push(v.value);
       this.#channels.set(idKey(id), c);
       if (v.value.space) this.#space ??= idKey(id);
-    } else if (kind === 3) {
+    } else if (kind === ITEM.epoch) {
       const d = decodeEpochEntry(signed);
       const c = d.ok && this.#channels.get(idKey(d.value.channel));
       if (!c) return bad("an epoch entry");
@@ -665,7 +664,7 @@ export class Reading {
       c.epochs.push(v.value);
       c.check = undefined;
       this.#unlock();
-    } else if (kind === 6) return this.#deletion(signed, sig, position);
+    } else if (kind === ITEM.deletion) return this.#deletion(signed, sig, position);
     else return this.#message(signed, sig, position);
     return [];
   }
@@ -747,11 +746,11 @@ export class Reading {
     if (!this.#asks.get(f.request)?.delete(f.position) || !stub || !id)
       return this.#fault("a got that was not asked for");
     const wrong = () => this.#fault("a got that is not what the position holds");
-    if (f.kind === 5) {
+    if (f.kind === ITEM.tombstone) {
       const t = f.tombstone;
       const { platform } = this.#r;
       // Its header judges it at head: one that is not the stub's could pass under another message's deletion.
-      return t.kind === 4 &&
+      return t.kind === ITEM.message &&
         bytesEqual(t.id, id) &&
         bytesEqual(t.channel, stub.h.channel) &&
         t.header !== undefined &&
@@ -759,7 +758,7 @@ export class Reading {
         ? this.#tomb(t, true)
         : wrong();
     }
-    const decoded = f.kind === 4 && decodeMessage(f.signed);
+    const decoded = f.kind === ITEM.message && decodeMessage(f.signed);
     if (
       !decoded ||
       !bytesEqual(signedId(this.#r.platform, f.signed), id) ||

@@ -6,6 +6,7 @@
 import type { RecoveryStep } from "../../../host-interface.ts";
 import { kindName } from "../../settings/devices-words.ts";
 import { dated, type Region } from "../../shared/reading/naming.ts";
+import { LINE_END } from "../../shared/text.ts";
 import type { FieldName } from "./fields.ts";
 
 export const KEEP_KEYS = "Keep every recovery key you have until Pardner says the recovery is done";
@@ -159,18 +160,15 @@ export function conversations(
   });
 }
 
-/** Every character that ends a line in a pasted text. */
-const LINE_BREAK = /[\n\r\v\f\u0085\u2028\u2029]/;
-
 /** Whether a pasted text is more than one value, so that a field is not what it is for. */
-export const isBlock = (text: string): boolean => LINE_BREAK.test(text.trim());
+export const isBlock = (text: string): boolean => LINE_END.test(text.trim());
 
 /** The three fields as the recovery key's `Copy` gave them: `Person:`, `Relay:` and `Relay key:`, one to a line, any case. */
 export function readPublicPart(
   text: string,
 ): Pick<Record<FieldName, string>, "recoverPerson" | "recoverAddress" | "recoverKey"> | undefined {
   const found = new Map<string, string>();
-  for (const line of text.split(LINE_BREAK)) {
+  for (const line of text.split(LINE_END)) {
     const colon = line.indexOf(":");
     if (colon >= 0)
       found.set(line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim());

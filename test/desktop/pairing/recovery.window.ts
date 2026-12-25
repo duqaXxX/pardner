@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Phase, RecoveryStep } from "../../../app/host-interface.ts";
-import { formatRecoveryKey, RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
+import { RECOVERY_SYMBOLS } from "../../../app/recovery-text.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { calls, open } from "../window/shell.ts";
@@ -294,7 +295,6 @@ test("a key given up is confirmed first, on its own card", async () => {
   await at(
     {
       is: "opening",
-      unsealed: 0,
       refusedKey: false,
       waiting: [
         { key: "02".repeat(32), isCurrent: false, epochs },

@@ -12,6 +12,7 @@
   font-size: 12px;
   line-height: 16px;
   user-select: none;
+  --focus-ring: var(--color-side-brand);
 }
 
 .pd-usage-account,
@@ -48,10 +49,7 @@
   justify-content: center;
   width: 16px;
   height: 16px;
-  padding: 0;
-  border: 0;
   border-radius: var(--radius-code);
-  background: transparent;
   color: var(--color-side-muted);
 }
 
@@ -96,7 +94,6 @@
 
 .pd-usage-toggle:focus-visible,
 .pd-usage-refresh:focus-visible {
-  outline: 2px solid var(--color-side-brand);
   outline-offset: -2px;
 }
 
@@ -144,10 +141,7 @@
 }
 
 .pd-usage-plan {
-  overflow: hidden;
   color: var(--color-side-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pd-usage-line {

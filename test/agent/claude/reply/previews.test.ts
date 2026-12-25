@@ -16,10 +16,8 @@ import { NAMES } from "../../../support/names.ts";
 import { recordedEvents } from "../../../support/replay.ts";
 
 const CWD = "/home/dev/project";
-const { described, failsCounted, folded, preview } = {
+const { described, preview } = {
   described: CLAUDE_PREVIEWS.described.bind(CLAUDE_PREVIEWS),
-  failsCounted: CLAUDE_PREVIEWS.failsCounted.bind(CLAUDE_PREVIEWS),
-  folded: CLAUDE_PREVIEWS.folded.bind(CLAUDE_PREVIEWS),
   preview: CLAUDE_PREVIEWS.preview.bind(CLAUDE_PREVIEWS),
 };
 const proposedPlan = CLAUDE_PREVIEWS.plan.bind(CLAUDE_PREVIEWS);
@@ -132,14 +130,6 @@ test("the fold words of a tool are the module's sentences, and none for a tool w
   assert.deepEqual(CLAUDE_PREVIEWS.foldWords("Read"), ["Read {n} file", "Read {n} files"]);
   assert.equal(CLAUDE_PREVIEWS.foldWords("WebFetch"), null);
   assert.equal(CLAUDE_PREVIEWS.foldWords("toString"), null, "an inherited name is no tool");
-});
-
-test("folded calls read as the terminal for bash and read only", () => {
-  assert.equal(folded("Bash", 1), "Ran 1 shell command");
-  assert.equal(folded("Bash", 3), "Ran 3 shell commands");
-  assert.equal(folded("Read", 2), "Read 2 files");
-  assert.equal(folded("WebFetch", 1), "WebFetch");
-  assert.equal(folded("WebFetch", 2), "WebFetch ×2");
 });
 
 test("a long diff shows whole", () => {
@@ -302,15 +292,7 @@ test("a path is named from the session's folder only when it is inside it", () =
   assert.equal(title("b.txt", CWD), "Update(b.txt)");
 });
 
-// The terminal's live line and its line of counts (captured on Claude Code 2.1.296).
-
-test("a count takes its capital only when it opens the line", () => {
-  assert.equal(folded("Bash", 2), "Ran 2 shell commands");
-  assert.equal(folded("Bash", 2, false), "ran 2 shell commands");
-  assert.equal(folded("Read", 1, false), "read 1 file");
-  // A tool the terminal has no words for keeps its name as written.
-  assert.equal(folded("WebFetch", 2, false), "WebFetch ×2");
-});
+// The terminal's live line (captured on Claude Code 2.1.296).
 
 test("a command is titled by its description, when it has one that says something", () => {
   assert.equal(
@@ -323,11 +305,6 @@ test("a command is titled by its description, when it has one that says somethin
   assert.equal(described("Read", { file_path: "a", description: "Read it" }), null);
   const long = described("Bash", { description: "x".repeat(200) });
   assert.ok(long !== null && Array.from(long).length === 80 && long.endsWith("…"));
-});
-
-test("only a failed command is counted with the calls that ended well", () => {
-  assert.ok(failsCounted("Bash"));
-  assert.ok(!failsCounted("Read") && !failsCounted("WebFetch"));
 });
 
 test("an ExitPlanMode approval shows the plan and drops the file path", () => {

@@ -4,9 +4,9 @@
  * imported, before the first render, as `source.ts` does.
  */
 import type { Events } from "../../host-interface.ts";
+import { held } from "../shared/store.ts";
 import { createDevicesModel } from "./devices-model.ts";
 import { host } from "./host.ts";
-import { createStore } from "./store.ts";
 
 export const model = createDevicesModel({
   inspect: (pairingString) => host.inspectDevice({ pairingString }),
@@ -17,5 +17,5 @@ export const model = createDevicesModel({
 });
 host.onDevices(model.apply);
 
-export const presence = createStore<{ present?: Events["link:present"] }>({});
-host.onPresent((present) => presence.set({ present }));
+export const presence = held<{ present?: Events["link:present"] }>({});
+host.onPresent((present) => presence.put({ present }));

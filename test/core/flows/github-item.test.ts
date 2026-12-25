@@ -1015,7 +1015,7 @@ test("an item that cannot be printed even bare is refused, and a run that failed
     "pr view": { code: 1, stderr: "HTTP 502: bad gateway\n" },
     "api repos/alice/demo/issues/7": { stdout: restIssue(null) },
   });
-  assert.equal(refused(await ask("issue", 7)), fill(texts.GITHUB_RUN_TOO_LARGE, { size: 16 }));
+  assert.equal(refused(await ask("issue", 7)), "gh printed more than 16 MB and was stopped.");
   assert.equal(gh.calls().filter((call) => call.args[0] === "issue").length, 2);
   assert.equal(
     refused(await ask("pull", 9)),

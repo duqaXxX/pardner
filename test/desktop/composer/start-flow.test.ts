@@ -5,11 +5,12 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Outgoing } from "../../../app/composer-rules.ts";
+import { HELD_FIRST, type Outgoing, TOO_LONG } from "../../../app/composer-rules.ts";
 import type { Content, PlaceRef, Results, StartChoice } from "../../../app/host-interface.ts";
 import { createDrafts, type Drafts } from "../../../app/main/composer-drafts.ts";
 import { createStarts } from "../../../app/main/composer-start.ts";
 import type { Sender } from "../../../app/main/router.ts";
+import { MAX_CONTENT } from "../../../app/message-content.ts";
 
 const ID = "ab".repeat(32);
 const BOT = "cd".repeat(32);
@@ -251,6 +252,43 @@ test("a draft with nothing to send says so and leaves the draft and the window",
   assert.deepEqual(r.closed, []);
 });
 
+// The longest text a prompt with no start takes: the content is this and the text's own bytes.
+const LONGEST = MAX_CONTENT - '{"beside":true,"text":""}'.length;
+
+/** Send answers that the message is too long, and leaves the draft, its label and both windows as they are. */
+function refusedAsTooLong(r: ReturnType<typeof rig>, text: string) {
+  assert.deepEqual(r.starts.send(r.form(), { choice: CHOICE }), {
+    is: "refused",
+    line: TOO_LONG,
+  });
+  const state = stateOf(r.drafts);
+  assert.deepEqual([state.text === text, state.label, state.held], [true, BOT, undefined]);
+  assert.deepEqual(r.closed, []);
+}
+
+test("a message that fits alone and not with its thread's start is too long, and stays in the draft", async () => {
+  const r = rig();
+  const text = "x".repeat(LONGEST);
+  typed(r.drafts, CHANNEL, text, BOT);
+  await ask(r);
+  refusedAsTooLong(r, text);
+  await turn();
+  assert.deepEqual(r.sent, []);
+  // The window is still followed, and the same draft goes with no start.
+  assert.deepEqual(r.starts.send(r.form(), {}), { is: "sent" });
+});
+
+test("a draft that grew past the limit while the window was open is too long, not gone", async () => {
+  const r = rig();
+  typed(r.drafts, CHANNEL, "fix it", BOT);
+  await ask(r);
+  const text = "x".repeat(LONGEST + 1);
+  typed(r.drafts, CHANNEL, text, BOT);
+  refusedAsTooLong(r, text);
+  await turn();
+  assert.deepEqual(r.sent, []);
+});
+
 test("a draft edited into a word or a shell command sends nothing, holds nothing and leaves the window, which says so", async () => {
   const r = rig();
   typed(r.drafts, CHANNEL, "fix it", BOT);
@@ -285,17 +323,43 @@ test("a draft with a file opens a thread whatever its text: the bot reads it lit
   );
 });
 
-test("a message held before is not sent with this start: nothing goes and the window stays", async () => {
+test("a message held before is not sent with this start: the window says what the new one waits for", async () => {
   const r = rig();
   typed(r.drafts, CHANNEL, "older", BOT);
   r.drafts.hold(CHANNEL, BOT);
   typed(r.drafts, CHANNEL, "newer", BOT);
   await ask(r);
+  assert.deepEqual(r.starts.send(r.form(), { choice: CHOICE }), {
+    is: "refused",
+    line: HELD_FIRST,
+  });
+  typed(r.drafts, CHANNEL, " ", BOT);
   assert.deepEqual(r.starts.send(r.form(), { choice: CHOICE }), { is: "no-message" });
+  typed(r.drafts, CHANNEL, "newer", BOT);
   await turn();
   assert.deepEqual(r.sent, []);
   assert.deepEqual(r.closed, []);
   assert.equal(stateOf(r.drafts).text, "newer");
+});
+
+test("a message given back into a draft with pictures of its own says there are too many", async () => {
+  const r = rig();
+  const pictures = (count: number, of: string) => {
+    for (let i = 0; i < count; i++)
+      assert.equal(file(r.drafts, CHANNEL, `${of}${i}.png`, { type: "image/png" }).is, "attached");
+  };
+  typed(r.drafts, CHANNEL, "older", BOT);
+  pictures(6, "a");
+  r.drafts.hold(CHANNEL, BOT);
+  typed(r.drafts, CHANNEL, "newer", BOT);
+  pictures(6, "b");
+  await ask(r);
+  r.drafts.putBack(CHANNEL);
+  const answer = r.starts.send(r.form(), { choice: CHOICE });
+  assert.match(answer.is === "refused" ? answer.line : answer.is, /images/);
+  assert.equal(stateOf(r.drafts).files.length, 12);
+  await turn();
+  assert.deepEqual(r.sent, []);
 });
 
 test("a held message the check of a send refuses leaves both windows open, the text back in the draft, and says nothing was sent", async () => {

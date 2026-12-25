@@ -88,7 +88,7 @@ globalThis.__menus = [];
 globalThis.__parts = { deletions: [], tasks: [], asked: [], closed: 0, escaped: 0 };
 globalThis.__renders = [];
 
-const store = startReading(window.host, { messages: true, pages: false });
+const store = startReading(window.host, { messages: true });
 let devices: DevicesState | undefined;
 // Who is there, as the link tells it.
 let light: Events["link:light"] = "reconnecting";

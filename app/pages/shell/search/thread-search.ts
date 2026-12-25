@@ -2,6 +2,7 @@
  * The thread's own search (design 2.6, U5): the field row under the thread panel's head and what ends it. The field is a field of one scope over the same store as the top bar's,
  * and the list it asks for is the thread panel's. This holds only whether the row stands; the field's text, chip and dropdown are the field's, and the run and its list the store's.
  */
+import { listenerSet } from "../../shared/store.ts";
 import type { Clock } from "./clock.ts";
 import { createField, type FieldModel } from "./field.ts";
 import type { Scope, SearchStore } from "./model.ts";
@@ -32,7 +33,7 @@ export function createThreadSearch(
 ): ThreadSearch {
   const field = createField(search, { scoped: true, ...(clock && { clock }) });
   let state: ThreadSearchSnapshot = { isOpen: false, scope: undefined };
-  const listeners = new Set<() => void>();
+  const { subscribe, tell } = listenerSet();
   const put = (isOpen: boolean, scope?: Scope): void => {
     if (
       state.isOpen === isOpen &&
@@ -40,7 +41,7 @@ export function createThreadSearch(
     )
       return;
     state = { isOpen, scope };
-    for (const listener of [...listeners]) listener();
+    tell();
   };
   // The same two intents as the top bar's: the list, here in the panel, and a result opened where it stands.
   field.showFullList = () => results.showList(true);
@@ -53,10 +54,7 @@ export function createThreadSearch(
   return {
     field,
     snapshot: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     open(scope) {
       put(true, scope);
       field.setChip(scope);

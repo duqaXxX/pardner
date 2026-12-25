@@ -12,7 +12,8 @@ import type {
   Sent,
 } from "../../../host-interface.ts";
 import type { Message } from "../../shared/reading/message.ts";
-import { callEach, type ReadingStore } from "../../shared/reading/store.ts";
+import type { ReadingStore } from "../../shared/reading/store.ts";
+import { callEach, listenerSet } from "../../shared/store.ts";
 import type { Answer } from "./card.ts";
 import { type AnswerEntry, NEW_ENTRY } from "./entry.ts";
 import { type CardWorld, noteListed, press, replyOf, sendEnded } from "./state.ts";
@@ -55,7 +56,7 @@ const keyOf = (request: Message): string => request.channel + request.key;
 /** The store of one window; it hears the link for its whole life. */
 export function createAnswers({ host, reading, link, device }: AnswerSources): Answers {
   const held = new Map<string, { request: Message; entry: AnswerEntry }>();
-  const listeners = new Set<() => void>();
+  const { subscribe, tell } = listenerSet();
   const entry = (request: Message) => held.get(keyOf(request))?.entry ?? NEW_ENTRY;
   const world = (request: Message): CardWorld => ({
     reading: reading.snapshot().reading,
@@ -64,8 +65,6 @@ export function createAnswers({ host, reading, link, device }: AnswerSources): A
     channels: link.get().channels,
     entry: entry(request),
   });
-  // Every listener hears it, whichever one threw.
-  const tell = () => callEach([...listeners]);
   const put = (request: Message, next: AnswerEntry) => {
     if (next === entry(request)) return;
     held.set(keyOf(request), { request, entry: next });
@@ -84,10 +83,7 @@ export function createAnswers({ host, reading, link, device }: AnswerSources): A
     link,
     entry,
     world,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     change: (request, to) => put(request, to(entry(request))),
     press(request, answer) {
       const next = press(world(request), answer);

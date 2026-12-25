@@ -2,6 +2,7 @@
  * The bot's answer to `/files` and the tree built from its paths: plain
  * values, no DOM. The paths are another device's text and may hold anything a file name holds.
  */
+import { isRecord } from "../../../../src/values.ts";
 
 export interface FileEntry {
   readonly path: string;
@@ -53,12 +54,10 @@ export interface FilesRead {
 export const absolutePath = (folder: string, path: string): string =>
   folder.endsWith("/") ? folder + path : `${folder}/${path}`;
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const isName = (value: unknown): boolean =>
   value === undefined || value === null || typeof value === "string";
 const isEntry = (value: unknown): value is FileEntry =>
-  isObject(value) &&
+  isRecord(value) &&
   typeof value.path === "string" &&
   Number.isInteger(value.size) &&
   typeof value.changed === "boolean";
@@ -71,7 +70,7 @@ export function readFiles(bytes: Uint8Array): FilesRead | undefined {
   } catch {
     return undefined;
   }
-  if (!isObject(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   const { folder, repository, branch, partial, scope, entries } = value;
   if (typeof folder !== "string" || typeof scope !== "string" || typeof partial !== "boolean")
     return undefined;

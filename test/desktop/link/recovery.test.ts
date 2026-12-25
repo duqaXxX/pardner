@@ -12,9 +12,9 @@ import { test } from "node:test";
 import type { Phase, RecoveryStep } from "../../../app/host-interface.ts";
 import type { RecoveryReading, RelayEvent } from "../../../app/link/connection.ts";
 import type { PairingState } from "../../../app/link/pairing-store.ts";
-import { formatRecoveryKey } from "../../../app/recovery-text.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { enterRecoveryKey, RECEIVE, SIGN } from "../../../src/protocol/index.ts";
+import { formatRecoveryKey } from "../../support/recovery-text.ts";
 import { fill } from "./driver-rig.ts";
 import {
   delivered,
@@ -877,7 +877,7 @@ test("an epoch sealed to a held key that did not open does not block done", asyn
 test("done waits until every open epoch is sealed to the current key", async () => {
   const r = await placed();
   await atRest(r, [open(1), open(2, [OLD.id])]);
-  assert.deepEqual(waitingFor(r), { is: "opening", unsealed: 1, refusedKey: false, waiting: [] });
+  assert.deepEqual(waitingFor(r), { is: "opening", refusedKey: false, waiting: [] });
   await atRest(r, [open(1), open(2, [OLD.id, START.id])]);
   assert.equal(stepOf(r).is, "done");
 });

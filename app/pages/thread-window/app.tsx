@@ -11,9 +11,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { cutAt } from "../../../src/core/reply/words.ts";
 import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
 import type { Agents } from "../panels/agent/view.tsx";
-import { mainExchange } from "../panels/exchange/exchange.ts";
+import { createExchange } from "../panels/exchange/exchange.ts";
 import { namedChannel } from "../panels/exchange/panels-channel.ts";
 import { ViewerCard } from "../panels/viewer/card.tsx";
 import { createViewer } from "../panels/viewer/model.ts";
@@ -23,10 +24,11 @@ import { createDeletions } from "../shared/deletion/deletions.ts";
 import { shownInProse } from "../shared/markdown/marks.ts";
 import type { History } from "../shared/reading/history.ts";
 import { type Hex, refOfKey } from "../shared/reading/ids.ts";
-import { botName, channelName, shownTitle } from "../shared/reading/naming.ts";
+import { channelName, shownBot, shownTitle } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import type { Thread as Held } from "../shared/reading/thread.ts";
+import { useReadingValue } from "../shared/reading/use-reading.ts";
 import { onReaderInput } from "../shell/opening.ts";
 import { realClock } from "../shell/search/clock.ts";
 import { markRow } from "../shell/search/opening.ts";
@@ -42,15 +44,9 @@ import "./thread-window.css";
 /** The most characters of a session's title the window's own title holds, the `…` of a cut one among them. */
 const MOST_TITLE = 80;
 
-function cutTitle(title: string): string {
-  // By code points: a cut never halves a character of two units.
-  const points = [...title];
-  return points.length <= MOST_TITLE ? title : `${points.slice(0, MOST_TITLE - 1).join("")}…`;
-}
-
 /** The channel's and the bot's names, which the window's title ends with and the head's caption is. */
 function captionOf(held: Held, channel: Hex, read: ReadingState): string {
-  const bot = held.bot === undefined ? "" : shownInProse(botName(held.bot, read));
+  const bot = held.bot === undefined ? "" : shownInProse(shownBot(held.bot, read));
   return [shownInProse(channelName(channel, read)), bot].filter(Boolean).join(" · ");
 }
 
@@ -131,21 +127,23 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   const [deletions] = useState(() =>
     createDeletions({ host, loadThread: (reading.pages as History).loadThread }),
   );
+  // The window makes no channel: its viewer and its agents ask through the one the person has, or say where to open an agent first.
+  const [gate] = useState(() =>
+    namedChannel(host, reading, "Open an agent from the main window once."),
+  );
   // The window's own exchange and viewer: it has no GitHub panel.
   const [panels] = useState(() => {
-    const exchange = mainExchange({ host, reading, link: shell.link, githubPanel: () => false });
+    const exchange = createExchange({
+      host,
+      reading,
+      link: shell.link,
+      gate,
+      githubPanel: () => false,
+    });
     return { exchange, viewer: createViewer(exchange) };
   });
   const { viewer } = panels;
-  // An agent's view asks through the Panels channel the person has already: a thread's window makes none.
-  const [agents] = useState(
-    (): Agents => ({
-      host,
-      link: shell.link,
-      marks: shell.marks,
-      gate: namedChannel(host, reading, "Open an agent from the main window once."),
-    }),
-  );
+  const [agents] = useState((): Agents => ({ host, link: shell.link, marks: shell.marks, gate }));
   // Whether the thread gives its place to an agent: its replies are then not on screen.
   const [agentShown, setAgentShown] = useState(false);
   useEffect(() => {
@@ -161,24 +159,23 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
     useThreadWiring({ host, reading, link: shell.link, viewer, deletions, marks: shell.marks });
   const viewed = useSyncExternalStore(viewer.subscribe, viewer.get);
   const { target, take } = useWantedRow(shell, subject, wanted);
-  const open = useSyncExternalStore(reading.subscribe, () =>
-    openThread(reading.snapshot().reading, { channel, root: thread }, channel),
+  const open = useReadingValue(reading, (read) =>
+    openThread(read, { channel, root: thread }, channel),
   );
-  const caption = useSyncExternalStore(reading.subscribe, () => {
-    const read = reading.snapshot().reading;
+  const caption = useReadingValue(reading, (read) => {
     const held = read.channels.get(channel)?.threads.get(thread);
     return held && captionOf(held, channel, read);
   });
-  const title = useSyncExternalStore(reading.subscribe, () => {
-    const read = reading.snapshot().reading;
+  const title = useReadingValue(reading, (read) => {
     const held = read.channels.get(channel)?.threads.get(thread);
     if (!held) return undefined;
-    return [cutTitle(shownTitle(held)), captionOf(held, channel, read)].filter(Boolean).join(" · ");
+    return [cutAt(shownTitle(held), MOST_TITLE), captionOf(held, channel, read)]
+      .filter(Boolean)
+      .join(" · ");
   });
   // The read marks are drawn from `shell.marks`, which says through its own subscription that one rose.
   useSyncExternalStore(shell.marks.subscribe, shell.marks.get);
-  const mark = useSyncExternalStore(reading.subscribe, () => {
-    const read = reading.snapshot().reading;
+  const mark = useReadingValue(reading, (read) => {
     const held = read.channels.get(channel)?.threads.get(thread);
     return held && markOf(read, channel, held, !seen || agentShown, shell.marks);
   });

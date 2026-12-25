@@ -2,8 +2,7 @@
  * The General pane (`GeneralPane`): how the app looks and what it shows on this Mac, whether it
  * starts at login, and whether a message waits for a question while another thread works.
  */
-import { useEffect, useState } from "react";
-import type { Results } from "../../host-interface.ts";
+import { useReadOnFocus } from "../shared/read-on-focus.ts";
 import { host } from "./host.ts";
 import { ChoiceRow, Pane, YesNoRow } from "./pane.tsx";
 import { storePref, usePrefs } from "./source.ts";
@@ -19,18 +18,8 @@ const APPROVAL =
 
 /** What macOS holds of the login item, and the call that registers or removes it. */
 function useLoginItem() {
-  const [status, setStatus] = useState<Results["login-item:get"]>();
-  useEffect(() => {
-    // Allowed or removed in System Settings meanwhile: read again when the window comes back.
-    const read = () =>
-      void host
-        .loginItem()
-        .then(setStatus)
-        .catch(() => {});
-    read();
-    window.addEventListener("focus", read);
-    return () => window.removeEventListener("focus", read);
-  }, []);
+  // Allowed or removed in System Settings meanwhile: read again when the window comes back.
+  const [status, setStatus] = useReadOnFocus(() => host.loginItem());
   const set = (on: boolean) =>
     void host
       .setLoginItem({ on })

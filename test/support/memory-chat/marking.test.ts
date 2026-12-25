@@ -12,9 +12,7 @@ async function built() {
     scratchDir: "/scratch",
     clock,
     steady: clock,
-    core: () => {
-      throw new Error("the memory chat never reads the core");
-    },
+    images: undefined,
   });
   return { inner, chat: marking(inner) };
 }

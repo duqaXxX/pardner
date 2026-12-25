@@ -4,7 +4,7 @@
  * contract's type is read off it, so the two cannot drift. Ours, in place of a library (the base
  * adds no dependency): a page and an IPC message are plain data, which these few checks cover.
  */
-import { hiddenInName } from "../src/protocol/name-rule.ts";
+import { text as readableText } from "../src/protocol/name-rule.ts";
 
 export interface Shape<T> {
   readonly is: (value: unknown) => value is T;
@@ -23,7 +23,7 @@ export const text = (max: number, min = 0) =>
 
 /**
  * A string of `min` to `max` code points, as the protocol counts a name (`text` of
- * `src/protocol/profile.ts`): a code point past U+FFFF is one, two UTF-16 units, and a lone
+ * `src/protocol/name-rule.ts`): a code point past U+FFFF is one, two UTF-16 units, and a lone
  * surrogate is one. It judges the count alone: which code points a name may hold is the link's.
  */
 export const codePoints = (max: number, min = 0) =>
@@ -36,19 +36,11 @@ export const codePoints = (max: number, min = 0) =>
 
 /**
  * A string of `min` to `max` code points with none a person, a device or a bot's name may not hold: the protocol's `text`
- * (`src/protocol/profile.ts`) whole, which a bot's reader of a thread's start applies to its model, effort and advisor. The code points
- * are the protocol's own predicate (`hiddenInName`), so that the app and the bot cannot read one value two ways.
+ * (`src/protocol/name-rule.ts`), which a bot's reader of a thread's start applies to its model, effort and advisor, so that the app
+ * and the bot cannot read one value two ways.
  */
 export const visibleCodePoints = (max: number, min = 0) =>
-  shape((v): v is string => {
-    if (typeof v !== "string" || v.length > 2 * max) return false;
-    const points = [...v];
-    return (
-      points.length >= min &&
-      points.length <= max &&
-      points.every((point) => !hiddenInName(point.codePointAt(0) as number))
-    );
-  });
+  shape((v): v is string => readableText(v, min, max));
 
 /** A safe integer in `min..max`. */
 export const int = (min: number, max: number) =>
