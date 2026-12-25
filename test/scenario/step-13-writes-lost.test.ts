@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClosedReport } from "../../src/agent/seam.ts";
 import { IDLE_CLOSE_SECONDS } from "../../src/core/sessions/constants.ts";
-import { logger } from "../../src/core/sessions/session.ts";
+import { logger } from "../../src/core/sessions/place.ts";
 import * as texts from "../../src/core/texts.ts";
 import { fill } from "../../src/core/texts.ts";
 import { say } from "../support/plain-agent.ts";

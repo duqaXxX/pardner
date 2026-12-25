@@ -5,7 +5,7 @@
  * A thread's title counts only under the thread's verdict, which three verified sources give: a found root's signed `to`, a root the screens were delivered and the reading's
  * thread when it holds its root; never a stub's `to` (search by title design 2026-12-22, stub headers design R5).
  */
-import { KIND_PROMPT, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
+import { beginsThread, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, Candidate, Found, HostApi, Results } from "../../../host-interface.ts";
 import { fold, matches, snippetAround } from "../../shared/match.ts";
 import { type Hex, isRecord, readBytesId, readRef, refKey } from "../../shared/reading/ids.ts";
@@ -363,7 +363,7 @@ export function createSearch(options: SearchOptions): SearchStore {
   /** The roots a batch asks, whether as candidates (a prompt with no thread names its own key) or as extras, that no verdict decided yet. */
   function rootsOf(batch: Batch): Root[] {
     const own = batch.cands
-      .filter((c) => c.kind === KIND_PROMPT && !c.thread)
+      .filter(beginsThread)
       .map((c): Root => ({ position: c.position, channel: c.channel, thread: c.sender + c.name }));
     return [...own, ...batch.extras].filter((r) => !verdicts.has(threadKey(r.channel, r.thread)));
   }
@@ -514,7 +514,7 @@ export function createSearch(options: SearchOptions): SearchStore {
         const c = inFlight.get(value.position);
         if (!c) return;
         inFlight.delete(value.position);
-        if (bot && c.kind === KIND_PROMPT && !c.thread)
+        if (bot && beginsThread(c))
           learn({ position: c.position, channel: c.channel, thread: c.sender + c.name }, bot);
         if ("unread" in value) unsearch([c]);
         else {
@@ -602,8 +602,7 @@ export function createSearch(options: SearchOptions): SearchStore {
     if (!isOpen && stopTimer === undefined) return;
     const m = readMessage(view);
     // A root the screens were delivered names its thread's bot, signed and checked: the verdict's second source.
-    if (m?.kind === KIND_PROMPT && m.thread === undefined && m.to !== undefined)
-      bots.set(threadKey(m.channel, m.key), m.to);
+    if (m && beginsThread(m) && m.to !== undefined) bots.set(threadKey(m.channel, m.key), m.to);
     if (!m || !SEARCHED_KINDS.has(m.kind) || m.body.is === "unreadable") return;
     if (channels.has(m.channel)) cache.set(m.position, entryOf(m));
   }

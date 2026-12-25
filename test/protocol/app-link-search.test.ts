@@ -830,3 +830,23 @@ test("searchOpen refuses a position of a spare of the person's space, which the 
   assert.equal(r, "bad-input");
   assert.deepEqual(asked(only(open(a, 2, [here.position], 4))), [here.position]);
 });
+
+// What the app link keeps in order, and over a rewind (issue 703): each test holds one line that moving the code could reorder or drop.
+
+test("ORDER stopped: at a new incarnation the page ends before the search is told stopped", () => {
+  const w = world();
+  const list = Array.from({ length: 130 }, (_, i) => w.say(text(`t${i}`)));
+  const a = app(w);
+  a.launch();
+  const page = a.link.page(w.s.channel, 1);
+  assert.ok(typeof page === "object");
+  a.settle(page.effects, 1);
+  open(a, 1, [list[0]?.position ?? 0], 2);
+  a.drop(3);
+  w.s.wire.incarnation = fill(8, 16);
+  const fx = a.connect(60_000, 0, a.stubs);
+  const order = fx.flatMap((e) =>
+    e.do === "page" ? [`page ${e.done}`] : e.do === "found" && "stopped" in e ? ["stopped"] : [],
+  );
+  assert.deepEqual(order, ["page false", "stopped"]);
+});

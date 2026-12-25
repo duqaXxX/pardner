@@ -1,8 +1,8 @@
-import { BrowserWindow } from "electron";
+import type { BrowserWindow } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { CHANNEL_ID, delivered, Talk } from "../../conversation/data.ts";
 import { keyOf } from "../../rows/session.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { devices, names } from "../shell.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
@@ -94,12 +94,10 @@ export default async function (running: Running) {
 
   /** Detaches the column's thread by its menu: its window, drawn. */
   const detach = async () => {
-    const had = new Set(BrowserWindow.getAllWindows());
+    const since = newWindows();
     await page(main, `document.querySelector('${PANEL} [aria-label="Thread actions"]').click()`);
     const made = () =>
-      BrowserWindow.getAllWindows().find(
-        (window) => !had.has(window) && pageOf(window).getURL().startsWith("app://thread/"),
-      );
+      since().find((window) => pageOf(window).getURL().startsWith("app://thread/"));
     await waitFor(
       "the thread's window",
       () => made() !== undefined && !pageOf(made() as BrowserWindow).isLoading(),

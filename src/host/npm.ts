@@ -17,7 +17,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { getLogger } from "../log.ts";
-import { type Declaration, readDeclaration } from "../requires.ts";
+import { DECLARATION_FIELD, type Declaration, readDeclaration } from "../requires.ts";
 import { isVersion } from "../semver.ts";
 import { copyOf, copyVersion } from "./program.ts";
 import type { CommandResult, RunAsync } from "./run.ts";
@@ -125,7 +125,7 @@ export async function declaredRequires(
   // `-g`: see `viewed`.
   const result = await run(
     "npm",
-    ["view", `pardner@${version}`, "pardner", "--json", "-g"],
+    ["view", `pardner@${version}`, DECLARATION_FIELD, "--json", "-g"],
     signal,
   );
   if (result.status !== 0) return { kind: "unknown" };

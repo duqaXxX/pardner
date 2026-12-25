@@ -1,5 +1,5 @@
 /**
- * `Arrange Thread Windows` on a real app (`desktop/main/windows.ts`, `desktop/main/os/app-menu.ts`, #571 point 4): the item follows the
+ * `Arrange Thread Windows` on a real app (`desktop/main/thread-windows.ts`, `desktop/main/os/app-menu.ts`, #571 point 4): the item follows the
  * count of thread windows, and its press tiles the windows that fit. The tiles themselves are `test/desktop/thread-place.test.ts`'s.
  */
 import assert from "node:assert/strict";

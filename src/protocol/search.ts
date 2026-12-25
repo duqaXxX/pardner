@@ -5,9 +5,16 @@
 
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
-import { KIND_ANSWER, KIND_PART, KIND_PROMPT, KIND_REQUEST, KIND_TEXT } from "./kinds.ts";
+import {
+  beginsThread,
+  KIND_ANSWER,
+  KIND_PART,
+  KIND_PROMPT,
+  KIND_REQUEST,
+  KIND_TEXT,
+} from "./kinds.ts";
 import type { MessageHeader, Reference } from "./messages.ts";
-import { membersOf, type Thread, threadsOf } from "./paging.ts";
+import { membersOf, rootKey, type Thread, threadsOf } from "./paging.ts";
 import type { Stub } from "./reading.ts";
 
 // The kinds a search reads (S7): a text, a prompt, the whole answer and a request. A part (4) joins them while no answer closes it.
@@ -45,11 +52,7 @@ export function candidatesOf(
   filters: SearchFilters,
   root?: Reference,
 ): SearchCandidate[] {
-  const closed = new Set(
-    heads
-      .filter((s) => s.h.kind === KIND_ANSWER)
-      .map((s) => refKey({ device: s.h.sender, name: s.h.name })),
-  );
+  const closed = new Set(heads.filter((s) => s.h.kind === KIND_ANSWER).map(rootKey));
   const from = new Set((filters.from ?? []).map(idKey));
   // Built on the first candidate that has a thread: a channel of loose messages never pays for it.
   let threads: ReadonlyMap<string, Thread> | undefined;
@@ -61,14 +64,7 @@ export function candidatesOf(
       threads ??= threadsOf(heads);
       roots.set(
         key,
-        threads
-          .get(key)
-          ?.members.find(
-            ({ h }) =>
-              h.kind === KIND_PROMPT &&
-              !h.thread &&
-              refKey({ device: h.sender, name: h.name }) === key,
-          )?.position,
+        threads.get(key)?.members.find((s) => beginsThread(s.h) && rootKey(s) === key)?.position,
       );
     }
     return roots.get(key);

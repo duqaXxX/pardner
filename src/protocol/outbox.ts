@@ -4,7 +4,9 @@
  */
 import { bytesEqual, sized } from "./bytes.ts";
 import type { Deleted } from "./deleted.ts";
+import { type Deletion, decodeDeletion } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
+import { refKey } from "./device-reader.ts";
 import { type SealedBlob, sealBlob } from "./files.ts";
 import { KIND_START } from "./kinds.ts";
 import { fits, MAX_COUNTER, type MessageHeader, type Reference, sealMessage } from "./messages.ts";
@@ -197,18 +199,39 @@ export const dropStarts = (outbox: readonly OutboxItem[]): OutboxItem[] =>
 /** The kind of an outbox item that is a deletion, not a message: its `built` holds the deletion's signed bytes and signature, made once (design 3.1). */
 export const KIND_DELETION = 0;
 
+/** The item that keeps a deletion in the outbox under its `name`, signed once and sent as the same bytes (design 3.1). */
+export const deletionItem = (name: Bytes, signed: Bytes, signature: Bytes): OutboxItem => ({
+  name,
+  kind: KIND_DELETION,
+  content: "",
+  files: [],
+  built: { signed, signature },
+});
+
+/** The deletion an outbox item holds, from its built bytes; `undefined` for a message. */
+export function deletionOf(item: OutboxItem): Deletion | undefined {
+  const d =
+    item.kind === KIND_DELETION && item.built ? decodeDeletion(item.built.signed) : undefined;
+  return d?.ok ? d.value : undefined;
+}
+
 /**
  * The outbox without what the deletions read cover, and the items dropped, whose files the caller removes
  * (design 3.6 point 3). One at a time: each message dropped feeds the closure, which may cover the next,
  * and the store keeps its name. A channel's deletion covers a deletion in the outbox as well.
+ * `read` is the deletion just read: one the device `self` made leaves too, read back, and is not among the dropped.
  */
 export function dropCovered(
-  deleted: Deleted,
+  deleted: Pick<Deleted, "covers" | "deleted" | "keep">,
   channel: Bytes,
   self: Bytes,
   outbox: readonly OutboxItem[],
+  read?: Pick<Deletion, "signer" | "name">,
 ): { kept: OutboxItem[]; dropped: OutboxItem[] } {
-  const kept = [...outbox];
+  const own = !!read && bytesEqual(read.signer, self);
+  const kept = outbox.filter(
+    (i) => !(own && i.kind === KIND_DELETION && bytesEqual(i.name, read.name)),
+  );
   const dropped: OutboxItem[] = [];
   for (;;) {
     // A deletion in the outbox is covered by a channel's deletion read, and by none this device holds and has not read back.
@@ -222,6 +245,21 @@ export function dropCovered(
     if (item.kind !== KIND_DELETION) deleted.keep(channel, { device: self, name: item.name });
     dropped.push(item);
   }
+}
+
+/**
+ * The messages a sweep of `channel` still owes a deletion (design 3.6 point 4): owed by the reading, a target of
+ * no deletion in the outbox, and not among the `asked` of this run.
+ */
+export function stillOwed(
+  deleted: Pick<Deleted, "has" | "owed">,
+  channel: Bytes,
+  outbox: readonly OutboxItem[],
+  asked: ReadonlySet<string>,
+): Reference[] {
+  if (!deleted.has(channel)) return [];
+  const pending = new Set(outbox.flatMap((i) => deletionOf(i)?.targets ?? []).map(refKey));
+  return deleted.owed(channel).filter((m) => !pending.has(refKey(m)) && !asked.has(refKey(m)));
 }
 
 /**

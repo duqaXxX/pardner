@@ -7,8 +7,12 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { AgentBackend, RequestHandler, StartOptions } from "../../../src/agent/seam.ts";
+import type { AgentBackend } from "../../../src/agent/seam.ts";
 import { DRAIN_POLL_SECONDS } from "../../../src/core/sessions/constants.ts";
+import type { Place } from "../../../src/core/sessions/place.ts";
+import { type RestartHeld, RestartMarks } from "../../../src/core/sessions/restart-marks.ts";
+import { type ActiveTurn, Turn } from "../../../src/core/sessions/turn.ts";
+import type { RestartMark } from "../../../src/core/state.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
 import { hold, PLAIN_CAPABILITIES, PlainAgent, say } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
@@ -23,23 +27,13 @@ async function until(what: string, holds: () => boolean): Promise<void> {
   assert.fail(`never: ${what}`);
 }
 
-/** A plain agent with background tasks; `deaf` leaves an interrupted turn running. */
+/** A plain agent with background tasks. */
 class Background extends PlainAgent {
   override readonly capabilities = {
     ...PLAIN_CAPABILITIES,
     promptDuringTurn: true,
     backgroundTasks: true,
   };
-  deaf = false;
-
-  override async start(options: StartOptions, requests: RequestHandler) {
-    const session = await super.start(options, requests);
-    const interrupt = session.interrupt.bind(session);
-    session.interrupt = async () => {
-      if (!this.deaf) await interrupt();
-    };
-    return session;
-  }
 }
 
 const COMMAND_TASK = {
@@ -192,8 +186,9 @@ test("an idle thread, an owner's command alone and a turn the owner is stopping 
   await until("idle", () => session.idle);
 
   await held("publish", "msg-3");
-  agent.deaf = true;
+  agent.beforeInterrupt = () => false;
   await session.stop();
+  await settledTurn();
   assert.equal(session.busy, true, "the interrupt is still under way");
   world.sessions.markCut();
   assert.equal(mark(), null, "a turn being stopped");
@@ -283,10 +278,10 @@ test("a thread whose task's end is still being written is marked, as it reads wo
   await until("the turn ended", () => !session.busy);
   await settledTurn();
   // A chat that writes the task's end slowly.
-  const { taskReplies } = session as unknown as {
-    taskReplies: Map<string, { feed(event: unknown): Promise<void> }>;
+  const { reports } = session as unknown as {
+    reports: { taskReplies: Map<string, { feed(event: unknown): Promise<void> }> };
   };
-  const holder = taskReplies.get(COMMAND_TASK.taskId);
+  const holder = reports.taskReplies.get(COMMAND_TASK.taskId);
   assert.ok(holder);
   const feed = holder.feed.bind(holder);
   holder.feed = async (event) => {
@@ -397,4 +392,199 @@ test("a stop that does not resume marks nothing as the chat stops", async (t) =>
   // A SIGINT or a failure: the daemon calls no `markCut`.
   world.sessions.keepMarks();
   assert.equal(mark(), null);
+});
+
+// The marks alone, for what the session above reaches only in an order of events no agent makes
+// on demand.
+
+const MARK: RestartMark = { tasks: "", prompts: ["msg-1"], origins: [], plan: null };
+const PLANNED: RestartMark = { ...MARK, plan: { bypass: "owner" } };
+
+/** The marks of one thread, over a stored mark and a session the test stands for. */
+function marksOf(stored: RestartMark | null) {
+  const kept = { mark: stored };
+  const session = {
+    closed: false,
+    now: null as RestartMark | null,
+    plan: null as RestartMark["plan"],
+    waits: false,
+    planLosses: 0,
+  };
+  const told: string[] = [];
+  const written: string[] = [];
+  const held: RestartHeld = {};
+  const state = {
+    thread: () => ({ restart: kept.mark }),
+    setRestartMarks: (marks: readonly (readonly [string, string, RestartMark | null])[]) => {
+      kept.mark = marks[0]?.[2] ?? null;
+      written.push(kept.mark === null ? "no mark" : "a mark");
+    },
+  };
+  const place = {
+    deps: { state },
+    channelId: "chan-1",
+    threadId: "msg-1",
+    where: "chan-1/msg-1",
+    names: { agent: "Plain" },
+    thread: {
+      tell: async (text: string) => {
+        told.push(text);
+      },
+    },
+  } as unknown as Place;
+  const marks = new RestartMarks(
+    place,
+    {
+      closedFlag: () => session.closed,
+      restartMark: () => session.now,
+      planMark: () => session.plan,
+      bypassAfterPlan: () => session.waits,
+      tellPlanLoss: async () => {
+        session.planLosses += 1;
+        return true;
+      },
+      knownSettings: () => undefined,
+    },
+    held,
+  );
+  return { marks, kept, session, told, held, written };
+}
+
+/** A prompt of the bot's own that takes up what a restart cut. */
+function resumePrompt(): Turn {
+  const turn = new Turn("go on", null as never);
+  turn.restart = { prompts: ["msg-1"], answer: null };
+  return turn;
+}
+
+test("a closed session leaves the stored mark as it is", async () => {
+  const { marks, kept, session } = marksOf(MARK);
+  marks.marksWritten(true);
+  session.closed = true;
+  assert.equal(marks.cutMark(), undefined);
+  await marks.judgeMark();
+  assert.equal(kept.mark, MARK);
+});
+
+test("the work goes on only while the mark this stop wrote stands", async () => {
+  const { marks } = marksOf(MARK);
+  marks.marksWritten(true);
+  assert.equal(marks.goesOn, true);
+  await marks.dropMark();
+  assert.equal(marks.goesOn, false);
+});
+
+test("what a mark still owes is paid once", async () => {
+  const { marks, kept, held } = marksOf(PLANNED);
+  const paid: string[] = [];
+  held.handled = (answer) => paid.push(`handled ${answer}`);
+  held.planLost = async () => {
+    paid.push("plan lost");
+  };
+  await marks.dropMark();
+  kept.mark = PLANNED;
+  await marks.dropMark();
+  assert.deepEqual(paid, ["handled false", "plan lost"]);
+});
+
+test("the store is written before the chat is told, for a mark dropped and for one given back", async () => {
+  const dropped = marksOf(MARK);
+  dropped.held.handled = (answer) => dropped.written.push(`handled ${answer}`);
+  await dropped.marks.dropMark();
+  assert.deepEqual(dropped.written, ["no mark", "handled false"]);
+
+  const back = marksOf(MARK);
+  back.held.handled = (answer) => back.written.push(`handled ${answer}`);
+  const turn = resumePrompt();
+  await back.marks.markSent(turn);
+  assert.ok(turn.restart);
+  turn.restart.loggedOut = true;
+  turn.end();
+  assert.deepEqual(back.written, ["no mark", "a mark", "handled false"]);
+});
+
+test("a dropped mark with no kept line says bypass is off only where it went and plan stays", async () => {
+  const cases = [
+    { bypass: "owner", waits: false, lines: 1 },
+    { bypass: "owner", waits: true, lines: 0 },
+    { bypass: null, waits: false, lines: 0 },
+  ] as const;
+  for (const { bypass, waits, lines } of cases) {
+    const { marks, session, told } = marksOf({ ...MARK, plan: { bypass } });
+    session.waits = waits;
+    await marks.dropMark();
+    assert.equal(told.length, lines, `bypass ${bypass}, waits ${waits}`);
+  }
+});
+
+test("a mode the owner sets takes plan out of the mark, of the drain's and of the kept line", () => {
+  const { marks, kept, session, held } = marksOf(PLANNED);
+  session.plan = { bypass: null };
+  marks.notePlan();
+  held.planLost = async () => {};
+  marks.unmarkPlan();
+  assert.equal(kept.mark?.plan, null);
+  assert.equal(held.planLost, undefined);
+  kept.mark = null;
+  session.now = MARK;
+  assert.equal(marks.cutMark()?.plan, null);
+});
+
+test("a resume prompt whose turn ended before the send resolved is answered, once", async () => {
+  const { marks, kept, held } = marksOf(MARK);
+  const answered: boolean[] = [];
+  held.handled = (answer) => answered.push(answer);
+  const turn = resumePrompt();
+  turn.done.set();
+  await marks.markSent(turn);
+  assert.equal(kept.mark, null);
+  assert.deepEqual(answered, [true]);
+  turn.end();
+  assert.deepEqual(answered, [true]);
+});
+
+test("only a turn that failed for the login, with nothing done, gives its mark back", () => {
+  const { marks } = marksOf(MARK);
+  const cases = [
+    { ending: "error", authFailed: true, acted: false, loggedOut: true },
+    { ending: "done", authFailed: true, acted: false, loggedOut: undefined },
+    { ending: "interrupted", authFailed: true, acted: false, loggedOut: undefined },
+    { ending: "error", authFailed: false, acted: false, loggedOut: undefined },
+    { ending: "error", authFailed: true, acted: true, loggedOut: undefined },
+  ] as const;
+  for (const { ending, authFailed, acted, loggedOut } of cases) {
+    const turn = resumePrompt();
+    marks.noteLoggedOut({ turn, authFailed, acted } as unknown as ActiveTurn, { ending } as never);
+    assert.equal(turn.restart?.loggedOut, loggedOut, `${ending} ${authFailed} ${acted}`);
+  }
+});
+
+test("a plan whose mark goes as a turn ends is told then", async () => {
+  const { marks, kept, session } = marksOf(PLANNED);
+  marks.marksWritten(true);
+  await marks.judgeMark();
+  assert.equal(kept.mark, null);
+  assert.equal(session.planLosses, 1);
+});
+
+test("a prompt the agent never got leaves the mark", async (t) => {
+  const agent = new Background();
+  const { world, ref, session, mark } = await started(t, agent);
+  world.state.setRestartMarks([[ref.channel, ref.thread, MARK]]);
+  const [plain] = agent.sessions;
+  assert.ok(plain);
+  plain.send = () => Promise.reject(new Error("no pipe"));
+  await (await session.submit("again", null, undefined, null, "msg-2")).done.wait();
+  assert.deepEqual(mark(), MARK);
+});
+
+test("a resume prompt whose mark went is not sent, and leaves the worker's hands", async (t) => {
+  const agent = new Background();
+  const { session } = await started(t, agent);
+  const own = { restart: ["msg-1"] };
+  const turn = await session.submit("go on", null, undefined, null, null, null, own);
+  await turn.done.wait();
+  await until("idle", () => session.idle);
+  assert.equal(session.unsent, 0);
+  assert.equal(agent.sessions[0]?.prompts.length, 1);
 });

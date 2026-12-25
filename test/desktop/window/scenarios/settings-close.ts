@@ -1,8 +1,8 @@
-import { BrowserWindow } from "electron";
 import type { Content, Events, Json } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { fromHex } from "../../../../src/protocol/bytes.ts";
 import { DEVICES } from "../../form/form-page.ts";
+import { newWindows } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";
 
 /**
@@ -39,9 +39,9 @@ export default async function (running: Running) {
   const BOT = "02".repeat(32);
   /** Opens the window of `content`, tells it what its page needs, types in `selector` and closes it. */
   async function typeAndClose(content: Content, selector: string, tell: () => void) {
-    const had = new Set(BrowserWindow.getAllWindows());
+    const since = newWindows();
     await running.windows.open(content);
-    const window = BrowserWindow.getAllWindows().find((other) => !had.has(other));
+    const [window] = since();
     if (window === undefined) throw new Error("no window");
     const field = `document.querySelector(${JSON.stringify(selector)})`;
     const page = (script: string) => window.webContents.executeJavaScript(script);

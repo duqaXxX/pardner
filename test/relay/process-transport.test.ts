@@ -13,6 +13,7 @@ import { relayPublicKey } from "../../src/relay/directory.ts";
 import { dial } from "../support/scripted-device/link.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { relayChild as run } from "./child.ts";
+import { listeningOn } from "./process-support.ts";
 import { platform } from "./support.ts";
 
 const DARWIN = {
@@ -32,12 +33,7 @@ async function serving() {
   });
   const exit = new Promise<number | null>((resolve) => child.on("close", resolve));
   const guard = setTimeout(() => child.kill("SIGKILL"), 60_000);
-  let port = 0;
-  for (let i = 0; i < 400 && port === 0; i++) {
-    port = Number(/listening on port (\d+)/.exec(err)?.[1] ?? 0);
-    if (port === 0) await wait(50);
-  }
-  assert.notEqual(port, 0, err);
+  const port = await listeningOn(() => err);
   return {
     dir,
     port,

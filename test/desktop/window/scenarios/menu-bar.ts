@@ -10,7 +10,7 @@ import type { Running } from "../../../../desktop/main/app.ts";
 import { MAC_APPEARANCE } from "../../../../desktop/main/os/menu-bar.ts";
 import { createWindow } from "../../../../desktop/main/window.ts";
 import { createWindows } from "../../../../desktop/main/windows.ts";
-import { pairWindows } from "../app-windows.ts";
+import { pairWindows, watchStub } from "../app-windows.ts";
 import { mac, trays } from "../tray.ts";
 import { waitFor } from "../wait.ts";
 
@@ -170,13 +170,7 @@ export default async function (running: Running) {
     hidden: true,
     router,
     secureInput: () => {},
-    watch: {
-      composer: () => {},
-      threadEnded: () => {},
-      setupClosed: () => {},
-      startClosed: () => {},
-      ended: () => {},
-    },
+    watch: watchStub(),
   });
   await unheard.open({ kind: "settings", pane: "General" });
   const beforeAnyPhase = mains().length;

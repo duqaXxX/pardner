@@ -7,6 +7,9 @@
 export const KIND_TEXT = 1;
 /** A prompt: an app's, to a bot. */
 export const KIND_PROMPT = 2;
+/** Whether a message with this header is a prompt that begins a thread. */
+export const beginsThread = (h: { kind: number; thread?: unknown }): boolean =>
+  h.kind === KIND_PROMPT && !h.thread;
 /** The kind of a bot's start (6.4): a start belongs to the run that wrote it. */
 export const KIND_START = 3;
 /** A part of an answer that is not whole yet. */
@@ -39,6 +42,15 @@ export const KIND_DEVICE_NAME = 16;
 export const KIND_ARRANGEMENT = 17;
 /** The kind of a bot's usage (6.4, paged-history design 4.8): it names its sender alone, in the person's space, so it has no `to` and no `re`. */
 export const KIND_USAGE = 18;
+
+/** Whether `kind` is a name's: a channel's, a person's or a device's. */
+export const isNameKind = (kind: number): boolean =>
+  kind >= KIND_CHANNEL_NAME && kind <= KIND_DEVICE_NAME;
+/** The kinds whose messages stand by a base (sidebar sections design 3.2, person profile design 3.2): the walk, the gate, the drop and the verdicts are one mechanism for both. */
+export type WalkKind = typeof KIND_ARRANGEMENT | typeof KIND_PERSON_NAME;
+/** Whether `kind` is one of `WalkKind`: such a message takes a body from the copy at its first place alone. */
+export const isWalkKind = (kind: number): kind is WalkKind =>
+  kind === KIND_ARRANGEMENT || kind === KIND_PERSON_NAME;
 
 /** The kinds of an item: the ones a `submit` frame carries, and the tombstone, which only a journal, an `item` and a `got` hold. */
 export const ITEM = {

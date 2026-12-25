@@ -11,14 +11,14 @@ import { buildReset } from "./device-builders.ts";
 import {
   activeDevices,
   checkDeviceEntry,
-  currentRecovery,
+  currentRecoveryId,
   type DeviceKeys,
   idKey,
   type LoggedEntry,
   type PublicKeys,
+  shapedKeys,
 } from "./device-log.ts";
 import type { Frame } from "./frames.ts";
-import { recoveryKeyId } from "./ids.ts";
 import { ITEM } from "./kinds.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
 import type { Bytes } from "./platform.ts";
@@ -51,8 +51,6 @@ export interface RecoveryConnection extends RecoverOptions {
 /** Whether `o` has the shape `Link.recover` takes: values of the wrong length would throw later, inside a connection. */
 export function shapedRecover(o: RecoverOptions | undefined): boolean {
   const { key, reset: r, floor: f } = o ?? ({} as Partial<RecoverOptions>);
-  const keys = (k: Partial<PublicKeys> | undefined) =>
-    sized(k?.signing, 65) && sized(k?.receiving, 65);
   return (
     sized(key?.id, 32) &&
     typeof key?.sign === "string" &&
@@ -61,7 +59,7 @@ export function shapedRecover(o: RecoverOptions | undefined): boolean {
       (sized(r.proof, 64) &&
         Array.isArray(r.trusted) &&
         r.trusted.every((id) => sized(id, 32)) &&
-        (!r.replacement || keys(r.replacement))))
+        (!r.replacement || shapedKeys(r.replacement))))
   );
 }
 
@@ -147,13 +145,8 @@ export class Recovery {
   #read(): Step {
     const { who, key, reset, keys, floor } = this.#o;
     const first = this.#log[0];
-    const current = currentRecovery(who.platform, this.#log);
-    if (
-      !first ||
-      !bytesEqual(first.id, who.person) ||
-      !current ||
-      !bytesEqual(recoveryKeyId(who.platform, current.signing, current.receiving), key.id)
-    )
+    const current = currentRecoveryId(who.platform, this.#log);
+    if (!first || !bytesEqual(first.id, who.person) || !current || !bytesEqual(current, key.id))
       return end({
         fault: "a log that is not this person's, or whose recovery key is not the one typed",
       });

@@ -23,7 +23,7 @@ import {
 } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
 import { MessagesWorld, PLAIN_NAMES } from "./messages-world.ts";
-import { ModeAgent } from "./mode-agent.ts";
+import { ModeAgent, PLAN_MODE } from "./mode-agent.ts";
 
 async function until(what: string, holds: () => boolean): Promise<void> {
   for (let round = 0; round < 1000; round += 1) {
@@ -517,6 +517,25 @@ test("plan mode and the bypass that waited are back before the prompt", async (t
       .filter((line) => line.startsWith("Plan mode")),
     [],
   );
+});
+
+test("the settings a thread shows after a restart have the bypass that waits again", async (t) => {
+  const agent = new ModeAgent({ plan: true, models: true });
+  t.after(() => agent.openGates());
+  const stopped = await cutPlanning(t, agent);
+  const world = await stopped.start();
+  const asked = new AsyncEvent();
+  agent.gates.setPermissionMode = asked;
+  agent.next(say("Planning on."), hold());
+  await world.inbound.caughtUp?.();
+  // The settings are shown once something says which model runs.
+  await until("plan is asked", () => agent.recorded[1]?.modes.includes(PLAN_MODE) === true);
+  agent.sessions.at(-1)?.emit({ type: "model_changed", model: "small-1" });
+  await settledTurn();
+  asked.set();
+  await until("the turn holds", () => agent.sessions.at(-1)?.holding === true);
+  const shown = world.chat.calls("settingsChanged").map((call) => call.args[0] as ThreadSettings);
+  assert.deepEqual([shown.at(-1)?.mode, shown.at(-1)?.bypass], ["plan", true]);
 });
 
 test("when plan cannot be put back, nothing is sent and the thread says both", async (t) => {

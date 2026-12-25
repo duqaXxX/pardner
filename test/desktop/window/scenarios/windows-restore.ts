@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { app, BrowserWindow, screen, WebContentsView } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -111,9 +111,9 @@ export default async function (running: Running, { step, reopened = 3, answers =
 
   await pairWindows(running);
   const open = async (key: string) => {
-    const had = new Set(hostsOpen());
+    const since = newWindows();
     await main.webContents.executeJavaScript(`${opening(thread(key))}.then(() => true)`);
-    const host = hostsOpen().find((window) => !had.has(window));
+    const [host] = since();
     if (host === undefined) throw new Error("no thread window");
     return host;
   };

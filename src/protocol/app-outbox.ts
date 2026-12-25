@@ -1,8 +1,11 @@
 /**
  * What `AppLink` keeps of its own, beside `Link`'s (new channel design 3.1): the channel being created,
  * the outbox of each channel and the channels stopped on a fault. Written whole by the app, as one file.
+ * `Boxes` is what is kept, `Outbox` its one writer while the link runs.
  */
+import type { AppEffect } from "./app-link-types.ts";
 import { bytesEqual, isBytes, isRecord, sized } from "./bytes.ts";
+import type { Deleted } from "./deleted.ts";
 import { decodeDeletion } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
 import {
@@ -11,8 +14,8 @@ import {
   KIND_DEVICE_NAME,
   KIND_PERSON_NAME,
 } from "./kinds.ts";
-import { decodeMessage, fits, type Reference } from "./messages.ts";
-import { KIND_DELETION, type OutboxItem } from "./outbox.ts";
+import { decodeMessage, fits, type MessageHeader, type Reference } from "./messages.ts";
+import { deletionItem, KIND_DELETION, type OutboxItem, readBack } from "./outbox.ts";
 import type { Bytes } from "./platform.ts";
 import { readArrangement, readName, readPersonProfile } from "./profile.ts";
 
@@ -110,13 +113,7 @@ function cleanDeletion(raw: Record<string, unknown>, channel: Bytes): OutboxItem
   const d = decodeDeletion(built.signed);
   if (!d.ok || !bytesEqual(d.value.name, name as Bytes) || !bytesEqual(d.value.channel, channel))
     return undefined;
-  return {
-    name: name as Bytes,
-    kind: KIND_DELETION,
-    content: "",
-    files: [],
-    built: { signed: built.signed, signature: built.signature as Bytes },
-  };
+  return deletionItem(name as Bytes, built.signed, built.signature as Bytes);
 }
 
 /** The pending name a stored value holds, or `undefined` when it is not one; a kind 17 (sections design 3) or a kind 15 (person profile design 3) is kept when its content reads, so a name-only kind 15 stored before the profile is dropped (2.3). */
@@ -148,7 +145,7 @@ function cleanName(raw: unknown): PendingName | undefined {
     : undefined;
 }
 
-/** The app outbox in memory: what the store held, cleaned at load, and what `AppLink` changes. */
+/** The app outbox in memory: what the store held, cleaned at load. `Outbox` alone changes it. */
 export class Boxes {
   pending: AppOutbox["pending"];
   space: AppOutbox["pending"];
@@ -217,5 +214,181 @@ export class Boxes {
       faults: [...this.#faults.values()],
       ...(this.names.length && { names: [...this.names] }),
     };
+  }
+}
+
+/** What a part reads of `Boxes`: a change goes through `Outbox`, whose method says whether it is stored and whether it is told. */
+type BoxesView = Pick<Boxes, "channels" | "items" | "faulted" | "snapshot"> & {
+  readonly pending: AppOutbox["pending"];
+  readonly space: AppOutbox["pending"];
+  readonly names: readonly PendingName[];
+};
+
+/** What `Outbox` receives of the link: `boxes` is what the store held. */
+interface OutboxLink {
+  self: Bytes;
+  reading: { deleted: Pick<Deleted, "release"> };
+  boxes: Boxes;
+}
+
+const view = ({ name, kind, to, re, thread, content, files }: OutboxItem) => ({
+  name,
+  kind,
+  to,
+  re,
+  thread,
+  content,
+  files: files.map((f) => ({ name: f.name, type: f.type })),
+});
+
+/** The app's own outbox while the link runs (new channel design 3): its state, its one write, and what the screens are told of it. */
+export class Outbox {
+  #self: Bytes;
+  #reading: OutboxLink["reading"];
+  #boxes: Boxes;
+  #writing: AppOutbox | undefined; // the write the store has not answered: no other is emitted, and no send that depends on it
+  #dirty = false; // the outbox changed and no write holds it yet
+  #failed = false; // a write failed: nothing is created or sent
+  #changed = new Map<string, Bytes>(); // the channels whose items changed in this call
+  #refused = new Map<string, OutboxItem[]>(); // the items dropped as not delivered in this call, told once
+
+  constructor({ self, reading, boxes }: OutboxLink) {
+    this.#self = self;
+    this.#reading = reading;
+    this.#boxes = boxes;
+  }
+
+  /** What is kept, to read. */
+  get boxes(): BoxesView {
+    return this.#boxes;
+  }
+  /** Whether a write failed. */
+  get failed(): boolean {
+    return this.#failed;
+  }
+  /** Whether no change waits for the store: none unwritten, no write unanswered, none failed. */
+  get settled(): boolean {
+    return !this.#dirty && !this.#writing && !this.#failed;
+  }
+
+  // The outbox's changes come before the next flush, which runs on every call: the one place its state is read from the reading.
+  /** The items of `channel` are now `items`: stored and told. */
+  put(channel: Bytes, items: readonly OutboxItem[]): void {
+    // A deletion that leaves the outbox, read back or not, no longer hides anything (design 3.8, D7).
+    for (const i of this.#boxes.items(channel))
+      if (i.kind === KIND_DELETION && !items.some((j) => bytesEqual(j.name, i.name)))
+        this.#reading.deleted.release(channel, i.name);
+    this.mark(channel, items);
+    this.#dirty = true;
+  }
+  /** As `put`, told and not stored: for a mark that lives in memory, on items never written (attachments design D1). */
+  mark(channel: Bytes, items: readonly OutboxItem[]): void {
+    this.#boxes.set(channel, items);
+    this.touch(channel);
+  }
+  /** The items of `channel` go, stored and not told. */
+  discard(channel: Bytes): void {
+    this.#boxes.set(channel, []);
+    this.#dirty = true;
+  }
+  /** The pending names are now `names`: stored. */
+  setNames(names: PendingName[]): void {
+    this.#boxes.names = names;
+    this.#dirty = true;
+  }
+  /** The pending names of `channel` go, stored: a channel that is gone keeps none (invariant 3). */
+  dropNames(channel: Bytes): void {
+    const names = this.#boxes.names.filter((n) => !n.channel || !bytesEqual(n.channel, channel));
+    if (names.length !== this.#boxes.names.length) this.setNames(names);
+  }
+  /** The entry 0 of the channel being created (`pending`) or of the person's space (`space`) is now `entry`: stored. */
+  setEntry(slot: "pending" | "space", entry: AppOutbox["pending"]): void {
+    this.#boxes[slot] = entry;
+    this.#dirty = true;
+  }
+  /** Stops `channel` on a fault: stored. */
+  fault(channel: Bytes): void {
+    this.#boxes.fault(channel);
+    this.#dirty = true;
+  }
+  /**
+   * Lets `channel` send again, stored; true when it was stopped, for the caller to tell. Nothing once a write
+   * failed: the store still holds the fault, and the next start tells it again.
+   */
+  unfault(channel: Bytes): boolean {
+    if (this.#failed || !this.#boxes.faulted(channel)) return false;
+    this.#boxes.unfault(channel);
+    this.#dirty = true;
+    return true;
+  }
+
+  /** `gone` leave `channel` as not delivered, and the screen is told once. */
+  drop(channel: Bytes, gone: readonly OutboxItem[]): void {
+    const k = idKey(channel);
+    this.#refused.set(k, [...(this.#refused.get(k) ?? []), ...gone]);
+    this.put(
+      channel,
+      this.#boxes.items(channel).filter((i) => !gone.includes(i)),
+    );
+  }
+  /** `channel` is told again, with nothing changed in what is kept. */
+  touch(channel: Bytes): void {
+    this.#changed.set(idKey(channel), channel);
+  }
+
+  /** A message of this device read back leaves its outbox (SD 5.6), by name; true when a pending name left with it. */
+  readBack(h: MessageHeader): boolean {
+    const held = this.#boxes.items(h.channel);
+    const rest = readBack([...held], this.#self, h);
+    if (rest.length !== held.length) this.put(h.channel, rest);
+    // Cleared only by a message of this device under the pending message name, never by the name's value (names design 4.4).
+    const names = this.#boxes.names;
+    if (!bytesEqual(h.sender, this.#self) || !names.some((n) => bytesEqual(n.name, h.name)))
+      return false;
+    this.#boxes.names = names.filter((n) => !bytesEqual(n.name, h.name));
+    this.#dirty = true;
+    return true;
+  }
+
+  /**
+   * The items of each channel that changed in this call, and the ones dropped as not delivered, once; `state`
+   * says how an item still kept in the channel of key `key` is drawn.
+   */
+  told(
+    state: (key: string, item: OutboxItem) => Pick<OutboxView, "state" | "size" | "sent">,
+  ): AppEffect[] {
+    const fx = [...this.#changed].map(([k, channel]): AppEffect => {
+      // A deletion is no message: no screen draws it as one.
+      const items = this.#boxes
+        .items(channel)
+        .filter((i) => i.kind !== KIND_DELETION)
+        .map((i) => ({ ...view(i), ...state(k, i) }));
+      const refused = (this.#refused.get(k) ?? [])
+        .filter((i) => i.kind !== KIND_DELETION)
+        .map((i) => ({
+          ...view(i),
+          state: "refused" as const,
+        }));
+      return { do: "outbox", channel, items: [...items, ...refused] };
+    });
+    this.#changed.clear();
+    this.#refused.clear();
+    return fx;
+  }
+
+  /** The store's answer to the last `write`: `false` when it failed, after which none follows. */
+  written(ok: boolean): void {
+    this.#writing = undefined;
+    if (!ok) this.#failed = true;
+  }
+
+  // The write of the app outbox when it changed, at the end of a list that holds no `persist`; none while one is held or after one failed,
+  // nor while a name it dropped is not stored: a stop between the two would lose what names it (stub headers design 2.5).
+  /** The `write` owed, if any: `blocked` is asked only when a change waits and could be written. */
+  write(blocked: () => boolean): AppEffect[] {
+    if (!this.#dirty || this.#writing || this.#failed || blocked()) return [];
+    this.#dirty = false;
+    this.#writing = this.#boxes.snapshot();
+    return [{ do: "write", outbox: this.#writing }];
   }
 }

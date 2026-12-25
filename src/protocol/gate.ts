@@ -4,10 +4,10 @@
  * whom, and the headers alone say it. Pure: it reads headers and what the link holds, and says what to tell and what to ask.
  */
 
+import type { AppEffect, PartHost } from "./app-link-types.ts";
 import { bytesEqual, toHex } from "./bytes.ts";
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
-import type { AppEffect } from "./index.ts";
 import type { MessageHeader } from "./messages.ts";
 import type { Bytes } from "./platform.ts";
 import type { Stub } from "./reading.ts";
@@ -18,16 +18,10 @@ export interface Held {
   opened: boolean;
 }
 
-/** What the gate asks of the link that holds it. */
-export interface GateLink {
+/** What the gate asks of the link that holds it. A channel the guard gave up on (`readable`) is not entered, and nothing of it waits. */
+export interface GateLink extends Pick<PartHost, "guard" | "heads" | "readable"> {
   /** The channels the reading holds headers of. */
   channels(): readonly Bytes[];
-  /** The headers of `channel`, in position order; a rewind gives a new list. */
-  heads(channel: Bytes): readonly Stub[];
-  /** Runs one channel's analysis of its stubs: a throw puts the channel out of reach (`readable`) and answers `neutral`. */
-  guard<T>(channel: Bytes, neutral: T, work: () => T): T;
-  /** Whether `channel` is still read: one the guard gave up on is not entered, and nothing of it waits. */
-  readable(channel: Bytes): boolean;
   /** The message at `position`, when the relay gave it. */
   held(position: number): Held | undefined;
   /** Lets go of the message at `position`, which comes again with its thread. */

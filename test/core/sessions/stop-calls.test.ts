@@ -5,9 +5,11 @@ import { type TestContext, test } from "node:test";
 import type { TaskUpdate } from "../../../src/chat/seam.ts";
 import { TurnRenderer } from "../../../src/core/reply/renderer.ts";
 import type { ThreadSession } from "../../../src/core/sessions/session.ts";
+import { AsyncEvent } from "../../support/fake-clock.ts";
 import { call, hold, PLAIN_CAPABILITIES, PlainAgent, say } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
 import { AskingWorld } from "../flows/asking-world.ts";
+import { HoldWorld } from "../flows/hold-world.ts";
 
 async function until(what: string, test: () => boolean): Promise<void> {
   for (let round = 0; round < 200 && !test(); round += 1) await settledTurn();
@@ -30,6 +32,47 @@ test("/stop while a call waits for approval: its line is an error saying Stopped
   await turn.done.wait();
   // The denial the stop makes ends the call in error, with the words of the denial.
   assert.deepEqual(lastLine(world), ["error", "Stopped"]);
+});
+
+test("/stop with a request open: nothing the turn says past the denial is written", async (t) => {
+  const world = await AskingWorld.make(t);
+  const { ref, session } = world.thread();
+  (world.agent as PlainAgent).next(
+    call("Shell", { command: "ls" }, { permission: true }),
+    say("done"),
+    hold(),
+  );
+  const turn = await session.submit("list the files");
+  await world.asked(ref, "permission");
+  await session.stop();
+  await turn.done.wait();
+  assert.deepEqual(world.chat.calls("text"), []);
+});
+
+test("/stop interrupts the agent while a request's message is still on its way to the chat", async (t) => {
+  const agent = new PlainAgent();
+  const world = await HoldWorld.make(t, { agent });
+  const landed = new AsyncEvent();
+  world.hooks.afterAsk = () => landed.wait();
+  agent.next(call("Shell", { command: "ls" }, { permission: true }));
+  const ref = await world.opened("list the files");
+  await world.asked("permission", ref);
+  const session = world.sessions.get(ref.channel, ref.thread);
+  const [plain] = agent.sessions;
+  assert.ok(session !== null && plain !== undefined);
+  let interrupted = false;
+  const interrupt = plain.interrupt.bind(plain);
+  t.mock.method(plain, "interrupt", () => {
+    interrupted = true;
+    return interrupt();
+  });
+  const stopping = session.stop();
+  try {
+    await until("the agent is interrupted before the message lands", () => interrupted);
+  } finally {
+    landed.set(); // or the close at the test's end waits for ever on the request
+  }
+  assert.equal(await stopping, true);
 });
 
 test("/stop in the gap before a turn: the turn it cut draws its calls as stopped", async (t) => {

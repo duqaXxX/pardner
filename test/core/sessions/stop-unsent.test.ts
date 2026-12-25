@@ -4,33 +4,18 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { RequestHandler, StartOptions } from "../../../src/agent/seam.ts";
 import type { Mutex } from "../../../src/core/sessions/tasks.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
-import { hold, PlainAgent, type PlainSession, say } from "../../support/plain-agent.ts";
-import { settledTurn } from "../../support/settle.ts";
+import { GatedAgent, sentTo } from "../../support/gated-agent.ts";
+import { hold, say } from "../../support/plain-agent.ts";
+import { settledTurn, until } from "../../support/settle.ts";
 import { AskingWorld } from "../flows/asking-world.ts";
-
-/** A plain agent whose starts wait for the test while `gate` is set to an event. */
-class GatedAgent extends PlainAgent {
-  gate: AsyncEvent | null = null;
-
-  override async start(options: StartOptions, requests: RequestHandler) {
-    await this.gate?.wait();
-    return super.start(options, requests);
-  }
-}
 
 const NOT_SENT_ONE = texts.fill(texts.NOT_SENT_ONE, {
   count: 1,
   because: texts.BECAUSE_OWNER_STOPPED,
 });
-
-async function until(what: string, test: () => boolean): Promise<void> {
-  for (let round = 0; round < 200 && !test(); round += 1) await settledTurn();
-  assert.ok(test(), what);
-}
 
 /** `until` with bare turns of the loop: `settledTurn` waits out a running child process. */
 async function untilSoon(what: string, test: () => boolean): Promise<void> {
@@ -44,12 +29,6 @@ async function untilSoon(what: string, test: () => boolean): Promise<void> {
 function root(world: AskingWorld, ref: { channel: string; thread: string }) {
   const stored = world.state.thread(ref.channel, ref.thread);
   return stored?.status ?? stored?.ended ?? null;
-}
-
-function sentTo(agent: PlainAgent): string[] {
-  return agent.sessions.flatMap((session: PlainSession) =>
-    session.prompts.map((prompt) => (typeof prompt.content === "string" ? prompt.content : "")),
-  );
 }
 
 test("a turn queued behind a running one is dropped by a stop, with the note", async (t) => {
@@ -187,14 +166,14 @@ test("a stop while the ending turn's reply closes still posts the note", async (
   const { ref, session } = world.thread();
   // The close of the first reply is held: its end notes were read, and `busy` is still true.
   const inner = session as unknown as {
-    closeReply: (...args: unknown[]) => Promise<unknown>;
+    reports: { closeReply: (...args: unknown[]) => Promise<unknown> };
     endNotes: string[];
   };
   const closing = new AsyncEvent();
   const entered = new AsyncEvent();
-  const original = inner.closeReply.bind(session);
+  const original = inner.reports.closeReply.bind(inner.reports);
   let first = true;
-  t.mock.method(inner, "closeReply", async (...args: unknown[]) => {
+  t.mock.method(inner.reports, "closeReply", async (...args: unknown[]) => {
     if (first) {
       first = false;
       entered.set();
@@ -231,7 +210,8 @@ test("a taken turn and queued ones are named in one note, in the order sent", as
     because: texts.BECAUSE_OWNER_STOPPED,
   });
   await until("the note", () => world.shown(ref).some((line) => line.startsWith(note)));
-  const shown = world.shown(ref).filter((line) => line.startsWith(note));
+  // By a prompt it names: a second note of the same prompts would open with another count.
+  const shown = world.shown(ref).filter((line) => line.includes('- "two"'));
   assert.equal(shown.length, 1);
   const lines = (shown[0] as string).split("\n");
   assert.deepEqual(lines.slice(1), ['- "one"', '- "two"', '- "three"']);

@@ -644,6 +644,8 @@ export interface PlainSessionContext {
   readonly account: AgentAccount | null;
   /** `info` says the agent holds no login at all. */
   readonly signedOut: boolean;
+  /** Runs before an interrupt is handled; false leaves the turn running. */
+  readonly beforeInterrupt?: () => unknown;
 }
 
 export class PlainSession implements AgentSession {
@@ -793,6 +795,8 @@ export class PlainSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
+    const said = this.#context.beforeInterrupt?.();
+    if ((said instanceof Promise ? await said : said) === false) return;
     this.#interruptRename?.();
     if (this.#turn === null && this.playGate !== null) this.#interruptedInGap = true;
     this.#turn?.abort();
@@ -1243,6 +1247,8 @@ export class PlainAgent implements AgentBackend {
   readonly startedWith: (DaemonActions | undefined)[] = [];
   readonly #startFailures: Error[] = [];
   closed = false;
+  /** Runs before a session handles an interrupt; false from it leaves the turn running. */
+  beforeInterrupt: (() => unknown) | null = null;
   /** What `sessionHolders` answers, per session id; none listed when absent. */
   readonly holders = new Map<string, readonly SessionHolder[] | null>();
   /** What `turnsAfter` answers, per session id; nothing changed when absent. */
@@ -1408,6 +1414,7 @@ export class PlainAgent implements AgentBackend {
       id: options.resume ?? this.store.newId(),
       options,
       requests,
+      beforeInterrupt: () => this.beforeInterrupt?.(),
       store: this.store,
       takeTurn: () => this.turns.shift() ?? [say("ok")],
       models: this.listed,

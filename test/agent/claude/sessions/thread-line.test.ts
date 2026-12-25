@@ -134,7 +134,9 @@ test("a report turn of a hand-back changes nothing when the agent says no state"
   await h.sleep(0.05);
   const before = activityKinds(h);
   h.clients[0]?.inject(items.slice(first + 1, third + 1));
-  await h.until(() => inside(session).reportDue === false && inside(session).active === null);
+  await h.until(
+    () => inside(session).reports.reportDue === false && inside(session).active === null,
+  );
   await h.sleep(0.5);
   assert.ok(reportStarts > first);
   assert.deepEqual(

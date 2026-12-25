@@ -3,6 +3,7 @@
  * the event loop does not finish. Agent-neutral, so the tests of the core and the chat use it
  * without the Claude harness of `sessions.ts`.
  */
+import assert from "node:assert/strict";
 import { FakeClock } from "./fake-clock.ts";
 
 // The work of the daemon that a turn of the event loop does not finish: a file call and the
@@ -84,6 +85,12 @@ function reportStuck(held: number): void {
 export async function settledTurn(): Promise<void> {
   await new Promise<void>((resolve) => setImmediate(resolve));
   await realWorkDone();
+}
+
+/** Waits, a `settledTurn` at a time, until `holds`; fails saying `what` when it never does. */
+export async function until(what: string, holds: () => boolean): Promise<void> {
+  for (let round = 0; round < 500 && !holds(); round += 1) await settledTurn();
+  assert.ok(holds(), what);
 }
 
 /**

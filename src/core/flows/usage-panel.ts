@@ -2,6 +2,7 @@
 import type { ChatInbound } from "../../chat/seam.ts";
 import { usageOf } from "../bot-state.ts";
 import * as texts from "../texts.ts";
+import { declaredUsage } from "../turn-end.ts";
 import type { FlowDeps } from "./talk.ts";
 
 /** Reads the limits now, unless no agent process may start, and answers what the bot's state says of them after it. */
@@ -9,8 +10,8 @@ export function panelUsage(deps: FlowDeps): NonNullable<ChatInbound["panelUsage"
   const { sessions, stopped } = deps;
   return async () => {
     if (stopped.aborted) return { refusal: texts.USAGE_STOPPING };
-    const usage = deps.agent.capabilities.usageLimits ? deps.usage : undefined;
-    if (usage === undefined) return { refusal: texts.USAGE_UNREADABLE };
+    const usage = declaredUsage(deps.agent, deps.usage);
+    if (usage === null) return { refusal: texts.USAGE_UNREADABLE };
     // The read starts an agent process of its own.
     const held = await sessions.refusesStarts();
     if (stopped.aborted) return { refusal: texts.USAGE_STOPPING };

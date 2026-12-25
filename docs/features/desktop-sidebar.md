@@ -64,17 +64,21 @@ The functions of this page:
 
 ## The Electron app's top bar shows the connection light
 
-- Test suite: `test/desktop/sidebar/light.test.ts`, `test/desktop/window/bar.window.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/window/shell-late.window.ts`
+- Test suite: `test/desktop/sidebar/light.test.ts`, `test/desktop/updates/together.test.ts`, `test/desktop/window/bar.window.ts`, `test/desktop/window/shell.window.ts`, `test/desktop/window/shell-late.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
 
 ### Details
 
-The dot beside `Pardner` in the top bar takes its word from `link:light` (with a sentence after it when the app and the relay cannot work together, which no rule says today): `Connected`, `Reconnecting…` (also before the first
+The dot beside `Pardner` in the top bar takes its word from `link:light`: `Connected`, `Reconnecting…` (also before the first
 event), `Not connected` or `Other relay key`. When the link's process ends and is started again, a paired
 window keeps its frame, with no cover, and the dot at `Reconnecting…`; the channel list empties and the window
 says `No channels yet` until the new connection has read the channels again.
+
+While the app and the relay cannot work together, the tooltip and the label say [why, and which to update](../setup/updating.md#what-a-release-declares),
+after the word and as plain text (`Connected. <sentence>`, `Reconnecting… <sentence>`), and a connected dot takes the waiting colour.
+The other states keep their own.
 
 ## The Electron app's sections nest, fold and are renamed, removed and filled from menus and by a drag
 

@@ -376,6 +376,7 @@ async function twoInTheGap(
   t: Parameters<typeof AskingWorld.make>[0],
   leavesRest: boolean,
   declaredState = false,
+  Agent: typeof PlainAgent = PlainAgent,
 ): Promise<{
   world: AskingWorld;
   session: ReturnType<AskingWorld["thread"]>["session"];
@@ -383,7 +384,7 @@ async function twoInTheGap(
   open: () => void;
   agent: PlainAgent;
 }> {
-  const agent = new PlainAgent({
+  const agent = new Agent({
     promptDuringTurn: true,
     ...(declaredState && { declaredState: true as const }),
   });
@@ -1181,4 +1182,38 @@ test("/stop in the gap: an end line kept behind a message the wait drops goes in
   await settledTurn();
   const lines = shown().filter((line) => line.includes("watch2"));
   assert.equal(lines.length, 1, "said once");
+});
+
+// The wait for the prompts a cut may have taken is a timer of its own: the session's end and its
+// process's end cancel it, so that none fires for a session or a process that is gone.
+test("a close while the wait for a cut prompt runs leaves no timer", async (t) => {
+  const { world, session, open } = await twoInTheGap(t, false);
+  open();
+  await settledTurn();
+  assert.equal(world.clock.sleeping, 1, "the wait for the cut prompt, and no idle close");
+  await session.close();
+  assert.equal(world.clock.sleeping, 0);
+});
+
+test("a stop that ends the process leaves no timer of the wait for a cut prompt", async (t) => {
+  const { world, session, open, agent } = await twoInTheGap(t, true, false, Tasks);
+  open();
+  await until("idle", () => !session.busy);
+  await settledTurn();
+  // A background command outlives its turn, so the next stop closes the process.
+  agent.next(say("fourth answer"), hold());
+  await session.submit("fourth");
+  await until("fourth sent", () => sent(agent).length === 4);
+  const plain = agent.sessions[0];
+  assert.ok(plain);
+  plain.emit(taskStarted("task-1", { kind: "command", description: "watch" }));
+  await settledTurn();
+  plain.release();
+  await until("idle", () => !session.busy);
+  await settledTurn();
+  assert.equal(world.clock.sleeping, 1, "the wait for the cut prompt, and no idle close");
+  assert.equal(await session.stop(), true);
+  await settledTurn();
+  assert.equal(plain.closed, true, "the stop closed the process");
+  assert.equal(world.clock.sleeping, 1, "the idle close's wait, and no other");
 });

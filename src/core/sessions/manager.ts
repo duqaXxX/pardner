@@ -16,8 +16,10 @@ import { DRAIN_POLL_SECONDS } from "./constants.ts";
 import type { SessionDeps } from "./deps.ts";
 import { checkDirectory, repositoryBy, trustedBy } from "./directory.ts";
 import { DirectoryUnavailable, SessionClosed } from "./errors.ts";
+import { logger } from "./place.ts";
+import type { RestartHeld } from "./restart-marks.ts";
 import type { RewindMemory } from "./rewind-memory.ts";
-import { logger, type RestartHeld, ThreadSession } from "./session.ts";
+import { ThreadSession } from "./session.ts";
 import { Cancelled, type Event } from "./tasks.ts";
 
 function keyOf(channelId: string, threadId: string): string {
@@ -636,7 +638,7 @@ export class SessionManager {
     // (sync) Every flag before the first await: no worker sends a queued turn in between.
     for (const session of sessions) {
       session.draining = true;
-      session.mayHaveOrderedRestart = session.busy;
+      session.orderedRestart(session.busy);
     }
     for (const session of sessions) {
       await session.cancelHold();
@@ -645,7 +647,7 @@ export class SessionManager {
     }
     while (!cutShort.aborted) {
       const waiting = [...this.sessions.values()];
-      if (waiting.every((session) => session.restartReady && !session.reporting)) return;
+      if (waiting.every((session) => session.restartFree)) return;
       for (const session of waiting) {
         // a failed post must not end the wait
         await session.showRestartWait().catch(() => {});
@@ -683,10 +685,7 @@ export class SessionManager {
       written = false;
       logger.error(`could not keep what the stop cuts: ${errorName(error)}`);
     }
-    for (const { session, mark } of cut) {
-      session.marked = true;
-      session.resumes = written && mark !== null;
-    }
+    for (const { session, mark } of cut) session.marksWritten(written && mark !== null);
   }
 
   /** What a thread's restart mark still owes, the same object for as long as the bot runs. */
@@ -706,7 +705,7 @@ export class SessionManager {
    */
   keepMarks(): void {
     if (this.cutResumes) this.writeMarks();
-    for (const session of this.sessions.values()) session.marked = false;
+    for (const session of this.sessions.values()) session.marksJudged();
   }
 
   /**

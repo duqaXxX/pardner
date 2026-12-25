@@ -5,15 +5,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Entered } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
+import { WithCommand } from "../shared/components/with-command.tsx";
 import { useReadingState } from "../shared/reading/use-reading.ts";
 import { ADDRESS_FORM, ADDRESS_RULE, NO_RELAY } from "../shared/sentences.ts";
 import { PairAgainQuestion } from "../shell/other-key.tsx";
 import { asksPairAgain, lightColour, lightWord } from "../sidebar/model/light.ts";
+import { linkWarning } from "../updates/together.ts";
 import { relayBehind } from "../updates/view.ts";
 import { host } from "./host.ts";
 import { Pane } from "./pane.tsx";
 import { reading, useLink, useVersions } from "./source.ts";
-import { botsByName, RelayRow, relaysOf, WithCommand } from "./updates.tsx";
+import { botsByName, LinkNotice, RelayRow, RelayVersion, relaysOf } from "./updates.tsx";
 
 const CANNOT_CHANGE = "Pardner cannot change the address now.";
 const NOT_PAIRED = "Pardner could not pair this Mac again. Try again.";
@@ -148,19 +150,17 @@ function RelayVersions() {
   const { relay } = useLink();
   const relays = relaysOf(botsByName(bots, known));
   // A relay row of a bot's copy that runs this relay's version and has a newer one says the same, by hand, in its own row: the notice is
-  // not said twice. A row on another version may be another relay, and the notice stays for this one.
+  // not said twice. A row on another version may be another relay, and the notice stays for this one. A relay too old for the app is
+  // said under State, with the same command: then neither the notice nor this relay's rows say it again.
+  const tooOld = linkWarning(relay)?.update === "relay";
   const rowsSay = relays.some(
     ({ bot, relay: row }) => bot.newer !== undefined && row.version === relay?.version,
   );
-  const behind = rowsSay ? undefined : relayBehind(bots, relay?.version);
+  const behind = tooOld || rowsSay ? undefined : relayBehind(bots, relay?.version);
   return (
     <div className="pd-settings-field">
       <h3>Version</h3>
-      {relay?.version !== undefined && (
-        <p className="pd-devices-muted" data-value="relay-version">
-          Version {relay.version}
-        </p>
-      )}
+      {relay?.version !== undefined && <RelayVersion version={relay.version} />}
       {relay?.silent && (
         <p className="pd-devices-muted" data-value="relay-silent">
           {SILENT}
@@ -174,8 +174,14 @@ function RelayVersions() {
       {relays.length === 0 && relay?.version === undefined && !relay?.silent && (
         <p className="pd-devices-muted">{NO_RELAY}</p>
       )}
-      {relays.map(({ bot, relay }) => (
-        <RelayRow key={`${bot.bot} ${relay.name}`} bot={bot} relay={relay} known={known} />
+      {relays.map(({ bot, relay: row }) => (
+        <RelayRow
+          key={`${bot.bot} ${row.name}`}
+          bot={bot}
+          relay={row}
+          known={known}
+          said={tooOld && row.version === relay?.version}
+        />
       ))}
     </div>
   );
@@ -183,6 +189,7 @@ function RelayVersions() {
 
 export function RelayPane() {
   const { light, reachable, relay } = useLink();
+  const warning = linkWarning(relay);
   const [notPaired, setNotPaired] = useState(false);
   // A pair again that is taken ends the pairing, and the window with it.
   const pairAgain = () =>
@@ -198,12 +205,13 @@ export function RelayPane() {
         <div className="pd-settings-card pd-surface">
           <span
             className="pd-settings-dot"
-            style={{ background: `var(${lightColour(light)})` }}
+            style={{ background: `var(${lightColour(light, warning !== undefined)})` }}
             aria-hidden="true"
           />
           <span className="pd-settings-state">{lightWord(light)}</span>
           {asksPairAgain(light, reachable) && <PairAgain onConfirm={pairAgain} />}
         </div>
+        <LinkNotice warning={warning} />
         {notPaired && <p className="pd-settings-problem">{NOT_PAIRED}</p>}
       </div>
       {relay && (

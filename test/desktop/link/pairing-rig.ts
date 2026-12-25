@@ -259,6 +259,8 @@ export const present = (...bots: number[]) =>
   delivered({ do: "present", bots: bots.map((n) => fill(n)) });
 /** The version the relay reported, as the link delivers it. */
 export const about = (version: string) => delivered({ do: "about", version });
+/** The oldest app the relay said it works with, as the link delivers it. */
+export const minApp = (version: string) => delivered({ do: "min-app", version });
 /** The mark of a relay that did not answer `about`, set or cleared. */
 export const silent = (mark: boolean): RelayEvent => ({ do: "silent", silent: mark });
 export const hexOf = (n: number) => toHex(fill(n));

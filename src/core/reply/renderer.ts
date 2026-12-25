@@ -564,7 +564,7 @@ export class TurnRenderer {
 
   /**
    * The tasks that outlived the nested call that started them since the last call: each is now
-   * an ordinary task of this reply (a line, a running task), which the session records as it
+   * an ordinary task of this reply (a line, a running task), which `ReportWait` records as it
    * does any task it saw start.
    */
   takePromoted(): TaskStarted[] {

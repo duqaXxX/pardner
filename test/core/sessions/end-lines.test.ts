@@ -2,7 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TurnRenderer } from "../../../src/core/reply/renderer.ts";
-import { type EndLine, writeEnds } from "../../../src/core/sessions/session.ts";
+import {
+  type EndLine,
+  inReply,
+  saidByLine,
+  writeEndLines,
+  writeEnds,
+} from "../../../src/core/sessions/end-lines.ts";
 import * as texts from "../../../src/core/texts.ts";
 
 function recorder(): [TurnRenderer, string[]] {
@@ -109,4 +115,28 @@ test("ends with steps reach a renderer that draws none as the joined text", asyn
     },
   );
   assert.deepEqual(written, ["opening one\ntwo"]);
+});
+
+test("the words a command's line says are put back only in a reply that is not the line's", () => {
+  const [holds] = recorder();
+  const [other] = recorder();
+  const words: EndLine = { text: '✓ Background command "c" completed', step: null, card: null };
+  const card = { id: "message-1", agent: null, agentType: "a", title: "Message from a", body: "A" };
+  const end: EndLine = { text: "", step: null, card, said: { line: words, in: holds } };
+  assert.equal(inReply(end, holds), end);
+  assert.deepEqual(inReply(end, other), { ...words, card });
+  assert.deepEqual(inReply(end, null), { ...words, card });
+  assert.equal(inReply(words, other), words);
+});
+
+test("an end its line says writes nothing where the turn is, and has its words in another reply", async () => {
+  const [holds, written] = recorder();
+  const [other] = recorder();
+  const words: EndLine = { text: '✓ Background command "c" completed', step: null, card: null };
+  const said = saidByLine(words, holds);
+  await writeEndLines(holds, [words, said]);
+  assert.deepEqual(written, ['line ✓ Background command "c" completed']);
+  assert.equal(said.text, "");
+  assert.equal(inReply(said, holds), said);
+  assert.deepEqual(inReply(said, other), words);
 });

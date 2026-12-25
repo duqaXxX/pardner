@@ -2,6 +2,8 @@
  * The relay tells an app the version it runs (relay version design 4, security design 5.15): `about` from an
  * active app is answered with an `about-is`, and nothing else is ever answered or sent unasked. The rules
  * are the model's A1 to A5 (`relay version (4)` in `model.test.mjs`); the version's own reading is `version.test.ts`.
+ * A relay whose release declares a minimum app follows the `about-is` of a connection's second `about` with `min-app-is`
+ * (#705, the model's N1 to N3, `min app (#705)`).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -18,14 +20,21 @@ import { platform } from "./support.ts";
 import { enrolled, fill, type Keyed, keyed, person } from "./world.ts";
 
 const VERSION = "0.17.0";
+const MIN_APP = "0.16.0";
 type AboutIs = Extract<Frame, { type: "about-is" }>;
 const answers = (d: Device) => d.sent.filter((f): f is AboutIs => f.type === "about-is");
 
-/** A relay with alice, whose first device is an app served as `me`; `version` is what its start read. */
-async function relayWith(version: string | null = VERSION) {
+/** What a connection was sent about the relay's release, in order. */
+const release = (d: Device) =>
+  d.sent.filter((f) => f.type === "about-is" || f.type === "min-app-is");
+const TOLD_ONCE = [{ type: "about-is", version: VERSION }];
+const TOLD = [...TOLD_ONCE, { type: "min-app-is", version: MIN_APP }];
+
+/** A relay with alice, whose first device is an app served as `me`; `version` and `minApp` are what its start read. */
+async function relayWith(version: string | null = VERSION, minApp: string | null = null) {
   const w = await enrolled();
   await w.flush();
-  const relay = await relayOver(w, {}, undefined, version);
+  const relay = await relayOver(w, {}, undefined, version, minApp);
   const me = await relay.connect().prove(w.alice.first, w.alice);
   const join = async (kind: "app" | "bot") => {
     const key = keyed(kind);
@@ -216,12 +225,72 @@ test("A4 about: a relay that failed closed proves no connection, so it answers n
     limits,
     log: { info: () => {}, warning: () => {}, error: () => {} },
     version: VERSION,
+    minApp: MIN_APP,
     serving: null,
   });
   const session = proofs.session(peer);
   assert.equal(session.frame({ type: "about" }), false);
   assert.equal(closed, true);
   assert.deepEqual(sent, [], "nothing is sent");
+});
+
+test("N1 min app: the first about of a connection is answered with the version alone, the second and each later one with the version then the minimum", async () => {
+  const w = await relayWith(VERSION, MIN_APP);
+  w.me.frame({ type: "about" });
+  await settle();
+  assert.deepEqual(
+    release(w.me),
+    TOLD_ONCE,
+    "an app that asks once is sent no frame it cannot read",
+  );
+  w.me.frame({ type: "about" });
+  await settle();
+  assert.deepEqual(release(w.me), [...TOLD_ONCE, ...TOLD]);
+  w.me.frame({ type: "about" });
+  await settle();
+  assert.deepEqual(release(w.me), [...TOLD_ONCE, ...TOLD, ...TOLD]);
+  assert.equal(w.me.calls.closed, false);
+});
+
+test("N1 min app: the count is the connection's: each of a device's two connections is told at its own second about", async () => {
+  const w = await relayWith(VERSION, MIN_APP);
+  const again = await w.dial(w.alice.first);
+  w.me.frame({ type: "about" });
+  again.frame({ type: "about" });
+  await settle();
+  assert.deepEqual([release(w.me), release(again)], [TOLD_ONCE, TOLD_ONCE]);
+  again.frame({ type: "about" });
+  await settle();
+  assert.deepEqual([release(w.me), release(again)], [TOLD_ONCE, [...TOLD_ONCE, ...TOLD]]);
+});
+
+test("N1 min app: a bot's about and one on a recovery connection are answered with nothing, a minimum declared or not", async () => {
+  const w = await relayWith(VERSION, MIN_APP);
+  const bot = await w.dial(await w.join("bot"));
+  assert.equal(bot.frame({ type: "about" }), false);
+  const rec = await w.connect().recover(keyed(), w.alice);
+  assert.equal(rec.frame({ type: "about" }), false);
+  await settle();
+  assert.deepEqual([release(bot), release(rec)], [[], []]);
+});
+
+test("N1 min app: a device removed in memory before the drain is told neither the version nor the minimum", async () => {
+  const w = await relayWith(VERSION, MIN_APP);
+  const gone = await w.join("app");
+  const goneConn = await w.dial(gone);
+  goneConn.block();
+  goneConn.frame({ type: "about" }); // written: the socket is full from here on
+  goneConn.frame({ type: "about" }); // held by the server
+  await settle();
+  const seen = goneConn.sent.length;
+  const free = hold(w);
+  w.me.frame({ type: "submit", request: 1, kind: 1, ...w.alice.remove(w.log(), gone) });
+  await goneConn.flush();
+  assert.equal(goneConn.frame({ type: "about" }), true, "a third: no close of its own");
+  await settle();
+  assert.deepEqual(goneConn.sent.slice(seen), []);
+  await free();
+  assert.deepEqual(goneConn.sent.slice(seen), [{ type: "refused", reason: 1 }]);
 });
 
 test("A3 about: a relay process answers with the version of the package it runs, read from its package.json", async () => {

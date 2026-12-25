@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { app, BrowserWindow, Menu, type MenuItem, webContents } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
@@ -34,9 +34,9 @@ export default async function (running: Running) {
   };
 
   const open = async (key: string) => {
-    const had = new Set(alive());
+    const since = newWindows();
     await fromMain(`${opening(thread(key))}.then(() => true)`);
-    const made = alive().find((window) => !had.has(window));
+    const [made] = since();
     if (made === undefined) throw new Error("no thread window");
     await waitFor(
       "both pages to load",

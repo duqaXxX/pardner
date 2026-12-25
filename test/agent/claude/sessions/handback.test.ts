@@ -166,7 +166,7 @@ test("a hand-back that comes before its task's end is reported in the same reply
   const body = h.bodies()[0] ?? "";
   assert.equal(body.split(HANDED_BACK).length, 2);
   // The end told after the report is not waited on for a turn of its own.
-  assert.equal(inside(h.session()).injectedExpected, false);
+  assert.equal(inside(h.session()).reports.injectedExpected, false);
 });
 
 test("a turn of the agent's that does nothing leaves an idle session as it was", async (t) => {
@@ -194,9 +194,9 @@ test("a turn that does nothing ends the wait for a task's report", async (t) => 
   const { turn, agentEnds, nothing } = cut();
   const h = await started(t, turn);
   h.clients[0]?.inject(agentEnds);
-  await h.until(() => inside(h.session()).injectedExpected);
+  await h.until(() => inside(h.session()).reports.injectedExpected);
   h.clients[0]?.inject(nothing);
-  await h.until(() => !inside(h.session()).injectedExpected);
+  await h.until(() => !inside(h.session()).reports.injectedExpected);
   await settle(h);
   assert.equal(h.replies().join("\n").includes(texts.named(texts.NO_OUTPUT, NAMES)), false);
   assert.equal(h.bodies().length, 1);

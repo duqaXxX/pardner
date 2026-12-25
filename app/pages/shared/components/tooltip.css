@@ -17,6 +17,8 @@
   color: var(--color-bg);
   font-size: 12px;
   line-height: 16px;
+  /* It may hold a whole sentence, under a control whose own text does not wrap. */
+  white-space: normal;
   overflow-wrap: anywhere;
   transform: translateX(-50%);
   /* Never the pointer's target: a tooltip that is hovered would keep itself open. */

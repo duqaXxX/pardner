@@ -5,18 +5,10 @@ import { test } from "node:test";
 import type { RequestHandler, StartOptions } from "../../../src/agent/seam.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
+import { GatedAgent } from "../../support/gated-agent.ts";
 import { hold, PlainAgent } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
 import { AskingWorld } from "./asking-world.ts";
-
-class GatedAgent extends PlainAgent {
-  gate: AsyncEvent | null = null;
-
-  override async start(options: StartOptions, requests: RequestHandler) {
-    await this.gate?.wait();
-    return super.start(options, requests);
-  }
-}
 
 test("a stop with a turn taken and another in a hold ends the root done", async (t) => {
   const agent = new GatedAgent();
@@ -31,7 +23,10 @@ test("a stop with a turn taken and another in a hold ends the root done", async 
   agent.gate = new AsyncEvent();
   await session.submit("first");
   await settledTurn();
-  assert.ok((session as unknown as { taken: unknown }).taken !== null, "P1 is taken");
+  assert.ok(
+    (session as unknown as { prompts: { taken: unknown } }).prompts.taken !== null,
+    "P1 is taken",
+  );
   const second = world.flows.hold.beforeSending(ref, session, neighbour.session);
   await world.asked(ref, "hold");
   assert.equal(world.state.thread(ref.channel, ref.thread)?.status, "waiting");

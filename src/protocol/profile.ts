@@ -6,6 +6,7 @@
 import { bytesEqual, isRecord, jsonObject, toHex, utf8Length } from "./bytes.ts";
 import { idKey } from "./device-log.ts";
 import {
+  isWalkKind,
   KIND_ARRANGEMENT,
   KIND_CHANNEL_NAME,
   KIND_DEVICE_NAME,
@@ -676,10 +677,6 @@ export function encodePersonProfile(p: PersonProfile): string {
   return content;
 }
 
-/** Kinds 15 and 17 take a body from the copy at `first` alone (sidebar sections design 3.2, person profile design 3.2). */
-const firstCopyOnly = (kind: number): boolean =>
-  kind === KIND_ARRANGEMENT || kind === KIND_PERSON_NAME;
-
 /** A name message's header as `Names` takes it: where it is, what it names, and who sent it. */
 type NameHeader = Pick<MessageHeader, "kind" | "channel" | "sender" | "name">;
 const copyKey = (h: NameHeader): string =>
@@ -736,7 +733,7 @@ export class Names {
     if (!had || position < had.first) {
       // A body taken from a later copy no longer counts, for kinds 15 and 17, where only the first copy's does.
       this.#copies.set(key, {
-        ...(firstCopyOnly(h.kind) ? undefined : had),
+        ...(isWalkKind(h.kind) ? undefined : had),
         kind: h.kind,
         channel: h.channel,
         sender: h.sender,
@@ -756,7 +753,7 @@ export class Names {
     const copy = this.#copies.get(copyKey(h));
     if (!copy) return;
     if (
-      firstCopyOnly(h.kind)
+      isWalkKind(h.kind)
         ? position !== copy.first
         : copy.opened !== undefined && copy.opened < position
     )

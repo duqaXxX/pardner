@@ -304,7 +304,7 @@ test("a stopped task's end closes its reply of a turn the stop cut, then an edit
   const h = memoryHarnessFor(t)({ turns: [items.slice(0, first)] });
   const session = h.session();
   const turn = await session.submit("launch it");
-  await h.until(() => inside(session).runningTaskIds().length > 0);
+  await h.until(() => inside(session).reports.runningTaskIds().length > 0);
   assert.equal(await session.stop(), true);
   assert.deepEqual(h.clients[0]?.stoppedTasks, ["a04b29a98c245a875"]);
   const agent = items.findIndex(
@@ -365,7 +365,7 @@ test("a report expected from a crossed owner query: the turn-end message once th
   const session = h.session();
   const owner = await session.submit("what happened");
   await h.until(() => h.clients.length > 0 && h.clients.at(-1)?.queries.join() === "what happened");
-  inside(session).expectInjectedTurn();
+  inside(session).reports.expectInjectedTurn();
   h.clients[0]?.inject(splitTurns(sdkMessages("tools"))[0] ?? []);
   await owner.done.wait();
   await h.idle();
@@ -471,7 +471,7 @@ test("a reply its report closed while a command runs: the turn-end message when 
   await (await session.submit("start another")).done.wait();
   await settled(h);
   h.clients[0]?.inject([...secondNotice, ...secondReport]);
-  await h.until(() => inside(session).active === null && !inside(session).injectedExpected);
+  await h.until(() => inside(session).active === null && !inside(session).reports.injectedExpected);
   await settled(h);
   assert.ok(session.runningKinds !== "", "the first command still runs");
   assert.ok(

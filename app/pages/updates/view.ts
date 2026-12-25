@@ -64,19 +64,14 @@ export function relayBehind(
     : undefined;
 }
 
-/** The part an update or a warning is about. */
-export type Part =
-  | { readonly is: "bot"; readonly bot: BotVersion }
-  | { readonly is: "app" }
-  /** The connection light: the app and the relay cannot work together. */
-  | { readonly is: "link" };
+/** The part an update is about. */
+export type Part = { readonly is: "bot"; readonly bot: BotVersion } | { readonly is: "app" };
 
 /**
- * Why `part` may not be updated, or why the app and the relay cannot work together: a sentence, or null for nothing against it. A bot is
- * blocked when the app's check of its newer version found another part too old (`compat`, `too-old`); a check that
- * could not settle (`unknown`) is a warning and blocks nothing. The relay's version, from its own `about-is`, is one input of that
- * check. The app has no button of its own yet, and the app and the relay are not judged against each other until the app reads the
- * installed app's declaration.
+ * Why `part` may not be updated: a sentence, or null for nothing against it. A bot is blocked when the app's check of its newer
+ * version found another part too old (`compat`, `too-old`); a check that could not settle (`unknown`) is a warning and blocks
+ * nothing. The relay's version, from its own `about-is`, is one input of that check. Why the app and the relay as they run cannot
+ * work together is `together.ts`'s.
  */
 export const updateBlock = (part: Part): string | null =>
   part.is === "bot" && part.bot.compat?.kind === "too-old" ? part.bot.compat.text : null;

@@ -5,10 +5,10 @@
 import type { SessionEvent } from "../../src/agent/seam.ts";
 import { settledTurn } from "./settle.ts";
 
-export const taskStarted = (
-  taskId: string,
-  extra: Partial<Extract<SessionEvent, { type: "task_started" }>> = {},
-): SessionEvent => ({
+type TaskStarted = Extract<SessionEvent, { type: "task_started" }>;
+type TaskEnded = Extract<SessionEvent, { type: "task_ended" }>;
+
+export const taskStarted = (taskId: string, extra: Partial<TaskStarted> = {}): TaskStarted => ({
   type: "task_started",
   taskId,
   kind: "other",
@@ -22,10 +22,7 @@ export const taskStarted = (
   ...extra,
 });
 
-export const taskEnded = (
-  taskId: string,
-  extra: Partial<Extract<SessionEvent, { type: "task_ended" }>> = {},
-): SessionEvent => ({
+export const taskEnded = (taskId: string, extra: Partial<TaskEnded> = {}): TaskEnded => ({
   type: "task_ended",
   taskId,
   status: "completed",

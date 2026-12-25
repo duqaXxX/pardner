@@ -570,7 +570,9 @@ test("device pairing 3.5.7 enrol goes before the proof until the first served, t
   s.epoch(); // a channel with no epoch is the keeper's to start, which sends a submit after the read
   const enrol = { secret: fill(3), signed: s.alice.genesis.signed, sig: s.alice.genesis.sig };
   const r = rig(s, { enrol });
-  assert.deepEqual(frameTypes(r.connect()).slice(0, 3), ["enrol", "prove-active", "read-light"]);
+  // The two `about`s go between the proof and the first read (#705).
+  const first = ["enrol", "prove-active", "about", "about", "read-light"];
+  assert.deepEqual(frameTypes(r.connect()).slice(0, 5), first);
   r.drop(10);
   assert.deepEqual(frameTypes(r.connect(2000)).slice(0, 2), ["prove-active", "read"]);
 });
@@ -1155,6 +1157,41 @@ test("new channel 3.2 a read back entry 0 drops the pending creation by a write 
   );
 });
 
+test("new channel 3.2 while a channel is being created, it alone takes a message and reads as the person's alone: no other id the reading lacks", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const made = create(r, s);
+  assert.deepEqual(
+    [made.channel, fill(8)].map((id) => r.link.aloneIn(id)),
+    [true, false],
+  );
+  assert.equal(r.link.send(fill(8), draftTo(s), 11), "not-member");
+  post(r, made.channel, draftTo(s), 12);
+});
+
+test("new channel 3.2 the first epoch of an entry 0 read back is asked again in the call that drops it, when the rest's own start was refused while a write was held", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const made = create(r, s);
+  const [entry] = only(made.effects, "submit");
+  assert.ok(entry);
+  r.hold(true);
+  post(r, s.channel, draftTo(s), 11); // its write stays unanswered, so entry 0 is not dropped yet
+  const from = s.wire.items.length;
+  s.wire.put(2, { signed: entry.signed, sig: entry.sig });
+  const placed: Frame[] = [{ type: "result", request: entry.request, code: 0 }];
+  const [start] = epochSubmits(r.give([...placed, ...s.wire.push(from)], 12));
+  assert.ok(start, "the rest starts the first epoch with the write held");
+  const refused: Frame = { type: "result", request: start.request, code: 2 };
+  assert.deepEqual(epochSubmits(r.give([refused], 13)), []);
+  r.hold(false);
+  assert.equal(epochSubmits(r.answer(true, 14)).length, 1);
+});
+
 test("new channel 3.2 a channel is created with a name and no first message: entry 0, the keeper's first epoch and the name, nothing else is sent", () => {
   const s = scene();
   s.epoch();
@@ -1507,6 +1544,51 @@ test("#216 a new incarnation mid-put: the old put sends again and the new one wa
   assert.deepEqual(shares(r.sent(2001)), [], "the new put has written nothing: the bar holds");
 });
 
+test("#216 a relay that serves another incarnation on the same connection mid-put: the chunks of the put sent before move no bar", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, progressDraft(s));
+  answerPut(r, posted.effects, 0, 11);
+  r.sent(11); // the first file's one chunk
+  assert.deepEqual(
+    shares(r.sent(12)),
+    [["waiting", SMALL + 524_288, SMALL + BIG]],
+    "control: a chunk written moves the bar",
+  );
+  s.wire.incarnation = fill(8, 16);
+  r.give([s.wire.served()], 13);
+  const next = r.sent(14);
+  assert.equal(putsOf(next).length, 1, "control: the earlier put still sends");
+  assert.deepEqual(shares(next), []);
+});
+
+test("attachments 3.2 a relay recreated mid-put: the answer to the put sent before starts no other, so each blob goes once more and the message follows", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const posted = post(r, s.channel, fileDraft(s));
+  const [a] = putsOf(posted.effects).map((p) => toHex(p.blob));
+  r.drop(11);
+  s.wire.incarnation = fill(8, 16);
+  const before = r.connect(2000);
+  const own = answerPut(r, before, 0, 2001);
+  const second = answerPut(r, own, 0, 2002);
+  const third = answerPut(r, second, 0, 2003);
+  const blobs = (fx: AppEffect[]) => putsOf(fx).map((p) => toHex(p.blob));
+  assert.deepEqual(
+    [blobs(before), blobs(own)],
+    [[a], [a]],
+    "control: the earlier put, then its own",
+  );
+  assert.equal(blobs(second).length, 1, "control: the second file");
+  assert.notEqual(blobs(second)[0], a);
+  assert.deepEqual(blobs(third), [], "no blob goes a third time");
+  assert.equal(only(third, "submit").filter((f) => f.kind === 4).length, 1);
+});
+
 test("attachments 3.2 a put the link ends unanswered (it stopped) leaves the message waiting, not refused", () => {
   const s = scene();
   s.epoch();
@@ -1619,6 +1701,25 @@ test("attachments 3.2 M1 a result 7 puts the blobs again and sends the same byte
   assert.deepEqual(again.sig, first.sig);
   const twice = r.give(results(done, 7), 16);
   assert.deepEqual([...putsOf(twice), ...only(twice, "submit")], [], "waits for the next rest");
+});
+
+test("attachments 3.2 M1 a blob the relay lacks again after the next rest is put again: the message is not held for good", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const sent = sentWithFiles(r, s);
+  const missing = r.give(results(sent.effects, 7), 13);
+  const done = answerPut(r, answerPut(r, missing, 0, 14), 0, 15);
+  assert.deepEqual(putsOf(r.give(results(done, 7), 16)), [], "control: a second 7 waits");
+  const n = s.wire.items.length;
+  s.wire.put(4, prompt(s, epoch, fill(40, 16), 1));
+  const rested = r.give(s.wire.push(n), 20);
+  assert.equal(only(rested, "submit").length, 1, "control: the same message goes at the rest");
+  assert.deepEqual(
+    putsOf(r.give(results(rested, 7), 21)).map((p) => toHex(p.blob)),
+    [toHex((sent.puts[0] as Sent<"put-blob">).blob)],
+  );
 });
 
 test("attachments 3.2 M1 a result 9 drops the item and tells it as refused", () => {
@@ -1753,6 +1854,25 @@ test("new channel 3.3 results 3 and 4 build the same message again in the next e
   }
 });
 
+test("new channel 3.3 a message answered 3 or 4 with no newer epoch is built in the same one at the next rest, not held for good", () => {
+  for (const code of [3, 4] as const) {
+    const s = scene();
+    const epoch = s.epoch();
+    const r = appRig(s);
+    r.connect();
+    const sent = post(r, s.channel, draftTo(s));
+    assert.deepEqual(only(r.give(results(sent.effects, code), 11), "submit"), []);
+    const n = s.wire.items.length;
+    s.wire.put(4, prompt(s, epoch, fill(40, 16), 1));
+    const [again] = only(r.give(s.wire.push(n), 20), "submit");
+    assert.ok(again, `result ${code}: sent again at the rest`);
+    const decoded = decodeMessage(again.signed);
+    assert.ok(decoded.ok);
+    assert.deepEqual(decoded.value.header.name, sent.name);
+    assert.deepEqual(decoded.value.header.epoch, epoch.id);
+  }
+});
+
 test("new channel 3.3 a result 1 that the package's checks explain drops the item as refused; a result 8 and a result 5 drop it too", () => {
   for (const code of [1, 8, 5] as const) {
     const s = scene();
@@ -1823,6 +1943,50 @@ test("new channel 3.3 a rollover starts the next epoch once, and the mark ends w
   const n = s.wire.items.length;
   s.wire.put(4, prompt(s, first, fill(21, 16), 1));
   assert.deepEqual(epochSubmits(r.give(s.wire.push(n), 20)), []);
+});
+
+// The seam between the sending and the keeper: the mark `roll` leaves is what `owes` answers until the epoch turns.
+test("new channel 3.3 after a rollover nothing is built under that epoch again while its next is pending", () => {
+  const s = scene();
+  const first = s.epoch();
+  let asked = 0;
+  class Spent extends Run {
+    override next(epoch: Bytes): number | undefined {
+      if (!bytesEqual(epoch, first.id)) return super.next(epoch);
+      asked++;
+      return undefined;
+    }
+  }
+  const r = appRig(s, { run: new Spent(platform) });
+  r.connect();
+  post(r, s.channel, draftTo(s));
+  assert.equal(asked, 1);
+  r.link.tick(11);
+  assert.equal(asked, 1);
+});
+
+test("new channel 3.3 a message written after a device is removed waits for the next epoch: nothing goes under the one that device holds", () => {
+  const s = scene();
+  const lost = keyed();
+  s.entry(s.alice.add(s.log, lost));
+  const first = s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const n = s.wire.items.length;
+  s.entry(s.alice.remove(s.log, lost));
+  const starts = r.give(s.wire.push(n), 5);
+  assert.ok(epochSubmits(starts).length, "control: the next epoch is asked, and not read yet");
+  const sent = post(r, s.channel, draftTo(s));
+  assert.deepEqual(only(sent.effects, "submit"), []);
+  assert.equal(itemsOf(r.outWrites.at(-1), s.channel)[0]?.built, undefined, "nor built");
+  const [message] = only(drive(s, r, place(s, r, starts, 12), 13), "submit").filter(
+    (f) => f.kind === 4,
+  );
+  assert.ok(message, "it goes once the next epoch is read");
+  const decoded = decodeMessage(message.signed);
+  assert.ok(decoded.ok);
+  assert.deepEqual(decoded.value.header.name, sent.name);
+  assert.notDeepEqual(decoded.value.header.epoch, first.id);
 });
 
 test("new channel 3.3 an incarnation change gives an item not built the new incarnation and leaves a built one its own", () => {
@@ -2387,7 +2551,8 @@ test("personal space 2.6: a fault an older app stored on the space is dropped at
   assert.equal(r.link.send(talk.id, draftTo(s), 9), "fault");
 });
 
-test("personal space 2.3: a spare takes no message, a fault stored on it is dropped, and its stored items are dropped as not delivered", () => {
+/** The app over a spare of its space that the store holds a fault and one item of. */
+function spared() {
   const s = scene({ space: true });
   s.epoch();
   const spare = addChannel(s, spaceNonce(platform, s.alice.id), "bot");
@@ -2412,6 +2577,11 @@ test("personal space 2.3: a spare takes no message, a fault stored on it is drop
     },
     s.alice.first,
   );
+  return { s, spare, r };
+}
+
+test("personal space 2.3: a spare takes no message, a fault stored on it is dropped, and its stored items are dropped as not delivered", () => {
+  const { s, spare, r } = spared();
   const fx = r.connect();
   assert.deepEqual(only(fx, "submit"), [], "nothing is built or sent into a spare");
   assert.deepEqual(
@@ -4210,7 +4380,7 @@ test("CR-7: the keys go when the relay is another: the history is read again and
 // Deleting from the app (deletion design 3.1, 3.6, 3.8, D7): the app is alice's first device, the bot another of hers.
 const refOf = (by: Keyed, n: number): Reference => ({ device: by.id, name: fill(n, 16) });
 /** A message of `by` put on the wire in `epoch`, each under a counter of its own. */
-function talk(s: Scene, epoch: { id: Bytes; key: Bytes }) {
+function talk(s: Scene, epoch: { id: Bytes; key: Bytes }, channel = s.channel) {
   let counter = 0;
   return (by: Keyed, n: number, over: Partial<MessageHeader> = {}, content = "{}") =>
     s.wire.put(
@@ -4221,7 +4391,7 @@ function talk(s: Scene, epoch: { id: Bytes; key: Bytes }) {
           platform,
           epoch.key,
           {
-            channel: s.channel,
+            channel,
             counter: ++counter,
             epoch: epoch.id,
             sender: by.id,
@@ -4574,12 +4744,15 @@ const putDeletion = (
   s: Scene,
   n: number,
   targets: Reference[],
-  scope: "messages" | "channel" = "messages",
+  {
+    scope = "messages",
+    channel = s.channel,
+  }: { scope?: "messages" | "channel"; channel?: Bytes } = {},
 ) =>
   s.wire.put(
     6,
     signedDeletion(s.bot, {
-      channel: s.channel,
+      channel,
       signerPerson: s.alice.id,
       name: fill(n, 16),
       scope,
@@ -4808,7 +4981,7 @@ test("deletion 3.4 row 9: a channel deleted by another device drops the fault it
   r.give(results([], 0), 1);
   const faulted = appRig(s, { outbox: { pending: null, channels: [], faults: [s.channel] } });
   faulted.connect();
-  putDeletion(s, 60, [], "channel");
+  putDeletion(s, 60, [], { scope: "channel" });
   const fx = faulted.give(s.wire.push(from), 40);
   assert.deepEqual(outboxes(fx).at(-1)?.faults, []);
   assert.deepEqual(
@@ -5970,5 +6143,282 @@ test("bot lights: the app's link asks which bots are connected at its first rest
   assert.deepEqual(
     told.filter((e) => e.do === "deliver"),
     [{ do: "deliver", out: { do: "present", bots } }],
+  );
+});
+
+// What the app link keeps in order, and over a rewind (issue 703): each test holds one line that moving the code could reorder or drop.
+
+test("ORDER accepted: what the relay accepted stays `sent` while another incarnation is read", () => {
+  const s = scene();
+  s.epoch();
+  talk(s, s.epoch())(s.alice.first, 21, { kind: 2, to: s.bot.id });
+  const r = appRig(s);
+  r.connect();
+  const a = post(r, s.channel, draftTo(s, "a"));
+  const said = [
+    fxOf(r.give(results(a.effects, 0), 11), "outbox")
+      .at(-1)
+      ?.items.map((i) => i.state),
+  ];
+  s.wire.incarnation = fill(8, 16);
+  r.answering(false);
+  r.give([s.wire.served(), ...r.stubs(s.wire.read(0))], 12);
+  assert.equal(r.link.loaded, false, "control: the start set is not answered");
+  const b = post(r, s.channel, draftTo(s, "b"), 13);
+  said.push(
+    fxOf(b.effects, "outbox")
+      .at(-1)
+      ?.items.map((i) => i.state),
+  );
+  assert.deepEqual(said, [["sent"], ["sent", "waiting"]]);
+});
+
+test("ORDER storing: a rest's write that fails is not asked again before the next rest", () => {
+  const { s, app, r } = deleting();
+  r.hold(false);
+  post(r, s.channel, {
+    kind: 2,
+    to: s.bot.id,
+    thread: refOf(app, 23),
+    content: JSON.stringify({ text: "more" }),
+  });
+  let asked = 0;
+  r.failWrites(() => ++asked > 0);
+  const from = s.wire.items.length;
+  putDeletion(s, 60, [refOf(app, 23)]);
+  r.chunk(s.wire.push(from), 40);
+  assert.equal(asked, 1);
+});
+
+test("ORDER tried: a seal given before a rewind is given again at loaded, not at the light rest", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  s.entry(s.alice.add(s.log, keyed()));
+  s.wire.put(4, prompt(s, epoch));
+  const r = rig(s);
+  assert.equal(only(r.connect(), "give-seal").length, 1);
+  r.drop(10);
+  s.wire.incarnation = fill(8, 16);
+  r.answering(false);
+  const light = r.connect(2000);
+  assert.equal(r.link.loaded, false, "control: the start set is owed");
+  assert.equal(only(light, "give-seal").length, 0, "not before loaded");
+  assert.equal(only(r.serve(light, 2001), "give-seal").length, 1, "at loaded");
+});
+
+test("ORDER clocks: an epoch's age is counted from its first read, across a rewind", () => {
+  const s = scene();
+  s.epoch();
+  const r = rig(s);
+  assert.equal(epochSubmits(r.connect()).length, 0);
+  r.drop(1);
+  s.wire.incarnation = fill(8, 16);
+  assert.equal(epochSubmits(r.connect(20 * DAY)).length, 0);
+  r.drop(20 * DAY + 1);
+  assert.equal(epochSubmits(r.connect(31 * DAY)).length, 1);
+});
+
+test("ORDER spaceAsked: a space answered 2 is made again under another incarnation that lacks it", () => {
+  const s = scene();
+  s.epoch();
+  const r = rig(s, {}, s.alice.first);
+  const fx = r.connect();
+  assert.equal(entryZeros(fx).length, 1);
+  r.give(results(fx, 2), 5);
+  r.drop(6);
+  assert.equal(entryZeros(r.connect(2000)).length, 0, "not again in this incarnation");
+  r.drop(2001);
+  s.wire.incarnation = fill(8, 16);
+  assert.equal(entryZeros(r.connect(60_000)).length, 1);
+});
+
+test("ORDER swept: a sweep the relay refused is not asked again after a rewind", () => {
+  const gone = fill(70, 16);
+  const { s, app, say, r } = deleting(gone);
+  const kinds6 = (fx: AppEffect[]) => only(fx, "submit").filter((f) => f.kind === 6);
+  const from = s.wire.items.length;
+  say(app, 24, { re: { device: s.bot.id, name: gone } });
+  putDeletion(s, 60, [refOf(app, 23)]);
+  const fx = r.give(s.wire.push(from), 40);
+  assert.equal(kinds6(fx).length, 1, "control: a sweep is sent");
+  r.give(results(fx, 2), 41);
+  r.drop(42);
+  s.wire.incarnation = fill(8, 16);
+  assert.equal(kinds6(r.connect(60_000)).length, 0);
+});
+
+test("ORDER judged: an own tree read back before a rewind is judged after it", () => {
+  const { s, r, late, other } = sectionsRig({ late: true });
+  assert.ok(late);
+  r.connect();
+  const mine = queuedBy(r, NEW("Mine"), 11);
+  pushTree(s, r, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1), 12); // waits for its key, before ours
+  const placed = drive(s, r, mine.effects, 13);
+  assert.equal(
+    lastArrangement(placed)?.notApplied ?? false,
+    false,
+    "control: not judged while one waits",
+  );
+  r.drop(20);
+  const held = s.epochs[0];
+  assert.ok(held);
+  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
+  s.wire.incarnation = fill(8, 16);
+  assert.equal(lastArrangement(r.connect(60_000))?.notApplied, true);
+});
+
+test("ORDER notApplied: a tree told as not applied stays so after a rewind", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const mine = queuedBy(r, NEW("Mine"), 11);
+  pushTree(s, r, treeIn(s, home, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1), 12);
+  assert.equal(lastArrangement(drive(s, r, mine.effects, 13))?.notApplied, true);
+  s.wire.incarnation = fill(8, 16);
+  assert.equal(lastArrangement(r.give([s.wire.served(), ...s.wire.read(0)], 30))?.notApplied, true);
+});
+
+test("ORDER told: a profile, a usage and a name of one chunk are told in this order", () => {
+  const s = scene({ space: true });
+  const home = s.epoch();
+  const r = rig(s);
+  r.connect();
+  const from = s.wire.items.length;
+  s.wire.put(4, nameIn(s, s.channel, home, 16, encodeName(16, "Mac one"), 3));
+  s.wire.put(4, botItem(s, s.channel, home, KIND_USAGE, usageAt(10), 1));
+  s.wire.put(4, profileIn(s, s.channel, home, "mini", 2));
+  const fx = r.chunk(s.wire.push(from), 5);
+  assert.deepEqual(
+    fx.map((e) => e.do).filter((d) => ["profile", "usage", "names"].includes(d)),
+    ["profile", "usage", "names"],
+  );
+});
+
+test("ORDER sweep: at one rest the entries a verdict drops leave before a sweep is queued", () => {
+  const gone = fill(70, 16);
+  const s = scene({ space: true });
+  const other = keyed("app");
+  s.entry(s.alice.add(s.log, other));
+  const late = lateEpoch(s);
+  s.epoch();
+  const talked = addChannel(s, fill(9, 16));
+  const app = s.alice.first;
+  const say = talk(s, talked.epoch(), talked.id);
+  say(app, 21, { kind: 2, to: s.bot.id });
+  say(app, 23);
+  const r = rig(
+    s,
+    {
+      stored: {
+        ids: [],
+        putBack: false,
+        fault: false,
+        fed: [{ channel: talked.id, device: s.bot.id, name: gone }],
+      },
+    },
+    app,
+  );
+  r.connect();
+  const mine = queuedBy(r, NEW("Mine"), 11);
+  const [sent] = only(mine.effects, "submit");
+  assert.ok(sent, "control: the first act is signed and sent");
+  queuedBy(r, NEW("Again"), 12);
+  // Another device's tree, before ours, waits for its key: ours is read back and not judged.
+  let from = s.wire.items.length;
+  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1));
+  s.wire.put(4, { signed: sent.signed, sig: sent.sig });
+  r.chunk(s.wire.push(from), 20);
+  assert.equal(pendingTrees(r).length, 1, "control: the second still stands");
+  r.drop(21);
+  const held = s.epochs[0];
+  assert.ok(held);
+  s.wire.seals = [historySeal(held, other, app, late.epoch.key)];
+  from = s.wire.items.length;
+  say(app, 24, { re: { device: s.bot.id, name: gone } });
+  putDeletion(s, 60, [refOf(app, 23)], { channel: talked.id });
+  const fx = r.connectInOne(60_000, from);
+  assert.equal(pendingTrees(r).length, 0, "control: the second is dropped");
+  assert.ok(targetsOfOutbox(r.outWrites.at(-1), talked.id).length, "control: the sweep is queued");
+  assert.deepEqual(
+    fxOf(fx, "outbox")
+      .slice(0, 2)
+      .map((o) => (bytesEqual(o.channel, s.channel) ? "space" : "channel")),
+    ["space", "channel"],
+  );
+});
+
+test("ORDER loaded: what the rest at loaded settles is told before the states are", () => {
+  const s = scene({ space: true });
+  s.epoch();
+  const r = rig(s, { outbox: { pending: null, channels: [], faults: [s.channel] } }, s.alice.first);
+  const told = r.connect().map((e) => e.do);
+  assert.deepEqual(
+    told.filter((d) => ["loaded", "channel-fault-dropped", "states"].includes(d)),
+    ["loaded", "channel-fault-dropped", "states"],
+  );
+});
+
+test("ORDER starting: an epoch start unanswered under the old incarnation does not hold back the new one's", () => {
+  const s = scene();
+  const r = rig(s);
+  assert.equal(epochSubmits(r.connect()).length, 1, "control: a start is sent, and not answered");
+  s.wire.incarnation = fill(8, 16);
+  // On the same connection: a connection that ends answers its requests itself.
+  const again = r.give([s.wire.served(), ...r.stubs(s.wire.read(0))], 10);
+  assert.equal(epochSubmits(again).length, 1);
+});
+
+test("ORDER spare: a spare's items leave at the rest with its outbox not told again", () => {
+  const { spare, r } = spared();
+  const fx = r.connect();
+  assert.deepEqual(itemsOf(r.outWrites.at(-1), spare.id), [], "control: they leave");
+  assert.deepEqual(
+    fxOf(fx, "outbox")
+      .filter((o) => bytesEqual(o.channel, spare.id))
+      .map((o) => o.items.length),
+    [1],
+    "the start's telling alone",
+  );
+});
+
+test("ORDER reput: a message put again after a 7 asks for no write", () => {
+  const s = scene();
+  s.epoch();
+  const r = appRig(s);
+  r.connect();
+  const sent = sentWithFiles(r, s);
+  const writes = r.outWrites.length;
+  const missing = r.give(results(sent.effects, 7), 13);
+  assert.equal(putsOf(missing).length, 1, "control: put again");
+  assert.equal(r.outWrites.length, writes);
+});
+
+test("ORDER named: entry 0 of the space goes once the write that holds the device's name is answered", () => {
+  const s = scene();
+  s.epoch();
+  const r = rig(s, { ownName: "Mac one" }, s.alice.first);
+  r.hold(true);
+  r.connect();
+  assert.ok(r.outWrites.at(-1)?.space, "control: the space's creation is written first");
+  const named = r.answer(true, 1);
+  assert.deepEqual(
+    r.outWrites.at(-1)?.names?.map((n) => n.kind),
+    [16],
+    "control: the name's write is not answered",
+  );
+  assert.deepEqual(entryZeros(named), []);
+  assert.equal(entryZeros(r.answer(true, 2)).length, 1);
+});
+
+test("ORDER space: at one rest the channel being created is sent before the space", () => {
+  const s = scene();
+  s.epoch();
+  const r = rig(s, {}, s.alice.first);
+  assert.equal(entryZeros(r.connect()).length, 1, "control: the space is sent, and not answered");
+  create(r, s);
+  r.drop(11);
+  const home = spaceNonce(platform, s.alice.id);
+  assert.deepEqual(
+    entryZeros(r.connect(2000)).map((e) => (bytesEqual(e.nonce, home) ? "space" : "channel")),
+    ["channel", "space"],
   );
 });

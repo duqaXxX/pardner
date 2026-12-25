@@ -3,16 +3,13 @@ import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { placeIn } from "../../../../desktop/main/os/window-place.ts";
 import { anyChannel } from "../any-channel.ts";
-import { appWindows, pairWindows } from "../app-windows.ts";
+import { appWindows, newWindows, pairWindows } from "../app-windows.ts";
 import { CONTENT, ID, opening } from "../contents.ts";
 import { ask } from "../drafts.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const others = (had: Set<number>) => BrowserWindow.getAllWindows().filter((w) => !had.has(w.id));
-const ids = () => new Set(BrowserWindow.getAllWindows().map((w) => w.id));
 
 /**
  * Opens every kind of window from the main window's page, and reads off each: where it loaded, its
@@ -25,9 +22,9 @@ export default async function (running: Running) {
   await pairWindows(running);
   await anyChannel();
   for (const [kind, content] of Object.entries(CONTENT)) {
-    const had = ids();
+    const since = newWindows();
     const answer = await ask(main, opening(content));
-    const [window] = others(had);
+    const [window] = since();
     if (window === undefined) {
       opened[kind] = { answer };
       continue;
@@ -79,9 +76,9 @@ export default async function (running: Running) {
 
   /** How many windows an ask of the main page makes. */
   const made = async (script: string) => {
-    const had = ids();
+    const since = newWindows();
     await ask(main, script);
-    return others(had);
+    return since();
   };
 
   // A file's, a table's and a New issue window are raised by a second ask for what they show.
@@ -216,10 +213,10 @@ export default async function (running: Running) {
     { is: "edit-bot", bot: "02".repeat(32) },
     { is: "settings", channel: "0a".repeat(32) },
   ] as const) {
-    const had = ids();
+    const since = newWindows();
     const content = { kind: "form", form };
     await ask(main, `host.openWindow(${JSON.stringify({ content })})`);
-    const [window] = others(had);
+    const [window] = since();
     if (window === undefined) continue;
     const opened = window.getContentSize();
     await ask(window, "host.fitWindow({ height: 210 })");

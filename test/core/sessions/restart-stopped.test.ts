@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import type { RequestHandler, SessionEvent, StartOptions } from "../../../src/agent/seam.ts";
+import type { SessionEvent } from "../../../src/agent/seam.ts";
 import { hold, PLAIN_CAPABILITIES, PlainAgent, say } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
 import { AskingWorld } from "../flows/asking-world.ts";
@@ -17,7 +17,7 @@ async function until(what: string, holds: () => boolean): Promise<void> {
   assert.fail(`never: ${what}`);
 }
 
-/** Runs subagents in the background and says which live; `interrupting` runs before an interrupt. */
+/** Runs subagents in the background and says which live. */
 class Declaring extends PlainAgent {
   override readonly capabilities = {
     ...PLAIN_CAPABILITIES,
@@ -27,17 +27,6 @@ class Declaring extends PlainAgent {
     foldedNotifications: true,
     declaredTasks: true,
   };
-  interrupting: (() => Promise<void>) | null = null;
-
-  override async start(options: StartOptions, requests: RequestHandler) {
-    const session = await super.start(options, requests);
-    const interrupt = session.interrupt.bind(session);
-    session.interrupt = async () => {
-      await this.interrupting?.();
-      await interrupt();
-    };
-    return session;
-  }
 }
 
 const STARTED = {
@@ -75,6 +64,10 @@ const REPORT_DUE = {
 } as const;
 
 const live = (...taskIds: string[]): SessionEvent => ({ type: "tasks_live", taskIds });
+
+/** Whether a task's notification is still counted on, as the session's report wait tells it. */
+const reporting = (session: object): boolean =>
+  (session as { reports: { readonly reporting: boolean } }).reports.reporting;
 
 /** A thread whose turn holds, with a subagent in the background. */
 async function working(t: TestContext) {
@@ -146,7 +139,7 @@ test("a stopped task whose report was due leaves nothing to mark", async (t) => 
     const { world, session, process, released, stop, mark } = await working(t);
     if (said) process().emit(live());
     process().emit(REPORT_DUE);
-    await until("its report is due", () => session.reporting);
+    await until("its report is due", () => reporting(session));
     await stop();
     await released();
     world.sessions.markCut();
@@ -159,8 +152,8 @@ test("a subagent the owner's stop met as it ended, and which goes on later under
   for (const when of ["idle, its report due", "as the turn is interrupted"]) {
     const { agent, world, session, process, held, runs, released, stop, mark } = await working(t);
     if (when === "as the turn is interrupted") {
-      agent.interrupting = async () => {
-        agent.interrupting = null;
+      agent.beforeInterrupt = async () => {
+        agent.beforeInterrupt = null;
         process().emit(ENDED);
         process().emit(live());
         await until("its end is read", () => !session.workingAside);
@@ -170,7 +163,7 @@ test("a subagent the owner's stop met as it ended, and which goes on later under
     } else {
       await released();
       process().emit(REPORT_DUE);
-      await until("its report is due", () => session.reporting);
+      await until("its report is due", () => reporting(session));
       await stop();
     }
     await held("continue that agent", "msg-3");
@@ -186,7 +179,7 @@ test("a thread stops reading as working once the agent says that no task lives, 
   await released();
   process().emit(REPORT_DUE);
   process().emit(live());
-  await until("its report is due", () => session.reporting);
+  await until("its report is due", () => reporting(session));
   await until("the thread reads as not working", () => !session.workingAside);
-  assert.equal(session.reporting, true);
+  assert.equal(reporting(session), true);
 });

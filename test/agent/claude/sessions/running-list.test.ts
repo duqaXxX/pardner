@@ -20,6 +20,7 @@ import {
   isReport,
   renamedBackground,
   replyCount,
+  runningList,
   splitBackground,
   splitNestedBackground,
   turnEnds,
@@ -125,18 +126,18 @@ test("two commands: a line each, in the order they started, and one end takes it
   assert.equal(linesOf(list).length, 2);
   // The recordings give both commands one description: tell them apart as the session stores
   // them (`recordTask` keeps `[kind, description]`), keeping the order they started in.
-  const tasks = inside(session).tasks;
+  const tasks = inside(session).book.tasks;
   tasks.set("bny2rux7d", ["command", "first sleeper"]);
   tasks.set("bc41other", ["command", "second sleeper"]);
   // A reply is registered for a task when its turn closes, a nested task's at its start: the
   // map of replies can hold the tasks in another order than they started in. Put it so.
-  const replies = inside(session).taskReplies;
+  const replies = inside(session).reports.taskReplies;
   const firstReply = replies.get("bny2rux7d");
   assert.ok(firstReply !== undefined);
   replies.delete("bny2rux7d");
   replies.set("bny2rux7d", firstReply);
   assert.deepEqual([...replies.keys()], ["bc41other", "bny2rux7d"]);
-  inside(session).showRunning();
+  inside(session).reports.showRunning();
   await h.until(() => linesOf(lastList(h)).includes("first sleeper"));
   assert.deepEqual(linesOf(lastList(h)), ["first sleeper", "second sleeper"]);
   h.clients[0]?.inject(notice); // A ends
@@ -155,18 +156,18 @@ test("a long description is cut to one line of 80, and a task with none shows it
   await (await session.submit("start A")).done.wait();
   await (await session.submit("start B")).done.wait();
   await h.until(() => holders(h).join() === "1");
-  const tasks = inside(session).tasks;
+  const tasks = inside(session).book.tasks;
   tasks.set("bny2rux7d", ["command", `${"long ".repeat(40)}end`]);
   tasks.set("bc41other", ["subagent", ""]);
-  const fallback = inside(session).taskReplies.get("bc41other")?.taskTitle("bc41other");
+  const fallback = inside(session).reports.taskReplies.get("bc41other")?.taskTitle("bc41other");
   assert.ok(typeof fallback === "string" && fallback !== "", "the reply has a title for the task");
-  const shown = inside(session).runningList();
+  const shown = runningList(session);
   assert.equal(shown?.lines.length, 2);
   const cut = shown?.lines[0]?.text ?? "";
   assert.ok(cut.length <= 80 && cut.startsWith("long long"));
   assert.ok(!cut.includes("end"), "the description is cut");
   assert.equal(shown?.lines[1]?.text, fallback);
-  inside(session).showRunning();
+  inside(session).reports.showRunning();
   await h.until(() => linesOf(lastList(h)).includes(String(fallback)));
 });
 
@@ -222,7 +223,7 @@ test("a report turn opened below the owner's message: the list sits under the pr
   // Sent at once; the report turn comes first and the agent answers the prompt after it.
   await h.until(() => h.clients[0]?.queries.length === 3);
   h.clients[0]?.inject(injected);
-  await h.until(() => inside(session).active === null && inside(session).sent.length === 1);
+  await h.until(() => inside(session).active === null && inside(session).prompts.sent.length === 1);
   h.clients[0]?.answer(answer);
   await prompt.done.wait();
   await h.until(() => inside(session).active === null);
@@ -253,11 +254,11 @@ test("a task with no description and an empty title shows its id", async (t) => 
   const session = h.session();
   await (await session.submit("start A")).done.wait();
   await h.until(() => holders(h).join() === "0");
-  inside(session).tasks.set("bny2rux7d", ["command", ""]);
-  const renderer = inside(session).taskReplies.get("bny2rux7d");
+  inside(session).book.tasks.set("bny2rux7d", ["command", ""]);
+  const renderer = inside(session).reports.taskReplies.get("bny2rux7d");
   assert.ok(renderer !== undefined);
   t.mock.method(renderer, "taskTitle", () => "");
-  assert.deepEqual(inside(session).runningList()?.lines, [{ text: "bny2rux7d", agent: null }]);
+  assert.deepEqual(runningList(session)?.lines, [{ text: "bny2rux7d", agent: null }]);
 });
 
 // A background subagent's own calls arrive while it runs, after its turn has ended too
@@ -281,13 +282,13 @@ test("a subagent left in the background shows its start, its count of calls and 
   await (await session.submit("launch it")).done.wait();
   await h.until(() => holders(h).length === 1);
   // Before its first call the line has no step.
-  assert.equal(inside(session).runningList()?.lines[0]?.agent, null);
+  assert.equal(runningList(session)?.lines[0]?.agent, null);
   await h.clock.advance(7);
   h.clients[0]?.inject([call]);
-  await h.until(() => inside(session).runningList()?.lines[0]?.agent !== null);
+  await h.until(() => runningList(session)?.lines[0]?.agent !== null);
   // The recorded call is a Bash one with a description: the thread's words for it. The time is
   // the agent's start, which the chat words as how long ago it was.
-  assert.deepEqual(inside(session).runningList()?.lines[0]?.agent, {
+  assert.deepEqual(runningList(session)?.lines[0]?.agent, {
     since: launched,
     calls: 1,
     step: "Wait 15 seconds",
@@ -296,7 +297,7 @@ test("a subagent left in the background shows its start, its count of calls and 
   await h.clock.advance(15);
   h.clients[0]?.inject([result]);
   await h.sleep(0.2);
-  assert.deepEqual(inside(session).runningList()?.lines[0]?.agent, {
+  assert.deepEqual(runningList(session)?.lines[0]?.agent, {
     since: launched,
     calls: 1,
     step: "Wait 15 seconds",
@@ -304,9 +305,9 @@ test("a subagent left in the background shows its start, its count of calls and 
   // The agent's end takes the line, and what was kept for its step, away.
   h.clients[0]?.inject(items.slice(first + 1).filter((item) => item !== call && item !== result));
   await h.until(() => session.idle && holders(h).length === 0, 3.0);
-  assert.equal(inside(session).runningList(), null);
-  assert.equal(inside(session).agentCalls.size, 0);
-  assert.equal(inside(session).steps.size, 0);
+  assert.equal(runningList(session), null);
+  assert.equal(inside(session).book.agentCalls.size, 0);
+  assert.equal(inside(session).book.steps.size, 0);
 });
 
 test("a call of an agent nested in the subagent is not its step", async (t) => {
@@ -321,10 +322,10 @@ test("a call of an agent nested in the subagent is not its step", async (t) => {
   nested.parent_tool_use_id = "toolu_nested";
   h.clients[0]?.inject([{ record: nested }]);
   await h.sleep(0.2);
-  assert.equal(inside(session).runningList()?.lines[0]?.agent, null);
+  assert.equal(runningList(session)?.lines[0]?.agent, null);
   h.clients[0]?.inject([call]);
-  await h.until(() => inside(session).runningList()?.lines[0]?.agent !== null);
-  assert.equal(inside(session).runningList()?.lines[0]?.agent?.calls, 1);
+  await h.until(() => runningList(session)?.lines[0]?.agent !== null);
+  assert.equal(runningList(session)?.lines[0]?.agent?.calls, 1);
 });
 
 test("a subagent's call to an MCP tool is its step in the terminal's words", async (t) => {
@@ -341,11 +342,8 @@ test("a subagent's call to an MCP tool is its step in the terminal's words", asy
   block.name = "mcp__claude_ai_Example_Docs__batch";
   block.input = {};
   h.clients[0]?.inject([{ record: mcp }]);
-  await h.until(() => inside(session).runningList()?.lines[0]?.agent !== null);
-  assert.equal(
-    inside(session).runningList()?.lines[0]?.agent?.step,
-    "claude.ai Example Docs - batch (MCP)",
-  );
+  await h.until(() => runningList(session)?.lines[0]?.agent !== null);
+  assert.equal(runningList(session)?.lines[0]?.agent?.step, "claude.ai Example Docs - batch (MCP)");
 });
 
 test("a command's line has no step", async (t) => {
@@ -355,9 +353,7 @@ test("a command's line has no step", async (t) => {
   await (await session.submit("start it")).done.wait();
   await h.until(() => holders(h).length === 1);
   assert.deepEqual(
-    inside(session)
-      .runningList()
-      ?.lines.map((line) => line.agent),
+    runningList(session)?.lines.map((line) => line.agent),
     [null],
   );
 });

@@ -12,7 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { cutAt } from "../../../src/core/reply/words.ts";
-import { PlaceComposer, PlacePending } from "../composer/view/place.tsx";
+import { PlaceComposer } from "../composer/view/place.tsx";
 import type { Agents } from "../panels/agent/view.tsx";
 import { createExchange } from "../panels/exchange/exchange.ts";
 import { namedChannel } from "../panels/exchange/panels-channel.ts";
@@ -155,8 +155,14 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
     addEventListener("pagehide", stop);
     return () => removeEventListener("pagehide", stop);
   }, [panels, viewer]);
-  const { card, stores, notes, composers, files, presence, opens, openReply, menus } =
-    useThreadWiring({ host, reading, link: shell.link, viewer, deletions, marks: shell.marks });
+  const { stores, composers, panelOf } = useThreadWiring({
+    host,
+    reading,
+    link: shell.link,
+    viewer,
+    deletions,
+    marks: shell.marks,
+  });
   const viewed = useSyncExternalStore(viewer.subscribe, viewer.get);
   const { target, take } = useWantedRow(shell, subject, wanted);
   const open = useReadingValue(reading, (read) =>
@@ -198,22 +204,11 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
         {open === undefined && <div className="pd-thread-drag" />}
         {open !== undefined && (
           <ThreadPanel
-            reading={reading}
-            channel={channel}
-            thread={open}
-            presence={presence}
-            files={files}
-            opens={opens}
-            menus={menus}
-            notes={notes}
-            onOpenReply={openReply}
+            {...panelOf({ channel, thread: open })}
             agents={agents}
             onAgent={setAgentShown}
-            card={card}
-            stop={composers.stop}
             target={target}
             onTaken={take}
-            pending={<PlacePending composers={composers} stores={stores} place={place} />}
             composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
             onAttach={() => void host.attachThread().catch(() => {})}
             {...(caption && { caption })}

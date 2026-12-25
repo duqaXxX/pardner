@@ -325,6 +325,17 @@ test("a file's window opened again shows the new copy in the same window", async
   assert.deepEqual(outcome.result, { windows: 1, raises: 1, body: "second", held: null });
 });
 
+test("the end of the pairing tells every window's end before the first goes, a thread's among them, in the order they were opened", async () => {
+  const outcome = await runScenario({
+    name: "windows-pairing-end",
+    options: { pages: pagesOfEveryKind() },
+  });
+  assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
+  // Each is told twice: before any window goes, and as its own goes.
+  const order = ["reply", "thread", "table"];
+  assert.deepEqual(outcome.result, { before: [], ended: [...order, ...order] });
+});
+
 test("the end of the pairing closes the windows that hold a copy of their own, New issue, Settings and the form too, and a starting link closes none", async () => {
   const outcome = await runScenario({
     name: "windows-unpair",

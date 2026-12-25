@@ -1068,6 +1068,162 @@ test("a /model word in PB sends the agent no bypass", LIMIT, async (t) => {
   assert.deepEqual(settings(w).mode, "plan");
 });
 
+// --- The plan a start asks for is over, set or refused, in the stretch that reads the agent's
+// answer. A `/stop` a few microtasks after that answer shows it: the counts are those of the code
+// before the split, and one wait added on the way moves them by one.
+
+/** Runs `then` once `ticks` microtasks have run. */
+function afterTicks(ticks: number, then: () => void): void {
+  let chain = Promise.resolve();
+  for (let tick = 0; tick < ticks; tick += 1) chain = chain.then(() => {});
+  void chain.then(then);
+}
+
+/**
+ * A thread that starts in plan, the plan call held and then answered or refused, and `/stop` typed
+ * `ticks` microtasks after: the first line of each message the thread shows.
+ */
+async function stoppedAfterPlanCall(t: TestContext, refused: boolean, ticks: number) {
+  const agent = new ModeAgent({ plan: true, reports: true });
+  const gate = new AsyncEvent();
+  agent.gates.setPermissionMode = gate;
+  if (refused) agent.modeFails.set(PLAN_MODE, new Error("refused"));
+  t.after(() => agent.openGates());
+  const world = await HoldWorld.make(t, { agent });
+  world.useDefaults({ mode: "plan" });
+  const start = agent.start.bind(agent);
+  agent.start = async (options, requests) => {
+    const session = await start(options, requests);
+    const set = session.setPermissionMode.bind(session);
+    session.setPermissionMode = (mode) => {
+      const answered = set(mode);
+      const stop = () => afterTicks(ticks, () => void world.says("/stop", "thread-1"));
+      void answered.then(stop, stop);
+      return answered;
+    };
+    return session;
+  };
+  const first = world.says("first").catch(() => {});
+  await until("plan is asked", () => agent.recorded[0]?.modes.length === 1);
+  await world.settle();
+  gate.set();
+  await first;
+  await world.settle();
+  const shown = world.shown({ channel: world.channel, thread: "thread-1" });
+  return shown.map((text) => text.split("\n")[0]);
+}
+
+test(
+  "a /stop after a start's plan is set finds the start over as soon as it did",
+  LIMIT,
+  async (t) => {
+    assert.deepEqual(await stoppedAfterPlanCall(t, false, 5), ["first", "/stop", texts.NOT_SENT]);
+    assert.deepEqual(await stoppedAfterPlanCall(t, false, 6), [
+      "first",
+      "/stop",
+      fill(texts.NOT_SENT_ONE, { because: texts.BECAUSE_OWNER_STOPPED }),
+    ]);
+  },
+);
+
+test(
+  "a /stop after a start's plan is refused finds the start undone as soon as it did",
+  LIMIT,
+  async (t) => {
+    assert.deepEqual(await stoppedAfterPlanCall(t, true, 16), ["first", "/stop", texts.NOT_SENT]);
+    assert.deepEqual(await stoppedAfterPlanCall(t, true, 17), [
+      "first",
+      "/stop",
+      fill(say_(texts.ERROR_REPLY), { error: "Error" }),
+    ]);
+  },
+);
+
+test(
+  "a start whose plan is refused puts its wait for bypass back before it is undone",
+  LIMIT,
+  async (t) => {
+    const agent = new ModeAgent({ plan: true });
+    agent.native = BYPASS_MODE;
+    const gate = new AsyncEvent();
+    agent.gates.setPermissionMode = gate;
+    agent.modeFails.set(PLAN_MODE, new Error("refused"));
+    t.after(() => agent.openGates());
+    const world = await HoldWorld.make(t, { agent });
+    world.useDefaults({ mode: "plan" });
+    const first = world.says("first").catch(() => {});
+    await until("plan is asked", () => agent.recorded[0]?.modes.length === 1);
+    const session = world.session({ channel: world.channel, thread: "thread-1" });
+    assert.equal(session.bypassAfterPlan, true, "precondition: the folder's bypass waits");
+    // The start's undo may stop short, so nothing of the wait is left to it.
+    const waiting: boolean[] = [];
+    session.forgetSetup = async () => {
+      waiting.push(session.bypassAfterPlan);
+    };
+    gate.set();
+    await first;
+    assert.equal(waiting.at(-1), false);
+  },
+);
+
+// --- A word's reply reads the session in the stretch after the word's own. A report the session
+// reads late must still find the reply written: one wait added anywhere in between changes what
+// the owner is told.
+
+/** The lines on the two switches that the thread shows, in order. */
+const switchLines = ({ world, ref }: World) =>
+  world.shown(ref).filter((text) => /^(Plan |Bypass |Plain kept )/.test(text));
+
+/**
+ * The owner sends `text` while the agent holds its mode call. The answer comes, and `behind`
+ * microtasks after it a report, read late, that the agent is still in its default mode: as close
+ * behind as the reply can still be written first.
+ */
+async function answeredBeforeAReport({ agent, world, ref }: World, text: string, behind: number) {
+  const gate = new AsyncEvent();
+  agent.gates.setPermissionMode = gate;
+  const asked = () => agent.recorded[0]?.modes.length ?? 0;
+  const before = asked();
+  const said = world.says(text, ref.thread);
+  await until("the mode is asked", () => asked() > before);
+  gate.set();
+  for (let tick = 0; tick < behind; tick += 1) await Promise.resolve();
+  agent.movesItself(DEFAULT_MODE);
+  await said;
+  await world.settle();
+}
+
+test("/plan says plan is on where a report read late comes with the answer", LIMIT, async (t) => {
+  const made = await thread(t, { reports: false });
+  await card(made);
+  await answeredBeforeAReport(made, "/plan on", 1);
+  assert.deepEqual(switchLines(made), [say_(texts.PLAN_ON_THREAD)]);
+});
+
+test(
+  "/bypass-permissions says bypass is on where a report read late comes with the answer",
+  LIMIT,
+  async (t) => {
+    const made = await thread(t, { reports: false });
+    await answeredBeforeAReport(made, "/bypass-permissions on", 2);
+    assert.deepEqual(switchLines(made), [texts.BYPASS_ON_THREAD]);
+  },
+);
+
+test("/plan off has the last word over modes the agent said before it asked", LIMIT, async (t) => {
+  const made = await thread(t, { reports: false });
+  await word(made, "/plan on");
+  const { agent, world, ref } = made;
+  // Two reports wait to be read as the word arrives: both are taken before the agent is asked.
+  const off = world.chat.as(OWNER).says(world.channel, "/plan off", { thread: ref.thread });
+  agent.movesItself(BYPASS_MODE);
+  agent.movesItself(BYPASS_MODE);
+  await off;
+  await world.settle();
+  assert.equal(world.shown(ref).at(-1), texts.PLAN_OFF_THREAD);
+  assert.equal(world.sessions.get(ref.channel, ref.thread)?.mode, DEFAULT_MODE);
+});
+
 // --- The words.
 
 test("the new lines name the agent and say what each switch does", () => {

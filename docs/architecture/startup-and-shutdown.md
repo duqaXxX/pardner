@@ -128,7 +128,7 @@ text, since it can quote a message; the daemon logs the states of the connection
   marked the thread names its kind in the prompt that takes the work up, and any other restart that
   cut work leaves the root's ❌.
 - The signal names no sender, and the session that sent it has a turn running when it arrives. Every
-  session with a turn running then gets `ThreadSession.mayHaveOrderedRestart`. A background task it
+  session with a turn running then gets `TaskBook.mayHaveOrderedRestart`. A background task it
   starts after the signal, most likely its own wait for the new process, which could only end once
   this one has exited, is left out of `ThreadSession.restartReady` (the idle test the drain uses)
   and of the restart wait line. The drain still waits for that session's turn and for every other
@@ -158,7 +158,7 @@ process before it settles the open requests, the step `/terminal` uses
 (`ThreadSession.endProcessThenSettle`): a live process would take the denial for the owner's refusal.
 Its running reply ends with `pardner restarted: the work goes on below.`, no end of work is written,
 and the thread is told no line that plan mode ended. A turn that ends while the chat still sends is
-answered and the mark follows it (`ThreadSession.judgeMark`): it keeps the background work alone, or
+answered and the mark follows it (`RestartMarks.judgeMark`): it keeps the background work alone, or
 goes. A turn can also begin there, from a prompt sent before the marks: right before the chat stops,
 `SessionManager.keepMarks` judges every thread once more and writes what is at work then, and from
 that point the marks no longer change. A mark this stop wrote keeps its devices and its plan mode. A
@@ -170,12 +170,12 @@ while the daemon was away (`src/core/flows/after-restart.ts`). For each marked t
 `ChatProvider.resume`, which refuses or returns `handled`, then sends the thread
 `texts.RESTART_PROMPT` through the path of a message of the owner's, without waiting for it, so that
 a thread that waits for an answer holds no other. The mark is removed when the prompt reaches the
-agent (`ThreadSession.markSent`), and the cut messages are answered when that turn ends
+agent (`RestartMarks.markSent`), and the cut messages are answered when that turn ends
 (`Turn.end`). An expired login fails that turn and not the start, so a turn it fails with no call
 and no word of the agent's gives the mark back and leaves the messages cut; any other failed turn
 keeps the mark spent, so that a turn that brings the bot down is not resumed again. A mark with plan mode puts plan and the waiting bypass back on the new process before
 the send; the `planLost` line the chat asked for is kept, and told only if the mark goes with nothing
-sent (`ThreadSession.dropMark`). A chat with no `resume` gets no mark: its threads end as with any
+sent (`RestartMarks.dropMark`). A chat with no `resume` gets no mark: its threads end as with any
 restart.
 
 A listener or a flow that was in flight when the stop ended goes on at its next step, since Node

@@ -82,7 +82,7 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ## The Electron app's Relay pane shows the relay, changes its address and offers to pair again
 
-- Test suite: `test/desktop/settings/relay.window.ts`, `test/desktop/settings/about.window.ts`, `test/desktop/link/pairing-address.test.ts`, `test/desktop/link/pairing-light.test.ts`, `test/desktop/updates/view.test.ts`, `test/protocol/link.test.ts`
+- Test suite: `test/desktop/settings/relay.window.ts`, `test/desktop/settings/about.window.ts`, `test/desktop/updates/together.test.ts`, `test/desktop/link/pairing-address.test.ts`, `test/desktop/link/pairing-light.test.ts`, `test/desktop/updates/view.test.ts`, `test/protocol/link.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -95,12 +95,15 @@ and when its window takes the focus again, so no line shows before a first notif
   `Enter host:port, with a port from 1 to 65535. No scheme, no path.`, and a change that cannot be made with
   `Pardner cannot change the address now.` Choosing another pane drops the edit.
 - `State` is the connection light's word: `Connected`, `Reconnecting…`, `Not connected` or `Other relay key`.
+- While the app and the relay cannot work together, [the sentence that says which to update](../setup/updating.md#what-a-release-declares)
+  shows under `State`, its command as code, and a connected dot takes the waiting colour. With the relay too old, the pane leaves out
+  the two lines below that name the same command: the one of a relay behind the bots, and the one of a relay row on this relay's version.
 - While another key answers and no dial has reached the relay, `Pair again…` asks the question of
   [the main window's bar](desktop-sidebar.md#the-electron-app-says-when-the-relay-answers-with-another-key-and-offers-to-pair-again).
   If the Mac cannot be paired again then, the pane says `Pardner could not pair this Mac again. Try again.`
 - `Relay key` is shown whole, with `Copy`. It cannot be changed here.
-- `Version` shows `Version <v>`, the version the relay reported when the app asked, and nothing stored: the app asks at the first rest of each
-  connection. A relay that did not answer shows `The relay does not report its version.` until a connection of the app ends outside that
+- `Version` shows `Version <v>`, the version the relay reported when the app asked, and nothing stored: the app asks just before the first read of
+  each connection. A relay that did not answer shows `The relay does not report its version.` until a connection of the app ends outside that
   wait; an older relay closes the connection on the question, so the mark comes back with each reconnection to it.
   When a bot that carries no commit mark is on a version above the relay's, or knows of one (the highest of its newer version, else its own),
   the line ``A bot is on or can update to <version>, and the relay is on <version>. A relay is updated by hand, on the machine that runs it, with `pardner update`.`` follows, unless a relay row below, on the relay's version, already says a relay is updated by hand. No such bot, no line.
@@ -225,7 +228,7 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ## The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot
 
-- Test suite: `test/desktop/settings/about.window.ts`, `test/desktop/updates/answer.test.ts`, `test/desktop/updates/compat.test.ts`, `test/desktop/updates/model.test.ts`, `test/desktop/updates/view.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/panels/exchange.test.ts`, `test/desktop/handlers.test.ts`, `test/desktop/update/updater.test.ts`, `test/desktop/update/swap.test.ts`
+- Test suite: `test/desktop/settings/about.window.ts`, `test/desktop/updates/together.test.ts`, `test/desktop/updates/answer.test.ts`, `test/desktop/updates/compat.test.ts`, `test/desktop/updates/model.test.ts`, `test/desktop/updates/view.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/panels/exchange.test.ts`, `test/desktop/handlers.test.ts`, `test/desktop/update/updater.test.ts`, `test/desktop/update/swap.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: `Update` against a real bot on an older version, through its install, restart and the light turning green again, and `Update` of the app itself from a signed release, through its swap and launch; none has been tried yet
@@ -235,7 +238,10 @@ and when its window takes the focus again, so no line shows before a first notif
 - `About` lists `This app` with its version, `Bots` with one row for each bot, by name (its version and, when a newer one
   is out, `, <newer> is out`), and `Relays` with each relay service that runs from a bot's copy, as that bot reports it,
   in the same order (its version, and the sentence above when a newer one is out; never an `Update` button).
-  With no report the pane says `No bot reports a relay that runs from its copy, so the version of the relay is not known here.`
+  With no such row the pane says `Version <v>`, the version of the relay this Mac talks to, and while that is not known either,
+  `No bot reports a relay that runs from its copy, so the version of the relay is not known here.`
+- While the app and the relay cannot work together, `This app` also says [why, and which to update](../setup/updating.md#what-a-release-declares),
+  its command as code. The app's own `Update`, the bots and the relay rows stay as they are.
 - A part with no known version shows `unknown`. A development build shows its commit, `0.18.0 (dev abc1234)`, and has no
   `Update`; so does a development app, which carries the commit it was packed from (a release app carries none). An update that is outside the chat for the bot's copy shows the bot's sentence and no `Update`.
 - Before `Update` is drawn, the app judges what the newer version [declares it needs](../setup/updating.md#what-a-release-declares) of the

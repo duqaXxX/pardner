@@ -39,19 +39,19 @@ The sections of this page:
 - A background task that finishes between turns sends its notification while the session is idle,
   then Claude Code starts a turn of its own to report it. That turn renders into the reply that
   started the task only while that reply is the last thing in the thread
-  (`ThreadSession.openingTarget`, keyed by the task id through `ThreadSession.taskReplies`),
-  appended after that reply's own body with one end per task it reports (a step where the reply draws them, as [Finished steps and the daemon's notices](rendering-and-approvals.md#finished-steps-and-the-daemons-notices) says; else the line described here), the tasks that had ended when the agent began the turn (a `session_started` with no prompt queued sets their lines aside; a task that ends after it waits for the next report), as the terminal prints it (`ThreadSession.endedLine`), except for a command that has a line in the reply that started it (the line closes in place and the app writes its time on it, with `failed` on a failed one, so its end line is an entry with no words that still names the reply, and keeps the words in `EndLine.said`: a report that renders into another reply than the one that holds the line gets them back, before the agent's words, because the line is out of sight there; the turn of a message of the owner's that waits while the command ends writes them first in its reply, from `endedAhead`): a command's notification
+  (`ReportWait.openingTarget`, keyed by the task id through `ReportWait.taskReplies`),
+  appended after that reply's own body with one end per task it reports (a step where the reply draws them, as [Finished steps and the daemon's notices](rendering-and-approvals.md#finished-steps-and-the-daemons-notices) says; else the line described here), the tasks that had ended when the agent began the turn (a `session_started` with no prompt queued sets their lines aside; a task that ends after it waits for the next report), as the terminal prints it (`TaskBook.endedLine`), except for a command that has a line in the reply that started it (the line closes in place and the app writes its time on it, with `failed` on a failed one, so its end line is an entry with no words that still names the reply, and keeps the words in `EndLine.said`: a report that renders into another reply than the one that holds the line gets them back, before the agent's words, because the line is out of sight there; the turn of a message of the owner's that waits while the command ends writes them first in its reply, from `endedAhead`): a command's notification
   `summary`, which already reads `Background command "..." completed (exit code 0)`, or
   `Agent "<description>" finished` built from the task's `task_started` event, since an agent's
-  `summary` can be its result or a note for the model, except for an agent that failed, whose summary is the reason and follows the words, and for a completed agent that a task it started still outlives (`ThreadSession.waitsOnOwnWork`, from the `parentTaskId` of each task it starts): it is not done, and the line is the terminal's `Agent "<description>" is waiting on its own background work` (`texts.AGENT_WAITING`, Claude Code 2.1.299 on), written with no mark; plus the duration when the notification's `usage` reports `duration_ms` and, for an agent, the count of its calls when `usage` reports `tool_uses` and the agent made some (` · 7m 1s · 23 calls`); an agent's end is that line with its card under it (one row where the reply draws steps, below), in the reply it renders into, also when the end falls inside the turn that started it, and also for an agent the owner's `/stop` stopped while the stopped reply is still writing
+  `summary` can be its result or a note for the model, except for an agent that failed, whose summary is the reason and follows the words, and for a completed agent that a task it started still outlives (`TaskBook.waitsOnOwnWork`, from the `parentTaskId` of each task it starts): it is not done, and the line is the terminal's `Agent "<description>" is waiting on its own background work` (`texts.AGENT_WAITING`, Claude Code 2.1.299 on), written with no mark; plus the duration when the notification's `usage` reports `duration_ms` and, for an agent, the count of its calls when `usage` reports `tool_uses` and the agent made some (` · 7m 1s · 23 calls`); an agent's end is that line with its card under it (one row where the reply draws steps, below), in the reply it renders into, also when the end falls inside the turn that started it, and also for an agent the owner's `/stop` stopped while the stopped reply is still writing
   (`constants.TASK_WORDS`, `constants.SUMMARY_IS_END_LINE`, both keyed by the `kind` of `task_started`). No new message follows for it; when
   that reply is no longer tracked (a restart or an idle close dropped it) or is not last, the
   report renders into the thread's last reply when that one is at rest (tracked, not ended, and
-  last: `ThreadSession.restingLast`), also when the turn names no task; with no such reply it gets a reply of its own at the bottom. A message sent meanwhile is not held back (an agent without `promptDuringTurn` still waits for the report turn).
-  With no task end seen, no line opens it (`ThreadSession.openingTarget`). A background
+  last: `ReportWait.restingLast`), also when the turn names no task; with no such reply it gets a reply of its own at the bottom. A message sent meanwhile is not held back (an agent without `promptDuringTurn` still waits for the report turn).
+  With no task end seen, no line opens it (`ReportWait.openingTarget`). A background
   subagent's end also gives its words a card under its end line, as the terminal's message
   from it that `ctrl+o` opens: titled `Message from <type>`, the words its body, up to
-  `texts.MESSAGE_LIMIT` characters (`texts.MESSAGE_FROM`, `ThreadSession.messageOf`,
+  `texts.MESSAGE_LIMIT` characters (`texts.MESSAGE_FROM`, `TaskBook.messageOf`,
   `TurnRenderer.feedCard`, a `TaskUpdate` with `message` set, which a chat shows open on its
   output). Where the reply draws steps and the end of a completed agent brings its words, the card takes the end's place: one line titled `texts.REPORT_FROM`, with the time and calls in `details`, folded as an agent's end (`EndCard.ended`, `writeEnds`). The words are the event's `report`: in the Claude
   back end the notification's `handback_report.text` when the subagent handed its report back
@@ -65,7 +65,7 @@ The sections of this page:
   stream: a notification the running turn takes is replayed as a user record whose origin names
   the task's run, and the back end says so as `notification_folded`; one that is not replayed
   before the turn's result is owed a turn of its own. For an agent that declares
-  `foldedNotifications`, `ThreadSession.unfolded` holds every such task whose `task_ended` has
+  `foldedNotifications`, `ReportWait.unfolded` holds every such task whose `task_ended` has
   `foldNamed` from its end, with the reply that shows it, until `notification_folded` clears
   it. For a command whose line says its end the entry also holds that end, the words of
   `endedLine` in `EndLine.said` (`inReply` puts them back only for a reply other
@@ -76,10 +76,10 @@ The sections of this page:
   that turn's reply when it ends. A stopped task is never held there: none gets a notification of its own, and a Monitor past
   its deadline reaches the turn as one of its lines, with no run (recorded 2026-10-20
   on Claude Code 2.1.303: `monitor-expired-in-turn`, `monitor-ended-in-turn`). A task still there
-  when the turn ends keeps its reply at rest with no turn-end message (`ThreadSession.stillOwed`) and is
-  waited for as a task that ended between turns is (`ThreadSession.expectUnfoldedReports`,
+  when the turn ends keeps its reply at rest with no turn-end message (`ReportWait.stillOwed`) and is
+  waited for as a task that ended between turns is (`ReportWait.expectUnfoldedReports`,
   `injectedExpected`, `constants.INJECTED_TURN_WAIT`); the report turn renders into that reply
-  (`ThreadSession.openingTarget`), and if none comes the sweep closes the reply out with its
+  (`ReportWait.openingTarget`), and if none comes the sweep closes the reply out with its
   turn-end message. A turn that does not end with `done` waits for nothing. Without the capability the
   reply closes with its turn-end message when the turn ends. A replay that comes after the turn's result is
   not handled: none was seen, and a notification replayed once the wait has begun is cleared by
@@ -96,14 +96,14 @@ The sections of this page:
   then carry the other's label. A message a `/stop` in the gap may have cut with its turn is in
   doubt (`Turn.inDoubt`) until its replay shows it runs or the wait drops it: no turn that shows
   something before its end, no compaction, refusal or task end is put on its account
-  (`ThreadSession.owed`), while the thread's status still counts it. A turn that a further stop
+  (`PromptQueue.owed`), while the thread's status still counts it. A turn that a further stop
   cuts at its start is still the turn of the first message sent, in doubt or not, when its end
   names that message among those it answered (`turn_ended.answers`): a scheduled run that fails
   before its first step names none, and the message stays in doubt for the wait to drop. Such a
   turn is guessed to be the next message owed, if any; when its end says the agent started it
   (`turn_ended.startedBy`, which the Claude module reads from the run's start, #270), the message
   is never told not sent (`ThreadSession.cutAtStart`) and gets its own turn back (`settle`).
-- A task a subagent started and left running (`ThreadSession.ownedBySubagent`, a command
+- A task a subagent started and left running (`TaskBook.ownedBySubagent`, a command
   promoted through `TurnRenderer.takePromoted`, or one whose `parentTaskId` is a subagent the
   session knows) gets no end line: its end is told to the subagent, whose own end is the one the
   conversation reports. The parent covers a subagent continued after a restart, whose records
@@ -133,19 +133,19 @@ The sections of this page:
   its newest row has nothing after it. `overtaken` follows the queue order of the replies' rows; the
   core reads neither it nor the tracker's other state. Edits, titles, next hints and images are no
   rows, and the closing answer of a reply is drawn inside its own parts.
-  `ThreadSession.openingTarget` takes the first of the ended tasks' replies, then the reply of the
+  `ReportWait.openingTarget` takes the first of the ended tasks' replies, then the reply of the
   task the agent named, that is still tracked, not ended and last. With none, the report renders
-  into the last reply at rest (`ThreadSession.restingLast`), and only with no such reply does it
+  into the last reply at rest (`ReportWait.restingLast`), and only with no such reply does it
   open one of its own at the bottom, a message of the owner's below the last reply being such a case.
-  To keep one there, `ThreadSession.stillOwed` also counts, for the reply that is last, the tasks
-  of tracked replies that are no longer last (`ThreadSession.owesItself` is the reply's own part).
-  A reply that rests only for that wait owns no task, so `restingLast` finds it in `ThreadSession.resting`. A reply that ends with a message of the owner's or another reply below it (`Reply.last`) because the
+  To keep one there, `ReportWait.stillOwed` also counts, for the reply that is last, the tasks
+  of tracked replies that are no longer last (`ReportWait.owesItself` is the reply's own part).
+  A reply that rests only for that wait owns no task, so `restingLast` finds it in `ReportWait.resting`. A reply that ends with a message of the owner's or another reply below it (`Reply.last`) because the
   task's notification never came is logged at INFO (`a reply ended with no report under it in
   <where>`) by `expireInjectedTurn` and `expireUnreported`; nothing is posted for it.
 - What is still running is counted by each task's `kind`, which the back end sets from the type
   Claude Code names (`constants.TASK_WORDS`; the kind `other` counts as a task) and said once, as a
   list: a title (`2 agents · 1 shell still running`) and a line per task, in the order they started
-  (`ThreadSession.runningList`, handed over by `ThreadChat.showRunning`, which is optional: with no
+  (`TaskBook.runningList`, handed over by `ThreadChat.showRunning`, which is optional: with no
   such member the core builds no list). The chat draws it under
   the thread's last reply once it rests, above the turn-end message if that reply has one; a newer reply takes it off at its first message and shows it once it rests, and
   goes when nothing runs. The thread's status line never says it.
@@ -227,7 +227,7 @@ The order of replays, the cases above and what is released when are in the doc c
 - A run that left the root at work (it asked for an approval) settles the status at its end as a
   turn does.
 - The report turn of a task a run started (a subagent the run's prompt handed work to) renders
-  into that run's `LoopReply` (`ThreadSession.openingTarget`), while the card is still the newest
+  into that run's `LoopReply` (`ReportWait.openingTarget`), while the card is still the newest
   message of the thread (`LoopReply.newest`, from `ThreadChat.loopCardLast`): the card is
   rewritten with the report's final words and a turn-end message that times the run from its start to the
   report's end, and nothing notifies. The report replaces everything the run showed, its launch
@@ -276,7 +276,7 @@ The order of replays, the cases above and what is released when are in the doc c
   thread whose work the next start takes up again, the cut one with `pardner restarted: the work goes
   on below.` A closing
   session denies its open requests and takes them back, and denies without showing it a request
-  the agent makes from then on (`ThreadSession.askOwner`). A closing
+  the agent makes from then on (`OwnerRequests.askOwner`). A closing
   session waits for an agent session that a daemon word (`/help`, `/bypass-permissions`, `/status`) is still
   starting, then closes it, and starts no other: the word gets `SessionClosed`, which tells the
   owner to send it again, and `/bypass-permissions` stores nothing. It waits the same way for a start its own
@@ -299,9 +299,9 @@ own settings start in bypass is set back to `default`, so the folder's bypass do
 silently; never chosen leaves Claude Code's own mode. Bypass and the `/effort` level belong to the
 thread, not to the Claude Code session id, so a session `/resume` opens starts with both unset
 (what the owner sees: [Answers and limits of the words](../setup/using-it.md#answers-and-limits-of-the-words)).
-How each case reaches the agent is in the doc comment of `ThreadSession.bypassChoice`.
+How each case reaches the agent is in the doc comment of `PermissionModes.bypassChoice`.
 
-Bypass is never in force while the session plans. Plan entered where bypass was in force, by `/plan on` or by the model's own move into plan (a `mode_changed` to plan with bypass in force), keeps it for after the approval: the session holds it in memory (`ThreadSession.afterPlan`, with the switch's choice, on or never chosen) and the stored switch reads off meanwhile, so a `/fork`, a restart, `/status` and an older daemon see no bypass. A `/bypass-permissions` word during plan only sets or drops that memory and sends the agent nothing. The answer to the plan's approval names the mode the session goes on in (`PermissionAnswer.mode`, which the Claude module sends as a session-only `setMode`): bypass when it waited, else the thread's normal mode, and the default mode where the folder's own settings start in plan. The approval stores the choice back and drops the memory before the answer goes; from then until the agent reports the mode, the turn ends or the process goes, `/plan` and `/bypass-permissions` are refused (`PlanJustApproved`). An approval read while a word's mode call is under way carries the mode that call sets (`ThreadSession.modeSetting`), plan never. A report of a mode may be one read late while the agent plans, so it never sends the agent a mode and never stores the switch on. A report of plan makes bypass in force wait for the approval only when the switch gives it, and an approval's answer never names bypass the stored switch does not give: it names the mode the plan leads to. After a report out of plan that pardner did not send (the owner's own allow rule or hook approved the plan, or the agent did not take the mode an answer named), the session runs the mode reported: a bypass that waited is dropped and the switch stays off, so the owner's `/bypass-permissions on` typed during plan is lost, and a bypass the agent goes back to after a `/bypass-permissions off` stays in force. `/bypass-permissions on` is refused while a request to approve a plan is open. Every report of a mode other than plan, and every loss of the process (`takePlanLoss`), drops the memory: a plan lost before its approval tells the thread `PLAN_LOST_BYPASS_OFF` (`PLAN_STAYS_BYPASS_OFF` where the folder's own settings keep plan on), and the crash repair reads a switch stored off under a logged bypass the same way (`flows/plan-lost.ts`).
+Bypass is never in force while the session plans. Plan entered where bypass was in force, by `/plan on` or by the model's own move into plan (a `mode_changed` to plan with bypass in force), keeps it for after the approval: the session holds it in memory (`PermissionModes.afterPlan`, with the switch's choice, on or never chosen) and the stored switch reads off meanwhile, so a `/fork`, a restart, `/status` and an older daemon see no bypass. A `/bypass-permissions` word during plan only sets or drops that memory and sends the agent nothing. The answer to the plan's approval names the mode the session goes on in (`PermissionAnswer.mode`, which the Claude module sends as a session-only `setMode`): bypass when it waited, else the thread's normal mode, and the default mode where the folder's own settings start in plan. The approval stores the choice back and drops the memory before the answer goes; from then until the agent reports the mode, the turn ends or the process goes, `/plan` and `/bypass-permissions` are refused (`PlanJustApproved`). An approval read while a word's mode call is under way carries the mode that call sets (`PermissionModes.modeSetting`), plan never. A report of a mode may be one read late while the agent plans, so it never sends the agent a mode and never stores the switch on. A report of plan makes bypass in force wait for the approval only when the switch gives it, and an approval's answer never names bypass the stored switch does not give: it names the mode the plan leads to. After a report out of plan that pardner did not send (the owner's own allow rule or hook approved the plan, or the agent did not take the mode an answer named), the session runs the mode reported: a bypass that waited is dropped and the switch stays off, so the owner's `/bypass-permissions on` typed during plan is lost, and a bypass the agent goes back to after a `/bypass-permissions off` stays in force. `/bypass-permissions on` is refused while a request to approve a plan is open. Every report of a mode other than plan, and every loss of the process (`takePlanLoss`), drops the memory: a plan lost before its approval tells the thread `PLAN_LOST_BYPASS_OFF` (`PLAN_STAYS_BYPASS_OFF` where the folder's own settings keep plan on), and the crash repair reads a switch stored off under a logged bypass the same way (`flows/plan-lost.ts`).
 
 ## The title on the root
 

@@ -26,7 +26,7 @@ import {
   requestWhileStreaming,
   sdkMessages,
 } from "../../../support/sessions.ts";
-import { replyCount, rootStatuses } from "./helpers.ts";
+import { inside, replyCount, rootStatuses } from "./helpers.ts";
 
 /** The recorded subagent that outlives its turn, and the recorded agent with a command. */
 const AGENT = "a04b29a98c245a875";
@@ -160,7 +160,7 @@ test("a process resumed with no prompt waiting tells of the lost task, and nothi
     "no reply for the empty turn, nothing written",
   );
   assert.equal(session.restartReady, true);
-  assert.equal(session.reporting, false);
+  assert.equal(inside(session).reports.reporting, false);
 });
 
 test("two tasks end with the process, and the resume tells of both without a line", async (t) => {
@@ -441,8 +441,16 @@ test("a stop's read that answers after the stop ended leaves nothing behind", as
   await h.idle();
   answer(EARLIER); // too late for the stop's turn-end message: a later turn-end message would show it for good
   await h.idle();
-  const kept = (session as unknown as { closingContext: unknown }).closingContext;
-  assert.equal(kept, null);
+  assert.equal(inside(session).meter.closingContext, null);
+});
+
+test("a stop's read that was drawn is not kept for the turn-end message of a later stop", async (t) => {
+  const { h, session, first } = await running(t, "subagent-handback");
+  first.contextUsage = async () => EARLIER;
+  await session.stop();
+  await h.idle();
+  assert.match(stopTurnEnd(h), /5% context/, "the stop's read was drawn");
+  assert.equal(inside(session).meter.closingContext, null);
 });
 
 test("the read made when a turn ends under background work feeds the turn-end message of a later stop", async (t) => {

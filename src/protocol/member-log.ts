@@ -2,7 +2,7 @@ import { bytesEqual, decode, refuse, sized, Writer } from "./bytes.ts";
 import { activeDevices, idKey, type LoggedEntry } from "./device-log.ts";
 import { signedId } from "./ids.ts";
 import type { Bytes, Platform } from "./platform.ts";
-import type { Result } from "./result.ts";
+import { ok, type Result } from "./result.ts";
 
 export type MemberRole = "member" | "admin";
 
@@ -109,6 +109,17 @@ export const spaceNonce = (platform: Platform, person: Bytes): Bytes =>
 /** Whether `e` is the entry 0 of a space: a create whose nonce is the space nonce of its own signer's person (design 2.3). */
 export const isSpaceEntry = (platform: Platform, e: MemberEntry): boolean =>
   e.kind === "create" && bytesEqual(e.nonce, spaceNonce(platform, e.signerPerson));
+
+/** The entry 0 of a channel (a random `nonce`) or of a space (`spaceNonce`), signed by `signerDevice`, whose key is named `signName`. */
+export function buildEntryZero(
+  platform: Platform,
+  signName: string,
+  entry: { nonce: Bytes; signerPerson: Bytes; signerDevice: Bytes },
+): Result<{ signed: Bytes; sig: Bytes }> {
+  const signed = encodeMemberEntry({ seq: 0, kind: "create", ...entry });
+  const sig = platform.sign(signName, signed);
+  return sig.ok ? ok({ signed, sig: sig.value }) : sig;
+}
 
 /** Who belongs to a channel with which role, and who is invited and has not accepted. */
 interface State {

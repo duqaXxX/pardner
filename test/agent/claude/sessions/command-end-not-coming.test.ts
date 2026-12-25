@@ -21,7 +21,9 @@ eachChat(
     play(h, sdkMessages("tools"));
     await asked.done.wait();
     h.clients[0]?.inject(notice);
-    await h.until(() => inside(session).ended.length > 0 || inside(session).opening !== null);
+    await h.until(
+      () => inside(session).reports.ended.length > 0 || inside(session).reports.opening !== null,
+    );
     await h.clock.advance(INJECTED_TURN_WAIT);
     await h.idle();
     await h.sleep(3);

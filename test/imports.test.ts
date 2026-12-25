@@ -114,8 +114,11 @@ export function refusal(file: string, specifier: string): string | null {
   if (file.startsWith("relay-link/") && !/^(relay-link|protocol)\//.test(target)) {
     return "relay-link imports its own files and the protocol package alone";
   }
-  if (file.startsWith("relay/") && !/^(relay|protocol|platform-node)\//.test(target)) {
-    return "the relay imports its own files, the protocol package and its platform alone";
+  if (
+    file.startsWith("relay/") &&
+    !/^((relay|protocol|platform-node)\/|(requires|semver)\.ts$)/.test(target)
+  ) {
+    return "the relay imports its own files, the protocol package, its platform and what a release declares alone";
   }
   if (target.startsWith("relay/") && !file.startsWith("relay/")) {
     return "nothing outside the relay imports it";
@@ -390,7 +393,12 @@ test("the relay chat module imports the protocol and its platform, and no other 
   assert.ok(refusal("core/state.ts", "../platform-node/platform.ts"));
 });
 
-test("the relay imports its own files, the protocol package, its platform and node: built-ins", () => {
+test("the relay imports its own files, the protocol package, its platform, the two files that read what a release declares and node: built-ins", () => {
+  assert.equal(refusal("relay/version.ts", "../requires.ts"), null);
+  assert.equal(refusal("relay/version.ts", "../semver.ts"), null);
+  assert.ok(refusal("relay/version.ts", "../values.ts"));
+  assert.ok(refusal("relay/version.ts", "../version.ts"));
+  assert.ok(refusal("relay/version.ts", "../requires/other.ts"));
   assert.equal(refusal("relay/journal.ts", "./round.ts"), null);
   assert.equal(refusal("relay/journal.ts", "../protocol/proofs.ts"), null);
   assert.equal(refusal("relay/directory.ts", "../platform-node/platform.ts"), null);

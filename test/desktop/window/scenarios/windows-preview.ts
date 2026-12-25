@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { BrowserWindow } from "electron";
+import type { BrowserWindow } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { newWindows } from "../app-windows.ts";
 import { CONTENT, opening } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
@@ -44,9 +45,9 @@ export default async function (running: Running, { root }: { root: string }) {
   // A file's window previews, and its end removes its file, closed or destroyed.
   const ended: unknown[] = [];
   for (const end of ["close", "destroy"] as const) {
-    const had = new Set(BrowserWindow.getAllWindows().map((window) => window.id));
+    const since = newWindows();
     await call(main, opening(CONTENT.file));
-    const [file] = BrowserWindow.getAllWindows().filter((window) => !had.has(window.id));
+    const [file] = since();
     if (file === undefined) return { error: "no file window" };
     const id = file.webContents.id;
     await call(file, preview("b.pdf"));

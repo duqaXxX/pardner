@@ -297,7 +297,7 @@ export const CLAIMS: readonly Claim[] = [
     "a turn Claude Code opens by itself on a task's notification brings nothing that says what " +
       "woke it: no user record of origin `task-notification` comes before its result, as " +
       "`docs/limits.md` says",
-    "src/core/sessions/session.ts#ThreadSession.openingTarget",
+    "src/core/sessions/report-wait.ts#ReportWait.openingTarget",
     "in a thread, ask Claude to watch `echo tick; sleep 600` with the Monitor tool; the reply of " +
       "the turn the line `tick` opens is Claude's text alone, with no line before it. If the " +
       "SDK now says what woke the turn, the limit is gone: take its row out of its page in `docs/limits/` " +

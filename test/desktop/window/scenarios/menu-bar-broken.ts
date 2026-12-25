@@ -1,6 +1,7 @@
 import { session } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { createWindows } from "../../../../desktop/main/windows.ts";
+import { watchStub } from "../app-windows.ts";
 import { waitFor } from "../wait.ts";
 
 /** The panel's page fails to load: when its window is made, and when it is loaded again after its process is gone. */
@@ -20,13 +21,7 @@ export default async function ({ windows, router }: Running) {
     hidden: true,
     router,
     secureInput: () => {},
-    watch: {
-      composer: () => {},
-      threadEnded: () => {},
-      setupClosed: () => {},
-      startClosed: () => {},
-      ended: () => {},
-    },
+    watch: watchStub(),
   }).panel();
   await waitFor("the first failure's line", () => said.length === 1);
   const kept = !made.isDestroyed();

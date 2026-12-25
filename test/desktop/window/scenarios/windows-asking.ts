@@ -1,7 +1,7 @@
-import { BrowserWindow, screen } from "electron";
+import { type BrowserWindow, screen } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { pairWindows } from "../app-windows.ts";
+import { newWindows, pairWindows } from "../app-windows.ts";
 import { ID, opening } from "../contents.ts";
 import { pageOf } from "../thread-views.ts";
 import { waitFor } from "../wait.ts";
@@ -20,12 +20,11 @@ export default async function (running: Running) {
     const onRight = bounds.x + bounds.width / 2 >= right.x;
     return { id: onRight ? 2 : 1, workArea: onRight ? right : left } as Electron.Display;
   };
-  const alive = () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
   const open = async (from: BrowserWindow, content: Content) => {
-    const had = new Set(alive());
+    const since = newWindows();
     await pageOf(from).executeJavaScript(`${opening(content)}.then(() => true)`);
-    await waitFor("the new window", () => alive().some((window) => !had.has(window)));
-    return alive().find((window) => !had.has(window)) as BrowserWindow;
+    await waitFor("the new window", () => since().length > 0);
+    return since()[0] as BrowserWindow;
   };
   const thread = `${"01".repeat(32)}${"01".repeat(16)}`;
   const main = running.window;

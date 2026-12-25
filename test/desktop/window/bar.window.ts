@@ -3,14 +3,17 @@
  * sidebar and the header, and what moves the window.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Fixtures } from "../fake-host.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
 import { A, B, cand, done, found, say } from "../search/rig.ts";
 import { attribute, computed, focused, focusOn, hover, tabTo } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
+import { testPages } from "./pages.ts";
 import { barInput } from "./search-ids.ts";
-import { calls, choose, names, open, openedOn, paired, tell } from "./shell.ts";
+import { calls, choose, FIXTURES, names, open, openedOn, paired, tell } from "./shell.ts";
 import { waitFor } from "./wait.ts";
 
 let page: Page;
@@ -91,6 +94,70 @@ for (const theme of ["light", "dark"] as const) {
     }
   });
 }
+
+const RELAY = { address: "relay.example:8443", key: `04${"ab".repeat(64)}` };
+const told = (on: Page, shown: { version?: string; minApp?: string }) =>
+  on.emit("link:relay", { reachable: true, relay: { ...RELAY, ...shown } });
+/** Waits until the dot's label says `words`, and checks that its tooltip says the same. */
+async function dotSays(on: Page, words: string): Promise<void> {
+  await on.until(`document.querySelector(".pd-bar-dot").ariaLabel === ${literal(words)}`);
+  assert.equal(await on.text(".pd-bar [role=tooltip]"), words);
+}
+const dotColour = async (on: Page, token: string) =>
+  assert.equal(await on.style(".pd-bar-dot", "background-color"), await colour(token), token);
+
+test("the dot says, after its word, that the relay asks a newer app, in the waiting colour while connected", async () => {
+  await ready();
+  // The built app judges itself by the version of the repository's `package.json`.
+  const { version } = JSON.parse(
+    readFileSync(join(import.meta.dirname, "..", "..", "..", "package.json"), "utf8"),
+  );
+  const said = `The relay needs this app at 999.0.0 or later, and this app is ${version}, so they cannot work together. Update this app.`;
+  await told(page, { version: "999.0.0", minApp: "999.0.0" });
+  await page.emit("link:light", "connected");
+  await dotSays(page, `Connected. ${said}`);
+  await dotColour(page, "side-light-wait");
+  // No full stop after the ellipsis, and a light that is not on keeps its colour.
+  await page.emit("link:light", "reconnecting");
+  await dotSays(page, `Reconnecting… ${said}`);
+  await dotColour(page, "side-light-wait");
+  await page.emit("link:light", "unreached");
+  await dotSays(page, `Not connected. ${said}`);
+  await dotColour(page, "side-light-off");
+  // A sentence this long wraps in its tooltip, which stays inside the window.
+  await hover(page, ".pd-bar-dot");
+  await page.until("!document.querySelector('.pd-bar [role=tooltip]').hidden");
+  const tooltip = await box(".pd-bar [role=tooltip]");
+  assert.ok(tooltip.width <= 280, `width ${tooltip.width}`);
+  assert.ok(tooltip.height > 40, `height ${tooltip.height}`);
+  assert.ok(tooltip.left >= 0 && tooltip.right <= 1440, `from ${tooltip.left} to ${tooltip.right}`);
+  // Versions that satisfy each other leave the light's word alone.
+  await told(page, { version: "999.0.0" });
+  await page.emit("link:light", "connected");
+  await dotSays(page, "Connected");
+  await dotColour(page, "side-light-on");
+});
+
+test("the dot says that the relay is too old without the backticks of the command", async () => {
+  const linked = await openPage({ pages: testPages() });
+  try {
+    await linked.load("side.html", FIXTURES);
+    await linked.until("document.querySelector('#root > *') !== null");
+    await paired(linked);
+    await told(linked, { version: "0.15.0" });
+    await linked.emit("link:light", "connected");
+    await dotSays(
+      linked,
+      "Connected. This app needs the relay at 0.16.0 or later, and the relay is 0.15.0, so they cannot work together. Update the relay, by whoever runs it, by hand: pardner update on its machine.",
+    );
+    assert.equal(
+      await linked.style(".pd-bar-dot", "background-color"),
+      await computed(linked, "color", "var(--color-side-light-wait)"),
+    );
+  } finally {
+    await linked.close();
+  }
+});
 
 test("the bar moves the window, and the logo group with its tooltip takes the pointer", async () => {
   await ready();

@@ -61,6 +61,7 @@ const SPEC = {
   present: [0x4c, "bots:ids"],
   about: [0x11, ""],
   "about-is": [0x4d, "version:version"],
+  "min-app-is": [0x4e, "version:version"],
 } as const;
 type Name = keyof typeof SPEC;
 

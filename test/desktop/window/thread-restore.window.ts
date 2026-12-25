@@ -1,5 +1,5 @@
 /**
- * The thread windows saved at a quit and opened again at the next start (`desktop/main/windows-file.ts`, `desktop/main/windows.ts`), on
+ * The thread windows saved at a quit and opened again at the next start (`desktop/main/windows-file.ts`, `desktop/main/thread-windows.ts`), on
  * the real app: its own quit writes `windows.json` before the app ends, also when the link's stop is over at once, and a start over that
  * file answered `Reopen` builds each window again, its tabs, the one shown and its bounds; a main window made again after the owner closed
  * it asks the same of the windows that close took. The file's rules are `windows-file.test.ts`.

@@ -90,7 +90,6 @@ test("a bot that is offline is not told to update: its button is off, with the r
 test("a part with no check against it has no block, and a block that is not null turns the button off with its reason", () => {
   assert.equal(updateBlock({ is: "bot", bot: bot() }), null);
   assert.equal(updateBlock({ is: "app" }), null);
-  assert.equal(updateBlock({ is: "link" }), null);
   assert.deepEqual(
     updateCall(bot(), (part) => (part.is === "bot" ? "Needs a newer app." : null)),
     { label: "Update", disabled: true, reason: "Needs a newer app." },

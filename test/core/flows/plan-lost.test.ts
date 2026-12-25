@@ -12,7 +12,7 @@ import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
 import { OWNER } from "../../support/memory-chat.ts";
-import { hold, saved, say } from "../../support/plain-agent.ts";
+import { call, hold, saved, say } from "../../support/plain-agent.ts";
 import { settledTurn } from "../../support/settle.ts";
 import { HoldWorld } from "./hold-world.ts";
 import { PLAIN_NAMES } from "./messages-world.ts";
@@ -205,6 +205,54 @@ test(
     assert.equal(session.closed, false);
     assert.equal(session.planning, false);
     assert.equal(session.settings().mode, "normal");
+  },
+);
+
+test("/status with the process dying right behind it: the loss is said first", LIMIT, async (t) => {
+  const { world, ref } = await planThread(t);
+  const from = world.chat.calls().length;
+  const asked = world.says("/status", ref.thread);
+  world.process().kill();
+  await asked;
+  await world.settle();
+  const said = world.chat
+    .calls()
+    .slice(from)
+    .filter((call) => call.call === "tell" || call.call === "say");
+  assert.deepEqual(
+    said.map((call) => call.call),
+    ["tell", "say"],
+  );
+  assert.equal(said[0]?.args[0], OFF);
+});
+
+test(
+  "/status, a request open and the process dying: the turn's end is written first",
+  LIMIT,
+  async (t) => {
+    const agent = new ModeAgent({ plan: true });
+    agent.next(say("hi"), saved("saved-1", 1));
+    const world = await HoldWorld.make(t, { agent });
+    const ref = await world.opened("hello");
+    await world.says("/plan on", ref.thread);
+    await world.settle();
+    agent.next(call("propose", { steps: "1" }, { permission: true }), say("done"));
+    await world.says("do it", ref.thread);
+    await world.asked("permission", ref);
+    const from = world.chat.calls().length;
+    const asked = world.says("/status", ref.thread);
+    // As late as the death still overtakes `/status`: the removal of the request's message is the
+    // last wait before the turn's end, and one microtask more there puts the answer first.
+    for (let tick = 0; tick < 4; tick += 1) await Promise.resolve();
+    world.process().kill();
+    await asked;
+    await world.settle();
+    const said = world.chat
+      .calls()
+      .slice(from)
+      .map((call) => call.call)
+      .filter((call) => call === "text" || call === "say");
+    assert.deepEqual(said, ["text", "say"]);
   },
 );
 
@@ -642,13 +690,15 @@ test(
   async (t) => {
     const { world, ref } = await planThread(t);
     const inner = world.session(ref) as unknown as {
-      takePlanLoss(): void;
-      announcePlanLost(): Promise<boolean>;
-      mode: string;
+      modes: {
+        takePlanLoss(): void;
+        announcePlanLost(): Promise<boolean>;
+        modeNow: string;
+      };
     };
-    inner.takePlanLoss();
-    inner.mode = PLAN_MODE;
-    assert.equal(await inner.announcePlanLost(), false);
+    inner.modes.takePlanLoss();
+    inner.modes.modeNow = PLAN_MODE;
+    assert.equal(await inner.modes.announcePlanLost(), false);
     assert.deepEqual(lost(world, ref), []);
   },
 );

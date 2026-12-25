@@ -215,6 +215,63 @@ test("the list has the tiles, the sections and channels, and each waiting or run
   await clean();
 });
 
+test("the list says under its header why the app and the relay cannot work together, with the dot in the waiting colour", async () => {
+  await open();
+  const RELAY = { address: "relay.example:8443", key: `04${"ab".repeat(64)}` };
+  const told = (shown: { version?: string; minApp?: string }) =>
+    page.emit("link:relay", { reachable: true, relay: { ...RELAY, ...shown } });
+  const dot = () => page.style(".phone-light", "background-color");
+  const token = (name: string) => computed(page, "color", `var(--color-side-light-${name})`);
+  const warning = () =>
+    page.eval<string | null>(
+      `document.querySelector(".phone-brand").nextElementSibling.matches("[data-value=link-warning]")
+        ? document.querySelector("[data-value=link-warning]").textContent : null`,
+    );
+  const codes = () =>
+    page.eval<string[]>(
+      `[...document.querySelectorAll("[data-value=link-warning] code")].map((c) => c.textContent)`,
+    );
+  assert.equal(await dot(), await token("on"));
+  await told({ version: "0.15.0" });
+  await until("[data-value=link-warning]");
+  assert.equal(
+    await warning(),
+    "This app needs the relay at 0.16.0 or later, and the relay is 0.15.0, so they cannot work together. Update the relay, by whoever runs it, by hand: pardner update on its machine.",
+  );
+  assert.deepEqual(await codes(), ["pardner update"]);
+  assert.match(
+    await page.style("[data-value=link-warning] code", "font-family"),
+    /mono/i,
+    "drawn as code",
+  );
+  assert.equal(await dot(), await token("wait"));
+  await told({ version: "0.26.0", minApp: "0.26.0" });
+  await page.until(
+    `document.querySelector("[data-value=link-warning]").textContent.startsWith("The relay")`,
+  );
+  assert.equal(
+    await warning(),
+    "The relay needs this app at 0.26.0 or later, and this app is 0.25.0, so they cannot work together. Update this app.",
+  );
+  assert.deepEqual(await codes(), []);
+  // The longest version the protocol carries, with nowhere to break: the list does not scroll sideways.
+  await told({ version: `0.0.1-${"a".repeat(58)}` });
+  await page.until(
+    `document.querySelector("[data-value=link-warning]").textContent.includes("aaaa")`,
+  );
+  assert.equal(
+    await page.eval(
+      `(() => { const l = document.querySelector(".phone-list"); return l.scrollWidth <= l.clientWidth; })()`,
+    ),
+    true,
+    "no sideways scroll",
+  );
+  await told({ version: "0.26.0" });
+  await gone("[data-value=link-warning]");
+  assert.equal(await dot(), await token("on"));
+  await clean();
+});
+
 test("a tile opens the sessions of every channel, whose row opens its thread", async () => {
   await open();
   await tap(".phone-tile");

@@ -17,9 +17,12 @@ import { lockDirectory, relayPublicKey } from "../../src/relay/directory.ts";
 import { FIGURES } from "../../src/relay/limits.ts";
 import { run } from "../../src/relay/main.ts";
 import { nodeSeam } from "../../src/relay/round.ts";
+import { dial } from "../support/scripted-device/link.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { relayChild as child } from "./child.ts";
-import { makeRelayDir } from "./support.ts";
+import { init, listeningOn } from "./process-support.ts";
+import { makeRelayDir, platform } from "./support.ts";
+import { keyed, person } from "./world.ts";
 
 const DARWIN = {
   skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
@@ -299,7 +302,7 @@ async function serveVersion(version: () => string | null, madeLate = false) {
   let signal = () => {};
   const serving = serveWith(dir, {
     exec: () => {},
-    version,
+    release: () => ({ version: version(), minApp: null }),
     signals: (handler) => {
       signal = handler;
       return () => {};
@@ -339,6 +342,48 @@ test(
   },
 );
 
+test(
+  "the minimum app the start read is what the second about of a connection is told (#705)",
+  DARWIN,
+  async (t) => {
+    const dir = join(tempDirSync("pardner-test-relay-"), "relay");
+    const made = await init(dir);
+    let signal = () => {};
+    const serving = serveWith(dir, {
+      exec: () => {},
+      release: () => ({ version: "1.2.3", minApp: "1.0.0" }),
+      signals: (handler) => {
+        signal = handler;
+        return () => {};
+      },
+    });
+    // The relay serves in this process: a failed assertion must still stop it.
+    t.after(async () => {
+      signal();
+      await serving.code;
+    });
+    const port = await listeningOn(() => serving.lines.join("\n"));
+    const alice = person(keyed("app", "main-min-app"), keyed("app", "main-min-sheet"));
+    const link = await dial(platform, port, made.key);
+    link.enrol(made.secret, alice.genesis);
+    assert.equal(
+      (await link.proveActive(alice.id, alice.first.id, alice.first.sign)).type,
+      "served",
+    );
+    link.send({ type: "about" });
+    link.send({ type: "about" });
+    assert.deepEqual(
+      [await link.next(), await link.next(), await link.next()],
+      [
+        { type: "about-is", version: "1.2.3" },
+        { type: "about-is", version: "1.2.3" },
+        { type: "min-app-is", version: "1.0.0" },
+      ],
+    );
+    link.close();
+  },
+);
+
 /** Serves a made directory with `figures`, opens `count` connections with no proof, and returns for each whether the relay closed it. */
 async function closedOf(count: number, figures?: typeof FIGURES) {
   const dir = tempDirSync("pardner-test-relay-");
@@ -352,11 +397,7 @@ async function closedOf(count: number, figures?: typeof FIGURES) {
     },
     ...(figures ? { figures } : {}),
   });
-  let port = 0;
-  for (let i = 0; i < 100 && port === 0; i++) {
-    port = Number(/listening on port (\d+)/.exec(serving.lines.join("\n"))?.[1] ?? 0);
-    if (port === 0) await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+  const port = await listeningOn(() => serving.lines.join("\n"));
   const sockets = Array.from({ length: count }, () => {
     const socket = tcp(port, "127.0.0.1");
     socket.on("error", () => {});

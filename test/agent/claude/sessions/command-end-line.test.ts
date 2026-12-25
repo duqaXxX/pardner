@@ -85,7 +85,8 @@ eachChat("a command whose line the daemon cannot close keeps its end text", asyn
   const h = memoryHarnessFor(t, {}, chat)({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  inside(session).taskReplies.clear();
+  // By hand: no method drops the replies and keeps the session's tasks.
+  inside(session).reports.taskReplies.clear();
   h.clients[0]?.inject([...notice, ...injected]);
   await h.until(() => h.replies().some((text) => ENDED.test(text)));
 });
@@ -213,7 +214,7 @@ eachChat(
     // The owner's `/status` sits below the waiting reply, so it is not the last thing in the thread.
     await session.status();
     h.clients[0]?.inject([...notice, ...wordless]);
-    await h.until(() => inside(session).ended.length === 0);
+    await h.until(() => inside(session).reports.ended.length === 0);
     await h.idle();
     assert.equal(replyCount(h), 1, h.replies().join("\n---\n"));
     assert.ok(!h.replies().some((text) => text.includes("returned no text")));
@@ -229,7 +230,7 @@ eachChat("a subagent whose task record is gone keeps its end text", async (t, ch
   const h = memoryHarnessFor(t, {}, chat)({ turns: [first] });
   const session = h.session();
   await (await session.submit("start it")).done.wait();
-  inside(session).tasks.clear();
+  inside(session).book.tasks.clear();
   h.clients[0]?.inject([...notice, ...injected]);
   await h.until(() => h.replies().some((text) => /^✓ \w+ "/m.test(text)));
 });

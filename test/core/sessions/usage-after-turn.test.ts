@@ -93,6 +93,30 @@ test("the read after a turn waits for the turn-start read that is still running"
   reads[1]?.(window(1, RESET));
 });
 
+test("the read after a turn waits for the turn-start read that has not reached the cache yet", async (t) => {
+  let answer: (updating: boolean) => void = () => {};
+  const first = new Promise<boolean>((resolve) => {
+    answer = resolve;
+  });
+  let asked = 0;
+  // The connect asks first, then the turn-start read, whose answer alone waits.
+  const { session, usage, reads } = await held(t, () =>
+    asked++ === 1 ? first : Promise.resolve(false),
+  );
+  // An earlier reading with no reset, gone stale: what both of the turn's reads would replace.
+  const earlier = usage.refreshIfStale();
+  reads[0]?.(window(0, null));
+  await earlier;
+  usage.invalidate();
+  const turn = await session.submit("hello");
+  await turn.done.wait();
+  await quiet();
+  assert.equal(reads.length, 1, "no read before the turn-start one");
+  answer(false);
+  await until("the turn-start read", () => reads.length === 2);
+  reads[1]?.(window(3, RESET));
+});
+
 test("the turn-end message is drawn without waiting for a usage read in flight", async (t) => {
   const { world, session, reads } = await held(t);
   const turn = await session.submit("hello");

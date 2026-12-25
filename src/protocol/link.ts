@@ -100,7 +100,7 @@ export class Link {
   #seen = 0; // the last frame received, before rest
   #asked = false; // a keepalive or probe read waits for its `position`
   #watched = false; // the current connection sent `watch`: an app's link, from its first rest (bot lights design 3.4)
-  #aboutSent = false; // the current connection sent `about`: an `about-is` is taken on it alone (relay version design 4, A5)
+  #aboutSent = false; // the current connection sent its two `about`s: an `about-is` or a `min-app-is` is taken on it alone (relay version design 4, A5; #705)
   #aboutOpen = false; // it was sent and no `about-is` came yet: the window in which an end marks the relay silent
   #silent = false; // the last end of a connection was inside that window: the next connection sends no `about` (memory only)
   #delay: number;
@@ -567,8 +567,9 @@ export class Link {
     this.#seen = now;
     // Nothing asked for it, as for a frame that does not decode: the connection is dropped and dialled again, no fault (bot lights design 3.4).
     if (f.type === "present" && !this.#watched) return void this.#end(now, fx, true);
-    // The same for an `about-is` of a connection that sent no `about`; a second one after the answer is taken, as the model takes it.
-    if (f.type === "about-is" && !this.#aboutSent) return void this.#end(now, fx, true);
+    // The same for an `about-is` or a `min-app-is` of a connection that sent no `about`; a second `about-is` is taken, as the model takes it.
+    if ((f.type === "about-is" || f.type === "min-app-is") && !this.#aboutSent)
+      return void this.#end(now, fx, true);
     if (f.type === "about-is") this.#aboutOpen = false; // before the Reading takes it: a close right after is outside the window
     if (f.type === "served" && this.#recover?.reset) {
       this.#recover = undefined; // the reset is in the log: an ordinary link from here
@@ -587,11 +588,6 @@ export class Link {
       else {
         if (this.#s !== "proving" || f.type === "served") this.#s = r.state;
         if (this.#s === "rest" && this.#o.keys.kind === "app" && !this.#watched) {
-          // Beside `watch`, unless the last connection ended asking and unanswered: an older relay closes on it (design 7).
-          if (!this.#silent) {
-            this.#send({ type: "about" }, later);
-            [this.#aboutSent, this.#aboutOpen] = [true, true];
-          }
           this.#send({ type: "watch" }, later);
           this.#watched = true;
         }
@@ -650,6 +646,15 @@ export class Link {
   #act(out: Out, now: number, fx: Effect[]): boolean {
     switch (out.do) {
       case "read":
+        // An app asks the relay's version and its minimum app just before the first read of a connection
+        // (#705), so that both arrive before anything the read brings, also when the app cannot decode it.
+        // Twice, since the relay says the minimum from the second. Not after a connection that ended asking
+        // and unanswered: an older relay closes on `about` (relay version design 7).
+        if (this.#o.keys.kind === "app" && !this.#aboutSent && !this.#silent) {
+          this.#send({ type: "about" }, fx);
+          this.#send({ type: "about" }, fx);
+          [this.#aboutSent, this.#aboutOpen] = [true, true];
+        }
         this.#send({ type: out.light ? "read-light" : "read", from: out.from }, fx);
         [this.#sent, this.#asked] = [now, true]; // its `position` is awaited as a probe's is
         return false;

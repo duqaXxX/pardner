@@ -113,6 +113,8 @@ export type Out =
   | { do: "present"; bots: Bytes[] }
   /** The version the relay reported (relay version design 6): an app's alone, taken only on a connection that asked for it. */
   | { do: "about"; version: string }
+  /** The oldest app the relay says it works with (#705): an app's alone, taken only on a connection that asked. */
+  | { do: "min-app"; version: string }
   | { do: "give-back"; head: RelayHead; sig: Bytes }
   | { do: "refused"; reason: 1 | 2 | 3 | 5 }
   | { do: "put-back" }
@@ -272,15 +274,25 @@ export class Reading {
   /** The conversation channels and the person's space, never a spare (personal space design 2.3): what a device writes into and keeps. */
   channels(): Bytes[] {
     return [...this.#channels]
-      .filter(
-        ([key, c]) => c.members[0] && !c.deleted && (!c.members[0].space || key === this.#space),
-      )
+      .filter(([key, c]) => c.members[0] && !c.deleted && !this.#spare(key, c))
       .map(([, c]) => (c.members[0] as LoggedMember).id);
   }
 
   /** The person's space: the first placed channel of the space class, or `undefined` while none is read (design 2.3). */
   space(): Bytes | undefined {
     return this.#space === undefined ? undefined : this.#channels.get(this.#space)?.members[0]?.id;
+  }
+
+  /** Whether `id` is a spare, which nothing is written into (personal space design 2.3); `false` for a channel not read. */
+  isSpare(id: Bytes): boolean {
+    const key = idKey(id);
+    const c = this.#channels.get(key);
+    return !!c && this.#spare(key, c);
+  }
+
+  // Of the space class and not the person's space. Such a channel is never deleted (`checkDeletion` refuses it).
+  #spare(key: string, c: Channel): boolean {
+    return c.members[0]?.space === true && key !== this.#space;
   }
 
   /** The folded channel, or `undefined` while no entry of it is read. */
@@ -402,7 +414,10 @@ export class Reading {
   take(f: Frame): Out[] {
     if (["put-back", "fault", "giving-back"].includes(this.#state)) return [];
     // Like an item, what answers a read is taken once the relay has answered the proof: a `head` (and `seals`, `position`) before `served` is dropped with no output, its signature unchecked, and a relay at fault is faulted on its first head after `served`.
-    if (!this.#served && ["position", "seals", "head", "present", "about-is"].includes(f.type))
+    if (
+      !this.#served &&
+      ["position", "seals", "head", "present", "about-is", "min-app-is"].includes(f.type)
+    )
       return [];
     switch (f.type) {
       case "served":
@@ -477,6 +492,8 @@ export class Reading {
         return [{ do: "present", bots: f.bots }];
       case "about-is":
         return [{ do: "about", version: f.version }];
+      case "min-app-is":
+        return [{ do: "min-app", version: f.version }];
       default:
         return [];
     }

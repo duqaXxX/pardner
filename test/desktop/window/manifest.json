@@ -1,0 +1,4 @@
+{
+  "version": "0.25.0",
+  "pardner": { "requires": { "app": { "relay": "0.16.0" } } }
+}

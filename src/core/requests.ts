@@ -49,6 +49,26 @@ export function toAnswer(outcome: Outcome, questions: readonly Question[] | null
 }
 
 /**
+ * What follows taking a request's message back from the chat (`ThreadChat.withdraw`): `forget`s it
+ * for the crash repair, told whether it is `gone`. It is spoken for either way, so a startup repair
+ * never retries a removal made or given up on here. `where` names the thread in the log, which is
+ * all a failed write leaves. The withdrawal is the caller's to await: behind an async step of its
+ * own, what follows the removal would come one microtask later.
+ */
+export function forgetRemoved(
+  gone: boolean,
+  request: { readonly forget: (gone: boolean) => void; readonly where: string },
+): void {
+  try {
+    request.forget(gone);
+  } catch (error) {
+    logger.warning(
+      `could not clear a removed request from state.json in ${request.where}: ${errorName(error)}`,
+    );
+  }
+}
+
+/**
  * Writes the owner's answers on the request that asked, which then has nothing left to press, and
  * `forget`s it for the crash repair. A chat that refuses gets it removed (`remove`): it must not
  * keep controls that no longer work. `where` names the thread in the log.

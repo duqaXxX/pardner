@@ -1,5 +1,5 @@
 /**
- * Where a new thread's window opens (`desktop/main/windows.ts`, #571 point 2): the size and screen of the thread window focused last,
+ * Where a new thread's window opens (`desktop/main/thread-windows.ts`, #571 point 2): the size and screen of the thread window focused last,
  * else the newest, else the one closed last. The rectangles themselves are `test/desktop/thread-place.test.ts`'s.
  */
 import assert from "node:assert/strict";
