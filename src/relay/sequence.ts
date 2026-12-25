@@ -12,7 +12,6 @@ import {
   checkDeletion,
   type Deletion,
   decodeDeletion,
-  type Held,
   ownDevices,
   type Tombstone,
 } from "../protocol/deletion.ts";
@@ -50,7 +49,9 @@ import {
 } from "../protocol/messages.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { encodeHead, type RelayHead } from "../protocol/proofs.ts";
-import { type Item, Journal, type Placed } from "./journal.ts";
+import { grown } from "../protocol/records.ts";
+import { type Item, Journal } from "./journal.ts";
+import type { Placed } from "./placed.ts";
 import type { Rounds } from "./round.ts";
 
 /** The codes of design 6.7 that a duty answers. */
@@ -69,7 +70,6 @@ export const Code = {
   /** The item is covered by a deletion, or its channel is deleted (deletion design 3.5, point 5). */
   deleted: 12,
 } as const;
-const ZERO = new Uint8Array(32);
 
 /** What a proof established: the person, the device, and for a recovery the recovery key's id. */
 export interface Conn {
@@ -104,12 +104,16 @@ export type Fetched = Read | { removed: true; ticket: number };
 export class UnknownItem extends Error {}
 /** One channel's logs, whether its current epoch is closed, and the slots the current epoch used. */
 export interface Channel {
+  id: Bytes;
+  /** Its number in `Sequence`'s column of channels, from 1. */
+  place: number;
   members: LoggedMember[];
   epochs: LoggedEpoch[];
   /** The ids of `epochs`, for a seal's look-up. */
   epochIds: Set<string>;
   closed: boolean;
-  slots: Set<string>;
+  /** The position that took each: an erased message frees a slot only when it is still its own. */
+  slots: Map<string, number>;
   /** The persons who are members now, by id. */
   persons: Set<string>;
   /** A deletion of the channel was placed: nothing but a member entry is taken (deletion design 3.5). */
@@ -119,6 +123,8 @@ export interface Channel {
    * covers stand in the order of her deletions; the order between two persons decides nothing while no device is in two logs.
    */
   covers: Cover[];
+  /** Who names whom among its messages, the erased ones included: what the closure of a deletion walks. Empty once the channel is deleted. */
+  index: ClosureIndex;
 }
 /**
  * What the deletions of messages of one person cover, of those placed while her device log had one length. They are judged by
@@ -185,8 +191,13 @@ export class Sequence {
   #messages = new Set<string>();
   /** The ids of the deletions placed, which are accepted again. */
   #deletions = new Set<string>();
-  /** Per sender and name (`refKey`): the channel of a message, a tombstone or a deletion, and whether it is a deletion (3.4). */
-  #names = new Map<string, { channel: Bytes; deletion: boolean }>();
+  /** Per sender and name (`refKey`): the position of the last message, erased or not, or deletion placed under it (3.4). */
+  #names = new Map<string, number>();
+  /** The positions placed under a name before the one `#names` holds: hardly ever any. */
+  #copies = new Map<string, number[]>();
+  /** Per position, the `place` of its item's channel; 0 for an item of the device and member logs. */
+  #channelOf = new Uint32Array(0);
+  #places: Channel[] = [];
   /** The deletions placed and not erased yet, with their positions: a start finds every one of the journal here. */
   #unerased: { deletion: Deletion; position: number }[] = [];
   #checkers = new Map<string, (signed: Bytes, sig: Bytes) => MessageVerdict>();
@@ -353,7 +364,11 @@ export class Sequence {
     const ticket = this.#rounds.written;
     if (!this.active(conn)) return { removed: true, ticket };
     const n = this.#journal.durable;
-    const head = { relay: this.#deps.relay, n, chain: this.#journal.placed[n - 1]?.chain ?? ZERO };
+    const head = {
+      relay: this.#deps.relay,
+      n,
+      chain: this.#journal.placed.chainOver(n),
+    };
     const journal = this.#journal;
     return {
       removed: false,
@@ -424,57 +439,65 @@ export class Sequence {
 
   /**
    * Duty 7 (deletion design 3.5), the part that decides: what the deletions placed and not erased
-   * yet cover, found in the journal by the closure of each, and the indexes made to forget it. The
-   * closure is taken over every message of the channel, the tombstones' headers included, so a start
-   * finds again what a stop left. Returns the tombstones the journal is written with, and the
+   * yet cover, found by the closure of each over the channel's index, and the indexes made to forget it. The
+   * index holds every message of the channel that names another, the erased ones included, so a start
+   * finds again what a stop left. Reads the records it erases and no other. Returns their tombstones, and the
    * channels whose seals go; the files are the caller's (`erase.ts`).
    */
   erase(): { tombstones: Map<number, Tombstone>; channels: Bytes[] } {
-    const todo = this.#unerased.splice(0);
     const tombstones = new Map<number, Tombstone>();
-    const read = new Map(todo.map(({ deletion: d }) => [idKey(d.channel), new Rows()]));
-    for (const { placed, item } of todo.length > 0
-      ? this.#journal.scan([ITEM.epoch, ITEM.message, ITEM.tombstone])
-      : []) {
-      const row = rowOf(placed, item);
-      if (row) read.get(idKey(row.channel))?.add(row);
-    }
-    for (const { deletion: d, position } of todo) {
+    const channels: Bytes[] = [];
+    for (const { deletion: d, position } of this.#unerased.splice(0)) {
       const channel = this.channels.get(idKey(d.channel)) as Channel;
-      const rows = read.get(idKey(d.channel)) as Rows;
-      for (const r of d.scope === "messages"
-        ? this.#cover(channel, d, position, rows)
-        : rows.live) {
-        if (tombstones.has(r.placed.position)) continue;
-        const { sender, name, re, thread } = r.message ?? {};
-        tombstones.set(r.placed.position, {
-          id: r.placed.id,
-          kind: r.message ? ITEM.message : ITEM.epoch,
+      const covered =
+        d.scope === "messages" ? this.#cover(channel, d, position) : this.#live(channel);
+      const live = covered.filter((p) => !tombstones.has(p)).sort((a, b) => a - b);
+      for (const { placed, item } of this.#journal.scan(live)) {
+        const m = item.kind === ITEM.message ? decodeMessage(item.signed) : undefined;
+        const header = m?.ok ? m.value.header : undefined;
+        const { sender, name, re, thread } = header ?? {};
+        tombstones.set(placed.position, {
+          id: placed.id,
+          kind: item.kind,
           channel: d.channel,
-          header: r.message && { sender, name, re, thread },
+          header: header && { sender, name, re, thread },
         } as Tombstone);
-        if (r.message) this.#forget(channel, r.message, r.placed.position);
+        if (header) this.#forget(channel, header, placed.position);
       }
       if (d.scope === "channel") {
         for (const e of channel.epochs) this.#epochCheckers.delete(idKey(e.id));
         channel.epochs = [];
         channel.covers = [];
         channel.slots.clear();
+        channel.index = new ClosureIndex();
         this.#checkers.delete(idKey(d.channel));
+        channels.push(d.channel);
       }
     }
-    return {
-      tombstones,
-      channels: todo.filter((t) => t.deletion.scope === "channel").map((t) => t.deletion.channel),
-    };
+    return { tombstones, channels };
+  }
+
+  /** The positions of the messages and epoch entries of `channel` that are not erased. */
+  #live(channel: Channel): number[] {
+    const live: number[] = [];
+    this.#channelOf.forEach((place, position) => {
+      if (place === channel.place && this.#erasable(position)) live.push(position);
+    });
+    return live;
+  }
+
+  #erasable(position: number): boolean {
+    const kind = this.#journal.placed.kindOf(position);
+    return kind === ITEM.message || kind === ITEM.epoch;
   }
 
   /**
-   * The live rows a deletion of messages covers; what it covers joins the channel's cover of its devices. Its closure walks
+   * The positions of the messages, not erased, that a deletion covers, every copy of a name among them; what it covers joins the
+   * channel's cover of its devices. Its closure walks
    * alone, from the targets over what the sequence holds, never on from a cover: a cover holds refused arrivals too, and an
    * erase that followed them would leave a tombstone a device finds uncovered (deletion design 3.2).
    */
-  #cover(channel: Channel, d: Deletion, position: number, rows: Rows): Row[] {
+  #cover(channel: Channel, d: Deletion, position: number): number[] {
     const person = idKey(d.signerPerson);
     // The person's log at the deletion's place (3.4), as a device reads it: a device named later is not one of hers.
     const length = this.#entriesBefore(person, position);
@@ -485,9 +508,17 @@ export class Sequence {
       cover = { person, length, mine, covered: new Covered(this.#platform, [], [], mine) };
       channel.covers.push(cover);
     }
-    const members = new Covered(this.#platform, rows.index, d.targets, cover.mine).members();
+    const members = new Covered(this.#platform, channel.index, d.targets, cover.mine).members();
     for (const m of members) cover.covered.feed(m);
-    return members.flatMap((m) => rows.named.get(refKey(m)) ?? []);
+    return members
+      .flatMap((m) => this.#under(refKey(m)))
+      .filter((at) => this.#channelOf[at] === channel.place && this.#erasable(at));
+  }
+
+  /** Every position placed under a name (`refKey`). */
+  #under(name: string): number[] {
+    const last = this.#names.get(name);
+    return last === undefined ? [] : [last, ...(this.#copies.get(name) ?? [])];
   }
 
   /** How many entries of the log of `person` (`idKey`) stand before `position`; none when the log is not held. */
@@ -497,7 +528,7 @@ export class Sequence {
 
   /** An erased message wants no blob, and its slot is free again, as a start finds it (deletion design 3.5, point 4). */
   #forget(channel: Channel, h: MessageHeader, position: number): void {
-    channel.slots.delete(slotOf(h));
+    if (channel.slots.get(slotOf(h)) === position) channel.slots.delete(slotOf(h));
     this.#erased.add(refKey({ device: h.sender, name: h.name }));
     // An erased build is no newest build, as a start finds it: a tombstone is never indexed as one.
     const first = `${idKey(h.sender)}|${idKey(h.name)}`;
@@ -696,11 +727,19 @@ export class Sequence {
     const world = {
       devices: this.devices.get(idKey(d.signerPerson)) ?? [],
       members: held.members,
-      held: (device: Bytes, name: Bytes) => this.#names.get(refKey({ device, name })),
+      held: (device: Bytes, name: Bytes) => this.#heldAs(refKey({ device, name })),
     };
     const verdict = checkDeletion(this.#platform, world, signed, sig);
     if (!verdict.ok) return this.#out(Code.refused);
     return this.#placed(ITEM.deletion, signed, sig, { deletion: d, id: verdict.value.id });
+  }
+
+  /** What was placed last under a name (`refKey`), as the check of a deletion asks it (3.4). */
+  #heldAs(name: string): { channel: Bytes; deletion: boolean } | undefined {
+    const at = this.#names.get(name);
+    if (at === undefined) return undefined;
+    const { id } = this.#places[(this.#channelOf[at] as number) - 1] as Channel;
+    return { channel: id, deletion: this.#journal.placed.kindOf(at) === ITEM.deletion };
   }
 
   /**
@@ -801,15 +840,19 @@ export class Sequence {
       const e = parsed.member.entry;
       const key = idKey(e.channel ?? placed.id);
       const channel = this.channels.get(key) ?? {
+        id: e.channel ?? placed.id,
+        place: this.#places.length + 1,
         members: [],
         epochs: [],
         epochIds: new Set<string>(),
         closed: true,
-        slots: new Set<string>(),
+        slots: new Map<string, number>(),
         persons: new Set<string>(),
         deleted: false,
         covers: [],
+        index: new ClosureIndex(),
       };
+      if (!this.channels.has(key)) this.#places.push(channel);
       channel.members.push(parsed.member);
       if (parsed.member.changesMembers) channel.closed = true;
       this.channels.set(key, channel);
@@ -823,35 +866,52 @@ export class Sequence {
       channel.epochIds.add(idKey(parsed.epoch.id));
       channel.closed = false;
       channel.slots.clear();
+      this.#mark(placed.position, channel);
       this.#checkers.delete(key);
     } else if ("deletion" in parsed) {
       const d = parsed.deletion;
       this.#deletions.add(idKey(parsed.id));
-      this.#names.set(refKey({ device: d.signer, name: d.name }), {
-        channel: d.channel,
-        deletion: true,
-      });
-      const channel = this.channels.get(idKey(d.channel));
-      if (channel && d.scope === "channel") channel.deleted = true;
+      const channel = this.channels.get(idKey(d.channel)) as Channel;
+      this.#mark(placed.position, channel);
+      this.#name(refKey({ device: d.signer, name: d.name }), placed.position);
+      if (d.scope === "channel") channel.deleted = true;
       this.#unerased.push({ deletion: d, position: placed.position });
     } else if ("tombstone" in parsed) {
       const t = parsed.tombstone;
+      const channel = this.channels.get(idKey(t.channel)) as Channel;
+      this.#mark(placed.position, channel);
       if (t.header) {
         this.#messages.add(idKey(t.id));
-        const at = { device: t.header.sender, name: t.header.name };
-        this.#names.set(refKey(at), { channel: t.channel, deletion: false });
-        this.#erased.add(refKey(at));
-      } else this.channels.get(idKey(t.channel))?.epochIds.add(idKey(t.id));
+        const name = refKey({ device: t.header.sender, name: t.header.name });
+        this.#name(name, placed.position);
+        this.#erased.add(name);
+        channel.index.add(t.header);
+      } else channel.epochIds.add(idKey(t.id));
     } else {
       const h = parsed.header;
+      const channel = this.channels.get(idKey(h.channel)) as Channel;
+      this.#mark(placed.position, channel);
       this.#messages.add(idKey(placed.id));
-      this.#names.set(refKey({ device: h.sender, name: h.name }), {
-        channel: h.channel,
-        deletion: false,
-      });
-      this.channels.get(idKey(h.channel))?.slots.add(slotOf(h));
+      this.#name(refKey({ device: h.sender, name: h.name }), placed.position);
+      channel.index.add(h);
+      channel.slots.set(slotOf(h), placed.position);
       this.#build(h, placed.position);
     }
+  }
+
+  #mark(position: number, channel: Channel): void {
+    this.#channelOf = grown(this.#channelOf, position + 1);
+    this.#channelOf[position] = channel.place;
+  }
+
+  #name(name: string, position: number): void {
+    const before = this.#names.get(name);
+    if (before !== undefined) {
+      const copies = this.#copies.get(name);
+      if (copies) copies.push(before);
+      else this.#copies.set(name, [before]);
+    }
+    this.#names.set(name, position);
   }
 
   /** Keeps the index of which channels a person is a member of, after a member entry (design 3.9). */
@@ -893,53 +953,6 @@ export class Sequence {
       this.#named.set(idKey(blob), refs);
     }
   }
-}
-
-/** A record of the journal as the closure reads it: a message's header, held live or in a tombstone, or an epoch entry, which has neither. */
-interface Row {
-  placed: Placed;
-  channel: Bytes;
-  held?: Held;
-  message?: MessageHeader;
-}
-/** The records of one channel, read once for all the deletions of an erase and let go with it. */
-class Rows {
-  /** Who names whom, the tombstones' headers included. */
-  index = new ClosureIndex();
-  /** The messages and epoch entries not erased. */
-  live: Row[] = [];
-  /** The live messages by sender and name (`refKey`): the relay can hold two under one. */
-  named = new Map<string, Row[]>();
-  add(row: Row): void {
-    if (row.held) this.index.add(row.held);
-    // A tombstone's header: there is nothing left of it to erase.
-    if (row.held && !row.message) return;
-    this.live.push(row);
-    if (!row.message) return;
-    const key = refKey({ device: row.message.sender, name: row.message.name });
-    const copies = this.named.get(key);
-    if (copies) copies.push(row);
-    else this.named.set(key, [row]);
-  }
-}
-function rowOf(placed: Placed, item: Item): Row | undefined {
-  if (item.tombstone) {
-    const { header, channel } = item.tombstone;
-    return header && { placed, channel, held: header };
-  }
-  if (item.kind === ITEM.epoch) {
-    const e = decodeEpochEntry(item.signed);
-    return e.ok ? { placed, channel: e.value.channel } : undefined;
-  }
-  const m = decodeMessage(item.signed);
-  return m.ok
-    ? {
-        placed,
-        channel: m.value.header.channel,
-        held: m.value.header,
-        message: m.value.header,
-      }
-    : undefined;
 }
 
 /** Whether `list` holds the entry with `id` at `seq`: bytes the relay holds are accepted again (duty 5). */

@@ -8,7 +8,6 @@ import { randomBytes } from "node:crypto";
 import { closeSync, constants, openSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createNodePlatform } from "../platform-node/platform.ts";
-import { ITEM } from "../protocol/kinds.ts";
 import type { Platform } from "../protocol/platform.ts";
 import { Blobs } from "./blobs.ts";
 import { failedClosed, inspect, lockDirectory, relaySigner } from "./directory.ts";
@@ -95,15 +94,15 @@ export async function start(dir: string, deps: StartDeps): Promise<Started> {
       held: blobs.held,
     });
     // "valid once" holds from the journal alone: the secret's hash goes with the first device entry (3.3).
-    if (journal.placed.some((p) => p.kind === ITEM.device))
-      rmSync(join(dir, "enrol"), { force: true });
+    if (seq.devices.size > 0) rmSync(join(dir, "enrol"), { force: true });
     blobs.start(seq);
     // Appended to for the run: the seals file stays open, as the journal does.
     const sealsFd = open("seals", constants.O_RDWR | constants.O_APPEND);
     const seals = await Seals.open(deps.platform, rounds, seq, sealsFd, found.relay, deps.log);
     // A deletion on the journal whose items still hold their bytes (a stop before its rewrite) is erased before anything is served.
     try {
-      erase({ seq, journal, seals, blobs, rounds, dir, lock });
+      erase({ seq, journal, seals, blobs, dir, lock });
+      await journal.rewrite(dir, lock, () => true);
     } finally {
       // A rewrite closed the descriptor it replaced: what the barrier syncs and a failure closes are the live ones.
       opened.splice(opened.indexOf(journalFd), 1, journal.fd);

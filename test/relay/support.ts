@@ -7,6 +7,7 @@ import { relayKeyId } from "../../src/protocol/ids.ts";
 import { relayPublicKey } from "../../src/relay/directory.ts";
 import { fileHeader, type Item } from "../../src/relay/journal.ts";
 import { createLog } from "../../src/relay/log.ts";
+import type { Placed, PlacedList } from "../../src/relay/placed.ts";
 import { Rounds, type Seam } from "../../src/relay/round.ts";
 
 export const platform = createNodePlatform();
@@ -83,4 +84,7 @@ export function item(i: number): Item {
   };
 }
 
+/** Every entry of a journal's index, in order. */
+export const entries = (journal: { placed: PlacedList }): Placed[] =>
+  Array.from({ length: journal.placed.length }, (_, i) => journal.placed.at(i) as Placed);
 export const tick = () => new Promise<void>((resolve) => setImmediate(resolve));

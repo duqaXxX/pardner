@@ -5,7 +5,15 @@
  * after the model's rules ends with ` [model]`.
  */
 import assert from "node:assert/strict";
-import { closeSync, existsSync, openSync, statSync } from "node:fs";
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  renameSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { changed } from "../../src/relay/directory.ts";
@@ -22,12 +30,13 @@ import {
   MESSAGE,
   name,
   read,
+  type Signed,
   started,
   tombstoneAt,
   world,
 } from "./deletion-world.ts";
-import { type Device, hold, settle } from "./session.ts";
-import { platform, track } from "./support.ts";
+import { type Device, hold, holdCopy, settle } from "./session.ts";
+import { entries, platform, track } from "./support.ts";
 import {
   admit,
   epochEntry,
@@ -51,13 +60,15 @@ test("a deletion of messages is placed, answered accepted, and its targets becom
   const w = await world();
   const [gone, kept] = [w.make.text(1), w.make.text(2)];
   await w.sent(gone, kept);
-  const before = w.journal.placed.map((p) => ({ id: p.id, chain: p.chain }));
+  const before = entries(w.journal).map((p) => ({ id: p.id, chain: p.chain }));
   const at = w.journal.placed.length - 2;
   assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
   assert.equal(kinds(w)[at], 5, "the target is a tombstone in the index");
   assert.equal(kinds(w)[at + 1], 4, "what no deletion covers keeps its bytes");
   assert.deepEqual(
-    w.journal.placed.slice(0, before.length).map((p) => ({ id: p.id, chain: p.chain })),
+    entries(w.journal)
+      .slice(0, before.length)
+      .map((p) => ({ id: p.id, chain: p.chain })),
     before,
     "an erased item keeps its position, its id and its chain",
   );
@@ -66,7 +77,7 @@ test("a deletion of messages is placed, answered accepted, and its targets becom
   const reader = await w.connect().prove(w.alice.first, w.alice);
   await read(reader);
   assert.deepEqual(tombstoneAt(reader, at), {
-    id: w.journal.placed[at]?.id,
+    id: w.journal.placed.at(at)?.id,
     kind: 4,
     channel: w.channel,
     header: { sender: w.alice.first.id, name: name(1), re: undefined, thread: undefined },
@@ -205,6 +216,18 @@ test("a deletion the relay refuses is answered 1 and places nothing: a target no
   );
   // A deletion is no target (3.4): its sender and name are held under it.
   assert.equal(await w.code(DELETION, w.deletion(16, [{ ...w.ref(15) }])), 1);
+});
+
+test("a name placed in two channels is erased in the deletion's own alone", async () => {
+  const w = await world();
+  const o = await w.other();
+  await w.sent(o.text(1), w.make.text(1));
+  const [theirs, mine] = messagesAt(w) as [number, number];
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  assert.deepEqual(
+    [theirs, mine].map((p) => kinds(w)[p]),
+    [MESSAGE, 5],
+  );
 });
 
 test("a target of the other channel is refused: the name is held under its own channel", async () => {
@@ -352,9 +375,152 @@ test("X10 no new incarnation: after a deletion and its rewrite rule 11 finds not
   assert.equal(changed(w.dir, lock, w.journal), null);
 });
 
+/** The positions of the messages, in order. */
+const messagesAt = (w: Awaited<ReturnType<typeof world>>) =>
+  entries(w.journal)
+    .filter((p) => p.kind === MESSAGE)
+    .map((p) => p.position);
+
+test(
+  "while the journal is copied the relay answers a deletion and a message, serves tombstones, and takes a second deletion with one more copy",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const texts = [1, 2, 3].map((n) => w.make.text(n));
+    await w.sent(...texts);
+    const [first, second, third] = messagesAt(w) as [number, number, number];
+    const file = join(w.dir, "journal");
+    const inode = statSync(file).ino;
+    const copy = holdCopy(w);
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0, "answered at once");
+    const deletionAt = w.journal.placed.length - 1;
+    const late = w.make.text(4);
+    assert.equal(await w.code(MESSAGE, late), 0, "a message is placed and answered");
+    assert.equal(await w.code(DELETION, w.deletion(11, [w.ref(2)])), 0, "and a second deletion");
+    assert.equal(copy.held.length, 1, "one copy, at its first piece");
+    assert.equal(statSync(file).ino, inode, "the file in place is the old one");
+    assert.equal(has(file, texts[0] as Signed), true, "with the bytes still in it");
+
+    const reader = await w.connect().prove(w.alice.first, w.alice);
+    await read(reader);
+    assert.ok(tombstoneAt(reader, first) && tombstoneAt(reader, second), "a read");
+    assert.ok(headsAfterTombstone(reader).every((n) => n > deletionAt));
+    const asked = [first, second, third];
+    const from = reader.sent.length;
+    reader.frame({ type: "get", request: 1, positions: asked.map((position) => ({ position })) });
+    await settle();
+    const got = reader.sent.slice(from).flatMap((f) => (f.type === "got" ? [f.kind] : []));
+    assert.deepEqual(got, [5, 5, MESSAGE], "a get");
+
+    await copy.release();
+    assert.equal(copy.held.length, 2, "one more copy for the second deletion, and no third");
+    assert.equal(existsSync(join(w.dir, "journal.tmp")), false);
+    assert.deepEqual(
+      [...texts, late].map((e) => has(file, e)),
+      [false, false, true, true],
+      "the bytes that go and the ones that stay",
+    );
+    const lock = track(openSync(w.dir, "r"));
+    assert.equal(changed(w.dir, lock, w.journal), null, "rule 11 finds what the relay last wrote");
+    assert.equal(await w.code(MESSAGE, w.make.text(5)), 0, "appended to the new file");
+    const before = kinds(w);
+    assert.deepEqual(
+      entries((await started(w.dir)).journal).map((p) => p.kind),
+      before,
+    );
+    assert.deepEqual(w.s.stops, []);
+  },
+);
+
+test("a journal put back by hand while it is copied is not renamed over: the relay stops with 75", async () => {
+  const w = await world();
+  await w.sent(w.make.text(1));
+  const file = join(w.dir, "journal");
+  copyFileSync(file, `${file}-kept`);
+  const copy = holdCopy(w);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  renameSync(`${file}-kept`, file);
+  const inode = statSync(file).ino;
+  await copy.release();
+  assert.deepEqual(w.s.stops, [75]);
+  assert.equal(statSync(file).ino, inode, "the file put back stands");
+});
+
+test("a relay that fails closed while the journal is copied renames nothing and keeps no descriptor of the copy", async () => {
+  const w = await world();
+  await w.sent(w.make.text(1));
+  const file = join(w.dir, "journal");
+  const inode = statSync(file).ino;
+  const copy = holdCopy(w);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  const open = readdirSync("/dev/fd").length;
+  const { head, sig } = w.headOf(w.journal.placed.length + 5, fill(9));
+  const uploader = w.connect();
+  uploader.upload(keyed(), head, sig);
+  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  await settle();
+  await copy.release();
+  assert.equal(statSync(file).ino, inode);
+  assert.equal(readdirSync("/dev/fd").length, open - 1, "the copy's is closed");
+});
+
+test("a relay whose storage fails while the journal is copied stops once, and the copy ends with nothing more to say", async () => {
+  const w = await world();
+  await w.sent(w.make.text(1));
+  const inode = statSync(join(w.dir, "journal")).ino;
+  const copy = holdCopy(w);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  const { sync } = w.s.seam;
+  w.s.seam.sync = async (fd) => {
+    if (fd === w.journal.fd) throw Object.assign(new Error("EIO"), { code: "EIO" });
+    await sync(fd);
+  };
+  w.submit(w.me, MESSAGE, w.make.text(2));
+  await settle();
+  assert.deepEqual(w.s.stops, [75]);
+  const said = w.s.lines.length;
+  await copy.release();
+  assert.deepEqual(w.s.stops, [75]);
+  assert.equal(w.s.lines.length, said);
+  assert.equal(statSync(join(w.dir, "journal")).ino, inode, "nothing was renamed");
+});
+
+/** A message of alice's in one slot of `epoch`, whatever its name. */
+const inSlot = (w: Awaited<ReturnType<typeof world>>, n: number, epoch = w.epoch) =>
+  message(w.alice.first, w.channel, epoch, { counter: 77, name: name(n) });
+
+test(
+  "a stop during the copy: the start erases again, and frees no slot that another message took meanwhile",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const erased = inSlot(w, 1);
+    await w.sent(erased);
+    const copy = holdCopy(w);
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+    await w.sent(inSlot(w, 2)); // the slot is free once its message is erased
+    assert.equal(await w.code(MESSAGE, inSlot(w, 3)), 1, "taken");
+    assert.equal(copy.held.length, 1, "the copy never ends");
+    const relay = await started(w.dir);
+    assert.equal(has(join(w.dir, "journal"), erased), false, "its bytes are gone");
+    const third = inSlot(w, 3);
+    assert.equal(relay.seq.submit(w.a, MESSAGE, third.signed, third.sig).code, 1, "taken still");
+  },
+);
+
+test("a message erased in an earlier epoch frees no slot of this one", async () => {
+  const w = await world();
+  await w.sent(inSlot(w, 1));
+  const next = w.open();
+  await w.sent(inSlot(w, 2, next)); // a run counts from 1 in each epoch
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  assert.equal(await w.code(MESSAGE, inSlot(w, 3, next)), 1);
+});
+
 test("a journal shorter than the relay wrote, found while a deletion erases, stops the relay with 75 as rule 11 (F13)", async () => {
   const w = await world();
   await w.sent(w.make.text(1), w.make.text(2));
+  const inode = statSync(join(w.dir, "journal")).ino;
   // The deletion's record is counted written and never reaches the file: the erase reads less than the journal holds.
   w.s.seam.write = (_fd, bytes) => bytes.length;
   w.submit(w.me, DELETION, w.deletion(10, [w.ref(1)]));
@@ -366,7 +532,7 @@ test("a journal shorter than the relay wrote, found while a deletion erases, sto
     ),
     "the stop is rule 11's, not an unexpected error",
   );
-  assert.equal(w.journal.rewrites, 0, "nothing was renamed");
+  assert.equal(statSync(join(w.dir, "journal")).ino, inode, "nothing was renamed");
 });
 
 test("X10 a round held while the deletion lands: no head that ends before the deletion follows the tombstone it erased", async () => {
@@ -381,7 +547,7 @@ test("X10 a round held while the deletion lands: no head that ends before the de
   w.submit(w.me, DELETION, w.deletion(10, [w.ref(1)])); // erases the part under the held round
   const deletionAt = w.journal.placed.length - 1;
   await release();
-  assert.equal(w.journal.placed[deletionAt]?.kind, 6);
+  assert.equal(w.journal.placed.at(deletionAt)?.kind, 6);
   assert.ok(
     headsAfterTombstone(watcher).every((n) => n > deletionAt),
     "the head reaches the deletion",
@@ -401,14 +567,14 @@ test(
     await w.sent(prompt, part, w.make.text(2));
     assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
     const kinds0 = kinds(w);
-    const ids = w.journal.placed.map((p) => hex(p.id));
+    const ids = entries(w.journal).map((p) => hex(p.id));
     const relay = await started(w.dir);
     assert.deepEqual(
-      relay.journal.placed.map((p) => p.kind),
+      entries(relay.journal).map((p) => p.kind),
       kinds0,
     );
     assert.deepEqual(
-      relay.journal.placed.map((p) => hex(p.id)),
+      entries(relay.journal).map((p) => hex(p.id)),
       ids,
       "ids and chains are the stored ones",
     );
@@ -474,9 +640,15 @@ test(
     assert.equal(w.seq.submit(w.a, DELETION, d.signed, d.sig).code, 0);
     await w.flush();
     const relay = await started(w.dir);
-    assert.deepEqual(relay.journal.placed.map((p) => p.kind).slice(-3), [5, 5, DELETION]);
+    assert.deepEqual(
+      entries(relay.journal)
+        .map((p) => p.kind)
+        .slice(-3),
+      [5, 5, DELETION],
+    );
     assert.equal(has(join(w.dir, "journal"), member), false);
-    const tombs = [...relay.journal.scan([5])].map((f) => f.item.tombstone?.header?.thread);
+    const erased = entries(relay.journal).filter((p) => p.kind === 5);
+    const tombs = erased.map((p) => relay.journal.read(p.position).tombstone?.header?.thread);
     assert.deepEqual(tombs, [undefined, w.ref(1)], "the member's tombstone names its thread");
     const late = w.make.bot(3, 1, undefined as never, { re: undefined, thread: w.ref(1) });
     assert.equal(

@@ -5,8 +5,9 @@
  * which line of the code fails it when removed.
  */
 import assert from "node:assert/strict";
-import {
+import fs, {
   closeSync,
+  cpSync,
   existsSync,
   fstatSync,
   fsync,
@@ -14,8 +15,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { decodeHistorySeal, encodeHistorySeal } from "../../src/protocol/epochs.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { changed } from "../../src/relay/directory.ts";
@@ -23,6 +25,7 @@ import { fileHeader } from "../../src/relay/journal.ts";
 import { createLog } from "../../src/relay/log.ts";
 import { StorageFailed } from "../../src/relay/round.ts";
 import { start } from "../../src/relay/start.ts";
+import { tempDirSync } from "../support/temp.ts";
 import {
   DARWIN,
   DELETED,
@@ -39,7 +42,7 @@ import {
   world,
 } from "./deletion-world.ts";
 import { hold, settle } from "./session.ts";
-import { fakeSeam, platform, track } from "./support.ts";
+import { entries, fakeSeam, platform, track } from "./support.ts";
 import { fill, type Keyed, keyed, message, signedBy } from "./world.ts";
 
 let request = 5000;
@@ -121,12 +124,95 @@ for (const sealsRenamed of [false, true]) {
       assert.equal(has(journal, theirs), true);
       assert.equal(has(seals, s1.seal), false, "and the seals file");
       assert.equal(has(seals, s2.seal), true);
-      assert.equal(relay.journal.placed.filter((p) => p.kind === 5).length, 2);
+      assert.equal(entries(relay.journal).filter((p) => p.kind === 5).length, 2);
       assert.equal(relay.seals.list(w.a).length, 1);
       assert.equal(changed(w.dir, relay.lock, relay.journal), null);
     },
   );
 }
+
+test(
+  "a deletion syncs and renames its files in the one order that survives a stop, and a start from the folder at each step erases the same",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const o = await w.other();
+    const [mine, theirs, late] = [w.make.text(1), o.text(2), o.text(3)];
+    await w.sent(mine, theirs);
+    await give(w, w.channel, w.epoch.id);
+    const stays = await give(w, o.channel, o.epoch.id);
+
+    /** What the relay is about to do to its files, and its folder as a stop would leave it there. */
+    const steps: { step: string; image: string; placed: number }[] = [];
+    const at = (step: string) => {
+      const image = tempDirSync("pardner-test-relay-");
+      cpSync(w.dir, image, { recursive: true });
+      steps.push({ step, image, placed: w.journal.placed.length });
+    };
+    const named = (fd: number) => {
+      const { ino } = fstatSync(fd);
+      const files = ["journal", "journal.tmp", "seals.tmp", "."].map((f) => join(w.dir, f));
+      const file = files.find((f) => existsSync(f) && statSync(f).ino === ino);
+      return file === undefined ? "another file" : file.slice(w.dir.length + 1) || "folder";
+    };
+    const { sync } = w.s.seam;
+    let placing = true;
+    w.s.seam.sync = async (fd) => {
+      if (named(fd) === "journal.tmp") {
+        at("sync journal.tmp");
+        if (placing) w.submit(w.me, MESSAGE, late); // while the journal is copied
+        placing = false;
+      }
+      await sync(fd);
+    };
+    const { fsyncSync, renameSync } = fs;
+    const mocked = [
+      mock.method(fs, "fsyncSync", (fd: number) => {
+        at(`sync ${named(fd)}`);
+        fsyncSync(fd);
+      }),
+      mock.method(fs, "renameSync", (from: string, to: string) => {
+        at(`rename ${from.slice(w.dir.length + 1)}`);
+        renameSync(from, to);
+      }),
+    ];
+    syncBuiltinESMExports();
+    try {
+      assert.equal(await w.code(DELETION, w.deletion(10, [])), 0);
+      await settle();
+    } finally {
+      for (const m of mocked) m.mock.restore();
+      syncBuiltinESMExports();
+    }
+    at("the end");
+    assert.deepEqual(
+      steps.map((s) => s.step),
+      [
+        "sync journal", // the deletion, before what it erases goes
+        "sync seals.tmp",
+        "rename seals.tmp",
+        "sync folder",
+        "sync journal.tmp", // its one piece
+        "sync journal.tmp",
+        "rename journal.tmp",
+        "sync folder",
+        "the end",
+      ],
+    );
+    for (const { step, image, placed } of steps) {
+      const relay = await started(image);
+      const held = entries(relay.journal).map((p) => p.kind);
+      assert.equal(held.length, placed, `${step}: every record placed until then`);
+      const files = ["journal", "seals"].map((f) => join(image, f));
+      assert.ok(!files.some((f) => has(f, mine)), `${step}: the erased message is gone`);
+      assert.equal(has(join(image, "journal"), theirs), true, step);
+      assert.equal(has(join(image, "journal"), late), placed === steps.at(-1)?.placed, step);
+      assert.equal(held.filter((k) => k === 5).length, 2, `${step}: the message and its epoch`);
+      const seals = relay.seals.list(w.a).map((g) => hex(g.sig));
+      assert.deepEqual(seals, [hex(stays.seal.sig)], `${step}: the other channel's seal alone`);
+    }
+  },
+);
 
 test(
   "X9 restart: the redo erases a message placed after the deletion, the journal's last record, and rule 11 reads the new tail (case 22)",
@@ -140,7 +226,7 @@ test(
     assert.equal(w.send(w.a, MESSAGE, late).code, 0);
     await w.flush();
     const relay = await started(w.dir);
-    assert.equal(relay.journal.placed.at(-1)?.kind, 5);
+    assert.equal(entries(relay.journal).at(-1)?.kind, 5);
     assert.equal(has(join(w.dir, "journal"), late), false);
     assert.equal(changed(w.dir, relay.lock, relay.journal), null, "the tail it last wrote");
   },

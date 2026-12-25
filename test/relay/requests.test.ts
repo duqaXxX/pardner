@@ -15,7 +15,7 @@ import { FrameReader, PartialBytes } from "../../src/relay/frames-in.ts";
 import { makeProof } from "../protocol/proof.ts";
 import { heapUsed } from "../support/heap.ts";
 import { type Device, hold, relayOver, settle } from "./session.ts";
-import { platform } from "./support.ts";
+import { entries, platform } from "./support.ts";
 import { addBody, channelled, fill, type Keyed, keyed, message, signedBy } from "./world.ts";
 
 const DEVICE = 1;
@@ -571,7 +571,7 @@ test("3.7 rule 11: an answer released by a round is not sent when the journal ch
 test("3.7 rule 11: upload done is checked against the directory too (M2)", async () => {
   const w = await world();
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length, w.journal.placed.at(-1)?.chain);
+  const { head, sig } = w.headOf(w.journal.placed.length, entries(w.journal).at(-1)?.chain);
   uploader.upload(keyed(), head, sig);
   appendFileSync(join(w.dir, "journal"), "a copy put by hand");
   uploader.frame({ type: "upload-done", request: 9, head, sig });

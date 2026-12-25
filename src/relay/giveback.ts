@@ -2,9 +2,7 @@
 import { bytesEqual } from "../protocol/bytes.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { checkHead, type RelayHead } from "../protocol/proofs.ts";
-import type { Placed } from "./journal.ts";
-
-const ZERO = new Uint8Array(32);
+import type { PlacedList } from "./placed.ts";
 
 /** `refused` stops nothing; `closed` is a head the sequence does not hold, which differs at `first`. */
 export type Given = { verdict: "refused" | "accepted" } | { verdict: "closed"; first: number };
@@ -18,14 +16,13 @@ export type Given = { verdict: "refused" | "accepted" } | { verdict: "closed"; f
 export function giveBack(
   platform: Platform,
   relayPublic: Bytes,
-  placed: readonly Placed[],
+  placed: Pick<PlacedList, "length" | "chainOver">,
   head: RelayHead,
   sig: Bytes,
 ): Given {
   if (!checkHead(platform, relayPublic, head, sig)) return { verdict: "refused" };
   if (head.n > placed.length) return { verdict: "closed", first: placed.length };
-  const chain = head.n === 0 ? ZERO : (placed[head.n - 1] as Placed).chain;
-  return bytesEqual(chain, head.chain)
+  return bytesEqual(placed.chainOver(head.n), head.chain)
     ? { verdict: "accepted" }
     : { verdict: "closed", first: head.n };
 }

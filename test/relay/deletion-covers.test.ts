@@ -4,7 +4,9 @@
  * are those of one closure for each deletion, the plain one of deletion design 3.2.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { mock, test } from "node:test";
 import { idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
 import { refKey } from "../../src/protocol/device-reader.ts";
 import {
@@ -17,10 +19,10 @@ import type { Bytes } from "../../src/protocol/platform.ts";
 import { erase } from "../../src/relay/erase.ts";
 import { Code } from "../../src/relay/sequence.ts";
 import { PlainCovered, seeded } from "../protocol/plain-closure.ts";
-import { heapUsed } from "../support/heap.ts";
+import { memoryUsed } from "../support/heap.ts";
 import { DELETION, EPOCH, MESSAGE } from "./deletion-world.ts";
 import { filesOf } from "./session.ts";
-import { platform } from "./support.ts";
+import { entries, platform, tick } from "./support.ts";
 import {
   admit,
   channelled,
@@ -48,6 +50,9 @@ async function room() {
   let files = await filesOf(w);
   let counter = 0;
   let deletions = 0;
+  // The journal's rewrite, which goes on in pieces while a test awaits, until a start stops it where it is.
+  let live = true;
+  let rewriting: Promise<unknown> = Promise.resolve();
   const submit = (by: Person, device: Keyed, kind: number, e: { signed: Bytes; sig: Bytes }) =>
     relay.seq.submit(by.conn(device), kind, e.signed, e.sig).code;
   const channel = () => {
@@ -77,9 +82,9 @@ async function room() {
   };
   /** The relay's erase (`erase.ts`). Returns the positions it erased, ascending. */
   const erased = () => {
-    const before = relay.journal.placed.map((p) => p.kind);
+    const before = entries(relay.journal).map((p) => p.kind);
     erase(files);
-    return relay.journal.placed.flatMap((p, i) =>
+    return entries(relay.journal).flatMap((p, i) =>
       p.kind === TOMBSTONE && before[i] !== TOMBSTONE ? [p.position] : [],
     );
   };
@@ -92,6 +97,7 @@ async function room() {
     say,
     epoch: () => epoch,
     covers: () => channel().covers.length,
+    index: () => channel().index,
     /** A message of alice's first device under the name `n`. */
     at: (n: number): Reference => ({ device: alice.first.id, name: numbered(n) }),
     join(device = keyed()) {
@@ -111,12 +117,31 @@ async function room() {
       assert.equal(submit(by, by.first, DELETION, d), 0);
       return erased();
     },
-    /** The relay started again over what it wrote, and the erase a start runs. */
+    journal: () => relay.journal,
+    rewrite() {
+      const going = relay.journal.rewrite(files.dir, files.lock, () => live, 300);
+      rewriting = Promise.all([rewriting, going]);
+    },
+    /** Waits for the rewrite to have taken every erased item off the disk. */
+    async rewritten() {
+      await rewriting;
+      await relay.journal.rewrite(files.dir, files.lock, () => true);
+    },
+    /**
+     * The relay started again over what it wrote, wherever its rewrite was, and the erase a start runs: the positions the file held whole
+     * and the ones erased.
+     */
     async start() {
+      live = false;
+      await rewriting;
+      live = true;
       await w.flush();
       relay = await w.restart();
       files = await filesOf({ ...w, ...relay });
-      return erased();
+      const whole = new Set(
+        entries(relay.journal).flatMap((p) => (p.kind === MESSAGE ? [p.position] : [])),
+      );
+      return { whole, erased: erased() };
     },
   };
 }
@@ -137,47 +162,94 @@ test("a channel keeps one cover for the deletions of one log length, another aft
   assert.equal(r.covers(), 0, "and a start after it");
 });
 
-// The relay keeps a few hundred bytes for a deletion, and one index of the channel takes about 1 MB in the first run, where
-// a relay that kept one for each deletion grows by hundreds. No test runs between the two readings: nothing there waits.
-test("the heap does not grow by an index of the channel for each deletion", async (t) => {
+/** The memory in use once a buffer let go by the first collection is freed too. */
+const settledMemory = async () => {
+  memoryUsed();
+  await tick();
+  return memoryUsed() / 1e6;
+};
+
+// The relay keeps a few hundred bytes for a deletion, and an index of the channel about 40 KB: one kept for each deletion is 13 MB.
+test("the memory does not grow by an index of the channel for each deletion", async (t) => {
   const r = await room();
   for (let i = 0; i < 400; i++)
     assert.equal(
       r.say(r.alice.first, { name: numbered(i), ...(i > 0 && { thread: r.at(0) }) }).code,
       0,
     );
-  const before = heapUsed();
+  const before = await settledMemory();
   for (let i = 1; i <= 300; i++) r.del([r.at(i)]);
-  const grown = (heapUsed() - before) / 1e6;
-  t.diagnostic(`400 messages, 300 deletions: the heap grew by ${grown.toFixed(1)} MB`);
-  assert.ok(grown < 30, `300 deletions kept ${grown.toFixed(1)} MB`);
+  const grown = (await settledMemory()) - before;
+  t.diagnostic(`400 messages, 300 deletions: the memory grew by ${grown.toFixed(1)} MB`);
+  assert.ok(grown < 5, `300 deletions kept ${grown.toFixed(1)} MB`);
 });
 
-// The bound stands between the two figures measured on 2026-12-24: the heap grows by -4.1 to 1.0 MB on this code, and by
-// 9.2 to 14.2 MB with one index of the channel kept.
-test("a cover holds no index of the channel: with a cover for each of ten log lengths the heap does not grow by one", async (t) => {
+// An index of the channel is about 0.4 MB, all of it in arrays outside the heap: with one for each cover the memory grows by 4.1 MB (2026-12-25).
+test("a cover holds no index of its own: with a cover for each of ten log lengths the memory does not grow by one", async (t) => {
   const r = await room();
   for (let i = 0; i < 4000; i++)
     assert.equal(
       r.say(r.alice.first, { name: numbered(i), ...(i > 0 && { thread: r.at(0) }) }).code,
       0,
     );
-  const before = heapUsed();
+  const before = await settledMemory();
   for (let i = 0; i < 20; i++) {
     if (i > 0 && i % 2 === 0) r.join();
     r.del([r.at(i + 1)]);
   }
-  const grown = (heapUsed() - before) / 1e6;
-  t.diagnostic(`4,000 messages, 20 deletions, 9 devices: the heap grew by ${grown.toFixed(1)} MB`);
-  assert.ok(grown < 5, `the covers kept ${grown.toFixed(1)} MB`);
+  const grown = (await settledMemory()) - before;
+  t.diagnostic(
+    `4,000 messages, 20 deletions, 9 devices: the memory grew by ${grown.toFixed(1)} MB`,
+  );
+  assert.ok(grown < 2, `the covers kept ${grown.toFixed(1)} MB`);
   assert.equal(r.covers(), 10);
 });
 
+test("a channel's deletion lets go its index", async () => {
+  const r = await room();
+  for (let i = 0; i < 3; i++)
+    r.say(r.alice.first, { name: numbered(i), ...(i > 0 && { re: r.at(0) }) });
+  r.del([]);
+  const named = { ...r.at(9), sender: r.alice.first.id, re: r.at(0) };
+  assert.equal(r.index().add(named), 0, "the first row of an empty index");
+});
+
+test("a deletion reads the records it erases and no other, however many the journal holds", async () => {
+  const asked = async (messages: number) => {
+    const r = await room();
+    for (let i = 0; i < messages; i++) r.say(r.alice.first, { name: numbered(i) });
+    r.say(r.alice.first, { name: numbered(messages), re: r.at(3) });
+    const lengths = [3, messages].map((n) => {
+      const at = entries(r.journal()).filter((p) => p.kind === MESSAGE)[n];
+      return at?.length ?? Number.NaN;
+    });
+    const reads: number[] = [];
+    const real = fs.readSync;
+    const reading = mock.method(fs, "readSync", ((
+      ...args: [number, Uint8Array, number, number, number]
+    ) => {
+      reads.push(args[3]);
+      return real(...args);
+    }) as typeof real);
+    syncBuiltinESMExports();
+    try {
+      assert.equal(r.del([r.at(3)]).length, 2);
+    } finally {
+      reading.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(reads, lengths, `${messages} messages`);
+  };
+  await asked(20);
+  await asked(400);
+});
+
 /**
- * One sequence of messages, deletions, devices added and removed and starts, each answer and each erase compared to a
- * plain closure kept for each deletion, asked in order, and then to the set of erased names. Returns the codes seen.
+ * One sequence of messages, deletions, devices added and removed, rewrites of the journal and starts, each answer and each erase
+ * compared to a plain closure kept for each deletion, asked in order, and then to the set of erased names. A rewrite goes on between the
+ * steps, and a start stops it where it is. Returns the codes seen, and whether a start found an erased item whole.
  */
-async function compared(seed: number): Promise<Set<number>> {
+async function compared(seed: number): Promise<{ codes: Set<number>; stopped: boolean }> {
   const rand = seeded(seed);
   const r = await room();
   const bot = r.join(keyed("bot"));
@@ -212,8 +284,18 @@ async function compared(seed: number): Promise<Set<number>> {
         return h.position;
       });
 
+  /** An item is served as a tombstone from its deletion on, and whole until then, wherever the rewrite is. */
+  const served = (h: (typeof held)[number], where: string) => {
+    const item = r.journal().read(h.position);
+    assert.equal(item.kind, h.erased ? TOMBSTONE : MESSAGE, where);
+    if (item.tombstone) assert.deepEqual(item.tombstone.header?.name, h.name, where);
+  };
+
   const codes = new Set<number>();
+  let stopped = false;
   for (let step = 0; step < 70; step++) {
+    for (let n = rand.int(3); n > 0; n--) await tick();
+    if (held.length > 0) served(rand.pick(held), `seed ${seed}, before step ${step}`);
     const where = `seed ${seed}, step ${step}`;
     const what = rand.int(100);
     if (what < 6 && later.length > 0) {
@@ -237,6 +319,7 @@ async function compared(seed: number): Promise<Set<number>> {
       deletions.push({ targets, mine, closure });
       const want = taken(closure);
       assert.deepEqual(r.del(targets), ascending(want), where);
+      if (rand.chance(0.8)) r.rewrite();
     } else if (what < 27) {
       // A start builds each closure again over what the journal holds, and the refusals are forgotten (case 22).
       erased = new Set(held.filter((h) => h.erased).map(own));
@@ -244,7 +327,11 @@ async function compared(seed: number): Promise<Set<number>> {
         d.closure = new PlainCovered(held, d.targets, d.mine);
         return taken(d.closure);
       });
-      assert.deepEqual(await r.start(), ascending(want), where);
+      const before = held.filter((h) => h.erased).map((h) => h.position);
+      const start = await r.start();
+      const again = before.filter((p) => start.whole.has(p) && !want.includes(p));
+      if (again.length > 0) stopped = true;
+      assert.deepEqual(start.erased, ascending([...want, ...again]), where);
     } else {
       const sender = rand.pick(active);
       const current = epochs.at(-1) as (typeof epochs)[number];
@@ -273,14 +360,31 @@ async function compared(seed: number): Promise<Set<number>> {
       codes.add(want);
     }
   }
-  return codes;
+  await r.rewritten();
+  for (const h of held) served(h, `seed ${seed}, at the end`);
+  const { whole } = await r.start();
+  assert.deepEqual(
+    [...whole],
+    held.filter((h) => !h.erased || whole.has(h.position)).map((h) => h.position),
+    `seed ${seed}: the file holds each message that stays`,
+  );
+  assert.equal(
+    held.some((h) => h.erased && whole.has(h.position)),
+    false,
+    "and none erased",
+  );
+  return { codes, stopped };
 }
 
 test("the relay answers and erases as one closure for each deletion does, over 60 seeded sequences", async () => {
   const codes = new Set<number>();
+  let stopped = 0;
   for (let seed = 1; seed <= 60; seed++) {
-    for (const code of await compared(seed)) codes.add(code);
+    const run = await compared(seed);
+    for (const code of run.codes) codes.add(code);
+    if (run.stopped) stopped += 1;
   }
+  assert.ok(stopped >= 5, `${stopped} of the sequences stop before the bytes are gone`);
   assert.deepEqual(
     ascending(codes),
     [0, Code.ended, Code.deleted],

@@ -22,7 +22,7 @@ import { Proofs } from "../../src/relay/proofs.ts";
 import { Seals } from "../../src/relay/seals.ts";
 import { createServer } from "../../src/relay/server.ts";
 import { makeProof } from "../protocol/proof.ts";
-import { openAppending, platform, track } from "./support.ts";
+import { entries, openAppending, platform, track } from "./support.ts";
 import { enrolled, fill, type Keyed, keyed, person, rig } from "./world.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -472,7 +472,7 @@ function headOf(
   const head: RelayHead = {
     relay: r.relay,
     n,
-    chain: chain ?? (n === 0 ? fill(0) : (r.journal.placed[n - 1]?.chain as Uint8Array)),
+    chain: chain ?? (n === 0 ? fill(0) : (r.journal.placed.at(n - 1)?.chain as Uint8Array)),
   };
   return { head, sig: relay.signHead(encodeHead(head)) };
 }
@@ -543,7 +543,7 @@ for (const [name, make] of [
   ],
   [
     "a head longer than the sequence whose hash is the one at its end",
-    (r: Rig) => ({ n: r.journal.placed.length + 1, chain: r.journal.placed.at(-1)?.chain }),
+    (r: Rig) => ({ n: r.journal.placed.length + 1, chain: entries(r.journal).at(-1)?.chain }),
   ],
   ["another running hash at n", () => ({ n: 2, chain: fill(4) })],
 ] as const) {

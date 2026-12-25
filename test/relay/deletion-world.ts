@@ -12,7 +12,7 @@ import { answerName, decodeMessage, type Reference } from "../../src/protocol/me
 import { Blobs } from "../../src/relay/blobs.ts";
 import { start } from "../../src/relay/start.ts";
 import { type Device, relayOver, settle } from "./session.ts";
-import { fakeSeam, platform, track } from "./support.ts";
+import { entries, fakeSeam, platform, track } from "./support.ts";
 import {
   channelled,
   epochEntry,
@@ -162,7 +162,7 @@ export const read = async (d: Device, from = 0) => {
   await settle();
 };
 /** The kind of each position of the journal, as the relay indexes it. */
-export const kinds = (w: World) => w.journal.placed.map((p) => p.kind);
+export const kinds = (w: World) => entries(w.journal).map((p) => p.kind);
 export const tombstoneAt = (d: Device, position: number) => {
   const f = items(d).findLast((i) => i.position === position);
   return f?.kind === 5 ? f.tombstone : undefined;

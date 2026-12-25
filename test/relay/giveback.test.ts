@@ -25,7 +25,10 @@ async function grown() {
   const signer = relaySigner(createNodePlatform(), readFileSync(join(r.dir, "key.pem")));
   const placed = r.journal.placed;
   assert.equal(placed.length, 3);
-  const headAt = (n: number, chain = n === 0 ? fill(0) : (placed[n - 1]?.chain as Uint8Array)) => {
+  const headAt = (
+    n: number,
+    chain = n === 0 ? fill(0) : (placed.at(n - 1)?.chain as Uint8Array),
+  ) => {
     const head: RelayHead = { relay: r.relay, n, chain };
     return { head, sig: signer(encodeHead(head)) };
   };
@@ -83,7 +86,7 @@ test("a head of its own key that the sequence does not hold fails it closed: ano
 test("a sequence shorter than n fails it closed (model 5.11)", async () => {
   const { r, headAt, placed } = await grown();
   const given = headAt(3);
-  const shorter = placed.slice(0, 1);
+  const shorter = { length: 1, chainOver: (count: number) => placed.chainOver(Math.min(count, 1)) };
   assert.deepEqual(giveBack(platform, r.publicKey, shorter, given.head, given.sig), {
     verdict: "closed",
     first: 1,
@@ -92,7 +95,7 @@ test("a sequence shorter than n fails it closed (model 5.11)", async () => {
 
 test("a head longer than the sequence whose hash is the one the relay holds at its end fails it closed (model 5.11)", async () => {
   const { headAt, give, placed } = await grown();
-  assert.deepEqual(give(headAt(4, placed[2]?.chain)), { verdict: "closed", first: 3 });
+  assert.deepEqual(give(headAt(4, placed.at(2)?.chain)), { verdict: "closed", first: 3 });
 });
 
 test("the code the uploader is answered when the relay fails closed is design 6.7's 11", () => {

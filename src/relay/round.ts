@@ -132,7 +132,7 @@ export class Rounds {
     else closeSync(fd);
   }
 
-  /** Syncs each file in turn, outside any round: the start's `fsync` (design 3.6). */
+  /** Syncs each file in turn, outside any round: the start's `fsync` (design 3.6), and that of each piece of the journal's copy. */
   async barrier(targets: [Role, number][]): Promise<void> {
     this.#assertOpen();
     for (const [role, fd] of targets) {

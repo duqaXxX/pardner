@@ -14,8 +14,8 @@ import { ITEM, type SubmitKind } from "../protocol/kinds.ts";
 import { decodeMessage, encodeHeader } from "../protocol/messages.ts";
 import type { Bytes } from "../protocol/platform.ts";
 import { erase } from "./erase.ts";
-import type { Placed } from "./journal.ts";
 import { Outbox } from "./outbox.ts";
+import type { Placed } from "./placed.ts";
 import type { Presence, Watching } from "./presence.ts";
 import type { Serving } from "./proofs.ts";
 import { Code, type Conn } from "./sequence.ts";
@@ -54,6 +54,8 @@ export interface RequestsDeps {
   removed: (devices: Bytes[]) => void;
   /** Rule 11 (3.7): false when the directory changed under the relay, which then closes every connection and stops with 75. */
   unchanged: () => boolean;
+  /** Whether the relay still answers for its directory: what a round's end and the journal's rewrite ask. */
+  mayAct: () => boolean;
   /** An error nothing expected: the relay stops with 75 and says so in its log (2.4). */
   fail: (error: unknown) => void;
 }
@@ -225,8 +227,11 @@ export class Requests {
         if (placed.removed.length > 0)
           this.#removals.push({ ticket: placed.ticket, devices: placed.removed });
         if (kind === "recovery" && placed.code === Code.accepted) resetPlaced = true;
-        // Inside this handler, so that no record is appended between the copy and the rename (deletion design 3.5).
-        if (f.kind === ITEM.deletion && placed.code === Code.accepted) erase(s);
+        // What it covers is served to nobody once this handler ends; the file is written again while the relay serves (deletion design 3.5).
+        if (f.kind === ITEM.deletion && placed.code === Code.accepted) {
+          erase(s);
+          s.journal.rewrite(s.dir, s.lock, this.#d.mayAct).catch(this.#d.fail);
+        }
         const result: Frame = {
           type: "result",
           request: f.request,
@@ -345,7 +350,7 @@ export class Requests {
   /** Design 6.3, in its order: the removals the disk covers are told and closed and the blobs the round made unwanted removed, then each follower is given what is new. */
   #settle(): void {
     const { rounds } = this.#d.serving;
-    if (this.#d.silent() || rounds.failed || !this.#d.unchanged()) return;
+    if (!this.#d.mayAct()) return;
     const { blobs } = this.#d.serving;
     while (this.#removals[0] && this.#removals[0].ticket <= rounds.synced) {
       const { devices } = this.#removals.shift() as { devices: Bytes[] };
@@ -391,7 +396,7 @@ export class Requests {
         // Nothing is read, and no head signed, for a follower that has nothing new (C6).
         let more = fresh();
         if (!f.starting && journal.durable <= f.cursor && more.length === 0) return;
-        const rewrites = journal.rewrites;
+        const erasures = journal.erasures;
         const got = seq.fetch(f.conn, f.cursor);
         // A device removed in memory is told at its removal's round, not by silence here.
         if (got.removed || !f.live) return;
@@ -424,14 +429,14 @@ export class Requests {
             tombstone
               ? { type: "item", position, kind: ITEM.tombstone, tombstone }
               : f.light && kind === ITEM.message
-                ? stubOf(position, (journal.placed[position] as Placed).id, signed)
+                ? stubOf(position, (journal.placed.at(position) as Placed).id, signed)
                 : { type: "item", position, kind: kind as SubmitKind, signed, sig },
           );
           yield;
           if (!f.live) return;
         }
         // A deletion erased records since the fetch: its head ends before the deletion, which the next fetch reaches (3.6, point 2).
-        if (journal.rewrites !== rewrites) {
+        if (journal.erasures !== erasures) {
           f.again = true;
           continue;
         }

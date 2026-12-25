@@ -92,6 +92,7 @@ export class Proofs {
           silent: () => this.#silent,
           removed: (devices) => this.removed(devices),
           unchanged: () => this.#unchanged(),
+          mayAct: () => this.#mayAct(),
           fail: (error) => this.#fail(error),
         })
       : null;
@@ -187,7 +188,7 @@ export class Proofs {
    */
   expire(): void {
     const s = this.#d.serving;
-    if (!s || this.#silent || !this.#unchanged()) return;
+    if (!s || !this.#mayAct()) return;
     try {
       s.blobs.expire();
     } catch (error) {
@@ -219,6 +220,11 @@ export class Proofs {
     if (check !== null)
       this.#stop(`rule 11: the directory differs from what the relay wrote (${check})`);
     return check === null;
+  }
+
+  /** Whether the relay still answers for its directory, which work of no one frame asks: not once it is silent, its storage failed or the directory changed. */
+  #mayAct(): boolean {
+    return !this.#silent && !(this.#d.serving as Serving).rounds.failed && this.#unchanged();
   }
 
   /** An error nothing expected (design 2.4): no answer, every connection closed, the process starts again. */
