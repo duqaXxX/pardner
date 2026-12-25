@@ -12,6 +12,10 @@ export const isBytes = (value: unknown): value is Bytes =>
   (value as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT === 1 &&
   Object.prototype.toString.call(value) === "[object Uint8Array]";
 
+/** The same memory as a plain `Uint8Array`, whose `slice` copies: a Node Buffer's own gives a view of memory that its owner may reuse. */
+export const plainView = (bytes: Bytes): Bytes =>
+  new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
+
 /** Whether `value` is exactly `length` bytes. */
 export const sized = (value: unknown, length: number): value is Bytes =>
   isBytes(value) && value.length === length;
@@ -92,6 +96,12 @@ export class Writer {
       if (compare((sorted[i - 1] as { id: Bytes }).id, (sorted[i] as { id: Bytes }).id) === 0)
         throw new RangeError("an id twice in a set");
     return this.list(sorted, (w, x) => write(w, x.item));
+  }
+  /** The bytes written so far after their count, as `var` writes them; copied once. */
+  counted(): Bytes {
+    const out = concat([new Uint8Array(4), ...this.#chunks]);
+    out.set(uint(out.length - 4, 4));
+    return out;
   }
   /** The bytes written so far. */
   bytes(): Bytes {
@@ -238,7 +248,7 @@ export const readRef = (r: Reader): Reference => ({ device: r.b32(), name: r.b16
 export function decode<T>(bytes: Bytes, read: (r: Reader) => T): Result<T> {
   if (!isBytes(bytes)) return fail("bad-input");
   try {
-    const reader = new Reader(Uint8Array.from(bytes)); // a copy: a Node Buffer is a view that its owner reuses
+    const reader = new Reader(plainView(bytes)); // what it takes is a copy
     const value = read(reader);
     return reader.done() ? ok(value) : fail("bad-input");
   } catch (error) {

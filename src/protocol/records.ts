@@ -1,5 +1,6 @@
 /** Fixed-size records in one buffer: what a device keeps for every position of the sequence, in memory and in its store's files in the same bytes. */
 
+import { plainView } from "./bytes.ts";
 import type { Bytes } from "./platform.ts";
 
 /** `held`, or a copy with room for `length` elements and half as many again: appending costs no copy of the whole each time. */
@@ -26,7 +27,7 @@ export class Records {
   /** The whole records of a file's `bytes`, `count` at most: what a store reads back. It takes the buffer over. */
   static of(size: number, bytes: Bytes = new Uint8Array(0), count = Number.POSITIVE_INFINITY) {
     const records = new Records(size);
-    records.#bytes = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length); // a Node Buffer's `slice` is no copy
+    records.#bytes = plainView(bytes);
     records.#length = Math.min(Math.floor(bytes.length / size), count);
     return records;
   }
