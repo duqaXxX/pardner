@@ -4,7 +4,8 @@
  * the model's ends with ` [model]`.
  */
 import assert from "node:assert/strict";
-import { closeSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import fs, { closeSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { encodeHistorySeal } from "../../src/protocol/epochs.ts";
@@ -536,4 +537,52 @@ test("the bytes of the seals file are fixed, appended, rewritten and read", asyn
   const again = await SealsFile.open(platform, rounds, openAppending(path), relay);
   assert.equal(again.dropped, 0);
   assert.deepEqual(again.entries, [record]);
+});
+
+test("a seals file is written again and read in pieces that do not grow with it, byte for byte, and is cut at a torn end (issue #723)", async (t) => {
+  const dir = tempDirSync("pardner-test-relay-");
+  const path = join(dir, "seals");
+  const relay = fill(5);
+  writeFileSync(path, fileHeader("seals", relay));
+  const { rounds } = fakeSeam();
+  // Records of different lengths, so that no piece ends where another does.
+  const records = Array.from({ length: 2500 }, (_, i) => ({
+    signed: new TextEncoder().encode(`seal ${i}`),
+    sig: fill(i % 251, 64),
+  }));
+  const { file } = await SealsFile.open(platform, rounds, openAppending(path), relay);
+  for (const record of records) file.append(record);
+  const appended = readFileSync(path);
+  const writes = t.mock.method(fs, "writeFileSync");
+  const reads = t.mock.method(fs, "readSync");
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const longest = (calls: { arguments: unknown[] }[], length: (args: unknown[]) => number) =>
+    Math.max(...calls.map((call) => length(call.arguments)));
+
+  const lock = openSync(dir, "r");
+  file.rewrite(dir, lock, records, 1000);
+  closeSync(lock);
+  const write = longest(writes.mock.calls, (args) => (args[1] as Uint8Array).length);
+  assert.ok(write <= 1000, "no write is longer than a piece");
+  assert.ok(readFileSync(path).equals(appended), "the bytes one append each gives");
+
+  writeFileSync(path, Buffer.concat([appended, fill(1, 7)]));
+  reads.mock.resetCalls(); // the test's own read of the file
+  const again = await SealsFile.open(platform, rounds, openAppending(path), relay);
+  const read = longest(reads.mock.calls, (args) => args[3] as number);
+  assert.ok(read < 200, "no read is longer than an entry");
+  assert.equal(again.dropped, 7);
+  assert.deepEqual(again.entries, records);
+  assert.ok(readFileSync(path).equals(appended), "the torn end is cut");
+
+  // A file whose size was read before it lost its last entry ends at the entry before.
+  const size = t.mock.method(fs, "fstatSync", () => ({ size: appended.length + 100 }));
+  syncBuiltinESMExports();
+  const short = await SealsFile.open(platform, rounds, openAppending(path), relay);
+  assert.equal(size.mock.callCount(), 1);
+  assert.equal(short.entries.length, records.length);
 });

@@ -13,6 +13,7 @@ import { encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { checkHead } from "../../src/protocol/proofs.ts";
 import { FrameReader, PartialBytes } from "../../src/relay/frames-in.ts";
 import { makeProof } from "../protocol/proof.ts";
+import { heapUsed } from "../support/heap.ts";
 import { type Device, hold, relayOver, settle } from "./session.ts";
 import { platform } from "./support.ts";
 import { addBody, channelled, fill, type Keyed, keyed, message, signedBy } from "./world.ts";
@@ -223,6 +224,51 @@ test("6.3 follow: a seal added since the last push goes before the items of the 
   w.submit(w.me, DEVICE, w.alice.entry(w.log(), addBody(w.alice, keyed())));
   await release();
   assert.deepEqual(watcher.types(seen), ["seals", "item", "head"]);
+});
+
+/** A world with one seal of alice's on disk, and that seal as the relay keeps it. */
+async function sealed() {
+  const w = await world();
+  const second = keyed();
+  w.join(second);
+  await w.flush();
+  give(w.me, 91, sealFor(w, second));
+  await settle();
+  const [record] = w.seals.list(w.a);
+  assert.ok(record, "the seal is on disk");
+  return { ...w, record };
+}
+
+test("6.2 read: what a follower that waits for its socket holds does not grow with the number of seals (issue #723)", async (t) => {
+  const w = await sealed();
+  // The same record many times: each is decoded into arrays of its own, as many different ones are.
+  const many = Array.from({ length: 20_000 }, () => w.record);
+  t.mock.method(w.seals, "since", (_conn: unknown, from: number) => many.slice(from));
+  const watcher = await w.connect().prove(w.alice.first, w.alice);
+  watcher.blockAfter(2); // the first frame of seals fills the socket
+  const before = heapUsed();
+  await read(watcher);
+  const grown = (heapUsed() - before) / 1e6;
+  assert.deepEqual(watcher.types(-2), ["position", "seals"], "precondition: held at its seals");
+  // One frame of 256 decoded seals and the list of records take about 1 MB, all of them decoded about 30.
+  assert.ok(grown < 4, `a held follower grew the heap by ${grown.toFixed(1)} MB`);
+});
+
+test("6.2 read: seals past one frame are given in frames of 256, each once and in order", async (t) => {
+  const w = await sealed();
+  const many = Array.from({ length: 600 }, (_, i) => ({ ...w.record, sig: fill(i % 251, 64) }));
+  t.mock.method(w.seals, "since", (_conn: unknown, from: number) => many.slice(from));
+  const watcher = await w.connect().prove(w.alice.first, w.alice);
+  await read(watcher);
+  const given = watcher.sent.flatMap((f) => (f.type === "seals" ? [f.items] : []));
+  assert.deepEqual(
+    given.map((g) => g.length),
+    [256, 256, 88],
+  );
+  assert.deepEqual(
+    given.flat().map((g) => g.sig),
+    many.map((m) => m.sig),
+  );
 });
 
 test("6.3 follow: a new read replaces the follow, and nothing is pushed twice", async () => {

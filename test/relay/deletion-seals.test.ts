@@ -217,6 +217,35 @@ test("a follower held after its position frame while a channel's seals go is giv
   assert.ok(!sealSigs(watcher).includes(hex(gone.seal.sig)), "none of the deleted channel's");
 });
 
+test("a follower held between two frames of seals while a channel's seals go is then given the seals that stay", async (t) => {
+  const w = await world();
+  const o = await w.other();
+  await give(w, w.channel, w.epoch.id);
+  const stays = await give(w, o.channel, o.epoch.id);
+  const [gone] = w.seals.list(w.a);
+  assert.ok(gone);
+  const since = t.mock.method(w.seals, "since");
+  since.mock.mockImplementationOnce(() => Array.from({ length: 300 }, () => gone));
+  const watcher = await w.connect().prove(w.alice.first, w.alice);
+  watcher.blockAfter(2); // the first frame of seals fills the socket
+  await read(watcher);
+  assert.deepEqual(watcher.types(-2), ["position", "seals"], "precondition: held between two");
+  assert.equal(await w.code(DELETION, w.deletion(10, [])), 0);
+  await watcher.flush();
+  await settle();
+  // The read goes on with the list it began with, then the seals are counted again.
+  const frames = watcher.sent.flatMap((f) => (f.type === "seals" ? [f.items] : []));
+  assert.deepEqual(
+    frames.map((items) => items.length),
+    [256, 44, 1],
+  );
+  assert.deepEqual(sealSigs(watcher), [
+    ...Array.from({ length: 300 }, () => hex(gone.sig)),
+    hex(stays.seal.sig),
+  ]);
+  assert.equal(watcher.sent.at(-1)?.type, "head", "and the read reaches its end");
+});
+
 test("a deletion that drops no seals does not give the followers their seals again", async () => {
   const w = await world();
   const o = await w.other();
