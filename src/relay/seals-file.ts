@@ -5,14 +5,14 @@
  *   header = L("blind-relay/1 seals") ‖ relay: B32
  *   entry  = length: u32 ‖ var(signed seal) ‖ SIG ‖ check: B32
  *
- * `length` and `check` are `checked.ts`'s frame. A
- * start reads the file once and drops from the first entry that is not whole, as the journal's does.
+ * `length` and `check` are `checked.ts`'s frame. A start reads the file an entry at a time and drops
+ * from the first entry that is not whole, as the journal's does.
  */
 import { fstatSync, ftruncateSync } from "node:fs";
-import { decode, Writer } from "../protocol/bytes.ts";
+import { bytesEqual, decode, Writer } from "../protocol/bytes.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { checked, isChecked } from "./checked.ts";
-import { fileHeader, NotWhole, readAt, replaceFile } from "./journal.ts";
+import { Chunk, fileHeader, NotWhole, PIECE, readAt, recordAt, replaceFile } from "./journal.ts";
 import type { Rounds } from "./round.ts";
 
 export interface SealRecord {
@@ -63,28 +63,29 @@ export class SealsFile {
     keep: (record: SealRecord) => boolean = () => true,
   ): Promise<{ file: SealsFile; entries: SealRecord[]; dropped: number; lost: number }> {
     const header = fileHeader("seals", relay);
-    const bytes = readAt(fd, 0, fstatSync(fd).size);
-    if (!bytes.subarray(0, header.length).equals(header)) throw new NotWhole("seals header");
+    const size = fstatSync(fd).size;
+    const read = (offset: number, length: number) => readAt(fd, offset, length);
+    if (!bytesEqual(read(0, header.length), header)) throw new NotWhole("seals header");
     const entries: SealRecord[] = [];
     let at = header.length;
     let cut = -1;
     let lost = 0;
-    while (at + 4 <= bytes.length) {
-      const end = at + 4 + bytes.readUInt32BE(at);
-      const record = end <= bytes.length ? parse(platform, bytes.subarray(at, end)) : null;
+    for (;;) {
+      const bytes = recordAt(read, at, size);
+      const record = bytes && parse(platform, bytes);
       if (!record) break;
       if (cut < 0 && !keep(record)) cut = at;
       if (cut < 0) entries.push(record);
       else lost += 1;
-      at = end;
+      at += bytes.length;
     }
     const kept = cut < 0 ? at : cut;
-    if (kept < bytes.length) rounds.guard("seals", () => ftruncateSync(fd, kept));
+    if (kept < size) rounds.guard("seals", () => ftruncateSync(fd, kept));
     await rounds.barrier([["seals", fd]]);
     return {
       file: new SealsFile(platform, rounds, fd, header),
       entries,
-      dropped: bytes.length - kept,
+      dropped: size - kept,
       lost,
     };
   }
@@ -99,11 +100,22 @@ export class SealsFile {
     return this.#rounds.write("seals", this.#fd, entry(this.#platform, record));
   }
 
-  /** Writes the file again with `records` alone, renamed over the old one before it returns (deletion design 3.5). */
-  rewrite(dir: string, lock: number, records: readonly SealRecord[]): void {
-    const bytes = Buffer.concat([this.#header, ...records.map((r) => entry(this.#platform, r))]);
-    const fd = replaceFile(this.#rounds, dir, lock, "seals", [bytes]);
+  /** Writes the file again with `records` alone, in chunks of at most `piece` bytes, renamed over the old one before it returns (deletion design 3.5). */
+  rewrite(dir: string, lock: number, records: readonly SealRecord[], piece = PIECE): void {
+    const fd = replaceFile(this.#rounds, dir, lock, "seals", this.#chunks(records, piece));
     this.#rounds.close(this.#fd);
     this.#fd = fd;
+  }
+
+  /** The new file as chunks: the header and the entries, joined up to `piece` bytes. No chunk is larger than a piece or an entry. */
+  *#chunks(records: readonly SealRecord[], piece: number): Generator<Uint8Array> {
+    const chunk = new Chunk(piece);
+    chunk.add(this.#header);
+    for (const record of records) {
+      const bytes = entry(this.#platform, record);
+      if (chunk.full(bytes.length)) yield chunk.take();
+      chunk.add(bytes);
+    }
+    yield chunk.take();
   }
 }

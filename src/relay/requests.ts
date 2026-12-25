@@ -404,13 +404,15 @@ export class Requests {
         }
         if (f.starting || more.length > 0) {
           f.seals += more.length;
-          const given = more.flatMap((r) => {
-            const seal = decodeHistorySeal(r.signed);
-            return seal.ok ? [{ seal: seal.value, sig: r.sig }] : [];
-          });
-          // A read's seals come before its first item even when there are none (PD 6.7).
-          for (let at = 0; at === 0 || at < given.length; at += SEALS_MAX) {
-            f.out.send({ type: "seals", items: given.slice(at, at + SEALS_MAX) });
+          // A read's seals come before its first item even when there are none (PD 6.7). Each frame's
+          // are decoded when it leaves: a follower whose socket is full
+          // holds one frame of them decoded.
+          for (let at = 0; at === 0 || at < more.length; at += SEALS_MAX) {
+            const items = more.slice(at, at + SEALS_MAX).flatMap((r) => {
+              const seal = decodeHistorySeal(r.signed);
+              return seal.ok ? [{ seal: seal.value, sig: r.sig }] : [];
+            });
+            f.out.send({ type: "seals", items });
             yield;
             if (!f.live) return;
           }

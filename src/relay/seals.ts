@@ -66,8 +66,8 @@ export class Seals {
     relay: Bytes,
     log?: Log,
   ): Promise<Seals> {
-    // Each record is decoded once: the decoded seal is kept for `#keep` below.
-    const decoded = new Map<SealRecord, HistorySeal>();
+    // Each record is decoded once, and its key alone is held: a decoded seal takes several times its bytes.
+    const keys: string[] = []; // in step with `entries`
     // Safe to cut from the first such seal: nothing at or after it was answered (the add, or the
     // epoch, was in the same round and is not durable, a later round's journal sync would have made
     // it durable, and a log keeps removed devices).
@@ -79,19 +79,18 @@ export class Seals {
       (r) => {
         const seal = decodeHistorySeal(r.signed);
         if (!seal.ok || !bounded(seq, seal.value)) return false;
-        decoded.set(r, seal.value);
+        keys.push(sealKey(seal.value));
         return true;
       },
     );
     const seals = new Seals(platform, rounds, seq, file);
     seals.dropped = { bytes: dropped, seals: lost };
-    for (const record of entries) seals.#keep(record, decoded.get(record) as HistorySeal, 0);
+    for (const [i, record] of entries.entries()) seals.#keep(record, keys[i] as string, 0);
     log?.info(`seals: dropped ${dropped} bytes, ${seals.dropped.seals} entries`);
     return seals;
   }
 
-  #keep(record: SealRecord, seal: HistorySeal, ticket: number): void {
-    const key = sealKey(seal);
+  #keep(record: SealRecord, key: string, ticket: number): void {
     if (this.#keys.has(key)) return;
     this.#keys.add(key);
     this.#kept.push({ signed: Uint8Array.from(record.signed), sig: Uint8Array.from(record.sig) });
@@ -112,12 +111,13 @@ export class Seals {
     if (!verdict.ok || !bytesEqual(verdict.value.maker, conn.device)) return refuse;
     if (!bounded(this.#seq, verdict.value)) return refuse;
     if (this.#seq.channels.get(idKey(verdict.value.channel))?.deleted) return refuse; // deletion design 3.5: nothing of a deleted channel is kept
-    if (this.#keys.has(sealKey(verdict.value))) {
+    const key = sealKey(verdict.value);
+    if (this.#keys.has(key)) {
       return { code: Code.accepted, ticket: this.#rounds.written };
     }
     if (!this.#seq.keepsSeal(verdict.value)) return refuse; // S6, at submit only: a held seal, which an older relay may have kept, is accepted above
     const ticket = this.#file.append({ signed, sig });
-    this.#keep({ signed, sig }, verdict.value, ticket); // a copy: the frame's buffer is reused
+    this.#keep({ signed, sig }, key, ticket); // a copy: the frame's buffer is reused
     return { code: Code.accepted, ticket };
   }
 
@@ -129,19 +129,18 @@ export class Seals {
   /** Erases the seals of `channels` (deletion design 3.5): the file is written again without them and renamed before the journal is. */
   drop(dir: string, lock: number, channels: readonly Bytes[]): void {
     const gone = new Set(channels.map(idKey));
-    // Each kept record was decoded when it was kept.
-    const seals = this.#kept.map(
-      (r) => (decodeHistorySeal(r.signed) as { value: HistorySeal }).value,
-    );
-    const drops = (i: number) => gone.has(idKey((seals[i] as HistorySeal).channel));
-    if (!seals.some((_, i) => drops(i))) return;
-    this.#file.rewrite(
-      dir,
-      lock,
-      this.#kept.filter((_, i) => !drops(i)),
-    );
-    for (const [i, seal] of seals.entries()) if (drops(i)) this.#keys.delete(sealKey(seal));
-    this.#kept = this.#kept.filter((_, i) => !drops(i));
+    const kept: SealRecord[] = [];
+    const keys: string[] = [];
+    for (const record of this.#kept) {
+      // Each kept record was decoded when it was kept.
+      const seal = (decodeHistorySeal(record.signed) as { value: HistorySeal }).value;
+      if (gone.has(idKey(seal.channel))) keys.push(sealKey(seal));
+      else kept.push(record);
+    }
+    if (keys.length === 0) return;
+    this.#file.rewrite(dir, lock, kept);
+    for (const key of keys) this.#keys.delete(key);
+    this.#kept = kept;
     this.#tickets = this.#kept.map(() => 0); // the file just written is on disk
     this.#covered = this.#kept.length;
     this.#generation += 1;

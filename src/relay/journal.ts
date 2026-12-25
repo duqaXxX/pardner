@@ -57,7 +57,7 @@ export class DirectoryChanged extends Error {}
 
 const TAIL = 64;
 /** The most one read or one write of a scan or a rewrite covers (bar one record): no call depends on the size of the file. */
-const PIECE = 4 * 1024 * 1024;
+export const PIECE = 4 * 1024 * 1024;
 const ZERO = new Uint8Array(32);
 const NONE = new Uint8Array(0);
 
@@ -77,6 +77,45 @@ export function readAt(fd: number, offset: number, length: number): Buffer {
     have += count;
   }
   return out.subarray(0, have);
+}
+
+/** The record at `offset`, its length before it, in a file of `size` bytes that `read` reads; null when the file ends before the record does. */
+export function recordAt(
+  read: (offset: number, length: number) => Buffer,
+  offset: number,
+  size: number,
+): Buffer | null {
+  const prefix = read(offset, 4);
+  const length = prefix.length === 4 ? prefix.readUInt32BE(0) : Infinity;
+  return offset + 4 + length > size ? null : read(offset, 4 + length);
+}
+
+/** What waits to be written to a file, joined so that one write takes about `piece` bytes however many parts it is made of. */
+export class Chunk {
+  #waiting: Uint8Array[] = [];
+  #piece: number;
+  size = 0;
+
+  constructor(piece: number) {
+    this.#piece = piece;
+  }
+
+  /** Whether what waits is to be written before `length` more bytes are added; never when nothing waits. */
+  full(length: number): boolean {
+    return this.size > 0 && this.size + length > this.#piece;
+  }
+  add(bytes: Uint8Array): void {
+    this.#waiting.push(bytes);
+    this.size += bytes.length;
+  }
+  /** What waits, as one array, and nothing waits after. */
+  take(): Uint8Array {
+    const [only] = this.#waiting;
+    const bytes = this.#waiting.length === 1 && only ? only : Buffer.concat(this.#waiting);
+    this.#waiting = [];
+    this.size = 0;
+    return bytes;
+  }
 }
 
 function fields(record: Bytes) {
@@ -227,10 +266,8 @@ export class Journal {
     let offset = header.length;
     let chain: Bytes = ZERO;
     for (;;) {
-      const prefix = read(offset, 4);
-      const length = prefix.length === 4 ? prefix.readUInt32BE(0) : Infinity;
-      if (offset + 4 + length > size) break;
-      const record = read(offset, 4 + length);
+      const record = recordAt(read, offset, size);
+      if (record === null) break;
       const next = place(platform, record, offset, placed.length, chain);
       if (next === null) break;
       placed.push(next.placed);
@@ -411,12 +448,9 @@ export class Journal {
     piece: number,
     made: { length: number; tail: Uint8Array; moved: { offset: number; length: number }[] },
   ): Generator<Uint8Array> {
-    let waiting: Uint8Array[] = [];
-    let size = 0;
+    const chunk = new Chunk(piece);
     const take = () => {
-      const bytes = waiting.length === 1 ? (waiting[0] as Uint8Array) : Buffer.concat(waiting);
-      waiting = [];
-      size = 0;
+      const bytes = chunk.take();
       made.length += bytes.length;
       made.tail = Buffer.concat([made.tail, bytes.subarray(-TAIL)]).subarray(-TAIL);
       return bytes;
@@ -427,13 +461,12 @@ export class Journal {
     let window = { start: 0, bytes: NONE as Uint8Array };
     const copy = function* (this: Journal, from: number, to: number) {
       for (let at = from; at < to; ) {
-        if (size >= piece) yield take();
-        const length = Math.min(piece - size, to - at);
+        if (chunk.full(1)) yield take();
+        const length = Math.min(piece - chunk.size, to - at);
         if (at + length > window.start + window.bytes.length) {
           window = { start: at, bytes: this.#readWhole(at, Math.min(piece, this.#length - at)) };
         }
-        waiting.push(window.bytes.subarray(at - window.start, at - window.start + length));
-        size += length;
+        chunk.add(window.bytes.subarray(at - window.start, at - window.start + length));
         at += length;
       }
     }.bind(this);
@@ -443,7 +476,7 @@ export class Journal {
     for (const p of this.placed) {
       const tombstone = tombstones.get(p.position);
       if (!tombstone) {
-        made.moved.push({ offset: made.length + size + (to - from), length: p.length });
+        made.moved.push({ offset: made.length + chunk.size + (to - from), length: p.length });
         to = p.offset + p.length;
         continue;
       }
@@ -455,13 +488,12 @@ export class Journal {
         writeTombstone(new Writer(), tombstone),
         p.chain,
       );
-      if (size > 0 && size + bytes.length > piece) yield take();
-      made.moved.push({ offset: made.length + size, length: bytes.length });
-      waiting.push(bytes);
-      size += bytes.length;
+      if (chunk.full(bytes.length)) yield take();
+      made.moved.push({ offset: made.length + chunk.size, length: bytes.length });
+      chunk.add(bytes);
       from = to = p.offset + p.length;
     }
     yield* copy(from, to);
-    if (size > 0) yield take();
+    if (chunk.size > 0) yield take();
   }
 }
