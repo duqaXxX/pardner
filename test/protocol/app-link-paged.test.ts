@@ -36,9 +36,11 @@ const MANY = 10;
 import { KIND_PROFILE, KIND_STATE } from "../../src/protocol/kinds.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { encodeName, encodeProfile } from "../../src/protocol/profile.ts";
-import { type KeptItem, Reading, type Stub } from "../../src/protocol/reading.ts";
+import { Reading, type Stub } from "../../src/protocol/reading.ts";
+import type { KeptItem } from "../../src/protocol/records.ts";
 import { platform } from "../relay/support.ts";
 import { fill, type Keyed, keyed, message, signedBy, signedDeletion } from "../relay/world.ts";
+import { idList, idRecords, itemList, itemRecords } from "../support/records.ts";
 import { rig } from "./app-link-rig.ts";
 import { addChannel, historySeal, scene } from "./reading-world.ts";
 
@@ -2573,15 +2575,15 @@ function storedOf(writes: readonly AppPersist[]): Stored {
   let incarnation: Bytes | undefined;
   for (const p of writes) {
     ids.length = p.kept.from;
-    ids.push(...p.kept.ids);
+    ids.push(...idList(p.kept.ids));
     items.length = p.kept.itemsFrom;
-    items.push(...p.kept.items);
+    items.push(...itemList(p.kept.items));
     incarnation = p.incarnation ?? incarnation;
   }
   const last = writes.at(-1)?.kept;
   return {
-    ids,
-    items,
+    ids: idRecords(ids),
+    items: itemRecords(items),
     head: last?.head,
     putBack: false,
     fed: last?.fed ?? [],

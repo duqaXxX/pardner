@@ -16,6 +16,11 @@ export async function stillHeld(refs: Record<string, WeakRef<object>>): Promise<
   return Object.keys(refs).filter((name) => refs[name]?.deref() !== undefined);
 }
 
+/** The heap's bytes in use after a collection, and those of the buffers outside it, which a large array is. */
+export function memoryUsed(): number {
+  return heapUsed() + process.memoryUsage().external;
+}
+
 /** The heap's bytes in use after a collection. */
 export function heapUsed(): number {
   gc();

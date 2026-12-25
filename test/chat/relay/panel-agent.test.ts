@@ -55,7 +55,7 @@ test("a request is handed on with its run and its device, and answered as agent.
   const [file] = answers(r)[0]?.draft.files ?? [];
   assert.equal(file?.name, "agent.json");
   assert.deepEqual(JSON.parse(Buffer.from(file?.bytes ?? []).toString()), PANEL);
-  assert.equal(r.store.saved.decided.size, 1);
+  assert.equal(r.decisions.size, 1);
 });
 
 test("a have that is no text is none, and a run that is no text is not served", async () => {

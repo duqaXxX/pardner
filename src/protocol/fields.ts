@@ -7,7 +7,7 @@
  */
 
 import { MAX_COST, MODES } from "./bot-state.ts";
-import { bytesEqual, isRecord, jsonObject, Writer, writeRef } from "./bytes.ts";
+import { bytesEqual, isCount, isRecord, jsonObject, Writer, writeRef } from "./bytes.ts";
 import { KIND_EDIT } from "./kinds.ts";
 import type { MessageHeader, Reference } from "./messages.ts";
 import type { Draft } from "./outbox.ts";
@@ -103,9 +103,9 @@ export function settingsOf(v: unknown): FieldSettings | undefined {
 function readCost(v: unknown): { at: number; cost: number } | null {
   if (!isRecord(v)) return null;
   const { at, cost } = v;
-  if (!Number.isSafeInteger(at) || (at as number) < 0) return null;
+  if (!isCount(at)) return null;
   if (typeof cost !== "number" || !(cost >= 0 && cost <= MAX_COST)) return null;
-  return { at: at as number, cost };
+  return { at, cost };
 }
 
 /** The value of `slot` in a field message's content, or `bad-input`. */

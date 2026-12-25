@@ -34,6 +34,12 @@ import { fakeSeam, makeRelayDir, openAppending, platform } from "./support.ts";
 
 let counter = 0;
 export const fill = (n: number, length = 32): Bytes => new Uint8Array(length).fill(n);
+/** A message's name told by a number of any size, where `fill` has 256. */
+export const numbered = (n: number): Bytes => {
+  const name = new Uint8Array(16);
+  new DataView(name.buffer).setUint32(0, n);
+  return name;
+};
 
 /** A device or a recovery key: a signing and a receiving key the platform holds, by name (`name` when a script names it). */
 export function keyed(kind: "app" | "bot" = "app", name = `relay.${counter++}`) {

@@ -363,6 +363,25 @@ While an update holds the machine's lock, `service restart` asks nothing: it sen
 [waits for the install](#a-stop-during-an-update), and none to a daemon that already waits. When the update
 begins while the line is up, `r` sends nothing and says that an update is under way.
 
+### Going back to an older version
+
+The bot's store changed after 0.23.0: `store.json` in the instance's directory is of version 2, with three files beside it
+([Reference](reference.md#the-config-directory-and-statejson)). A newer bot turns a store of 0.23.0 into the new one at
+its first start and loses nothing.
+
+A bot of 0.23.0 or older does not read the new store. Its start stops with
+`<path>/store.json does not parse: remove it, or move the instance's .env away, then run setup again`. To go back, stop the
+service, remove `store.json` and start the older bot. It reads the relay's messages again from the first one. It has lost
+the answers that were not sent yet and the channels it had stopped writing to. It works out again from the relay's
+messages which prompts it had handled, except one whose start never reached the relay. If the bot had stopped because of a
+fault of the relay, or because the relay had been put back from a copy, it has lost that too and connects again. When you
+update again, the newer bot has its own decisions back from `store-decided`.
+
+A start that logs `holds <n> records of the <m> stored in it` found one of the three files shorter than it was, for example
+after a copy that did not finish. The bot goes on with what is there. It reads the missing ids from the relay again, and
+works out from the messages the decisions missing from `store-decided`, except for a prompt whose start never reached the
+relay.
+
 ## Uninstalling
 
 Remove each instance's service first, then the package, then the files pardner left. Run the
@@ -388,7 +407,7 @@ commands with the Node pardner was installed with (`nvm exec 26 -- …` if you f
 
    | Path | What it holds |
    |---|---|
-   | `~/.config/pardner/`, `~/.config/pardner-<name>/` | each instance's `.env`, `state.json` and the bot's keys |
+   | `~/.config/pardner/`, `~/.config/pardner-<name>/` | each instance's `.env`, `state.json`, the bot's keys and its store |
    | `~/.config/pardner_identities/` | the empty folders of the chat identity locks |
    | `~/Library/Logs/pardner/` | the services' logs |
    

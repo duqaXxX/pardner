@@ -15,7 +15,8 @@ import type { Reference } from "./messages.ts";
 import type { Run } from "./outbox.ts";
 import type { Bytes } from "./platform.ts";
 import type { Profile } from "./profile.ts";
-import type { KeptItem, Out, Stub } from "./reading.ts";
+import type { Out, Stub } from "./reading.ts";
+import type { Records } from "./records.ts";
 import type { PlatformError } from "./result.ts";
 
 /** The platform's names for the device's two keys: the app's key store holds them under these. */
@@ -32,11 +33,11 @@ export interface StoredHead {
   sig: Bytes;
 }
 
-/** What the app's store gives back at launch (design 3.1): every field as the last confirmed write left it. */
+/** What a store gives back at launch (design 3.1): every field as the last confirmed write left it. The reading takes the records over and goes on with them. */
 export interface Stored {
-  ids: Bytes[];
+  ids: Records;
   /** What was read at each position from 0, absent or shorter in a store written before it (`Kept.items`). */
-  items?: KeptItem[];
+  items?: Records;
   head?: StoredHead | undefined;
   putBack: boolean;
   /** The names covered outside the relay's sequence (deletion design 3.2), given back as they were stored. */
@@ -47,16 +48,16 @@ export interface Stored {
 
 /**
  * A store write (design 3.3): `kept` on every write, since `Link` counts it stored after any, with only
- * the ids after the `from` the store last confirmed, the items after `itemsFrom` likewise (all of them once after a store written
- * before them), and the whole list of `fed` names, which a deletion of a
+ * the records of the ids after the `from` the store last confirmed, those of the items after `itemsFrom` likewise (all of them once
+ * after a store written before them), and the whole list of `fed` names, which a deletion of a
  * channel shortens; `incarnation` or `fault` when that is what is asked.
  */
 export interface AppPersist {
   kept: {
     from: number;
-    ids: Bytes[];
+    ids: Bytes;
     itemsFrom: number;
-    items: KeptItem[];
+    items: Bytes;
     head: StoredHead | undefined;
     putBack: boolean;
     fed: Fed[];

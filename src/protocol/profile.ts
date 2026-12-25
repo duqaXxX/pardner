@@ -3,7 +3,7 @@
  * the rule of which profile a device shows. Written once for the bot and the app.
  */
 
-import { bytesEqual, isRecord, jsonObject, toHex, utf8Length } from "./bytes.ts";
+import { bytesEqual, isCount, isRecord, jsonObject, toHex, utf8Length } from "./bytes.ts";
 import { idKey } from "./device-log.ts";
 import {
   isWalkKind,
@@ -13,7 +13,7 @@ import {
   KIND_PERSON_NAME,
   KIND_PROFILE,
 } from "./kinds.ts";
-import { Latest } from "./latest.ts";
+import { Latest, type LatestOptions } from "./latest.ts";
 import type { MessageHeader } from "./messages.ts";
 import { folderText, hidden, text } from "./name-rule.ts";
 import type { Bytes, Platform } from "./platform.ts";
@@ -298,11 +298,7 @@ export function readProfile(content: string): Result<Profile> {
     // `login` is exactly "signed-out": any other value refuses the profile, as for a known field that does not read.
     if (a.login !== undefined && a.login !== "signed-out") return fail("bad-input");
     // `loginEndsAt` is a safe integer of 0 or more: `null` (what JSON writes for a date that is NaN) and any other value refuse the profile.
-    if (
-      "loginEndsAt" in a &&
-      !(Number.isSafeInteger(a.loginEndsAt) && (a.loginEndsAt as number) >= 0)
-    )
-      return fail("bad-input");
+    if ("loginEndsAt" in a && !isCount(a.loginEndsAt)) return fail("bad-input");
     profile.account = {
       name: a.name,
       plan: a.plan,
@@ -404,11 +400,15 @@ export function encodeProfile(p: Profile): string {
  * by its id.
  */
 export class Profiles extends Latest<Profile> {
-  constructor() {
-    super(KIND_PROFILE, (content) => {
-      const read = readProfile(content);
-      return read.ok ? read.value : undefined;
-    });
+  constructor(o: LatestOptions = {}) {
+    super(
+      KIND_PROFILE,
+      (content) => {
+        const read = readProfile(content);
+        return read.ok ? read.value : undefined;
+      },
+      o,
+    );
   }
 }
 

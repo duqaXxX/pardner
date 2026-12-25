@@ -45,8 +45,9 @@ const deliver = (kind: string, position = 0): AppEffect => ({
   out: view(kind, position),
 });
 const rest = (): AppEffect[] => [deliver("rest")];
+const NONE = new Uint8Array(0);
 const incarnation: AppPersist = {
-  kept: { from: 0, ids: [], itemsFrom: 0, items: [], head: undefined, putBack: false, fed: [] },
+  kept: { from: 0, ids: NONE, itemsFrom: 0, items: NONE, head: undefined, putBack: false, fed: [] },
   incarnation: fill(5, 16),
 };
 const persist: AppEffect = { do: "persist", what: incarnation };
@@ -234,7 +235,7 @@ test("a write of the outbox is stored, then answered; a failed one is answered f
 for (const [name, effect, why] of [
   [
     "persist",
-    { do: "persist", what: { kept: { from: 9, ids: [], putBack: false, fed: [] } } },
+    { do: "persist", what: { kept: { from: 9, ids: NONE, putBack: false, fed: [] } } },
     "the link asked the store for a write it cannot make: ids from past the stored count",
   ],
   [
@@ -670,7 +671,15 @@ test("a stored put-back is told and nothing is dialled", () => {
   const d = device();
   const first = storeOf(d, fill(4, 65));
   first.write({
-    kept: { from: 0, ids: [], itemsFrom: 0, items: [], head: undefined, putBack: true, fed: [] },
+    kept: {
+      from: 0,
+      ids: NONE,
+      itemsFrom: 0,
+      items: NONE,
+      head: undefined,
+      putBack: true,
+      fed: [],
+    },
   });
   first.close();
   const { connection: c, events } = connection({ device: d });

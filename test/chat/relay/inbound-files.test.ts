@@ -31,7 +31,7 @@ test("a prompt with a file reaches the core only after its blob is fetched, by t
   await r.feed();
   assert.equal(r.fetching.asked.length, 1);
   assert.equal(r.fetching.asked[0]?.size, 1 + 16, "the file's size and the seal's 16 bytes");
-  assert.deepEqual([kinds(r), r.store.saved.decided.size], [[], 0], "nothing decided meanwhile");
+  assert.deepEqual([kinds(r), r.decisions.size], [[], 0], "nothing decided meanwhile");
   await answer(r, p);
   assert.deepEqual(kinds(r), [3]);
   assert.equal(r.fetching.pumped, 1, "the end of the wait lets the starts held go");
@@ -171,7 +171,7 @@ test("a restart mid-fetch reads the prompt again and fetches it again, and it ru
   const r = rig();
   const p = r.prompt({ text: "x" }, r.bot.id, [png(1)]);
   await r.feed();
-  assert.equal(r.store.saved.decided.size, 0, "not decided: nothing to restore");
+  assert.equal(r.decisions.size, 0, "not decided: nothing to restore");
   r.restart();
   await r.feed();
   assert.equal(r.fetching.asked.length, 2);
@@ -189,7 +189,7 @@ test("a bot that stops during a fetch decides nothing", async () => {
   r.inbound.start(undefined); // the provider's stop, before the link ends and answers the get
   r.fetching.asked[0]?.answer(undefined);
   await wait();
-  assert.deepEqual([kinds(r), r.store.saved.decided.size], [[], 0]);
+  assert.deepEqual([kinds(r), r.decisions.size], [[], 0]);
 });
 
 test("a blob the relay does not give says the prompt is not read, once, and never reaches the core", async () => {
@@ -198,7 +198,7 @@ test("a blob the relay does not give says the prompt is not read, once, and neve
   await r.feed();
   await answer(r, p, 0);
   await answer(r, p, 1, false);
-  assert.deepEqual([kinds(r), r.store.saved.decided.size], [[7], 1]);
+  assert.deepEqual([kinds(r), r.decisions.size], [[7], 1]);
   await r.echo();
   assert.equal(r.messages.length, 0);
 });

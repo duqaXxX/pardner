@@ -77,7 +77,7 @@ test(
       device: r.app.id,
       name: (r.seq.items[0] as { header: { name: Uint8Array } }).header.name,
     });
-    assert.equal(r.store.saved.decided.get(key), "removed", "decided for good, and stored");
+    assert.equal(r.decisions.get(key), "removed", "decided for good, and stored");
     await r.echo();
     await r.world.settle();
     assert.deepEqual(sentToAgent(r), []);
@@ -134,7 +134,7 @@ test(
     assert.deepEqual(sentToAgent(r), [], "never run");
     assert.ok(kinds(r).includes(7), "said not read");
     assert.deepEqual(r.stops, []);
-    assert.equal([...r.store.saved.decided.values()].at(-1), "removed");
+    assert.equal([...r.decisions.values()].at(-1), "removed");
   },
 );
 

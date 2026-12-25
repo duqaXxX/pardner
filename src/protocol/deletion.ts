@@ -22,6 +22,7 @@ import { ITEM } from "./kinds.ts";
 import { isAdmin, type LoggedMember } from "./member-log.ts";
 import { answerName, type Reference } from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
+import { grown, NAME_SIZE } from "./records.ts";
 import { fail, ok, type Result } from "./result.ts";
 
 /** A deletion (design 3.1): `messages` names its targets by sender and name, `channel` names none. */
@@ -239,11 +240,22 @@ function rowKeys(h: Held): RowKeys {
 /** Where a row of the index comes from: a message read signed (whole, or a `got` that passed its checks), or the relay's word, a stub's header or a tombstone's. */
 export type Origin = "signed" | "stub" | "tombstone";
 
-/** A row of the index: the message, its keys, and its origin. */
-interface Entry {
-  h: Held;
+const ORIGINS: readonly Origin[] = ["signed", "stub", "tombstone"];
+// The names of a row, one after the other: its own, its `re`'s and its thread's.
+const NAMES = 3 * NAME_SIZE;
+// The numbers of a row: three devices, each one more than its place among the index's devices (0 for none); the next row that names the
+// same `re`, `re` name and thread; the origin.
+const [SENDER, RE, THREAD, NEXT_RE, NEXT_RE_NAME, NEXT_THREAD, ORIGIN] = [0, 1, 2, 3, 4, 5, 6];
+const NUMBERS = 7;
+
+/** A row the index found, as a walk asks of it. */
+interface Found {
+  /** Its key, as `refKey` makes it. */
   at: string;
   origin: Origin;
+  sender: Bytes;
+  /** The message, made when the row joins a closure. */
+  ref: () => Reference;
 }
 
 /**
@@ -251,11 +263,19 @@ interface Entry {
  * `re` carries (an answer's name, its prompt's), and by the thread. A closure built over it walks from its targets and
  * reads only what names a covered message, where asking every row until nothing grows costs rows times deletions.
  * A row that names nothing is not kept: only its own key could cover it, and that key is the closure's already.
+ *
+ * A device notes every message it reads and most channels have no deletion, so a row is 76 bytes of two buffers and no object of
+ * its own. The rows that name one message are a ring in the order they came: a map holds the last, whose next is the first.
  */
 export class ClosureIndex {
-  byRe = new Map<string, Entry[]>();
-  byReName = new Map<string, Entry[]>();
-  byThread = new Map<string, Entry[]>();
+  #rows = 0;
+  #names = new Uint8Array(0);
+  #numbers = new Uint32Array(0);
+  #devices: Bytes[] = [];
+  #places = new Map<string, number>(); // by `idKey` of a device: one more than its place in `#devices`
+  #byRe = new Map<string, number>();
+  #byReName = new Map<string, number>();
+  #byThread = new Map<string, number>();
 
   /** An index of rows read signed. */
   static of(rows: readonly Held[]): ClosureIndex {
@@ -264,21 +284,123 @@ export class ClosureIndex {
     return index;
   }
 
-  /** A row, with where it comes from. */
-  add(h: Held, origin: Origin = "signed"): void {
-    if (!h.re && !h.thread) return;
-    const keys = rowKeys(h);
-    const entry = { h, at: keys.at, origin };
-    const put = (index: Map<string, Entry[]>, key: string) => {
-      const list = index.get(key);
-      if (list) list.push(entry);
-      else index.set(key, [entry]);
+  /** A row, with where it comes from: its number, for `held`, or `undefined` for one that names nothing. */
+  add(h: Held, origin: Origin = "signed"): number | undefined {
+    const { re, thread } = h;
+    if (!re && !thread) return undefined;
+    const row = this.#rows++;
+    this.#names = grown(this.#names, this.#rows * NAMES);
+    this.#numbers = grown(this.#numbers, this.#rows * NUMBERS);
+    this.#names.set(h.name, row * NAMES);
+    this.#numbers[row * NUMBERS + SENDER] = this.#device(h.sender);
+    this.#numbers[row * NUMBERS + ORIGIN] = ORIGINS.indexOf(origin);
+    if (re) {
+      const device = this.#device(re.device);
+      this.#names.set(re.name, row * NAMES + NAME_SIZE);
+      this.#numbers[row * NUMBERS + RE] = device;
+      this.#join(this.#byRe, namedKey(re.name, device), row, NEXT_RE);
+      this.#join(this.#byReName, idKey(re.name), row, NEXT_RE_NAME);
+    }
+    if (thread) {
+      const device = this.#device(thread.device);
+      this.#names.set(thread.name, row * NAMES + 2 * NAME_SIZE);
+      this.#numbers[row * NUMBERS + THREAD] = device;
+      this.#join(this.#byThread, namedKey(thread.name, device), row, NEXT_THREAD);
+    }
+    return row;
+  }
+
+  /** The row `add` gave the number of, as it was noted. */
+  held(row: number): Held {
+    const place = (number: number) => this.#numbers[row * NUMBERS + number] as number;
+    const ref = (number: number, which: number): Reference | undefined =>
+      place(number) === 0
+        ? undefined
+        : { device: this.#at(place(number)), name: this.#name(row, which) };
+    return {
+      sender: this.#at(place(SENDER)),
+      name: this.#name(row, 0),
+      re: ref(RE, 1),
+      thread: ref(THREAD, 2),
     };
-    if (keys.re !== undefined) put(this.byRe, keys.re);
-    if (keys.reName !== undefined) put(this.byReName, keys.reName);
-    if (keys.thread !== undefined) put(this.byThread, keys.thread);
+  }
+
+  /** Whether a name of `row` (its own, its `re`'s, its thread's) starts as one of `starts` does (`startOf`): no string is made to ask. */
+  starts(row: number, starts: ReadonlySet<number>): boolean {
+    for (let at = row * NAMES; at < (row + 1) * NAMES; at += NAME_SIZE)
+      if (starts.has(startOf(this.#names, at))) return true;
+    return false;
+  }
+
+  /** The rows that name `m` by their thread, then by their `re`, then the ones whose `re` carries the name with the key `answer`. */
+  *naming(m: Reference, answer: string): Generator<Found> {
+    const device = this.#places.get(idKey(m.device));
+    if (device !== undefined) {
+      const key = namedKey(m.name, device);
+      yield* this.#ring(this.#byThread.get(key), NEXT_THREAD);
+      yield* this.#ring(this.#byRe.get(key), NEXT_RE);
+    }
+    yield* this.#ring(this.#byReName.get(answer), NEXT_RE_NAME);
+  }
+
+  *#ring(last: number | undefined, next: number): Generator<Found> {
+    if (last === undefined) return;
+    let row = last;
+    do {
+      row = this.#numbers[row * NUMBERS + next] as number;
+      const found = row;
+      const sender = this.#at(this.#numbers[row * NUMBERS + SENDER] as number);
+      yield {
+        at: refKey({
+          device: sender,
+          name: this.#names.subarray(row * NAMES, row * NAMES + NAME_SIZE),
+        }),
+        origin: ORIGINS[this.#numbers[row * NUMBERS + ORIGIN] as number] as Origin,
+        sender,
+        ref: () => ({ device: sender, name: this.#name(found, 0) }),
+      };
+    } while (row !== last);
+  }
+
+  /** Puts `row` last in the ring `key` of `last`, whose links are the number `next` of a row. */
+  #join(last: Map<string, number>, key: string, row: number, next: number): void {
+    const before = last.get(key) ?? row;
+    this.#numbers[row * NUMBERS + next] =
+      before === row ? row : (this.#numbers[before * NUMBERS + next] as number);
+    this.#numbers[before * NUMBERS + next] = row;
+    last.set(key, row);
+  }
+
+  #device(id: Bytes): number {
+    const key = idKey(id);
+    const held = this.#places.get(key);
+    if (held !== undefined) return held;
+    const place = this.#devices.push(id);
+    this.#places.set(key, place);
+    return place;
+  }
+
+  #at(place: number): Bytes {
+    return this.#devices[place - 1] as Bytes;
+  }
+
+  #name(row: number, which: number): Bytes {
+    return this.#names.slice(
+      row * NAMES + which * NAME_SIZE,
+      row * NAMES + (which + 1) * NAME_SIZE,
+    );
   }
 }
+
+/** The key of a message named by its device's place: a third of `refKey`, held once for each message named. */
+const namedKey = (name: Bytes, device: number): string => `${idKey(name)}${device}`;
+
+/** The first four bytes of the name at `at` of `names`, as a number. */
+const startOf = (names: Bytes, at = 0): number =>
+  ((names[at] as number) << 24) |
+  ((names[at + 1] as number) << 16) |
+  ((names[at + 2] as number) << 8) |
+  (names[at + 3] as number);
 
 /** What a closure reads of the index: `relayed` the headers the relay wrote, stubs' and tombstones' (the closure that decides what the device hides reads none). */
 export interface ClosureView {
@@ -298,6 +420,7 @@ export interface ClosureView {
 export class Covered {
   #keys = new Map<string, Reference>();
   #answers = new Set<string>();
+  #starts = new Set<number>(); // `startOf` every name in the two above
   #platform: Platform;
   #mine: (sender: Bytes) => boolean;
   #index: ClosureIndex;
@@ -319,25 +442,25 @@ export class Covered {
 
   // Each message that joins is asked for what names it, once: the walk costs the rows that name a covered message.
   #walk(from: [Reference, string][]): void {
-    const walk: { key: string; answer: string }[] = [];
+    const walk: { m: Reference; answer: string }[] = [];
     const join = (m: Reference, key: string) => {
       const answer = this.#put(m, key);
-      if (answer !== undefined) walk.push({ key, answer });
+      if (answer !== undefined) walk.push({ m, answer });
     };
     for (const [m, key] of from) join(m, key);
     for (let i = 0; i < walk.length; i++) {
-      const { key, answer } = walk[i] as (typeof walk)[number];
-      const cover = (list: Entry[] | undefined) => {
-        for (const e of list ?? []) {
-          if (e.origin !== "signed" && !this.#relayed) continue;
-          if (this.#keys.has(e.at) || !this.#mine(e.h.sender)) continue;
-          join({ device: e.h.sender, name: e.h.name }, e.at);
-        }
-      };
-      cover(this.#index.byThread.get(key));
-      cover(this.#index.byRe.get(key));
-      cover(this.#index.byReName.get(answer));
+      const { m, answer } = walk[i] as (typeof walk)[number];
+      for (const row of this.#index.naming(m, answer)) {
+        if (row.origin !== "signed" && !this.#relayed) continue;
+        if (this.#keys.has(row.at) || !this.#mine(row.sender)) continue;
+        join(row.ref(), row.at);
+      }
     }
+  }
+
+  /** Whether `covers` can say yes to a row of the index: `false` is sure, and asked without making the row. */
+  mayCover(row: number): boolean {
+    return this.#index.starts(row, this.#starts);
   }
 
   /** How many messages the closure holds: it grows when a message is found covered. */
@@ -391,7 +514,9 @@ export class Covered {
     const known = this.#keys.has(key);
     this.#keys.set(key, m);
     if (known) return undefined;
-    const answer = idKey(answerName(this.#platform, m));
+    const name = answerName(this.#platform, m);
+    this.#starts.add(startOf(m.name)).add(startOf(name));
+    const answer = idKey(name);
     this.#answers.add(answer);
     return answer;
   }

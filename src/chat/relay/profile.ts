@@ -34,6 +34,7 @@ import { type Card, type CardRequest, cardOf, mergeCard, profileCard } from "./c
 import { type Clock, realClock } from "./connection.ts";
 import { toHex } from "./hex.ts";
 import type { Outbox } from "./outbox.ts";
+import { OwnNewest } from "./own-newest.ts";
 import type { Store } from "./store.ts";
 
 export interface ProfileOptions {
@@ -118,20 +119,22 @@ export function profileModels(models: readonly ModelInfo[]): ProfileModel[] {
   );
 }
 
-/** A profile of the bot's own read in the sequence. */
-interface Own {
-  epoch: string;
-  run: string;
-  position: number;
-  name: string;
-  profile: Profile;
+/** What the writer keeps of its own profiles beside the newest ones (`OwnNewest`). */
+interface OwnRuns {
+  /** The newest account any of them names, and where. */
+  account?: { position: number; named: NonNullable<Profile["account"]> };
+  /** Where the first of this run is, and the last of another. */
+  first: number;
+  other: number;
 }
+const noRuns = (): OwnRuns => ({ first: Number.POSITIVE_INFINITY, other: -1 });
 
 export class ProfileWriter {
   #o: ProfileOptions;
-  #profiles = new Profiles(); // every bot's, the bot's own included
+  #profiles = new Profiles({ inOrder: true }); // every bot's, the bot's own included
   #senders = new Map<string, Bytes>(); // the bots whose profile was read
-  #own = new Map<string, Own[]>(); // by channel
+  readonly #own: OwnNewest<Profile>;
+  #runs = noRuns();
   #account: Profile["account"] | null | undefined; // undefined: not known yet in this run (4.3)
   #signedOut = false; // the agent holds no valid login: the carried account is written with `login: "signed-out"`
   // The end of the login a usage read gave, with the name of the account it read: undefined is not known in this run, and the newest profile's date is carried; `at: null` is a read whose result carried none.
@@ -154,6 +157,7 @@ export class ProfileWriter {
 
   constructor(options: ProfileOptions) {
     this.#o = options;
+    this.#own = new OwnNewest(options.run.id);
   }
 
   /** The account the agent reported, `null` when it does not say: known from now on in this run. */
@@ -246,9 +250,10 @@ export class ProfileWriter {
   take(out: Out): void {
     if (out.do === "incarnation" && out.changed) {
       // The reading starts again from the start: two sequences have no one order.
-      this.#profiles = new Profiles();
+      this.#profiles = new Profiles({ inOrder: true });
       this.#senders.clear();
       this.#own.clear();
+      this.#runs = noRuns();
     } else if (out.do === "message" && out.message.header.kind === KIND_PROFILE) {
       const { message, place, position } = out;
       const h = message.header;
@@ -263,16 +268,13 @@ export class ProfileWriter {
       this.#senders.set(idKey(h.sender), h.sender);
       const read = readProfile(body.value.content);
       if (!bytesEqual(h.sender, this.#o.self) || !read.ok || h.blobs.length > 0) return;
-      const key = toHex(h.channel);
-      const own = this.#own.get(key) ?? [];
-      own.push({
-        epoch: idKey(h.epoch),
-        run: idKey(h.run),
-        position,
-        name: toHex(h.name),
-        profile: read.value,
-      });
-      this.#own.set(key, own);
+      this.#own.take(h, position, read.value);
+      const { account } = read.value;
+      const runs = this.#runs;
+      if (account && position > (runs.account?.position ?? -1))
+        runs.account = { position, named: account };
+      if (bytesEqual(h.run, this.#o.run.id)) runs.first = Math.min(runs.first, position);
+      else runs.other = Math.max(runs.other, position);
     } else if (out.do === "rest") {
       this.#look();
       this.#decideAll();
@@ -317,18 +319,12 @@ export class ProfileWriter {
 
   /**
    * The account a signed-out bot writes: this run's own, when it named one, else the newest that
-   * any run of this bot named in the space (`#own`, never this run's account-less profile: a run
+   * any run of this bot named in the space (never this run's account-less profile: a run
    * that started on the dead login wrote one, and the next run must still find the account
    * before it). None when the bot never named one.
    */
-  #signedOutAccount(key: string): Profile["account"] {
-    const named = this.#account ?? undefined;
-    const carried =
-      named ??
-      (this.#own.get(key) ?? [])
-        .filter((o) => o.profile.account !== undefined)
-        .reduce<Own | undefined>((a, o) => (!a || o.position > a.position ? o : a), undefined)
-        ?.profile.account;
+  #signedOutAccount(): Profile["account"] {
+    const carried = this.#account ?? this.#runs.account?.named;
     return carried && { name: carried.name, plan: carried.plan, login: "signed-out" };
   }
 
@@ -344,10 +340,10 @@ export class ProfileWriter {
   }
 
   /** What the bot would write into the space, with the account, the models and the folders (3.5, 3.8, 4.3). */
-  #wanted(key: string): Profile {
+  #wanted(): Profile {
     const newest = this.#profiles.of(this.#o.self);
     const account = this.#signedOut
-      ? this.#signedOutAccount(key)
+      ? this.#signedOutAccount()
       : this.#account === undefined
         ? newest?.account
         : this.#account;
@@ -400,7 +396,7 @@ export class ProfileWriter {
   }
 
   async #decide(channel: Bytes): Promise<void> {
-    const { reading, outbox, run, platform } = this.#o;
+    const { reading, outbox, platform } = this.#o;
     const clock = this.#o.clock ?? realClock;
     const key = toHex(channel);
     const view = reading.channel(channel);
@@ -409,12 +405,8 @@ export class ProfileWriter {
     if (outbox.profileDropped || this.#unqueued) return;
     const queued = this.#o.store.saved.outboxes.get(key) ?? [];
     if (queued.some((i) => i.kind === KIND_PROFILE)) return;
-    const want = this.#wanted(key);
-    const mine = (this.#own.get(key) ?? []).filter((o) => o.epoch === idKey(epoch.id));
-    const newest = mine.reduce<Own | undefined>(
-      (a, o) => (!a || o.position > a.position ? o : a),
-      undefined,
-    );
+    const want = this.#wanted();
+    const { any: newest, ofRun } = this.#own.of(channel, epoch.id);
     // An account, a model list or a folder list not known yet is no difference (condition 2).
     const known = this.#account !== undefined;
     const listed = this.#models !== undefined;
@@ -433,20 +425,15 @@ export class ProfileWriter {
         ...(scanned ? {} : { folders: undefined, root: undefined }),
       });
     const same = (p: Profile) => comparable(p) === comparable(want);
-    if (newest && same(newest.profile)) return;
+    if (newest && same(newest)) return;
     // Condition 3 (design 3.9): what the run's own newest profile in this epoch says, never another
     // copy's, so that two copies cannot answer each other; and one write a minute.
-    const ofRun = mine.filter((o) => o.run === idKey(run.id));
-    const last = ofRun.reduce<Own | undefined>(
-      (a, o) => (!a || o.position > a.position ? o : a),
-      undefined,
-    );
-    if (last && same(last.profile)) return;
+    if (ofRun && same(ofRun)) return;
     const slot = `${key}/${idKey(epoch.id)}`;
     const wrote = this.#wrote.get(slot);
     // A card or a picture that differs from the newest profile's does not wait the minute: the owner just set it.
     const shows = (p: Profile) => encodeProfile({ name: "bot", icon: p.icon, card: p.card });
-    const recarded = newest !== undefined && shows(newest.profile) !== shows(want);
+    const recarded = newest !== undefined && shows(newest) !== shows(want);
     if (!recarded && wrote !== undefined && clock.now() - wrote < PROFILE_INTERVAL_MS) {
       this.#hold(wrote + PROFILE_INTERVAL_MS - clock.now());
       return;
@@ -493,15 +480,11 @@ export class ProfileWriter {
 
   /** At rest: a second process with this bot's key (3.2); at the run's first, another bot of the same name (4.2). */
   #look(): void {
-    const { log, platform, reading, self, run, configured } = this.#o;
-    for (const own of this.#twice ? [] : this.#own.values()) {
-      // A profile of another run placed after one of this run's: the key runs twice.
-      const first = Math.min(...own.filter((o) => o.run === idKey(run.id)).map((o) => o.position));
-      if (own.some((o) => o.run !== idKey(run.id) && o.position > first)) {
-        log("relay: another process is writing as this bot");
-        this.#twice = true;
-        break;
-      }
+    const { log, platform, reading, self, configured } = this.#o;
+    // A profile of another run placed after one of this run's: the key runs twice.
+    if (!this.#twice && this.#runs.other > this.#runs.first) {
+      log("relay: another process is writing as this bot");
+      this.#twice = true;
     }
     if (this.#looked) return;
     this.#looked = true;

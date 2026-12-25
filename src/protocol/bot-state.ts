@@ -6,7 +6,7 @@
  * refuses the whole item (crypto.md 9).
  */
 
-import { isRecord, jsonObject } from "./bytes.ts";
+import { isCount, isRecord, jsonObject } from "./bytes.ts";
 import { folderText, text } from "./name-rule.ts";
 import { fail, ok, type Result } from "./result.ts";
 
@@ -110,22 +110,20 @@ const NAME = /^[0-9a-f]{32}$/;
 const MAX_PERCENT = 1_000;
 export const MAX_COST = 1_000_000_000;
 
-const instant = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
-
 /** A limit as `readUsage` takes it: `undefined` when it does not read, `null` for none. */
 function readWindow(v: unknown): UsageWindow | null | undefined {
   if (v === null || v === undefined) return null;
   if (!isRecord(v)) return undefined;
   const { percent, resetsAt } = v;
   if (typeof percent !== "number" || !(percent >= 0 && percent <= MAX_PERCENT)) return undefined;
-  if (resetsAt !== null && resetsAt !== undefined && !instant(resetsAt)) return undefined;
+  if (resetsAt !== null && resetsAt !== undefined && !isCount(resetsAt)) return undefined;
   return { percent, resetsAt: resetsAt ?? null };
 }
 
 /** The usage of a message's content (4.8 item 1), or `bad-input`. */
 export function readUsage(content: string): Result<Usage> {
   const json = jsonObject(content);
-  if (!json || !instant(json.at)) return fail("bad-input");
+  if (!json || !isCount(json.at)) return fail("bad-input");
   const session = readWindow(json.session);
   const week = readWindow(json.week);
   if (session === undefined || week === undefined) return fail("bad-input");

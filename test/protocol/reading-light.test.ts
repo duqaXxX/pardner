@@ -17,9 +17,10 @@ import {
   type MessageHeader,
   type Reference,
 } from "../../src/protocol/messages.ts";
-import { type Out, Reading } from "../../src/protocol/reading.ts";
+import { newKept, type Out, Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, keyed, message, signedDeletion } from "../relay/world.ts";
+import { copyKept, idList, itemList } from "../support/records.ts";
 import { addChannel, kinds, play, scene } from "./reading-world.ts";
 
 /** A scene with an epoch, and `say` to put alice's messages to the bot on the wire, each with a counter of its own. */
@@ -94,7 +95,7 @@ test("a light read folds each message as its stub: the ids and the running hash 
   assert.deepEqual(kinds(all), ["incarnation", "read", "message", "message", "rest"]);
   assert.deepEqual(outs[1] && "light" in outs[1], true);
   assert.deepEqual(all[1], { do: "read", from: 0 });
-  assert.deepEqual(r.kept.ids, whole.kept.ids);
+  assert.deepEqual(idList(r.kept.ids), idList(whole.kept.ids));
   assert.deepEqual(r.kept.head?.head, whole.kept.head?.head);
 });
 
@@ -114,7 +115,7 @@ test("a stub whose id is not the relay's at its position fails the head, and one
   });
   // A device that read the sequence and meets another id at a position gives its head back.
   const { r: first } = t.light();
-  const again = new Reading(t.who, structuredClone(first.kept));
+  const again = new Reading(t.who, copyKept(first.kept));
   const outs = play(again, [t.s.wire.served(), ...forged]);
   assert.equal(kinds(outs).includes("give-back"), true);
 });
@@ -305,6 +306,65 @@ test("a got is held to the id at its position and to its stub's header; anything
     { do: "fault", why: "a got that is not what the position holds" },
   ]);
   assert.ok(b);
+});
+
+test("a stub's header that differs from its message's in any one field is a fault at the got (#722)", () => {
+  const t = rig();
+  const root = t.say(1);
+  const a = t.say(2, { kind: 10, re: t.ref(1), thread: t.ref(1) });
+  const signed = (t.s.wire.items[a] as { signed: Uint8Array }).signed;
+  const decoded = decodeMessage(signed);
+  assert.ok(decoded.ok && root >= 0);
+  const h = decoded.value.header;
+  const other: Partial<Record<keyof typeof h, unknown>> = {
+    channel: fill(90),
+    counter: h.counter + 1,
+    epoch: fill(91),
+    sender: fill(92),
+    run: fill(93, h.run.length),
+    incarnation: fill(94, 16),
+    time: h.time + 1,
+    kind: 11,
+    to: fill(95),
+    re: { device: fill(96), name: fill(96, 16) },
+    thread: { device: fill(97), name: fill(97, 16) },
+    blobs: [fill(98)],
+    name: fill(99, 16),
+  };
+  const read = (header: typeof h) => {
+    const r = new Reading(t.who);
+    const frames = t.s.wire
+      .readLight()
+      .map((f) =>
+        f.type === "stub" && f.position === a ? { ...f, header: encodeHeader(header) } : f,
+      );
+    play(r, [t.s.wire.served(), ...frames]);
+    assert.equal(r.ask(7, [a]).ok, true);
+    return play(r, [t.s.wire.got(7, a)]);
+  };
+  assert.equal(fault(read(h)), undefined, "its own header");
+  for (const [field, value] of Object.entries(other))
+    assert.deepEqual(
+      read({ ...h, [field]: value }),
+      [{ do: "fault", why: "a got that is not what the position holds" }],
+      field,
+    );
+});
+
+test("the headers a light reading holds share the values they repeat (#722)", () => {
+  const t = rig();
+  t.say(1);
+  const at = [
+    t.say(2, { kind: 10, re: t.ref(1), thread: t.ref(1) }),
+    t.say(3, { thread: t.ref(1) }),
+  ];
+  const { r } = t.light();
+  const [a, b] = at.map((p) => r.headers(t.s.channel).find((x) => x.position === p)?.h);
+  assert.ok(a && b);
+  for (const field of ["channel", "epoch", "sender", "run", "incarnation", "thread"] as const)
+    assert.equal(a[field], b[field], field);
+  assert.equal(a.re, a.thread, "one object for a message named twice");
+  assert.equal(a.thread?.device, a.sender);
 });
 
 test("a get answered 0 with a position left is a fault, and one answered 1 or 5 is dropped with no fault and no ask left [model L2]", () => {
@@ -591,9 +651,7 @@ test("a stub of the device's own message is no row of the sweep until its got pa
   );
   t.say(1);
   t.del(9, [t.ref(1)]);
-  const { r } = t.light(
-    new Reading(t.who, { ids: [], head: undefined, putBack: false, fed: [fed] }),
-  );
+  const { r } = t.light(new Reading(t.who, newKept({ fed: [fed] })));
   assert.deepEqual(r.deleted.owed(t.s.channel), [], "its stub is the relay's word");
   assert.equal(r.ask(1, [mine]).ok, true);
   assert.deepEqual(
@@ -979,7 +1037,7 @@ test("on a light read with what this device kept, a stub where it read a device 
     ["an epoch entry", 3],
     ["a message under another's header", b],
   ] as const) {
-    const r = new Reading(t.who, structuredClone(kept));
+    const r = new Reading(t.who, copyKept(kept));
     const outs = play(r, [t.s.wire.served(), ...lightWith(t, at, posed(at))]);
     assert.deepEqual(
       fault(outs),
@@ -994,7 +1052,7 @@ test("a light read with what a whole read kept, and a whole read with what a lig
   const a = t.say(1);
   t.say(2);
   const whole = keptOfWhole(t);
-  const { r } = t.light(new Reading(t.who, structuredClone(whole)));
+  const { r } = t.light(new Reading(t.who, copyKept(whole)));
   assert.equal(r.state, "rest");
   assert.equal(r.ask(1, [a]).ok, true);
   assert.deepEqual(
@@ -1003,12 +1061,16 @@ test("a light read with what a whole read kept, and a whole read with what a lig
     "and its got is checked as before",
   );
   const light = t.light().r;
-  assert.deepEqual(light.kept.items, whole.items, "a stub keeps what the signed header gives");
-  const back = new Reading(t.s.who, structuredClone(light.kept));
+  assert.deepEqual(
+    itemList(light.kept.items),
+    itemList(whole.items),
+    "a stub keeps what the signed header gives",
+  );
+  const back = new Reading(t.s.who, copyKept(light.kept));
   play(back, [t.s.wire.served(), ...t.s.wire.read()]);
   assert.equal(back.state, "rest");
   t.del(9, [t.ref(1)]);
-  const after = new Reading(t.who, structuredClone(light.kept));
+  const after = new Reading(t.who, copyKept(light.kept));
   const outs = play(after, [t.s.wire.served(), ...lightWith(t, a, erasedAt(t, a))]);
   assert.deepEqual(outs.at(-1), { do: "rest", first: true });
 });

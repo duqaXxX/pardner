@@ -48,7 +48,7 @@ import { BlobFiles } from "./blob-files.ts";
 import { toHex } from "./hex.ts";
 import { codeSpan } from "./markup.ts";
 import { type Pairing, SIGN } from "./pairing.ts";
-import type { Store } from "./store.ts";
+import type { Appending, Store } from "./store.ts";
 
 const DELETED = 12; // the relay's result for a message or a deletion a deletion covers
 const BUILT = "relay: a message could not be built, nothing is sent until the next read";
@@ -206,7 +206,7 @@ export class Outbox {
   #waiting = new Map<string, number>(); // channel -> its epochs when a start was accepted, until read
   #busy = new Set<string>();
   #dirty = new Set<string>();
-  #durable = new Set<string>(); // the ids of built bytes a write of the store is known to hold (crypto.md 4: ids, never signatures)
+  #durable = new Map<string, string>(); // by item name: the id of its built bytes a write of the store is known to hold (crypto.md 4: ids, never signatures)
   #unbuildable = new Set<string>(); // channels whose epoch build failed, logged once
   #unsealable = new Set<string>(); // `sealKey` of each seal whose make failed, logged once
   #sealing = false;
@@ -239,20 +239,16 @@ export class Outbox {
    * written there from the moment the deletion is read (deletion design 3.6 point 4), and no caller
    * has a failure to report.
    */
-  async queue(
-    channel: Bytes,
-    draft: Draft,
-    also?: (saved: Store["saved"]) => void,
-  ): Promise<boolean> {
+  async queue(channel: Bytes, draft: Draft, also?: (lists: Appending) => void): Promise<boolean> {
     const key = toHex(channel);
     if (draft.files?.length) return (await this.queueFile(channel, draft, also)) === "queued";
     const next = queue(this.#o.platform, this.#o.store.saved.outboxes.get(key) ?? [], draft);
     if (!next.ok) return false;
     if (this.#gone(channel, next.value.at(-1) as OutboxItem)) return true;
     try {
-      await this.#o.store.change((s) => {
+      await this.#o.store.change((s, lists) => {
         s.outboxes.set(key, next.value);
-        also?.(s); // in the same write as the message
+        also?.(lists); // in the same write as the message
       });
     } catch (error) {
       // A write that failed may have left the change in memory, and the next good write stores it: the
@@ -276,7 +272,7 @@ export class Outbox {
   async queueFile(
     channel: Bytes,
     draft: Draft,
-    also?: (saved: Store["saved"]) => void,
+    also?: (lists: Appending) => void,
   ): Promise<FileSent> {
     const { store, put } = this.#o;
     const key = toHex(channel);
@@ -316,9 +312,9 @@ export class Outbox {
     const accepted = item.files.reduce((it, f) => putAccepted(it, f.id), item);
     const held = { ...accepted, files: accepted.files.map((f) => ({ ...f, blob: EMPTY })) };
     try {
-      await store.change((s) => {
+      await store.change((s, lists) => {
         s.outboxes.set(key, append(s.outboxes.get(key) ?? [], held));
-        also?.(s);
+        also?.(lists);
       });
     } catch (error) {
       this.#o.log(`relay: the store did not write: ${(error as Error).message}`);
@@ -425,6 +421,8 @@ export class Outbox {
     } else if (out.do === "rest") {
       this.#reput.clear();
       this.#sent.clear(); // what the pass did not read back is sent again, as the same bytes
+      const held = this.#heldNames();
+      for (const name of this.#durable.keys()) if (!held.has(name)) this.#durable.delete(name);
       this.#waiting.clear();
       this.#spaceAtRest();
       this.pump();
@@ -788,7 +786,7 @@ export class Outbox {
     const built = ready.built as NonNullable<OutboxItem["built"]>; // `build` always returns an item built
     const name = toHex(item.name);
     const written = toHex(signedId(this.#o.platform, built.signed));
-    if (!this.#durable.has(written)) {
+    if (this.#durable.get(name) !== written) {
       // Stored before it is sent (SD 5.9), and a failed write stops here: a write that failed may
       // have left the bytes in memory, so each build is sent only once a write is known to hold it.
       await store.change((s) => {
@@ -798,7 +796,7 @@ export class Outbox {
             (s.outboxes.get(key) ?? []).map((i) => (bytesEqual(i.name, item.name) ? ready : i)),
           );
       });
-      this.#durable.add(written);
+      this.#durable.set(name, written);
     }
     let code: number | undefined;
     try {

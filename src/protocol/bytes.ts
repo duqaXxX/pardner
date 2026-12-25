@@ -121,7 +121,7 @@ export function concat(parts: readonly Bytes[]): Bytes {
   return out;
 }
 
-/** The bytes of a text of ASCII characters alone. */
+/** The bytes of a text whose every character is one byte: ASCII, or an `idKey`. */
 export const ascii = (text: string): Bytes => Uint8Array.from(text, (c) => c.charCodeAt(0));
 
 /** The bytes of a text of hex digits, two a byte; the caller checks the text. */
@@ -249,6 +249,10 @@ export function decode<T>(bytes: Bytes, read: (r: Reader) => T): Result<T> {
 
 /** The lowercase hex text of `bytes`. */
 export const toHex = (bytes: Uint8Array): string => bytes.toHex();
+
+/** Whether `value` is a number of things, or an instant in milliseconds: a whole number from 0 that a double holds exactly. */
+export const isCount = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0;
 
 /** Whether `value` is a JSON object: not null, not a list. The package imports its own files alone, so `src/values.ts` holds the same for the rest. */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>

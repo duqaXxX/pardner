@@ -35,7 +35,7 @@ import { AppNames } from "./app-names.ts";
 import { type AppOutbox, Boxes, Outbox, type OutboxView } from "./app-outbox.ts";
 import { Search } from "./app-search.ts";
 import { Sender } from "./app-sender.ts";
-import { StoreWrites } from "./app-store.ts";
+import { keptOf, StoreWrites } from "./app-store.ts";
 import type { ArrangeAct } from "./arrangement-act.ts";
 import { encodeUsage, type Usage } from "./bot-state.ts";
 import { bytesEqual, sized, toHex } from "./bytes.ts";
@@ -47,7 +47,7 @@ import { type FieldSlot, fieldSlot } from "./fields.ts";
 import { openBlob, SEAL_OVERHEAD } from "./files.ts";
 import { encodeFrame } from "./frames.ts";
 import { type Held, isOpened } from "./gate.ts";
-import { deviceId, relayKeyId } from "./ids.ts";
+import { deviceId } from "./ids.ts";
 import {
   type ITEM,
   isWalkKind,
@@ -72,7 +72,7 @@ import { type Draft, Run } from "./outbox.ts";
 import { checkPairingProof } from "./pairing-string.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { encodeProfile, type Profile, Profiles } from "./profile.ts";
-import type { Identity, Kept, Out, Stub } from "./reading.ts";
+import type { Identity, Out, Stub } from "./reading.ts";
 import type { RecoverOptions } from "./recover.ts";
 import { fail, type Result } from "./result.ts";
 import type { SearchCandidate, SearchFilters } from "./search.ts";
@@ -187,17 +187,6 @@ export class AppLink {
     this.#person = o.person;
     this.#self = deviceId(platform, o.signing, o.receiving);
     const s = o.stored;
-    const head = s?.head && {
-      head: { relay: relayKeyId(platform, o.relay), n: s.head.n, chain: s.head.chain },
-      sig: s.head.sig,
-    };
-    const kept: Kept = {
-      ids: s?.ids.slice() ?? [],
-      items: s?.items?.slice() ?? [],
-      head,
-      putBack: s?.putBack ?? false,
-      fed: s?.fed?.slice() ?? [],
-    };
     const boxes = new Boxes(o.outbox);
     const run = o.run ?? new Run(platform);
     this.#link = new Link({
@@ -212,7 +201,7 @@ export class AppLink {
       },
       keys: { kind: "app", signing: o.signing, receiving: o.receiving },
       sign: SIGN,
-      kept,
+      kept: keptOf(platform, o.relay, s),
       stored: { ...(s?.incarnation && { incarnation: s.incarnation }), fault: s?.fault ?? false },
       ...(o.constants && { constants: o.constants }),
       ...(o.enrol && { enrol: o.enrol }),

@@ -65,6 +65,7 @@ import {
   signedBy,
   signedDeletion,
 } from "../relay/world.ts";
+import { idList, idRecords, itemList } from "../support/records.ts";
 import { BINDING, deviceOf, getsOf, rig } from "./app-link-rig.ts";
 import { makeProof } from "./proof.ts";
 import {
@@ -80,7 +81,7 @@ const messages = (fx: AppEffect[]): MessageView[] =>
   fx.flatMap((e) => (e.do === "deliver" && e.out.do === "message" ? [e.out] : []));
 const kept = (w: AppPersist | undefined) => {
   assert.ok(w, "a write");
-  return w.kept;
+  return { ...w.kept, ids: idList(w.kept.ids), items: itemList(w.kept.items) };
 };
 
 test("a write of kept carries only the ids after the ones the store confirmed, and a head without the relay's id", () => {
@@ -127,7 +128,13 @@ test("what was read at each position is written as the ids are, and a store writ
   // A store an app wrote before the items: the ids, no items. The next pass writes them all, once.
   const ids = [...first.ids, ...more.ids];
   const old = rig(s, {
-    stored: { ids, head: more.head, putBack: false, fault: false, incarnation: s.wire.incarnation },
+    stored: {
+      ids: idRecords(ids),
+      head: more.head,
+      putBack: false,
+      fault: false,
+      incarnation: s.wire.incarnation,
+    },
   });
   old.connect();
   const filled = old.writes.filter((w) => w.kept.items.length > 0);
@@ -160,7 +167,9 @@ test("the stored state is given back: an id that differs from the relay's is a r
   r.connect();
   const w = kept(r.writes.at(-1));
   const ids = w.ids.map((id, i) => (i === 1 ? fill(77) : id));
-  const again = rig(s, { stored: { ids, head: w.head, putBack: false, fault: false } });
+  const again = rig(s, {
+    stored: { ids: idRecords(ids), head: w.head, putBack: false, fault: false },
+  });
   const fx = again.connect();
   assert.ok(
     fx.some((e) => e.do === "dial" && e.purpose === "upload") ||
@@ -172,7 +181,7 @@ test("the stored state is given back: an id that differs from the relay's is a r
     person: s.alice.id,
     signing: s.bot.keys.signing,
     receiving: s.bot.keys.receiving,
-    stored: { ids: [], putBack: false, fault: true },
+    stored: { ids: idRecords([]), putBack: false, fault: true },
   });
   const start = faulted.start(0);
   assert.ok(!start.some((e) => e.do === "dial"));
@@ -684,8 +693,13 @@ test("device pairing 4.2 a link that remembers no read tells the devices of a cu
   s.entry(s.alice.remove(s.log, phone)); // the last item on the wire
   const r = rig(s);
   assert.equal(devicesOf(r.connect()).at(-1)?.length, 4);
-  const ids = r.writes.flatMap((w) => w.kept.ids);
-  const stored = { ids, head: kept(r.writes.at(-1)).head, putBack: false, fault: false };
+  const ids = r.writes.flatMap((w) => idList(w.kept.ids));
+  const stored = {
+    ids: idRecords(ids),
+    head: kept(r.writes.at(-1)).head,
+    putBack: false,
+    fault: false,
+  };
   const removal = s.wire.items.pop();
   assert.ok(removal?.kind === 1);
   const fork = s.alice.entry(before, { kind: "remove", device: s.alice.first.id }, phone);
@@ -4422,7 +4436,7 @@ function deleting(gone?: Uint8Array) {
   say(s.bot, 22, { kind: 3, re: refOf(app, 21) });
   say(app, 23);
   const stored = gone && {
-    ids: [],
+    ids: idRecords([]),
     putBack: false,
     fault: false,
     fed: [{ channel: s.channel, device: s.bot.id, name: gone }],
@@ -4638,7 +4652,7 @@ test("deletion 3.2 the names the store gave back as fed count: what names one is
         deletionViews(
           appRig(s, {
             stored: {
-              ids: [],
+              ids: idRecords([]),
               putBack: false,
               fault: false,
               ...(fed && { fed: [{ channel: s.channel, device: s.bot.id, name: gone }] }),
@@ -6309,7 +6323,7 @@ test("ORDER sweep: at one rest the entries a verdict drops leave before a sweep 
     s,
     {
       stored: {
-        ids: [],
+        ids: idRecords([]),
         putBack: false,
         fault: false,
         fed: [{ channel: talked.id, device: s.bot.id, name: gone }],

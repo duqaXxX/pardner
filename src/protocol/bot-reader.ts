@@ -87,8 +87,8 @@ const NONE: Step = { notices: [] };
 
 /**
  * What a bot acts on (security design 5.8), for the messages the caller accepted under 5.6 (the
- * check and the seen-set) and passes in the relay's order, each at its `Place`. `decided` is the
- * store: the caller keeps it after every call. The rest is in memory and starts again with a run.
+ * check and the seen-set) and passes in the relay's order, each at its `Place`. `decided` is what the
+ * store gave, which the reader goes on with: the caller stores `changes` after every call. The rest is in memory and starts again with a run.
  * A restart builds the reader again on the same store: what was started and not answered is a cut
  * and never run again. The caller drops the starts of its outbox (`dropStarts`), takes a new
  * seen-set, reads the sequence again from its start, and calls `caughtUp` only after a complete
@@ -96,6 +96,8 @@ const NONE: Step = { notices: [] };
  */
 export class BotReader {
   readonly decided: Map<string, Decision>;
+  /** The decisions made and not yet handed to the store, which empties this when it takes them. */
+  readonly changes = new Map<string, Decision>();
   #platform: Platform;
   #self: Bytes;
   #incarnation: Bytes;
@@ -118,7 +120,13 @@ export class BotReader {
     this.#incarnation = incarnation;
     this.#run = run;
     this.decided = decided;
-    for (const [key, state] of decided) if (state === "started") decided.set(key, "cut"); // a run that died between its start and its answer
+    for (const [key, state] of decided) if (state === "started") this.#decide(key, "cut"); // a run that died between its start and its answer
+  }
+
+  #decide(key: string, decision: Decision): void {
+    if (this.decided.get(key) === decision) return;
+    this.decided.set(key, decision);
+    this.changes.set(key, decision);
   }
 
   /**
@@ -139,10 +147,10 @@ export class BotReader {
       this.#requests.add(refKey({ device: this.#self, name: m.header.name }));
     const state = this.decided.get(key);
     if (kind === KIND_UNREAD) {
-      this.decided.set(key, state ?? "unread");
+      if (!state) this.#decide(key, "unread");
       this.#pending.delete(key);
     }
-    if (kind === KIND_ANSWER && state === "cut") this.decided.set(key, "done"); // a run of an earlier life that did end
+    if (kind === KIND_ANSWER && state === "cut") this.#decide(key, "done"); // a run of an earlier life that did end
     if (kind !== KIND_START) return NONE;
     if (state) this.#pending.delete(key);
     // SD 5.8 has a start of the current run under an earlier incarnation, read back after "not run",
@@ -153,14 +161,14 @@ export class BotReader {
     if (state) return NONE; // the first start in the sequence decided
     const prompt = this.#pending.get(key);
     if (!prompt || !bytesEqual(run, this.#run.id)) {
-      this.decided.set(key, "cut"); // a start of an earlier run: it was cut, or its answer comes next
+      this.#decide(key, "cut"); // a start of an earlier run: it was cut, or its answer comes next
       return this.#cut(re, thread);
     }
     if (this.#gone.has(idKey(prompt.ref.device))) {
       this.#pending.delete(key); // its sender was removed after the bot read it: not handed on (a pass read again meets the removal before the start)
       return { notices: this.#removed(prompt.ref, prompt.thread) };
     }
-    this.decided.set(key, "started");
+    this.#decide(key, "started");
     this.#pending.delete(key); // handed on: `decided` holds the key now
     return { notices: [], run: prompt };
   }
@@ -206,7 +214,7 @@ export class BotReader {
       files.push(file.value);
     }
     if (!body) {
-      this.decided.set(key, "unread"); // never acted on later, when a key arrives
+      this.#decide(key, "unread"); // never acted on later, when a key arrives
       return {
         notices: [
           { kind: KIND_UNREAD, re, thread: h.thread, name: unreadName(this.#platform, re) },
@@ -260,7 +268,7 @@ export class BotReader {
   }
 
   #removed(re: Reference, thread: Reference | undefined): Notice[] {
-    this.decided.set(refKey(re), "removed");
+    this.#decide(refKey(re), "removed");
     return [
       { kind: KIND_UNREAD, re, thread, name: unreadName(this.#platform, re), why: "removed" },
     ];
@@ -271,7 +279,7 @@ export class BotReader {
    * cut, as a restart's would, and never answered.
    */
   cutNow(re: Reference, thread?: Reference, why?: "removed"): Notice[] {
-    this.decided.set(refKey(re), "cut");
+    this.#decide(refKey(re), "cut");
     return this.#cut(re, thread, why).notices;
   }
 
@@ -296,7 +304,7 @@ export class BotReader {
     const notices: Notice[] = [];
     for (const [key, { re, thread }] of this.#late) {
       if (this.decided.has(key)) continue;
-      this.decided.set(key, "unread");
+      this.#decide(key, "unread");
       notices.push({ kind: KIND_UNREAD, re, thread, name: unreadName(this.#platform, re) });
     }
     this.#late.clear();
@@ -320,7 +328,7 @@ export class BotReader {
 
   /** The run has answered `ref`: the caller has queued the answer. */
   answered(ref: Reference): void {
-    this.decided.set(refKey(ref), "done");
+    this.#decide(refKey(ref), "done");
     this.#pending.delete(refKey(ref));
   }
 }

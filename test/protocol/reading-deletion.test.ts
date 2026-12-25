@@ -18,9 +18,10 @@ import {
   sealMessage,
 } from "../../src/protocol/messages.ts";
 import { dropCovered, KIND_DELETION, type OutboxItem } from "../../src/protocol/outbox.ts";
-import { type Kept, Reading } from "../../src/protocol/reading.ts";
+import { type Kept, newKept, Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, type Keyed, keyed, signedBy, signedDeletion } from "../relay/world.ts";
+import { copyKept, itemList } from "../support/records.ts";
 import { addChannel, historySeal, kinds, play, scene } from "./reading-world.ts";
 
 function rig() {
@@ -225,12 +226,8 @@ test("a channel's deletion ends its epochs, keys and seals, and every later mess
 });
 
 /** The kept state of a device that dropped an outbox line of `fed` in `channel`: its name is covered by something outside the sequence (design 3.2). */
-const fedKept = (channel: Uint8Array, fed: Reference): Kept => ({
-  ids: [],
-  head: undefined,
-  putBack: false,
-  fed: [{ channel, device: fed.device, name: fed.name }],
-});
+const fedKept = (channel: Uint8Array, fed: Reference): Kept =>
+  newKept({ fed: [{ channel, device: fed.device, name: fed.name }] });
 
 test("a message of its own in a deleted thread is not owed a deletion: the relay's closure takes it, placed before the deletion or after [model X12, Q4]", () => {
   const t = rig();
@@ -351,9 +348,9 @@ test("names fed from an outbox the deletion covered are kept with the store, and
 
   // After a restart the sequence is read again, and an edit of the dropped line arrives: only the kept name covers it.
   t.say(t.s.bot, 43, { kind: 11, re: { device: t.s.bot.id, name: fill(40, 16) } });
-  const kept2: Kept = structuredClone(first.r.kept);
+  const kept2: Kept = copyKept(first.r.kept);
   assert.ok(!shown(t.read([], kept2).outs).includes(name(43)), "covered through the kept name");
-  const fresh = t.read([], { ids: [], head: undefined, putBack: false });
+  const fresh = t.read([], newKept());
   assert.ok(
     shown(fresh.outs).includes(name(43)),
     "and shown without it, since nothing else covers it",
@@ -697,7 +694,7 @@ const posing = (
   );
 /** A read again from 0 with what `kept` holds, under another incarnation, as after a restart of the relay. */
 const again = (t: ReturnType<typeof rig>, kept: Kept, frames: Frame[]) => {
-  const r = new Reading(t.who, structuredClone(kept), { incarnation: t.s.wire.incarnation });
+  const r = new Reading(t.who, copyKept(kept), { incarnation: t.s.wire.incarnation });
   const outs = play(r, [{ ...t.s.wire.served(), incarnation: fill(77, 16) } as Frame, ...frames]);
   return { r, outs };
 };
@@ -768,7 +765,7 @@ test("an honest relay faults nothing on a read again from 0: messages erased sin
   const b = t.prompt(2);
   const first = t.read();
   t.del(9, [root]);
-  const second = t.read([a, line], structuredClone(first.r.kept));
+  const second = t.read([a, line], copyKept(first.r.kept));
   assert.equal(
     second.r.state,
     "rest",
@@ -785,7 +782,7 @@ test("an honest relay faults nothing on a read again from 0: messages erased sin
   assert.equal(gone.r.state, "rest", "the channel's epoch and messages erased");
   assert.equal(gone.r.deleted.deleted(t.s.channel), true);
   // A restart under the same incarnation reads from 0 too.
-  const same = play(new Reading(t.who, structuredClone(gone.r.kept)), [
+  const same = play(new Reading(t.who, copyKept(gone.r.kept)), [
     t.s.wire.served(),
     ...t.frames([3, a, line, b]),
   ]);
@@ -800,18 +797,22 @@ test("a store written before items were kept is not checked and is filled from t
   t.del(9, [t.ref(t.alice, 1)]);
   const removal = t.s.entry(t.s.alice.remove(t.s.log, carol));
   const first = t.read([erased]);
-  const old: Kept = { ids: first.r.kept.ids, head: first.r.kept.head, putBack: false, fed: [] };
+  const old = () => newKept({ ids: copyKept(first.r.kept).ids, head: first.r.kept.head });
   const posed = {
     kind: 4,
     channel: t.s.channel,
     header: { sender: t.alice.id, name: fill(1, 16) },
   };
-  const unchecked = again(t, old, posing(t, [erased], removal, posed));
+  const unchecked = again(t, old(), posing(t, [erased], removal, posed));
   assert.equal(unchecked.r.state, "rest", "nothing kept of the position: a first read's limit");
-  const filled = again(t, old, t.frames([erased]));
+  const filled = again(t, old(), t.frames([erased]));
   assert.equal(filled.r.state, "rest");
-  assert.equal(filled.r.kept.items?.length, t.s.wire.items.length, "every position filled");
-  assert.deepEqual(filled.r.kept.items, first.r.kept.items, "as a read with items fills it");
+  assert.equal(filled.r.kept.items.length, t.s.wire.items.length, "every position filled");
+  assert.deepEqual(
+    itemList(filled.r.kept.items),
+    itemList(first.r.kept.items),
+    "as a read with items fills it",
+  );
   assert.deepEqual(
     again(t, filled.r.kept, posing(t, [erased], removal, posed)).outs.at(-1),
     NOT_READ,

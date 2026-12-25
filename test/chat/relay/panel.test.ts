@@ -53,7 +53,7 @@ test("a files request is served for about, never reaching openFile or the core's
   assert.equal(a.draft.name, undefined, "no row, no name");
   assert.equal(a.draft.files?.length, 1);
   assert.deepEqual(JSON.parse(Buffer.from(a.draft.files?.[0]?.bytes ?? []).toString()), PANEL);
-  assert.equal(r.store.saved.decided.size, 1, "decided in the write of the answer");
+  assert.equal(r.decisions.size, 1, "decided in the write of the answer");
 });
 
 test("an about with no thread is served for the channel alone", async () => {
@@ -104,7 +104,7 @@ test("a refusal is a sentence, no blob and no row", async () => {
   assert.deepEqual([content.markdown, content.panel], [texts.PANEL_NO_FOLDER, undefined]);
   assert.equal(a?.draft.files, undefined);
   assert.equal(a?.draft.name, undefined, "an open refusal makes no row");
-  assert.equal(r.store.saved.decided.size, 1);
+  assert.equal(r.decisions.size, 1);
 });
 
 test("an about that is no channel, or names a thread that is no message, is refused before the core", async () => {
@@ -217,7 +217,7 @@ test("a relay that takes no blob answers with its reason and the prompt is decid
     // As every refusal of a panel: no session in the thread, so the app draws a message.
     assert.deepEqual([content.session, content.panel], [false, undefined], says);
     assert.equal(a?.draft.files, undefined);
-    assert.equal(r.store.saved.decided.size, 1);
+    assert.equal(r.decisions.size, 1);
   }
 });
 
@@ -272,7 +272,7 @@ test("a panel request is answered in a channel of the owner's alone, and refused
         );
         assert.equal(a.draft.files, undefined, "no blob is sent");
         assert.equal(a.draft.name, undefined, "no row");
-        assert.equal(r.store.saved.decided.size, 1, "decided in the write of the answer");
+        assert.equal(r.decisions.size, 1, "decided in the write of the answer");
         assert.equal(r.messages.length, 0);
       }
     }

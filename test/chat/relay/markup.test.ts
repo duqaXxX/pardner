@@ -18,7 +18,10 @@ const self = new Uint8Array(32).fill(7);
 /** The relay provider over an outbox that is never used. */
 function provider(): ChatProvider {
   const outbox = {} as unknown as Outbox;
-  const store = { saved: { incarnation: undefined, decided: new Map() } } as unknown as Store;
+  const store = {
+    saved: { incarnation: undefined },
+    lists: { decided: new Map() },
+  } as unknown as Store;
   const inbound = new Inbound({
     platform,
     self,

@@ -13,13 +13,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { relayChat } from "../../../src/chat/relay/module.ts";
 import { loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
-import { identityOf, resetStore, Store } from "../../../src/chat/relay/store.ts";
+import { type Identity, identityOf, resetStore, Store } from "../../../src/chat/relay/store.ts";
 import { DEFAULT_INSTANCE } from "../../../src/core/instance.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
 import { ConfigError } from "../../../src/core/port.ts";
 import { setWriter } from "../../../src/log.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
-import { BotReader } from "../../../src/protocol/bot-reader.ts";
+import type { AppPersist } from "../../../src/protocol/app-link-types.ts";
+import { BotReader, type Decision } from "../../../src/protocol/bot-reader.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
@@ -37,14 +38,32 @@ async function paired(relay = relayA, dir = tempDirSync("pardner-test-store-")) 
 }
 
 const channel = hex(new Uint8Array(32).fill(1));
+/** What a start finds in the store's files. */
+const read = (dir: string, who: Identity) => {
+  const { saved, lists } = Store.open(dir, who);
+  return { ...saved, ...lists };
+};
+/** What the reading gives the store when it has nothing new. */
+const NOTHING: AppPersist["kept"] = {
+  from: 0,
+  ids: new Uint8Array(0),
+  itemsFrom: 0,
+  items: new Uint8Array(0),
+  head: undefined,
+  putBack: false,
+  fed: [],
+};
+/** A prompt's `refKey`, 48 characters, and what `BotReader.changes` holds of it. */
+const ref = (name: string) => name.padEnd(48, "-");
+const decisions = (all: Record<string, Decision>) =>
+  new Map(Object.entries(all).map(([name, decision]) => [ref(name), decision]));
 
 test("what is kept survives a restart: bytes, maps and sets come back as they were", async () => {
   const { dir, who } = await paired();
   const store = Store.open(dir, who);
-  await store.change((s) => {
-    s.decided.set("ref-1", "done");
-    s.kept.ids.push(new Uint8Array(32).fill(9));
-    s.kept.putBack = true;
+  await store.change((s, lists) => {
+    lists.decide(decisions({ "ref-1": "done" }));
+    lists.append({ ...NOTHING, ids: new Uint8Array(32).fill(9), putBack: true });
     s.incarnation = new Uint8Array(16).fill(4);
     s.faults.add(channel);
     s.clocks.set(channel, { epoch: new Uint8Array(32).fill(5), since: 1234 });
@@ -58,9 +77,9 @@ test("what is kept survives a restart: bytes, maps and sets come back as they we
       },
     ]);
   });
-  const again = Store.open(dir, who).saved;
-  assert.equal(again.decided.get("ref-1"), "done");
-  assert.equal(hex(again.kept.ids[0] as Uint8Array), "09".repeat(32));
+  const again = read(dir, who);
+  assert.equal(again.decided.get(ref("ref-1")), "done");
+  assert.equal(hex(again.ids.at(0)), "09".repeat(32));
   assert.equal(again.kept.putBack, true);
   assert.equal(hex(again.incarnation as Uint8Array), "04".repeat(16));
   assert.ok(again.faults.has(channel));
@@ -68,46 +87,30 @@ test("what is kept survives a restart: bytes, maps and sets come back as they we
   assert.deepEqual(again.outboxes.get(channel)?.[0]?.built?.signed, new Uint8Array([1, 2]));
 });
 
-test("what the reading read at each position survives a restart, and a store written before it loads with none", async () => {
-  const { dir, who } = await paired();
-  const store = Store.open(dir, who);
-  const items = [
-    { kind: 1 },
-    { kind: 4, channel: new Uint8Array(32).fill(1), header: new Uint8Array(32).fill(2) },
-  ];
-  await store.change((s) => {
-    s.kept.ids.push(new Uint8Array(32).fill(9), new Uint8Array(32).fill(8));
-    s.kept.items = items;
-  });
-  assert.deepEqual(Store.open(dir, who).saved.kept.items, items);
-  const path = join(dir, "store.json");
-  const written = JSON.parse(readFileSync(path, "utf8")) as { kept: Record<string, unknown> };
-  delete written.kept.items; // as a bot before this change wrote it
-  writeFileSync(path, JSON.stringify(written));
-  const old = Store.open(dir, who).saved.kept;
-  assert.equal(old.items, undefined);
-  assert.equal(old.ids.length, 2);
-});
-
 test("every decision the reader makes is stored and read back, `removed` (design 2026-12-22) included", async () => {
   const { dir, who } = await paired();
   const all = ["started", "done", "cut", "unread", "removed"] as const;
-  await Store.open(dir, who).change((s) => {
-    for (const state of all) s.decided.set(`ref-${state}`, state);
-  });
-  const again = Store.open(dir, who).saved;
-  for (const state of all) assert.equal(again.decided.get(`ref-${state}`), state);
+  await Store.open(dir, who).change((_, lists) =>
+    lists.decide(decisions(Object.fromEntries(all.map((state) => [`ref-${state}`, state])))),
+  );
+  const again = read(dir, who);
+  for (const state of all) assert.equal(again.decided.get(ref(`ref-${state}`)), state);
 });
 
 test("no private key is in the store", async () => {
   const { dir, who } = await paired();
-  await Store.open(dir, who).change((s) => s.decided.set("k", "cut"));
+  await Store.open(dir, who).change((_, lists) => lists.decide(decisions({ k: "cut" })));
   const keys = JSON.parse(readFileSync(join(dir, "keys.json"), "utf8")) as Record<
     string,
     { sk: string }
   >;
-  const text = readFileSync(join(dir, "store.json"), "utf8");
-  for (const { sk } of Object.values(keys)) assert.ok(!text.includes(sk));
+  for (const name of readdirSync(dir).filter((n) => n.startsWith("store"))) {
+    const bytes = readFileSync(join(dir, name));
+    for (const { sk } of Object.values(keys)) {
+      assert.ok(!bytes.includes(sk), name);
+      assert.ok(!bytes.includes(Buffer.from(sk, "hex")), name);
+    }
+  }
 });
 
 // C15: an unreadable store fails closed.
@@ -157,26 +160,26 @@ test("a store that is a directory does not read: the start refuses it", async ()
 // C14, the store half.
 test("C14: a new pairing resets the store and keeps only what was decided", async () => {
   const { dir, who } = await paired(relayA);
-  await Store.open(dir, who).change((s) => {
-    s.decided.set("ref-1", "done");
+  await Store.open(dir, who).change((s, lists) => {
+    lists.decide(decisions({ "ref-1": "done" }));
     s.faults.add(channel);
     s.kept.putBack = true;
     s.outboxes.set(channel, [{ name: new Uint8Array(16), kind: 1, content: "x", files: [] }]);
   });
   const next = await paired(relayB, dir);
-  const saved = Store.open(dir, next.who).saved;
-  assert.equal(saved.decided.get("ref-1"), "done");
+  const saved = read(dir, next.who);
+  assert.equal(saved.decided.get(ref("ref-1")), "done");
   assert.equal(hex(saved.relay), hex(relayB));
   assert.equal(saved.faults.size, 0);
   assert.equal(saved.outboxes.size, 0);
   assert.equal(saved.kept.putBack, false);
-  assert.equal(saved.kept.ids.length, 0);
+  assert.equal(saved.ids.length, 0);
 });
 
 test("C14: a crash between the pairing files and the store finishes the reset at the next start, keeping decided", async () => {
   const { dir, who } = await paired(relayA);
-  await Store.open(dir, who).change((s) => {
-    s.decided.set("ref-1", "cut");
+  await Store.open(dir, who).change((s, lists) => {
+    lists.decide(decisions({ "ref-1": "cut" }));
     s.faults.add(channel);
     s.outboxes.set(channel, [{ name: new Uint8Array(16), kind: 1, content: "old", files: [] }]);
   });
@@ -192,21 +195,21 @@ test("C14: a crash between the pairing files and the store finishes the reset at
   const pairing = loadPairing(dir);
   assert.equal(hex(pairing.relay), hex(relayB));
   assert.ok(readFileSync(join(dir, "store.json"), "utf8").includes("old"));
-  const saved = Store.open(dir, identityOf(platform, pairing.device, pairing.relay)).saved;
-  assert.equal(saved.decided.get("ref-1"), "cut");
+  const saved = read(dir, identityOf(platform, pairing.device, pairing.relay));
+  assert.equal(saved.decided.get(ref("ref-1")), "cut");
   assert.equal(saved.faults.size, 0);
   assert.equal(saved.outboxes.size, 0);
   assert.equal(hex(saved.relay), hex(relayB));
   // The reset is on disk: a second start finds a store of this pairing.
   assert.equal(
-    hex(Store.open(dir, identityOf(platform, pairing.device, pairing.relay)).saved.relay),
+    hex(read(dir, identityOf(platform, pairing.device, pairing.relay)).relay),
     hex(relayB),
   );
 });
 
 test("a crash after the new keys and before the pairing file leaves the old store alone", async () => {
   const { dir, who } = await paired(relayA);
-  await Store.open(dir, who).change((s) => s.decided.set("ref-1", "done"));
+  await Store.open(dir, who).change((_, lists) => lists.decide(decisions({ "ref-1": "done" })));
   await assert.rejects(
     pair(dir, person, relayB, "alice", {
       between: () => {
@@ -215,7 +218,7 @@ test("a crash after the new keys and before the pairing file leaves the old stor
     }),
     /crash/,
   );
-  assert.ok(readFileSync(join(dir, "store.json"), "utf8").includes("ref-1"));
+  assert.ok(readFileSync(join(dir, "store-decided")).includes("ref-1"));
   assert.throws(() => loadPairing(dir), ConfigError);
 });
 
@@ -223,30 +226,30 @@ test("a pairing resets a store that does not read, which has nothing to keep", a
   const { dir } = await paired(relayA);
   writeFileSync(join(dir, "store.json"), "garbage");
   const next = await paired(relayB, dir);
-  assert.equal(Store.open(dir, next.who).saved.decided.size, 0);
+  assert.equal(read(dir, next.who).decided.size, 0);
 });
 
 // M1: one writer.
 test("M1: two concurrent changes are both on disk, and the writes are one at a time", async () => {
   const { dir, who } = await paired();
   const store = Store.open(dir, who);
-  const first = store.change((s) => s.decided.set("a", "done"));
-  const second = store.change((s) => s.decided.set("b", "cut"));
+  const first = store.change((_, lists) => lists.decide(decisions({ a: "done" })));
+  const second = store.change((_, lists) => lists.decide(decisions({ b: "cut" })));
   const third = store.change((s) => s.faults.add(channel));
   await Promise.all([first, second, third]);
-  const saved = Store.open(dir, who).saved;
-  assert.equal(saved.decided.get("a"), "done");
-  assert.equal(saved.decided.get("b"), "cut");
+  const saved = read(dir, who);
+  assert.equal(saved.decided.get(ref("a")), "done");
+  assert.equal(saved.decided.get(ref("b")), "cut");
   assert.ok(saved.faults.has(channel));
   // No temporary file is left, and a change that arrives during a write is in the next one.
   assert.deepEqual(
     readdirSync(dir).filter((n) => n.endsWith(".tmp")),
     [],
   );
-  const during = store.change((s) => s.decided.set("c", "done"));
-  const after = store.change((s) => s.decided.set("d", "done"));
+  const during = store.change((_, lists) => lists.decide(decisions({ c: "done" })));
+  const after = store.change((_, lists) => lists.decide(decisions({ d: "done" })));
   await Promise.all([during, after]);
-  assert.deepEqual([...Store.open(dir, who).saved.decided.keys()].sort(), ["a", "b", "c", "d"]);
+  assert.deepEqual([...read(dir, who).decided.keys()].sort(), ["a", "b", "c", "d"].map(ref));
 });
 
 test("M1: a failed write rejects its changes and the next change writes again", async () => {
@@ -254,12 +257,12 @@ test("M1: a failed write rejects its changes and the next change writes again", 
   const store = Store.open(dir, who);
   const moved = `${dir}-gone`;
   renameSync(dir, moved);
-  await assert.rejects(store.change((s) => s.decided.set("a", "done")));
+  await assert.rejects(store.change((_, lists) => lists.decide(decisions({ a: "done" }))));
   renameSync(moved, dir);
-  await store.change((s) => s.decided.set("b", "done"));
-  const saved = Store.open(dir, who).saved;
-  assert.equal(saved.decided.get("a"), "done"); // kept in memory, written with the next change
-  assert.equal(saved.decided.get("b"), "done");
+  await store.change((_, lists) => lists.decide(decisions({ b: "done" })));
+  const saved = read(dir, who);
+  assert.equal(saved.decided.get(ref("a")), "done"); // kept in memory, written with the next change
+  assert.equal(saved.decided.get(ref("b")), "done");
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -267,16 +270,13 @@ test("M1: a failed write rejects its changes and the next change writes again", 
 test("C9: an older copy put back opens as it was, and what it lacks is not claimed", async () => {
   const { dir, who } = await paired();
   const store = Store.open(dir, who);
-  await store.change((s) => s.decided.set("ref-1", "started"));
+  await store.change((_, lists) => lists.decide(decisions({ "ref-1": "started" })));
   copyFileSync(join(dir, "store.json"), join(dir, "old-copy"));
-  await store.change((s) => {
-    s.decided.set("ref-1", "done");
-    s.decided.set("ref-2", "done");
-  });
+  await store.change((_, lists) => lists.decide(decisions({ "ref-1": "done", "ref-2": "done" })));
   copyFileSync(join(dir, "old-copy"), join(dir, "store.json"));
-  const saved = Store.open(dir, who).saved;
-  assert.equal(saved.decided.get("ref-1"), "started");
-  assert.equal(saved.decided.has("ref-2"), false);
+  const saved = read(dir, who);
+  assert.equal(saved.decided.get(ref("ref-1")), "started");
+  assert.equal(saved.decided.has(ref("ref-2")), false);
   // The reader turns a start it cannot know the end of into a cut, whatever the copy says.
   const reader = new BotReader(
     platform,
@@ -285,29 +285,26 @@ test("C9: an older copy put back opens as it was, and what it lacks is not claim
     new Run(platform),
     saved.decided,
   );
-  assert.equal(reader.decided.get("ref-1"), "cut");
+  assert.equal(reader.decided.get(ref("ref-1")), "cut");
 });
 
 test("C9: a copy of an earlier pairing put back is reset, and keeps only what it decided", async () => {
   const { dir, who } = await paired(relayA);
-  await Store.open(dir, who).change((s) => s.decided.set("ref-1", "done"));
+  await Store.open(dir, who).change((_, lists) => lists.decide(decisions({ "ref-1": "done" })));
   copyFileSync(join(dir, "store.json"), join(dir, "old-copy"));
   const next = await paired(relayB, dir);
   copyFileSync(join(dir, "old-copy"), join(dir, "store.json"));
-  const saved = Store.open(dir, next.who).saved;
+  const saved = read(dir, next.who);
   assert.equal(hex(saved.relay), hex(relayB));
-  assert.equal(saved.decided.get("ref-1"), "done");
+  assert.equal(saved.decided.get(ref("ref-1")), "done");
 });
 
 test("a Node Buffer in what is kept comes back as bytes", async () => {
   const { dir, who } = await paired();
   await Store.open(dir, who).change((s) => {
-    s.kept.head = {
-      head: { relay: new Uint8Array(32), n: 1, chain: new Uint8Array(32) },
-      sig: Buffer.alloc(64, 1),
-    };
+    s.kept.head = { n: 1, chain: new Uint8Array(32), sig: Buffer.alloc(64, 1) };
   });
-  const sig = Store.open(dir, who).saved.kept.head?.sig;
+  const sig = read(dir, who).kept.head?.sig;
   assert.equal(Object.prototype.toString.call(sig), "[object Uint8Array]");
   assert.equal(sig?.length, 64);
 });
@@ -318,14 +315,32 @@ test("C15: a file that parses with an inner field of the wrong type stops the st
   const good = JSON.parse(readFileSync(join(dir, "store.json"), "utf8")) as Record<string, unknown>;
   Store.open(dir, who);
   const bytes = { $hex: "00" };
+  const first = { ...good, version: 1, decided: { $map: [] }, kept: { ids: [], putBack: false } };
+  writeFileSync(path, JSON.stringify(first));
+  Store.open(dir, who); // read as it is: each case below breaks one thing
   const cases: Record<string, unknown> = {
     "no version": { ...good, version: undefined },
     "an old version": { ...good, version: 0 },
-    "a decision": { ...good, decided: { $map: [["a", "whatever"]] } },
-    ids: { ...good, kept: { ids: [5, "x"], putBack: false } },
-    "a head": { ...good, kept: { ids: [], head: 3, putBack: false } },
-    items: { ...good, kept: { ids: [], items: [{ kind: 4, channel: 3 }], putBack: false } },
-    "an item with no kind": { ...good, kept: { ids: [], items: [{}], putBack: false } },
+    "a newer version": { ...good, version: 3 },
+    "no counts": { ...good, count: undefined },
+    "a count": { ...good, count: { ids: 0, items: -1, decided: 0 } },
+    "a missing count": { ...good, count: { ids: 0, items: 0 } },
+    "a head": { ...good, kept: { head: 3, putBack: false, fed: [] } },
+    "no fed names": { ...good, kept: { putBack: false } },
+    "a fed name": { ...good, kept: { putBack: false, fed: [{ channel: bytes }] } },
+    "version 1's decision": {
+      ...first,
+      decided: { $map: [[ref("a"), "whatever"]] },
+    },
+    "version 1's prompt": { ...first, decided: { $map: [["a", "done"]] } },
+    "version 1's ids": { ...first, kept: { ids: [5, "x"], putBack: false } },
+    "version 1's short id": { ...first, kept: { ids: [bytes], putBack: false } },
+    "version 1's items": {
+      ...first,
+      kept: { ids: [], items: [{ kind: 4, channel: 3 }], putBack: false },
+    },
+    "version 1's item with no kind": { ...first, kept: { ids: [], items: [{}], putBack: false } },
+    "version 1's head": { ...first, kept: { ids: [], head: 3, putBack: false } },
     "an outbox": { ...good, outboxes: { $map: [["c", 7]] } },
     "an outbox item with a file": {
       ...good,
@@ -365,26 +380,31 @@ test("an outbox item that carries a file is refused: the store never holds a fil
 test("an edit that throws, or that the check refuses, changes nothing and blocks no later write", async () => {
   const { dir, who } = await paired();
   const store = Store.open(dir, who);
+  const changes = decisions({ a: "started" }); // as the reader holds them until the store takes them
   await assert.rejects(
-    store.change((s) => {
-      s.decided.set("a", "started");
+    store.change((_, lists) => {
+      lists.decide(changes);
       throw new Error("boom");
     }),
     /boom/,
   );
   const file = { key: new Uint8Array(32), blob: new Uint8Array(4), size: 4, type: "t", name: "n" };
   await assert.rejects(
-    store.change((s) =>
+    store.change((s, lists) => {
+      lists.decide(changes);
       s.outboxes.set(channel, [
         { name: new Uint8Array(16), kind: 1, content: "x", files: [file as never] },
-      ]),
-    ),
+      ]);
+    }),
     ConfigError,
   );
-  assert.equal(store.saved.decided.has("a"), false);
+  assert.equal(changes.size, 1, "a refused edit takes no decision");
+  assert.equal(read(dir, who).decided.size, 0);
   assert.equal(store.saved.outboxes.size, 0);
-  await store.change((s) => s.decided.set("b", "done"));
-  assert.deepEqual([...Store.open(dir, who).saved.decided.keys()], ["b"]);
+  changes.set(ref("b"), "done");
+  await store.change((_, lists) => lists.decide(changes));
+  assert.equal(changes.size, 0);
+  assert.deepEqual([...read(dir, who).decided.keys()], [ref("a"), ref("b")]);
 });
 
 test("a clock that is not a finite time is refused when it is written", async () => {
@@ -404,7 +424,7 @@ test("a failed write that nobody awaited ends no process", async () => {
   const store = Store.open(dir, who);
   const moved = `${dir}-gone`;
   renameSync(dir, moved);
-  void store.change((s) => s.decided.set("a", "done")); // dropped: its rejection must stay handled
+  void store.change((_, lists) => lists.decide(decisions({ a: "done" }))); // dropped: its rejection must stay handled
   await new Promise((resolve) => setTimeout(resolve, 50));
   renameSync(moved, dir);
 });
@@ -420,7 +440,7 @@ test("a pairing returns its string when the store's reset fails: the start finis
 
 test("a reset does not drop decided on a read error that is not a parse", async () => {
   const { dir, who } = await paired(relayA);
-  await Store.open(dir, who).change((s) => s.decided.set("ref-1", "done"));
+  await Store.open(dir, who).change((_, lists) => lists.decide(decisions({ "ref-1": "done" })));
   const path = join(dir, "store.json");
   const text = readFileSync(path);
   rmSync(path);
@@ -428,7 +448,7 @@ test("a reset does not drop decided on a read error that is not a parse", async 
   assert.throws(() => resetStore(dir, who), ConfigError);
   rmSync(path, { recursive: true });
   writeFileSync(path, text);
-  assert.equal(Store.open(dir, who).saved.decided.get("ref-1"), "done");
+  assert.equal(read(dir, who).decided.get(ref("ref-1")), "done");
 });
 
 test("F2: a pairing whose store cannot be reset says so, and the start then names the file", async () => {

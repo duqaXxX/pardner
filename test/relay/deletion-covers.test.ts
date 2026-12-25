@@ -29,6 +29,7 @@ import {
   type Keyed,
   keyed,
   message,
+  numbered,
   type Person,
   secondPerson,
   signedDeletion,
@@ -37,12 +38,6 @@ import {
 /** The journal's kind of an erased record. */
 const TOMBSTONE = 5;
 
-/** A name for each number, past the 256 that `fill` gives. */
-const numbered = (n: number) => {
-  const name = new Uint8Array(16);
-  new DataView(name.buffer).setUint32(0, n);
-  return name;
-};
 const ascending = (positions: Iterable<number>) => [...positions].sort((a, b) => a - b);
 
 /** Alice's channel on the relay as it stands since the last start, with the messages, deletions and devices a test adds. */

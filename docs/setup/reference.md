@@ -17,6 +17,9 @@ Detail that the install sequence links to, kept out of its way.
 | `.env` | you | the relay's values and the settings of Part 2 |
 | `state.json` | pardner | the names of the agent and the chat that wrote it; [More](#statejson) |
 | `card.json` | pardner | the picture, name and description you gave the bot in the desktop app, once you gave it one |
+| `store.json` | pardner | what the bot keeps of the relay between runs: the answers not sent yet, the last position the relay signed, the channels it stopped writing to, and how many records of the three files below count |
+| `store-ids`, `store-items` | pardner | a record of 32 and one of 65 bytes for each item of the relay, a message or an entry of its logs: its id, its kind, its channel and a digest. No text |
+| `store-decided` | pardner | a record of 49 bytes each time a prompt starts or ends: the prompt's id and its state, such as started or done. Kept for good, so that no prompt runs twice |
 
 `state.json` looks like this; you never need to edit it:
 

@@ -58,7 +58,7 @@ export interface LinkOptions {
 const WAITS: Partial<Record<LinkState, string>> = { dialing: "hello", hello: "hello" };
 
 type Then = (fx: Effect[], now: number) => void; // what runs with the time of a later call
-/** A `persist` the driver has not answered: `saved` is the `snap` of the `kept` it carries, which the app may change before the answer. */
+/** A `persist` the driver has not answered: `saved` is the `snap` of the reading's `kept` when it was asked, which may change before the answer. */
 type Held = { what: Persist; saved: string; next?: Then };
 
 /** A put or a get of the link: `handle` is what the driver knows it by, `wire` the request of the attempt in flight, `at` the bytes sent or received. */
@@ -72,7 +72,7 @@ const REFUSED = 1; // the relay's `refused` result code, for a get the link ends
 // What `kept` holds that a store write covers: ids and items are only appended, and a head is its `n` and chain (a signature is
 // never an identifier, crypto.md 4). The fed names by themselves: a channel's deletion takes some out, so a count could stay the same.
 const snap = (k: Kept) =>
-  `${k.ids.length} ${k.items?.length ?? 0} ${k.putBack} ${k.head?.head.n} ${k.head?.head.chain.join()} ${(k.fed ?? []).map((f) => toHex(f.name) + toHex(f.device) + toHex(f.channel)).join()}`;
+  `${k.ids.length} ${k.items.length} ${k.putBack} ${k.head?.head.n} ${k.head?.head.chain.join()} ${k.fed.map((f) => toHex(f.name) + toHex(f.device) + toHex(f.channel)).join()}`;
 
 /** The device's connection to the relay: events in with the time, effects out; while a `persist` is held every call but `persisted` and `stop` throws. */
 export class Link {
@@ -213,8 +213,7 @@ export class Link {
   store(): Effect[] {
     const fx = this.#fx();
     const k = this.reading.kept;
-    if (snap(k) !== this.#saved)
-      this.#persist({ kept: { ...k, ids: k.ids.slice(), items: k.items?.slice() } }, fx);
+    if (snap(k) !== this.#saved) this.#persist({ kept: true }, fx);
     return fx;
   }
 
@@ -665,8 +664,7 @@ export class Link {
         return this.#persist({ incarnation: out.incarnation }, fx);
       case "rest": {
         const k = this.reading.kept;
-        if (snap(k) !== this.#saved)
-          return this.#persist({ kept: { ...k, ids: k.ids.slice(), items: k.items?.slice() } }, fx);
+        if (snap(k) !== this.#saved) return this.#persist({ kept: true }, fx);
         [this.#delay, this.#slow] = [this.#c.first, false];
         break;
       }
