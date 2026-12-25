@@ -1,10 +1,9 @@
 /**
  * The main-process half of `link/app-driver.ts`: the running app, its main window listening with
- * `params.record`, steered by commands read from stdin, one at a time, each answered on stdout. What
- * every link process prints is left in `params.printed` when the app quits.
+ * `params.record`, steered by the commands of `driver-loop.ts`. What every link process prints is
+ * left in `params.printed` when the app quits.
  */
 import { writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
 import {
   app,
   BrowserWindow,
@@ -13,11 +12,12 @@ import {
   type UtilityProcess,
   utilityProcess,
   type WebContents,
+  webContents,
 } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
+import { answer } from "../driver-loop.ts";
 import { log, made } from "../notification.ts";
 import { waitFor } from "../wait.ts";
-import { decode, encode } from "../wire.ts";
 
 export default async function (running: Running, params: { record: string; printed: string }) {
   const printed = { stdout: "", stderr: "" };
@@ -107,21 +107,6 @@ export default async function (running: Running, params: { record: string; print
       ),
   };
 
-  const reply = (message: object) => process.stdout.write(`@@driver ${encode(message)}\n`);
-  for await (const line of createInterface({ input: process.stdin })) {
-    const { id, op, args } = decode(line) as { id: number; op: string; args: never };
-    if (op === "close") {
-      reply({ id });
-      break;
-    }
-    try {
-      reply({
-        id,
-        value: await (commands[op] ?? (() => Promise.reject(new Error(`no op ${op}`))))(args),
-      });
-    } catch (error) {
-      reply({ id, error: String(error) });
-    }
-  }
+  await answer(commands, webContents);
   return "closed";
 }

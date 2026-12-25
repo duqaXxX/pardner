@@ -135,7 +135,6 @@ async function open(talk: Talk, fixtures: Fixtures = {}) {
   await page.until(has(".pd-block"));
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
   await page.eval("document.fonts.ready.then(() => true)");
-  await page.eval(`void (window.__ups = 0, addEventListener("keyup", () => window.__ups++, true))`);
 }
 
 async function openThread(ref: Ref) {

@@ -14,6 +14,7 @@ test("the main window cannot be made smaller than its least size, by any call", 
     "first" | "byContentSize" | "bySize" | "byBounds",
     number[]
   > & {
+    last: number[];
     stillResizable: boolean;
   };
   const { width, height } = WINDOWS.main.least;
@@ -22,4 +23,5 @@ test("the main window cannot be made smaller than its least size, by any call", 
   assert.deepEqual(live.bySize, [width, height], "setSize");
   assert.deepEqual(live.byBounds, [width, height], "setBounds");
   assert.ok(live.stillResizable, "a larger window is allowed");
+  assert.deepEqual(live.last, live.first, "it is left at a size an image can be taken of");
 });

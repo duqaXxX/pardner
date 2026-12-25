@@ -129,14 +129,11 @@ test("while the bot is offline the row says so, still, with no task list and no 
   assert.deepEqual(await problems(page), []);
 });
 
-test("the words stand still under Reduce Motion", async () => {
+test("the words stand still under Reduce Motion", async (t) => {
   const still = await openParts(["--force-prefers-reduced-motion"]);
-  try {
-    await show(still, new Talk());
-    assert.equal(await still.style(WORDS, "animation-name"), "none");
-  } finally {
-    await still.close();
-  }
+  t.after(() => still.close());
+  await show(still, new Talk());
+  assert.equal(await still.style(WORDS, "animation-name"), "none");
 });
 
 test("the row counts the tasks that run, and waiting for you wins over the count", async () => {

@@ -96,7 +96,6 @@ export async function app(page: Page, talk: Talk, fixtures: Fixtures = {}): Prom
   await page.until(has(".pd-block"));
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
   await openPanel(page, talk);
-  await page.eval(`void (window.__ups = 0, addEventListener("keyup", () => window.__ups++, true))`);
 }
 
 export async function openPanel(page: Page, talk: Talk): Promise<void> {
@@ -109,8 +108,8 @@ export async function openPanel(page: Page, talk: Talk): Promise<void> {
 const CHARS: Record<string, string> = { Enter: "\r", Space: " " };
 
 /**
- * One real key, its `keypress` too for Return and Space, held for `repeats` more of the system's repeats; resolves once the page has heard
- * its release, so that what it did or did not do is done.
+ * One real key, its `keypress` too for Return and Space, held for `repeats` more of the system's repeats; resolves once the page has run
+ * what it set off (`Page.keys`), so that what it did or did not do is done.
  */
 export async function key(page: Page, keyCode: string, repeats = 0): Promise<void> {
   const char = CHARS[keyCode];
@@ -118,14 +117,11 @@ export async function key(page: Page, keyCode: string, repeats = 0): Promise<voi
     { type: "keyDown", keyCode, modifiers },
     ...(char === undefined ? [] : [{ type: "char" as const, keyCode: char, modifiers }]),
   ];
-  const before = await page.eval<number>("window.__ups");
   await page.keys([
     ...down([]),
     ...Array.from({ length: repeats }, () => down(["isAutoRepeat"])).flat(),
     { type: "keyUp", keyCode },
   ]);
-  await page.until(`window.__ups > ${before}`);
-  await frames(page);
 }
 
 /** The answers of the replies the page asked the host to send, in order. */

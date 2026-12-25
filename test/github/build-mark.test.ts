@@ -23,12 +23,6 @@ const { assemble } = (await import(
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const MANIFEST = readFileSync(join(ROOT, "package.json"), "utf8");
-const IDENTITY = {
-  GIT_AUTHOR_NAME: "t",
-  GIT_AUTHOR_EMAIL: "t@example.com",
-  GIT_COMMITTER_NAME: "t",
-  GIT_COMMITTER_EMAIL: "t@example.com",
-};
 
 /** A folder; `repository`: a repository with one commit made with plumbing, so that no hook of the machine runs. Returns the commit. Git runs without the `GIT_DIR` of an outer hook. */
 function folder(t: { after(fn: () => void): void }, within = ""): string {
@@ -41,13 +35,13 @@ function repository(path: string, message = "mark"): string {
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", path, ...args], {
       encoding: "utf8",
-      env: gitEnv(IDENTITY),
+      env: gitEnv(),
     }).trim();
   git("init", "-q");
   const tree = git("hash-object", "-t", "tree", "-w", "--stdin").trim();
   const commit = execFileSync("git", ["-C", path, "commit-tree", tree, "-m", message], {
     encoding: "utf8",
-    env: gitEnv(IDENTITY),
+    env: gitEnv(),
     input: "",
   }).trim();
   git("update-ref", "HEAD", commit);

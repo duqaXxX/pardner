@@ -452,21 +452,18 @@ test("an unpairing closes every usage box in the settings, and a link that start
 
 // MARK: the places of what is not built
 
-test("the panel holds the composer under its foot and what is being sent under the replies", async () => {
+test("the panel holds the composer under its foot and what is being sent under the replies", async (t) => {
   // The app gives neither yet: the panel is drawn on the list's test page, which does.
   const harness = await openPage({ pages: testPages() });
-  try {
-    const talk = new Talk();
-    await list(harness, talk);
-    await show(harness, given(talk, { composer: "the composer", pending: "sending" }));
-    await harness.until(has(".test-composer"));
-    assert.equal(await count(harness, ".pd-thread-rows > .test-pending"), 1);
-    const [foot, composer] = [
-      await rect(harness, ".pd-activity"),
-      await rect(harness, ".test-composer"),
-    ];
-    assert.ok(composer.top >= foot.bottom);
-  } finally {
-    await harness.close();
-  }
+  t.after(() => harness.close());
+  const talk = new Talk();
+  await list(harness, talk);
+  await show(harness, given(talk, { composer: "the composer", pending: "sending" }));
+  await harness.until(has(".test-composer"));
+  assert.equal(await count(harness, ".pd-thread-rows > .test-pending"), 1);
+  const [foot, composer] = [
+    await rect(harness, ".pd-activity"),
+    await rect(harness, ".test-composer"),
+  ];
+  assert.ok(composer.top >= foot.bottom);
 });

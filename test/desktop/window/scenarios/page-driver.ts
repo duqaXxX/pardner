@@ -1,14 +1,13 @@
-import { createInterface } from "node:readline";
-import { BrowserWindow, ipcMain, session } from "electron";
+import { BrowserWindow, ipcMain, session, webContents } from "electron";
 import { WINDOWS } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { WEB_PREFERENCES } from "../../../../desktop/main/window.ts";
-import { decode, encode } from "../wire.ts";
+import { answer } from "../driver-loop.ts";
 
 /**
  * The main-process half of the page driver (`page-driver.ts` is the other and documents the API):
  * a window of the product's own settings and scheme whose preload is the fake host's, steered by
- * commands read from stdin, one at a time, each answered on stdout. A line is a message of `wire.ts`.
+ * the commands of `driver-loop.ts`.
  */
 /** The longest an input command waits for its event. */
 const INPUT_MS = 30_000;
@@ -23,7 +22,23 @@ function isExpression(source: string): boolean {
   }
 }
 
-export default async function (running: Running, params: { preload: string; answerMs: number }) {
+type Point = { x: number; y: number };
+/** What a press and its release say beside their point (`Page.mouse`). */
+type Pressed = { clicks?: number; button?: "left" | "right"; shift?: boolean; control?: boolean };
+
+/** What `sendInputEvent` takes for a press or a release. */
+const pressed = ({ x, y }: Point, { clicks = 1, button = "left", shift, control }: Pressed) => ({
+  x,
+  y,
+  button,
+  clickCount: clicks,
+  modifiers: [...(shift ? ["shift" as const] : []), ...(control ? ["control" as const] : [])],
+});
+
+export default async function (
+  running: Running,
+  params: { preload: string; answerMs: number; commandMs?: number },
+) {
   // What the fake host in the next page is made with: the answers, and the window it stands for.
   let setup: unknown = { fixtures: {}, window: {} };
   ipcMain.on("driver:fixtures", (event) => {
@@ -71,11 +86,13 @@ export default async function (running: Running, params: { preload: string; answ
     for (const check of waiting) check();
   });
   /**
-   * Runs `send` and resolves once the page has had that many more events of each type. An input that
-   * makes no event (a stopped one, a page of no preload) is not waited for beyond `INPUT_MS`.
+   * Runs `send`, waits until the page has had that many more events of each type, then until it has run what its listeners deferred: after
+   * a press or a key Chromium holds their timers, messages and animation frames until a frame, and runs an `eval` before them, which
+   * would read the page as it was before the input's effect. An input that makes no event (a stopped one, a page of no preload) is not
+   * waited for beyond `INPUT_MS`.
    */
-  const delivered = (events: Record<string, number>, send: () => void) =>
-    new Promise<void>((resolve) => {
+  const delivered = async (events: Record<string, number>, send: () => void) => {
+    await new Promise<void>((resolve) => {
       const targets = Object.entries(events).map(
         ([type, n]) => [type, (had.get(type) ?? 0) + n] as const,
       );
@@ -92,6 +109,8 @@ export default async function (running: Running, params: { preload: string; answ
       send();
       check();
     });
+    if (loaded) await tell("settle");
+  };
 
   const commands: Record<string, (args: never) => unknown> = {
     load: async ({
@@ -137,33 +156,27 @@ export default async function (running: Running, params: { preload: string; answ
       if (run.error !== undefined) throw new Error(run.error);
       return run.value;
     },
-    click: ({ x, y }: { x: number; y: number }) => {
+    click: ({ x, y, ...options }: Point & Pressed) => {
       contents.focus();
       return delivered({ pointerup: 1 }, () => {
         contents.sendInputEvent({ type: "mouseMove", x, y });
-        contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
-        contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
+        contents.sendInputEvent({ type: "mouseDown", ...pressed({ x, y }, options) });
+        contents.sendInputEvent({ type: "mouseUp", ...pressed({ x, y }, options) });
       });
     },
     mouse: ({
       type,
       x,
       y,
-      clicks,
       button,
-      shift,
-      control,
       scrollBar,
-    }: {
-      type: "move" | "down" | "up";
-      x: number;
-      y: number;
-      clicks: number;
-      button?: "left" | "right" | "none";
-      shift?: boolean;
-      control?: boolean;
-      scrollBar?: boolean;
-    }) => {
+      ...options
+    }: Point &
+      Omit<Pressed, "button"> & {
+        type: "move" | "down" | "up";
+        button?: "left" | "right" | "none";
+        scrollBar?: boolean;
+      }) => {
       contents.focus();
       if (type === "move") {
         // `none` is a move after a release the page never heard: no button is down in the event.
@@ -177,17 +190,11 @@ export default async function (running: Running, params: { preload: string; answ
           }),
         );
       } else {
-        held = type === "down" ? (button === "right" ? "right" : "left") : null;
-        const event = {
-          x,
-          y,
-          button: button === "right" ? ("right" as const) : ("left" as const),
-          clickCount: clicks,
-          modifiers: [
-            ...(shift ? ["shift" as const] : []),
-            ...(control ? ["control" as const] : []),
-          ],
-        };
+        const event = pressed(
+          { x, y },
+          { ...options, button: button === "right" ? "right" : "left" },
+        );
+        held = type === "down" ? event.button : null;
         return delivered({ [type === "down" ? "pointerdown" : "pointerup"]: 1 }, () =>
           contents.sendInputEvent({ type: type === "down" ? "mouseDown" : "mouseUp", ...event }),
         );
@@ -266,26 +273,8 @@ export default async function (running: Running, params: { preload: string; answ
     },
   };
 
-  const reply = (message: object) => process.stdout.write(`@@driver ${encode(message)}\n`);
-  for await (const line of createInterface({ input: process.stdin })) {
-    const { id, op, args } = decode(line) as {
-      id: number;
-      op: string;
-      args: never;
-    };
-    if (op === "close") {
-      if (contents.debugger.isAttached()) contents.debugger.detach();
-      reply({ id });
-      break;
-    }
-    try {
-      reply({
-        id,
-        value: await (commands[op] ?? (() => Promise.reject(new Error(`no op ${op}`))))(args),
-      });
-    } catch (error) {
-      reply({ id, error: String(error) });
-    }
-  }
+  const limitS = params.commandMs === undefined ? undefined : params.commandMs / 1000;
+  await answer(commands, webContents, { limitS });
+  if (contents.debugger.isAttached()) contents.debugger.detach();
   return "closed";
 }

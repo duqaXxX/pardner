@@ -4,6 +4,9 @@
  * Node and Electron's differ in its version, and a line the other end cannot read stops the run.
  */
 
+/** What starts a line of a reply on the app's stdout, which also carries what the app prints. */
+export const REPLY = "@@driver ";
+
 /** A message as one line of text. */
 export const encode = (message: unknown): string =>
   JSON.stringify(message, (_key, value: unknown) =>

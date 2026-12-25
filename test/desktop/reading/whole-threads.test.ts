@@ -13,12 +13,14 @@ import {
   CUT,
   idOf,
   appScreens as open,
+  PART,
   PROMPT,
   type Put,
   REQUEST,
   START,
   type World,
   wholeOf,
+  wholeReadings,
   world,
 } from "./whole-threads-world.ts";
 
@@ -334,6 +336,30 @@ test("random histories: no thread with a hole, and while nothing is loading each
     assert.ok(found.compared > 200, `${found.compared} comparisons`);
     if (!refuse) assert.ok(found.clicks > 5, `${found.clicks} deletions by a click`);
   }
+});
+
+test("the histories' reference reads again for a message that may still come, never for one deleted or refused", () => {
+  const w = world();
+  const T = { device: w.app.id, name: fill(123, 16) };
+  const title = w.field(0, w.bot, T, { slot: "title", title: "early" });
+  const reference = wholeReadings(w);
+  const holds = (m: Put) => reference.holds(w.s.wire.items.length, m.position);
+  assert.equal(holds(title), false, "it waits for its root");
+  const root = w.put(0, w.app, PROMPT, { text: "go" }, { to: w.bot.id, name: T.name });
+  assert.equal(holds(title), true, "the root is there");
+  const extra = note(w, root);
+  // A part may name its sender's own message only: this one names the prompt.
+  const part = w.put(0, w.bot, PART, { markdown: "part" }, { re: bare(root), thread: bare(root) });
+  assert.equal(holds(extra), true);
+  assert.equal(holds(part), false);
+  w.erase(0, [extra]);
+  assert.equal(holds(extra), false);
+  const at = w.s.wire.items.length;
+  const read = reference.read(at);
+  note(w, root);
+  assert.equal(holds(extra), false);
+  assert.equal(holds(part), false);
+  assert.equal(reference.read(at), read, "neither asked for a new reading");
 });
 
 test("a thread the relay refuses at the start stays out, and its channel stays loading", () => {

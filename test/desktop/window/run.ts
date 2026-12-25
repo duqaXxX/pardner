@@ -153,6 +153,7 @@ export function spawnScenario(scenario: Scenario): {
     params: scenario.params,
     limitMs: (scenario.limitMs ?? LIMIT_MS) + SELF_END_GRACE_MS,
     holdReady: scenario.holdReady,
+    interactive: scenario.interactive,
     result,
   };
   const child = launch(

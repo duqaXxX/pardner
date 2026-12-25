@@ -3,18 +3,17 @@
  * a temp folder of its own, and a run that passes on a clean tree records that tree.
  */
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { git, gitEnv } from "../support/git-layouts.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 const RUNNER = join(import.meta.dirname, "..", "..", ".github", "scripts", "run-tests.mjs");
 const MARKER = "pardner-suite-passed";
-// Built from parts: the sensitive-data gates read a literal address as an email.
-const AUTHOR_EMAIL = ["t", "example.test"].join("@");
 
 interface Run {
   code: number | null;
@@ -28,8 +27,7 @@ interface Run {
  * floor job's `PARDNER_TEST_SKIP_DIRS` would make a scratch suite refuse a directory it has not.
  */
 function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const name of Object.keys(env)) if (name.startsWith("GIT_")) delete env[name];
+  const env = gitEnv();
   delete env.NODE_TEST_CONTEXT;
   delete env.CI;
   // The floor job sets it for its own run, and a scratch suite has no `desktop` directory.
@@ -360,23 +358,6 @@ test("a test flag in the arguments reaches the tests: a skipped test does not ru
 // ---- the record of a passing run
 
 const PASSING = `import { test } from "node:test";\ntest("passes", () => {});\n`;
-
-function git(cwd: string, ...args: string[]): string {
-  const result = spawnSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: cleanEnv({
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_SYSTEM: "/dev/null",
-      GIT_AUTHOR_NAME: "t",
-      GIT_AUTHOR_EMAIL: AUTHOR_EMAIL,
-      GIT_COMMITTER_NAME: "t",
-      GIT_COMMITTER_EMAIL: AUTHOR_EMAIL,
-    }),
-  });
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout.trim();
-}
 
 /** A scratch suite that is a clean git checkout with everything committed; `raw` are more files, by path. */
 function repository(

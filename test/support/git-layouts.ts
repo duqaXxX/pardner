@@ -6,15 +6,27 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-const IDENTITY = ["-c", "user.name=alice", "-c", "user.email=alice@example.com"];
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "alice",
+  GIT_AUTHOR_EMAIL: "alice@example.com",
+  GIT_COMMITTER_NAME: "alice",
+  GIT_COMMITTER_EMAIL: "alice@example.com",
+};
 
-/** The environment of a spawned git: the variables of an outer git (a hook) removed. */
+/**
+ * The environment of a spawned git: no variable of an outer git (a hook), none of the Mac's git
+ * config or hooks, a fixed identity; then `extra` over it.
+ */
 export function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
-  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) {
-    delete env[name];
-  }
-  return env;
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith("GIT_")) delete env[name];
+  return {
+    ...env,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_SYSTEM: "/dev/null",
+    ...IDENTITY,
+    ...extra,
+  };
 }
 
 /** Whether two paths are the same directory entry on disk, by device and inode. */
@@ -36,9 +48,9 @@ export function trust(home: string, paths: readonly string[], accepted = true): 
   writeFileSync(join(home, ".claude.json"), JSON.stringify({ projects }));
 }
 
-/** `git` run in `cwd` with a fixed identity; its stdout, stripped. Throws when git fails. */
+/** `git` run in `cwd` with `gitEnv`; its stdout, stripped. Throws when git fails. */
 export function git(cwd: string, ...args: string[]): string {
-  const out = execFileSync("git", [...IDENTITY, "-c", "protocol.file.allow=always", ...args], {
+  const out = execFileSync("git", ["-c", "protocol.file.allow=always", ...args], {
     cwd,
     env: gitEnv(),
     encoding: "utf8",
@@ -56,7 +68,7 @@ export function gitAt(cwd: string, when: number, ...args: string[]): void {
     GIT_COMMITTER_DATE: `${when} +0000`,
     GIT_AUTHOR_DATE: `${when} +0000`,
   });
-  execFileSync("git", [...IDENTITY, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
 }
 
 /** Commit a new file at the epoch second `when`; the commit's id. */

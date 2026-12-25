@@ -488,19 +488,16 @@ test("the refresh button turns while its requests wait, and stands still after",
   assert.equal(await attribute("title"), "The bot did not answer. Try again.");
 });
 
-test("the refresh button stands still under Reduce Motion while its requests wait", async () => {
+test("the refresh button stands still under Reduce Motion while its requests wait", async (t) => {
   const still = await openParts(["--force-prefers-reduced-motion"]);
-  try {
-    await show(still, new Talk());
-    await still.eval(
-      `__refresh(${literal({ spinning: true, able: false, title: "Refresh usage" })}, [])`,
-    );
-    await tell(still, profile("mini", ACCOUNT));
-    await still.until(has(`${REFRESH}[aria-busy]`));
-    assert.equal(await still.style(`${REFRESH} svg`, "animation-name"), "none");
-  } finally {
-    await still.close();
-  }
+  t.after(() => still.close());
+  await show(still, new Talk());
+  await still.eval(
+    `__refresh(${literal({ spinning: true, able: false, title: "Refresh usage" })}, [])`,
+  );
+  await tell(still, profile("mini", ACCOUNT));
+  await still.until(has(`${REFRESH}[aria-busy]`));
+  assert.equal(await still.style(`${REFRESH} svg`, "animation-name"), "none");
 });
 
 test("a bot that sorts first and joins the focused box's account leaves the focus on its refresh button", async () => {

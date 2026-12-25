@@ -29,7 +29,7 @@ In the Agent SDK section, `Checked by` names the release probe's claims that che
 new SDK release (`L1` to `L6` and `L8` to `L11` are limit claims of their own, `P23`, `P24` and `P25` are
 older claims that turned into limit claims), or says `by hand:` and why only a person can. A limit
 claim that no longer holds does not block a release: the probe asks for this page to change
-([CONTRIBUTING.md](../CONTRIBUTING.md)). `Rests on` names, in backticks, the SDK names (`Query.stopTask`,
+([SDK releases](sdk-releases.md)). `Rests on` names, in backticks, the SDK names (`Query.stopTask`,
 `SDKTaskStartedMessage`) and the `/commands` that would show the limit lifted; the cell is empty
 when nothing in the SDK would. The probe prints the row beside a new release's added or removed
 name or command that matches it, as a candidate to look at.
@@ -95,7 +95,7 @@ P25). The terminal's lines are those of a session run side by side with the daem
 
 The rows on commands were measured on 2026-10-09 with Claude Code 2.1.292 and again on
 2026-10-10 with 2.1.294, and sent
-again by the release probe on every new SDK (see [CONTRIBUTING.md](../CONTRIBUTING.md)). Claude
+again by the release probe on every new SDK (see [SDK releases](sdk-releases.md)). Claude
 Code's commands reference lists 119 built-in commands; a session started through the SDK is
 offered 50 of them. Twenty-two of the others were each sent as pardner sends a command:
 the nineteen that the rows of the pages above listed then, `/status`, `/help` and `/chrome`. Each got the answer quoted above,

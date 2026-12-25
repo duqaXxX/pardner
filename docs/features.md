@@ -1,7 +1,7 @@
 # Features and how each is checked
 
 Every feature the owner can see, and what verifies it: the test suite on every change, the release
-probe (`node probe/main.ts`, described in `CONTRIBUTING.md`) on every new
+probe (`node probe/main.ts`, described in `docs/sdk-releases.md`) on every new
 `@anthropic-ai/claude-agent-sdk`, and what nothing checks automatically. A new feature adds its section in the same pull request. The Test suite field names the files under `test/` that cover a function, each
 by its path from the repository root. The Probe field takes one of three forms: the claims of
 `probe/claims.ts` that check the function (`P` ids for the features, `L` ids for a limit of

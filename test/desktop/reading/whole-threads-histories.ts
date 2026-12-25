@@ -27,7 +27,7 @@ import {
   START,
   stableOf,
   type World,
-  wholeOf,
+  wholeReadings,
   world,
 } from "./whole-threads-world.ts";
 
@@ -250,13 +250,8 @@ function one(seed: number, run: number, refuse: boolean, result: Result): void {
     }
     return headers;
   };
-  let full: ReturnType<typeof wholeOf> | undefined;
-  let fullAt = "";
-  const whole = () => {
-    const at = `${given} ${w.s.wire.seals.length}`;
-    if (at !== fullAt) [full, fullAt] = [wholeOf(w, given), at];
-    return full as ReturnType<typeof wholeOf>;
-  };
+  const reference = wholeReadings(w);
+  const whole = () => reference.read(given);
 
   /** A thread on the screens has every message of it up to the newest one shown. */
   const holes = (c: number): boolean => {
@@ -279,7 +274,7 @@ function one(seed: number, run: number, refuse: boolean, result: Result): void {
       if (x.told.has(h.position)) continue;
       const at = [h.own, ...h.links].find((l) => drawn.has(top(l)));
       if (at === undefined || h.position > (newest.get(top(at)) as number)) continue;
-      if (!whole().positions.has(h.position)) continue;
+      if (!reference.holds(given, h.position)) continue;
       // Two threads on the screens joined only by the one still on its way are whole as they were.
       if (h.thread && h.re && top(h.thread) !== top(h.re) && x.loading(c)) continue;
       return true;
