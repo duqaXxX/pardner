@@ -5,6 +5,14 @@
  * `test/desktop/sources.test.ts` fails on it), and no colour is written here: they come from `tokens.css`.
  */
 
+/* The red of what waits for the owner is a deletion's, under a name of its own for a surface that sets it apart (the menu bar panel).
+   Said again on an element with a theme of its own, so that it follows that theme. */
+:root,
+[data-theme] {
+  --color-wait-soft: var(--color-del-bg);
+  --color-wait-text: var(--color-del-text);
+}
+
 :root {
   /* Inter for the interface, Space Grotesk for names and figures, JetBrains Mono for paths and diffs
      */

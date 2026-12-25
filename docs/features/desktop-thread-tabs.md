@@ -18,7 +18,7 @@ The functions of this page:
 - Test suite: `test/desktop/window/thread-tabs.window.ts`, `test/desktop/window/thread-strip.window.ts`, `test/desktop/window/thread-restore.window.ts`, `test/desktop/tab-groups.test.ts`, `test/desktop/thread-frame.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: not run yet: drag a tab along its strip, onto another thread window's strip and its head, and out onto the desktop; try the same with a window of one tab; look at the strip in the light and the dark theme with two, five and eight tabs, and at the button that lists the tabs out of view; see the blue and the amber dot on a tab, and none while a turn runs
+- By hand: not run yet: drag a tab along its strip, onto another thread window's strip and its head, and out onto the desktop; try the same with a window of one tab; look at the strip in the light and the dark theme with two, five and eight tabs, and at the button that lists the tabs out of view; see the blue and the red dot on a tab, and none while a turn runs
 
 ### Details
 
@@ -31,12 +31,12 @@ The functions of this page:
   pointer. A tab is at most 250 points wide, however much room the strip has, and a longer title is cut at its end; when the
   tabs do not fit they all give way alike down to 180 points. A title has 24 points before it and its `×` a room of 38 after it. A `×` shows on the shown tab and on the tab under the pointer.
 - A dot shows before the title of a tab and of a window's head: blue when the thread holds a reply you have not read once its
-  turn is over, amber while a request waits for your answer. They are the dots of the channel and of the sessions board, which
+  turn is over, red while a request waits for your answer. They are the dots of the channel and of the sessions board, which
   the tab asks for through the same function, so a turn still running shows none. A window you are looking at (its tab shown,
   the window in front and not minimised) reads each reply as it arrives and shows no blue dot. The window's title carries a `●`
   for either kind, which the Window menu and Mission Control show.
 - When the tabs do not fit, the strip draws no scrollbar. A button at its end, with the three lines of a menu, lists the tabs out
-  of view in the system's menu, a `●` before the ones that need you, and shows a blue or an amber dot of its own for the most
+  of view in the system's menu, a `●` before the ones that need you, and shows a blue or a red dot of its own for the most
   urgent of them. Choosing one shows it. The menu lists at most 20 tabs and cuts a title at 80 characters. The trackpad and the
   wheel still move the tabs sideways, and the shown tab is kept in view. A click shows a tab, and its `×` closes it as the red
   button does; after a click the keys stay with the thread, so you go on typing in it. The strip's own keys (the arrow keys, Home

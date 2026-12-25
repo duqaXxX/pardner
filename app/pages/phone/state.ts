@@ -14,11 +14,13 @@ import { startAgentSweep } from "../panels/agent/sweep.ts";
 import type { Agents } from "../panels/agent/view.tsx";
 import { namedChannel } from "../panels/exchange/panels-channel.ts";
 import { boardInputs } from "../requests/board/board.ts";
+import { startFolds } from "../requests/board/folds.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
 import { createAnswers } from "../requests/cards/store.ts";
 import { worldOver } from "../requests/setup/world.ts";
 import { createFileStore } from "../shared/files/files.tsx";
 import { closeWindow } from "../shared/host.ts";
+import { keptChannels } from "../shared/kept-channels.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
 import { startReading } from "../shared/reading/store.ts";
@@ -74,6 +76,7 @@ export function startPhone(pageHost: HostOf<"phone">) {
   const link = held<LinkState>({ phase: { is: "starting" }, light: FIRST_LIGHT, reachable: false });
   followAppLink(host, link.put);
   const marks = startReadMarks(host);
+  const folds = startFolds(host);
   const answers = createAnswers({ host, reading, link, device: "iPhone" });
   // The thread a mention in a channel starts comes up over the channel.
   const openSent = createOpenSent({
@@ -113,12 +116,19 @@ export function startPhone(pageHost: HostOf<"phone">) {
       files.drop();
       answers.drop();
     }
+    // Also at a start with no pairing: what an ended one left is dropped.
+    folds.keep(keptChannels(phase.is, reading.snapshot().reading.erased));
   });
   followPrefs(host);
 
-  // A channel deleted takes its screens with it; a thread deleted is its own screen's to see.
+  // A channel deleted takes its screens and its fold with it; a thread deleted is its own screen's to see.
+  let gone: ReadonlySet<Hex> | undefined;
   reading.subscribe(() => {
     const { erased } = reading.snapshot().reading;
+    if (erased !== gone) {
+      gone = erased;
+      folds.keep(keptChannels(link.get().phase.is, erased));
+    }
     go((now) => cut(now, (view) => "channel" in view && erased.has(view.channel)));
   });
 
@@ -186,6 +196,7 @@ export function startPhone(pageHost: HostOf<"phone">) {
     reading,
     source: sidebarSource(reading),
     marks,
+    folds,
     composers,
     files,
     open: (view: View) => go((now) => pushed(now, view)),

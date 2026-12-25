@@ -10,13 +10,7 @@ import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { parseObject, refKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
-import {
-  elapsed,
-  endedWords,
-  type Region,
-  shownTitle,
-  waited,
-} from "../../shared/reading/naming.ts";
+import { elapsed, endedWords, type Region, sessionName } from "../../shared/reading/naming.ts";
 import type { OwnerRequest } from "../../shared/reading/owner-request.ts";
 import {
   type AnswerGroup,
@@ -110,10 +104,10 @@ export type RowTime =
   | { readonly is: "turn"; readonly since?: number }
   | { readonly is: "waited" | "ended"; readonly at: number };
 
-/** The words of a row's time at `now`; none for a turn with no start. */
+/** The words of a row's time at `now`: a running turn's length, none for a turn with no start, else the clock (`endedWords`). */
 export function timeWords(time: RowTime, now: number, region?: Region): string | undefined {
   if (time.is === "turn") return time.since === undefined ? undefined : elapsed(now - time.since);
-  return time.is === "waited" ? waited(time.at, now) : endedWords(time.at, now, region);
+  return endedWords(time.at, now, region);
 }
 
 /** What a row says of its thread, whichever channel list and clock it stands in. */
@@ -234,7 +228,7 @@ export function requestDetail(
 }
 
 /** What the newest running call does, as the thread's own line draws it; none while no call runs: the turn is the bot thinking. */
-function runningDetail(thread: Thread, folder: string | undefined): Detail | undefined {
+export function runningDetail(thread: Thread, folder: string | undefined): Detail | undefined {
   const line = openLines(thread).findLast((open) => lineState(thread, open).is === "running");
   if (!line) return undefined;
   const form = lines.lineForm(line.fields);
@@ -310,7 +304,8 @@ function read(thread: Thread, folder: string | undefined): Session | undefined {
   const { root, bot } = thread;
   if (!root || bot === undefined) return undefined;
   const at = thread.lastReply ?? root.time;
-  const base = { title: shownTitle(thread), bot, at };
+  // Neither a title of its own nor a word in its opening message, as a session started by an image alone.
+  const base = { title: sessionName(thread), bot, at };
   const detailed = (detail: Detail | undefined) => detail && { detail };
   const state = threadState(thread);
   if (state === "waiting") {

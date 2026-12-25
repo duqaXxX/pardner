@@ -373,7 +373,6 @@ h2.phone-section {
   font-weight: 700;
 }
 
-.phone-session-where,
 .phone-session-detail,
 .phone-session-time {
   color: var(--color-muted);
@@ -393,8 +392,42 @@ h2.phone-section {
 }
 
 .phone-session-time {
+  display: flex;
   flex: none;
+  gap: 8px;
   font-size: 12px;
+}
+
+/* A channel's heading over its rows: small and muted. */
+.phone-place {
+  margin: 4px 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.phone-place-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+button.phone-place-line {
+  min-height: 40px;
+}
+
+.phone-place-gap {
+  flex: none;
+  width: 12px;
 }
 
 .phone-link {

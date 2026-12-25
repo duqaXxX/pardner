@@ -26,6 +26,8 @@ import {
   TWO_ID,
 } from "../requests/deck.ts";
 import { task } from "../rows/session.ts";
+import { contrast, LEAST_CONTRAST, readChip, THEMES } from "../window/chip-colours.ts";
+import { computed } from "../window/components.ts";
 import { freeze, pressAt, release } from "../window/held-timer.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
@@ -805,6 +807,43 @@ for (const [what, toolName] of [
     assert.ok(subject.width >= detail.width - 0.5, `${subject.width} of ${detail.width}`);
     assert.deepEqual(await overflowing(), []);
   });
+
+// MARK: the colours on the sidebar's ground
+
+test("the waiting red and the running amber read at 4.5:1 on the panel's ground, in both themes", async () => {
+  // Three lines, so that the open card folds them and says so in the waiting red.
+  const deck = waiting(bash("echo 1\necho 2\necho 3"));
+  const root = deck.prompt("write the docs", ONE, 30);
+  deck.start(root, ONE, 31);
+  await paired(deck);
+  await page.click(WORDS);
+  await page.until(has(OPEN_CARD));
+  for (const theme of THEMES) {
+    await page.eval(`void (document.documentElement.dataset.theme = "${theme}")`);
+    const red = await computed(page, "color", "var(--color-side-del-text)");
+    const amber = await computed(page, "color", "var(--color-side-light-wait)");
+    for (const selector of [
+      `${ROW}[data-group="waiting"] .pd-board-pill`,
+      `${OPEN_CARD} .pd-card-more`,
+    ]) {
+      assert.equal(await page.style(selector, "color"), red, `${theme}: ${selector}`);
+      const chip = await readChip(page, selector);
+      const ratio = contrast(chip.text, chip.ground);
+      assert.ok(ratio >= LEAST_CONTRAST, `${theme}: ${selector} ${ratio.toFixed(2)}:1`);
+    }
+    assert.equal(
+      await page.style(`${ROW}[data-group="waiting"] .pd-board-icon`, "color"),
+      red,
+      theme,
+    );
+    assert.equal(
+      await page.style(`${ROW}[data-group="running"] .pd-board-spin`, "border-right-color"),
+      amber,
+      theme,
+    );
+  }
+  await page.eval(`void delete document.documentElement.dataset.theme`);
+});
 
 // MARK: usage
 

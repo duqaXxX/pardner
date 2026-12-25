@@ -57,6 +57,9 @@ export function openApp(t: TestContext, userData?: string) {
     userData: run.userData,
     /** Runs `expression` in the Settings window, which the main window's page asked for. */
     inSettings: <T>(expression: string) => send<T>("settings", expression),
+    /** Runs `expression` in the thread's window that is open. */
+    inThread: <T>(expression: string) => send<T>("thread", expression),
+    threadOpen: () => send<boolean>("threadOpen"),
     /**
      * Calls `host.<method>` in the Settings window, asked for first: the devices and a paired Mac's relay address are its to
      * change, and the main window may not.

@@ -8,6 +8,8 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import {
+  type Binding,
+  bindingOf,
   type Channel,
   type Content,
   type DraftState,
@@ -59,6 +61,7 @@ const FIXTURES: Fixtures = {
   openWindow: undefined,
   closeWindow: undefined,
   attachThread: undefined,
+  showMain: undefined,
   reportTab: undefined,
   joinTab: undefined,
   fetchFile: { is: "file", bytes: new TextEncoder().encode("hello") },
@@ -108,11 +111,14 @@ async function until(method: string, times: number) {
   }
 }
 
+/** What the window of the case is held to, as the main process computes it from its content. */
+let binding: Binding | null = null;
+
 // Whatever a case does, the page asks nothing a thread's window may not, and never drops.
 afterEach(async () => {
   const refused = (await page.calls()).filter(
     ({ method, argument }) =>
-      !senderMayCall("thread", null, channelOf[method] as Channel, argument),
+      !senderMayCall("thread", binding, channelOf[method] as Channel, argument),
   );
   assert.deepEqual(refused, []);
 });
@@ -127,6 +133,7 @@ const profile: Reading = {
 
 /** The window loaded on `content`, its host answering with `fixtures`, before the link has said anything. */
 async function load(content: Content | null, fixtures: Fixtures = {}) {
+  binding = content && bindingOf(content);
   await page.load(
     "index.html",
     { ...FIXTURES, windowContent: content, ...fixtures },
@@ -234,6 +241,84 @@ test("it draws the thread panel whole, with its actions and no close button, und
   await page.press("Escape");
   await frames(page);
   assert.equal((await asked("closeWindow")) + (await asked("attachThread")), 0);
+});
+
+test("`Go to` the channel stands in the head and asks the main window for its thread's conversation", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  await open(talk);
+  const GO = `${HEAD} .pd-thread-go`;
+  assert.equal(await page.text(GO), "Go to #one");
+  await page.click(GO);
+  await until("showMain", 1);
+  assert.deepEqual(await calls(page, "showMain"), [
+    { channel: CHANNEL_ID, thread: keyOf(talk.prompt), inChannel: true },
+  ]);
+});
+
+test("at its least width the head keeps its title and its buttons inside the window, and `Go to` is what is cut", async () => {
+  const talk = new Talk();
+  talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true });
+  talk.answer("Done at last.");
+  await open(talk);
+  // A channel whose name is longer than the window has room for.
+  await tell(page, names([[CHANNEL_ID, "a-channel-with-a-very-long-name-indeed"]]));
+  const ROW = `${HEAD} .pd-thread-title-row`;
+  await page.until(
+    `document.querySelector("${HEAD} .pd-thread-go").textContent.includes("indeed")`,
+  );
+  const measure = () =>
+    page.eval<{ over: number; title: number; goCut: boolean; go: number; others: number[] }>(
+      `(() => {
+        const row = document.querySelector("${ROW}");
+        const room = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
+        const go = row.querySelector(".pd-thread-go");
+        const buttons = [...row.querySelectorAll("button")];
+        return {
+          over: Math.max(...buttons.map((b) => b.getBoundingClientRect().right - room)),
+          title: row.querySelector(".pd-thread-title").clientWidth,
+          goCut: go.scrollWidth > go.clientWidth,
+          go: go.getBoundingClientRect().width,
+          others: buttons.filter((b) => b !== go).map((b) => b.getBoundingClientRect().width),
+        };
+      })()`,
+    );
+  await page.resize(640, 600);
+  const whole = await measure();
+  // A long title gives way before `Go to` does.
+  await page.eval(
+    `document.querySelector("${ROW} .pd-thread-title bdi").textContent = "a long title ".repeat(10)`,
+  );
+  const titled = await measure();
+  await page.resize(320, 600);
+  const least = await measure();
+  assert.equal(whole.goCut, false, "whole where there is room");
+  assert.equal(titled.goCut, false, "whole beside a long title");
+  assert.ok(least.over <= 0.5, `inside the row: ${JSON.stringify(least)}`);
+  assert.equal(least.goCut, true, "cut");
+  assert.ok(least.go >= 24, `a button still: ${JSON.stringify(least)}`);
+  assert.ok(least.title >= 24, `and a title: ${JSON.stringify(least)}`);
+  assert.deepEqual(least.others, whole.others, "the other buttons keep their width");
+  // The row at its fullest, with the window's grip and the status a thread set aside writes there: nothing leaves the window.
+  await page.emit("window:view", 7);
+  await arrives(talk, () =>
+    talk.put(
+      11,
+      ALICE,
+      { state: "verify" },
+      {
+        thread: talk.prompt,
+        re: [ALICE, 0xf0],
+        field: { slot: "state", senderKind: "app" },
+      },
+    ),
+  );
+  await page.until(has(`${ROW} .pd-thread-grip`));
+  await page.until(`document.querySelector("${ROW}").textContent.includes("To verify")`);
+  await page.resize(320, 600);
+  const fullest = await measure();
+  await page.resize(640, 600);
+  assert.ok(fullest.over <= 0.5, `inside the row: ${JSON.stringify(fullest)}`);
 });
 
 test("its head's title row is the strip of the traffic lights, which move the window, with the channel and bot as a caption", async () => {
@@ -1090,6 +1175,48 @@ test("a click on an agent's step draws the agent in the window, asking through t
   assert.equal(await count(page, ".pd-composer-card"), 1);
   await until("deleteMessages", 1);
   assert.equal(await asked("openWindow"), 0);
+});
+
+test("with an agent shown, a narrow window cuts its title before `Go to`, and `‹` stays clear of the buttons", async () => {
+  await viewing(launched((t) => t.answer("Done.")));
+  // A channel whose name is longer than the window has room for, and an agent's title longer still.
+  await tell(page, names([[CHANNEL_ID, "a-channel-with-a-very-long-name-indeed"]]));
+  const ROW = `${HEAD} .pd-thread-title-row`;
+  await page.until(
+    `document.querySelector("${HEAD} .pd-thread-go").textContent.includes("indeed")`,
+  );
+  await page.eval(
+    `document.querySelector(".pd-agent-title h2").textContent = "a long title ".repeat(10)`,
+  );
+  const measure = () =>
+    page.eval<{ goCut: boolean; overlap: number; over: number }>(
+      `(() => {
+        const row = document.querySelector("${ROW}");
+        const room = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
+        const go = row.querySelector(".pd-thread-go");
+        const back = row.querySelector('.pd-agent-title button').getBoundingClientRect();
+        const buttons = row.querySelector(".pd-thread-buttons").getBoundingClientRect();
+        return {
+          goCut: go.scrollWidth > go.clientWidth,
+          overlap: back.right - buttons.left,
+          over: buttons.right - room,
+        };
+      })()`,
+    );
+  await page.resize(640, 600);
+  const whole = await measure();
+  // The row at its fullest with an agent shown: the window's grip, and `Not saved.` after a status the link did not take.
+  await page.emit("window:view", 7);
+  await page.set({ send: { is: "refused", why: "not-member" }, popMenu: "done" });
+  await page.click(ACTIONS);
+  await page.until(`document.querySelector("${ROW}").textContent.includes("Not saved.")`);
+  await page.until(has(`${ROW} .pd-thread-grip`));
+  await page.resize(320, 600);
+  const fullest = await measure();
+  await page.resize(640, 600);
+  assert.equal(whole.goCut, false, "whole beside a long title");
+  assert.ok(fullest.overlap <= 0.5, `‹ clear of the buttons: ${JSON.stringify(fullest)}`);
+  assert.ok(fullest.over <= 0.5, `inside the row: ${JSON.stringify(fullest)}`);
 });
 
 // A thread's window makes no channel: it asks through the one the main window made.

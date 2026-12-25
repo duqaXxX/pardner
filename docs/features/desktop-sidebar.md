@@ -77,7 +77,7 @@ window keeps its frame, with no cover, and the dot at `Reconnecting…`; the cha
 says `No channels yet` until the new connection has read the channels again.
 
 While the app and the relay cannot work together, the tooltip and the label say [why, and which to update](../setup/updating.md#what-a-release-declares),
-after the word and as plain text (`Connected. <sentence>`, `Reconnecting… <sentence>`), and a connected dot takes the waiting colour.
+after the word and as plain text (`Connected. <sentence>`, `Reconnecting… <sentence>`), and a connected dot turns amber.
 The other states keep their own.
 
 ## The Electron app's sections nest, fold and are renamed, removed and filled from menus and by a drag
@@ -94,7 +94,7 @@ inside it on its header. A section you open stays open until the window is close
 starts with all of them closed. A section you make opens as it appears; one made on another Mac appears closed. A
 channel you move into a closed section, from its menu or by a drop on the section's header, opens that section and
 the closed sections above it. The channel on screen does the same: when you reach it from the sessions board, `Go to…`,
-a search result, a notification or the menu bar panel, or when it changes section, the sections above its row open and
+a search result, a notification, a thread window's `Go to #channel` or the menu bar panel, or when it changes section, the sections above its row open and
 the row scrolls into view. A section you close by hand under that channel stays closed, and a section opened this way
 stays open. A move of any other channel made on another Mac opens nothing.
 

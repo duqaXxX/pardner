@@ -1,7 +1,7 @@
 /**
- * The menu bar panel's `#channel` (P10 design 4.10): a window opened on a thread with `inChannel` leaves the sessions
- * board and, once the channel's column draws the thread's message, scrolls to it. A window just opened draws it only when its reading
- * has it. The reader's input before that gives it up, the scroll that loads an older page too:
+ * The menu bar panel's `#channel` (P10 design 4.10) and a thread's window's `Go to #channel` (#620): a window opened on a
+ * thread with `inChannel` leaves the sessions board and, once the channel's column draws the thread's message, scrolls to it. A window
+ * just opened draws it only when its reading has it. The reader's input before that gives it up, the scroll that loads an older page too:
  */
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { REVEAL_INPUTS, type Reveal } from "../shared/column/reveal.ts";

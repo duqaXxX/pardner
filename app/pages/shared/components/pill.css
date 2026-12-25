@@ -1,4 +1,4 @@
-/* A capsule of a state and the amber count. */
+/* A capsule of a state and the count of what waits for the owner. */
 .pd-pill {
   display: inline-block;
   height: var(--pill-height);
@@ -15,14 +15,21 @@
   color: var(--color-brand-text);
 }
 
-.pd-pill-bad {
+/* The two reds are one. The menu bar panel, which sets `--color-del-*` and `--color-wait-*` apart, draws no `wait` pill. */
+.pd-pill-bad,
+.pd-pill-wait {
   background: var(--color-del-bg);
   color: var(--color-del-text);
 }
 
-.pd-pill-waiting {
+.pd-pill-pending {
   background: var(--color-agent-soft);
   color: var(--color-agent-text);
+}
+
+.pd-pill-running {
+  background: var(--color-mention-bg);
+  color: var(--color-mention-text);
 }
 
 .pd-pill-neutral {
@@ -42,8 +49,8 @@
   height: var(--badge-size);
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--color-agent);
-  color: var(--color-agent-ink);
+  background: var(--color-wait-soft);
+  color: var(--color-wait-text);
   font-size: 11px;
   font-weight: 700;
   line-height: var(--badge-size);

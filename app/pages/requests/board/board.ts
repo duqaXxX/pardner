@@ -1,7 +1,7 @@
 /**
  * The sessions board (sessions board design 3 and 4.2, thread state design 6): every session of the listed channels as a row in one
- * of six groups, waiting for the owner, running, and the four states of a thread at rest, with the order of each, the header's words and
- * what the history's board go reads. A pure value over the reading model.
+ * of six groups, waiting for the owner, running, and the four states of a thread at rest, with the order of each, the rows of a group by
+ * channel with what their headings say, the header's words and what the history's board go reads. A pure value over the reading model.
  */
 
 import type { Attention, OutboxItem } from "../../../host-interface.ts";
@@ -35,14 +35,49 @@ export interface Board {
   readonly summary: string;
 }
 
-/** What a row's line names: the `#channel`, the bot's name and the sections the channel sits in. */
-export function rowLooks(reading: ReadingState) {
+/** The names of the sections a channel sits in, from the top level down. */
+function sectionsOf(reading: ReadingState): (channel: Hex) => string[] {
   const held = listedChannels(reading).map((id) => ({ id, waiting: 0 }));
   const tree = treeOf(held, reading.arrangement.sections);
+  return (channel) => sectionPath(tree, channel);
+}
+
+/** What a row's line names: the `#channel`, the bot's name and the sections the channel sits in. */
+export function rowLooks(reading: ReadingState) {
+  const sections = sectionsOf(reading);
   return (row: Pick<Row, "channel" | "bot">) => ({
     channel: channelName(row.channel, reading),
     bot: senderName(row.bot, reading),
-    path: sectionPath(tree, row.channel),
+    path: sections(row.channel),
+  });
+}
+
+/** The rows of a group by channel, each channel's in the group's order, the channels in the order of their first row. */
+export function byChannel(rows: readonly Row[]): { channel: Hex; rows: readonly Row[] }[] {
+  const channels = new Map<Hex, Row[]>();
+  for (const row of rows) {
+    const held = channels.get(row.channel);
+    if (held) held.push(row);
+    else channels.set(row.channel, [row]);
+  }
+  return [...channels].map(([channel, rows]) => ({ channel, rows }));
+}
+
+/**
+ * What a channel's headings say besides its name, over every row the board holds, `Done`'s included whether shown or not: the bot,
+ * while the channel's sessions are all of one, and the sections it sits in, left out while every session of the board sits in the same.
+ */
+export function headingLooks(board: Board, reading: ReadingState) {
+  const sections = sectionsOf(reading);
+  const bots = new Map<Hex, Hex | undefined>();
+  const paths = new Set<string>();
+  for (const { channel, bot } of visible(board, board.done.length)) {
+    bots.set(channel, bots.has(channel) && bots.get(channel) !== bot ? undefined : bot);
+    paths.add(JSON.stringify(sections(channel)));
+  }
+  return (channel: Hex) => ({
+    bot: bots.get(channel),
+    path: paths.size > 1 ? sections(channel) : [],
   });
 }
 

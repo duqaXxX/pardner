@@ -409,7 +409,7 @@ test("the more urgent of the tabs out of view puts its dot on the button, and a 
   await page.until(`document.querySelector(${literal(`${MORE} .pd-dot`)}) === null`);
 });
 
-test("a dot is blue for a reply not read and amber for a request that waits, as in the channel and on the board", async () => {
+test("a dot is blue for a reply not read and red for a request that waits, as in the channel and on the board", async () => {
   await open(listOf(3, 0, [1], [2]));
   const colour = (n: number) =>
     one<string>(`${nth(n)} .pd-dot`, "getComputedStyle(el).backgroundColor");
@@ -417,9 +417,9 @@ test("a dot is blue for a reply not read and amber for a request that waits, as 
     ":root",
     "getComputedStyle(el).getPropertyValue('--color-brand')",
   );
-  const agent = await one<string>(
+  const waits = await one<string>(
     ":root",
-    "getComputedStyle(el).getPropertyValue('--color-agent')",
+    "getComputedStyle(el).getPropertyValue('--color-wait-text')",
   );
   assert.notEqual(await colour(1), await colour(2));
   const swatch = async (value: string) =>
@@ -427,7 +427,7 @@ test("a dot is blue for a reply not read and amber for a request that waits, as 
       `(() => { const d = document.createElement('i'); d.style.color = ${literal(value.trim())}; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; })()`,
     );
   assert.equal(await colour(1), await swatch(brand));
-  assert.equal(await colour(2), await swatch(agent));
+  assert.equal(await colour(2), await swatch(waits));
 });
 
 test("the strip scrolls and keeps the shown tab in view", async () => {

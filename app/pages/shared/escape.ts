@@ -1,6 +1,6 @@
 /**
  * Whether what is shown may take the key: a dialog, an open list and a link's question take their own, and so does a composition.
- * `popovers` names those that do: a `manual` one takes none by itself, so the frame counts the `auto` ones alone.
+ * `popovers` names those that do: a `manual` one takes none by itself, so the frame counts the `auto` and `hint` ones alone.
  */
 export function takesKey(event: KeyboardEvent, popovers = "[popover]"): boolean {
   if (event.defaultPrevented || event.isComposing) return false;

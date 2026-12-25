@@ -209,7 +209,7 @@ export function githubDate(iso: string): number | undefined {
 /** A state of a pull request or an issue, drawn as a pill; `spoken` is what a screen reader says when the text alone would be misread. */
 export interface GithubPill {
   readonly text: string;
-  readonly tone: "good" | "bad" | "waiting" | "neutral";
+  readonly tone: "good" | "bad" | "pending" | "neutral";
   readonly spoken?: string;
   /** A label's colour on GitHub, six hex digits without `#`. */
   readonly color?: string;
@@ -229,11 +229,11 @@ function checksPill(checks: string): GithubPill | undefined {
   if (checks === "passed") return { text: "Checks passed", tone: "good" };
   if (checks.startsWith("pending ")) {
     const found = counts(checks.slice("pending ".length));
-    if (!found) return { text: "Checks pending", tone: "waiting" };
+    if (!found) return { text: "Checks pending", tone: "pending" };
     const { done, total } = found;
     return {
       text: `Checks pending ${done}/${total}`,
-      tone: "waiting",
+      tone: "pending",
       spoken: `Checks pending, ${done} of ${total} done`,
     };
   }
@@ -244,7 +244,7 @@ function checksPill(checks: string): GithubPill | undefined {
 }
 
 const REVIEWS: Readonly<Record<string, GithubPill>> = {
-  REVIEW_REQUIRED: { text: "Review required", tone: "waiting" },
+  REVIEW_REQUIRED: { text: "Review required", tone: "pending" },
   CHANGES_REQUESTED: { text: "Changes requested", tone: "bad" },
   APPROVED: { text: "Approved", tone: "good" },
 };
@@ -272,7 +272,7 @@ export const labelPill = ({ name, color }: { name: string; color: string }): Git
 /** The pills of an issue: the `In progress` status of an open one, then the labels. */
 export const issuePills = ({ state, status, labels }: GithubIssue): GithubPill[] => [
   ...(status === "In progress" && state.toUpperCase() === "OPEN"
-    ? [{ text: "In progress", tone: "waiting" } as const]
+    ? [{ text: "In progress", tone: "pending" } as const]
     : []),
   ...labels.map(labelPill),
 ];

@@ -55,6 +55,7 @@ export interface ConversationProps {
   /** What opens a file in the viewer; without it no file and no path is clickable. */
   opens?: Openers | undefined;
   onOpenThread: BlockProps["onOpenThread"];
+  onOpenTask?: BlockProps["onOpenTask"];
   onOpenReply?: BlockProps["onOpenReply"];
   /** What asks the older history; without it no row asks. */
   pages?: History | undefined;
@@ -79,6 +80,7 @@ function Messages({
   files,
   opens,
   onOpenThread,
+  onOpenTask,
   onOpenReply,
   pages,
   reveal,
@@ -151,6 +153,7 @@ function Messages({
           state={state}
           opens={opens}
           onOpenThread={onOpenThread}
+          onOpenTask={onOpenTask}
           onOpenReply={onOpenReply}
           done={
             thread !== undefined && isSession(thread) && stateView(thread, outbox).state === "done"

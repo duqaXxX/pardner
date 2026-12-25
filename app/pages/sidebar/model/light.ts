@@ -17,7 +17,7 @@ const LIGHTS: Record<Light, { word: string; tone: "on" | "wait" | "off" }> = {
 /** The word on the dot's hover and for a screen reader. */
 export const lightWord = (light: Light): string => LIGHTS[light].word;
 
-/** The token of the dot's colour; `warned` (`linkWarning`) gives a connected light the waiting colour. */
+/** The token of the dot's colour; `warned` (`linkWarning`) turns a connected light amber. */
 export const lightColour = (light: Light, warned: boolean): string => {
   const { tone } = LIGHTS[light];
   return `--color-side-light-${warned && tone === "on" ? "wait" : tone}`;

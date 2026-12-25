@@ -1,11 +1,13 @@
 /**
- * The sessions as the phone lists them, on the sessions screen (`requests/board/`'s groups): a row
- * opens the thread and has no buttons, so that a command is read in full before it is allowed.
+ * The sessions as the phone lists them, on the sessions screen (`requests/board/`'s groups, by channel under
+ * their headings): a row opens the thread and has no buttons, so that a command is read in full before it is
+ * allowed.
  */
 import { BoardBlank, NONE_NOTE } from "../requests/board/blank.tsx";
 import { OPEN_GROUPS } from "../requests/board/board.ts";
+import { HeadingWords, RowBot } from "../requests/board/heading.tsx";
 import { detailWords, isBold, isPill, type Row } from "../requests/board/rows.ts";
-import { useBoard, useListing, useTimeWords } from "../requests/board/sessions.ts";
+import { type Section, useBoard, useListing, useTimeWords } from "../requests/board/sessions.ts";
 import { Counting } from "../shared/components/counting.tsx";
 import { Dot } from "../shared/components/dot.tsx";
 import { Pill } from "../shared/components/pill.tsx";
@@ -29,11 +31,17 @@ function More({ asking, onMore }: { asking: boolean; onMore(): void }) {
 }
 
 const tone = (row: Row) =>
-  row.group === "waiting" ? "waiting" : row.chip === "Interrupted" ? "bad" : "neutral";
+  row.group === "waiting" ? "wait" : row.chip === "Interrupted" ? "bad" : "neutral";
 
-function Time({ row }: { row: Row }) {
+/** The row's time, after its bot where the heading names none. */
+function Time({ row, bot }: { row: Row; bot: string | undefined }) {
   const words = useTimeWords(row);
-  return words ? <span className="phone-session-time">{words}</span> : null;
+  return words || bot !== undefined ? (
+    <span className="phone-session-time">
+      {bot !== undefined && <RowBot bot={bot} />}
+      {words}
+    </span>
+  ) : null;
 }
 
 /** A session row's mark: it waits, it runs, or its unread dot. */
@@ -53,8 +61,8 @@ export function Mark({ row }: { row: Row }) {
   return <span className="phone-mark">{row.unread && <Dot label="Unread reply" />}</span>;
 }
 
-/** One session: its title, where it is, its last line and its state. `where` names the channel and the bot. */
-export function SessionRow({ row, where, onOpen }: { row: Row; where: string; onOpen(): void }) {
+/** One session: its title, its last line and its state, under its channel's heading; `bot` where the heading names none. */
+function SessionRow({ row, bot, onOpen }: { row: Row; bot: string | undefined; onOpen(): void }) {
   const detail = row.detail && detailWords(row.detail).join(" ");
   const chip = isPill(row.chip) ? row.chip : undefined;
   return (
@@ -64,7 +72,6 @@ export function SessionRow({ row, where, onOpen }: { row: Row; where: string; on
         <bdi className="phone-session-title pd-one-line" data-bold={isBold(row) || undefined}>
           {row.title}
         </bdi>
-        <bdi className="phone-session-where pd-one-line">{where}</bdi>
         {detail && (
           <bdi
             className="phone-session-detail pd-one-line"
@@ -79,8 +86,34 @@ export function SessionRow({ row, where, onOpen }: { row: Row; where: string; on
           </span>
         )}
       </span>
-      <Time row={row} />
+      <Time row={row} bot={bot} />
     </button>
+  );
+}
+
+/** A channel's heading in a group, as the desktop's board has it: one that folds is a button. */
+function Heading({ section, counting }: { section: Section; counting: boolean }) {
+  const { fold } = section;
+  const words = <HeadingWords section={section} counting={counting} />;
+  return (
+    <h3 className="phone-place">
+      {fold ? (
+        <button
+          type="button"
+          className="phone-place-line"
+          aria-expanded={!fold.shut}
+          onClick={fold.toggle}
+        >
+          <PhoneFold open={!fold.shut} className="phone-glyph" size={12} />
+          {words}
+        </button>
+      ) : (
+        <span className="phone-place-line">
+          <span className="phone-place-gap" />
+          {words}
+        </span>
+      )}
+    </h3>
   );
 }
 
@@ -92,25 +125,23 @@ export function SessionsScreen({ phone }: { phone: Phone }) {
   const presence = usePresence(phone.link);
   const board = useBoard(phone, presence);
   const online = presence.light === "connected";
-  const { look, blank, filling, counting, asking, done } = useListing(phone, board, online);
-  const draw = (row: Row) => {
-    const { path, channel, bot } = look(row);
-    return (
-      <SessionRow
-        key={row.place}
-        row={row}
-        where={`${[...path, channel].join(" \u203a ")} \u00b7 ${bot}`}
-        onOpen={openThread(phone, row)}
-      />
-    );
-  };
-  const group = (title: string, rows: readonly Row[]) =>
-    rows.length > 0 && (
-      <section key={title}>
-        <h2 className="phone-heading">{title}</h2>
-        <div className="phone-cards pd-surface">{rows.map(draw)}</div>
-      </section>
-    );
+  const { sections, blank, filling, counting, asking, done } = useListing(phone, board, online);
+  const channels = (shown: readonly Section[]) =>
+    shown.map((section) => (
+      <div className="phone-channelrows" data-of={section.channel} key={section.channel}>
+        <Heading section={section} counting={counting} />
+        <div className="phone-cards pd-surface">
+          {section.rows.map((row) => (
+            <SessionRow
+              key={row.place}
+              row={row}
+              bot={section.botOf(row)}
+              onOpen={openThread(phone, row)}
+            />
+          ))}
+        </div>
+      </div>
+    ));
   return (
     <>
       <NavBar title="Sessions" sub={counting ? <Counting /> : board.summary} onBack={phone.back} />
@@ -121,14 +152,22 @@ export function SessionsScreen({ phone }: { phone: Phone }) {
           </BoardBlank>
         ) : (
           <>
-            {OPEN_GROUPS.map(({ group: of, title }) => group(title, board[of]))}
+            {OPEN_GROUPS.map(
+              ({ group, title }) =>
+                board[group].length > 0 && (
+                  <section data-group={group} key={group}>
+                    <h2 className="phone-heading">{title}</h2>
+                    {channels(sections(group, board[group]))}
+                  </section>
+                ),
+            )}
             {filling && (
               <div className="phone-filling">
                 <span className="pd-spinner" role="img" aria-label="Loading sessions" />
               </div>
             )}
             {done.listed && (
-              <section>
+              <section data-group="done">
                 <button
                   type="button"
                   className="phone-fold phone-heading"
@@ -140,7 +179,7 @@ export function SessionsScreen({ phone }: { phone: Phone }) {
                 </button>
                 {done.shown > 0 && (
                   <>
-                    <div className="phone-cards pd-surface">{done.rows.map(draw)}</div>
+                    {channels(sections("done", done.rows))}
                     {done.more && <More asking={asking} onMore={done.grow} />}
                   </>
                 )}

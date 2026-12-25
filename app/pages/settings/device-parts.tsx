@@ -83,9 +83,9 @@ export function DeviceInfo(props: Of) {
             <Name name={name} quoted={isClaim(row, reading)} />
           )}
           {row.isThisMac && <Pill tone="good">This Mac</Pill>}
-          {row.isEarlierKeys && <Pill tone="waiting">This Mac's earlier keys</Pill>}
+          {row.isEarlierKeys && <Pill tone="pending">This Mac's earlier keys</Pill>}
           {name !== undefined && <Pill tone="neutral">{kindName(row.kind)}</Pill>}
-          {row.addedWhileRemoving && <Pill tone="waiting">added while you were removing</Pill>}
+          {row.addedWhileRemoving && <Pill tone="pending">added while you were removing</Pill>}
         </div>
         <DeviceFacts {...props} />
       </div>

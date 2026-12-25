@@ -79,13 +79,35 @@
 }
 
 /* The title keeps its own width, so that the row between it and the buttons is the strip's. The caption is cut first, down to nothing,
-   and then the title. */
-.pd-thread-window .pd-thread-title {
+   then the title, a shown agent's too, and `Go to` last, where the row has no title left to give. */
+.pd-thread-window .pd-thread-title,
+.pd-thread-window .pd-agent-title {
+  flex: 0 100000 auto;
+}
+
+/* An agent's title keeps the room of its `‹` button. */
+.pd-thread-window .pd-agent-title {
+  min-width: 24px;
+}
+
+.pd-thread-window .pd-thread-buttons {
   flex: 0 1 auto;
+  min-width: 0;
+}
+
+.pd-thread-window .pd-thread-buttons > * {
+  flex: none;
+}
+
+/* In a narrow window a long channel's name is cut before the title is gone: the 240 points are the traffic lights, the other buttons and
+   a few characters of the title. */
+.pd-thread-window .pd-thread-go {
+  flex: 0 1 auto;
+  max-width: calc(100vw - 240px);
 }
 
 .pd-thread-window .pd-thread-caption {
-  flex: 0 100000 auto;
+  flex: 0 10000000000 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--color-muted);

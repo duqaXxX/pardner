@@ -47,7 +47,7 @@ test("a thread's window is opened with its channel and thread, and a row and its
     { ...THREAD, row: "l12", exact: "yes" },
   ])
     assert.equal(open(bad), false, JSON.stringify(bad));
-  assert.equal(bindingOf(THREAD), null, "it is bound to nothing");
+  assert.deepEqual(bindingOf(THREAD), { channel: ID, thread: KEY }, "its own thread");
 });
 
 test("a thread's window has its own page, opens 640 wide and is never narrower than the panel nor lower than 400", () => {
@@ -70,8 +70,7 @@ test("a thread's window may send this list and no other request", () => {
       ...["emoji:show", "file:preview", "file:preview-close", "files:fetch", "history:floor"],
       ...["history:page", "link:open", "link:sync", "menu:pop", "prefs:get", "prefs:set"],
       ...["tabs:join", "tabs:report", "window:attach", "window:close"],
-      "window:content",
-      "window:open",
+      ...["window:content", "window:open", "window:show-main"],
     ].sort(),
   );
   // It never drops: the pages it loaded go when the main window next leaves the channel.
@@ -155,6 +154,47 @@ test("a thread's window stores the read marks and no other setting", () => {
     assert.equal(may("prefs:set", bad), false, JSON.stringify(bad));
   }
   assert.equal(senderMayCall("main", null, "prefs:set", { appearance: "Dark" }), true);
+});
+
+test("a thread's window asks of the main window its own thread's conversation, and nothing else", () => {
+  const ask = (argument: unknown, binding = bindingOf(THREAD)) =>
+    senderMayCall("thread", binding, "window:show-main", argument);
+  const own = { channel: ID, thread: KEY, inChannel: true };
+  assert.equal(ask(own), true);
+  for (const bad of [
+    { ...own, channel: OTHER },
+    { ...own, thread: `${"ab".repeat(32)}${"01".repeat(16)}` },
+    { ...own, inChannel: false },
+    { channel: ID, thread: KEY },
+    { channel: ID, inChannel: true },
+    { thread: KEY, inChannel: true },
+    { inChannel: true },
+    {},
+  ]) {
+    assert.equal(REQUESTS["window:show-main"].arg.is(bad), true, JSON.stringify(bad));
+    assert.equal(ask(bad), false, JSON.stringify(bad));
+  }
+  assert.equal(ask(own, null), false, "a window held to no thread");
+});
+
+// Its own `window:show-main` is the one way to the main window: `window:open` of the main window's content asks the same, unbound.
+test("a thread's window opens no main window by `window:open`, on any conversation", () => {
+  const open = (content: unknown) =>
+    senderMayCall("thread", bindingOf(THREAD), "window:open", { content });
+  for (const content of [
+    { kind: "main", channel: OTHER, thread: KEY, inChannel: true },
+    { kind: "main", channel: ID, thread: KEY, inChannel: true },
+    { kind: "main", channel: ID, thread: KEY },
+    { kind: "main", channel: OTHER },
+  ]) {
+    assert.equal(REQUESTS["window:open"].arg.is({ content }), true, JSON.stringify(content));
+    assert.equal(open(content), false, JSON.stringify(content));
+  }
+  assert.equal(open(THREAD), true, "a thread's window it still opens");
+  for (const argument of GOOD["window:open"] ?? []) {
+    const { kind } = (argument as { content: { kind: string } }).content;
+    assert.equal(may("window:open", argument), kind !== "main", kind);
+  }
 });
 
 // A call's path is asked in the thread's channel, and its composer is a thread's: no first mention, no panel's items. Of a channel it

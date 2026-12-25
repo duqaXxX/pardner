@@ -198,7 +198,7 @@ export const threadTitle = (thread: Thread): string =>
   (thread.root &&
     shownText(thread.root)
       .split(LINE_FEED)
-      .find((line) => line !== "")) ??
+      .find((line) => line.trim() !== "")) ??
   "";
 
 /** The session's own title as a panel draws it: prose, so a direction override is written as its number and marks past the 30th are counted. */
@@ -207,6 +207,10 @@ export const shownSessionTitle = (thread: Thread): string | undefined =>
 
 /** `threadTitle` as a thread card draws it, marked as `shownSessionTitle` is. */
 export const shownTitle = (thread: Thread): string => shownInProse(threadTitle(thread));
+
+/** `shownTitle` where a session must be named: one with no title and no text reads `Untitled session`. */
+export const sessionName = (thread: Thread): string =>
+  shownTitle(thread).trim() || "Untitled session";
 
 /** The replies after the opening message: a line is no reply, nor is a work's end, a scheduled run's line or the card of a message sent anyway, and the segments of one answer are one. */
 export function replies(thread: Thread): number {
@@ -280,8 +284,14 @@ export function activityWords(state: SessionState, tasks: number): string | unde
   return `Working · ${tasks === 1 ? "1 task running" : `${tasks} tasks running`}`;
 }
 
-/** What a task is called in the list: the task an agent was given, else the line's title, as prose. */
-export const taskName = (fields: LineFields): string => shownInProse(fields.agent ?? fields.title);
+/** What a task is called in the lists: a typed agent's type with the task it was given, else that task or the line's title alone, as prose. */
+export function taskWords({ agent, agentType, title }: LineFields): {
+  name: string;
+  task?: string;
+} {
+  if (agent === undefined || agentType === undefined) return { name: shownInProse(agent ?? title) };
+  return { name: shownInProse(agentType), task: shownInProse(agent) };
+}
 
 /** The time a line has run, as the terminal counts it: `12s`, `1m 05s`, `1h 02m`. */
 export function elapsed(milliseconds: number): string {
@@ -372,19 +382,19 @@ export function agoWithinDay(ms: number, now: number): string | undefined {
   return undefined;
 }
 
-/** How long a session has waited, for the owner or in the queue. */
-export const waited = (ms: number, now: number): string =>
-  agoWithinDay(ms, now) ?? `${Math.trunc((now - ms) / 86_400_000)} d ago`;
-
-/** When a session ended: the clock the same day, `yesterday`, else the day and month, with the year when it is not the current one. A time after `now` reads as `now` does. */
+/**
+ * When a session ended, or began to wait for the owner or in the queue: the clock, alone the same day, after `yesterday`, else after the
+ * day and month, with the year when it is not the current one. A time after `now` reads as `now` does.
+ */
 export function endedWords(ms: number, now: number, region: Region = {}): string {
   const date = Math.min(ms, now);
   const read = calendar(region);
   const [then, today] = [read(date), read(now)];
-  if (then.day === today.day) return time(date, region);
-  if (then.day === today.day - 1) return "yesterday";
+  const clock = time(date, region);
+  if (then.day === today.day) return clock;
+  if (then.day === today.day - 1) return `yesterday ${clock}`;
   const year = then.year === today.year ? undefined : "numeric";
-  return formatter(region, { day: "numeric", month: "short", year }).format(dated(date));
+  return `${formatter(region, { day: "numeric", month: "short", year }).format(dated(date))} ${clock}`;
 }
 
 /** A scheduled run's line, from the bot's clock; the day separator above says the day. */

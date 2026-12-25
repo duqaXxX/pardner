@@ -39,7 +39,7 @@ The functions of this page:
 
 ## The iPhone app lists your channels and sessions
 
-- Test suite: `test/desktop/phone-pages.test.ts`, `test/desktop/updates/together.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Test suite: `test/desktop/phone-pages.test.ts`, `test/desktop/updates/together.test.ts`, `test/desktop/window/phone.window.ts`, `test/desktop/requests/sessions.window.ts`, `ios/UITests/DailyFlowTests.swift`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: not run yet on an iPhone
@@ -49,8 +49,14 @@ The functions of this page:
 - The first screen has the tiles `Waiting for you`, `Running` and `To verify`, then your sections and
   channels, each channel with its sessions that wait or run. A tile opens the sessions of every
   channel, grouped as the Electron app's board. A row there opens its thread and has no buttons.
+- The sessions stand under the
+  [headings and folds of the Electron app's board](desktop-requests.md#the-electron-app-lists-every-session-on-its-sessions-board):
+  a tap on a heading of `To verify`, `To publish` or `Active` folds or opens it. The iPhone keeps its
+  own folds, and drops them when the pairing ends. A row shows its title, what the session does or
+  asks where there is something, and the time, after its bot where the heading names none. An unread
+  reply has its dot and a bold title.
 - While the app and the relay cannot work together, the first screen says [why, and which to
-  update](../setup/updating.md#what-a-release-declares), under its `Pardner` header, and a connected dot takes the waiting colour.
+  update](../setup/updating.md#what-a-release-declares), under its `Pardner` header, and a connected dot turns amber.
 - A channel opens on its conversation, drawn as in the Electron app: every message, yours
   included, with its sender's picture or initial and name, and a thread's summary under it. A
   thread is drawn the same way.

@@ -1,0 +1,45 @@
+/*
+ * The words of a channel's heading (`heading.tsx`) and the bot a row says beside its time. In a narrow heading the sections give way first,
+ * then the bot and the channel; the count and the time stand whole. The path, the channel and the bot are items of one box, so that their
+ * factors compete: the larger the factor, the sooner. The path's also cuts a row's own line in the menu bar panel.
+ */
+.pd-place-words {
+  display: flex;
+  min-width: 0;
+}
+
+/* So large that the bot and the channel lose no part of a point while the path has some to give. */
+.pd-place-path {
+  flex: 0 100000 auto;
+  min-width: 0;
+}
+
+.pd-place-channel {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.pd-place-bot {
+  flex: 0 10 auto;
+  min-width: 0;
+}
+
+/* The dot inside the words' box, which has no gap, stands as far from its neighbours as the line's gap sets the other one. */
+.pd-place-words > .pd-place-dot {
+  flex: none;
+  padding: 0 6px;
+}
+
+.pd-place-count {
+  flex: none;
+}
+
+.pd-place-last {
+  flex: none;
+  margin-left: auto;
+  padding-left: 6px;
+}
+
+.pd-row-bot {
+  max-width: 14ch;
+}

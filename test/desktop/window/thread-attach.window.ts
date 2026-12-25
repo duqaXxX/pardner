@@ -1,6 +1,6 @@
 /**
  * A thread detached and attached again (#115), end to end: the app's own pages and main process. What was typed in the thread's window
- * is what the column shows afterwards, so the next keystroke overwrites nothing.
+ * is what the column shows afterwards, so the next keystroke overwrites nothing. And the window's `Go to #channel` (#620).
  */
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
@@ -38,4 +38,8 @@ test("after a close of the window the column shows what was typed in it", () => 
 test("with the sessions board up the column opens on it", () => {
   assert.equal(live.onBoard, "hello world! again there");
   assert.equal(live.board, true);
+});
+
+test("`Go to` the channel in the thread's window shows the main window on the thread's message, though its channel hid it", () => {
+  assert.deepEqual(live.goTo, { hidden: true, inSight: true, beside: false, kept: true });
 });

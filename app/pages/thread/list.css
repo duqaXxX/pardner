@@ -107,7 +107,7 @@
   min-width: 0;
 }
 
-/* A request with no card: in the agent's colours while it waits, in the container's once it ended. */
+/* A request with no card: in the waiting red while it waits, in the container's colours once it ended. */
 .pd-request {
   display: flex;
   flex-direction: column;
@@ -121,8 +121,8 @@
 }
 
 .pd-request[data-open] {
-  border-color: var(--color-agent);
-  background: var(--color-agent-soft);
+  border-color: var(--color-wait-text);
+  background: var(--color-wait-soft);
 }
 
 .pd-request-title,
@@ -143,5 +143,5 @@
 }
 
 .pd-request[data-open] .pd-request-state {
-  color: var(--color-agent-text);
+  color: var(--color-wait-text);
 }

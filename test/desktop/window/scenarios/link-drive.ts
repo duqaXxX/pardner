@@ -57,6 +57,9 @@ export default async function (running: Running, params: { record: string; print
     return run.value;
   };
 
+  const threadPage = () =>
+    webContents.getAllWebContents().find((one) => one.getURL() === "app://thread/");
+
   const commands: Record<string, (args: never) => unknown> = {
     eval: (expression: string) => evaluate(contents, expression),
     // The Settings window the page asked for, once its page has loaded.
@@ -67,6 +70,12 @@ export default async function (running: Running, params: { record: string; print
         )?.webContents;
       await waitFor("the Settings window", () => page()?.isLoading() === false, 30_000);
       return evaluate(page() as WebContents, expression);
+    },
+    threadOpen: () => threadPage() !== undefined,
+    // In the page of the thread's window that is open, once it has loaded: one at a time.
+    thread: async (expression: string) => {
+      await waitFor("the thread's window", () => threadPage()?.isLoading() === false, 30_000);
+      return evaluate(threadPage() as WebContents, expression);
     },
     // What the menu bar's hidden panel shows: it has read what its page lists.
     panel: () => {

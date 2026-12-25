@@ -1,10 +1,11 @@
 /**
- * A session's row of the board in three lines: the title with the dot of an unread reply, the sections, `#channel` and bot, and the detail,
- * between the state's icon and the pill, the buttons and the time; the note of a refused status pick has a line between the
- * sections and the detail while it is said; with an answer to give, the buttons stand on a line
+ * A session's row of the board: the title and the detail, between the state's icon and the pill, the buttons and the time. Under a
+ * channel's heading those are its two lines; the menu bar panel, which has no headings, draws one more between them, the sections,
+ * `#channel` and bot. The icon's place of a session that ended holds nothing but the dot of an unread reply, which stands before the
+ * title of a row with a mark of its own. The note of a refused status pick has a line over the detail while it is said; with an answer to give, the buttons stand on a line
  * of their own under the detail (`row.css`). The whole row opens the thread; the detail of an approval
  * opens the request's card (in a popover, or in the row for the menu bar panel, whose window can draw nothing outside itself), and
- * `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
+ * the panel's `#channel` the channel. The words of a row are an agent's, so each is drawn as text on one line (`white-space: nowrap` in `row.css`:
  * a line break in a tool's name cannot take what follows it off the line). In the menu bar panel a row that cuts its title
  * shows it whole in a popover after a moment's hover (`peek.tsx`).
  *
@@ -13,7 +14,6 @@
  */
 import {
   type CSSProperties,
-  Fragment,
   type PointerEvent,
   type ReactNode,
   useCallback,
@@ -25,13 +25,15 @@ import {
 import type { Stopper } from "../../composer/view/composers.ts";
 import { StopButton } from "../../composer/view/stop-button.tsx";
 import { Dot } from "../../shared/components/dot.tsx";
-import { Clock, Close, Dash, Tick } from "../../shared/icons.tsx";
+import { Clock, Close, Dash } from "../../shared/icons.tsx";
 import { cardState } from "../cards/state.ts";
 import type { Answers } from "../cards/store.ts";
 import { RequestCard, useCardWorld } from "../cards/view.tsx";
+import { DetailWords } from "./detail.tsx";
 import { Peeked, usePeek } from "./peek.tsx";
 import "./row.css";
-import { type Chip, detailParts, detailWords, isAtRest, isPill, type Row } from "./rows.ts";
+import { RowBot } from "./heading.tsx";
+import { type Chip, detailWords, isAtRest, isPill, type Row } from "./rows.ts";
 import { useTimeWords } from "./sessions.ts";
 
 /** What the page names of a row: the channel's `#name`, the bot's name and the sections the channel sits in. */
@@ -41,16 +43,32 @@ export interface RowLook {
   readonly path: readonly string[];
 }
 
+/**
+ * Where a row stands: under a channel's heading, which names the channel and its bot, or alone, with a line of its own for them.
+ */
+export type RowPlace =
+  | {
+      grouped: true;
+      /** The row's bot, said beside its time where the heading names none. */
+      bot?: string | undefined;
+    }
+  | {
+      grouped?: false;
+      look: RowLook;
+      /** `#channel`. */
+      onChannel(): void;
+    };
+
 /** What a row draws and what a press on its parts does. */
 export interface RowProps {
   row: Row;
+  place: RowPlace;
   /** The thread panel is open beside the board, or the row is the menu bar panel's: the room is short. */
   compact: boolean;
   /** The whole request opens in the row, and a second press closes it, in place of the popover. */
   inline?: boolean;
   /** The band: the row the arrows moved to, else the panel's thread. */
   selected: boolean;
-  look: RowLook;
   answers: Answers;
   /** What Stop sends through (the composer's part); without it Stop is drawn off. */
   stop?: Stopper | undefined;
@@ -59,7 +77,6 @@ export interface RowProps {
   /** A right click on the row; none in the menu bar panel. */
   onMenu?(): void;
   onOpen(): void;
-  onChannel(): void;
   /** The list takes the keyboard. */
   onKeys(): void;
   /** The list's rows just changed: its answers are off (`useHold`). */
@@ -67,12 +84,12 @@ export interface RowProps {
 }
 
 /** The pill's colours, by the group of colours. */
-const TONE: Record<Chip, "agent" | "brand" | "plain" | "bad" | "quiet"> = {
-  "Needs approval": "agent",
-  "Asked you": "agent",
-  "Asks to send": "agent",
-  "Asks to take over": "agent",
-  "Waiting for you": "agent",
+const TONE: Record<Chip, "wait" | "brand" | "plain" | "bad" | "quiet"> = {
+  "Needs approval": "wait",
+  "Asked you": "wait",
+  "Asks to send": "wait",
+  "Asks to take over": "wait",
+  "Waiting for you": "wait",
   Running: "brand",
   "Bot offline": "quiet",
   Queued: "brand",
@@ -81,25 +98,32 @@ const TONE: Record<Chip, "agent" | "brand" | "plain" | "bad" | "quiet"> = {
   "Not run": "quiet",
 };
 
-function Icon({ chip }: { chip: Chip }) {
+function Icon({ chip, unread }: { chip: Chip; unread: boolean }) {
   switch (chip) {
     case "Running":
     case "Bot offline":
     case "Queued":
       return <span className="pd-board-spin" data-still={chip !== "Running" || undefined} />;
     case "Ended":
-      return <Tick className="pd-board-icon" data-tone="ok" />;
+      // The dot alone: the words are the title button's, which is where a screen reader goes.
+      return <span className="pd-board-icon">{unread && <Dot />}</span>;
     case "Interrupted":
       return <Close className="pd-board-icon" data-tone="bad" />;
     case "Not run":
       return <Dash className="pd-board-icon" data-tone="quiet" />;
     default:
-      return <Clock className="pd-board-icon" data-tone="agent" />;
+      return <Clock className="pd-board-icon" data-tone="wait" />;
   }
 }
 
-function Time({ row }: { row: Row }) {
-  return <span className="pd-board-time">{useTimeWords(row)}</span>;
+function Time({ row, bot }: { row: Row; bot: string | undefined }) {
+  const words = useTimeWords(row);
+  return (
+    <span className="pd-board-time">
+      {bot !== undefined && <RowBot bot={bot} className="pd-board-by" />}
+      {words}
+    </span>
+  );
 }
 
 /**
@@ -218,16 +242,15 @@ let anchors = 0;
 /** The row of one session: its state, title, line of words, answer buttons and time; the whole row opens the thread. */
 export function SessionRow({
   row,
+  place,
   compact,
   inline,
   selected,
-  look,
   answers,
   stop,
   note,
   onMenu,
   onOpen,
-  onChannel,
   onKeys,
   held,
 }: RowProps) {
@@ -251,53 +274,7 @@ export function SessionRow({
     onKeys();
   };
   const spoken = detail && detailWords(detail).join(" ");
-  const parts = detail ? detailParts(detail) : [];
-  const words =
-    detail &&
-    parts.map((part, at) => {
-      if (part.is === "lead") {
-        return (
-          <bdi key="lead" className="pd-board-lead">
-            {`${part.text} `}
-          </bdi>
-        );
-      }
-      if (part.is === "notice") {
-        const { fixed, names } = part.notice;
-        return (
-          <Fragment key="notice">
-            <bdi className="pd-board-notice">{names === undefined ? fixed : `${fixed}:`}</bdi>
-            {names !== undefined && (
-              <bdi
-                className="pd-board-names"
-                dir="ltr"
-                style={{ "--pd-names": `${names.length}ch` } as CSSProperties}
-              >
-                {names}
-              </bdi>
-            )}
-          </Fragment>
-        );
-      }
-      if (part.is === "dot") {
-        return (
-          <span key="dot" className="pd-board-after" aria-hidden="true">
-            ·
-          </span>
-        );
-      }
-      return (
-        <span
-          key="subject"
-          className="pd-board-subject"
-          data-mono={part.monospaced || undefined}
-          // A tool's name that stands alone and is followed by what is left out.
-          data-first={(at === 0 && parts.length > 1) || undefined}
-        >
-          <bdi dir={part.monospaced ? "ltr" : undefined}>{part.text}</bdi>
-        </span>
-      );
-    });
+  const words = detail && <DetailWords detail={detail} block="pd-board" />;
   return (
     <div className="pd-board-item" data-compact={compact || undefined}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the row's title is its button; the right click adds the status menu */}
@@ -331,40 +308,45 @@ export function SessionRow({
           onClick={onOpen}
         />
         <div className="pd-board-line">
-          <Icon chip={row.chip} />
+          <Icon chip={row.chip} unread={row.unread} />
           <div className="pd-board-text">
             <button
               type="button"
               className="pd-board-title"
-              data-read={(atRest && !row.unread) || undefined}
+              data-unread={row.unread || undefined}
+              aria-label={
+                row.unread && row.chip === "Ended" ? `Unread reply ${row.title}` : undefined
+              }
               onClick={onOpen}
             >
-              {row.unread && <Dot label="Unread reply" />}
+              {row.unread && row.chip !== "Ended" && <Dot label="Unread reply" />}
               <bdi>{row.title}</bdi>
             </button>
             <div className="pd-board-meta">
-              <span className="pd-board-where">
-                {look.path.length > 0 && (
-                  <span className="pd-board-path">
-                    <bdi>{look.path.map((name) => `${name} › `).join("")}</bdi>
+              {!place.grouped && (
+                <span className="pd-board-where">
+                  {place.look.path.length > 0 && (
+                    <span className="pd-place-path pd-one-line">
+                      <bdi>{place.look.path.map((name) => `${name} › `).join("")}</bdi>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="pd-board-channel"
+                    title={`Go to ${place.look.channel}`}
+                    aria-description="Open the channel at this session"
+                    onClick={place.onChannel}
+                  >
+                    <bdi>{place.look.channel}</bdi>
+                  </button>
+                  <span className="pd-board-bot">
+                    <span aria-hidden="true">{" · "}</span>
+                    <bdi>{place.look.bot}</bdi>
                   </span>
-                )}
-                <button
-                  type="button"
-                  className="pd-board-channel"
-                  title={`Go to ${look.channel}`}
-                  aria-description="Open the channel at this session"
-                  onClick={onChannel}
-                >
-                  <bdi>{look.channel}</bdi>
-                </button>
-                <span className="pd-board-bot">
-                  <span aria-hidden="true">{" · "}</span>
-                  <bdi>{look.bot}</bdi>
                 </span>
-              </span>
+              )}
               {note}
-              {/* The third line is always there, empty when the session has no step: a row never changes height. */}
+              {/* The detail's line is always there, empty when the session has no step: a row's height does not change with it. */}
               {approval && request && words ? (
                 <button
                   type="button"
@@ -404,7 +386,7 @@ export function SessionRow({
               </StopButton>
             )}
           </div>
-          <Time row={row} />
+          <Time row={row} bot={place.grouped ? place.bot : undefined} />
         </div>
         {!inline && whole !== undefined && request && (
           <Whole

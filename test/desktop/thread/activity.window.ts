@@ -200,6 +200,22 @@ test("the list names each task, oldest first, with the time it has run, over the
   assert.deepEqual(await problems(page), []);
 });
 
+test("a typed agent is listed by its type, with the task it was given under it", async () => {
+  const talk = new Talk();
+  talk.line("Agent", agent("look at the tests", { agentType: "critical-reviewer" }));
+  await show(page, talk);
+  await openList();
+  assert.deepEqual(await texts(page, ".pd-task-name"), ["critical-reviewer"]);
+  assert.deepEqual(await texts(page, ".pd-task-task"), ["look at the tests"]);
+  const [name, task, time] = [
+    await rect(page, ".pd-task-name"),
+    await rect(page, ".pd-task-task"),
+    await rect(page, ".pd-task-time"),
+  ];
+  assert.ok(name.bottom <= task.top && task.bottom <= time.top, "one under the other");
+  assert.equal(await page.style(".pd-task-task", "font-weight"), "400");
+});
+
 test("a long list scrolls at 320, and a long name takes two lines", async () => {
   const talk = new Talk();
   for (let i = 0; i < 20; i++) talk.line("Agent", agent(`task ${i} ${"word ".repeat(60)}`));

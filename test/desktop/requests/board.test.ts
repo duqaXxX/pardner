@@ -9,6 +9,8 @@ import {
   type Board,
   boardInputs,
   buildBoard,
+  byChannel,
+  headingLooks,
   moved,
   unreadChannels,
   unreadThreads,
@@ -54,6 +56,7 @@ import {
 import { loadedMarks, marksHost } from "./marks-host.ts";
 
 const NOW = at(1000);
+const UTC = { locale: "en-GB", timeZone: "UTC" };
 
 interface Options {
   channels?: string[];
@@ -122,6 +125,12 @@ test("the groups hold the threads that wait, run and end", () => {
   assert.equal(board.running[0]?.bot, BOT_ID);
   assert.equal(board.active[0]?.channel, ONE_ID);
   assert.equal(board.active[0]?.place, `${ONE_ID}/${board.active[0]?.thread}`);
+});
+
+test("a message whose first line is blanks is titled by the first that holds text", () => {
+  const deck = new Deck();
+  deck.ended("   \nfix the build", ONE, 0, 10);
+  assert.deepEqual(titles(built(deck).active), ["fix the build"]);
 });
 
 test("rows of every channel join one order, and a tie keeps the list's order", () => {
@@ -220,7 +229,7 @@ test("a session whose newest prompt is sent is queued in running, after a turn",
   assert.deepEqual(titles(board.running), ["busy", "later"]);
   assert.deepEqual(chips(board.running), ["Running", "Queued"]);
   assert.deepEqual(board.running[1]?.time, waitedAt(0));
-  assert.equal(timeWords(waitedAt(0), NOW), "16 min ago");
+  assert.equal(timeWords(waitedAt(0), NOW, UTC), "22:13", "the clock it was sent at");
   assert.deepEqual(board.active, []);
 });
 
@@ -424,12 +433,13 @@ test("the words of a time", () => {
   assert.equal(timeWords(turn(1100), NOW), "0s", "a start after now");
   assert.equal(timeWords(turn(1000 - 38), NOW), "38s");
   assert.equal(timeWords(turn(1000 - 372), NOW), "6m 12s");
-  assert.equal(timeWords(waitedAt(1000 - 840), NOW), "14 min ago");
-  const region = { locale: "en-GB", timeZone: "UTC" };
   const noon = Date.UTC(2026, 10, 22, 12);
-  const ended = (ms: number) => timeWords({ is: "ended", at: ms }, noon, region);
-  assert.equal(ended(Date.UTC(2026, 10, 22, 9, 5)), "09:05");
-  assert.equal(ended(Date.UTC(2026, 10, 21, 9, 5)), "yesterday");
+  for (const is of ["ended", "waited"] as const) {
+    const words = (ms: number) => timeWords({ is, at: ms }, noon, UTC);
+    assert.equal(words(Date.UTC(2026, 10, 22, 9, 5)), "09:05", is);
+    assert.equal(words(Date.UTC(2026, 10, 21, 23, 10)), "yesterday 23:10", is);
+    assert.equal(words(Date.UTC(2026, 10, 19, 21, 30)), "19 Nov 21:30", is);
+  }
 });
 
 // MARK: the ended chip
@@ -1304,4 +1314,92 @@ test("a change of presence alone changes the rows of the same reading, both ways
   assert.equal(chip(presence([BOT_ID])), "Running");
   assert.equal(chip(presence([])), "Bot offline");
   assert.equal(chip(presence([BOT_ID])), "Running");
+});
+
+// MARK: the headings
+
+test("a group's rows stand by channel, the channels in the order of their first row", () => {
+  const deck = new Deck();
+  deck.ended("two-older", TWO, 0, 10);
+  deck.ended("one", ONE, 1, 20);
+  deck.ended("two-newest", TWO, 2, 30);
+  const of = (rows: readonly Row[]) =>
+    byChannel(rows).map((group) => [group.channel, titles(group.rows)]);
+  assert.deepEqual(of(built(deck).active), [
+    [TWO_ID, ["two-newest", "two-older"]],
+    [ONE_ID, ["one"]],
+  ]);
+  assert.deepEqual(of([]), []);
+});
+
+const SECOND_BOT = 4;
+const SECOND_BOT_ID = hexOf(SECOND_BOT, 32);
+
+/** A session of a second bot's in `channel`, ended. */
+function endedBySecond(deck: Deck, title: string, channel: number, start: number): Ref {
+  deck.reading = setOwn(
+    deck.reading,
+    new Set([hexOf(ALICE, 32)]),
+    new Set([BOT_ID, SECOND_BOT_ID]),
+  );
+  const root = deck.send(2, channel, ALICE, { text: title }, start, { to: SECOND_BOT });
+  deck.send(3, channel, SECOND_BOT, {}, start + 1, { re: root });
+  deck.send(5, channel, SECOND_BOT, { markdown: "Done." }, start + 2, { re: root, thread: root });
+  return root;
+}
+
+test("a heading names the bot only while every session of the channel on the board is of one, Done's included", () => {
+  const deck = new Deck();
+  deck.ended("first", ONE, 0, 10);
+  deck.ended("other channel", TWO, 1, 11);
+  const botOf = (channel: string) => headingLooks(built(deck), deck.reading)(channel).bot;
+  assert.equal(botOf(ONE_ID), BOT_ID);
+  const second = endedBySecond(deck, "second", ONE, 20);
+  assert.equal(botOf(ONE_ID), undefined, "two bots");
+  assert.equal(botOf(TWO_ID), BOT_ID, "the other channel keeps its own");
+  deck.state(second, ONE, "done", 30);
+  assert.equal(botOf(ONE_ID), undefined, "a Done row counts, shown or not");
+});
+
+test("the sections are left out while every session of the board shares them, else each heading has its own", () => {
+  const deck = new Deck();
+  deck.ended("first", ONE, 0, 10);
+  deck.ended("second", TWO, 1, 11);
+  const sections = (list: readonly (readonly [string, readonly string[]])[]) => {
+    deck.reading = takeArrangement(deck.reading, {
+      sections: list.map(([name, channels], index) => ({
+        id: hexOf(0x50 + index, 32),
+        name,
+        channels: [...channels],
+      })),
+    });
+  };
+  const paths = () => {
+    const look = headingLooks(built(deck), deck.reading);
+    return [look(ONE_ID).path, look(TWO_ID).path];
+  };
+  sections([["Work", [ONE_ID, TWO_ID]]]);
+  assert.deepEqual(paths(), [[], []], "one section");
+  sections([["Work", [ONE_ID]]]);
+  assert.deepEqual(paths(), [["Work"], []], "one channel in no section");
+  sections([
+    ["Work", [ONE_ID]],
+    ["Play", [TWO_ID]],
+  ]);
+  assert.deepEqual(paths(), [["Work"], ["Play"]]);
+  const third = deck.ended("third", TWO, 2, 12);
+  deck.state(third, TWO, "done", 13);
+  sections([
+    ["Work", [ONE_ID]],
+    ["Play", [TWO_ID]],
+  ]);
+  assert.deepEqual(paths(), [["Work"], ["Play"]], "a Done row's channel counts");
+});
+
+test("a session with no title of its own and no text in its opening message reads Untitled session", () => {
+  const deck = new Deck();
+  deck.ended("", ONE, 0, 10);
+  deck.ended("  \n ", ONE, 20, 30);
+  deck.ended("a title", ONE, 40, 50);
+  assert.deepEqual(titles(built(deck).active), ["a title", "Untitled session", "Untitled session"]);
 });

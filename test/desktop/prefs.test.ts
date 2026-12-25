@@ -445,3 +445,62 @@ test("a state filter names channels and states, one tick at least", () => {
   assert.equal(takes({ [channel]: ["shipped"] }), false);
   assert.equal(takes({ general: ["done"] }), false);
 });
+
+// The board's folds (issue 620): a channel id and two bits.
+
+const [F_ONE, F_TWO, F_THREE] = ["1a".repeat(32), "2b".repeat(32), "3c".repeat(32)] as const;
+
+test("a fold is merged channel by channel: the pressed one goes last, an empty one is removed, the others stay", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  const prefs = createPrefs(file);
+  assert.equal("folds" in (await prefs.get()), false, "none until one is pressed");
+  await prefs.set({ folds: { [F_ONE]: { folded: true } } });
+  await prefs.set({ folds: { [F_TWO]: { openInActive: true } } });
+  await prefs.set({ appearance: "Dark" });
+  const after = await prefs.set({ folds: { [F_ONE]: { folded: true, openInActive: true } } });
+  assert.deepEqual(Object.entries(after.folds ?? {}), [
+    [F_TWO, { openInActive: true }],
+    [F_ONE, { folded: true, openInActive: true }],
+  ]);
+  const removed = await prefs.set({ folds: { [F_TWO]: {}, [F_THREE]: {} } });
+  assert.deepEqual(removed.folds, { [F_ONE]: { folded: true, openInActive: true } });
+  assert.deepEqual(stored(folder).folds, removed.folds);
+  assert.deepEqual((await createPrefs(file).get()).folds, removed.folds, "read back");
+});
+
+test("past 4096 channels the oldest folds are dropped, and the file is still read back", async () => {
+  const file = join(fresh(), "prefs.json");
+  const prefs = createPrefs(file);
+  const channel = (n: number) => n.toString(16).padStart(64, "0");
+  const many = Object.fromEntries(
+    Array.from({ length: 4096 }, (_, n) => [channel(n), { folded: true as const }]),
+  );
+  assert.equal(REQUESTS["prefs:set"].arg.is({ folds: many }), true);
+  await prefs.set({ folds: many });
+  const after = await prefs.set({ folds: { [F_ONE]: { folded: true } } });
+  const kept = Object.keys(after.folds ?? {});
+  assert.equal(kept.length, 4096);
+  assert.equal(kept[0], channel(1), "the first one went");
+  assert.equal(kept.at(-1), F_ONE);
+  assert.deepEqual((await createPrefs(file).get()).folds, after.folds);
+});
+
+test("the contract takes a fold's two bits by channel and nothing else", () => {
+  const takes = (folds: unknown) => REQUESTS["prefs:set"].arg.is({ folds });
+  assert.equal(takes({}), true);
+  assert.equal(takes({ [F_ONE]: {} }), true, "a removal");
+  assert.equal(takes({ [F_ONE]: { folded: true, openInActive: true } }), true);
+  const tooMany = Object.fromEntries(
+    Array.from({ length: 4097 }, (_, n) => [n.toString(16).padStart(64, "0"), {}]),
+  );
+  for (const [what, folds] of Object.entries({
+    "a fold that is off": { [F_ONE]: { folded: false } },
+    "a text": { [F_ONE]: { folded: "true" } },
+    "another field": { [F_ONE]: { name: "#general" } },
+    "no object": { [F_ONE]: true },
+    "a name for a channel": { general: {} },
+    "too many channels": tooMany,
+  }))
+    assert.equal(takes(folds), false, what);
+});

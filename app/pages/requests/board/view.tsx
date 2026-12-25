@@ -1,10 +1,12 @@
 /**
- * The sessions board's views: the header, the groups of rows, `Done`'s fold and its `Show 20 more`, and the empty board. The rows are the board model's (`board.ts`); the answers they press are the
- * window's answer store's, the same the thread's cards press. The keyboard is the list's: the arrows move the band, Return opens its row,
- * and Escape is the window's (it closes the panel, not the board).
+ * The sessions board's views: the header, the groups of rows under their channels' headings, `Done`'s fold and its `Show 20 more`, and
+ * the empty board. The rows are the board model's (`board.ts`); the answers they press are the window's answer store's, the same the
+ * thread's cards press. The keyboard is the list's: the arrows move the band over the rows and the headings that fold, Return opens the
+ * band's row or folds its heading, and Escape is the window's (it closes the panel, not the board).
  */
 import {
   type KeyboardEvent,
+  type PointerEvent,
   useEffect,
   useMemo,
   useRef,
@@ -23,12 +25,14 @@ import { isComing, type ReadingStore } from "../../shared/reading/store.ts";
 import { type StateSources, StateTag, threadStatus } from "../../shared/state/control.tsx";
 import type { Answers } from "../cards/store.ts";
 import { BoardBlank, NONE_NOTE } from "./blank.tsx";
-import { buildBoard, moved, OPEN_GROUPS, visible } from "./board.ts";
+import { buildBoard, moved, OPEN_GROUPS } from "./board.ts";
+import type { Folds } from "./folds.ts";
+import { HeadingWords } from "./heading.tsx";
 import { useHold } from "./hold.ts";
 import type { ReadMarks } from "./read-marks.ts";
 import { SessionRow } from "./row.tsx";
 import type { Row } from "./rows.ts";
-import { useBoard, useListing } from "./sessions.ts";
+import { type Section, useBoard, useListing } from "./sessions.ts";
 import "../../shared/components/spinner.css";
 import "../../thread/list.css";
 import "./board.css";
@@ -46,6 +50,49 @@ export function BoardHeader({ store }: { store: ReadingStore }) {
   );
 }
 
+/** A channel's heading in a group, round its words (`heading.tsx`). One that folds is a button as wide as the list. */
+function Heading({
+  section,
+  counting,
+  selected,
+  onPress,
+  onToggle,
+}: {
+  section: Section;
+  counting: boolean;
+  /** The band. */
+  selected: boolean;
+  /** The pointer goes down on it. */
+  onPress(event: PointerEvent): void;
+  onToggle(): void;
+}) {
+  const { key, fold } = section;
+  const words = <HeadingWords section={section} counting={counting} />;
+  return (
+    <h3 className="pd-board-place">
+      {fold ? (
+        <button
+          type="button"
+          className="pd-board-place-line"
+          aria-expanded={!fold.shut}
+          data-stop={key}
+          data-selected={selected || undefined}
+          onPointerDown={onPress}
+          onClick={onToggle}
+        >
+          <SideChevron folded={fold.shut} />
+          {words}
+        </button>
+      ) : (
+        <span className="pd-board-place-line">
+          <span className="pd-board-place-gap" />
+          {words}
+        </span>
+      )}
+    </h3>
+  );
+}
+
 /** What the board draws from and what a press on a row does. */
 export interface BoardProps {
   store: ReadingStore;
@@ -56,7 +103,9 @@ export interface BoardProps {
   states: StateSources;
   menu: Pick<HostApi, "popMenu">;
   marks: ReadMarks;
-  /** The `placeKey` of the thread the right column is on: its row is the band, and the rows are compact while it is open. */
+  /** The channels the owner folded or opened. */
+  folds: Folds;
+  /** The `placeKey` of the thread the right column is on: its row is the band and stays in sight under a fold, and the rows are compact while it is open. */
   chosen: string | undefined;
   /** The `placeKey` of the thread on screen: its row shows no dot. None under a panel or a card, where the thread is not read. */
   onScreen: string | undefined;
@@ -67,10 +116,18 @@ export interface BoardProps {
   /** The channel the sidebar lists first, which the empty board offers to go to. */
   first: Hex | undefined;
   onOpen(row: Row): void;
-  /** `#channel` on a row. */
-  onChannel(row: Row): void;
   onShow(channel: Hex): void;
 }
+
+/** What the band can stand on: a row, or a heading that folds. */
+type Stop = { key: string; row: Row } | { key: string; toggle(): void };
+
+/** The stops of `sections`, top to bottom: what is folded away is none. */
+const stopsOf = (sections: readonly Section[]): Stop[] =>
+  sections.flatMap(({ key, fold, rows }) => [
+    ...(fold ? [{ key, toggle: fold.toggle }] : []),
+    ...rows.map((row) => ({ key: row.place, row })),
+  ]);
 
 /** The sessions board: the rows of each group, `Done` folded until pressed, or the empty board; a spinner until its first go ends. */
 export function SessionsBoard({
@@ -80,29 +137,37 @@ export function SessionsBoard({
   states,
   menu,
   marks,
+  folds,
   chosen,
   onScreen,
   presence,
   online,
   first,
   onOpen,
-  onChannel,
   onShow,
 }: BoardProps) {
-  const sources = { reading: store, link: states.link, marks };
+  const sources = { reading: store, link: states.link, marks, folds };
   const board = useBoard(sources, presence, onScreen);
-  const { reading, look, blank, filling, counting, asking, done } = useListing(
+  const { reading, sections, blank, filling, counting, asking, done } = useListing(
     sources,
     board,
     online,
+    chosen,
   );
   const [picked, setPicked] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
-  const rows = visible(board, done.shown);
-  const places = rows.map((row) => row.place);
+  const groups = OPEN_GROUPS.map(({ group, title }) => ({
+    group,
+    title,
+    count: board[group].length,
+    sections: sections(group, board[group]),
+  }));
+  const doneSections = sections("done", done.rows);
+  const stops = stopsOf([...groups.flatMap((group) => group.sections), ...doneSections]);
+  const places = stops.map((stop) => stop.key);
   // Empty while the spinner or the empty board stands, as drawn.
   const answersHeld = useHold(blank === "loading" ? [] : board.waiting);
-  // A row the arrows moved to that leaves the screen is no selection: the band goes back to the panel's thread.
+  // A row or a heading the arrows moved to that leaves the screen is no selection: the band goes back to the panel's thread.
   if (picked !== undefined && !places.includes(picked)) setPicked(undefined);
   const selected = picked ?? chosen;
 
@@ -119,7 +184,7 @@ export function SessionsBoard({
   }, [chosen]);
   // Also when the list appears, after the spinner or the empty board: it was not there to take them. It takes them
   // from nothing, from the board and from the sidebar's entry that shows it: a button elsewhere, in the panel, keeps them.
-  const lists = !blank && rows.length > 0;
+  const lists = !blank && stops.length > 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `lists` is when to take them
   useEffect(() => {
     const active = document.activeElement;
@@ -133,8 +198,9 @@ export function SessionsBoard({
   });
   useEffect(() => {
     if (picked === undefined) return;
+    const stop = CSS.escape(picked);
     list.current
-      ?.querySelector(`[data-place="${CSS.escape(picked)}"]`)
+      ?.querySelector(`[data-place="${stop}"], [data-stop="${stop}"]`)
       ?.scrollIntoView({ block: "nearest" });
   }, [picked]);
 
@@ -150,12 +216,16 @@ export function SessionsBoard({
       event.preventDefault();
       setPicked(next);
     } else if (event.key === "Enter" && target === event.currentTarget && picked !== undefined) {
-      // A focused button of a row presses itself: Return here is the band's.
-      const row = rows.find((candidate) => candidate.place === picked);
-      if (!row) return;
+      // A focused button of a row or a heading presses itself: Return here is the band's.
+      const stop = stops.find((candidate) => candidate.key === picked);
+      if (!stop) return;
       event.preventDefault();
+      if ("toggle" in stop) {
+        stop.toggle();
+        return;
+      }
       setPicked(undefined);
-      onOpen(row);
+      onOpen(stop.row);
     }
   };
 
@@ -181,13 +251,13 @@ export function SessionsBoard({
   };
 
   let drawn = 0;
-  const drawRow = (row: Row) => (
+  const drawRow = (row: Row, { botOf }: Section) => (
     <SessionRow
       key={row.place}
       row={row}
+      place={{ grouped: true, bot: botOf(row) }}
       compact={chosen !== undefined}
       selected={selected === row.place}
-      look={look(row)}
       answers={answers}
       stop={stop}
       held={answersHeld}
@@ -207,30 +277,37 @@ export function SessionsBoard({
         setPicked(undefined);
         onOpen(row);
       }}
-      onChannel={() => onChannel(row)}
       onKeys={takeKeys}
     />
   );
-  const group = (title: string, shownRows: readonly Row[]) => {
-    if (shownRows.length === 0) return null;
-    const firstOf = drawn++ === 0;
-    return (
-      <section className="pd-board-group" key={title}>
-        <h2 className="pd-board-heading" data-first={firstOf || undefined}>
-          {title}
-          {counting ? <Counting /> : <span className="pd-board-count">{shownRows.length}</span>}
-        </h2>
-        <div className="pd-board-rows">{shownRows.map(drawRow)}</div>
-      </section>
-    );
+  // A press on a heading focuses nothing and the list takes the keyboard, as a press on a row's button does.
+  const pressHeading = (event: PointerEvent) => {
+    event.preventDefault();
+    takeKeys();
   };
+  const channels = (shown: readonly Section[]) =>
+    shown.map((section) => (
+      <div className="pd-board-channelrows" data-of={section.channel} key={section.channel}>
+        <Heading
+          section={section}
+          counting={counting}
+          selected={selected === section.key}
+          onPress={pressHeading}
+          onToggle={() => {
+            setPicked(undefined);
+            section.fold?.toggle();
+          }}
+        />
+        <div className="pd-board-rows">{section.rows.map((row) => drawRow(row, section))}</div>
+      </div>
+    ));
   const open = done.shown > 0;
   const spinner = <span className="pd-spinner" role="img" aria-label="Loading older sessions" />;
   const doneGroup = () => {
     if (!done.listed) return null;
     const firstOf = drawn++ === 0;
     return (
-      <section className="pd-board-group">
+      <section className="pd-board-group" data-group="done">
         <h2 className="pd-board-heading" data-first={firstOf || undefined}>
           <button
             type="button"
@@ -244,7 +321,7 @@ export function SessionsBoard({
         </h2>
         {open && (
           <>
-            <div className="pd-board-rows">{done.rows.map(drawRow)}</div>
+            {channels(doneSections)}
             {done.more ? (
               <div className="pd-board-more">
                 <button type="button" className="pd-board-link" onClick={done.grow}>
@@ -264,7 +341,19 @@ export function SessionsBoard({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the list holds the keyboard of the board, which is no control */}
       <div className="pd-board-list scroll" ref={list} tabIndex={-1} onKeyDown={keyed}>
         <div className="pd-board-content">
-          {OPEN_GROUPS.map(({ group: of, title }) => group(title, board[of]))}
+          {groups.map(({ group, title, count, sections }) => {
+            if (count === 0) return null;
+            const firstOf = drawn++ === 0;
+            return (
+              <section className="pd-board-group" data-group={group} key={group}>
+                <h2 className="pd-board-heading" data-first={firstOf || undefined}>
+                  {title}
+                  {counting ? <Counting /> : <span className="pd-board-count">{count}</span>}
+                </h2>
+                {channels(sections)}
+              </section>
+            );
+          })}
           {filling && (
             <div className="pd-board-filling">
               <span className="pd-spinner" role="img" aria-label="Loading sessions" />

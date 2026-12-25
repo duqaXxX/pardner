@@ -661,7 +661,7 @@ test("a label's pill is tinted with its own colour and stays readable in both th
       assert.ok(contrast >= 4.5, `${theme} ${name}: contrast ${contrast.toFixed(2)}`);
   }
   assert.equal(
-    await page.style(`${ROW} .pd-pill-waiting`, "background-color"),
+    await page.style(`${ROW} .pd-pill-pending`, "background-color"),
     await page.eval(`(() => { const e = document.createElement("i"); e.style.background = "var(--color-agent-soft)";
       document.body.append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c; })()`),
     "a status keeps its tone",

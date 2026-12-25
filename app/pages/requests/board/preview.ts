@@ -1,69 +1,14 @@
 /**
  * The one line preview of an answer, which an ended row of the sessions board says: the first paragraph
  * with a word, read as Markdown, its block and inline marks dropped. It is linear in the text, which a bot wrote, and what is parsed of a
- * paragraph is bounded by `PARAGRAPH_BYTES`.
+ * paragraph is bounded by `PARAGRAPH_BYTES` (`shared/paragraphs.ts`).
  */
-import { trimEnds } from "../../../../src/text.ts";
 import { parseBlocks } from "../../shared/markdown/block-parser.ts";
 import type { Block } from "../../shared/markdown/blocks.ts";
 import { inlineWords } from "../../shared/markdown/inline-parser.ts";
-import { LINE_END, SPACES } from "../../shared/text.ts";
+import { joinedLines, paragraphs } from "../../shared/paragraphs.ts";
 
-/** The UTF-8 bytes a paragraph keeps. */
-export const PARAGRAPH_BYTES = 2_000;
-
-const SOLID = /\P{White_Space}/u;
 const WORD = /[\p{L}\p{N}]/u;
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const UTF8 = new TextEncoder();
-
-/** The start of `line` that fits in `room` bytes, cut on a Character. */
-function fitting(line: string, room: number): string {
-  // A code unit is three bytes at most.
-  if (line.length * 3 <= room) return line;
-  let bytes = 0;
-  let end = 0;
-  // A code unit is one byte at least: what lies past `room + 1` of them cannot fit, and a Character that reaches there does not either.
-  for (const { segment, index } of GRAPHEMES.segment(line.slice(0, Math.max(room, 0) + 1))) {
-    bytes += UTF8.encode(segment).length;
-    if (bytes > room) break;
-    end = index + segment.length;
-  }
-  return line.slice(0, end);
-}
-
-function* lines(text: string): Generator<string> {
-  const ends = new RegExp(LINE_END, "g");
-  let from = 0;
-  for (let end = ends.exec(text); end; end = ends.exec(text)) {
-    yield text.slice(from, end.index);
-    from = ends.lastIndex;
-  }
-  yield text.slice(from);
-}
-
-/** The paragraphs of `markdown`: the lines between two blank ones joined by a line feed, each cut to `PARAGRAPH_BYTES`. Read lazily. */
-export function* paragraphs(markdown: string): Generator<string> {
-  let paragraph = "";
-  let bytes = 0;
-  // A line of the open paragraph was cut short: a later one joined after the words left out would read as if it followed them.
-  let cut = false;
-  for (const line of lines(markdown)) {
-    if (!SOLID.test(line)) {
-      if (paragraph) yield paragraph;
-      paragraph = "";
-      bytes = 0;
-      cut = false;
-    } else if (!cut && bytes < PARAGRAPH_BYTES) {
-      const joint = paragraph ? "\n" : "";
-      const kept = fitting(line, PARAGRAPH_BYTES - bytes - joint.length);
-      paragraph += joint + kept;
-      bytes += joint.length + UTF8.encode(kept).length;
-      cut = kept.length < line.length;
-    }
-  }
-  if (paragraph) yield paragraph;
-}
 
 function wordsOf(block: Block, definitions: ReadonlyMap<string, string>): readonly string[] {
   switch (block.type) {
@@ -88,13 +33,7 @@ function wordsOf(block: Block, definitions: ReadonlyMap<string, string>): readon
 export function preview(markdown: string): string | undefined {
   for (const paragraph of paragraphs(markdown)) {
     const { blocks, definitions } = parseBlocks(paragraph);
-    const said = blocks
-      .flatMap((block) => wordsOf(block, definitions))
-      .join("\n")
-      .split(LINE_END)
-      .map((line) => trimEnds(line, SPACES))
-      .filter(Boolean)
-      .join(" ");
+    const said = joinedLines(blocks.flatMap((block) => wordsOf(block, definitions)).join("\n"));
     if (WORD.test(said)) return said;
   }
   return undefined;

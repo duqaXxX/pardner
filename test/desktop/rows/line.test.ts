@@ -659,7 +659,7 @@ test("a line's state is its time alone, and a word where the time does not say i
   assert.deepEqual(lineStateWords(line, { is: "running", since: 0 }, 5000), { time: "5s" });
   assert.equal(lineStateWords(line, { is: "running" }, 66_000), undefined);
   assert.deepEqual(lineStateWords(line, { is: "waiting" }, 0), {
-    word: { text: "Waiting for you", tone: "agent" },
+    word: { text: "Waiting for you", tone: "waiting" },
   });
   assert.deepEqual(lineStateWords(line, { is: "interrupted" }, 0), {
     word: { text: "Interrupted", tone: "muted" },

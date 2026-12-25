@@ -13,6 +13,7 @@ import { Dot } from "../shared/components/dot.tsx";
 import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
 import { Cross, Ellipsis, Search } from "../shared/icons.tsx";
+import { usePopoverNames } from "../shared/popover-names.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
 import type { BotProfile } from "../shared/reading/reading.ts";
@@ -28,13 +29,7 @@ import {
 } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
 import { menuPoint } from "../sidebar/keys.ts";
-import {
-  NoteButton,
-  NotePopover,
-  type NoteSources,
-  usePopoverNames,
-  useThreadNote,
-} from "./note.tsx";
+import { NoteButton, NotePopover, type NoteSources, useThreadNote } from "./note.tsx";
 import "../shared/usage/fact-values.css";
 import "./head.css";
 
@@ -202,7 +197,10 @@ export function ThreadHead({
   onClose?: (() => void) | undefined;
   /** The close button's name where it closes more than the thread, as in the viewer's card. */
   closeLabel?: string | undefined;
-  /** The sessions board's panel names the thread's channel, which may not be the one shown: the button leaves the board for it. */
+  /**
+   * The way to the thread's channel, at its message, where the channel may not be on screen: on the sessions board's panel and in a
+   * thread's own window.
+   */
   goTo?: { name: string; onGo(): void };
   /** The menu's `Detach`, which gives the thread a window of its own (#115): the main window's alone, whose menu then always shows. */
   onDetach?: (() => void) | undefined;
@@ -228,7 +226,7 @@ export function ThreadHead({
     return bot === undefined ? undefined : store.snapshot().reading.profiles.get(bot);
   });
   const note = useThreadNote(store, notes, channel, key);
-  const popover = usePopoverNames();
+  const popover = usePopoverNames("note");
   if (!thread) return null;
   const title = shownSessionTitle(thread);
   // A note is written on a thread whose opening message is held, and never over one that did not read here: a field open when it locks stays.
@@ -254,7 +252,7 @@ export function ThreadHead({
   const buttons = (
     <>
       {goTo && (
-        <button type="button" className="pd-thread-go" onClick={goTo.onGo}>
+        <button type="button" className="pd-thread-go pd-one-line" onClick={goTo.onGo}>
           Go to <bdi>{goTo.name}</bdi>
         </button>
       )}

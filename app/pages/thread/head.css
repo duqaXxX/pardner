@@ -29,7 +29,9 @@
   margin-left: auto;
 }
 
+/* Where a head lets it shrink, the channel's name is cut (`pd-one-line`). */
 .pd-thread-go {
+  min-width: 0;
   height: 26px;
   padding: 0 10px;
   border: 0;
@@ -38,7 +40,6 @@
   color: var(--color-brand-text);
   font-size: 12px;
   font-weight: 600;
-  white-space: nowrap;
 }
 
 /* Under the right column's selector the title and the data are the head's two muted lines. */
@@ -90,10 +91,7 @@
 /* A narrow column cuts `Go to` before the buttons. Its padding goes too: the search, the `ⓘ`, the `…` and close take 144px with their gaps,
    which at the least width leaves it less than the padding. */
 .pd-panel-head-actions > .pd-thread-go {
-  min-width: 0;
-  overflow: hidden;
   padding: 0 clamp(0px, calc((100% - 144px) / 2), 10px);
-  text-overflow: ellipsis;
 }
 
 /* One line: the branch is cut first, the context and the tokens stay whole at the right. */

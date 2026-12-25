@@ -137,7 +137,10 @@ test("each window has the size its kind names, the composer a share of the main 
 test("a page of a kind is refused what only another kind may send", () => {
   for (const [kind, window] of Object.entries(live.opened)) {
     assert.match(window.appInfo.error ?? "", /refused: app:info \(not allowed\)/, kind);
-    const may = (WINDOWS[kind as WindowKind].may as readonly string[]).includes("window:show-main");
+    // A thread's window may ask it for its own thread's conversation alone, which the scenario's bare `{}` is not.
+    const may =
+      (WINDOWS[kind as WindowKind].may as readonly string[]).includes("window:show-main") &&
+      kind !== "thread";
     assert.equal(window.showMain.error === undefined, may, kind);
   }
 });

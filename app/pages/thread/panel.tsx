@@ -65,7 +65,7 @@ export function ThreadPanel({
   onClose?: () => void;
   /** Its name, when not `Close the thread`. */
   closeLabel?: string;
-  /** The head's `Go to #channel`, drawn only on the sessions board. */
+  /** The head's `Go to #channel`, drawn on the sessions board and in a thread's own window. */
   goTo?: { name: string; onGo(): void };
   /** The head menu's `Detach` (#115), given by the main window alone. */
   onDetach?: () => void;

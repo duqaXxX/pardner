@@ -319,7 +319,7 @@ test("before the answer the header is the list's copy, and a lone card has none"
     ["Open", "In progress", "bug", "ui"],
   );
   assert.deepEqual(line?.pills.slice(1), [
-    { text: "In progress", tone: "waiting" },
+    { text: "In progress", tone: "pending" },
     { text: "bug", tone: "neutral", color: "d73a4a" },
     { text: "ui", tone: "neutral" },
   ]);

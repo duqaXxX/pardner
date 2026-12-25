@@ -27,6 +27,9 @@ export const entries = memo(raw.entries);
 /** The thread's open lines, oldest first, the same array for the same thread: read it, never write it. */
 export const openLines = memo(raw.openLines);
 
+/** The open lines that are tasks, the agents and commands a session's lists name. */
+export const openTasks = (thread: Thread) => openLines(thread).filter((line) => line.fields.task);
+
 /** The prompts of the thread that wait behind a running one, the same set for the same thread: read it, never write it. */
 export const queued = memo(raw.queued);
 

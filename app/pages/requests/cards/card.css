@@ -1,5 +1,5 @@
 /*
- * A request's card: its frame is the request's of `thread/list.css` (`.pd-request`, the agent's colours while it is open).
+ * A request's card: its frame is the request's of `thread/list.css` (`.pd-request`, the waiting red while it is open).
  */
 .pd-card {
   gap: var(--space-gap);
@@ -59,7 +59,7 @@
 }
 
 .pd-card-line[data-waiting] {
-  color: var(--color-agent-text);
+  color: var(--color-wait-text);
 }
 
 .pd-card-note {
@@ -94,7 +94,7 @@
 
 .pd-card-more {
   align-self: flex-start;
-  color: var(--color-agent-text);
+  color: var(--color-wait-text);
   font-size: 12px;
   font-weight: 500;
 }
@@ -137,7 +137,7 @@
 }
 
 .pd-card-option[aria-checked="true"] svg {
-  color: var(--color-agent-text);
+  color: var(--color-wait-text);
   stroke: currentColor;
 }
 

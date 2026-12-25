@@ -27,6 +27,7 @@ import { SessionsEntry } from "../requests/board/entry.tsx";
 import { BoardHeader, SessionsBoard } from "../requests/board/view.tsx";
 import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { channelAsk } from "../shared/deletion/offer.ts";
+import { keptChannels, pairingOver } from "../shared/kept-channels.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { useReadingValue } from "../shared/reading/use-reading.ts";
 import { stateView } from "../shared/state/state.ts";
@@ -54,7 +55,7 @@ import { usePairingEnd, usePairingScope, usePanelsLife } from "./pairing-scope.t
 import { ResultsHeader } from "./results/header.tsx";
 import { ResultsList } from "./results/list.tsx";
 import { RightColumn } from "./right-column.tsx";
-import type { Shell } from "./state.ts";
+import type { Shell, ThreadChoice } from "./state.ts";
 import { useUnread } from "./unread.ts";
 import "./shell.css";
 
@@ -74,14 +75,16 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     githubRepositories,
     openUsage,
   } = useSyncExternalStore(layout.subscribe, layout.get);
-  // A picked repository goes with its channel once that is deleted, and every one with the pairing.
+  // A picked repository and a fold of the sessions board go with their channel once that is deleted, and every one with the pairing.
   const erased = useReadingValue(reading, (state) => state.erased);
-  const unpaired = link.phase.is === "unpaired" || link.phase.is === "removed";
+  const phase = link.phase.is;
+  const unpaired = pairingOver(phase);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the settings may be read after the pairing is known to be over
-  useEffect(
-    () => layout.keepPicks((channel) => !unpaired && !erased.has(channel)),
-    [layout, githubRepositories, erased, unpaired],
-  );
+  useEffect(() => {
+    const keep = keptChannels(phase, erased);
+    layout.keepPicks(keep);
+    shell.folds.keep(keep);
+  }, [layout, shell.folds, githubRepositories, erased, phase]);
   // And a usage box left open goes with the pairing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the settings may be read after the pairing is known to be over
   useEffect(() => {
@@ -123,7 +126,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   useEffect(() => openSent.screen(onBoard ? undefined : shown), [openSent, shown, onBoard]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
   const { threadWindows } = shell;
-  // A thread opened from the board, from a search result or by `#channel` is shown by its channel: its state is ticked there.
+  // A thread opened from the board, from a search result, by `Go to #channel` or by the menu bar panel's `#channel` is shown by its
+  // channel: its state is ticked there.
   const unhide = useCallback(
     ({ channel, root }: { channel: Hex; root: string }): boolean => {
       const held = reading.snapshot().reading.channels.get(channel);
@@ -137,6 +141,13 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     [reading, layout, stateFilters, link.channels],
   );
   useChannelReveal({ target: link.target, reading, setOnBoard, reveal: shell.reveal, unhide });
+  /** The thread head's `Go to #channel` on the board: the channel at the session's message, one its filter hides shown too. */
+  const goToChannel = (held: ThreadChoice) => {
+    unhide(held);
+    choose(held.channel);
+    setOnBoard(false);
+    shell.reveal.to(held);
+  };
   useOpening({
     search,
     opening: listed.opening,
@@ -354,8 +365,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 at={at}
                 side={column}
                 onBoard={onBoard}
-                choose={choose}
-                setOnBoard={setOnBoard}
+                onGoTo={goToChannel}
                 onUse={openSent.cancel}
                 target={target}
                 onAgent={setAgentShown}
@@ -388,6 +398,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               answers={answers}
               stop={composers.stop}
               marks={shell.marks}
+              folds={shell.folds}
               chosen={column === undefined ? undefined : placed}
               onScreen={onScreen ? placed : undefined}
               presence={presence}
@@ -396,13 +407,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               onOpen={(row) => {
                 unhide({ channel: row.channel, root: row.thread });
                 thread.choose({ channel: row.channel, root: row.thread });
-              }}
-              onChannel={(row) => {
-                unhide({ channel: row.channel, root: row.thread });
-                thread.chooseInChannel({ channel: row.channel, root: row.thread });
-                choose(row.channel);
-                setOnBoard(false);
-                shell.reveal.to({ channel: row.channel, root: row.thread });
               }}
               onShow={(id) => {
                 choose(id);
@@ -428,6 +432,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               files={files}
               opens={opens}
               onOpenThread={thread.choose}
+              onOpenTask={thread.choose}
               onOpenReply={openReply}
               pages={pages}
               reveal={shell.reveal}

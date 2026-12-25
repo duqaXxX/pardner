@@ -1,7 +1,8 @@
 /**
  * A thread's summary under the message that opened it: one button of the bot's mark, the dot of an unread reply, the replies, the last reply
- * and the state word. The session's title is not drawn here: the message above is drawn as it (`titled.tsx`). A screen reader hears it, as
- * the name of the thread the button opens.
+ * and the state word; in a window that opens a task's line, `Running` is a button of its own beside it, with its list (`running.tsx`). The
+ * session's title is not drawn here: the message above is drawn as it (`titled.tsx`). A screen reader hears it, as the name of the thread
+ * the button opens.
  */
 import { Avatar } from "../shared/avatar.tsx";
 import { Dot } from "../shared/components/dot.tsx";
@@ -13,9 +14,10 @@ import {
   repliesWords,
   statePill,
 } from "../shared/reading/naming.ts";
-import { type Thread, threadState } from "../shared/reading/thread.ts";
+import { type Thread, threadState, type WorkLine } from "../shared/reading/thread.ts";
 import type { Sender } from "../shared/rows/sender.ts";
 import { spokenSummary } from "./model.ts";
+import { Running } from "./running.tsx";
 
 export function Summary({
   thread,
@@ -23,7 +25,9 @@ export function Summary({
   away,
   open,
   unread,
+  folder,
   onOpen,
+  onTask,
 }: {
   thread: Thread;
   /** The session's bot; a thread between people has none, and so no state to write. */
@@ -34,29 +38,37 @@ export function Summary({
   open: boolean;
   /** The session has a reply not read. */
   unread: boolean;
+  /** The folder the channel is bound to for the session's bot. */
+  folder: string | undefined;
   onOpen(): void;
+  /** Opens the thread at a task's line; without it `Running` is a word of the summary alone. */
+  onTask?: ((line: WorkLine) => void) | undefined;
 }) {
   const last = lastReplyWords(thread);
   const state = threadState(thread);
   const word = bot && (away ? OFFLINE_STATE : statePill(state));
+  const lists = bot && !away && state === "running" ? onTask : undefined;
   return (
-    <button
-      type="button"
-      className="pd-summary"
-      aria-label={spokenSummary(thread, bot?.name, away, unread)}
-      aria-current={open || undefined}
-      onClick={onOpen}
-    >
-      {bot && <Avatar name={bot.markName} pictures={bot.pictures} bot size={18} />}
-      {unread && <Dot />}
-      <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
-      {last !== undefined && <span className="pd-summary-last">{last}</span>}
-      {word !== undefined && (
-        <Pill tone={state === "waiting" ? "waiting" : away ? "neutral" : "good"}>
-          {state === "waiting" && <Dot waiting />}
-          {word}
-        </Pill>
-      )}
-    </button>
+    <>
+      <button
+        type="button"
+        className="pd-summary"
+        aria-label={spokenSummary(thread, bot?.name, away, unread)}
+        aria-current={open || undefined}
+        onClick={onOpen}
+      >
+        {bot && <Avatar name={bot.markName} pictures={bot.pictures} bot size={18} />}
+        {unread && <Dot />}
+        <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
+        {last !== undefined && <span className="pd-summary-last">{last}</span>}
+        {word !== undefined && !lists && (
+          <Pill tone={state === "waiting" ? "wait" : away ? "neutral" : "running"}>
+            {state === "waiting" && <Dot waiting />}
+            {word}
+          </Pill>
+        )}
+      </button>
+      {lists && <Running thread={thread} folder={folder} onOpen={onOpen} onTask={lists} />}
+    </>
   );
 }

@@ -61,9 +61,11 @@ The panel shows a spinner in place of its numbers meanwhile.
   press that opens a window closes it.
 - The panel is 290 points wide. Its head says `Pardner` and, on a line under it, how many sessions wait and run. Under
   the head are the rows of the [sessions board](desktop-requests.md) in `Waiting for you` and `Running`, and the usage
-  boxes, all in the colours of the app's sidebar. The list scrolls past 440 points.
+  boxes, all in the colours of the app's sidebar. As on the board, a session that waits for you is marked in red and the
+  turning arc of a running one is amber. The list scrolls past 440 points.
 - A row is three lines, in text a point smaller than the board's: the title with the time, the channel and the bot
   with `Stop` at the right, and what the session does or asks across the whole line, which stays empty when there is nothing.
+  The time of a row that waits or is queued is a time of day, as on the board.
 - A row with a request to approve answers with `Allow` or `Deny`, `Run` or `Don’t run`, on a last line, with `Stop`
   after them; where the row says what it leaves out of a command or a file, those take a line more. Every row has `Stop`, except a running one whose bot is offline, which says `Bot offline` as on the board.
   A press on a command shows the whole card in the row. As on the board, a row says what of the request it does not

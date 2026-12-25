@@ -1,7 +1,7 @@
 /** This machine's settings as the pages see them, and as a change merges into them. */
 import { serial } from "../../src/serial.ts";
 import { isRecord } from "../../src/values.ts";
-import { type ArgOf, MAX_MARKS, type Prefs, REQUESTS } from "../host-interface.ts";
+import { type ArgOf, MAX_FOLDS, MAX_MARKS, type Prefs, REQUESTS } from "../host-interface.ts";
 import { defined } from "../same-value.ts";
 import { text } from "../shape.ts";
 import { Refusal, type Router } from "./router.ts";
@@ -29,7 +29,10 @@ const notified = text(1024);
 
 export interface PrefsStore {
   get(): Promise<Prefs>;
-  /** Merges the change into the settings (the columns one width at a time, the read marks thread by thread), writes the file and answers the result. */
+  /**
+   * Merges the change into the settings (the columns one width at a time, the read marks thread by thread, the board's folds channel by
+   * channel), writes the file and answers the result.
+   */
   set(change: PrefsChange): Promise<Prefs>;
 }
 
@@ -49,11 +52,27 @@ const mergedRead = (held: Read | undefined, change: Read): Read => {
   return { floor, marks: Object.fromEntries(newestFirst.filter(([, time]) => time > floor)) };
 };
 
+type Folds = NonNullable<Prefs["folds"]>;
+
+/**
+ * The folds held with each channel of `change` put last, or removed when its entry is empty, so that the one pressed longest ago is
+ * first: past `MAX_FOLDS` (a file past it gives the defaults at the next start) those go.
+ */
+const mergedFolds = (held: Folds | undefined, change: Folds): Folds => {
+  const folds = new Map(Object.entries(held ?? {}));
+  for (const [channel, fold] of Object.entries(change)) {
+    folds.delete(channel);
+    if (fold.folded || fold.openInActive) folds.set(channel, fold);
+  }
+  return Object.fromEntries([...folds].slice(-MAX_FOLDS));
+};
+
 const merge = (base: Prefs, change: PrefsChange): Prefs => ({
   ...base,
   ...defined(change),
   columns: { ...base.columns, ...defined(change.columns ?? {}) },
   ...(change.read && { read: mergedRead(base.read, change.read) }),
+  ...(change.folds && { folds: mergedFolds(base.folds, change.folds) }),
   ...(change.stateFilters && { stateFilters: { ...base.stateFilters, ...change.stateFilters } }),
 });
 

@@ -59,10 +59,11 @@ The functions of this page:
   window, and any number of threads can have one. The first window opens 640 wide and as high as the main window, can be
   made as small as 320 by 400, and is listed in the Window menu. It has no title bar: the traffic lights stand over
   the first row of the thread's head, which is 46 points high, shows the session's title and, in a lighter type, the
-  channel and the bot, and moves the window. In a window of one thread a grip of six dots stands before the title: it is
-  not part of the move, and drags the thread onto another thread window to join it as a tab (see
-  [Thread tabs](desktop-thread-tabs.md)). In a narrow window the channel and the bot are cut first, then the
-  title. The window's own title, which the Window menu lists, is the session's title, the channel and the bot; a
+  channel and the bot, and moves the window. In a window of one thread the grip of six dots before the title drags the
+  thread, not the window, to join it to another as a [tab](desktop-thread-tabs.md). The head always has
+  `Go to #channel`: the main window shows the channel at the thread's message, a `Done` thread's too, and the thread
+  keeps its window. In a narrow window the channel and the bot are cut first, then the title; `Go to` cuts a long
+  name. The window's own title, which the Window menu lists, is the session's title, the channel and the bot; a
   session title longer than 80 characters is cut there.
 - The window does what the column does: the head with its status and note, the replies, requests, the activity row with Stop and
   its tasks, and [the composer](desktop-composer.md). Its head has no magnifier and no close button. Its `…`
@@ -84,11 +85,11 @@ The functions of this page:
   that are minimised, in full screen, zoomed or on another screen. It does nothing when the windows left are not two to
   four or a tile would be below 320 by 400: on a screen about 800 points high, a grid of four may be too short, and then the item
   does nothing for four windows there. A window in the tiles counts as placed: it is the size the next new window takes.
-- A thread window can hold several threads as tabs of one window, with a strip over the thread and a drag of each tab, as
-  [thread windows as tabs](desktop-thread-tabs.md) describes. `Arrange Thread Windows` counts windows, not tabs.
+- A thread window can hold several threads as tabs of one window, as
+  [thread windows as tabs](desktop-thread-tabs.md) describes.
 - Opening a detached thread raises its window: from its summary, its row on the sessions board, a search result,
-  which also scrolls the window to the row and marks it, a notification and the menu bar panel. The board's and the
-  menu bar panel's `#channel` show the channel in the main window and leave the thread where it is.
+  which also scrolls the window to the row and marks it, a notification and the menu bar panel. The menu bar
+  panel's `#channel` shows the channel in the main window and leaves the thread where it is.
 - `Attach` in the window's `…` menu puts the thread back in the column and brings the main window forward. The red button
   and Command-W do the same while the main window is open or minimised; with the main window closed they only close
   the window. What was typed in the composer is there in the column. The scroll position, the open folds, choices on a
@@ -97,7 +98,7 @@ The functions of this page:
   thread in a window that has no focus does not count as read: it keeps its dot until you click that window.
 - A window whose thread waits for the owner's answer to a request, or holds a reply not read once its turn is over while it does
   not count as read, leads its title with `● `, which the Window menu and Mission Control show. A dot before the title in the
-  head marks the same thing, since the window has no title bar to draw it: amber for a request that waits, blue for a reply not
+  head marks the same thing, since the window has no title bar to draw it: red for a request that waits, blue for a reply not
   read, as in the channel and on the sessions board. A reply that arrives in a window you are using is read at once and marks
   nothing, and a turn that is still running marks nothing. The mark adds no notification.
 - The window closes when its thread or channel is deleted, when the pairing ends and when you close the main window.
@@ -257,12 +258,12 @@ The functions of this page:
 - Test suite: `test/desktop/rows/turn.test.ts`, `test/desktop/thread/turn-column.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: Not run yet. In the built app, in light and dark, ask for a turn with two texts, a command that fails, a command that needs your approval and one that runs `sleep 20`: the line runs from under the avatar through the whole turn, a red triangle, an amber dot and a spinner stand on it beside their rows, and pointing at a text shows its time
+- By hand: Not run yet. In the built app, in light and dark, ask for a turn with two texts, a command that fails, a command that needs your approval and one that runs `sleep 20`: the line runs from under the avatar through the whole turn, a red triangle, a red dot and a spinner stand on it beside their rows, and pointing at a text shows its time
 
 ### Details
 
 - A thin line runs from under the bot's avatar down through every row of its turn.
-- Three marks stand on the line: a red triangle beside a summary line that holds a failed step, an amber dot beside a
+- Three marks stand on the line: a red triangle beside a summary line that holds a failed step, a red dot beside a
   request that waits for your answer, and a spinner beside the step that runs.
 - Pointing at a text of the bot shows, under the avatar's column, the time it was sent, without AM or PM. The
   time's tooltip holds the date and the whole time. A bot's notice has none.
@@ -346,7 +347,7 @@ The functions of this page:
   removed in Devices meanwhile, or if the app restarts or reconnects from scratch while it waits. A new prompt the bot
   takes meanwhile gets the notification of its own turn instead.
 - With tasks, a click on those words lists each open task with its name and `Running · 12s`, counted each second.
-  A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
+  An agent shows its type, or `Agent`, over its task. A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
   list alone.
 
 ## The Electron app shows a hook that failed under the call or the agent it ran for
