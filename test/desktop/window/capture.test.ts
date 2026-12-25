@@ -99,8 +99,8 @@ test("an image and the HTML of each page are left, under names the pinned upload
     join(folder, files.find((file) => file.endsWith(".html")) ?? ""),
     "utf8",
   );
-  const whole = title.replace("\n", " ");
-  assert.equal(html.split("\n")[0], `<!-- ${whole.replace("-->", "- ->")} -->`);
+  const whole = title.replaceAll("\n", " ");
+  assert.equal(html.split("\n")[0], `<!-- ${whole.replaceAll("-->", "- ->")} -->`);
   assert.ok(html.endsWith("\n<html>the page</html>"));
   assert.equal(lines(folder).length, 2, "one line for each page");
   for (const line of lines(folder)) {
