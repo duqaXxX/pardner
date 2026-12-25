@@ -27,6 +27,7 @@ import {
   signedBy,
   signedDeletion,
 } from "../relay/world.ts";
+import { copyKept, idList } from "../support/records.ts";
 import {
   historySeal,
   kinds,
@@ -210,7 +211,7 @@ test("an item at a position where the device holds another, or a relay that ends
   const kept = first.r.kept;
   const head = kept.head;
   assert.ok(head);
-  const stored = structuredClone(kept);
+  const stored = copyKept(kept);
   // The relay put back to before its last item, and another item takes that position.
   s.wire.items.pop();
   s.wire.put(4, prompt(s, { id: s.epochs.at(-1)?.id as Uint8Array, key: fill(1) }, fill(8, 16)));
@@ -247,7 +248,7 @@ test("a relay behind, where an item sent again lands at the position it had and 
   const q = prompt(s, epoch, fill(9, 16), 2);
   s.wire.put(4, p);
   s.wire.put(4, q);
-  const stored = structuredClone(read(s).r.kept);
+  const stored = copyKept(read(s).r.kept);
   s.wire.items.splice(-2); // back to the copy
   s.wire.put(4, prompt(s, epoch, fill(10, 16), 3)); // another takes P's position
   s.wire.put(4, p); // P's bytes take the next one
@@ -263,7 +264,7 @@ test("a result 0 means the relay holds the head: the difference lies past it and
     const s = scene();
     s.epoch();
     s.wire.put(4, prompt(s, { id: s.epochs.at(-1)?.id as Uint8Array, key: fill(1) }));
-    const stored = structuredClone(read(s).r.kept);
+    const stored = copyKept(read(s).r.kept);
     s.wire.items.pop();
     return { s, stored };
   };
@@ -437,11 +438,11 @@ test("RD 6.3, M3: a push that arrives after the device read further is compared,
   play(r, s.wire.push(at)); // a later read reaches both
   const cursor = r.cursor;
   const head = r.kept.head;
-  const record = [...r.kept.ids];
+  const record = idList(r.kept.ids);
   const outs = play(r, old);
   assert.equal(r.cursor, cursor, "no item taken twice");
   assert.deepEqual(r.kept.head, head, "the head of an older push does not lower it");
-  assert.deepEqual(r.kept.ids, record);
+  assert.deepEqual(idList(r.kept.ids), record);
   assert.deepEqual(outs, []);
   assert.equal(r.state, "rest", "it does not leave rest for what it already read");
 });
@@ -451,7 +452,7 @@ test("RD 6.3, M3: a push that differs from what the device read at a position is
   const epoch = s.epoch();
   s.wire.put(4, prompt(s, epoch));
   const r = read(s).r;
-  const record = [...r.kept.ids];
+  const record = idList(r.kept.ids);
   const last = s.wire.items.length - 1;
   const lie = {
     type: "item" as const,
@@ -461,7 +462,7 @@ test("RD 6.3, M3: a push that differs from what the device read at a position is
   };
   const outs = r.take(lie);
   assert.deepEqual(kinds(outs), ["give-back"]);
-  assert.deepEqual(r.kept.ids, record);
+  assert.deepEqual(idList(r.kept.ids), record);
   assert.equal(r.kept.putBack, false);
 });
 
@@ -478,7 +479,7 @@ test("RD 6.3, M3: a push that would leave a gap is left to a read, once, and an 
   assert.deepEqual(r.take(second), [{ do: "read", from: cursor }]);
   assert.deepEqual(r.take(head), [], "asked once");
   assert.equal(r.cursor, cursor);
-  assert.equal(r.kept.ids[cursor], undefined);
+  assert.equal(r.kept.ids.length, cursor);
   // The read the caller sent answers: nothing was lost.
   const outs = play(r, s.wire.read(cursor));
   assert.equal(outs.filter((o) => o.do === "message").length, 2);
@@ -604,7 +605,7 @@ test("an epoch entry at the heads of what precedes it faults nothing after a rem
   play(light, [s.wire.served(), ...s.wire.readLight()]);
   assert.equal(light.state, "rest");
   s.wire.incarnation = fill(9, 16);
-  const again = new Reading(s.who, structuredClone(whole.kept));
+  const again = new Reading(s.who, copyKept(whole.kept));
   assert.deepEqual(play(again, [s.wire.served(), ...s.wire.read()]).at(-1), {
     do: "rest",
     first: true,
@@ -614,7 +615,7 @@ test("an epoch entry at the heads of what precedes it faults nothing after a rem
 test("a result 1 to a give-back is put back, as the model's sync does for any answer but accepted", () => {
   const s = scene();
   s.epoch();
-  const r = new Reading(s.who, structuredClone(read(s).r.kept));
+  const r = new Reading(s.who, copyKept(read(s).r.kept));
   s.wire.items.pop();
   play(r, [s.wire.served(), ...s.wire.read()]);
   assert.deepEqual(r.gaveBack(1), [{ do: "put-back" }]);

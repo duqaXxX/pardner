@@ -40,6 +40,33 @@ test("a row made covered by a thread a caller names is asked again, so its answe
   assert.deepEqual(deleted.owed(channel), [answer]);
 });
 
+// The sweep skips a row none of whose names starts as a covered one does: each of the three must be asked.
+for (const [what, row, thread] of [
+  ["its re", ref(bot, 2), undefined],
+  ["its re's answer name", { device: alice, name: answerName(platform, ref(bot, 2)) }, undefined],
+  ["its thread", ref(alice, 9), ref(bot, 2)],
+] as const)
+  test(`an own message read before a dropped line of the outbox that it names by ${what} is owed`, () => {
+    const deleted = new Deleted(platform, []);
+    const [root, line, own] = [ref(alice, 1), ref(bot, 2), ref(bot, 3)];
+    deleted.note(channel, { sender: own.device, name: own.name, re: row }, true, thread);
+    deleted.add(
+      channel,
+      {
+        channel,
+        signerPerson: alice,
+        signer: alice,
+        name: fill(8, 16),
+        scope: "messages",
+        targets: [root],
+      },
+      () => true,
+    );
+    assert.deepEqual(deleted.owed(channel), []);
+    assert.equal(deleted.covers(channel, { sender: line.device, name: line.name, re: root }), true);
+    assert.deepEqual(deleted.owed(channel), [own]);
+  });
+
 test("a name kept twice is fed once, and a channel deleted whole drops the names fed in it [unit 3 row 19]", () => {
   const fed: Fed[] = [];
   const deleted = new Deleted(platform, fed);

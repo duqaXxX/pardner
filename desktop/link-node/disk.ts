@@ -8,7 +8,6 @@ import {
   existsSync,
   fstatSync,
   fsyncSync,
-  ftruncateSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -23,6 +22,7 @@ import type { Disk } from "../../app/link/host.ts";
 import { RenamedOnly } from "../../src/platform-js/key-files.ts";
 import { writeFileAtomic } from "../../src/platform-node/key-file.ts";
 import { writeAll } from "../../src/platform-node/write-all.ts";
+import { type WriteAtFailed, writeAt } from "../../src/platform-node/write-at.ts";
 
 // `O_EXLOCK` of macOS's `open(2)`, as `src/core/lock.ts` takes it: `flock(LOCK_EX | LOCK_NB)` on the
 // descriptor, which the kernel drops when the process dies. Node has no `flock`.
@@ -173,26 +173,11 @@ export function nodeDisk(owner: number | undefined = process.getuid?.()): Disk {
       return { is: "ok" };
     },
     writeAt(path, offset, bytes) {
-      let fd: number;
       try {
-        fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+        return { is: writeAt(path, offset, bytes) };
       } catch (error) {
-        return { ...failed(error), step: "open" };
-      }
-      try {
-        if (fstatSync(fd).size < offset) return { is: "past-end" };
-        writeAll(fd, bytes, offset);
-        fsyncSync(fd);
-        const end = offset + bytes.length;
-        if (fstatSync(fd).size > end) {
-          ftruncateSync(fd, end);
-          fsyncSync(fd);
-        }
-        return { is: "ok" };
-      } catch (error) {
-        return { ...failed(error), step: "write" };
-      } finally {
-        closeSync(fd);
+        const { step, cause } = error as WriteAtFailed;
+        return { ...failed(cause), step };
       }
     },
     remove(path) {

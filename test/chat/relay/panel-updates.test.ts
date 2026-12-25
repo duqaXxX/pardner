@@ -55,7 +55,7 @@ test("an updates read is served with no about, and answered as updates.json", as
     JSON.parse(Buffer.from(a.draft.files?.[0]?.bytes ?? []).toString()),
     wire(STATE),
   );
-  assert.equal(r.store.saved.decided.size, 1, "decided in the write of the answer");
+  assert.equal(r.decisions.size, 1, "decided in the write of the answer");
 });
 
 test("a state that is blocked is a state, not the core's refusal sentence", async () => {

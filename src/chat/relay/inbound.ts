@@ -9,7 +9,7 @@ import type { ImageLimits, PromptContent } from "../../agent/seam.ts";
 import { texts } from "../../core/port.ts";
 import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
 import { defaultsOf, startOf } from "../../protocol/bot-state.ts";
-import { bytesEqual, jsonObject } from "../../protocol/bytes.ts";
+import { ascii, bytesEqual, jsonObject } from "../../protocol/bytes.ts";
 import { activeDevices, idKey, type LoggedEntry } from "../../protocol/device-log.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { type FieldSlot, fieldSlot, readField, settingsOf } from "../../protocol/fields.ts";
@@ -62,7 +62,7 @@ import { fromHex, idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
 import { type FileSent, isListPanel, listRefusedText, type Outbox, refusedText } from "./outbox.ts";
-import type { Store } from "./store.ts";
+import type { Appending, Store } from "./store.ts";
 import { type Owner, ownerAlone } from "./turn-end.ts";
 
 /** A request the bot wrote and waits on: the core's id for it, its thread and the type its answer must have. */
@@ -305,7 +305,7 @@ export class Inbound {
       options.self,
       options.store.saved.incarnation ?? new Uint8Array(16),
       options.run,
-      new Map(options.store.saved.decided),
+      options.store.lists.decided,
     );
   }
 
@@ -681,9 +681,7 @@ export class Inbound {
   #stored = (e: Error) => this.#o.log(`relay: the store did not write: ${e.message}`);
 
   #persist(): Promise<void> {
-    return this.#o.store.change((s) => {
-      s.decided = new Map(this.#reader.decided);
-    });
+    return this.#o.store.change((_, lists) => lists.decide(this.#reader.changes));
   }
 
   #queue(channel: Bytes | undefined, notices: Notice[]): void {
@@ -825,7 +823,7 @@ export class Inbound {
 
   /** The name of the request a `waiting` key holds: the key is the bot's device and the name, each as `refKey` writes it. */
   #nameOf(key: string): Bytes {
-    return Uint8Array.from(key.slice(this.#o.self.length), (c) => c.charCodeAt(0));
+    return ascii(key.slice(this.#o.self.length));
   }
 
   /** The threads of `channel` whose session works on what a deletion covers: a prompt handed on and not answered or its answer, or a request waiting for the owner. */
@@ -1224,9 +1222,9 @@ export class Inbound {
         : undefined;
     const at = { channel: toHex(channel), thread };
     // The answer and the decision are one write: a crash between them would leave an answered prompt undecided.
-    const also = (saved: Store["saved"]) => {
+    const also = (lists: Appending) => {
       this.#reader.answered(run.ref);
-      saved.decided = new Map(this.#reader.decided);
+      lists.decide(this.#reader.changes);
       if (row) this.#o.order.queued(at, row);
     };
     const answer = (

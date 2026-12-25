@@ -35,7 +35,7 @@ test("a prompt of the owner reaches the core once, after its start is read back"
   );
   await r.echo();
   assert.equal(r.messages.length, 2, "once each");
-  assert.equal(r.store.saved.decided.size, 2);
+  assert.equal(r.decisions.size, 2);
 });
 
 test("C3: a prompt to another device, from a removed device, or of an ended epoch reaches no session and gets no start", async () => {
@@ -53,7 +53,7 @@ test("C3: a prompt to another device, from a removed device, or of an ended epoc
   await r.feed({ ...r.bot.place, epoch: epochOf(2) }); // an epoch that has ended
   const queued = r.queued.map((q) => q.draft.kind); // before the echo empties it
   await r.echo();
-  assert.deepEqual([queued, r.messages, r.store.saved.decided.size], [[], [], 0]);
+  assert.deepEqual([queued, r.messages, r.decisions.size], [[], [], 0]);
 });
 
 test("a prompt from a device that is not the owner's reaches no session, gets no start and is in no log line", async (t) => {
@@ -283,7 +283,7 @@ test("a prompt started and not handed on is answered, so a restart does not say 
     JSON.parse(answer?.draft.content ?? "{}").markdown,
     "The bot did not run this prompt.",
   );
-  assert.deepEqual([...r.store.saved.decided.values()], ["done"]);
+  assert.deepEqual([...r.decisions.values()], ["done"]);
 });
 
 test("a hand-on with the provider stopped is answered not run; a reply with it stopped is left alone", async () => {

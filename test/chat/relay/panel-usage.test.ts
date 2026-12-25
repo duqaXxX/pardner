@@ -46,7 +46,7 @@ test("a usage request is served with no about, and answered as usage.json", asyn
   assert.equal(answers(r)[0]?.draft.files?.length, 1);
   assert.equal(answers(r)[0]?.draft.files?.[0]?.name, "usage.json");
   assert.deepEqual(readUsage(blob(r)), { ok: true, value: USAGE });
-  assert.equal(r.store.saved.decided.size, 1, "decided in the write of the answer");
+  assert.equal(r.decisions.size, 1, "decided in the write of the answer");
 });
 
 test("an account with no plan is answered with its cost and no limit", async () => {

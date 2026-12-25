@@ -51,7 +51,7 @@ test("an open prompt is answered with kind 5, no text, its modified time and the
     [a.draft.files?.[0]?.name, Buffer.from(a.draft.files?.[0]?.bytes ?? []).toString()],
     ["a.ts", "const a = 1;\n"],
   );
-  assert.equal(r.store.saved.decided.size, 2, "decided in the same write as the answer");
+  assert.equal(r.decisions.size, 2, "decided in the same write as the answer");
 });
 
 test("a refusal answers the sentence and no file", async () => {
@@ -111,7 +111,7 @@ test("a relay that takes no file answers SHARE_REFUSED with its reason, and the 
       texts.SHARE_REFUSED.replace("{path}", "`src/a.ts`").replace("{error}", why),
     );
     assert.equal(a?.draft.files, undefined);
-    assert.equal(r.store.saved.decided.size, 2);
+    assert.equal(r.decisions.size, 2);
   }
 });
 
@@ -148,5 +148,5 @@ test("a click whose file the bot could not keep is answered with the sentence, n
     ),
   );
   assert.equal(a?.draft.files, undefined);
-  assert.equal(r.store.saved.decided.size, 2);
+  assert.equal(r.decisions.size, 2);
 });

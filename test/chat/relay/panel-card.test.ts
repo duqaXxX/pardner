@@ -59,7 +59,7 @@ test("a card request is applied with its file and answered with what the bot hol
     [["card.json", held]],
   );
   assert.deepEqual([r.messages.length, r.panels.asked, r.opening.asked], [0, [], []]);
-  assert.equal(r.store.saved.decided.size, 1);
+  assert.equal(r.decisions.size, 1);
 });
 
 test("two card requests are applied in the order they are read, each before anything is awaited", async () => {

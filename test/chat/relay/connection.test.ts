@@ -16,7 +16,7 @@ import { Connection } from "../../../src/chat/relay/connection.ts";
 import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
 import { identityOf, Store, storePath } from "../../../src/chat/relay/store.ts";
 import { decodeFrame, encodeFrame, type Frame, FrameCutter } from "../../../src/protocol/frames.ts";
-import { deviceId, relayKeyId } from "../../../src/protocol/ids.ts";
+import { deviceId } from "../../../src/protocol/ids.ts";
 import { decodePairingString } from "../../../src/protocol/pairing-string.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
@@ -24,6 +24,7 @@ import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { addBody, keyed, person } from "../../relay/world.ts";
 import { skipOnElectronNode } from "../../support/electron-node.ts";
+import { idList } from "../../support/records.ts";
 import { fakeRelay } from "../../support/scripted-device/fake-relay.ts";
 import { dial } from "../../support/scripted-device/link.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
@@ -209,7 +210,7 @@ test("the bot connects, proves, reads to rest and keeps what it read", DARWIN, a
     await b.until(() => b.count("rest") === 1);
     assert.equal(r.hop.state.connections, 1);
     assert.equal(b.connection.reading.sendable, true);
-    assert.deepEqual(b.connection.reading.kept.ids.map(hex), r.ids());
+    assert.deepEqual(idList(b.connection.reading.kept.ids).map(hex), r.ids());
     assert.equal(b.connection.reading.kept.head?.head.n, 2);
     assert.deepEqual(b.delays, []);
     // The store on disk holds the head and the ids, and the incarnation the relay served.
@@ -217,8 +218,8 @@ test("the bot connects, proves, reads to rest and keeps what it read", DARWIN, a
       r.dir,
       identityOf(platform, loadPairing(r.dir).device, loadPairing(r.dir).relay),
     );
-    assert.deepEqual(again.saved.kept.ids.map(hex), r.ids());
-    assert.equal(again.saved.kept.head?.head.n, 2);
+    assert.deepEqual(idList(again.lists.ids).map(hex), r.ids());
+    assert.equal(again.saved.kept.head?.n, 2);
     assert.equal(again.saved.incarnation?.length, 16);
     assert.ok(b.lines.every((l) => l.startsWith("relay: ")));
     // A start from the store knows the incarnation it last read under.
@@ -261,7 +262,7 @@ test(
         "it took part of it",
       );
       assert.equal(b.connection.reading.devices.length, 62, "every entry once");
-      assert.deepEqual(b.connection.reading.kept.ids.map(hex), r.ids());
+      assert.deepEqual(idList(b.connection.reading.kept.ids).map(hex), r.ids());
       assert.equal(b.connection.reading.cursor, 62);
       // The second connection read on from the cursor: it was sent the rest, not the whole sequence.
       assert.ok(r.hop.state.last < total * 0.8, `${r.hop.state.last} of ${total} bytes`);
@@ -315,7 +316,7 @@ test(
       const incarnations = b.outs.filter((o) => o.do === "incarnation");
       assert.equal(incarnations.length, 2);
       assert.notDeepEqual(b.store.saved.incarnation, first);
-      assert.deepEqual(b.connection.reading.kept.ids.map(hex), r.ids());
+      assert.deepEqual(idList(b.connection.reading.kept.ids).map(hex), r.ids());
       assert.ok(b.delays.length >= 1, "the cut connection was dialed again after a back-off");
       assert.equal(
         b.states[0],
@@ -600,11 +601,7 @@ async function holding(fake: {
   const seed = botOn(dir, at(fake.port));
   const head = fake.head(0, ZERO) as Frame & { sig: Bytes };
   await seed.store.change((s) => {
-    s.kept = {
-      ids: [],
-      head: { head: { relay: relayKeyId(platform, fake.key), n: 0, chain: ZERO }, sig: head.sig },
-      putBack: false,
-    };
+    s.kept.head = { n: 0, chain: ZERO, sig: head.sig };
   });
   await seed.stop();
   return dir;
@@ -908,13 +905,17 @@ test("a throw while the head is given back does not destroy the upload connectio
   const dir = await paired(fake.key);
   const head = fake.head(0, ZERO) as Frame & { sig: Bytes };
   const seed = driven(dir, fake.port, () => {});
-  await seed.store.change((s) => {
+  await seed.store.change((s, lists) => {
     s.incarnation = new Uint8Array(16);
-    s.kept = {
-      ids: [new Uint8Array(32).fill(7)],
-      head: { head: { relay: relayKeyId(platform, fake.key), n: 0, chain: ZERO }, sig: head.sig },
+    lists.append({
+      from: 0,
+      ids: new Uint8Array(32).fill(7),
+      itemsFrom: 0,
+      items: new Uint8Array(0),
+      head: { n: 0, chain: ZERO, sig: head.sig },
       putBack: false,
-    };
+      fed: [],
+    });
   });
   seed.held.erase();
   let thrown = false;

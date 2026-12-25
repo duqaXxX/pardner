@@ -13,6 +13,7 @@ import { Run } from "../../src/protocol/outbox.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { failedClosed } from "../../src/relay/directory.ts";
 import { kinds, prompt, type Scene, scene } from "../protocol/reading-world.ts";
+import { idList } from "../support/records.ts";
 import { dial } from "../support/scripted-device/link.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { DARWIN, init, portOf } from "./process-support.ts";
@@ -70,7 +71,7 @@ test(
       relay = serve(dir);
       port = await portOf(relay);
       bot = await connect(port, key, s, "bot");
-      const ids = [...r.kept.ids];
+      const ids = idList(r.kept.ids);
       const second = await readAll(r, bot.link, bot.served);
       assert.deepEqual(second[0], {
         do: "incarnation",
@@ -81,7 +82,7 @@ test(
       assert.deepEqual(second[1], { do: "read", from: 0 });
       assert.deepEqual(second.at(-1), { do: "rest", first: true });
       assert.notDeepEqual(incarnationOf(bot.served), incarnation);
-      assert.deepEqual(r.kept.ids, ids, "every id the same");
+      assert.deepEqual(idList(r.kept.ids), ids, "every id the same");
 
       // A prompt: a push gives it at its place, and BotReader asks for its start there.
       const alice = await connect(port, key, s, "alice");

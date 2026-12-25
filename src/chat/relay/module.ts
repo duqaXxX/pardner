@@ -311,7 +311,7 @@ export function relayChat(): ChatEntry {
         // Before the store opens: a start that cannot go on must not reset a store of another pairing.
         if (!relay) throw new ConfigError(`RELAY_ADDRESS: ${BAD_ADDRESS}`);
         const identity = identityOf(platform, pairing.device, pairing.relay);
-        const store = Store.open(context.configDir, identity);
+        const store = Store.open(context.configDir, identity, (line) => logger.warning(line));
         const cards = new CardFile(context.configDir, identity);
         const uploads = context.scratchDir; // the instance's own folder, as the earlier product's uploads folder was
         // A folder that cannot be prepared costs the files only: each is refused as unsaved, and the prompts without files run.

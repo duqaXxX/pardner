@@ -17,6 +17,7 @@ import { PLAIN_CAPABILITIES } from "../../support/plain-agent.ts";
 import { png } from "../../support/png.ts";
 import { hop } from "./hop.ts";
 import { botOn, incarnation, rig, waiting } from "./relay-rig.ts";
+import { storedDecisions } from "./stored.ts";
 
 const file = (n: number, size = 100) => ({
   bytes: Uint8Array.from({ length: size }, (_, i) => (i + n) % 251),
@@ -110,7 +111,7 @@ test(
       await first.rested();
       await waiting();
       assert.deepEqual(await kinds(r), [2, 2]);
-      assert.equal(first.store.saved.decided.size, 0);
+      assert.equal(storedDecisions(first.store).size, 0);
     } finally {
       await first.stop();
     }

@@ -16,6 +16,7 @@ import {
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { type Effect, Link, type LinkOptions } from "../../src/protocol/link.ts";
 import { checkProof } from "../../src/protocol/proofs.ts";
+import { newKept } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, keyed } from "../relay/world.ts";
 import { receivingOf, type Scene, scene } from "./reading-world.ts";
@@ -62,7 +63,7 @@ function rig(
     who: { ...s.who, self: fresh.id, receiving: receivingOf(fresh) },
     keys: fresh.device,
     sign: fresh.sign,
-    kept: { ids: [], head: undefined, putBack: false },
+    kept: newKept(),
     recover,
   });
   const sent = (fx: Effect[]): Frame[] =>
@@ -175,7 +176,7 @@ test("a log whose entry does not hold, or that is not the person's, or whose rec
     who: { ...wrong.s.who, self: wrong.fresh.id, receiving: receivingOf(wrong.fresh) },
     keys: wrong.fresh.device,
     sign: wrong.fresh.sign,
-    kept: { ids: [], head: undefined, putBack: false },
+    kept: newKept(),
     recover: { key: { id: typed.recoveryId, sign: typed.sign } },
   });
   link.start(0);

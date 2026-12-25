@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { DARWIN } from "../../relay/process-support.ts";
 import { fill } from "../../relay/world.ts";
 import { botOn, hex, incarnation, rig, waiting } from "./relay-rig.ts";
+import { storedDecisions } from "./stored.ts";
 
 test(
   "the owner's prompt reaches the core once, with a start written and read back first",
@@ -25,7 +26,7 @@ test(
         held.messages.map((m) => m.kind),
         [2, 3], // the prompt, and one start: no second
       );
-      assert.equal(b.store.saved.decided.size, 1);
+      assert.equal(storedDecisions(b.store).size, 1);
     } finally {
       await b.stop();
       await r.stop();

@@ -34,6 +34,7 @@ import type { BotChannelState, BotStateSink, BotStateSource, BotUsage } from "..
 import { type Clock, realClock } from "./connection.ts";
 import { fromHex, toHex } from "./hex.ts";
 import type { Outbox } from "./outbox.ts";
+import { OwnNewest } from "./own-newest.ts";
 import type { Store } from "./store.ts";
 
 /** The most often a run writes its usage into one epoch, as the profile's (session settings design 3.9), and asks a store that keeps rejecting. */
@@ -49,18 +50,6 @@ export interface BotStateOptions {
   /** The time the one-minute interval of the usage, and of a store that rejects, is counted on. */
   clock?: Clock;
   log: (line: string) => void;
-}
-
-/** An item of the bot's own read in the sequence: what it says is compared, never its date. */
-interface Own {
-  position: number;
-  said: string;
-}
-
-/** What the rule needs of one epoch's own items: the newest, and the newest of this run. */
-interface OwnNewest {
-  any?: Own;
-  ofRun?: Own;
 }
 
 /** What one kind needs of the rule: which messages are its own, what makes two of them the same, and where a writer's refusals are kept. */
@@ -87,7 +76,7 @@ interface Rule {
 class KindWriter {
   readonly #o: BotStateOptions;
   readonly #rule: Rule;
-  #own = new Map<string, Map<string, OwnNewest>>(); // by channel and epoch
+  readonly #own: OwnNewest<string>; // what each says, never its date
   #wrote = new Map<string, number>(); // by channel and epoch: when this run last wrote there, on the clock
   #held = new Map<string, AbortController>(); // by channel: the wait for the end of the interval
   #queuing = new Set<string>();
@@ -99,6 +88,7 @@ class KindWriter {
   constructor(options: BotStateOptions, rule: Rule) {
     this.#o = options;
     this.#rule = rule;
+    this.#own = new OwnNewest(options.run.id);
   }
 
   stop(): void {
@@ -125,25 +115,12 @@ class KindWriter {
     if (!body.ok) return;
     const said = this.#rule.said(body.value.content);
     if (said === undefined) return;
-    const key = toHex(h.channel);
-    const epochs = this.#own.get(key) ?? new Map<string, OwnNewest>();
-    this.#own.set(key, epochs);
-    const epochKey = idKey(h.epoch);
-    const kept = epochs.get(epochKey) ?? {};
-    epochs.set(epochKey, kept);
-    const own = { position, said };
-    if (!kept.any || position > kept.any.position) kept.any = own;
-    if (idKey(h.run) === idKey(this.#o.run.id) && (!kept.ofRun || position > kept.ofRun.position))
-      kept.ofRun = own;
+    this.#own.take(h, position, said);
   }
 
-  /** How many own items are kept: at most two for each channel and epoch, whatever was read. */
+  /** How many own items are kept (`OwnNewest.size`). */
   kept(): number {
-    let n = 0;
-    for (const epochs of this.#own.values())
-      for (const { any, ofRun } of epochs.values())
-        n += (any ? 1 : 0) + (ofRun && ofRun !== any ? 1 : 0);
-    return n;
+    return this.#own.size();
   }
 
   /**
@@ -160,10 +137,10 @@ class KindWriter {
     if ((store.saved.outboxes.get(key) ?? []).some((i) => i.kind === this.#rule.kind)) return;
     const want = this.#rule.said(content);
     if (want === undefined) return;
-    const mine = this.#own.get(key)?.get(idKey(epoch.id));
-    if (mine?.any?.said === want) return;
+    const mine = this.#own.of(channel, epoch.id);
+    if (mine.any === want) return;
     // What the run's own newest item in this epoch says, never another copy's, so that two copies cannot answer each other.
-    if (mine?.ofRun?.said === want) return;
+    if (mine.ofRun === want) return;
     const slot = `${key}/${idKey(epoch.id)}`;
     const wrote = this.#wrote.get(slot);
     if (this.#rule.interval && wrote !== undefined && clock.now() - wrote < STATE_INTERVAL_MS) {

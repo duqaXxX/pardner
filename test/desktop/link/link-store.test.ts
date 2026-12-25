@@ -34,8 +34,10 @@ import {
 import { StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
 import { RenamedOnly } from "../../../src/platform-js/key-files.ts";
 import { Boxes } from "../../../src/protocol/app-outbox.ts";
+import { concat } from "../../../src/protocol/bytes.ts";
 import type { AppOutbox, AppPersist } from "../../../src/protocol/index.ts";
 import { testHost } from "../../support/link-host.ts";
+import { idList, itemList, itemRecords } from "../../support/records.ts";
 
 const bytes = (n: number, length: number) => new Uint8Array(length).fill(n);
 const id = (n: number) => bytes(n, 32);
@@ -77,7 +79,14 @@ function open(place: string, who = identity, notes: LinkStoreNote[] = []): LinkS
 /** The state a new process loads from `place`. */
 function reload(place: string, who = identity) {
   for (const store of stores.splice(0)) store.close();
-  return open(place, who).load();
+  const loaded = open(place, who).load();
+  return (
+    loaded && {
+      ...loaded,
+      ids: idList(loaded.ids),
+      items: itemList(loaded.items ?? itemRecords([])),
+    }
+  );
 }
 function reloadOutbox(place: string, who = identity) {
   for (const store of stores.splice(0)) store.close();
@@ -91,7 +100,7 @@ const kept = (
   more: Partial<AppPersist["kept"]> = {},
 ): AppPersist["kept"] => ({
   from,
-  ids,
+  ids: concat(ids),
   head: n === undefined ? undefined : { n, chain: bytes(9, 32), sig: bytes(8, 64) },
   putBack: false,
   // As a write of a link that has none: no list is sent, and the stored one stays.
@@ -129,6 +138,21 @@ function withoutFolderSync(body: () => void) {
   }
 }
 
+test("the bytes of link-ids and link-items are fixed: an app reads the files another version wrote", () => {
+  const place = folder();
+  const items = itemRecords([{ kind: 4, channel: id(6), header: id(7) }, { kind: 1 }]).since(0);
+  write(open(place), kept(0, [id(1), id(2)], undefined, { items }));
+  assert.deepEqual(
+    new Uint8Array(readFileSync(path(place, "link-ids"))),
+    concat([bytes(1, 32), bytes(2, 32)]),
+  );
+  assert.deepEqual(
+    new Uint8Array(readFileSync(path(place, "link-items"))),
+    concat([bytes(4, 1), bytes(6, 32), bytes(7, 32), bytes(1, 1), bytes(0, 64)]),
+    "the kind, the channel, the header's digest, zeros for what is absent",
+  );
+});
+
 test("no store is a fresh device", () => {
   assert.equal(open(folder()).load(), undefined);
 });
@@ -156,7 +180,10 @@ const item = (kind: number, channel?: number, header?: number) => ({
   ...(channel !== undefined && { channel: id(channel) }),
   ...(header !== undefined && { header: id(header) }),
 });
-const items = (itemsFrom: number, list: ReturnType<typeof item>[]) => ({ itemsFrom, items: list });
+const items = (itemsFrom: number, list: ReturnType<typeof item>[]) => ({
+  itemsFrom,
+  items: itemRecords(list).since(0),
+});
 
 test("what was read at each position is given back, appended as the ids are", () => {
   const place = folder();
@@ -190,14 +217,15 @@ test("a store written before the items loads with none, and its next write gives
 test("an item of another shape is a mismatch, and a short items file gives the whole records it holds", () => {
   const place = folder();
   const store = open(place);
-  for (const bad of [
-    { kind: 0 },
-    { kind: 4, channel: bytes(1, 5) },
-    { kind: 4, header: bytes(0, 32) },
-  ])
+  const good = items(0, [item(1), item(4, 5, 6)]).items;
+  for (const [what, bad] of [
+    ["a kind of 0", items(0, [item(1), { kind: 0 }]).items],
+    ["half an item", good.subarray(0, 65 + 10)],
+    ["values", [item(1)]],
+  ] as const)
     mismatch(
-      () => write(store, kept(0, [id(1)], 1, items(0, [bad as never]))),
-      JSON.stringify(bad),
+      () => write(store, kept(0, [id(1)], 1, { itemsFrom: 0, items: bad as Uint8Array })),
+      what,
     );
   write(store, kept(0, [id(1), id(2)], 2, items(0, [item(1), item(4, 5, 6)])));
   truncateSync(path(place, "link-items"), 65 + 10);
@@ -277,8 +305,9 @@ test("a short ids file gives the ids it holds and keeps the rest", () => {
   const notes: LinkStoreNote[] = [];
   const store = open(place, identity, notes);
   const loaded = store.load();
-  assert.deepEqual(loaded?.ids, [id(1)]);
-  assert.equal(loaded?.putBack, true);
+  assert.ok(loaded);
+  assert.deepEqual(idList(loaded.ids), [id(1)]);
+  assert.equal(loaded.putBack, true);
   assert.deepEqual(notes, ["link-ids-short"]);
   // The link writes from the count it was given: one.
   write(store, kept(1, [id(2)], 2));
@@ -416,6 +445,7 @@ test("a write of another shape is a mismatch, and nothing is written", () => {
     null,
     { incarnation: bytes(1, 16) },
     { kept: { ...kept(0, []), ids: "x" } },
+    { kept: { ...kept(0, []), ids: [id(1)] } },
     { kept: { ...kept(0, []), putBack: 1 } },
     { kept: { ...kept(0, []), head: { n: 1, chain: bytes(9, 31), sig: bytes(8, 64) } } },
     { kept: { ...kept(0, []), head: { n: -1, chain: bytes(9, 32), sig: bytes(8, 64) } } },
@@ -752,7 +782,7 @@ test("a process killed between the append of link-ids and the rename of link.jso
     store.load();
     fs.renameSync = () => process.kill(process.pid, "SIGKILL");
     syncBuiltinESMExports();
-    store.write({ kept: { from: 2, ids: [b(3, 32)], putBack: false } });
+    store.write({ kept: { from: 2, ids: b(3, 32), putBack: false } });
   `;
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, place], {
     timeout: 300_000,

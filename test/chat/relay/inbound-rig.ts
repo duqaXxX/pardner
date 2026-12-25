@@ -9,9 +9,10 @@ import type { CardRequest } from "../../../src/chat/relay/card.ts";
 import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
-import type { Store } from "../../../src/chat/relay/store.ts";
+import type { Appending, Store } from "../../../src/chat/relay/store.ts";
 import type { Owner } from "../../../src/chat/relay/turn-end.ts";
 import type { ChatInbound, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
+import type { Decision } from "../../../src/protocol/bot-reader.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
 import type { LoggedMember } from "../../../src/protocol/member-log.ts";
 import type { Message } from "../../../src/protocol/messages.ts";
@@ -55,10 +56,22 @@ export function rig() {
   const bot = new Bot(inc).owns(app);
   const seq = new Sequence();
   const queued: { channel: Bytes; draft: Draft }[] = [];
-  const saved = { incarnation: inc, decided: new Map() };
+  const saved = { incarnation: inc };
+  /** The decisions stored: what a store gives back to the next `Inbound`. */
+  const decisions = new Map<string, Decision>();
+  const appending: Appending = {
+    append: () => {},
+    decide: (changes) => {
+      for (const [key, decision] of changes) decisions.set(key, decision);
+      changes.clear();
+    },
+  };
   const store = {
     saved,
-    change: async (edit: (s: typeof saved) => void) => edit(saved),
+    get lists() {
+      return { decided: new Map(decisions) };
+    },
+    change: async (edit: (s: typeof saved, lists: Appending) => void) => edit(saved, appending),
   } as unknown as Store;
   const refusing = { on: false };
   /** A deletion read covers what `channel` (the default one of the sequence unless a test says) holds: one of another channel covers nothing here. */
@@ -71,15 +84,15 @@ export function rig() {
   const outbox = {
     covers: (c: Bytes) => covering.on && bytesEqual(c, covering.channel), // no deletion is read unless a test says so
     pump: () => fetching.pumped++,
-    queue: async (channel: Bytes, draft: Draft, also?: (s: typeof saved) => void) => {
+    queue: async (channel: Bytes, draft: Draft, also?: (lists: Appending) => void) => {
       if (refusing.on) return false;
-      also?.(saved); // the same write as the message
+      also?.(appending); // the same write as the message
       return !!queued.push({ channel, draft });
     },
-    queueFile: async (channel: Bytes, draft: Draft, also?: (s: typeof saved) => void) => {
+    queueFile: async (channel: Bytes, draft: Draft, also?: (lists: Appending) => void) => {
       files.drafts.push(draft);
       if (files.says !== "queued") return files.says;
-      also?.(saved);
+      also?.(appending);
       queued.push({ channel, draft });
       return "queued";
     },
@@ -254,6 +267,7 @@ export function rig() {
     queued,
     refusing,
     store,
+    decisions,
     get inbound() {
       return inbound;
     },

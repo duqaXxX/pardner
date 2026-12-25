@@ -7,13 +7,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Deleted } from "../../src/protocol/deleted.ts";
-import { ClosureIndex, Covered, type Held } from "../../src/protocol/deletion.ts";
+import { ClosureIndex, Covered, type Held, type Origin } from "../../src/protocol/deletion.ts";
 import { idKey } from "../../src/protocol/device-log.ts";
 import { refKey } from "../../src/protocol/device-reader.ts";
 import { answerName, type Reference } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { platform } from "../relay/support.ts";
-import { fill } from "../relay/world.ts";
+import { fill, numbered } from "../relay/world.ts";
+import { memoryUsed } from "../support/heap.ts";
 import { PlainCovered, seeded } from "./plain-closure.ts";
 
 /** The expression `idKey` was before B1: an array and a string for each byte. */
@@ -75,6 +76,71 @@ function world(rand: ReturnType<typeof seeded>) {
 }
 
 const CASES = 400;
+
+test("the index gives back each row as it was noted, and the rows that name a message in the order they came, across its growth", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const rand = seeded(seed);
+    const w = world(rand);
+    const rows = Array.from({ length: 60 }, (): [Held, Origin] => [
+      w.row(),
+      rand.pick(["signed", "stub", "tombstone"] as const),
+    ]);
+    const index = new ClosureIndex();
+    const kept: [Held, Origin][] = [];
+    const numbers: number[] = [];
+    const check = () => {
+      for (const [i, [h]] of kept.entries()) {
+        const back = index.held(numbers[i] as number);
+        assert.deepEqual(back, { re: undefined, thread: undefined, ...h }, `seed ${seed}`);
+      }
+      for (let i = 0; i < 12; i++) {
+        const m = w.target();
+        const answer = idKey(answerName(platform, m));
+        const same = (r: Reference | undefined) => r !== undefined && refKey(r) === refKey(m);
+        const want = [
+          ...kept.filter(([h]) => same(h.thread)),
+          ...kept.filter(([h]) => same(h.re)),
+          ...kept.filter(([h]) => h.re && idKey(h.re.name) === answer),
+        ].map(([h, origin]) => [refKey({ device: h.sender, name: h.name }), origin]);
+        const got = [...index.naming(m, answer)];
+        assert.deepEqual(
+          got.map((f) => [f.at, f.origin]),
+          want,
+          `seed ${seed}, after ${kept.length} rows`,
+        );
+        for (const f of got) {
+          assert.equal(refKey(f.ref()), f.at);
+          assert.deepEqual(f.sender, f.ref().device);
+        }
+      }
+    };
+    for (const [h, origin] of rows) {
+      const number = index.add(h, origin);
+      if (!h.re && !h.thread) assert.equal(number, undefined, "a row that names nothing");
+      else {
+        kept.push([h, origin]);
+        numbers.push(number as number);
+      }
+      if (rand.chance(0.15)) check();
+    }
+    check();
+  }
+});
+
+test("a row of the index costs a fraction of the arrays it is noted from (#722)", () => {
+  const ROWS = 20_000;
+  const index = new ClosureIndex();
+  const before = memoryUsed();
+  for (let i = 0; i < ROWS; i++) {
+    const device = fill(1 + (i % 5));
+    const root = { device, name: numbered(i - (i % 20)) };
+    index.add({ sender: device, name: numbered(i), re: { ...root }, thread: root });
+  }
+  const each = (memoryUsed() - before) / ROWS;
+  // 1,900 bytes and more as objects in three maps; 290 to 350 as rows here, whose buffers have just grown (130 at 100,000 rows).
+  assert.ok(each < 900, `${Math.round(each)} bytes a row`);
+  assert.equal([...index.naming({ device: fill(1), name: numbered(0) }, "")].length, 8);
+});
 
 test(`a closure that walks the index covers what asking every row until nothing grows covers, over ${CASES} seeded cases (B3)`, () => {
   for (let seed = 1; seed <= CASES; seed++) {

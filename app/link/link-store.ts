@@ -9,9 +9,11 @@
 
 /// <reference lib="esnext.typedarrays" />
 import { RenamedOnly } from "../../src/platform-js/key-files.ts";
-import { concat, isBytes, sized, toHex } from "../../src/protocol/bytes.ts";
+import { isStoredHead } from "../../src/protocol/app-store.ts";
+import { isBytes, isCount, sized, toHex } from "../../src/protocol/bytes.ts";
 import type { AppOutbox, AppPersist, Stored } from "../../src/protocol/index.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { ID_SIZE, ITEM_SIZE, NAME_SIZE, Records } from "../../src/protocol/records.ts";
 import { isRecord } from "../../src/values.ts";
 import { join } from "./path.ts";
 import {
@@ -48,7 +50,6 @@ export class StoreClaimed extends StoreError {
 export type LinkStoreNote = "link-store-restarted" | "link-ids-short" | "outbox-restarted";
 
 type Fed = AppPersist["kept"]["fed"][number];
-type Item = AppPersist["kept"]["items"][number];
 /** What `link.json` holds besides the identity. */
 interface State {
   count: number;
@@ -72,11 +73,6 @@ const fresh = (): State => ({
 
 const VERSION = 1;
 const OUTBOX_VERSION = 1;
-const ID = 32;
-const NAME = 16;
-// An item's record: its kind, then its channel and its header's digest, 32 zero bytes for one it has not (no id or digest is all zeros).
-const ITEM = 1 + ID + ID;
-const NONE = new Uint8Array(ID);
 const FILES = [
   "link.json",
   "link-ids",
@@ -87,34 +83,10 @@ const FILES = [
 ];
 
 /** A number of ids a file can hold: its size in bytes stays a whole number. */
-const isCount = (n: unknown): n is number =>
-  Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= Number.MAX_SAFE_INTEGER / ID;
+const isIdCount = (n: unknown): n is number => isCount(n) && n <= Number.MAX_SAFE_INTEGER / ID_SIZE;
 /** A number of items `link-items` can hold: its size in bytes stays a whole number. */
 const isItemCount = (n: unknown): n is number =>
-  Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= Number.MAX_SAFE_INTEGER / ITEM;
-
-/** An item as `link-items` holds it. */
-function recordOf(i: Item): Uint8Array {
-  const out = new Uint8Array(ITEM);
-  out[0] = i.kind;
-  out.set(i.channel ?? NONE, 1);
-  out.set(i.header ?? NONE, 1 + ID);
-  return out;
-}
-/** A record of `link-items` as the link takes it back. */
-function itemOf(record: Uint8Array): Item {
-  const value = (at: number) => {
-    const v = record.slice(at, at + ID);
-    return v.every((b) => b === 0) ? undefined : v;
-  };
-  const channel = value(1);
-  const header = value(1 + ID);
-  return {
-    kind: record[0] as number,
-    ...(channel && { channel }),
-    ...(header && { header }),
-  };
-}
+  isCount(n) && n <= Number.MAX_SAFE_INTEGER / ITEM_SIZE;
 
 /** The file does not read as this store's: it is started again. */
 class Unreadable extends Error {}
@@ -263,25 +235,22 @@ export class LinkStore {
       this.#note("link-store-restarted");
       return undefined;
     }
-    // A file shorter than `count`, or none, gives the whole ids it holds: the rest of the store stays.
-    const { disk } = this.#host;
-    const bytes =
-      state.count > 0 ? readStoreFile(disk, this.#path("link-ids"), state.count * ID) : undefined;
-    const whole = Math.floor((bytes?.length ?? 0) / ID);
-    if (whole < state.count) this.#note("link-ids-short");
-    state.count = whole;
-    // The same for the items, with no note: a position with none is filled again by the next read.
-    const records =
-      state.items > 0
-        ? readStoreFile(disk, this.#path("link-items"), state.items * ITEM)
-        : undefined;
-    state.items = Math.floor((records?.length ?? 0) / ITEM);
+    // A file shorter than its count, or none, gives the whole records it holds: the rest of the store stays.
+    const records = (name: "link-ids" | "link-items", size: number, count: number) =>
+      Records.of(
+        size,
+        count > 0 ? readStoreFile(this.#host.disk, this.#path(name), count * size) : undefined,
+        count,
+      );
+    const ids = records("link-ids", ID_SIZE, state.count);
+    if (ids.length < state.count) this.#note("link-ids-short");
+    // No note for the items: a position with none is filled again by the next read.
+    const items = records("link-items", ITEM_SIZE, state.items);
+    [state.count, state.items] = [ids.length, items.length];
     this.#state = state;
     return {
-      ids: Array.from({ length: whole }, (_, i) => (bytes as Bytes).slice(i * ID, (i + 1) * ID)),
-      items: Array.from({ length: state.items }, (_, i) =>
-        itemOf((records as Bytes).subarray(i * ITEM, (i + 1) * ITEM)),
-      ),
+      ids,
+      items,
       head: state.head,
       putBack: state.putBack,
       fault: state.fault,
@@ -295,7 +264,7 @@ export class LinkStore {
     if (o.version !== VERSION || !this.#belongsHere(o)) unreadable();
     const { count, items = 0, putBack, fault, head, fed = [] } = o;
     if (
-      !isCount(count) ||
+      !isIdCount(count) ||
       !isItemCount(items) ||
       typeof putBack !== "boolean" ||
       typeof fault !== "boolean"
@@ -305,16 +274,16 @@ export class LinkStore {
     const state: State = { ...fresh(), count, items, putBack, fault };
     if (o.incarnation !== null) state.incarnation = hexed(o.incarnation, 16);
     if (head !== null) {
-      if (!isRecord(head) || !isCount(head.n)) return unreadable();
+      if (!isRecord(head) || !isIdCount(head.n)) return unreadable();
       state.head = { n: head.n, chain: hexed(head.chain, 32), sig: hexed(head.sig, 64) };
     }
     if (!Array.isArray(fed)) return unreadable();
     state.fed = fed.map((entry: unknown) => {
       if (!isRecord(entry)) return unreadable();
       return {
-        channel: hexed(entry.channel, ID),
-        device: hexed(entry.device, ID),
-        name: hexed(entry.name, NAME),
+        channel: hexed(entry.channel, ID_SIZE),
+        device: hexed(entry.device, ID_SIZE),
+        name: hexed(entry.name, NAME_SIZE),
       };
     });
     return state;
@@ -330,9 +299,9 @@ export class LinkStore {
     const path = this.#path("link.json");
     const next = this.#next(what);
     const { from, ids, itemsFrom, items } = what.kept;
-    if (ids.length > 0 || from < this.#state.count) this.#append("link-ids", ID, from, concat(ids));
+    if (ids.length > 0 || from < this.#state.count) this.#append("link-ids", ID_SIZE, from, ids);
     if (items !== undefined && (items.length > 0 || itemsFrom < this.#state.items))
-      this.#append("link-items", ITEM, itemsFrom, concat(items.map(recordOf)));
+      this.#append("link-items", ITEM_SIZE, itemsFrom, items);
     try {
       writeStoreFile(this.#host, path, this.#json(next));
     } catch (error) {
@@ -351,13 +320,13 @@ export class LinkStore {
     const kept: unknown = (what as AppPersist | null | undefined)?.kept;
     if (!isRecord(kept)) return refuse("a write this store does not know");
     const { from, ids, head, putBack, fed } = kept;
-    if (!isCount(from) || !Array.isArray(ids) || typeof putBack !== "boolean") {
+    if (!isIdCount(from) || !isBytes(ids) || typeof putBack !== "boolean") {
       return refuse("a write this store does not know");
     }
     if (from > this.#state.count) refuse("ids from past the stored count");
     const next: State = { ...this.#state };
     if (head !== undefined && head !== null) {
-      if (!isRecord(head) || !isCount(head.n) || !sized(head.chain, 32) || !sized(head.sig, 64)) {
+      if (!isStoredHead(head) || !isIdCount(head.n)) {
         return refuse("a malformed head");
       }
       next.head = { n: head.n, chain: head.chain, sig: head.sig };
@@ -373,9 +342,9 @@ export class LinkStore {
       next.fed = fed.map((entry: unknown) => {
         if (
           !isRecord(entry) ||
-          !sized(entry.channel, ID) ||
-          !sized(entry.device, ID) ||
-          !sized(entry.name, NAME)
+          !sized(entry.channel, ID_SIZE) ||
+          !sized(entry.device, ID_SIZE) ||
+          !sized(entry.name, NAME_SIZE)
         ) {
           return refuse("a malformed fed name");
         }
@@ -383,28 +352,18 @@ export class LinkStore {
       });
     }
     next.putBack ||= putBack;
-    if (!ids.every((id) => sized(id, ID))) refuse("an id that is not 32 bytes");
-    next.count = from + ids.length;
+    if (ids.length % ID_SIZE !== 0) refuse("an id that is not 32 bytes");
+    next.count = from + ids.length / ID_SIZE;
     // A write with no items leaves the stored ones.
     const { itemsFrom, items } = kept;
     if (items !== undefined) {
-      if (!isItemCount(itemsFrom) || !Array.isArray(items))
+      if (!isItemCount(itemsFrom) || !isBytes(items))
         return refuse("a write this store does not know");
       if (itemsFrom > this.#state.items) refuse("items from past the stored count");
-      const valued = (v: unknown) => v === undefined || (sized(v, ID) && !v.every((b) => b === 0));
-      if (
-        !items.every(
-          (i) =>
-            isRecord(i) &&
-            Number.isInteger(i.kind) &&
-            (i.kind as number) > 0 &&
-            (i.kind as number) < 256 &&
-            valued(i.channel) &&
-            valued(i.header),
-        )
-      )
-        refuse("a malformed item");
-      next.items = itemsFrom + items.length;
+      if (items.length % ITEM_SIZE !== 0) refuse("a malformed item");
+      for (let at = 0; at < items.length; at += ITEM_SIZE)
+        if (items[at] === 0) refuse("a malformed item"); // no item is of kind 0
+      next.items = itemsFrom + items.length / ITEM_SIZE;
     }
     return next;
   }

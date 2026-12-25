@@ -38,7 +38,7 @@ interface Channel {
     relay?: Covered;
   }[];
   /** The device's own rows: the sweep's candidates, of which `examined` were asked and `owed` held. */
-  own: Held[];
+  own: number[];
   examined: number;
   owed: Map<string, Reference>;
 }
@@ -118,7 +118,7 @@ export class Deleted {
     if (!h.re && !thread) return;
     const c = this.#channel(channel);
     const row = thread ? { ...h, thread } : h;
-    c.index.add(row);
+    const at = c.index.add(row);
     for (const d of c.deletions) {
       const known = d.closure.size;
       d.closure.reaches(row);
@@ -130,7 +130,7 @@ export class Deleted {
       d.judge?.covers(row);
       d.relay?.covers(row);
     }
-    if (own) c.own.push(row);
+    if (own && at !== undefined) c.own.push(at);
   }
 
   /** A stub's header: the relay's word until its `got` passes. It grows the judge's closure and the relay's, never the one that decides what the device hides. */
@@ -310,7 +310,9 @@ export class Deleted {
     const relay = (d: Channel["deletions"][number]) =>
       (d.relay ??= new Covered(this.#platform, c.index, d.targets, d.mine));
     for (; c.examined < c.own.length; c.examined++) {
-      const row = c.own[c.examined] as Held;
+      const at = c.own[c.examined] as number;
+      if (!c.deletions.some((d) => !d.held && d.closure.mayCover(at))) continue;
+      const row = c.index.held(at);
       const ref = { device: row.sender, name: row.name };
       if (
         !c.owed.has(refKey(ref)) &&

@@ -8,6 +8,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { TLSSocket } from "node:tls";
+import { keptOf, StoreWrites } from "../../protocol/app-store.ts";
 import type { HistorySeal } from "../../protocol/epochs.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import type { SubmitKind } from "../../protocol/kinds.ts";
@@ -63,6 +64,7 @@ export class Connection {
   #o: ConnectionOptions;
   #clock: Clock;
   #link: Link;
+  #writes: StoreWrites;
   #sockets = new Map<number, TLSSocket>();
   #events: Event[] = [];
   #wake: (() => void) | undefined; // the loop, asleep until an event comes
@@ -92,10 +94,11 @@ export class Connection {
       },
       keys: pairing.device,
       sign: SIGN,
-      kept: structuredClone(store.saved.kept),
+      kept: keptOf(platform, pairing.relay, { ...store.lists, ...store.saved.kept }),
       stored: { incarnation: store.saved.incarnation, fault: store.saved.fault },
     });
     this.reading = this.#link.reading;
+    this.#writes = new StoreWrites({ store: () => this.#link.store(), reading: this.reading });
   }
 
   /** Starts dialing; a stored put-back or fault dials nothing, and tells the caller. */
@@ -321,14 +324,17 @@ export class Connection {
   /** Writes what the link asks to store; false when the store did not write. */
   async #write(what: Persist): Promise<boolean> {
     const final = "putBack" in what || "fault" in what;
+    const { kept, incarnation, fault } = this.#writes.write(what);
     try {
-      await this.#o.store.change((s) => {
-        if ("incarnation" in what) s.incarnation = what.incarnation;
-        if ("fault" in what) s.fault = true;
-        s.kept = structuredClone("kept" in what ? what.kept : this.reading.kept);
+      await this.#o.store.change((s, lists) => {
+        if (incarnation) s.incarnation = incarnation;
+        if (fault) s.fault = true;
+        lists.append(kept);
       });
+      this.#writes.persisted(true);
       return true;
     } catch (error) {
+      this.#writes.persisted(false);
       // A failed write of put-back or fault is logged and not repeated; any other is a drop, and the store writes again with its next change.
       const { message } = error as Error;
       this.#o.log(

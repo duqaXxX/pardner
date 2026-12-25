@@ -55,7 +55,7 @@ test("an update request hands expect to the core, takes no about, and answers up
     JSON.parse(Buffer.from(a.draft.files?.[0]?.bytes ?? []).toString()),
     wire(ANSWER),
   );
-  assert.equal(r.store.saved.decided.size, 1);
+  assert.equal(r.decisions.size, 1);
 });
 
 test("a request with no expect, or one that is no text, is asked as none: no field names a version", async () => {

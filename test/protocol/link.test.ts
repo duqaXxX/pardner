@@ -6,15 +6,17 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { keptOf, StoreWrites, storedHead } from "../../src/protocol/app-store.ts";
 import type { Fed } from "../../src/protocol/deleted.ts";
 import type { LoggedEpoch } from "../../src/protocol/epochs.ts";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { type Effect, Link, type LinkOptions } from "../../src/protocol/link.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { checkProof } from "../../src/protocol/proofs.ts";
-import type { Kept } from "../../src/protocol/reading.ts";
+import { newKept } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, keyed } from "../relay/world.ts";
+import { copyKept, idList, idRecords, itemList } from "../support/records.ts";
 import { historySeal, prompt, type Scene, scene } from "./reading-world.ts";
 
 const NONCE = fill(4);
@@ -31,7 +33,7 @@ function rig(
   const epoch = same?.epoch ?? s.epoch();
   if (!same)
     for (let i = 0; i < items; i++) s.wire.put(4, prompt(s, epoch, fill(20 + i, 16), i + 1));
-  const kept: Kept = { ids: [], head: undefined, putBack: false };
+  const kept = newKept();
   const link = new Link({
     who: s.who,
     keys: s.bot.device,
@@ -107,7 +109,7 @@ test("2.1.1 start dials at once, and a stored put-back or fault delivers itself 
     { do: "dial", conn: 1, purpose: "active" },
     { do: "wake", at: 5 + 30_000 },
   ]);
-  const putBack = rig({ kept: { ids: [], head: undefined, putBack: true } });
+  const putBack = rig({ kept: newKept({ putBack: true }) });
   assert.deepEqual(putBack.link.start(0), [{ do: "deliver", out: { do: "put-back" } }]);
   assert.equal(putBack.link.state, "put-back");
   const fault = rig({ stored: { fault: true } });
@@ -370,17 +372,21 @@ test("2.1.7 a changed incarnation is persisted before it is delivered; rest pers
   );
 });
 
-test("2.1.7 a store written before the items: the read fills them, and rest persists them once though no id is new", () => {
+test("2.1.7 a store written before the items: the read fills them, and rest writes them once though no id is new", () => {
   const first = rig();
   first.toRest(0);
   const { ids, head } = first.link.reading.kept;
-  const old: Kept = { ids: ids.slice(), head, putBack: false };
+  const old = newKept({ ids: idRecords(idList(ids)), head });
   const a = rig({ kept: old, stored: { incarnation: first.s.wire.incarnation } }, 0, first);
+  const writes = new StoreWrites({ store: () => [], reading: a.link.reading });
   const fx = a.toRest(0);
-  const kept = fx.flatMap((e) => (e.do === "persist" && "kept" in e.what ? [e.what.kept] : []));
+  const kept = fx.filter((e) => e.do === "persist" && "kept" in e.what);
   assert.equal(kept.length, 1, "the items read are written");
-  assert.equal(kept[0]?.items?.length, ids.length);
-  assert.deepEqual(kept[0]?.items, first.link.reading.kept.items);
+  const { ids: newIds, items } = writes.write({ kept: true }).kept;
+  assert.equal(newIds.length, 0, "no id is new");
+  assert.deepEqual(items, old.items.since(0), "the write holds every item");
+  assert.equal(old.items.length, ids.length);
+  assert.deepEqual(itemList(old.items), itemList(first.link.reading.kept.items));
 });
 
 test("2.1.7 put-back and fault persist, deliver, close and dial no more", () => {
@@ -475,7 +481,7 @@ test("2.1.9 every drop tells the Reading and the wait doubles from FIRST to MAX,
 });
 
 test("2.1.10 a reading that turns to giving-back dials an upload at once, sends both frames, and tells the Reading the answer", () => {
-  const a = rig({ kept: { ids: [], head: undefined, putBack: false } }, 1);
+  const a = rig({ kept: newKept() }, 1);
   a.toRest(0);
   // The relay now lacks what was read: an older head than the one held.
   a.link.tick(600_000);
@@ -576,7 +582,7 @@ test("2.1.11 a failed sign is a drop", () => {
     who: { ...a.s.who, platform: broke },
     keys: a.s.bot.device,
     sign: a.s.bot.sign,
-    kept: { ids: [], head: undefined, putBack: false },
+    kept: newKept(),
   });
   link.start(0);
   link.opened(1, BINDING, 0);
@@ -1031,18 +1037,22 @@ test("S: start acts once, and never after stop", () => {
   assert.equal(b.link.state, "stopped");
 });
 
-test("K: a persisted kept is a copy that later frames do not change", () => {
+test("K: the reading takes nothing while a persist is held, so what the driver reads of it is what the persist meant", () => {
   const a = rig({}, 1);
-  const fx = a.toRest(0);
-  const persist = fx.find((e) => e.do === "persist" && "kept" in e.what);
-  assert.ok(persist?.do === "persist" && "kept" in persist.what);
-  const [ids, head] = [persist.what.kept.ids.length, persist.what.kept.head];
+  a.note(a.link.start(0));
+  a.hello(0);
+  a.give(1, [a.s.wire.served()], 0);
+  const held = a.chunk(1, a.read(), 0);
+  assert.ok(held.some((e) => e.do === "persist" && "kept" in e.what));
+  const { kept } = a.link.reading;
+  const [ids, items, head] = [kept.ids.length, kept.items.length, kept.head];
   const from = a.s.wire.items.length;
   a.s.wire.put(4, prompt(a.s, a.epoch, fill(31, 16), 2));
-  a.give(1, a.s.wire.push(from), 10);
-  assert.equal(a.link.reading.kept.ids.length, ids + 1);
-  assert.equal(persist.what.kept.ids.length, ids);
-  assert.equal(persist.what.kept.head, head);
+  assert.throws(() => a.chunk(1, a.s.wire.push(from), 1), /a persist is held/);
+  assert.deepEqual([kept.ids.length, kept.items.length, kept.head], [ids, items, head]);
+  a.note(a.link.persisted(true, 2));
+  a.give(1, a.s.wire.push(from), 3);
+  assert.equal(kept.ids.length, ids + 1, "and takes what comes once it is answered");
 });
 
 test("N1: a call the link ignores still gives the wake of a live link", () => {
@@ -1076,7 +1086,7 @@ test("N2: a call that emits a persist ends with it, and persisted gives the rest
 });
 
 test("pre-start: before start only start and stop act, and no wake exists", () => {
-  const a = rig({ kept: { ids: [], head: undefined, putBack: true } });
+  const a = rig({ kept: newKept({ putBack: true }) });
   const item = a.s.alice.genesis;
   assert.equal(a.link.state, "unstarted");
   assert.deepEqual(a.link.networkUp(0), []);
@@ -1140,7 +1150,7 @@ test("a throw with an empty message, or none, still closes the connection", () =
       who: { ...a.s.who, platform: broke },
       keys: a.s.bot.device,
       sign: a.s.bot.sign,
-      kept: { ids: [], head: undefined, putBack: false },
+      kept: newKept(),
     });
     link.start(0);
     link.opened(1, BINDING, 0);
@@ -1876,7 +1886,7 @@ test("CR-1: a blob id that is not 32 bytes is refused before anything is queued"
 
 test("CR-4: a put or a get queued before the start of a link holding a put-back or a fault is answered", () => {
   for (const stored of [{ fault: true }, undefined]) {
-    const a = rig(stored ? { stored } : { kept: { ids: [], head: undefined, putBack: true } });
+    const a = rig(stored ? { stored } : { kept: newKept({ putBack: true }) });
     const put = a.link.putBlob(blobId, big, 0);
     const get = a.link.getBlob(blobId, 10, 0);
     assert.ok(typeof put !== "string" && typeof get !== "string");
@@ -1893,9 +1903,15 @@ test("CR-4: a put or a get queued before the start of a link holding a put-back 
 
 test("a kept stored before the fed names existed is not written again by a start that read nothing new [deletion unit 3 row 5]", () => {
   const a = rig({}, 1);
-  const stored = a.toRest(0).find((e) => e.do === "persist" && "kept" in e.what);
-  assert.ok(stored?.do === "persist" && "kept" in stored.what);
-  const { fed: _, ...old } = stored.what.kept;
+  a.toRest(0);
+  const { ids, items, head, putBack } = copyKept(a.link.reading.kept);
+  // As a store gives it back, with no `fed`.
+  const old = keptOf(platform, a.s.wire.key.keys.signing, {
+    ids,
+    items,
+    head: head && storedHead(head),
+    putBack,
+  });
   const b = rig({ kept: old, stored: { incarnation: a.s.wire.incarnation } }, 1, a);
   const fx = b.toRest(0);
   assert.deepEqual(
@@ -1922,10 +1938,11 @@ test("a name fed between a persist and its answer is not counted as stored: the 
   a.note(a.link.tick(70_000));
   a.hello(70_000, 2);
   const again = a.give(2, [a.s.wire.served(), ...a.read()], 70_000);
-  const writes = again.flatMap((e) =>
-    e.do === "persist" && "kept" in e.what ? [e.what.kept] : [],
+  assert.ok(
+    again.some((e) => e.do === "persist" && "kept" in e.what),
+    "the name reaches the store",
   );
-  assert.equal(writes.at(-1)?.fed?.length, 1, "the name reaches the store");
+  assert.equal(a.link.reading.kept.fed.length, 1);
 });
 
 test("a link whose reader is light sends read-light for the first pass, a probe before its rest included, and read after it (paged-history design 4.3 point 1)", () => {
@@ -2482,7 +2499,6 @@ test("store emits a persist of kept only when it differs from what the store hol
   fed.push({ channel: a.s.channel, device: a.s.bot.id, name: fill(5, 16) });
   const [first] = a.link.store();
   assert.ok(first?.do === "persist" && "kept" in first.what);
-  assert.equal(first.what.kept.fed?.length, 1);
   assert.deepEqual(dos(a.link.persisted(true, 1)), ["wake"], "nothing held to deliver");
   assert.deepEqual(a.link.store(), []);
   // A channel's deletion takes the name out, and another drop keeps a new one: the same count, other names.

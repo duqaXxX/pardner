@@ -796,7 +796,7 @@ test(
     let failed = 0;
     (store as unknown as { change: typeof store.change }).change = async (edit) => {
       const draft = structuredClone(store.saved);
-      edit(draft);
+      edit(draft, { append: () => {}, decide: () => {} });
       if ((draft.outboxes.get(hex(r.channel)) ?? []).some((i) => i.built) && failed === 0) {
         failed++;
         await real(edit); // the memory holds the change, the disk does not
@@ -943,7 +943,7 @@ test(
     (store as unknown as { change: typeof store.change }).change = async (edit) => {
       const key = hex(r.channel);
       const draft = structuredClone(store.saved);
-      edit(draft);
+      edit(draft, { append: () => {}, decide: () => {} });
       const wasBuilt = (store.saved.outboxes.get(key) ?? []).some((i) => i.built);
       const nowUnbuilt = (draft.outboxes.get(key) ?? []).some((i) => !i.built);
       if (wasBuilt && nowUnbuilt && failed === 0) {

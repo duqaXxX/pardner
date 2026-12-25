@@ -49,18 +49,9 @@ import {
 } from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { chainLink, checkHead, type RelayHead } from "./proofs.ts";
+import { ID_SIZE, ITEM_SIZE, itemOf, itemRecord, type KeptItem, Records } from "./records.ts";
 import { fail, ok, type Result } from "./result.ts";
-
-/**
- * What a device read at a position beside its id: the item's kind, the channel of an epoch entry or a message, and a message's
- * `headerDigest`. A tombstone or a stub served there later must say the same. `channel` and `header` are absent where the item
- * did not decode (a newer form's).
- */
-export interface KeptItem {
-  kind: number;
-  channel?: Bytes | undefined;
-  header?: Bytes | undefined;
-}
+import { SharedValues } from "./shared-values.ts";
 
 /**
  * What a device keeps of the relay between runs: the id read at each position, what it read there (`items`, from position 0;
@@ -68,12 +59,24 @@ export interface KeptItem {
  * signed, whether it must be recreated, and the names covered outside the sequence (deletion design 3.2).
  */
 export interface Kept {
-  ids: Bytes[];
-  items?: KeptItem[];
+  /** Records of `ID_SIZE`. */
+  ids: Records;
+  /** Records of `ITEM_SIZE` (`itemRecord`). */
+  items: Records;
   head: { head: RelayHead; sig: Bytes } | undefined;
   putBack: boolean;
-  fed?: Fed[];
+  fed: Fed[];
 }
+
+/** What a device that read nothing keeps, with what `held` says of it. */
+export const newKept = (held: Partial<Kept> = {}): Kept => ({
+  ids: new Records(ID_SIZE),
+  items: new Records(ITEM_SIZE),
+  head: undefined,
+  putBack: false,
+  fed: [],
+  ...held,
+});
 
 /** A recovery key the reading opens epochs with: its id and the name its receiving key is held under (security design 5.3). */
 export interface Identity {
@@ -138,16 +141,17 @@ interface Channel {
   keys: Map<string, Bytes>;
   check?: ReturnType<typeof messageChecker> | undefined;
   deleted?: true;
+  /** What `#held` says of each of its messages: one object for them all. */
+  held?: { channel: Bytes; deletion: boolean };
 }
 
 /**
- * A message read as a stub, or whole by a light reading: its place, its header (decoded, and as the relay sent it), and the
+ * A message read as a stub, or whole by a light reading: its place, its header, and the
  * channel's epochs and the device log as far as they were read at its position, which its `got` is placed by.
  */
 export interface Stub {
   position: number;
   h: MessageHeader;
-  header: Bytes;
   epochs: number;
   length: number;
 }
@@ -219,7 +223,8 @@ export class Reading {
   #asked = false; // a read is asked for, and its `position` not yet here
   #inRead = false; // between a read's `position` and its head: the answer, not a push
   #cursor = 0;
-  #chains: Bytes[] = [];
+  #chain: Bytes = ZERO; // the running hash of the items up to the cursor
+  #shared = new SharedValues(); // what the stubs' headers say again and again
   #log: LoggedEntry[] = [];
   #channels = new Map<string, Channel>();
   #space: string | undefined; // the key of the first placed channel of the space class
@@ -243,7 +248,7 @@ export class Reading {
    */
   constructor(
     reader: Who,
-    kept: Kept = { ids: [], head: undefined, putBack: false },
+    kept: Kept = newKept(),
     stored: { incarnation?: Bytes; fault?: boolean } = {},
   ) {
     this.#r = reader;
@@ -251,8 +256,6 @@ export class Reading {
     this.#light = reader.light === true;
     this.#incarnation = stored.incarnation;
     this.kept = kept;
-    kept.items ??= [];
-    kept.fed ??= [];
     this.deleted = new Deleted(reader.platform, kept.fed);
     if (kept.putBack) this.#state = "put-back";
     else if (stored.fault) this.#state = "fault";
@@ -516,7 +519,8 @@ export class Reading {
 
   #rewind(): void {
     this.#cursor = 0;
-    this.#chains = [];
+    this.#chain = ZERO;
+    this.#shared = new SharedValues();
     this.#log = [];
     this.#channels = new Map();
     this.#space = undefined;
@@ -574,22 +578,20 @@ export class Reading {
   ): Out[] {
     if (!this.#served) return [];
     if (position > this.#cursor) return this.#ask(); // a gap: items are never skipped
-    const had = this.kept.ids[position];
-    if (had && !bytesEqual(had, id)) return this.#giveBack("read"); // 5.11: not what it read here
+    const { ids, items } = this.kept;
+    if (position < ids.length && !bytesEqual(ids.at(position), id)) return this.#giveBack("read"); // 5.11: not what it read here
     if (position < this.#cursor) return [];
-    const items = this.kept.items as KeptItem[];
-    const was = items[position];
+    const was = position < items.length ? itemOf(items.at(position)) : undefined;
     // An honest relay erases only messages and a deleted channel's epoch entries, and copies a message's header into its tombstone; an epoch's is judged at the head.
     if (relayed && was && !agrees(was, said()))
       return this.#fault("a tombstone or a stub that is not what was read there");
     this.#state = "reading";
     const out = fold();
     if (this.#state !== "reading") return out;
-    this.kept.ids[position] = id;
+    if (position === ids.length) ids.push(id);
     // Filled in position order, as every pass reads from 0: a store written before items fills them from its next read.
-    if (position === items.length) items.push(said());
-    const previous = this.#chains[position - 1] ?? ZERO;
-    this.#chains[position] = chainLink(this.#r.platform, previous, id);
+    if (position === items.length) items.push(itemRecord(said()));
+    this.#chain = chainLink(this.#r.platform, this.#chain, id);
     this.#cursor += 1;
     return out;
   }
@@ -617,7 +619,7 @@ export class Reading {
     if (n < this.#cursor) return answer ? this.#giveBack("read") : [];
     if (n > this.#cursor) return this.#ask();
     if (this.kept.ids.length > n) return this.#giveBack("read"); // the relay ends before what was read
-    if (n > 0 && !bytesEqual(this.#chains[n - 1] as Bytes, chain))
+    if (n > 0 && !bytesEqual(this.#chain, chain))
       return this.#fault("a head that is not the running hash of the items given");
     const uncovered = this.#judge();
     if (uncovered) return this.#fault(uncovered);
@@ -715,7 +717,7 @@ export class Reading {
     if (!this.#light || !decoded.ok)
       return this.#fault("a stub nobody asked for or one that does not read");
     const h = decoded.value;
-    this.#keep(position, h, header);
+    this.#keep(position, h);
     this.deleted.noteStub(h.channel, {
       sender: h.sender,
       name: h.name,
@@ -726,11 +728,11 @@ export class Reading {
   }
 
   /** What a `got` of `position` is checked and placed against, and what the pages are chosen from. */
-  #keep(position: number, h: MessageHeader, header: Bytes): void {
+  #keep(position: number, said: MessageHeader): void {
+    const h = this.#shared.header(said);
     const stub: Stub = {
       position,
       h,
-      header,
       epochs: this.#channels.get(idKey(h.channel))?.epochs.length ?? 0,
       length: this.#log.length,
     };
@@ -741,13 +743,11 @@ export class Reading {
   }
 
   /** What a message that passed says to the deletions' closures, and where it is held for a deletion's check; once a reading per position, as a page asked again brings the same row. */
-  #note(h: MessageHeader, position: number): void {
+  #note(h: MessageHeader, position: number, c: Channel): void {
     if (this.#noted.has(position)) return;
     this.#noted.add(position);
-    this.#held.set(refKey({ device: h.sender, name: h.name }), {
-      channel: h.channel,
-      deletion: false,
-    });
+    c.held ??= { channel: h.channel, deletion: false };
+    this.#held.set(refKey({ device: h.sender, name: h.name }), c.held);
     const held = { sender: h.sender, name: h.name, re: h.re };
     this.deleted.note(h.channel, held, bytesEqual(h.sender, this.#r.self), h.thread);
   }
@@ -759,9 +759,9 @@ export class Reading {
   #got(f: Extract<Frame, { type: "got" }>): Out[] {
     if (!this.#served) return [];
     const stub = this.#stubs.get(f.position);
-    const id = this.kept.ids[f.position];
-    if (!this.#asks.get(f.request)?.delete(f.position) || !stub || !id)
+    if (!this.#asks.get(f.request)?.delete(f.position) || !stub)
       return this.#fault("a got that was not asked for");
+    const id = this.kept.ids.at(f.position);
     const wrong = () => this.#fault("a got that is not what the position holds");
     if (f.kind === ITEM.tombstone) {
       const t = f.tombstone;
@@ -780,7 +780,7 @@ export class Reading {
       !decoded ||
       !bytesEqual(signedId(this.#r.platform, f.signed), id) ||
       !decoded.ok ||
-      !bytesEqual(encodeHeader(decoded.value.header), stub.header)
+      !bytesEqual(encodeHeader(decoded.value.header), encodeHeader(stub.h))
     )
       return wrong();
     return this.#message(f.signed, f.sig, f.position, stub).map((o) =>
@@ -886,9 +886,9 @@ export class Reading {
     const first = this.#claims.get(slotKey(h)) ?? position;
     this.#claims.set(slotKey(h), first);
     if (first !== position) return [];
-    this.#note(h, position);
+    this.#note(h, position, c);
     // A light reading keeps a whole message's header as a stub's, so that a page asks it again once it is dropped.
-    if (!stub && this.#light) this.#keep(position, h, encodeHeader(h));
+    if (!stub && this.#light) this.#keep(position, h);
     const held = { sender: h.sender, name: h.name, re: h.re };
     if (this.deleted.covers(h.channel, held, h.thread)) return []; // never shown, never run
     const place: Place = {

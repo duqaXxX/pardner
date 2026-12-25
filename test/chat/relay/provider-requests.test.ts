@@ -28,7 +28,10 @@ function setup(queue: () => Promise<boolean> = async () => true) {
       return queue();
     },
   } as unknown as Outbox;
-  const store = { saved: { incarnation: undefined, decided: new Map() } } as unknown as Store;
+  const store = {
+    saved: { incarnation: undefined },
+    lists: { decided: new Map() },
+  } as unknown as Store;
   const inbound = new Inbound({
     platform,
     self,

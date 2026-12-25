@@ -4,10 +4,10 @@
  */
 import type { LoggedEntry } from "./device-log.ts";
 import type { Bytes } from "./platform.ts";
-import type { Kept, Out } from "./reading.ts";
+import type { Out } from "./reading.ts";
 
-/** What the driver stores before it performs the next effect; each write also holds the Reading's `kept`. */
-export type Persist = { incarnation: Bytes } | { kept: Kept } | { putBack: true } | { fault: true };
+/** What the driver stores before it performs the next effect. Each write also holds the Reading's `kept`, all that `kept` asks for: the driver takes what is new of it at once (`StoreWrites`), and the reading takes nothing until `persisted`. */
+export type Persist = { incarnation: Bytes } | { kept: true } | { putBack: true } | { fault: true };
 
 /** How a recovery connection ended (recovery design 2.3): the verified log of a reading connection, the relay's answer to the reset, its refusal, a log it made up, or a log that does not extend the one this device read before. */
 export type RecoveryOutcome =
