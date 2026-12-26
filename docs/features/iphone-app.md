@@ -119,6 +119,15 @@ A request's card stands in its thread, the same card as
 with buttons at least 44 points high. An answer on its way shows `Sending…`, also after you leave the
 thread and come back.
 
+The card of a [held message](threads-and-sessions.md#same-folder-hold-a-message-to-an-idle-session-asks-send-anyway-while-another-live-session-in-the-same-folder-is-working-stop-and-a-restart-cancel-the-wait)
+is the exception. It has no frame or heading: one muted text,
+`Another session is working in this folder: <title>. Send anyway?` (the title is left out while the app does not
+know it), over `Send anyway` and `Don’t send` as text buttons. With no button to offer, `Waiting for you` stands under
+the text. An ended card is one muted text too, such as `Another session is working in this folder. · Not sent`, and it
+leaves the thread once the bot has taken `Send anyway`. The thread counts in `Waiting for you` as with any card.
+Whether a message is held at all is
+[chosen on the Mac](desktop-settings.md#the-electron-apps-general-pane-sets-how-the-app-looks-whether-it-starts-at-login-and-whether-it-asks-before-a-send).
+
 ## The iPhone app starts a thread with its own model, effort and mode
 
 - Test suite: `test/desktop/phone-pages.test.ts`, `test/desktop/requests/start-model.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`

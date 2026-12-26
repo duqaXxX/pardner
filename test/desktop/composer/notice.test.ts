@@ -174,7 +174,6 @@ function rig({ way = "send", versions = true }: Options = {}) {
         kill: () => true,
       }),
     init: { data: "/tmp/data", set: "dev", ownName: "mini" },
-    prefs: { get: async () => DEFAULT_PREFS },
     ...(versions && { versions: store }),
   });
 

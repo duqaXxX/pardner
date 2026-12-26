@@ -342,8 +342,8 @@ test("the frame is counted on the content the link writes, the image digests inc
   }
 });
 
-test("a prompt the page takes is one the link takes, with what the main process adds to it", () => {
-  // `beside` (`app/main/beside.ts`) and a new thread's `start` (`start:send`) are added after the page.
+test("a prompt the page takes is one the link takes, with what is added to it after the page", () => {
+  // `beside` (the link, by the arrangement) and a new thread's `start` (`start:send`) are added after the page.
   const platform = { sha256: () => new Uint8Array(32) };
   const start: StartChoice = { model: "m".repeat(128), effort: "high", mode: "normal" };
   for (const chosen of [undefined, start]) {
@@ -351,15 +351,18 @@ test("a prompt the page takes is one the link takes, with what the main process 
     let most = MAX_CONTENT;
     while (!takes(most)) most -= 1;
     const sends = (n: number) =>
-      writeDraft(platform, {
-        is: "prompt",
-        channel: CHANNEL_ID,
-        bot: id(MINI),
-        text: "x".repeat(n),
-        files: [],
-        beside: true,
-        ...(chosen && { start: chosen }),
-      }).is;
+      writeDraft(
+        platform,
+        {
+          is: "prompt",
+          channel: CHANNEL_ID,
+          bot: id(MINI),
+          text: "x".repeat(n),
+          files: [],
+          ...(chosen && { start: chosen }),
+        },
+        true,
+      ).is;
     assert.equal(sends(most), "draft");
     assert.equal(sends(most + 1), "refused");
   }

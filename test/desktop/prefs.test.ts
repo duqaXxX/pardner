@@ -27,7 +27,6 @@ test("with no file the settings are the Swift app's defaults, and a read writes 
     notifyWaiting: true,
     notifyDone: true,
     notifyUpdates: true,
-    askBeside: true,
     columns: {},
   });
   assert.deepEqual(await prefs.get(), DEFAULT_PREFS);
@@ -45,14 +44,35 @@ test("a change keeps the other settings, is written to the file and read by a ne
   assert.deepEqual(readdirSync(folder), ["prefs.json"], "no temporary file is left");
 });
 
-test("`askBeside` No is kept across a new start, and a file without it asks (#575)", async () => {
+test("a file of a released app, which kept `askBeside`, keeps every other value and is written without it (#682)", async () => {
   const folder = fresh();
   const file = join(folder, "prefs.json");
-  await createPrefs(file).set({ askBeside: false });
-  assert.equal((await createPrefs(file).get()).askBeside, false);
-  const { askBeside: _, ...older } = DEFAULT_PREFS;
-  writeFileSync(file, JSON.stringify(older));
-  assert.equal((await createPrefs(file).get()).askBeside, true);
+  mkdirSync(folder, { recursive: true });
+  const channel = "ab".repeat(32);
+  // Every field a released app wrote, none at its default: a file read as the defaults would lose them all.
+  const kept: Prefs = {
+    appearance: "Dark",
+    githubPanel: false,
+    menuBarItem: false,
+    notifications: false,
+    notifyWaiting: false,
+    notifyDone: false,
+    notifyUpdates: false,
+    updateNotified: "1.2.3",
+    columns: { sidebar: 240, panel: 360 },
+    lastChannel: channel,
+    read: { floor: 1_000, marks: { [`${channel}/${"cd".repeat(48)}`]: 2_000 } },
+    githubRepositories: { [`${channel}/${"ef".repeat(32)}`]: "web" },
+    openUsage: [channel],
+    folds: { [channel]: { folded: true } },
+  };
+  for (const askBeside of [false, true]) {
+    writeFileSync(file, JSON.stringify({ ...kept, askBeside }));
+    const prefs = createPrefs(file);
+    assert.deepEqual(await prefs.get(), kept, String(askBeside));
+    await prefs.set({ notifyDone: true });
+    assert.deepEqual(stored(folder), { ...kept, notifyDone: true }, String(askBeside));
+  }
 });
 
 test("the columns merge one width at a time", async () => {
@@ -496,7 +516,6 @@ test("a change is stored where it belongs: the common fields in the first's file
     appearance: "Light",
     menuBarItem: false,
     githubPanel: false,
-    askBeside: false,
   } as const;
   const own = {
     notifications: false,
@@ -552,9 +571,9 @@ test("a common change is told to the pages of every other person, and a person's
   await two.set({ appearance: "Dark" });
   assert.deepEqual(told.two, []);
   assert.deepEqual(told.one, [{ ...DEFAULT_PREFS, appearance: "Dark" }]);
-  await one.set({ askBeside: false });
+  await one.set({ menuBarItem: false });
   assert.deepEqual(told.two, [
-    { ...DEFAULT_PREFS, appearance: "Dark", askBeside: false, notifyDone: false },
+    { ...DEFAULT_PREFS, appearance: "Dark", menuBarItem: false, notifyDone: false },
   ]);
   assert.equal(told.one.length, 1);
 });

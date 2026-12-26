@@ -250,7 +250,7 @@ test("the lines under the header say why the sections are not current, or that a
   ]);
   await give(page, { current: true, notApplied: true });
   assert.deepEqual(await texts(page, ".pd-side-line"), [
-    "A change to your sections was not applied: another device changed them first.",
+    "A change was not applied: another device changed your sections or settings first.",
   ]);
   await give(page, { behind: false, notApplied: false });
   assert.deepEqual(await texts(page, ".pd-side-line"), []);

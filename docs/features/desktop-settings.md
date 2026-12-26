@@ -39,15 +39,15 @@ when the pairing ends.
 
 ## The Electron app's General pane sets how the app looks, whether it starts at login and whether it asks before a send
 
-- Test suite: `test/desktop/settings/general.window.ts`, `test/desktop/prefs.test.ts`, `test/desktop/handlers.test.ts`, `test/desktop/beside.test.ts`
+- Test suite: `test/desktop/settings/general.window.ts`, `test/desktop/prefs.test.ts`, `test/desktop/handlers.test.ts`, `test/desktop/link/channels.test.ts`, `test/protocol/app-link.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: `Start at login` against macOS, on a packed build; it has not been tried yet
 
 ### Details
 
-Each row is one choice, stored on this Mac at the press. The row shows what is stored, so a write that fails
-leaves the choice as it was.
+Each row is one choice, made at the press. The rows above the last are stored on this Mac and show what is stored,
+so a write that fails leaves the choice as it was. The last row is one choice for all your devices.
 
 | Row | Choices, the first one the default | What it changes |
 |---|---|---|
@@ -55,7 +55,7 @@ leaves the choice as it was.
 | `GitHub panel` | `Yes`, `No` | Whether the [GitHub panel](desktop-github.md) is offered |
 | `Menu bar item` | `Yes`, `No` | Shows the menu bar item or removes it |
 | `Start at login` | `No`, `Yes` | Whether macOS starts the app at login |
-| `Ask before sending while another thread is at work in the same folder` | `Yes`, `No` | Whether a bot [holds a message](threads-and-sessions.md#same-folder-hold-a-message-to-an-idle-session-asks-send-anyway-while-another-live-session-in-the-same-folder-is-working-stop-and-a-restart-cancel-the-wait) sent from this Mac and asks first |
+| `Ask before sending while another thread is at work in the same folder` | `Yes`, `No` | Whether a bot [holds a message](threads-and-sessions.md#same-folder-hold-a-message-to-an-idle-session-asks-send-anyway-while-another-live-session-in-the-same-folder-is-working-stop-and-a-restart-cancel-the-wait) and asks first |
 
 With `Appearance` at `System` the app is light or dark as the Mac is, and changes with it while it runs. A Mac that has
 `Light` or `Dark` stored keeps it.
@@ -63,6 +63,15 @@ With `Appearance` at `System` the app is light or dark as the Mac is, and change
 `Start at login` stays `No` until you turn it on. When macOS wants your approval first, the row says `Yes`, with
 `macOS waits for your approval before it starts Pardner at login: System Settings, General, Login Items & Extensions.`
 under it. The row is read again when the window takes the focus.
+
+The question before a send is kept with your sidebar's sections, which the relay carries to your devices, the iPhone
+included. `Applies to all your devices.` stands under it, and the Mac app is the one place that changes it. The row
+is off while this Mac is not connected or has not read your settings on the connection: it then says
+`Reading your settings…`, or `Your settings from your other devices are still being read.` while some of what another
+device wrote cannot be read yet. It shows `Yes` until a choice is read. A change the app did not make says why under
+the row. A change that lost to one made at the same time on another device leaves the value that stands, with
+`A change was not applied: another device changed your sections or settings first.`, until your next change to the
+sections or to this row.
 
 ## The Electron app's Notifications pane keeps which notifications this Mac wants
 

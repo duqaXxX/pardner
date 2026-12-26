@@ -22,6 +22,7 @@ import { Tooltip } from "../shared/components/tooltip.tsx";
 import { Gear, Person, PlusBold } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
+import { arrangementLine } from "../shared/sentences.ts";
 import { sidebarCommands } from "./commands.ts";
 import { useRowDrag } from "./drag.ts";
 import { menuPoint, useListKeys } from "./keys.ts";
@@ -37,7 +38,6 @@ import {
   homeOf,
   refusalLine,
   rowName,
-  sectionsLine,
   showsEmptyRow,
   treeOf,
   visibleSections,
@@ -93,7 +93,7 @@ export function Sidebar(props: SidebarProps) {
   const counts = useMemo(() => countsOf(snapshot.channels), [snapshot.channels]);
   const coming = useMemo(() => comingOf(snapshot.channels), [snapshot.channels]);
   const visible = visibleSections(tree, open);
-  const line = sectionsLine(arrangement);
+  const line = arrangementLine(arrangement, "sections");
   const creating = creatingLine(channels?.creating, snapshot.channels);
   const refusal = refusalLine(channels?.refusal);
   const home = picked === undefined ? undefined : homeOf(tree, picked)?.id;

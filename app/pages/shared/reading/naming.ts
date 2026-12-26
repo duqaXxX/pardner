@@ -251,12 +251,19 @@ export const requestWords = (status: RequestStatus): string => {
   return status.is === "rewritten" ? status.markdown : "Answered";
 };
 
+const AT_WORK = "Another session is working in this folder";
+
 /** What a held message waits on: the session at work in the same folder, by its title when this page holds its thread. */
 export function busy(other: BusyThread | undefined, reading: ReadingState): string {
-  const words = "Another session is working in this folder";
   const thread = other && reading.channels.get(other.channel)?.threads.get(other.key);
   const title = thread && shownTitle(thread);
-  return title ? `${words}: ${title}` : `${words}.`;
+  return title ? `${AT_WORK}: ${title}` : `${AT_WORK}.`;
+}
+
+/** `busy` as a whole sentence, for words that go on after it (#682): a full stop is added where the words do not end their own. */
+export function busySentence(other: BusyThread | undefined, reading: ReadingState): string {
+  const words = busy(other, reading).trimEnd();
+  return /[.?!…]$/.test(words) ? words : `${words}.`;
 }
 
 // MARK: a session's state

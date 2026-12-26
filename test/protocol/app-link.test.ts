@@ -3654,6 +3654,217 @@ test("panels: a field another device wrote is told, and one that is not a channe
   assert.equal(lastArrangement(odd)?.panels, null, "an object is carried and not shown");
 });
 
+// The owner's `askBeside` (#682): the arrangement's carried field, one value for every device of the person. True unless it is `false`.
+const ASK = (ask: boolean): Act => ({ type: "ask-beside", ask });
+
+test("askBeside: the link asks until the field is read as false, and the act changes it at once, before anything is read back", () => {
+  const { r, talk } = sectionsRig();
+  assert.equal(r.link.askBeside, true, "nothing is read yet");
+  assert.equal(r.link.arrange(ASK(false), 5), "not-ready", "the value changes only while current");
+  const first = r.connect();
+  assert.equal(lastArrangement(first)?.askBeside, true);
+  queuedBy(r, NEW("Work"));
+  queuedBy(r, { type: "panels", channel: PANELS });
+  const no = queuedBy(r, ASK(false));
+  assert.equal(lastArrangement(no.effects)?.askBeside, false);
+  assert.equal(r.link.askBeside, false, "the pending entry is read before the standing tree");
+  const tree = pendingTrees(r).at(-1)?.tree;
+  assert.equal(tree?.carried.askBeside, false);
+  assert.equal(tree?.carried.panels, PANELS, "the Panels channel stays");
+  assert.deepEqual(
+    tree?.sections.map((x) => x.name),
+    ["Work"],
+    "the sections stay",
+  );
+  const edit = queuedBy(r, { type: "section-new", name: "More", channel: toHex(talk.id) });
+  assert.equal(lastArrangement(edit.effects)?.askBeside, false, "a sections act keeps the field");
+  assert.equal(pendingTrees(r).at(-1)?.tree?.carried.askBeside, false);
+  const yes = queuedBy(r, ASK(true));
+  assert.equal(lastArrangement(yes.effects)?.askBeside, true);
+  assert.equal(r.link.askBeside, true);
+});
+
+test("askBeside: what another device wrote is told; a content without the field, or with anything but false, asks", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  let n = 0;
+  // Each tree is built over the one before, so it takes its place.
+  const push = (field: string) => {
+    const base = n
+      ? `{"sender":"${toHex(other.id)}","name":"${toHex(fill(120 + n, 16))}"}`
+      : "null";
+    n++;
+    return pushTree(
+      s,
+      r,
+      treeIn(s, home, other, `{"base":${base},"sections":[]${field}}`, n),
+      11 + n,
+    );
+  };
+  assert.equal(lastArrangement(push(`,"askBeside":false`))?.askBeside, false);
+  assert.equal(r.link.askBeside, false);
+  assert.equal(lastArrangement(push(""))?.askBeside, true, "absent");
+  assert.equal(r.link.askBeside, true);
+  for (const field of ["null", "0", '"false"', '"no"', "{}"]) {
+    push(`,"askBeside":false`);
+    assert.equal(lastArrangement(push(`,"askBeside":${field}`))?.askBeside, true, field);
+  }
+});
+
+// A tree of `other` that holds `askBeside`, built over its `n - 1`th one.
+const besideTree = (
+  s: Scene,
+  epoch: { id: Bytes; key: Bytes },
+  other: Keyed,
+  ask: boolean,
+  n = 1,
+) => {
+  const base =
+    n > 1 ? `{"sender":"${toHex(other.id)}","name":"${toHex(fill(119 + n, 16))}"}` : "null";
+  return treeIn(s, epoch, other, `{"base":${base},"sections":[],"askBeside":${ask}}`, n);
+};
+const queues = (r: Rig, s: Scene, channel: Bytes, now: number) =>
+  typeof r.link.send(channel, draftTo(s), now) === "object";
+
+test("askBeside: a false read by a pass that has not reached rest does not count: a message written then is asked about", () => {
+  const { s, r, home, other, talk } = sectionsRig();
+  s.wire.put(4, besideTree(s, home, other, false));
+  s.wire.put(4, besideTree(s, home, other, true, 2));
+  r.answering(false);
+  // The trees of a first pass come by a `get`, one frame each: the older one is read first.
+  const [get, ...more] = getsOf(r.connect());
+  assert.ok(get && !more.length);
+  const [older, newer] = get.positions.map((p) => s.wire.got(get.request, p.position));
+  assert.ok(older && newer);
+  const [told] = arrangementsOf(r.give([older], 1));
+  assert.deepEqual([told?.askBeside, told?.current], [false, false], "control: the older is read");
+  assert.equal(queues(r, s, talk.id, 1), true, "control: a message is taken meanwhile");
+  assert.equal(r.link.askBeside, true);
+  r.give([newer, { type: "result", request: get.request, code: 0 }], 2);
+  assert.equal(r.link.loaded, true, "control: at rest");
+  assert.equal(r.link.askBeside, true, "the newer tree");
+});
+
+for (const late_ of [true, false])
+  test(`askBeside: a false does not count while a tree waits for its key; the one that opens, ${late_ ? "true" : "false"}, decides`, () => {
+    const { s, r, late, home, other } = sectionsRig({ late: true });
+    assert.ok(late);
+    s.wire.put(4, besideTree(s, home, other, false));
+    s.wire.put(4, besideTree(s, late.epoch, other, late_, 2));
+    r.connect();
+    assert.equal(r.link.askBeside, true, "the newer tree is not read");
+    const held = s.epochs[0];
+    assert.ok(held);
+    s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
+    r.drop(13);
+    r.connect(60_000);
+    assert.equal(r.link.askBeside, late_, "the newer tree, read");
+  });
+
+test("askBeside: a false read at rest is kept through a drop, and no longer counts once a tree that waits for its key arrives", () => {
+  const { s, r, late, home, other, talk } = sectionsRig({ late: true });
+  assert.ok(late);
+  s.wire.put(4, besideTree(s, home, other, false));
+  r.connect();
+  assert.equal(r.link.askBeside, false);
+  r.drop(13);
+  assert.equal(queues(r, s, talk.id, 14), true, "control: queued offline");
+  assert.equal(r.link.askBeside, false, "a drop keeps it");
+  r.connect(60_000);
+  pushTree(s, r, besideTree(s, late.epoch, other, true, 2), 60_010);
+  assert.equal(r.link.askBeside, true);
+});
+
+test("askBeside: a newer tree that waits for its key makes the device ask, over its own pending change too", () => {
+  const { s, r, late, other } = sectionsRig({ late: true });
+  assert.ok(late);
+  r.connect();
+  queuedBy(r, ASK(false), 11);
+  assert.equal(r.link.askBeside, false, "control: chosen here");
+  pushTree(s, r, besideTree(s, late.epoch, other, true), 12);
+  assert.equal(r.link.askBeside, true);
+});
+
+test("askBeside: a false read by the pass of a reconnection does not count before its rest, and a drop in the middle leaves the value read at rest", () => {
+  const { s, r, home, other, talk } = sectionsRig();
+  s.wire.put(4, besideTree(s, home, other, true));
+  r.connect();
+  assert.equal(r.link.askBeside, true, "control: read at rest");
+  r.drop(13);
+  s.wire.put(4, besideTree(s, home, other, false, 2));
+  s.wire.put(4, besideTree(s, home, other, true, 3));
+  // The frames of the read up to the middle tree, that one included.
+  const toMiddle = (frames: Parameters<NonNullable<Parameters<Rig["connect"]>[2]>>[0]) => {
+    const at = frames.findIndex((f) => {
+      if (f.type !== "item" || f.kind !== 4) return false;
+      const m = decodeMessage(f.signed);
+      return m.ok && bytesEqual(m.value.header.name, fill(122, 16));
+    });
+    assert.ok(at >= 0, "control: the tree is in the read");
+    return frames.slice(0, at + 1);
+  };
+  const told = arrangementsOf(r.connect(60_000, 0, toMiddle)).at(-1);
+  assert.deepEqual([told?.askBeside, told?.current], [false, false], "control: the older is read");
+  assert.equal(queues(r, s, talk.id, 60_002), true, "control: a message is taken meanwhile");
+  assert.equal(r.link.askBeside, true, "during the pass");
+  r.drop(60_003);
+  assert.equal(r.link.askBeside, true, "offline");
+});
+
+test("askBeside: a sections edit that never reached the relay does not bring back the value it was built over", () => {
+  const { s, r, home, other } = sectionsRig();
+  s.wire.put(4, besideTree(s, home, other, false));
+  r.connect();
+  assert.equal(r.link.askBeside, false, "control: read at rest");
+  queuedBy(r, { type: "section-new", name: "Work" });
+  r.drop(13);
+  s.wire.put(4, besideTree(s, home, other, true, 2));
+  const fx = r.connect(60_000);
+  assert.equal(r.link.askBeside, true, "at rest, before the edit is read back");
+  assert.equal(arrangementsOf(fx).at(-1)?.askBeside, true, "the Settings row shows the same");
+  r.drop(60_002);
+  assert.equal(r.link.askBeside, true, "offline");
+});
+
+test("askBeside: a change made over this device's own edit still on its way counts at once", () => {
+  const { s, r, home, other } = sectionsRig();
+  s.wire.put(4, besideTree(s, home, other, true));
+  r.connect();
+  r.answering(false);
+  queuedBy(r, NEW("Work"), 10);
+  queuedBy(r, ASK(false), 11);
+  assert.equal(pendingTrees(r).length, 2, "control: the second is built over the first");
+  assert.equal(r.link.askBeside, false);
+});
+
+test("askBeside: the act is refused unless `ask` is a boolean, and stores nothing", () => {
+  const { r } = sectionsRig();
+  r.connect();
+  const before = JSON.stringify(storedNames(r));
+  for (const ask of ["false", 0, null, undefined])
+    assert.equal(
+      r.link.arrange({ type: "ask-beside", ask } as unknown as Act, 11),
+      "bad-input",
+      String(ask),
+    );
+  assert.equal(JSON.stringify(storedNames(r)), before, "nothing stored");
+});
+
+test("askBeside: the act clears notApplied, as a sections act does, and a change that lost leaves the value that stands", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const mine = queuedBy(r, ASK(false), 11);
+  pushTree(s, r, treeIn(s, home, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1), 12); // placed before ours
+  const lost = drive(s, r, mine.effects, 13);
+  assert.deepEqual(
+    [lastArrangement(lost)?.notApplied, lastArrangement(lost)?.askBeside],
+    [true, true],
+  );
+  assert.equal(r.link.askBeside, true, "the other device's tree stands");
+  const next = queuedBy(r, ASK(false), 20);
+  assert.equal(lastArrangement(next.effects)?.notApplied, false, "cleared at the next act");
+});
+
 test("sections 3.1: a connection the link ends itself (a deadline) clears the gate before the driver says closed, and a late closed of an earlier connection clears nothing", () => {
   const { r } = sectionsRig();
   const first = r.connect();
@@ -3890,7 +4101,16 @@ test("sections 4.1: the effect tells the shown tree, current and behind when any
   const first = r.connect();
   assert.deepEqual(
     arrangementsOf(first).map(({ do: _, ...e }) => e),
-    [{ sections: null, panels: null, current: true, behind: false, notApplied: false }],
+    [
+      {
+        sections: null,
+        panels: null,
+        current: true,
+        behind: false,
+        notApplied: false,
+        askBeside: true,
+      },
+    ],
     "at the first rest: none shown, current",
   );
   const theirs = pushTree(
@@ -3960,7 +4180,16 @@ test("sections 4.1: behind tells a first copy of a kind 17 that waits for its ke
   const fx = r.connect();
   assert.deepEqual(
     arrangementsOf(fx).map(({ do: _, ...e }) => e),
-    [{ sections: null, panels: null, current: false, behind: true, notApplied: false }],
+    [
+      {
+        sections: null,
+        panels: null,
+        current: false,
+        behind: true,
+        notApplied: false,
+        askBeside: true,
+      },
+    ],
   );
   const held = s.epochs[0];
   assert.ok(held);
@@ -3974,6 +4203,7 @@ test("sections 4.1: behind tells a first copy of a kind 17 that waits for its ke
     current: true,
     behind: false,
     notApplied: false,
+    askBeside: true,
   });
 });
 

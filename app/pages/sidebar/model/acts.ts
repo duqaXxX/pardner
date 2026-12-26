@@ -1,6 +1,7 @@
 /**
- * The acts on the sidebar's sections (sidebar sections design 6): one act in flight and the rest in
- * the order the person made them, the sentence of each refusal, and the `before` of Move Up and Move Down.
+ * The acts on the arrangement: one act in flight and the rest in the order the person made them, and the
+ * sentence of each refusal, for the sidebar's sections (sidebar sections design 6) and the Settings' question
+ * before sending (#682); and the `before` of Move Up and Move Down.
  */
 
 import type { ArgOf, HostApi, Sent } from "../../../host-interface.ts";

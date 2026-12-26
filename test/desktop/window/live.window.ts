@@ -81,7 +81,7 @@ const NAMES: Record<WindowKind, number> = {
   main: 79,
   thread: 45,
   phone: 42,
-  settings: 30,
+  settings: 31,
   composer: 26,
   form: 22,
   "menu-panel": 19,

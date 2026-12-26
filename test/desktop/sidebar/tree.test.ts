@@ -1,6 +1,7 @@
 /** The tree the sidebar draws, its open sections, rows, counts and lines. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { arrangementLine } from "../../../app/pages/shared/sentences.ts";
 import {
   channelOrder,
   channelsSpaced,
@@ -12,7 +13,6 @@ import {
   refusalLine,
   rowName,
   sectionPath,
-  sectionsLine,
   showsEmptyRow,
   subtreeOf,
   toggleOpen,
@@ -200,7 +200,7 @@ test("a channel is named by its name, else by the first 4 bytes of its id", () =
 
 test("the lines say why the commands are off", () => {
   const line = (current: boolean, behind: boolean, notApplied: boolean) =>
-    sectionsLine({ current, behind, notApplied });
+    arrangementLine({ current, behind, notApplied }, "sections");
   assert.equal(line(false, false, false), "Reading your sections…");
   assert.equal(
     line(false, true, false),
@@ -208,10 +208,15 @@ test("the lines say why the commands are off", () => {
   );
   assert.equal(
     line(true, false, true),
-    "A change to your sections was not applied: another device changed them first.",
+    "A change was not applied: another device changed your sections or settings first.",
   );
   assert.equal(line(true, false, false), undefined);
   assert.equal(line(false, false, true), "Reading your sections…", "not current wins");
+  // The Settings window's row says the same over its own noun (#682).
+  const settings = (behind: boolean) =>
+    arrangementLine({ current: false, behind, notApplied: false }, "settings");
+  assert.equal(settings(false), "Reading your settings…");
+  assert.equal(settings(true), "Your settings from your other devices are still being read.");
 });
 
 test("the sidebar shows the channel being created until the reading holds it", () => {

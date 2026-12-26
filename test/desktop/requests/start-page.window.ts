@@ -24,7 +24,6 @@ const PREFS: Prefs = {
   notifyWaiting: true,
   notifyDone: true,
   notifyUpdates: true,
-  askBeside: true,
   columns: {},
 };
 const FOLDER = "/srv/code/work/api";

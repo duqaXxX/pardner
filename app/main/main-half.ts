@@ -1,12 +1,11 @@
 /**
  * The main half as every app wires it (iPhone app design, M1): the router's two tables, the
  * composer's drafts, set-ups and starts, and the link's client with what follows its phases and
- * wraps its requests. An app gives what differs: its windows, then, once it has them, its settings,
+ * wraps its requests. An app gives what differs: its windows, then, once it has them,
  * its link's process, its clock and its own wrappers. Its handlers are its own: it adds them to `main`.
  */
 
 import type { Device, Phase, PlaceRef } from "../host-interface.ts";
-import { markingBeside } from "./beside.ts";
 import {
   createDrafts,
   followingPhases,
@@ -17,7 +16,6 @@ import { createSetups } from "./composer-setup.ts";
 import { createStarts } from "./composer-start.ts";
 import type { ComposerWindows } from "./composer-windows.ts";
 import { createLinkClient } from "./link-client.ts";
-import type { PrefsStore } from "./prefs-store.ts";
 import { createRouter, type LinkInterface, type Router, unbuilt } from "./router.ts";
 
 /** What an app's windows answer of the composer and its forms, and hear of the phase. */
@@ -29,7 +27,6 @@ export interface MainWindows extends ComposerWindows {
 
 /** What an app gives the link's client, its wrappers and what follows its phases. */
 export type LinkWiring = Omit<Parameters<typeof createLinkClient>[0], "router"> & {
-  prefs: Pick<PrefsStore, "get">;
   versions?: {
     clear(): void;
     banner(bot: string): HeldUpdate | undefined;
@@ -74,7 +71,7 @@ export function createMainHalf<W extends MainWindows>(
   });
 
   /** Forks the link and fills its table; call it once. */
-  function forkLink({ prefs, versions, wrapped, ...client }: LinkWiring) {
+  function forkLink({ versions, wrapped, ...client }: LinkWiring) {
     updates = versions;
     // The update's words a place holds are judged again at each state of the versions.
     versions?.onTold(() => drafts.judgeUpdates());
@@ -91,14 +88,12 @@ export function createMainHalf<W extends MainWindows>(
         },
       },
     });
-    // A channel or a thread the link queued the removal of takes its drafts with it, the app's wrappers come next,
-    // and a prompt says when the owner does not want to be asked before writing beside one.
+    // A channel or a thread the link queued the removal of takes its drafts with it, and the app's wrappers come next.
     Object.assign(
       link,
       forked.link,
       forgettingRemovals(forked.link, drafts),
       wrapped?.(forked.link),
-      markingBeside(forked.link, prefs),
     );
     return forked;
   }

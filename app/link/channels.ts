@@ -133,12 +133,13 @@ export function createChannels(core: PairingCore): Channels {
       "channels:person-name-fits": ({ name }) => checkPersonName(core.platform(), name),
       "channels:send": ({ message }) =>
         post(async (c) => {
+          // The bot asks before a prompt is written beside a thread at work, unless the person's arrangement says not to (#682).
           const written =
             message.is === "note"
               ? writeNote(core.platform(), c.self, message)
               : message.is === "state"
                 ? writeState(core.platform(), c.self, message)
-                : writeDraft(core.platform(), message);
+                : writeDraft(core.platform(), message, !c.askBeside);
           return written.is === "draft" ? c.send(written.channel, written.draft) : written;
         }),
       "channels:delete-messages": ({ channel, targets }) =>

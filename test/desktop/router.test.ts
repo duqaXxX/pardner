@@ -118,6 +118,8 @@ const HELD = new Set([
   ...["thread prefs:set", "thread window:open", "thread window:show-main"],
   // The phone's page sends these with certain arguments alone (`phone-main.test.ts`).
   ...["phone window:open", "phone channels:send", "phone composer:send"],
+  // The Settings window sends one act on the arrangement alone (`host-interface.test.ts`).
+  "settings sections:arrange",
 ]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>

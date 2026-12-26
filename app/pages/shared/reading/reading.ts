@@ -115,7 +115,7 @@ const NO_WRITE: ShownProfileWrite = {
 export const emptyReading = (): ReadingState => ({
   generation: 0,
   names: { channels: noMap(), persons: noMap(), personIcons: noMap(), devices: noMap() },
-  arrangement: { current: false, behind: false, notApplied: false },
+  arrangement: { askBeside: true, current: false, behind: false, notApplied: false },
   profileWrite: NO_WRITE,
   profileShown: { current: false, behind: false, base: false, notApplied: false },
   channels: noMap(),
@@ -391,13 +391,14 @@ function readSection(entry: unknown): Section | undefined {
   };
 }
 
-/** One `arrangement` effect: the sections, the Panels channel and the three flags. */
+/** One `arrangement` effect: the sections, the Panels channel, `askBeside` and the three flags. */
 export function takeArrangement(state: ReadingState, effect: unknown): ReadingState {
   const e = isRecord(effect) ? effect : {};
   const panels = readHex(e.panels);
   const fresh: Arrangement = {
     ...(Array.isArray(e.sections) && { sections: e.sections.flatMap((s) => readSection(s) ?? []) }),
     ...(panels !== undefined && { panels }),
+    askBeside: e.askBeside !== false,
     current: e.current === true,
     behind: e.behind === true,
     notApplied: e.notApplied === true,

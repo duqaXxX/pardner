@@ -20,7 +20,12 @@ const EMPTY_NAMES: Names = {
   personIcons: new Map(),
   devices: new Map(),
 };
-const NO_ARRANGEMENT: Arrangement = { current: false, behind: false, notApplied: false };
+const NO_ARRANGEMENT: Arrangement = {
+  askBeside: true,
+  current: false,
+  behind: false,
+  notApplied: false,
+};
 
 /** The sections with `section` in place of the one of its id, or added. */
 const withSection = (sections: readonly Section[] = [], section: Section): Section[] =>

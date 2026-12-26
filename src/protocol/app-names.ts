@@ -32,6 +32,8 @@ import type { Bytes, Platform } from "./platform.ts";
 import {
   type Arrangement,
   type ArrangementWalk,
+  askBesideOf,
+  buildsOver,
   checkPersonName,
   encodeArrangement,
   encodeName,
@@ -116,6 +118,7 @@ export class AppNames {
   #nameRefused = false; // the relay refused a name on this connection (names design 2.2): none goes out until the next connection or incarnation
   #written = new Set<string>(); // the message names queued on this connection (4.3)
   #reached = false; // the reading reached rest on this connection (sections design 3.1): a push keeps it; a drop, a rewind and any reading state but reading and rest clear it
+  #asksBeside = true; // the `askBeside` of the tree last shown while current: what clears `#reached` leaves it
   // An own tree or profile took no part, or an entry was dropped (sections design 3.2, person profile design 3.2): one flag per kind, until the next act on it
   #notApplied = { [KIND_ARRANGEMENT]: false, [KIND_PERSON_NAME]: false };
   #ownRead = new Set<string>(); // the message names of own kinds 15 and 17 read back in this run that cleared a pending entry, and those judged
@@ -123,6 +126,7 @@ export class AppNames {
   #arrangementTold: ArrangementShown = {
     sections: null,
     panels: null,
+    askBeside: true,
     current: false,
     behind: false,
     notApplied: false,
@@ -145,6 +149,11 @@ export class AppNames {
   /** The Panels channel last told, in hex. */
   get panels(): string | null {
     return this.#arrangementTold.panels;
+  }
+
+  /** What a prompt is sent with (#682): false only as last read while current, which this device's own change is. */
+  get askBeside(): boolean {
+    return this.#asksBeside;
   }
 
   /** Whether a rewind's pass has not reached rest: what was told stands until it does. */
@@ -304,6 +313,14 @@ export class AppNames {
     return read.ok ? read.value : walk.standing?.value;
   }
 
+  // The value of the tree shown, unless its pending entries were built over one that no longer stands: they take no part, and would bring back what another device has changed since (#682).
+  #askBesideIn(walk: ArrangementWalk, shown: Arrangement | undefined): boolean {
+    const first = this.#entries(KIND_ARRANGEMENT)[0];
+    const lost = !!first && !buildsOver(baseOf(KIND_ARRANGEMENT, first.content), walk.standing);
+    const counted = lost ? walk.standing?.value : shown;
+    return counted ? askBesideOf(counted) : true;
+  }
+
   // Person profile design 4: this device's latest pending kind 15 entry that is no setup one, else its setup name while no profile stands.
   #pendingProfile(walk: PersonWalk): PersonProfile | undefined {
     const mine = this.#entries(KIND_PERSON_NAME);
@@ -421,10 +438,14 @@ export class AppNames {
               }))
             : null,
           panels: shown ? panelsOf(shown) : null,
+          askBeside: this.#askBesideIn(walk, shown),
           current,
           behind,
           notApplied: this.#notApplied[KIND_ARRANGEMENT],
         };
+    // A tree read by a pass not yet at rest may be one a newer tree overrides, so it decides nothing; while one waits for its key the value is unknown, and the bot is left to ask.
+    if (current) this.#asksBeside = now.askBeside;
+    else if (behind) this.#asksBeside = true;
     if (JSON.stringify(now) === JSON.stringify(this.#arrangementTold)) return [];
     this.#arrangementTold = now;
     return [{ do: "arrangement", ...now }];

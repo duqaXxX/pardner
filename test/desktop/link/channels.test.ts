@@ -30,10 +30,10 @@ const queued = () => ({ name, effects: [write] });
 type Script = Parameters<typeof scripted>[0];
 
 /**
- * The handlers over a started connection whose link answers as `script` says. `ask` calls one request,
- * `states` holds what `link:channels` said, and `none` is a pairing with no connection.
+ * The handlers over a started connection whose link answers as `script` says, and as `asks` says of the question before writing
+ * beside a thread at work. `ask` calls one request, `states` holds what `link:channels` said, and `none` is a pairing with no connection.
  */
-function linked(script: Script = {}) {
+function linked(script: Script = {}, asks = () => true) {
   const link = scripted({ start: () => [{ do: "wake", at: 1000 }], ...script });
   const states: ChannelsState[] = [];
   const hub = new Hub((message: ToMain) => {
@@ -43,7 +43,11 @@ function linked(script: Script = {}) {
   let hooks: LinkHooks = {};
   let running: RelayConnection | undefined;
   const made = connection({
-    makeLink: link.makeLink,
+    // A getter of the link is no call: the script's proxy would answer a function for it.
+    makeLink: () =>
+      new Proxy(link.makeLink(), {
+        get: (target, name) => (name === "askBeside" ? asks() : Reflect.get(target, name)),
+      }),
     machine: new TurnedClock(),
     heard: (event) => hooks.heard?.(event),
   });
@@ -158,6 +162,34 @@ test("a message is the writers' draft, with each file's bytes, type and name", a
       content: `{"images":[{"name":"image-1.png","sha256":"${sha256}"}],"text":"look"}`,
       files,
     },
+  ]);
+});
+
+test("a prompt carries beside while the person does not ask to be asked (#682), each send read as it is then; nothing else does", async () => {
+  let asks = true;
+  const { ask, link } = linked({ send: queued }, () => asks);
+  const contents = () =>
+    link.calls
+      .filter((call) => call.name === "send")
+      .map((call) => (call.args[1] as { content: string }).content);
+  const prompt = { is: "prompt" as const, channel, bot, text: "go", files: [] };
+  await ask("channels:send", { message: prompt });
+  asks = false;
+  await ask("channels:send", { message: prompt });
+  await ask("channels:send", { message: { ...prompt, thread: ref, panel: "files" } });
+  await ask("channels:send", { message: { is: "text", channel, text: "hi", files: [] } });
+  await ask("channels:send", {
+    message: { is: "reply", channel, request: ref, answer: { type: "hold", send: true } },
+  });
+  asks = true;
+  await ask("channels:send", { message: prompt });
+  assert.deepEqual(contents(), [
+    '{"text":"go"}',
+    '{"beside":true,"text":"go"}',
+    '{"beside":true,"panel":"files","text":"go"}',
+    '{"markdown":"hi"}',
+    '{"answer":{"send":true,"type":"hold"}}',
+    '{"text":"go"}',
   ]);
 });
 
