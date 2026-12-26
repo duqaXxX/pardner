@@ -13,7 +13,7 @@ import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { pageEvent } from "../reading/history-rig.ts";
 import { ALICE, BOT, task } from "../rows/session.ts";
 import { computed } from "./components.ts";
-import { openPage, type Page } from "./page-driver.ts";
+import { literal, openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
 import {
   AGENT_LINE,
@@ -1325,16 +1325,16 @@ const answers = (send: boolean): Reading =>
 /** The text of each element of `selector` in the hold card. */
 const inHold = (selector = "*") =>
   page.eval<string[]>(
-    `[...document.querySelectorAll(${JSON.stringify(`${HOLD} ${selector}`)})].map((e) => e.textContent)`,
+    `[...document.querySelectorAll(${literal(`${HOLD} ${selector}`)})].map((e) => e.textContent)`,
   );
 const holdSays = (selector: string, text: string) =>
   page.until(
-    `document.querySelector(${JSON.stringify(`${HOLD} ${selector}`)})?.textContent === ${JSON.stringify(text)}`,
+    `document.querySelector(${literal(`${HOLD} ${selector}`)})?.textContent === ${literal(text)}`,
   );
 /** The frame and the fill of the first element of `selector`. */
 const box = (selector: string) =>
   page.eval<{ border: string[]; fill: string }>(
-    `(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+    `(() => { const s = getComputedStyle(document.querySelector(${literal(selector)}));
       return {
         border: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth],
         fill: s.backgroundColor,
@@ -1369,7 +1369,7 @@ test("a held message's card is one muted text and two text buttons, with no fram
   assert.notEqual((await box(other)).fill, NO_BOX.fill);
   assert.ok(
     await page.eval(
-      `document.querySelector(${JSON.stringify(other)}).querySelectorAll(".pd-button").length === 2`,
+      `document.querySelector(${literal(other)}).querySelectorAll(".pd-button").length === 2`,
     ),
   );
 
@@ -1380,7 +1380,7 @@ test("a held message's card is one muted text and two text buttons, with no fram
   assert.equal(await page.style(`${HOLD} .pd-card-line`, "color"), await colourOf("muted"));
   assert.deepEqual(
     await page.eval(
-      `[...document.querySelectorAll(${JSON.stringify(`${HOLD} button`)})].map((b) => b.matches(":disabled"))`,
+      `[...document.querySelectorAll(${literal(`${HOLD} button`)})].map((b) => b.matches(":disabled"))`,
     ),
     [true, true],
   );
@@ -1416,7 +1416,7 @@ test("a long title of the other session wraps inside the held message's card", a
     ] as unknown as Json[],
   });
   await holdSays(".pd-card-muted", `${HELD_WORDS}: ${long}. Send anyway?`);
-  const fits = `(() => { const card = document.querySelector(${JSON.stringify(HOLD)});
+  const fits = `(() => { const card = document.querySelector(${literal(HOLD)});
     const text = card.querySelector(".pd-card-muted");
     return text.scrollWidth <= text.clientWidth && card.getBoundingClientRect().right <= innerWidth; })()`;
   assert.equal(await page.eval(fits), true);
