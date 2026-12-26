@@ -5,12 +5,10 @@ import { join } from "node:path";
 import { app, BrowserWindow, screen, WebContentsView } from "electron";
 import type { Content } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { newWindows, pairWindows } from "../app-windows.ts";
-import { ID, opening } from "../contents.ts";
+import { closeMain, mainAgain, openThreadWindow, pairWindows } from "../app-windows.ts";
+import { ID, keyOf } from "../contents.ts";
 import { waitFor } from "../wait.ts";
 
-/** A thread's key as the pages hold it: its opening message's sender and name. */
-const keyOf = (n: string) => `${n.repeat(32)}${n.repeat(16)}`;
 const thread = (key: string): Content => ({ kind: "thread", channel: ID, thread: key });
 
 export interface Params {
@@ -100,6 +98,8 @@ export default async function (running: Running, { step, reopened = 3, answers =
     };
     await pairWindows(running);
     await waitFor("the thread windows", () => hostsOpen().length === reopened);
+    // Deleted on the keeper's queue, after the windows are made.
+    await waitFor("the file to go", () => !existsSync(file));
     return {
       asked,
       fileLeft: existsSync(file),
@@ -110,28 +110,7 @@ export default async function (running: Running, { step, reopened = 3, answers =
   }
 
   await pairWindows(running);
-  const open = async (key: string) => {
-    const since = newWindows();
-    await main.webContents.executeJavaScript(`${opening(thread(key))}.then(() => true)`);
-    const [host] = since();
-    if (host === undefined) throw new Error("no thread window");
-    return host;
-  };
-  /** The main window closed by the owner: the thread windows go with it. */
-  const closeMain = async (window: BrowserWindow) => {
-    const closed = new Promise<void>((resolve) => window.once("closed", () => resolve()));
-    window.close();
-    await closed;
-    await waitFor("no thread window", () => windows.detached().length === 0);
-    // A closed main window holds its name for one more turn (`window.ts`): made again in the same one, it throws. The wait above takes no
-    // turn when the thread windows are already gone.
-    await new Promise((resolve) => setImmediate(resolve));
-  };
-  const reveal = async () => {
-    const shown = await windows.showMain();
-    await waitFor("the main window's page", () => !shown.webContents.isLoading());
-    return shown;
-  };
+  const open = (key: string) => openThreadWindow(main, ID, key);
   // The question a main window made again asks: each ask is recorded and waits for the scenario's answer.
   const asked: number[] = [];
   let answer: (reopen: boolean) => void = () => {};
@@ -161,9 +140,9 @@ export default async function (running: Running, { step, reopened = 3, answers =
 
     await open(keyOf("1"));
     await open(keyOf("2"));
-    await closeMain(main);
+    await closeMain(running, main);
     const closed = { list: kept(), threads: hostsOpen().length, mains: mainsOpen().length };
-    const again = await reveal();
+    const again = await mainAgain(running);
     await waitFor("the question", () => asked.length === 1);
     // The main window made again keeps the list while its question is up; `Start without them` drops it.
     const asking = kept();
@@ -172,7 +151,7 @@ export default async function (running: Running, { step, reopened = 3, answers =
     const shown = kept();
 
     await byOpen(keyOf("3"));
-    await closeMain(again);
+    await closeMain(running, again);
     const before = kept();
     await byOpen(keyOf("4"));
     const opened = kept();
@@ -181,7 +160,7 @@ export default async function (running: Running, { step, reopened = 3, answers =
     const afterThread = kept();
 
     // A quit closes the main window too: Electron closes each window itself after `before-quit`.
-    const last = await reveal();
+    const last = await mainAgain(running);
     await byOpen(keyOf("5"));
     app.emit("before-quit", { preventDefault: () => {} });
     const quitting = new Promise<void>((resolve) => last.once("closed", () => resolve()));
@@ -195,7 +174,7 @@ export default async function (running: Running, { step, reopened = 3, answers =
   if (step === "unpair") {
     const kept = () => windows.snapshot().map((host) => host.tabs.map((tab) => tab.thread));
     await open(keyOf("1"));
-    await closeMain(main);
+    await closeMain(running, main);
     const closed = kept();
     windows.phase({ is: "removed" });
     const ended = kept();
@@ -237,8 +216,8 @@ export default async function (running: Running, { step, reopened = 3, answers =
       // The thread windows each answer left.
       const after: Awaited<ReturnType<typeof loaded>>[] = [];
       for (const [turn, reply] of answers.entries()) {
-        await closeMain(shown);
-        shown = await reveal();
+        await closeMain(running, shown);
+        shown = await mainAgain(running);
         await waitFor(`question ${turn + 1}`, () => asked.length === turn + 1);
         if (reply === "never") break;
         answer(reply);
@@ -252,10 +231,10 @@ export default async function (running: Running, { step, reopened = 3, answers =
     }
     if (step === "twice") {
       const bounds = saved.map((host) => host.getNormalBounds());
-      await closeMain(main);
-      const shown = await reveal();
+      await closeMain(running, main);
+      const shown = await mainAgain(running);
       await waitFor("the question", () => asked.length === 1);
-      await closeMain(shown);
+      await closeMain(running, shown);
       const list = windows.snapshot().map((host) => host.tabs.map((tab) => tab.thread));
       return quitNow(running, { hosts: bounds, asked, list });
     }

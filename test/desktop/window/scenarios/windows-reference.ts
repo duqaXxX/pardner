@@ -26,6 +26,9 @@ export default async function (running: Running) {
   const rectOf = (window: BrowserWindow) => window.getBounds();
   const place = (window: BrowserWindow, dx: number, dy: number, width: number, height: number) => {
     window.setBounds({ x: work.x + dx, y: work.y + dy, width, height });
+    // As macOS tells the owner's own move and resize, which a `setBounds` that changes the size does not.
+    window.emit("moved");
+    window.emit("resized");
     return rectOf(window);
   };
   const close = async (window: BrowserWindow) => {
@@ -78,7 +81,7 @@ export default async function (running: Running) {
   const zoomed = { bounds: rectOf(f), normal: f.getNormalBounds() };
   const g = await open(k1);
   const seventh = rectOf(g);
-  // A reference zoomed then minimised on a second screen (a fake one: the window reports the whole of it as its normal bounds) keeps its
+  // A reference that fills a second screen (a fake one: the window says it is normal there, as one macOS filled it with) keeps its
   // screen, though a rectangle is remembered on the first: the next window opens on the second at the default size.
   const farScreen = { x: work.x + work.width, y: work.y, width: work.width, height: work.height };
   screen.getAllDisplays = () =>
@@ -86,6 +89,7 @@ export default async function (running: Running) {
       { id: 9001, workArea: work },
       { id: 9002, workArea: farScreen },
     ] as Electron.Display[];
+  f.isNormal = () => true;
   f.getNormalBounds = () => farScreen;
   const h = await open(k2);
   const dropped = { bounds: rectOf(h), second: farScreen, width: defaultWidth };

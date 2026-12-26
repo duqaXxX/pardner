@@ -87,7 +87,7 @@ test("a zoomed reference gives its size from before the zoom", () => {
   assert.deepEqual(at.seventh, down(at.before, 470, 410));
 });
 
-test("a zoomed reference on another screen gives that screen and the default size, not the remembered rectangle's screen", () => {
+test("a reference that fills another screen gives that screen and the default size, not the remembered rectangle's screen", () => {
   const { bounds, second, width } = at.dropped;
   assert.equal(bounds.width, width, JSON.stringify(at.dropped));
   assert.equal(bounds.height, highAs(at.first.main, second.height), JSON.stringify(at.dropped));

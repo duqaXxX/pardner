@@ -3,6 +3,8 @@ import type { ArgOf } from "../../../app/host-interface.ts";
 import { kept } from "./window-place.ts";
 
 export type PanelState = ArgOf<"panel:state">;
+/** Of a panel that has told nothing yet. */
+export const UNHEARD: PanelState = { face: "offline", waiting: 0, canCreate: false };
 
 /** The frames of the working face's arc, each an eighth of a turn past the one before it. */
 export const WORKING_FRAMES = 8;

@@ -9,10 +9,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { SavedHost } from "../../../desktop/main/windows-file.ts";
-import { ID } from "./contents.ts";
+import { ID, keyOf } from "./contents.ts";
 import { runScenario } from "./run.ts";
 
-const keyOf = (n: string) => `${n.repeat(32)}${n.repeat(16)}`;
 type Box = { x: number; y: number; width: number; height: number };
 const fileOf = (userData: string) => join(userData, "windows.json");
 const stored = (userData: string) =>

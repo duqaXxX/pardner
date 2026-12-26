@@ -255,9 +255,22 @@ On the Mac, `desktop/link-node/` gives `LinkHost` over Node, and each link is a 
 whose entry is `desktop/link-node/main.ts`. Each app wires one main half and one link for each
 person through `createPersons` (`app/main/persons.ts`), and each half is made by `createMainHalf`
 (`app/main/main-half.ts`). The first person's files are in the data folder itself, every other
-person's in `persons/<n>/` under it, and `person.json` in the data folder says who is in use. The
-desktop's main process builds no `MainHost`: it gives `createMainHalf` its windows,
-the clock and timers of `desktop/link-node/time.ts` and the process it forks.
+person's in `persons/<n>/` under it, and `person.json` in the data folder says who is in use and
+names every person. The Mac starts every link at once; the iPhone, whose links share one thread
+with the main context, starts the person in use first. The desktop's main process builds no
+`MainHost`: it gives `createMainHalf` its windows, the clock and timers of
+`desktop/link-node/time.ts` and the process it forks.
+
+A switch of person on the Mac is `swap` in `desktop/main/app.ts`. The new person's main window is made
+off screen and, once its page has loaded, takes the place of the old one, in full screen where that
+was. It goes in the Dock where the old one was there, unless the switch asks for a thread or a channel. Every other window of the
+person left closes. Their thread windows are saved, and open again with no question when you return to
+that person; a thread that a press asked for then comes in front of them. With the main window in full screen they wait until you
+leave it, and the thread the main window then shows stays in front. Each person's menu bar panel is made at start, or when
+the person is added, and stays loaded, hidden, so that its page goes on reading and notifying. The menu bar item, the app menu and
+the secure keyboard entry follow the person in use alone. With two persons or more a notification
+says whose it is, and a press on it switches to that person; a button that answers from the
+notification goes through that person's link, with no switch.
 
 A page reaches its main process through `window.host`, which holds one method for each message of its
 window's kind and no other, as `WINDOWS` in `app/host-interface.ts` lists them. The Mac's preload and the

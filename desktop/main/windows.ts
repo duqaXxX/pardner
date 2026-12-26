@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { type BrowserWindow, screen } from "electron";
+import { type BrowserWindow, type Rectangle, screen } from "electron";
 import { placeKey } from "../../app/composer-rules.ts";
 import {
   type Content,
+  type DetachedThread,
   type Held,
   holds,
   type Phase,
@@ -17,7 +18,16 @@ import type { MainTarget, Windows } from "./handlers.ts";
 import { createOpenPages } from "./open-pages.ts";
 import { CENTRED_WITHIN, centredOver, placeIn } from "./os/window-place.ts";
 import { createThreadWindows, type ThreadWatch, type ThreadWindows } from "./thread-windows.ts";
-import { createWindow, displayOf, logNotLoaded, onScreen, placeWindow, raise } from "./window.ts";
+import {
+  createWindow,
+  displayOf,
+  type LastPlace,
+  lastPlace,
+  logNotLoaded,
+  onScreen,
+  placeWindow,
+  raise,
+} from "./window.ts";
 
 /**
  * The kinds that have one window, which takes what it is opened again with: it is raised and told its
@@ -89,6 +99,24 @@ export interface Watch extends ThreadWatch {
   main?(): void;
 }
 
+/** Where the main window stands, which the next person's takes (persons design, P4). */
+export interface MainPlace {
+  bounds: Rectangle;
+  minimized: boolean;
+  fullScreen: boolean;
+}
+
+/** A person's main window made for a switch to them, its page loaded and not on screen. */
+export interface ArrivingMain {
+  /**
+   * Puts it at `place`: on screen and in front, in full screen or in the Dock where the one it follows was there; at its own
+   * place with none.
+   */
+  show(place: MainPlace | undefined): void;
+  /** The switch is not made: it goes. */
+  drop(): void;
+}
+
 /**
  * The windows of the app (design 3.1), by kind: one window of a kind in `ONE`, one form window
  * whatever its form and beside it one message window (the form `start`), one New issue window, one of a reply, a table or a file
@@ -99,7 +127,8 @@ export interface Watch extends ThreadWatch {
  * is closed or minimised.
  *
  * The threads' own windows are `thread-windows.ts`'s: it is asked for them here, and it shows a thread in the main window through `show`.
- * These are one person's windows (persons design, P4): while that person is not in use, nothing here opens one by itself.
+ * These are one person's windows (persons design, P4): while that person is not in use, nothing here opens one by itself, and no page
+ * of theirs opens one. A switch hands the screen from one person's windows to another's (`mainPlace`, `arrive`, `depart`, `takeOver`).
  */
 export function createWindows(options: {
   hidden: boolean;
@@ -109,6 +138,10 @@ export function createWindows(options: {
   secureInput(on: boolean): void;
   /** Whether the person of these windows is the one on screen; always, where not given. */
   inUse?(): boolean;
+  /** The name of the person's main window, under which its place is kept. */
+  mainName?: string;
+  /** Told of the menu bar's panel as it is made. */
+  panelMade?(panel: BrowserWindow): void;
 }): Omit<Windows, "showMain"> &
   Pick<
     ThreadWindows,
@@ -125,6 +158,22 @@ export function createWindows(options: {
     mainOnScreen(): boolean;
     /** `showMain` for a caller with no one to tell of a load that fails; nothing once a quit is asked. */
     reveal(): void;
+    /** Where the main window stands; none while it is closed. */
+    mainPlace(): MainPlace | undefined;
+    /** Makes the main window for a switch to this person, opened with `target`; it rejects when its page does not load. */
+    arrive(target?: MainTarget): Promise<ArrivingMain>;
+    /**
+     * The person was left: every window but the panel goes. No thread goes back to the main window, and the list of thread windows
+     * a close of the main window kept is dropped.
+     */
+    depart(): void;
+    /**
+     * What a press asked for comes in front of the thread windows opened over it: a thread in its own window where it has one,
+     * else the window of its kind as it stands. Nothing is navigated and no window made.
+     */
+    front(asked: MainTarget | Extract<Content, { kind: "settings" }>): void;
+    /** The person is in use: what the app has one of is told from their windows. */
+    takeOver(): void;
     /**
      * The link's phase changed: the end of a pairing closes Settings and the windows of `OF_PAIRING`, and none opens until the next; a
      * phase that shows or takes the recovery key protects the main window.
@@ -133,12 +182,14 @@ export function createWindows(options: {
     /** The app was asked to quit: the main window may be closed, whatever the phase holds, and `reveal` shows it no more. */
     quitting(): void;
   } {
-  const { hidden, router, watch, secureInput, inUse = () => true } = options;
+  const { hidden, router, watch, secureInput, inUse = () => true, mainName, panelMade } = options;
   const one = new Map<WindowKind, BrowserWindow>();
   const values = new Map<string, BrowserWindow>();
   const composers = new Map<string, BrowserWindow>();
   // The windows of a value and their kinds, the newest last: the next of a kind opens beside it.
   const cascades = new Map<BrowserWindow, WindowKind>();
+  /** Where each main window stood when it was last out of full screen and of the Dock. */
+  const placed = new WeakMap<BrowserWindow, LastPlace>();
   // Undefined until a pairing is held in this run: false once that one has ended.
   let paired: boolean | undefined;
   // Whether no Settings opens: until a pairing is read in this run, since the main process may be what
@@ -147,6 +198,8 @@ export function createWindows(options: {
   // Whether the paired screen shows: a `starting` says nothing of it.
   let onPaired = false;
   let quit = false;
+  /** What the main page last said it draws, by the page that said it. */
+  let shows: { id: number; thread: DetachedThread | undefined } | undefined;
   let holding: ReturnType<typeof holds>;
   let formWindow: { window: BrowserWindow; form: Form } | undefined;
   // The message window has a place of its own: a set-up or a channel's settings left open never holds a message back.
@@ -178,12 +231,18 @@ export function createWindows(options: {
     return { width: Math.round(width * size.share), height: Math.round(height * size.share) };
   };
 
+  /** The secure keyboard entry is on while the phase shows or takes a recovery key and the main window has the keys. */
+  const guardKeys = (main: BrowserWindow | undefined) =>
+    secureInput(
+      holding !== undefined && main !== undefined && !main.isDestroyed() && main.isFocused(),
+    );
+
   /** The main window as the phase wants it; one made while the phase holds is given the same. */
   const protect = (window: BrowserWindow) => {
     window.setContentProtection(holding !== undefined);
     // No close takes the sheet away. `quitting` lets a quit through.
     window.setClosable(holding !== "sheet");
-    secureInput(holding !== undefined && window.isFocused());
+    guardKeys(window);
   };
 
   /**
@@ -225,22 +284,36 @@ export function createWindows(options: {
     ofPairing: OF_PAIRING.has("thread"),
     size: () => sizeOf("thread"),
     toMain: ({ channel, thread }) => {
+      // Closed just before a switch: its person has no window to show it in.
+      if (!inUse()) return;
       show("main", { kind: "main", channel, thread }).catch(logNotLoaded("the main window"));
     },
+    // A main window made again has said nothing yet: the old page's word is not its own.
+    mainShows: () => (one.get("main")?.webContents.id === shows?.id ? shows?.thread : undefined),
     quitting: () => quit,
   });
+
+  /**
+   * A detached thread has no column: an ask of the main window for it raises its own window, given back, but for its
+   * conversation (`inChannel`).
+   */
+  const raiseOwn = (asked: Content): BrowserWindow | undefined =>
+    asked.kind === "main" &&
+    asked.channel !== undefined &&
+    asked.thread !== undefined &&
+    !asked.inChannel
+      ? threads.raise({ channel: asked.channel, thread: asked.thread })
+      : undefined;
 
   async function show(
     kind: WindowKind,
     content?: Content,
     held?: Held,
     from?: number,
+    unshown?: boolean,
   ): Promise<BrowserWindow> {
-    // A detached thread has no column: an open of it raises its window, but for its conversation (`inChannel`).
-    if (content?.kind === "main" && content.thread !== undefined && !content.inChannel) {
-      const own = threads.raise({ channel: content.channel, thread: content.thread });
-      if (own !== undefined) return own;
-    }
+    const own = content && raiseOwn(content);
+    if (own !== undefined) return own;
     if (content?.kind === "thread") return threads.open(content, held, from);
     const value = digestOf(content);
     const issue = content?.kind === "issue" ? placeOfIssue(content) : undefined;
@@ -281,6 +354,8 @@ export function createWindows(options: {
       hidden,
       router,
       content,
+      ...(mainName !== undefined && { name: mainName }),
+      ...(unshown && { unshown }),
     });
     // Kept before the load, so that a second ask while this loads raises this window, and the page may pull at once.
     const id = window.webContents.id;
@@ -307,6 +382,15 @@ export function createWindows(options: {
       watch?.composer(place);
     }
     if (kind === "main") {
+      // Out of full screen and of the Dock, a zoomed one included. The frames of an animation are heard too: the last one stays.
+      placed.set(
+        window,
+        lastPlace(
+          window,
+          ["move", "resize"],
+          () => !window.isFullScreen() && !window.isMinimized(),
+        ),
+      );
       // The owner's close, the red button or Command-W, takes the thread windows with it; a quit closes each window itself. A `destroy`
       // sends no `close`.
       window.on("close", () => {
@@ -422,6 +506,9 @@ export function createWindows(options: {
     closed: threads.closed,
     forget: threads.forget,
     restore: threads.restore,
+    showsThread(id, thread) {
+      shows = { id, thread };
+    },
     arrange: threads.arrange,
     tabs: threads.tabs,
     attach: threads.attach,
@@ -433,11 +520,65 @@ export function createWindows(options: {
     joinTab: threads.joinTab,
     shownContents: threads.shownContents,
     panel() {
+      const made = one.get("menu-panel");
+      if (made !== undefined) return made;
       // `show` makes the window and keeps it before its first await.
-      if (!one.has("menu-panel")) show("menu-panel").catch(logNotLoaded("the menu bar panel"));
-      return one.get("menu-panel") as BrowserWindow;
+      show("menu-panel").catch(logNotLoaded("the menu bar panel"));
+      const panel = one.get("menu-panel") as BrowserWindow;
+      panelMade?.(panel);
+      return panel;
+    },
+    mainPlace() {
+      const main = one.get("main");
+      if (main === undefined || main.isDestroyed()) return undefined;
+      const minimized = main.isMinimized();
+      const fullScreen = main.isFullScreen();
+      // A zoomed window's own bounds are what the owner sees; of a minimised or full screen one, those it goes back to. A window with
+      // no place seen has never moved, and its normal bounds are right.
+      const bounds = fullScreen
+        ? (placed.get(main)?.get() ?? main.getNormalBounds())
+        : minimized
+          ? main.getNormalBounds()
+          : main.getBounds();
+      return { bounds, minimized, fullScreen };
+    },
+    async arrive(target) {
+      const window = await show("main", target, undefined, undefined, true);
+      return {
+        show(place) {
+          if (window.isDestroyed()) return;
+          if (place !== undefined) window.setBounds(place.bounds);
+          // Asked while it is off screen, it comes on screen in full screen, also with the window it follows destroyed in the same
+          // turn (measured, Electron 45.8.2 on macOS 27.3).
+          if (place?.fullScreen) window.setFullScreen(true);
+          if (place?.minimized) window.minimize();
+          else raise(window, hidden);
+        },
+        drop() {
+          if (!window.isDestroyed()) window.destroy();
+        },
+      };
+    },
+    depart() {
+      const main = one.get("main")?.webContents.id;
+      const panel = one.get("menu-panel")?.webContents.id;
+      const ids = pages.ids().filter((id) => id !== panel);
+      // The main window last: it hears the others end. A `destroy` sends no `close`, which would keep the thread windows' list.
+      pages.end([...ids.filter((id) => id !== main), ...ids.filter((id) => id === main)]);
+      threads.dropClosed();
+    },
+    front(asked) {
+      if (raiseOwn(asked) !== undefined) return;
+      const window = one.get(asked.kind);
+      if (window !== undefined && !window.isDestroyed()) raise(window, hidden);
+    },
+    takeOver() {
+      guardKeys(one.get("main"));
+      watch?.paired?.(!settingsOver);
+      watch?.threads?.(threads.count());
     },
     open: async (content, held, from) => {
+      if (!inUse()) return undefined;
       // An ask that a page sent before it heard of the end: nothing of it is shown or kept.
       if (paired === false && OF_PAIRING.has(content.kind)) return undefined;
       if (settingsOver && content.kind === "settings") return undefined;
@@ -508,7 +649,7 @@ export function createWindows(options: {
         watch?.pairing?.(true);
       } else if (paired && endsPairing(phase)) {
         paired = false;
-        threads.pairingOver();
+        threads.dropClosed();
         watch?.pairing?.(false);
         pages.endPairing();
       }

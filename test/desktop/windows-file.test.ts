@@ -147,6 +147,7 @@ test("a remove of no file does nothing", async () => {
 function rig(
   stored: SavedHost[] = [],
   answer: boolean | Promise<boolean> | (() => Promise<boolean>) = true,
+  start = true,
 ) {
   const log: string[] = [];
   let kept: SavedHost[] | undefined = stored.length > 0 ? stored : undefined;
@@ -179,6 +180,7 @@ function rig(
   let closed: SavedHost[] | undefined;
   const keeper = keepThreadWindows({
     file,
+    start,
     windows: {
       snapshot: () => closed ?? open,
       closed: () => closed ?? [],
@@ -630,4 +632,204 @@ test("the real file: a quit writes it, the next start asks and deletes it", asyn
     await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(restored, [[host(1, 2, 1)]]);
   assert.equal(existsSync(path), false);
+});
+
+// The switch of persons (persons design, P4): the keeper of one person's file.
+
+test("a switch away keeps the open thread windows as a quit does, and with none deletes the file", async () => {
+  for (const [open, kept] of [
+    [[host(1, 2)], [host(1, 2)]],
+    [[], undefined],
+  ] as const) {
+    const r = rig([host(9, 1)], false);
+    r.keeper.shown();
+    r.keeper.pairing(true);
+    await settled();
+    r.opened([...open]);
+    r.keeper.away();
+    await settled();
+    assert.deepEqual(r.kept(), kept);
+  }
+});
+
+test("a switch away with the question unanswered leaves the file, and the answer that comes after does nothing", async () => {
+  let answer: (reopen: boolean) => void = () => {};
+  const r = rig([host(9, 1)], () => new Promise<boolean>((resolve) => (answer = resolve)));
+  r.keeper.shown();
+  r.keeper.pairing(true);
+  await settled();
+  r.opened([host(1, 1)]);
+  r.keeper.away();
+  answer(true);
+  await settled();
+  assert.deepEqual(r.kept(), [host(9, 1)]);
+  assert.deepEqual(r.restored, []);
+  assert.deepEqual(r.log, ["read", "ask"]);
+});
+
+test("a person left before their file was offered keeps it, and is not asked while they are away", async () => {
+  const r = rig([host(9, 1)]);
+  r.keeper.shown();
+  r.keeper.away();
+  r.keeper.pairing(true);
+  await settled();
+  assert.deepEqual(r.asked, []);
+  assert.deepEqual(r.kept(), [host(9, 1)]);
+});
+
+test("a person who is not the one in use at the start is never asked, and a main window of theirs offers nothing", async () => {
+  const r = rig([host(9, 1)], true, false);
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, []);
+  assert.deepEqual(r.restored, []);
+  assert.deepEqual(r.kept(), [host(9, 1)]);
+});
+
+test("a return opens the saved windows with no question and takes the file, once the person is paired", async () => {
+  const r = rig([host(9, 2)], true, false);
+  r.keeper.back();
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.restored, [], "not before the pairing");
+  assert.deepEqual(r.kept(), [host(9, 2)]);
+  r.keeper.pairing(true);
+  r.keeper.pairing(true);
+  await settled();
+  assert.deepEqual(r.asked, []);
+  assert.deepEqual(r.restored, [[host(9, 2)]]);
+  assert.equal(r.kept(), undefined);
+});
+
+test("a quit, a switch away or a file not read yet: what was not opened again stays in the file", async () => {
+  for (const act of ["quitting", "away"] as const) {
+    const unpaired = rig([host(9, 1)], true, false);
+    unpaired.keeper.back();
+    unpaired.opened([]);
+    unpaired.keeper[act]();
+    await settled();
+    assert.deepEqual(unpaired.kept(), [host(9, 1)], `${act}, not paired yet`);
+
+    const reading = rig([host(9, 1)], true, false);
+    reading.keeper.pairing(true);
+    reading.hold();
+    reading.keeper.back();
+    await settled();
+    reading.keeper[act]();
+    reading.release();
+    await settled();
+    assert.deepEqual(reading.restored, [], act);
+    assert.deepEqual(reading.kept(), [host(9, 1)], `${act}, while the file was read`);
+  }
+});
+
+test("a return reads the file after the save of the switch that left the person", async () => {
+  const r = rig([], true);
+  r.keeper.shown();
+  r.keeper.pairing(true);
+  await settled();
+  r.log.length = 0;
+  r.hold();
+  r.opened([host(3, 1)]);
+  r.keeper.away();
+  r.keeper.back();
+  for (let i = 0; i < 4; i++) {
+    r.release();
+    await settled();
+  }
+  assert.deepEqual(r.log, ["write 1", "read", "remove"]);
+  assert.deepEqual(r.restored, [[host(3, 1)]]);
+});
+
+test("once they are back, the windows are saved as after an answered question", async () => {
+  let answer: (reopen: boolean) => void = () => {};
+  const r = rig([host(9, 1)], () => new Promise<boolean>((resolve) => (answer = resolve)));
+  r.keeper.shown();
+  r.keeper.pairing(true);
+  await settled();
+  r.keeper.away();
+  r.keeper.back();
+  await settled();
+  assert.deepEqual(r.restored, [[host(9, 1)]], "the question ended with the return");
+  r.opened([host(1, 1)]);
+  r.keeper.quitting();
+  await r.keeper.leaving();
+  assert.deepEqual(r.kept(), [host(1, 1)]);
+  answer(true);
+  await settled();
+  assert.equal(r.restored.length, 1);
+});
+
+test("the list a close of the main window kept is saved at a switch, and its late answer opens nothing", async () => {
+  let answer: (reopen: boolean) => void = () => {};
+  const r = rig([], () => new Promise<boolean>((resolve) => (answer = resolve)));
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  await settled();
+  r.closeMain([host(5, 2)]);
+  r.keeper.shown();
+  await settled();
+  assert.deepEqual(r.asked, [2]);
+  r.keeper.away();
+  await settled();
+  assert.deepEqual(r.kept(), [host(5, 2)]);
+  answer(true);
+  await settled();
+  assert.deepEqual(r.restored, []);
+});
+
+test("a person left again before their return could open anything opens nothing while they are away", async () => {
+  const r = rig([host(9, 1)], true, false);
+  r.keeper.back();
+  r.keeper.away();
+  r.keeper.pairing(true);
+  await settled();
+  assert.deepEqual(r.restored, []);
+  assert.deepEqual(r.kept(), [host(9, 1)]);
+  r.keeper.back();
+  await settled();
+  assert.deepEqual(r.restored, [[host(9, 1)]]);
+});
+
+test("a Reopen answered as its person is left, while the file is removed, opens nothing while they are away", async () => {
+  let answer: (reopen: boolean) => void = () => {};
+  const r = rig([host(9, 1)], () => new Promise<boolean>((resolve) => (answer = resolve)));
+  r.keeper.shown();
+  r.keeper.pairing(true);
+  await settled();
+  r.hold();
+  answer(true);
+  await settled();
+  // The switch takes while the answer's removal is on its way.
+  const before = r.restored.length;
+  r.keeper.away();
+  r.release();
+  await settled();
+  r.release();
+  await settled();
+  assert.equal(r.restored.length, before, "nothing opens after the person was left");
+});
+
+test("what a return was asked to do after its windows is done once they are up", async () => {
+  const r = rig([host(9, 1)], true, false);
+  const done: number[] = [];
+  r.keeper.back(() => done.push(r.restored.length));
+  await settled();
+  assert.deepEqual(done, [], "not before a pairing is held");
+  r.keeper.pairing(true);
+  await settled();
+  assert.deepEqual(done, [1]);
+});
+
+test("what a return was asked to do after its windows is dropped when its person is left first", async () => {
+  const r = rig([host(9, 1)], true, false);
+  const done: string[] = [];
+  r.keeper.back(() => done.push("after"));
+  r.keeper.away();
+  r.keeper.pairing(true);
+  await settled();
+  r.keeper.back();
+  await settled();
+  assert.deepEqual(done, []);
 });

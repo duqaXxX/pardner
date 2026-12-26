@@ -215,7 +215,17 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     covered,
     agentShown,
   });
-  const { open, offered, column, show, onScreen, placed } = columnState;
+  const { open, offered, column, show, columnShown, inColumn, onScreen, placed } = columnState;
+  // The thread drawn, beside a file or else in the column: the app keeps it in front when saved thread windows open after a full screen.
+  const drawnIn = beside?.channel ?? (columnShown ? inColumn?.channel : undefined);
+  const drawnThread = beside?.thread ?? (columnShown ? inColumn?.root : undefined);
+  useEffect(() => {
+    const thread =
+      drawnIn === undefined || drawnThread === undefined
+        ? undefined
+        : { channel: drawnIn, thread: drawnThread };
+    void host.showingThread(thread ? { thread } : {}).catch(() => {});
+  }, [host, drawnIn, drawnThread]);
   const { unread, unreadInList, detached } = useUnread(shell, shown, onScreen ? placed : undefined);
   const detach = (channel: Hex, root: string) => {
     // The text typed in the frame that has not come is main's before the window asks for the draft.

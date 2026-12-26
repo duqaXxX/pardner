@@ -128,6 +128,7 @@ let live: {
   fromZoomed: { size: number[]; normal: number[]; inside: boolean };
   cutToScreen: { height: number; work: number; inside: boolean };
   beside: { dx: number; dy: number };
+  zoomedKept: { opened: Electron.Rectangle; saved: Electron.Rectangle };
   unpairedTorn: { hosts: number; attached: Heard };
   mergeAround: { hostsAfter: number; survivorIsOther: boolean };
   mergeRestored: { hostsAfter: number; survivorIsFront: boolean; restored: string[] };
@@ -411,7 +412,7 @@ test("a tab torn from a window taller than the work area opens cut to it", () =>
   assert.equal(cutToScreen.inside, true);
 });
 
-test("a window that a join emptied is not where the next window is put beside: with a zoomed one used last it opens beside the one left", () => {
+test("a window that a join emptied is not where the next window is put beside: with one used last that fills its screen it opens beside the one left", () => {
   const { beside } = live;
   // One cascade step to the right, where the centre would be far from it. A window as high as the work area, as on a low screen, cannot
   // move down, so its `dy` is 0 there and a step on a high one.
@@ -430,6 +431,10 @@ test("Move Tab to New Window from a zoomed window opens the size the zoomed one 
   const { fromZoomed } = live;
   assert.deepEqual(fromZoomed.size, fromZoomed.normal);
   assert.equal(fromZoomed.inside, true);
+});
+
+test("a window made where a torn tab was let go, zoomed before anyone moved it, is saved there", () => {
+  assert.deepEqual(live.zoomedKept.saved, live.zoomedKept.opened);
 });
 
 test("Merge All Thread Windows gathers the tabs in a window that is not minimised, else restores the one it takes", () => {

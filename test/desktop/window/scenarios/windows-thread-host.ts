@@ -83,6 +83,8 @@ export default async function (running: Running) {
   // The focus: a window that becomes the key window hands its keys to its own page, so the shown view takes them back; a layout never does.
   let focuses = 0;
   pageOf(host).focus = () => void focuses++;
+  // A hidden test window never holds the keys, and the keys are handed only by a window that does.
+  host.isFocused = () => true;
   host.setSize(750, 510);
   await waitFor("the view to follow the window once more", () => view.getBounds().width === 750);
   const afterResize = focuses;

@@ -38,6 +38,10 @@ let at: {
   mixed: Rect[];
   tied: Rect[];
   nobody: { was: Rect[]; now: Rect[] };
+  saved: Record<
+    "moved" | "resized" | "afterFullScreen" | "arranged" | "tile" | "untouched" | "opened",
+    Rect
+  >;
 };
 
 // The first fake screen's work area is 1500 by 875 under a 25 point bar; a window is set at 400 by 500 where the tests put it.
@@ -144,4 +148,21 @@ test("four windows with a tie on the top go by rows", () => {
 
 test("with no window in front, or one that has ended, nothing moves", () => {
   assert.deepEqual(at.nobody.now, at.nobody.was);
+});
+
+test("a zoomed window is saved where it was last heard standing", () => {
+  const { moved, resized, afterFullScreen } = at.saved;
+  assert.deepEqual(
+    { moved, resized, afterFullScreen },
+    {
+      moved: rect(130, 140, 400, 500),
+      resized: rect(130, 140, 600, 450),
+      afterFullScreen: rect(130, 140, 600, 450),
+    },
+  );
+});
+
+test("a zoomed window the app placed and no one moved since is saved where the app put it", () => {
+  assert.deepEqual(at.saved.arranged, at.saved.tile);
+  assert.deepEqual(at.saved.untouched, at.saved.opened);
 });

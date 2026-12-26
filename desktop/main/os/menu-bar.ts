@@ -1,8 +1,10 @@
 /**
- * The menu bar item and its panel (P10 design 4.1, 4.7). The panel's window is made hidden at the
- * app's start and kept until it quits, with the item or without it: its page holds the model of the
- * icon's count and of the notifications. So its close only hides it, and a page whose process is
- * gone is loaded again. While a session works the item's arc turns, on a timer this file alone owns.
+ * The menu bar item and its panel (P10 design 4.1, 4.7). A panel's window is made hidden at the
+ * app's start, or as its person is added, and kept until the app quits, with the item or without it:
+ * its page holds the model of the icon's count and of the notifications. So its close only hides it,
+ * and a page whose process is gone is loaded again. Each person of the app has a panel, and the item
+ * opens the one in use's (persons design, P5). While a session works the item's arc turns, on a timer
+ * this file alone owns.
  */
 import { join } from "node:path";
 import {
@@ -23,6 +25,7 @@ import {
   type PanelState,
   panelPlace,
   titleOf,
+  UNHEARD,
   WORKING_FRAMES,
 } from "./menu-bar-look.ts";
 
@@ -75,7 +78,9 @@ export const MAC_POWER: MacPower = {
 };
 
 export interface MenuBar {
-  /** Takes the panel's window, once it is made. */
+  /** Takes a panel's window as it is made: what keeps it alive is set on it. */
+  keep(panel: BrowserWindow): void;
+  /** The panel the item opens from here on; one open is hidden. */
   attach(panel: BrowserWindow): void;
   /** The panel's `panel:state`: the face and the count the item shows. */
   state(next: PanelState): void;
@@ -93,7 +98,7 @@ export function createMenuBar(
   power: MacPower = MAC_POWER,
 ): MenuBar {
   // Until the first `panel:state` nothing is known of the link.
-  let state: PanelState = { face: "offline", waiting: 0, canCreate: false };
+  let state: PanelState = UNHEARD;
   let item: TrayItem | undefined;
   let panel: BrowserWindow | undefined;
   let quit = false;
@@ -167,7 +172,10 @@ export function createMenuBar(
 
   return {
     attach(window) {
+      if (panel !== window) hidePanel();
       panel = window;
+    },
+    keep(window) {
       window.on("close", (event) => {
         if (quit) return;
         event.preventDefault();

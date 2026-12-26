@@ -64,6 +64,7 @@ function harness(stageName?: () => string) {
     access: "undecided" as Results["notifications:access"],
   };
   const windows: Windows = {
+    showsThread: (id, thread) => void calls.push(["showsThread", id, thread]),
     open: async (content, held) => {
       calls.push(["open", content, held]);
       return answers.opened;

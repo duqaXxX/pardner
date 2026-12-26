@@ -5,12 +5,13 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import type { DraftState, Events } from "../../../app/host-interface.ts";
 import { ALICE_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";
-import { ALICE, keyOf } from "../rows/session.ts";
+import { ALICE, BOT, keyOf } from "../rows/session.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { answered, calls, devices, frames, names, open, openedOn, paired, tell } from "./shell.ts";
 import { waitFor } from "./wait.ts";
@@ -188,4 +189,53 @@ test("the viewer's card draws no thread beside a file of a detached thread, and 
     0,
     "no button to show it",
   );
+});
+
+/** The thread of `talk`, as the page tells the app what it shows. */
+const shows = (talk: Talk) => ({ thread: { channel: CHANNEL_ID, thread: keyOf(talk.prompt) } });
+/** Waits until the last word of the page to the app, of the thread it shows, is `what`. */
+const told = (what: unknown) =>
+  waitFor(`the page to tell ${JSON.stringify(what)}`, async () =>
+    isDeepStrictEqual((await calls(page, "showingThread")).at(-1), what),
+  );
+
+test("the page tells the app the thread its column draws: none under Files, and none once that thread has its own window", async () => {
+  const talk = talked();
+  await app(talk);
+  await told({});
+  await column();
+  await told(shows(talk));
+  await page.click('.pd-channel-header [aria-label="Files on the bot machine"]');
+  await page.until(has('#pd-panel [data-side="files"]'));
+  await told({});
+  await page.click(".pd-summary");
+  await told(shows(talk));
+  await tells(detachedSet(talk));
+  await page.until(gone(HEAD));
+  await told({});
+});
+
+test("the thread beside a file is the one the page tells, also with none in the column", async () => {
+  const talk = new Talk();
+  const files = [fileView(0x24, "mine.pdf", "application/pdf")];
+  const read = talk.put(2, ALICE, { text: "read this" }, { to: BOT, files });
+  await app(talk);
+  await told({});
+  await page.click(`button.pd-file-card`);
+  await page.until(has(SIDE));
+  assert.equal(await count(page, PANEL), 0, "no column");
+  await told({ thread: { channel: CHANNEL_ID, thread: keyOf(read) } });
+});
+
+test("with another thread chosen in the column, the thread beside the file is still the one the page tells", async () => {
+  const talk = talked();
+  const files = [fileView(0x25, "theirs.pdf", "application/pdf")];
+  const read = talk.put(2, ALICE, { text: "read this" }, { to: BOT, files });
+  await app(talk);
+  await column();
+  await told(shows(talk));
+  // The channel's own card, not the column's: the click opens the viewer and chooses no thread.
+  await page.click(`button.pd-file-card`);
+  await page.until(has(SIDE));
+  await told({ thread: { channel: CHANNEL_ID, thread: keyOf(read) } });
 });

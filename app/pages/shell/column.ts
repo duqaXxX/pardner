@@ -144,6 +144,7 @@ export function useColumn({
     options,
     rowDrawn,
     columnShown,
+    inColumn,
     onScreen,
     placed,
   };

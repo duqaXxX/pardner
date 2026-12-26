@@ -33,6 +33,8 @@ interface Options {
   taken?(): void;
   /** The set is given no swap. */
   bare?: boolean;
+  /** Every link starts at once, as on the Mac. */
+  together?: boolean;
   unlisted?: string[];
 }
 
@@ -103,6 +105,7 @@ function rig(files: string[] = [], state?: unknown, options: Options = {}) {
       return half;
     },
     ...(!options.bare && { swap }),
+    ...(options.together && { together: true }),
   });
   const half = (name: string) => {
     const found = made.get(name);
@@ -132,6 +135,13 @@ function rig(files: string[] = [], state?: unknown, options: Options = {}) {
 }
 
 const TWO = ["keys/a", "persons/2/keys/a"];
+/** `person.json` as the set writes it. */
+const file = (current: string, persons: string[], removing: string[] = []) => ({
+  version: 1,
+  current,
+  persons,
+  removing,
+});
 
 test("a data folder with no other person is the first person, also before anything is in it", () => {
   for (const files of [[], ["keys/a"], ["prefs.json"]]) {
@@ -158,7 +168,7 @@ test("the first is a person when it holds keys or a pairing, or when there is no
 });
 
 test("person.json names who is in use; missing, unreadable or naming no one listed, it is the first", () => {
-  const stored = { version: 1, current: "2", removing: [] };
+  const stored = file("2", ["1", "2"]);
   const r = rig(TWO, stored);
   assert.equal(r.current(), "2");
   assert.equal(r.half("2").inUse(), true);
@@ -170,6 +180,8 @@ test("person.json names who is in use; missing, unreadable or naming no one list
     { ...stored, version: 2 },
     { ...stored, current: 2 },
     { version: 1, current: "2" },
+    { version: 1, current: "2", removing: [] },
+    { ...stored, persons: ["x"] },
     { ...stored, removing: ["../x"] },
     { ...stored, current: "7" },
   ])
@@ -192,11 +204,10 @@ test("person.json names who is in use; missing, unreadable or naming no one list
 });
 
 test("a name in removing is made no half, never switched to, and no new person takes it", async () => {
-  const r = rig(["keys/a", "persons/2/keys/a", "persons/3/keys/a"], {
-    version: 1,
-    current: "3",
-    removing: ["3", "5"],
-  });
+  const r = rig(
+    ["keys/a", "persons/2/keys/a", "persons/3/keys/a"],
+    file("3", ["1", "2", "3"], ["3", "5"]),
+  );
   r.persons.start();
   r.half("1").tell();
   await tick();
@@ -207,20 +218,16 @@ test("a name in removing is made no half, never switched to, and no new person t
   assert.deepEqual(r.did, ["fork 1", "fork 2"]);
   await r.persons.add();
   assert.equal(r.current(), "6");
-  assert.deepEqual(r.written(), { version: 1, current: "6", removing: ["3", "5"] });
+  assert.deepEqual(r.written(), file("6", ["1", "2", "6"], ["3", "5"]));
 });
 
 test("with every name being removed, the app has a new person and starts none of those", () => {
-  const r = rig(["persons/2/keys/a"], { version: 1, current: "2", removing: ["2"] });
+  const r = rig(["persons/2/keys/a"], file("2", ["2"], ["2"]));
   assert.deepEqual(r.names(), ["3"]);
 });
 
 test("the person in use starts first, and the others once it has told its first phase", async () => {
-  const r = rig(["keys/a", "persons/2/keys/a", "persons/3/keys/a"], {
-    version: 1,
-    current: "2",
-    removing: [],
-  });
+  const r = rig(["keys/a", "persons/2/keys/a", "persons/3/keys/a"], file("2", ["1", "2", "3"]));
   assert.deepEqual(r.did, [], "nothing starts before the app asks");
   r.persons.start();
   await tick();
@@ -233,21 +240,60 @@ test("the person in use starts first, and the others once it has told its first 
   assert.deepEqual(r.did, ["fork 2", "fork 1", "fork 3"]);
 });
 
+test("with every link to start together, the person in use is still asked first, and no phase is waited for", () => {
+  const r = rig(["keys/a", "persons/2/keys/a", "persons/3/keys/a"], file("2", ["1", "2", "3"]), {
+    together: true,
+  });
+  assert.deepEqual(r.did, []);
+  r.persons.start();
+  assert.deepEqual(r.did, ["fork 2", "fork 1", "fork 3"]);
+});
+
+test("a name the file holds stays listed when no folder of theirs can be listed", () => {
+  const unlisted = rig(TWO, file("2", ["1", "2"]), { unlisted: ["/data/persons"] });
+  assert.deepEqual(unlisted.names(), ["1", "2"]);
+  assert.equal(unlisted.current(), "2", "their link says what is wrong with the folder");
+  // A folder that is not there yet, of a person added and never set up.
+  assert.deepEqual(rig(["keys/a"], file("1", ["1", "3"])).names(), ["1", "3"]);
+  // The first, whose folders hold nothing that names them, beside another.
+  assert.deepEqual(rig(["persons/2/keys/a"], file("2", ["1", "2"])).names(), ["1", "2"]);
+});
+
+test("the names are written at a start that finds a folder the file does not name, and then they keep it", async () => {
+  for (const state of [undefined, file("2", ["1"])]) {
+    const r = rig(TWO, state);
+    assert.deepEqual(r.written(), state, "not before the app asks");
+    r.persons.start();
+    await tick();
+    assert.deepEqual(r.written(), file(state?.current ?? "1", ["1", "2"]));
+  }
+  const named = rig(TWO, file("2", ["1", "2"]));
+  named.disk.files.set(STATE, bytes(`${JSON.stringify(file("2", ["1", "2"]))} `));
+  const before = named.disk.files.get(STATE);
+  named.persons.start();
+  await tick();
+  assert.equal(named.disk.files.get(STATE), before, "every folder is named: no write");
+  const alone = rig(["keys/a"]);
+  alone.persons.start();
+  await tick();
+  assert.equal(alone.written(), undefined, "with one person the file is never written");
+});
+
 test("a switch starts the link that has not, takes the person when the swap says, and writes them once it has resolved", async () => {
-  const r = rig(TWO, undefined, { held: true });
+  const r = rig(TWO, file("1", ["1", "2"]), { held: true });
   r.persons.start();
   const switched = r.persons.switchTo("2");
   await tick();
   assert.deepEqual(r.did, ["fork 1", "fork 2", "swap 1 2"]);
   assert.equal(r.current(), "1", "the swap is still making ready");
-  assert.equal(r.written(), undefined);
+  assert.deepEqual(r.written(), file("1", ["1", "2"]));
   await r.step();
   assert.equal(r.current(), "2");
   assert.equal(r.half("2").inUse(), true);
-  assert.equal(r.written(), undefined, "not before the new person is on screen");
+  assert.deepEqual(r.written(), file("1", ["1", "2"]), "not before the new person is on screen");
   await r.step();
   await switched;
-  assert.deepEqual(r.written(), { version: 1, current: "2", removing: [] });
+  assert.deepEqual(r.written(), file("2", ["1", "2"]));
   r.half("1").tell();
   await tick();
   assert.deepEqual(r.did, ["fork 1", "fork 2", "swap 1 2"], "no link starts twice");
@@ -273,7 +319,7 @@ test("a recovery key that comes on screen while the swap makes ready keeps its p
     });
     await (ask === "add" ? r.persons.add() : r.persons.switchTo("2"));
     assert.equal(r.current(), "1", ask);
-    assert.equal(r.written(), undefined, ask);
+    assert.deepEqual(r.written(), ask === "add" ? file("1", ["1", "2", "3"]) : undefined, ask);
     const to = ask === "add" ? "3" : "2";
     assert.deepEqual(r.did, [`fork ${to}`, `swap 1 ${to}`, `dropped ${to}`], ask);
   }
@@ -293,11 +339,23 @@ test("a quit while the swap makes ready takes no one", async () => {
   assert.deepEqual(r.did, ["fork 2", "swap 1 2", "stop 2", "dropped 2"]);
 });
 
+test("a quit that was asked takes no one, before anything stops", async () => {
+  const r = rig(TWO, undefined, { held: true });
+  const switched = r.persons.switchTo("2");
+  await tick();
+  r.persons.quitting();
+  await r.step();
+  await switched;
+  assert.equal(r.current(), "1");
+  assert.equal(r.written(), undefined);
+  assert.deepEqual(r.did, ["fork 2", "swap 1 2", "dropped 2"]);
+});
+
 test("with no swap, a switch takes the person at once and writes them", async () => {
   const r = rig(TWO, undefined, { bare: true });
   await r.persons.switchTo("2");
   assert.equal(r.current(), "2");
-  assert.deepEqual(r.written(), { version: 1, current: "2", removing: [] });
+  assert.deepEqual(r.written(), file("2", ["1", "2"]));
   r.half("2").phase = { is: "sheet", context: "setup" };
   await r.persons.switchTo("1");
   assert.equal(r.current(), "2");
@@ -354,7 +412,7 @@ test("a person added whose swap fails stays in the list with their link running,
   await assert.rejects(r.persons.add(), /did not load/);
   assert.deepEqual(r.names(), ["1", "2"]);
   assert.equal(r.current(), "1");
-  assert.equal(r.written(), undefined);
+  assert.deepEqual(r.written(), file("1", ["1", "2"]), "their row stays at the next start too");
   assert.deepEqual(r.did, ["fork 1", "fork 2", "swap 1 2"], "their link is not stopped");
   r.failing.swap = false;
   await r.persons.switchTo("2");
@@ -363,8 +421,7 @@ test("a person added whose swap fails stays in the list with their link running,
 });
 
 test("a data folder that cannot be listed takes the first person out of no list", async () => {
-  const stored = { version: 1, current: "1", removing: [] };
-  const r = rig(TWO, stored, { unlisted: ["/data"] });
+  const r = rig(TWO, undefined, { unlisted: ["/data"] });
   assert.deepEqual(r.names(), ["1", "2"]);
   assert.equal(r.current(), "1");
 });
@@ -404,7 +461,7 @@ test("add makes the next person after the highest number and switches to them", 
   assert.equal(r.current(), "5");
   assert.equal(r.half("5").folder, "/data/persons/5");
   assert.deepEqual(r.did, ["fork 5", "swap 1 5"]);
-  assert.deepEqual(r.written(), { version: 1, current: "5", removing: [] });
+  assert.deepEqual(r.written(), file("5", ["1", "4", "5"]));
   // No folder of 5 is there yet: the one in memory counts.
   await r.persons.add();
   assert.equal(r.current(), "6");

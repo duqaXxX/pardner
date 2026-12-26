@@ -159,6 +159,7 @@ export const GOOD: Record<string, unknown[]> = {
   "tabs:join": [{ id: 11 }],
   "window:fit": [{ height: 300 }],
   "window:show-main": [{ channel: ID, thread: "t" }, {}],
+  "window:showing-thread": [{ thread: { channel: ID, thread: "t" } }, {}],
   "menu:pop": [
     {
       items: [
