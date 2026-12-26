@@ -113,6 +113,7 @@ function registryOf(built: Built): Registry {
   return {
     agents: { first: agent("first"), second: agent("second", "SECOND_KEY") },
     chat,
+    codeHosts: [],
     defaults: { agent: "first" },
   };
 }

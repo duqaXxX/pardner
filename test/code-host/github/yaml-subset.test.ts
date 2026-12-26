@@ -13,7 +13,7 @@ import {
   readYaml,
   type Yaml,
   YamlNumber,
-} from "../../../src/core/github/yaml-subset.ts";
+} from "../../../src/code-host/github/yaml-subset.ts";
 import { BUG_FORM, CONFIG, FEATURE_FORM } from "../../support/issue-templates.ts";
 
 /** The value of every number, as Psych gives it; `numbers` below checks the text each one keeps. */

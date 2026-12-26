@@ -1,12 +1,13 @@
 /**
- * The dependency rule of the three layers, read off the imports, written by layer so that it holds
- * for a module that does not exist yet. A module is a directory under `src/agent/` or
- * `src/chat/`. The core imports no module; a module imports no other module; only `daemon.ts`
+ * The dependency rule of the layers, read off the imports, written by layer so that it holds for a
+ * module that does not exist yet. A module is a directory under `src/agent/`, `src/chat/` or
+ * `src/code-host/`. The core imports no module; a module imports no other module; only `daemon.ts`
  * imports `registry.ts`, which is the one file outside a module that imports one; only `main.ts`
  * imports `daemon.ts`, and nothing imports `main.ts`; a package is imported only by the module
  * (or the host layer) that lists it in `LIBRARIES`. The host layer (`src/host/`: the machine the daemon is installed
  * on) imports none of the layers, and none of them imports it: the entry files above the layers
- * do. The apps' folders have a rule of their own (`appRefusal`), and so do the app's link (`app/link/`,
+ * do. The code host layer (`src/code-host/`) imports none of the others either: the core and the
+ * chat seam ask its contract. The apps' folders have a rule of their own (`appRefusal`), and so do the app's link (`app/link/`,
  * P1 design 2.1: `linkRefusal`) and the Mac's process under it (`desktop/link-node/`: `linkNodeRefusal`).
  */
 import assert from "node:assert/strict";
@@ -71,7 +72,7 @@ function sources(directory: string, named: RegExp = /\.ts$/): string[] {
 
 /** The module a path under `src/` belongs to (`agent/claude`), or null for any other file. */
 function moduleOf(path: string): string | null {
-  return /^((?:agent|chat)\/[^/]+)\//.exec(path)?.[1] ?? null;
+  return /^((?:agent|chat|code-host)\/[^/]+)\//.exec(path)?.[1] ?? null;
 }
 
 /** `file`, a path under `src/` with forward slashes, may import `specifier`: null, or why not. */
@@ -124,7 +125,7 @@ export function refusal(file: string, specifier: string): string | null {
     return "nothing outside the relay imports it";
   }
   if (
-    /^(agent|chat|core|host)\//.test(file) &&
+    /^(agent|chat|code-host|core|host)\//.test(file) &&
     !file.startsWith("chat/relay/") &&
     /^(protocol|platform-js|platform-node|relay-link)\//.test(target)
   ) {
@@ -139,10 +140,13 @@ export function refusal(file: string, specifier: string): string | null {
   }
   if (target === "daemon.ts" && file !== "main.ts") return "only main.ts imports daemon.ts";
   if (target === "main.ts") return "nothing imports main.ts";
-  if (file.startsWith("agent/") && /^(chat|core)\//.test(target)) {
-    return "the agent module imports neither the chat module nor the core";
+  if (file.startsWith("agent/") && /^(chat|code-host|core)\//.test(target)) {
+    return "the agent module imports neither the chat module, a code host nor the core";
   }
-  if (file.startsWith("host/") && /^(agent|chat|core)\//.test(target)) {
+  if (file.startsWith("code-host/") && /^(agent|chat|core|host)\//.test(target)) {
+    return "a code host imports neither the other layers nor the core";
+  }
+  if (file.startsWith("host/") && /^(agent|chat|code-host|core)\//.test(target)) {
     return "the host layer imports no module, no seam and nothing of the core";
   }
   if (/^(agent|chat|core)\//.test(file) && target.startsWith("host/")) {
@@ -636,7 +640,25 @@ test("a relative import names its file with the .ts extension", () => {
   assert.deepEqual(bare, []);
 });
 
-test("the item's card imports nothing of the panel, which imports it", () => {
-  const source = readFileSync(join(SRC, "core/flows/github-item.ts"), "utf8");
-  assert.ok(!imported(source).includes("./github-panel.ts"));
+test("a code host is imported by the registry alone, and its layer imports none of the others", () => {
+  assert.equal(refusal("registry.ts", "./code-host/github/module.ts"), null);
+  assert.equal(refusal("code-host/github/module.ts", "../seam.ts"), null);
+  assert.equal(refusal("core/flows/host-panel.ts", "../../code-host/seam.ts"), null);
+  assert.equal(refusal("chat/seam.ts", "../code-host/seam.ts"), null);
+  assert.ok(refusal("core/flows/host-panel.ts", "../../code-host/github/module.ts"));
+  assert.ok(refusal("daemon.ts", "./code-host/github/module.ts"));
+  assert.ok(refusal("chat/relay/outbox.ts", "../../code-host/github/texts.ts"));
+  assert.ok(refusal("code-host/gitlab/module.ts", "../github/gh.ts"));
+  for (const target of [
+    "../../core/flows/host-panel.ts",
+    "../../chat/seam.ts",
+    "../../agent/seam.ts",
+    "../../host/program.ts",
+    "../../protocol/platform.ts",
+  ]) {
+    assert.ok(refusal("code-host/github/item.ts", target), target);
+  }
+  assert.ok(refusal("code-host/seam.ts", "../core/port.ts"));
+  assert.ok(refusal("agent/claude/session.ts", "../../code-host/seam.ts"));
+  assert.ok(refusal("host/program.ts", "../code-host/seam.ts"));
 });

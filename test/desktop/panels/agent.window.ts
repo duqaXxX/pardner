@@ -12,6 +12,7 @@ import { BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { at, drag, selected } from "../conversation/pointing.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
+import { key } from "../requests/page.ts";
 import { count } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref, task } from "../rows/session.ts";
 import { computed } from "../window/components.ts";
@@ -492,20 +493,95 @@ test("a notification's press, the thread's summary and the magnifier return to t
 test("under another tab the view asks nothing, and asks once when it is back", async () => {
   await viewing();
   await requests(1);
-  const pick = async (title: string) =>
-    page.eval(`void ${button(title, `${PANEL} [data-side]:not([inert]) .pd-selector`)}.click()`);
-  await pick("Files");
-  await page.until(has(`${PANEL} [data-side="thread"][inert]`));
+  const files = () => page.click(`${PANEL} .pd-thread-head [data-view="files"]`);
+  await files();
+  await page.until(has(`${PANEL} [data-side="thread"] > .pd-thread-body[inert]`));
   // The Files panel asks its own list: the agent's requests are counted alone.
   const mine = async () => (await sends()).filter((sent) => sent.panel === "agent").length;
   await answer(0, RUNNING);
   await says(page, "I read how the probe declares its checks.");
   for (let i = 0; i < 5; i++) await frames(page);
   assert.equal(await mine(), 1);
-  await pick("Thread");
+  await files();
   await waitFor("the next request", async () => (await mine()) === 2, 10_000);
   for (let i = 0; i < 5; i++) await frames(page);
   assert.equal(await mine(), 2);
+});
+
+// In a window: what the head shows and what a hidden agent keeps are the page's.
+test("Files over an agent keeps the thread's title and data in the head, and the agent comes back with its open details", async () => {
+  await viewing((talk) => talk.say("title", "Fix the turn-end message"));
+  await requests(1);
+  await answer(0, RUNNING);
+  await says(page, "I read how the probe declares its checks.");
+  await page.click(`${PANEL} .pd-agent-more`);
+  await page.until(has(`${PANEL} .pd-agent-details`));
+  const HEAD = `${PANEL} .pd-thread-head`;
+  const headings = () =>
+    page.eval<string[]>(
+      `[...document.querySelectorAll(${literal(`${HEAD} h2`)})].filter((e) => e.checkVisibility()).map((e) => e.textContent)`,
+    );
+  assert.deepEqual(await headings(), ["implementer \u00b7 Check the docs"]);
+  await page.click(`${HEAD} [data-view="files"]`);
+  await page.until(has(`${PANEL} [data-side="files"]`));
+  assert.deepEqual(await headings(), ["Fix the turn-end message"], "the thread's title");
+  assert.equal(
+    await page.eval(
+      `document.querySelector(${literal(`${HEAD} .pd-agent-facts`)}).checkVisibility()`,
+    ),
+    false,
+  );
+  await page.click(`${HEAD} [data-view="files"]`);
+  await page.until(has(`${PANEL} [data-side="thread"] > .pd-thread-body:not([inert])`));
+  assert.deepEqual(await headings(), ["implementer \u00b7 Check the docs"]);
+  assert.equal(await count(page, `${PANEL} .pd-agent-details`), 1, "its details stay open");
+  assert.equal(await count(page, VIEW), 1);
+});
+
+test("back from Files by the keyboard the focus stays on the icon pressed, not on the shown agent's ‹", async () => {
+  await viewing();
+  assert.equal(await focused(), "Back", "a view that opens takes the keys");
+  const FILES = `${PANEL} .pd-thread-head [data-view="files"]`;
+  await page.eval(`void document.querySelector(${literal(FILES)}).focus()`);
+  await key(page, "Enter");
+  await page.until(has(`${PANEL} [data-side="files"]`));
+  await key(page, "Enter");
+  await page.until(gone(`${PANEL} [data-side="files"]`));
+  await frames(page);
+  assert.equal(await focused(), "Files on the bot machine");
+  await page.press("Escape");
+  await page.until(gone(VIEW));
+  assert.equal(await count(page, `${PANEL} .pd-thread-head`), 1, "the column stays");
+});
+
+test("Escape goes back from any button of the head, and a popover's field takes its own", async () => {
+  const { line } = await viewing();
+  const HEAD = `${PANEL} .pd-thread-head`;
+  const focus = (label: string) =>
+    page.eval(`void document.querySelector(${literal(`${HEAD} [aria-label="${label}"]`)}).focus()`);
+  for (const label of ["Thread actions", "Close the thread", "Note"]) {
+    if ((await count(page, VIEW)) === 0) await openAgent(line);
+    await focus(label);
+    await page.press("Escape");
+    await page.until(gone(VIEW));
+    assert.equal(await count(page, HEAD), 1, `${label}: the column stays`);
+  }
+
+  await openAgent(line);
+  await focus("Note");
+  await key(page, "Enter");
+  await page.until(`document.activeElement?.closest(".pd-note-popover") != null`);
+  await page.press("Escape");
+  await page.until(`document.querySelector(".pd-note-popover:popover-open") === null`);
+  await frames(page);
+  assert.equal(await count(page, VIEW), 1, "the note's Escape is its own");
+
+  // Under Files no agent is shown: the key is the column's.
+  await focus("Files on the bot machine");
+  await key(page, "Enter");
+  await page.until(has(`${PANEL} [data-side="files"]`));
+  await page.press("Escape");
+  await page.until(gone(PANEL));
 });
 
 test("a view beside a file and the one under its card do not ask in a loop", async () => {

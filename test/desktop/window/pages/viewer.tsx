@@ -23,7 +23,7 @@ const slots: SideSlots = {
   files(at: PanelAt) {
     globalThis.__open = at.openFile;
     return (
-      <PanelHead selector={at.selector} onClose={at.onClose}>
+      <PanelHead>
         <p>files of this channel</p>
       </PanelHead>
     );

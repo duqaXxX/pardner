@@ -5,8 +5,9 @@
  * assignees and every element of a form). The text of a template is the repository's own file: it
  * is parsed (`yaml-subset.ts`), never logged and never executed.
  */
-import type { IssueTemplate, IssueTemplateField, IssueTemplates } from "../../chat/seam.ts";
+
 import { isRecord } from "../../values.ts";
+import type { IssueTemplate, IssueTemplateField, IssueTemplates } from "../seam.ts";
 import { oneLine } from "./issue-body.ts";
 import { text } from "./read.ts";
 import { readFrontMatter, readYaml, YAML_MAX_BYTES, type Yaml, YamlNumber } from "./yaml-subset.ts";

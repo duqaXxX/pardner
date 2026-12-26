@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { existsSync, realpathSync } from "node:fs";
 import { test } from "node:test";
-import { runGh } from "../../../src/core/github/gh.ts";
+import { runGh } from "../../../src/code-host/github/gh.ts";
 import { fakeGh, withoutGh } from "../../support/fake-gh.ts";
 import { tempDirSync } from "../../support/temp.ts";
 

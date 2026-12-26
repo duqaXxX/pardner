@@ -98,7 +98,7 @@ export interface ChannelState {
   working: WorkingRoot[];
   /** The bot removed the channel's folder (`/unbind`): `folder` is the last one. Written only when true; a reader that does not know the field shows the channel as bound. */
   unbound?: boolean;
-  /** The channel's folder, or a repository in a direct subfolder of a folder in none, has a GitHub remote, for the app's GitHub tab. Written only when true; a reader that does not know the field shows no tab. */
+  /** The channel's folder, or a repository in a direct subfolder of a folder in none, has a GitHub remote, for the app's GitHub icon. Written only when true; a reader that does not know the field shows no icon. */
   github?: boolean;
 }
 

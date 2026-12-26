@@ -192,6 +192,7 @@ export class HoldWorld {
     const deps: FlowDeps = {
       chat: this.provider,
       agent,
+      hosts: [],
       sessions: this.sessions,
       state: this.state,
       approvals,
@@ -217,6 +218,7 @@ export class HoldWorld {
     const provider = await chat.build({
       variables: {},
       allowedRoot: folder,
+      hosts: "GitHub",
       scratchDir: join(folder, "scratch"),
       clock: { sleep: async () => {}, time: () => 1_780_000_000 },
       steady: { sleep: async () => {}, time: () => 1_780_000_000 },

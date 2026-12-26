@@ -225,6 +225,8 @@ test("it draws the thread panel whole, with its actions and no close button, und
     buttons.filter((name) => /Close|Search/.test(name)),
     [],
   );
+  // Its own window has neither of the main window's panels: no icon for them, and no selector.
+  assert.equal(await count(page, `${HEAD} [data-view], .pd-selector`), 0);
   await page.until(`document.querySelector("${LIST}").textContent.includes("Done at last.")`);
   assert.equal(await count(page, ".pd-composer-card"), 1);
   assert.equal(await count(page, ".pd-settings"), 1, "the session's options");
@@ -322,6 +324,190 @@ test("at its least width the head keeps its title and its buttons inside the win
   assert.ok(fullest.over <= 0.5, `inside the row: ${JSON.stringify(fullest)}`);
 });
 
+test("where row 1 has no room `Go to` and the status tag take a line under it, and the title is still read (#618)", async () => {
+  const talk = new Talk();
+  talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true });
+  talk.answer("Done at last.");
+  talk.put(
+    11,
+    ALICE,
+    { state: "publish" },
+    { thread: talk.prompt, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
+  );
+  await page.resize(640, 600);
+  await open(talk);
+  await tell(page, names([[CHANNEL_ID, "releases"]]));
+  await page.emit("window:view", 7);
+  const ROW = `${HEAD} .pd-thread-title-row`;
+  await page.until(has(`${ROW} .pd-thread-grip`));
+  await page.until(has(`${ROW} .pd-state`));
+  const measure = () =>
+    page.eval<{
+      row: number;
+      title: number;
+      blank: number;
+      under: boolean;
+      goCut: boolean;
+      inside: boolean;
+    }>(
+      `(() => {
+        const row = document.querySelector("${ROW}");
+        const room = row.getBoundingClientRect();
+        const icons = [...row.querySelectorAll(".pd-head-group > button")].map((e) => e.getBoundingClientRect());
+        const places = [".pd-thread-go", ".pd-state"].map((s) => row.querySelector(s).getBoundingClientRect());
+        const go = row.querySelector(".pd-thread-go");
+        return {
+          row: room.height,
+          title: row.querySelector(".pd-thread-title").clientWidth,
+          // Between the title and the icons, past the caption's empty box and its two gaps.
+          blank: (() => {
+            const t = row.querySelector(".pd-thread-title");
+            return t.scrollWidth > t.clientWidth ? icons[0].left - t.getBoundingClientRect().right - 16 : 0;
+          })(),
+          under: places.every((p) => p.top >= icons[0].bottom),
+          goCut: go.scrollWidth > go.clientWidth,
+          inside: [...icons, ...places].every((b) => b.left >= room.left && b.right <= room.right - 12 + 0.5),
+        };
+      })()`,
+    );
+  const wide = await measure();
+  assert.deepEqual([wide.row, wide.under], [46, false], "one row where there is room");
+  // What names the head stands at the row's middle, the grip and the sign of a working thread with it.
+  const middles = () =>
+    page.eval<number[]>(
+      `(() => {
+        const middle = (e) => { const { top, height } = e.getBoundingClientRect(); return top + height / 2; };
+        const row = middle(document.querySelector("${ROW}"));
+        return [".pd-thread-grip", ".pd-board-spin", ".pd-thread-title", ".pd-thread-caption"].map(
+          (s) => Math.abs(middle(document.querySelector("${ROW} .pd-thread-lead > " + s)) - row),
+        );
+      })()`,
+    );
+  await arrives(talk, () => talk.line("Run: make test", { task: true, status: "in_progress" }));
+  await page.until(has(`${ROW} .pd-thread-lead > .pd-board-spin`));
+  const off = await middles();
+  assert.ok(
+    off.every((by) => by <= 1),
+    `off the middle: ${JSON.stringify(off)}`,
+  );
+  for (const [width, tabbed] of [
+    [400, false],
+    [320, false],
+    [320, true],
+  ] as const) {
+    await page.emit("window:tabbed", tabbed);
+    await page.resize(width, 600);
+    await frames(page);
+    const narrow = await measure();
+    const said = `${width} ${tabbed}: ${JSON.stringify(narrow)}`;
+    assert.ok(narrow.title >= 40, said);
+    assert.deepEqual([narrow.under, narrow.goCut, narrow.inside], [true, false, true], said);
+    // The title has the room the icons leave: no blank stretch beside a title that is cut.
+    assert.ok(narrow.blank <= 1, said);
+  }
+  await page.emit("window:tabbed", false);
+  await page.resize(640, 600);
+});
+
+test("beside a long channel name a refused status pick stays inside the narrow window: `Go to` alone is cut (#618)", async () => {
+  const talk = new Talk();
+  talk.put(1, BOT, { say: "title", markdown: "Fix it" }, { inThread: true });
+  talk.answer("Done at last.");
+  talk.put(
+    11,
+    ALICE,
+    { state: "publish" },
+    { thread: talk.prompt, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
+  );
+  await page.resize(640, 600);
+  await open(talk);
+  await tell(page, names([[CHANNEL_ID, "a-very-long-channel-name-that-fits-no-narrow-column"]]));
+  const ROW = `${HEAD} .pd-thread-title-row`;
+  await page.set({ send: { is: "refused", why: "not-member" }, popMenu: "done" });
+  await page.click(ACTIONS);
+  await page.until(has(`${ROW} .pd-state-failed`));
+  await page.resize(320, 600);
+  await frames(page);
+  const least = await page.eval<{ room: number; rights: number[]; cut: boolean[] }>(
+    `(() => {
+      const row = document.querySelector("${ROW}");
+      const parts = [".pd-thread-go", ".pd-state", ".pd-state-failed"].map((s) => row.querySelector(s));
+      return {
+        room: row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight),
+        rights: parts.map((e) => e.getBoundingClientRect().right),
+        cut: parts.map((e) => e.scrollWidth > e.clientWidth),
+      };
+    })()`,
+  );
+  const said = JSON.stringify(least);
+  assert.ok(
+    least.rights.every((right) => right <= least.room + 0.5),
+    `inside the row: ${said}`,
+  );
+  assert.deepEqual(least.cut, [true, false, false], said);
+  await page.resize(640, 600);
+});
+
+test("a title that is cut is no part of the drag area, so that its tooltip shows: one that fits drags the window, as the head's blank space does", async () => {
+  const talk = new Talk();
+  talk.put(1, BOT, { say: "title", markdown: "Fix it" }, { inThread: true });
+  talk.put(
+    1,
+    BOT,
+    { say: "turn-end", markdown: "4s", session: "Opus · effort high · ctx 7%" },
+    { inThread: true },
+  );
+  talk.put(
+    11,
+    ALICE,
+    { state: "publish" },
+    { thread: talk.prompt, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
+  );
+  await page.resize(640, 600);
+  await open(talk);
+  const ROW = `${HEAD} .pd-thread-title-row`;
+  const TITLE = `${ROW} .pd-thread-title`;
+  const region = (selector: string) => page.style(selector, "-webkit-app-region");
+  const noDrag = (selector: string, is: boolean) =>
+    page.until(
+      `(getComputedStyle(document.querySelector(${literal(selector)})).webkitAppRegion === "no-drag") === ${is}`,
+    );
+  await noDrag(TITLE, false);
+  assert.equal(await region(ROW), "drag");
+  // The tag, `Go to`, the icons and the lists over the head have their own tooltips and presses.
+  for (const own of [".pd-state", ".pd-thread-go", ".pd-head-group button", ".pd-session-details"])
+    assert.equal(await region(`${HEAD} ${own}`), "no-drag", own);
+  // What holds them is the strip's: its blank space drags.
+  for (const holder of [".pd-thread-lead", ".pd-thread-places", ".pd-thread-buttons"])
+    assert.notEqual(await region(`${ROW} ${holder}`), "no-drag", holder);
+  // A title that comes to be cut, by its own words or by the window.
+  await arrives(talk, () =>
+    talk.put(1, BOT, { say: "title", markdown: "a long title ".repeat(20) }, { inThread: true }),
+  );
+  await noDrag(TITLE, true);
+  await arrives(talk, () =>
+    talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true }),
+  );
+  await noDrag(TITLE, false);
+  await page.resize(320, 600);
+  await page.eval(
+    `document.querySelector(${literal(`${TITLE} bdi`)}).textContent = "a title ".repeat(6)`,
+  );
+  await noDrag(TITLE, true);
+  await page.resize(640, 600);
+  await noDrag(TITLE, false);
+  // A pixel short is a width's rounding and no cut; two are one.
+  const short = (by: number) =>
+    page.eval(
+      `(() => { const title = document.querySelector(${literal(TITLE)});
+        title.style.maxWidth = title.scrollWidth - ${by} + "px"; })()`,
+    );
+  await short(2);
+  await noDrag(TITLE, true);
+  await short(1);
+  await noDrag(TITLE, false);
+});
+
 test("its head's title row is the strip of the traffic lights, which move the window, with the channel and bot as a caption", async () => {
   const talk = new Talk();
   talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true });
@@ -343,7 +529,7 @@ test("its head's title row is the strip of the traffic lights, which move the wi
     const c = box(".pd-thread-caption"), t = box(".pd-thread-title"), r = document.querySelector(${literal(ROW)});
     return { caption: c.clientWidth, captionCut: c.scrollWidth > c.clientWidth,
       title: t.clientWidth, titleCut: t.scrollWidth > t.clientWidth,
-      slack: box(".pd-thread-buttons").getBoundingClientRect().left - c.getBoundingClientRect().right - parseFloat(getComputedStyle(r).columnGap) }; })()`;
+      slack: box(".pd-thread-places").getBoundingClientRect().left - c.getBoundingClientRect().right - parseFloat(getComputedStyle(r).columnGap) }; })()`;
   type Widths = {
     caption: number;
     captionCut: boolean;
@@ -647,7 +833,7 @@ async function reports(wanted: object): Promise<void> {
   }
 }
 const TAB = { title: "go · #one · alpha" };
-const ROW_ARC = `${HEAD} .pd-thread-title-row > .pd-board-spin`;
+const ROW_ARC = `${HEAD} .pd-thread-lead > .pd-board-spin`;
 
 test("its tab is told the thread's work and status, and its head shows the board's arc while it works", async () => {
   // A prompt the bot has started and not answered.
@@ -1280,6 +1466,10 @@ test("with an agent shown, a narrow window cuts its title before `Go to`, and `�
   await page.resize(640, 600);
   const whole = await measure();
   // The row at its fullest with an agent shown: the window's grip, and `Not saved.` after a status the link did not take.
+  // The agent's title is cut: its tooltip needs the pointer, so it is no drag area.
+  await page.until(
+    `getComputedStyle(document.querySelector(".pd-agent-title h2")).webkitAppRegion === "no-drag"`,
+  );
   await page.emit("window:view", 7);
   await page.set({ send: { is: "refused", why: "not-member" }, popMenu: "done" });
   await page.click(ACTIONS);

@@ -405,7 +405,7 @@ export const Ellipsis = drawing(
     <circle cx="13" cy="8" r="1.5" />
   </>,
 );
-/** The `ⓘ`: a thread's note, a phone's session data and the settings' About. The circle says `none` itself. */
+/** The `ⓘ`: a thread's session details, a phone's session data and the settings' About. The circle says `none` itself. */
 export const Info = drawing(
   { paint: "filled", size: 16 },
   <>

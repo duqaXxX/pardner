@@ -354,6 +354,7 @@ export function relayChat(): ChatEntry {
           giveSeal: (seal, sig) => connection.giveSeal(seal, sig),
           put: (id, bytes) => connection.putBlob(id, bytes),
           log,
+          hosts: context.hosts,
         });
         const order = relayOrder(platform, self, connection.reading, outbox);
         const inbound = new Inbound({

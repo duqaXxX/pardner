@@ -9,6 +9,7 @@ async function built() {
   const inner = await memoryChat().build({
     variables: {},
     allowedRoot: "/work",
+    hosts: "GitHub",
     scratchDir: "/scratch",
     clock,
     steady: clock,

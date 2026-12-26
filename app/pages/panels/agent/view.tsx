@@ -5,7 +5,6 @@
  * Every name and text is another device's: it reaches the page as React children and attribute values.
  */
 import {
-  type KeyboardEventHandler,
   useCallback,
   useEffect,
   useId,
@@ -23,6 +22,7 @@ import { holdSelection } from "../../shared/column/selection.ts";
 import { Button } from "../../shared/components/button.tsx";
 import { Dialog } from "../../shared/components/dialog.tsx";
 import { Dot } from "../../shared/components/dot.tsx";
+import { Terms } from "../../shared/components/terms.tsx";
 import { Back } from "../../shared/icons.tsx";
 import { useOpened } from "../../shared/markdown/fold.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
@@ -40,6 +40,7 @@ import { AnswerSegment } from "../../shared/rows/message.tsx";
 import { buildRows, isStepOpen, stepElementId, toggleStep } from "../../shared/rows/thread-rows.ts";
 import { NOT_SAVED_FILE } from "../../shared/sentences.ts";
 import { joined } from "../../shared/store.ts";
+import { HeadTitle } from "../../thread/title-row.tsx";
 import { createExchange, type ExchangeDeps, waitingWords } from "../exchange/exchange.ts";
 import type { PanelsGate } from "../exchange/panels-channel.ts";
 import { type AgentContent, agentViewOf, type OpenAgent } from "./content.ts";
@@ -209,44 +210,39 @@ export function AgentTitle({
   reading,
   agents,
   onBack,
-  onKeyDown,
 }: {
   content: AgentContent;
   reading: ReadingStore;
   agents: Pick<Agents, "marks" | "link">;
   onBack: () => void;
-  onKeyDown: KeyboardEventHandler;
 }) {
   const unread = useReplyUnread(reading, agents, content.about);
   const back = useRef<HTMLButtonElement>(null);
-  // The keys are the view's as it opens, and again at each agent it reaches.
-  useLayoutEffect(() => back.current?.focus(), []);
+  // The keys are the view's as it opens, and again at each agent it reaches (a title of its own for each). They stay where they are as
+  // the head shows the title again after Files or GitHub, which runs this effect anew (`<Activity>`).
+  const taken = useRef(false);
+  useLayoutEffect(() => {
+    if (taken.current) return;
+    taken.current = true;
+    back.current?.focus();
+  }, []);
   const { name, task } = named(content);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it
-    <div className="pd-agent-title" tabIndex={-1} onKeyDown={onKeyDown}>
+    // Focusable by the pointer, so that a click on it leaves the focus in the panel, whose Escape goes back.
+    <div className="pd-agent-title" tabIndex={-1}>
       <Button kind="icon" ref={back} aria-label="Back" title="Back" onClick={onBack}>
         <Back size={16} stroke={1.5} />
         {unread && <Dot />}
       </Button>
-      <h2 className="pd-thread-title pd-one-line" title={`${name} \u00b7 ${task}`}>
+      <HeadTitle text={`${name} \u00b7 ${task}`}>
         <AgentName content={content} />
-      </h2>
+      </HeadTitle>
     </div>
   );
 }
 
 /** The head's data line and `Details`. The run's clock is here, so that a tick draws them alone and not the transcript. */
-export function AgentData({
-  content,
-  model,
-  onKeyDown,
-}: {
-  content: AgentContent;
-  model: AgentModel;
-  /** Takes Escape, where there is a key to press. */
-  onKeyDown?: KeyboardEventHandler;
-}) {
+export function AgentData({ content, model }: { content: AgentContent; model: AgentModel }) {
   const { facts, following } = useSyncExternalStore(model.subscribe, model.snapshot);
   const now = useNow(following && facts !== undefined && !facts.ended ? 1000 : undefined);
   const [open, setOpen] = useState(false);
@@ -254,8 +250,7 @@ export function AgentData({
   const line = ON_THE_LINE.flatMap((label) => rows.filter((row) => row.label === label));
   const rest = rows.filter((row) => !ON_THE_LINE.includes(row.label));
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it
-    <div className="pd-agent-facts" tabIndex={-1} onKeyDown={onKeyDown}>
+    <div className="pd-agent-facts" tabIndex={-1}>
       {line.map(({ label, value }) => (
         <span key={label} data-bad={value === "Stopped" || value === "Failed" || undefined}>
           {label === "Tokens"
@@ -277,16 +272,7 @@ export function AgentData({
             Details
             <Chevron />
           </button>
-          {open && (
-            <dl className="pd-agent-details">
-              {rest.map(({ label, value, title }) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd title={title}>{value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          {open && <Terms rows={rest} className="pd-agent-details" />}
         </>
       )}
     </div>
@@ -364,7 +350,6 @@ export function AgentBody({
   agents,
   onOpenAgent,
   onThread,
-  onKeyDown,
 }: {
   content: AgentContent;
   model: AgentModel;
@@ -374,7 +359,6 @@ export function AgentBody({
   onOpenAgent: (content: AgentContent) => void;
   /** Returns to the thread. */
   onThread: () => void;
-  onKeyDown?: KeyboardEventHandler;
 }) {
   const { host } = agents;
   const { entries, facts, sentence, following } = useSyncExternalStore(
@@ -418,8 +402,7 @@ export function AgentBody({
   };
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it
-    <div className="pd-agent-body" tabIndex={-1} onKeyDown={onKeyDown}>
+    <div className="pd-agent-body" tabIndex={-1}>
       <div className="pd-agent-transcript pd-list scroll" ref={column}>
         {prompt !== undefined && (
           <section>

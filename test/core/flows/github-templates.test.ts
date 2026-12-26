@@ -8,11 +8,11 @@ import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { test } from "node:test";
 import type { CreatedIssue, IssueAnswers, IssueTemplates } from "../../../src/chat/seam.ts";
-import { TEMPLATE_QUERY } from "../../../src/core/github/issue-templates.ts";
-import * as texts from "../../../src/core/texts.ts";
+import { TEMPLATE_QUERY } from "../../../src/code-host/github/issue-templates.ts";
 import { fill, named } from "../../../src/core/texts.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
 import { type Behavior, fakeGh, withoutGh } from "../../support/fake-gh.ts";
+import * as texts from "../../support/github-host.ts";
 import {
   BUG_FORM,
   CONFIG,

@@ -128,6 +128,9 @@ export interface Scenario {
   binary?: string;
 }
 
+/** The limit of a scenario's run. */
+const limitOf = (scenario: Scenario): number => scenario.limitMs ?? LIMIT_MS;
+
 export interface Outcome {
   exit: Exit;
   result: unknown;
@@ -151,7 +154,7 @@ export function spawnScenario(scenario: Scenario): {
     options: { userData, hidden: true, ...scenario.options },
     scenario: join(HERE, "scenarios", `${scenario.name}.ts`),
     params: scenario.params,
-    limitMs: (scenario.limitMs ?? LIMIT_MS) + SELF_END_GRACE_MS,
+    limitMs: limitOf(scenario) + SELF_END_GRACE_MS,
     holdReady: scenario.holdReady,
     interactive: scenario.interactive,
     result,
@@ -172,8 +175,11 @@ export function startScenario(scenario: Scenario): {
   child: ChildProcess;
 } {
   const { userData, child, result } = spawnScenario(scenario);
-  const done = finish(child, scenario.limitMs).then((exit) => {
-    let parsed: unknown = { error: `no result: ${exit.stderr.slice(-400)}` };
+  const limitMs = limitOf(scenario);
+  const done = finish(child, limitMs).then((exit) => {
+    // The end of the standard error alone reads as the cause: a run that passed its limit says that first.
+    const killed = exit.timedOut ? `killed at its limit of ${limitMs} ms\n` : "";
+    let parsed: unknown = { error: `no result: ${killed}${exit.stderr.slice(-400)}` };
     try {
       parsed = JSON.parse(readFileSync(result, "utf8"));
     } catch {}

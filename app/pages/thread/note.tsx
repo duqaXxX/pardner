@@ -1,6 +1,6 @@
 /**
- * The thread's note in the head (thread fields design 7): the `ⓘ`, always there, and one popover with the note's field. What is typed is saved
- * when the owner leaves the field: a press outside, the `ⓘ`, the keyboard moving out, the window's blur, Cmd+Enter, or the head going. A save
+ * The thread's note in the head (thread fields design 7): the pencil, always there, and one popover with the note's field. What is typed is saved
+ * when the owner leaves the field: a press outside, the pencil, the keyboard moving out, the window's blur, Cmd+Enter, or the head going. A save
  * goes through `channels:send` and the app's outbox; the popover comes back only when the relay or the link refuses it, and a refused note of
  * the thread is acknowledged. The field is the composer's, with its formatting row under it, and the note is its Markdown. The note is the
  * owner's text: it reaches the page as React children and as the text nodes the field draws, its hidden code points written as numbers where
@@ -23,7 +23,7 @@ import type { Doc } from "../composer/field/model.ts";
 import type { FieldView } from "../composer/view/field-part.ts";
 import { FormattingRow } from "../composer/view/formatting-row.tsx";
 import { Button } from "../shared/components/button.tsx";
-import { Info } from "../shared/icons.tsx";
+import { KindMark } from "../shared/icons.tsx";
 import { shown } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
@@ -57,9 +57,9 @@ type Trigger = Parameters<typeof commitOf>[2];
 export interface ThreadNoteState {
   readonly view: NoteView | undefined;
   readonly open: NoteOpen | undefined;
-  /** The `ⓘ`: a press or the keyboard on it leaves nothing, it is the popover's own toggle. */
+  /** The note's button: a press or the keyboard on it leaves nothing, it is the popover's own toggle. */
   readonly button: RefObject<HTMLButtonElement | null>;
-  /** The `ⓘ` pressed: opens the field, or leaves the one shown. */
+  /** The note's button pressed: opens the field, or leaves the one shown. */
   press(): void;
   /** The field's edit: its Markdown, and the model it is written from. */
   change(text: string, doc: Doc): void;
@@ -70,11 +70,11 @@ export interface ThreadNoteState {
   /** Saves over `drawn`, the other note as the popover showed it: a newer one than that is shown first. */
   keepMine(drawn: string): void;
   composing(on: boolean): void;
-  /** The popover was hidden, or its head went `inert` under Files, GitHub or a card over the window: the field waits. */
+  /** The popover was hidden, or its head went `inert` under a card over the window: the field waits. */
   hid(): void;
   /** Shows again a field that waits. */
   show(): void;
-  /** Whether the field being shown was opened by the `ⓘ`, which alone gives it the keyboard; asked once. */
+  /** Whether the field being shown was opened by the note's button, which alone gives it the keyboard; asked once. */
   takesFocus(): boolean;
 }
 
@@ -234,7 +234,7 @@ export function useThreadNote(
   };
 }
 
-/** The `ⓘ` over the popover `target`, which stands under it (`anchor`); it is marked while a note that did not go waits behind it. */
+/** The note's button over the popover `target`, which stands under it (`anchor`); it is marked while a note that did not go waits behind it. */
 export function NoteButton({
   target,
   anchor,
@@ -259,7 +259,7 @@ export function NoteButton({
       style={{ anchorName: anchor }}
       onClick={note.press}
     >
-      <Info />
+      <KindMark shape="pencil" size={16} stroke={1.4} />
     </Button>
   );
 }
@@ -422,7 +422,7 @@ function Editor({
 }
 
 /**
- * The note's popover under the `ⓘ` (`anchor`). It is up while the field is `shown`, which is not while the head is `inert`. It is a manual
+ * The note's popover under its button (`anchor`). It is up while the field is `shown`, which is not while the head is `inert`. It is a manual
  * popover, since the browser closes an auto one for any press outside before the field is saved: what leaves the field is heard here. It takes
  * the keyboard itself for a press on its own text. The Escape that follows is its own and not the panel's, as is one with the keyboard in no
  * field, where a note that came back after a failure has left it.
@@ -468,8 +468,7 @@ export function NotePopover({
       else if (waits && !inert) moves.current.show();
     };
     look();
-    // Files and GitHub make the thread's cell `inert`, and a card the whole window, and give it back with no render of the head. Only the
-    // cell's popovers are hidden for it by the column.
+    // A card makes the whole window `inert`, and gives it back with no render of the head.
     const observer = new MutationObserver(look);
     observer.observe(document.documentElement, { subtree: true, attributeFilter: ["inert"] });
     return () => observer.disconnect();

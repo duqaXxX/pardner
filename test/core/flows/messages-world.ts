@@ -30,6 +30,7 @@ import {
   type ThreadRef,
 } from "../../../src/chat/seam.ts";
 import type { Clock } from "../../../src/clock.ts";
+import type { CodeHost } from "../../../src/code-host/seam.ts";
 import { type Built, buildFlows } from "../../../src/core/flows/flows.ts";
 import type { FlowDeps } from "../../../src/core/flows/talk.ts";
 import { Holds } from "../../../src/core/hold.ts";
@@ -41,6 +42,7 @@ import { type Names, namesOf } from "../../../src/core/texts.ts";
 import { UsageCache } from "../../../src/core/turn-end.ts";
 import { Updates } from "../../../src/core/updates.ts";
 import { type AsyncEvent, FakeClock } from "../../support/fake-clock.ts";
+import { HOSTS } from "../../support/github-host.ts";
 import { marking } from "../../support/memory-chat/marking.ts";
 import { type MemoryChat, memoryChat, OWNER } from "../../support/memory-chat.ts";
 import { NO_SYNC } from "../../support/no-sync.ts";
@@ -266,6 +268,7 @@ interface Variant {
   readonly titleFails: boolean | "permanent";
   readonly gates: Gates;
   readonly faults: Faults;
+  readonly hosts: readonly CodeHost[];
 }
 
 /** What a test makes the chat refuse from now on, by setting a flag. */
@@ -414,6 +417,8 @@ export interface WorldOptions {
   readonly marked?: boolean;
   /** The agent: the plain one by default. */
   readonly agent?: AgentBackend;
+  /** The code hosts: GitHub by default. */
+  readonly hosts?: readonly CodeHost[];
   /** The chat takes the bot's state: the calls of its sink are in `chat.botStates`. */
   readonly botState?: boolean;
   /** The chat names a thread's origins and takes cut work up again. */
@@ -591,6 +596,7 @@ export class MessagesWorld {
     this.#deps = {
       chat: this.provider,
       agent,
+      hosts: how.hosts,
       sessions: this.sessions,
       state: this.state,
       approvals,
@@ -651,6 +657,7 @@ export class MessagesWorld {
     const built = await chat.build({
       variables: {},
       allowedRoot: folder,
+      hosts: "GitHub",
       scratchDir: join(folder, "scratch"),
       clock: { sleep: async () => {}, time: () => 1_780_000_000 },
       steady: { sleep: async () => {}, time: () => 1_780_000_000 },
@@ -678,6 +685,7 @@ export class MessagesWorld {
         titleFails: options.titleFails ?? false,
         gates: options.gates ?? {},
         faults: { channelNotice: false },
+        hosts: options.hosts ?? HOSTS,
       },
       options.host,
     );

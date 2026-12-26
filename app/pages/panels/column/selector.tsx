@@ -1,4 +1,4 @@
-/** The group of buttons of which one is pressed: the column's panels, the GitHub panel's lists and its issues' filter. */
+/** The group of buttons of which one is pressed: the GitHub panel's lists and its issues' filter. */
 import type { Ref } from "react";
 import "./column.css";
 

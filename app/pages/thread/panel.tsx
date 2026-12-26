@@ -1,6 +1,6 @@
 /**
- * The column of one thread (`ThreadPanel`): its head, the list of its replies, the session's activity at the foot and the composer's
- * place, in the right column's cell (`panels/column/column.tsx`), which is a flex column, or filling a thread's own window (#115,
+ * The column of one thread (`ThreadPanel`): its head, and in its body the list of its replies, the session's activity at the foot and the
+ * composer's place, in the right column's cell (`panels/column/column.tsx`), which is a flex column, or filling a thread's own window (#115,
  * `thread-window/app.tsx`). The main window mounts one for the thread it has open,
  * a new one for each, so that each opens at its end with its task list closed, unless it is given a `target`: a row to bring to the top.
  *
@@ -33,6 +33,7 @@ import { ThreadActivity } from "./activity.tsx";
 import { ThreadHead } from "./head.tsx";
 import { ThreadList, type ThreadListProps } from "./list.tsx";
 import type { NoteSources } from "./note.tsx";
+import "./panel.css";
 
 /** The thread the window has open, head to composer; `onClose` is the head's close button. */
 export function ThreadPanel({
@@ -43,7 +44,8 @@ export function ThreadPanel({
   goTo,
   onDetach,
   onAttach,
-  selector,
+  views,
+  covered = false,
   caption,
   attention,
   work,
@@ -72,8 +74,10 @@ export function ThreadPanel({
   onDetach?: () => void;
   /** The head menu's `Attach`, given by a thread's own window alone. */
   onAttach?: () => void;
-  /** The right column's selector, with a panel to switch to: the head is then the panels' own. */
-  selector?: ReactNode;
+  /** The icons of the column's other views, for the head: the main window's column alone has them. */
+  views?: ReactNode;
+  /** Another view stands in the body's place: the thread is kept under it, `inert`, and the head stays. */
+  covered?: boolean;
   /** The head's channel and bot, given by a thread's own window alone. */
   caption?: string;
   /** The head's sign for a thread that needs the owner or works, given by a thread's own window alone. */
@@ -134,6 +138,13 @@ export function ThreadPanel({
   if (returns) setHeard({ opened, n: target?.n ?? heard.n });
   if (top && (returns || search?.open || search?.list !== undefined)) clear();
   const shown = top !== undefined;
+  const body = useRef<HTMLDivElement>(null);
+  // A list open over the thread is in the top layer, where it would keep the next Escape.
+  useLayoutEffect(() => {
+    if (!covered) return;
+    for (const open of body.current?.querySelectorAll<HTMLElement>(":popover-open") ?? [])
+      open.hidePopover();
+  }, [covered]);
   useLayoutEffect(() => {
     if (!shown) return;
     onAgent?.(true);
@@ -149,11 +160,13 @@ export function ThreadPanel({
     },
     [showAgent],
   );
-  const onEscape = (event: KeyboardEvent) => {
+  const goBack = (event: KeyboardEvent) => {
     if (!takesEscape(event.nativeEvent)) return;
     event.preventDefault();
     back();
   };
+  // While an agent is drawn, Escape goes back one level wherever the focus is in the panel: in its head and in its body.
+  const onEscape = shown && !covered ? goBack : undefined;
   return (
     <>
       <ThreadHead
@@ -167,11 +180,13 @@ export function ThreadPanel({
         {...(goTo && { goTo })}
         onDetach={onDetach}
         onAttach={onAttach}
-        selector={selector}
+        views={views}
+        covered={covered}
         caption={caption}
         attention={attention}
         work={work}
         grip={grip}
+        onKeyDown={onEscape}
         {...(search && { search: { open: search.open, onSearch: search.onSearch } })}
         {...(top &&
           agents && {
@@ -183,50 +198,51 @@ export function ThreadPanel({
                   reading={reading}
                   agents={agents}
                   onBack={back}
-                  onKeyDown={onEscape}
                 />
               ),
               data: model && (
-                // The head draws the two as siblings where the thread's state stands beside neither: a key each.
-                <AgentData key={`data ${level}`} content={top} model={model} onKeyDown={onEscape} />
+                // A key for each agent reached, as the title's: its `Details` are its own.
+                <AgentData key={`data ${level}`} content={top} model={model} />
               ),
             },
           })}
       />
-      {search?.open && search.row}
-      {search?.list}
-      {top && agents && model && (
-        <AgentBody
-          key={level}
-          content={top}
-          model={model}
-          reading={reading}
-          agents={agents}
-          onOpenAgent={push}
-          onThread={clear}
-          onKeyDown={onEscape}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it */}
+      <div ref={body} className="pd-thread-body" inert={covered} onKeyDown={onEscape}>
+        {search?.open && search.row}
+        {search?.list}
+        {top && agents && model && (
+          <AgentBody
+            key={level}
+            content={top}
+            model={model}
+            reading={reading}
+            agents={agents}
+            onOpenAgent={push}
+            onThread={clear}
+          />
+        )}
+        {/* Kept while the search list or an agent shows: its place and its open folds are what the reader comes back to. */}
+        <ThreadList
+          {...list}
+          menus={menus}
+          reveal={reveal}
+          target={target}
+          kept={search?.list !== undefined || shown}
+          onOpenAgent={agents ? openAgent : undefined}
         />
-      )}
-      {/* Kept while the search list or an agent shows: its place and its open folds are what the reader comes back to. */}
-      <ThreadList
-        {...list}
-        menus={menus}
-        reveal={reveal}
-        target={target}
-        kept={search?.list !== undefined || shown}
-        onOpenAgent={agents ? openAgent : undefined}
-      />
-      {!shown && (
-        <ThreadActivity
-          store={reading}
-          channel={channel}
-          thread={thread}
-          presence={list.presence}
-          stop={stop}
-          onTask={(line) => reveal.to({ channel, root: rowId(line) })}
-        />
-      )}
-      {!shown && composer}
+        {!shown && (
+          <ThreadActivity
+            store={reading}
+            channel={channel}
+            thread={thread}
+            presence={list.presence}
+            stop={stop}
+            onTask={(line) => reveal.to({ channel, root: rowId(line) })}
+          />
+        )}
+        {!shown && composer}
+      </div>
     </>
   );
 }

@@ -11,6 +11,7 @@ import { threadState } from "../../../../app/pages/shared/reading/thread.ts";
 import { botStateSource } from "../../../../src/core/bot-state.ts";
 import { hex, stepClock } from "../../../chat/relay/relay-rig.ts";
 import { DARWIN } from "../../../relay/process-support.ts";
+import { HOSTS } from "../../../support/github-host.ts";
 import {
   harnessFor,
   type Item,
@@ -30,7 +31,13 @@ async function started(t: TestContext, ...scripts: Item[][][]) {
   try {
     const h = harnessFor(t, {}, w.setup)(...scripts.map((turns) => ({ turns })));
     w.b.botState?.source(
-      botStateSource({ state: h.state, sessions: h.manager, agent: h.backend, usage: () => null }),
+      botStateSource({
+        state: h.state,
+        sessions: h.manager,
+        agent: h.backend,
+        hosts: HOSTS,
+        usage: () => null,
+      }),
     );
     await w.attach(h);
     await w.connect();

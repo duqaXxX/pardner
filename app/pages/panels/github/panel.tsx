@@ -139,8 +139,6 @@ export function GithubPanel({
   return (
     <LinkQuestion host={host}>
       <PanelHead
-        selector={at.selector}
-        onClose={at.onClose}
         actions={<RefreshButton disabled={place === undefined} onRefresh={model.refresh} />}
       >
         <PanelFacts

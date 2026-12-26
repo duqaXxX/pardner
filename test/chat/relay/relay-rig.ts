@@ -376,6 +376,7 @@ export function botOn(
   const realPut: Put = (id, bytes) => connection.putBlob(id, bytes);
   const realFetch: Fetch = (id, size) => connection.getBlob(id, size);
   const outbox: Outbox = new Outbox({
+    hosts: "GitHub",
     platform: over.now ? { ...held, now: over.now } : held,
     pairing,
     store,

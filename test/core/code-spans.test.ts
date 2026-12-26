@@ -151,8 +151,6 @@ const HAND_WRITTEN_SPANS: Readonly<Record<string, readonly string[]>> = {
     "const open = `\\`${COMMAND_PREFIX}${word}`;",
     "return line.startsWith(`${open} `) || line.startsWith(`${open}\\``);",
   ],
-  // A fence is always longer than any run of backticks in its text.
-  "reply/words.ts": ['const fence = "`".repeat(Math.max(3, longest + 1));'],
   "wizard.ts": [
     // The terminal wizard picks the quote mark that the value does not hold.
     'const quote = [\'"\', "\'", "`"].find((mark) => !value.includes(mark));',
@@ -163,7 +161,9 @@ const HAND_WRITTEN_SPANS: Readonly<Record<string, readonly string[]>> = {
 
 test("no template or concatenation of the core writes backticks around a value by hand", () => {
   const flagged: string[] = [];
-  for (const file of coreFiles().filter((name) => name !== "texts.ts")) {
+  // The code host modules hold what was the core's code, and write sentences the owner reads.
+  const files = [...coreFiles(), ...coreFiles(join(CORE, "..", "code-host"))];
+  for (const file of files.filter((name) => name !== "texts.ts")) {
     const allowed = HAND_WRITTEN_SPANS[file] ?? [];
     for (const line of linesWithBacktickByValue(readFileSync(join(CORE, file), "utf8"))) {
       if (!allowed.includes(line)) flagged.push(`${file}: ${line}`);

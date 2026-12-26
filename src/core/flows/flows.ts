@@ -7,14 +7,14 @@ import { defaultsFlow } from "./defaults.ts";
 import { deleted } from "./deleted.ts";
 import { diffFlow } from "./diff.ts";
 import { panelFiles, panelOpen } from "./files-panel.ts";
+import { rootGone } from "./gone.ts";
 import {
   panelCommit,
   panelGithub,
   panelGithubItem,
   panelIssue,
   panelIssueTemplates,
-} from "./github-panel.ts";
-import { rootGone } from "./gone.ts";
+} from "./host-panel.ts";
 import { InFlight } from "./in-flight.ts";
 import { Inbound } from "./inbound.ts";
 import { lists } from "./lists.ts";

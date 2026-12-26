@@ -1,5 +1,5 @@
 import type { Clock } from "../../../src/clock.ts";
-import { TIMED_OUT, within } from "../../../src/core/files/waiting.ts";
+import { TIMED_OUT, within } from "../../../src/waiting.ts";
 
 /** What `work` answers, failed with `what` when `seconds` of `clock` pass first: it then runs on, unseen. */
 export async function limited<T>(

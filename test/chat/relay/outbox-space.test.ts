@@ -37,6 +37,7 @@ test("personal space, review K9: at a rest every stored fault on a channel of th
     devices: [],
   } as unknown as Reading;
   const outbox = new Outbox({
+    hosts: "GitHub",
     platform: held,
     pairing,
     store,

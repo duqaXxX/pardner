@@ -38,7 +38,7 @@ after(() => page.close());
 const PANEL = "#pd-panel";
 const LIST = `${PANEL} .pd-list`;
 const BAND = ".pd-block[data-selected]";
-const CLOSE = `${PANEL} [aria-label="Close the panel"]`;
+const CLOSE = `${PANEL} [aria-label="Close the thread"]`;
 const FIRST = channelId(0);
 /** The id of the device list's one bot. */
 const BOT_ID = "03".repeat(32);

@@ -291,7 +291,7 @@ export interface GitRead {
 
 /**
  * `git` on `repository`: its output, or null when it fails. The caller holds the time limit
- * (`gitReading` here, `files/waiting.within` elsewhere) through `signal`, which kills the process
+ * (`gitReading` here, `waiting.within` elsewhere) through `signal`, which kills the process
  * and rejects with its reason, and chooses commands that never write the index (see `changesOf`).
  * With `maxBytes`, the process is killed once it has written more than that, and what was read
  * so far (more than `maxBytes` bytes) is the answer: a caller that bounds what it keeps needs

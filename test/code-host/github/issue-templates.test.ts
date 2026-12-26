@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { offered, readFolder } from "../../../src/core/github/issue-templates.ts";
+import { offered, readFolder } from "../../../src/code-host/github/issue-templates.ts";
 import {
   BUG_FORM,
   CONFIG,

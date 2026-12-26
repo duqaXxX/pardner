@@ -17,6 +17,8 @@ export interface ChatContext {
   readonly variables: Readonly<Record<string, string>>;
   /** The folder the owner allowed sessions under. */
   readonly allowedRoot: string;
+  /** The names of the code hosts, for the sentences about their lists: one name, or several joined by "or". */
+  readonly hosts: string;
   /**
    * The folder for the files the chat saves while it runs, the instance's own
    * (`core/instance.ts`). The chat checks it is private and prunes what it leaves there.

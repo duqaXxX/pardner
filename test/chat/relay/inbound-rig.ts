@@ -8,7 +8,7 @@ import type { ImageLimits } from "../../../src/agent/seam.ts";
 import type { CardRequest } from "../../../src/chat/relay/card.ts";
 import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
-import type { Outbox } from "../../../src/chat/relay/outbox.ts";
+import { listRefusedText, type Outbox } from "../../../src/chat/relay/outbox.ts";
 import type { Appending, Store } from "../../../src/chat/relay/store.ts";
 import type { Owner } from "../../../src/chat/relay/turn-end.ts";
 import type { ChatInbound, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
@@ -84,6 +84,8 @@ export function rig() {
   const outbox = {
     covers: (c: Bytes) => covering.on && bytesEqual(c, covering.channel), // no deletion is read unless a test says so
     pump: () => fetching.pumped++,
+    listRefusedText: (code: number | undefined, panel: Parameters<typeof listRefusedText>[2]) =>
+      listRefusedText("GitHub", code, panel),
     queue: async (channel: Bytes, draft: Draft, also?: (lists: Appending) => void) => {
       if (refusing.on) return false;
       also?.(appending); // the same write as the message

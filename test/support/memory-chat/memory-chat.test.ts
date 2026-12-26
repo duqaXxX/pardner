@@ -30,6 +30,7 @@ async function built(chat = memoryChat()) {
   const provider = await chat.build({
     variables: {},
     allowedRoot: "/work",
+    hosts: "GitHub",
     scratchDir: "/scratch",
     clock: CLOCK,
     steady: CLOCK,

@@ -6,8 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { IssueAnswers } from "../../../src/chat/seam.ts";
-import { buildBody } from "../../../src/core/github/issue-body.ts";
-import { readFolder } from "../../../src/core/github/issue-templates.ts";
+import { buildBody } from "../../../src/code-host/github/issue-body.ts";
+import { readFolder } from "../../../src/code-host/github/issue-templates.ts";
 import { BUG_FORM, FEATURE_FORM, graphqlOf } from "../../support/issue-templates.ts";
 
 const elementsOf = (text: string) => {
