@@ -112,7 +112,10 @@ timeout -k 10 1500 node test/support/phone-e2e.ts
 ```
 
 `--derived <folder>` keeps the build for the next run; without it the build goes to a temporary folder.
-`--newest` runs on the newest runtime alone, as CI does. With `PARDNER_TEST_FAILURES` naming a
+`--newest` runs on the newest runtime alone, as CI does. CI also has its simulator boot while the app
+builds, in two calls: `--newest --start-simulator` makes one, asks for its boot and prints its
+identifier alone, and `--newest --simulator <identifier>` takes it, runs on it and deletes it. Both
+flags need `--newest`. With `PARDNER_TEST_FAILURES` naming a
 folder, each runtime's result bundle, with its screenshots and its log, is left there. CI sets it, has
 the Swift tests leave their bundle there too, and keeps the folder of a red run as an artifact for 14
 days.

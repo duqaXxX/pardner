@@ -4,12 +4,18 @@
  * token) and a Mac's link as the owner's other device, which adds the phone.
  *
  *   node test/support/phone-e2e.ts [--derived <folder>] [--newest]
+ *   node test/support/phone-e2e.ts --newest --start-simulator
+ *   node test/support/phone-e2e.ts --newest [--derived <folder>] --simulator <identifier>
  *
  * It runs on the oldest iOS runtime installed that the app supports and, when it differs, the
  * newest, or with `--newest` on the newest alone, each in a simulator it makes and deletes. The test asks this process for what happens off
  * the phone, at the address in `PARDNER_E2E`. Exit 0 when the test reached its last step and passed
  * on each runtime, and what the run started was ended. Run it under `timeout -k 10 1500`. With
  * `PARDNER_TEST_FAILURES` set, each runtime's result bundle is left in that folder.
+ *
+ * With `--start-simulator` it only makes a simulator of the newest runtime, asks for its boot and prints its
+ * identifier alone on stdout, and then exits 0 with no test run. `--simulator` takes that one in a later run, which
+ * deletes it however it ends: CI boots it while the app builds, since a new simulator's first boot takes minutes.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -34,8 +40,9 @@ const CHANNEL = "general";
 /** What the agent does with each prompt the test sends, in order. */
 const TURNS = [{ ask: "ls -la", reply: "I listed the folder." }, "hold"];
 
-/** The processes running and the simulator made, which a stop ends. */
+/** The processes running, which a stop ends. */
 const running = new Set<ReturnType<typeof spawn>>();
+/** The simulator this run owns, made or given: a stop or the run's end deletes it. */
 let simulator: string | undefined;
 /** The `simctl create` under way, which a stop waits for. */
 let creating: Promise<string> | undefined;
@@ -110,8 +117,8 @@ async function runtimes(): Promise<Runtime[]> {
   return oldest === newest ? [oldest] : [oldest, newest];
 }
 
-/** A simulator of its own on `runtime`, booted, with the keyboard's introduction and corrections off. */
-async function boot(runtime: Runtime): Promise<string> {
+/** A simulator of its own on `runtime`, not booted; `say` takes the line that names it. */
+async function create(runtime: Runtime, say: (line: string) => void): Promise<string> {
   const type =
     runtime.supportedDeviceTypes.find((d) => /^iPhone \d+$/.test(d.name)) ??
     runtime.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
@@ -125,23 +132,38 @@ async function boot(runtime: Runtime): Promise<string> {
   );
   const udid = (await creating).trim();
   simulator = udid;
-  console.log(`simulator: ${type.name}, iOS ${runtime.version}, ${udid}`);
-  try {
-    // The first boot of a new simulator takes minutes on a hosted runner.
-    await simctl(600, "bootstatus", udid, "-b");
-    // The keyboard's own preferences, which no document names: its introduction would cover the keys,
-    // and a correction would rewrite what the test types.
-    for (const [domain, key] of [
-      ["com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction"],
-      ["com.apple.Preferences", "DidShowContinuousPathIntroduction"],
-    ] as const)
-      await simctl(60, "spawn", udid, "defaults", "write", domain, key, "-bool", "true");
-    for (const key of ["KeyboardAutocorrection", "KeyboardAutocapitalization"])
-      await simctl(60, "spawn", udid, "defaults", "write", "-g", key, "-bool", "false");
-  } catch (error) {
-    await remove(udid).catch(report);
-    throw error;
-  }
+  say(`simulator: ${type.name}, iOS ${runtime.version}, ${udid}`);
+  return udid;
+}
+
+/** Makes a simulator on `runtime`, asks for its boot and prints its identifier, which stdout holds alone. */
+async function startSimulator(runtime: Runtime): Promise<void> {
+  const udid = await create(runtime, console.error);
+  // It answers in seconds, and the boot goes on.
+  await simctl(120, "boot", udid);
+  console.log(udid);
+  // The later run's from here.
+  simulator = undefined;
+}
+
+/**
+ * The simulator `given`, or one made on `runtime`: booted, with the keyboard's introduction and
+ * corrections off.
+ */
+async function boot(runtime: Runtime, given?: string): Promise<string> {
+  const udid = given ?? (await create(runtime, console.log));
+  if (given !== undefined) console.log(`simulator: iOS ${runtime.version}, ${given}`);
+  // The first boot of a new simulator takes minutes on a hosted runner.
+  await simctl(600, "bootstatus", udid, "-b");
+  // The keyboard's own preferences, which no document names: its introduction would cover the keys,
+  // and a correction would rewrite what the test types.
+  for (const [domain, key] of [
+    ["com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction"],
+    ["com.apple.Preferences", "DidShowContinuousPathIntroduction"],
+  ] as const)
+    await simctl(60, "spawn", udid, "defaults", "write", domain, key, "-bool", "true");
+  for (const key of ["KeyboardAutocorrection", "KeyboardAutocapitalization"])
+    await simctl(60, "spawn", udid, "defaults", "write", "-g", key, "-bool", "false");
   return udid;
 }
 
@@ -309,8 +331,24 @@ async function serve(commands: Awaited<ReturnType<typeof startWorld>>["commands"
 
 async function main() {
   const { values } = parseArgs({
-    options: { derived: { type: "string" }, newest: { type: "boolean" } },
+    options: {
+      derived: { type: "string" },
+      newest: { type: "boolean" },
+      "start-simulator": { type: "boolean" },
+      simulator: { type: "string" },
+    },
   });
+  const starts = values["start-simulator"] === true;
+  const given = values.simulator;
+  // The two calls of the script share one simulator, so they are of one runtime.
+  if ((starts || given !== undefined) && !values.newest)
+    throw new Error("--start-simulator and --simulator need --newest");
+  // An empty one is a step whose output never arrived: not a run that makes its own.
+  if (given === "") throw new Error("--simulator names no simulator");
+  if (starts && given !== undefined)
+    throw new Error("--start-simulator makes a simulator and --simulator takes one: give one");
+  // The one given is this run's from here, before anything that can fail or be stopped.
+  simulator = given;
   const derived = resolve(values.derived ?? tempDirSync("pardner-test-e2e-derived-"));
   // As `ios/build.sh`: the build tool writes each source's path relative to the current folder, into the app.
   process.chdir(ROOT);
@@ -319,6 +357,10 @@ async function main() {
   };
   const installed = await runtimes();
   const on = values.newest ? installed.slice(-1) : installed;
+  if (starts) {
+    for (const runtime of on) await startSimulator(runtime);
+    return;
+  }
   await buildResources();
   const xcodebuild = [
     "-project",
@@ -346,7 +388,7 @@ async function main() {
     { show: true },
   );
   for (const runtime of on) {
-    const udid = await boot(runtime);
+    const udid = await boot(runtime, given);
     let started: Awaited<ReturnType<typeof startWorld>> | undefined;
     let server: Awaited<ReturnType<typeof serve>> | undefined;
     const end = async () => {
@@ -404,5 +446,7 @@ try {
   console.error((error as Error).message);
   process.exitCode = 1;
 }
+// Whatever step ended the run, a simulator it still owns goes with it.
+if (simulator) await remove(simulator).catch(report);
 // The daemon's and the link's timers must not keep a finished run open.
 process.exit();
