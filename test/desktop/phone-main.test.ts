@@ -12,7 +12,8 @@ import {
   senderMayCall,
   WINDOWS,
 } from "../../app/host-interface.ts";
-import { phoneShell } from "../support/phone-shell.ts";
+import { phoneShell, typeDraft } from "../support/phone-shell.ts";
+import { tick } from "../support/tick.ts";
 import { COMPOSER_PLACE, GOOD, ID, OTHER, REF } from "./good-arguments.ts";
 
 const PLACE = { channel: ID };
@@ -20,21 +21,12 @@ const BOT = OTHER;
 const setup = (mode: "first" | "change", bot = BOT) => ({
   content: { kind: "form", form: { is: "setup", channel: ID, bot, mode } },
 });
-const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** A phone whose page holds a draft for a bot at the channel's top. */
 async function typed(text = "do it") {
   const phone = phoneShell();
   phone.open();
-  const draft = await phone.request("composer:draft", { place: PLACE });
-  assert.ok(draft.is === "ok");
-  const { generation } = draft.value as { generation: number };
-  await phone.request("composer:set", {
-    place: PLACE,
-    generation,
-    text,
-    label: BOT,
-  });
+  await typeDraft(phone, PLACE, text, BOT);
   const state = async () => {
     const answer = await phone.request("composer:draft", { place: PLACE });
     assert.ok(answer.is === "ok");

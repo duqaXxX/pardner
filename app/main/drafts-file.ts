@@ -6,7 +6,8 @@
  */
 import { REQUESTS } from "../host-interface.ts";
 import { sameValue } from "../same-value.ts";
-import { utf8Decode, utf8Encode } from "../utf8.ts";
+import { fromJson, list } from "../shape.ts";
+import { utf8Encode } from "../utf8.ts";
 import type { Drafts, SavedDraft } from "./composer-drafts.ts";
 import type { MainHost } from "./host.ts";
 
@@ -23,17 +24,7 @@ const isDraft = (value: unknown): value is SavedDraft =>
   value.text !== "" &&
   REQUESTS["composer:set"].arg.is({ ...value, text: "", generation: 0 });
 
-/** The drafts a file holds, or undefined for bytes that are not such a file. */
-function read(bytes: Uint8Array): SavedDraft[] | undefined {
-  const text = utf8Decode(bytes);
-  if (text === undefined) return undefined;
-  try {
-    const value: unknown = JSON.parse(text);
-    return Array.isArray(value) && value.every(isDraft) ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
+const draftsFile = list({ is: isDraft }, Number.MAX_SAFE_INTEGER);
 
 /** The phone's drafts file over `disk`: `drafts` is asked for the store when the file is read or written. */
 export function createDraftsFile(deps: {
@@ -82,7 +73,7 @@ export function createDraftsFile(deps: {
     const got = disk.read(path);
     // A locked phone, or a disk that fails now: read again at the next `readable`.
     if (got.is === "protected" || got.is === "failed") return;
-    const drafts = got.is === "ok" ? read(got.bytes) : [];
+    const drafts = got.is === "ok" ? fromJson(got.bytes, draftsFile) : [];
     if (drafts === undefined) remove();
     else {
       held = drafts;

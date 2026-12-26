@@ -1,5 +1,5 @@
 /**
- * This Mac's settings (`desktop/main/prefs.ts`, design 4.3): a file in the app's data folder that
+ * This Mac's settings (`desktop/main/prefs.ts`, design 4.3): a file in a person's folder that
  * holds the contract's `Prefs` and nothing else, written whole and renamed into place, and a start
  * that never fails on what it finds there.
  */
@@ -8,6 +8,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Prefs, REQUESTS } from "../../app/host-interface.ts";
+import { personsPrefs } from "../../app/main/prefs-store.ts";
 import { createPrefs, DEFAULT_PREFS } from "../../desktop/main/prefs.ts";
 import { tempDirSync } from "../support/temp.ts";
 
@@ -444,6 +445,118 @@ test("a state filter names channels and states, one tick at least", () => {
   assert.equal(takes({ [channel]: [] }), false);
   assert.equal(takes({ [channel]: ["shipped"] }), false);
   assert.equal(takes({ general: ["done"] }), false);
+});
+
+/** Two persons' stores over their own files, as an app holds them, and what each one's pages are told. */
+function twoPersons() {
+  const data = fresh();
+  const second = join(data, "persons", "2");
+  const file = join(data, "prefs.json");
+  const personOf = personsPrefs(createPrefs(file));
+  const told = { one: [] as Prefs[], two: [] as Prefs[] };
+  const router = (to: Prefs[]) => ({
+    deliver: (_: string, next: unknown) => void to.push(next as Prefs),
+  });
+  return {
+    data,
+    second,
+    told,
+    one: personOf(router(told.one), "1", () => createPrefs(file)),
+    two: personOf(router(told.two), "2", () => createPrefs(join(second, "prefs.json"))),
+  };
+}
+
+test("the first person has no settings file of their own: none is asked for, and theirs is the first's", async () => {
+  const data = fresh();
+  const first = createPrefs(join(data, "prefs.json"));
+  const one = personsPrefs(first)({ deliver: () => {} }, "1", () =>
+    assert.fail("a second store over the first's file"),
+  );
+  await one.set({ notifications: false });
+  assert.equal((await first.get()).notifications, false);
+});
+
+test("a numbered person reads the common settings from the first's file and every other from their own", async () => {
+  const { data, one, two } = twoPersons();
+  await one.set({ appearance: "Dark" });
+  await one.set({ columns: { sidebar: 300 } });
+  await one.set({ notifications: false });
+  await one.set({ lastChannel: "ab".repeat(32) });
+  const theirs = await two.get();
+  assert.equal(theirs.appearance, "Dark");
+  assert.deepEqual(theirs.columns, { sidebar: 300 });
+  assert.equal(theirs.notifications, true, "the notification settings are each person's");
+  assert.equal(theirs.lastChannel, undefined, "a channel is one person's");
+  assert.equal(stored(data).appearance, "Dark");
+});
+
+test("a change is stored where it belongs: the common fields in the first's file, the rest in the person's own", async () => {
+  const { data, second, one, two } = twoPersons();
+  const common = {
+    appearance: "Light",
+    menuBarItem: false,
+    githubPanel: false,
+    askBeside: false,
+  } as const;
+  const own = {
+    notifications: false,
+    notifyWaiting: false,
+    notifyDone: false,
+    notifyUpdates: false,
+    lastChannel: "cd".repeat(32),
+    openUsage: ["ef".repeat(16)] as string[],
+    githubRepositories: {},
+    folds: { ["ab".repeat(32)]: { folded: true } },
+  } as const;
+  const next = await two.set({
+    ...common,
+    ...own,
+    columns: { panel: 400 },
+    updateNotified: "1.2.3",
+  });
+  assert.deepEqual(next, {
+    ...DEFAULT_PREFS,
+    ...common,
+    ...own,
+    columns: { panel: 400 },
+    updateNotified: "1.2.3",
+  });
+  assert.deepEqual(await two.get(), next);
+  assert.deepEqual(await one.get(), { ...DEFAULT_PREFS, ...common, columns: { panel: 400 } });
+  for (const [field, value] of Object.entries({ ...common, columns: { panel: 400 } }))
+    assert.deepEqual(stored(data)[field], value, field);
+  for (const [field, value] of Object.entries(own)) {
+    assert.deepEqual(stored(second)[field], value, field);
+    assert.notDeepEqual(stored(data)[field], value, `${field} is not in the first's file`);
+  }
+  assert.equal(stored(second).updateNotified, "1.2.3");
+  assert.equal(stored(data).updateNotified, undefined);
+});
+
+test("two persons writing a common setting in turn keep both changes, and the first's own", async () => {
+  const { data, one, two } = twoPersons();
+  await one.set({ lastChannel: "ab".repeat(32) });
+  await two.set({ columns: { sidebar: 300 } });
+  await one.set({ columns: { panel: 400 } });
+  await two.set({ appearance: "Dark" });
+  assert.deepEqual(stored(data).columns, { sidebar: 300, panel: 400 });
+  assert.equal(stored(data).appearance, "Dark");
+  assert.equal(stored(data).lastChannel, "ab".repeat(32));
+  assert.deepEqual((await two.get()).columns, { sidebar: 300, panel: 400 });
+});
+
+test("a common change is told to the pages of every other person, and a person's own to no other", async () => {
+  const { one, two, told } = twoPersons();
+  await two.set({ notifyDone: false });
+  assert.deepEqual(told, { one: [], two: [] }, "its own pages are told by `storingPrefs`");
+  await two.set({ appearance: "Dark" });
+  assert.deepEqual(told.two, []);
+  assert.deepEqual(told.one, [{ ...DEFAULT_PREFS, appearance: "Dark" }]);
+  await one.set({ askBeside: false });
+  assert.deepEqual(told.two, [
+    { ...DEFAULT_PREFS, appearance: "Dark", askBeside: false, notifyDone: false },
+  ]);
+  assert.equal(told.one.length, 1);
 });
 
 // The board's folds (issue 620): a channel id and two bits.

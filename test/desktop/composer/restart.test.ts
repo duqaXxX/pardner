@@ -5,25 +5,17 @@
  * itself would pass whatever the client did.
  */
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
 import { type TestContext, test } from "node:test";
 import type { Phase } from "../../../app/host-interface.ts";
-import type { ToLink } from "../../../app/link-wire.ts";
 import { createDrafts, endsPairing, followingPhases } from "../../../app/main/composer-drafts.ts";
 import { createLinkClient } from "../../../app/main/link-client.ts";
 import type { Sender } from "../../../app/main/router.ts";
 import { nodeTime } from "../../../desktop/link-node/time.ts";
+import { FakeProcess } from "../../support/link-process.ts";
 
 const ID = "ab".repeat(32);
 const PLACE = { channel: ID };
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
-
-class FakeProcess extends EventEmitter {
-  postMessage(_message: ToLink): void {}
-  kill(): boolean {
-    return true;
-  }
-}
 
 /** A client over fake processes whose phases reach a real store of drafts, the timers moved by hand. */
 function rig(t: TestContext) {

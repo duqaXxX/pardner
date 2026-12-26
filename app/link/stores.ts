@@ -1,5 +1,5 @@
 /**
- * The link's folders under the app's data folder (P1 design 2.3): `keys/` and `pairing/`, held by
+ * The link's folders under a person's data folder (P1 design 2.3): `keys/` and `pairing/`, held by
  * this process from here to `close`, and `link/`, whose store each connection holds for itself.
  */
 import { openLinkStore } from "./connection.ts";
@@ -7,7 +7,7 @@ import type { LinkHost } from "./host.ts";
 import { type KeyHost, SecureEnclaveKeyStore } from "./key-store.ts";
 import { type LinkIdentity, LinkStore } from "./link-store.ts";
 import { PairingStore } from "./pairing-store.ts";
-import { join } from "./path.ts";
+import { join, KEYS_FOLDER, PAIRING_FOLDER } from "./path.ts";
 import { excluding } from "./store-disk.ts";
 
 export interface Stores {
@@ -30,10 +30,10 @@ export interface Stores {
 export function openStores(data: string, host: KeyHost & Pick<LinkHost, "log">): Stores {
   const exclude = excluding(host.enclave);
   const available = host.enclave.available();
-  const keys = new SecureEnclaveKeyStore(host, join(data, "keys"));
+  const keys = new SecureEnclaveKeyStore(host, join(data, KEYS_FOLDER));
   let pairing: PairingStore;
   try {
-    pairing = new PairingStore(host, join(data, "pairing"), exclude);
+    pairing = new PairingStore(host, join(data, PAIRING_FOLDER), exclude);
   } catch (error) {
     keys.close();
     throw error;

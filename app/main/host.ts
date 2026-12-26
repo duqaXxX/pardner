@@ -18,7 +18,7 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     /** The camera can scan a QR code (`qr:scan`). */
     readonly scans?: boolean;
   };
-  readonly disk: Pick<Disk, "read" | "writeAtomic" | "remove">;
+  readonly disk: Pick<Disk, "read" | "writeAtomic" | "remove" | "list">;
   /** A new link context. `exit` comes at most once, never after `kill`. */
   forkLink(events: { message(text: string): void; exit(): void }): {
     post(text: string): void;

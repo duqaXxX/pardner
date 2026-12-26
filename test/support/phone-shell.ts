@@ -3,6 +3,7 @@
  * link that records what it is posted and answers what the test says, a page that records what it is
  * sent. The two scripts as the phone builds them run in `phone-contexts.ts`.
  */
+import assert from "node:assert/strict";
 import { decode, encode } from "../../app/codec.ts";
 import type { Disk, Read, WriteOptions } from "../../app/link/host.ts";
 import type { ToLink, ToMain } from "../../app/link-wire.ts";
@@ -13,7 +14,7 @@ export type Answer = { is: "ok"; value: unknown } | { is: "refused"; message: st
 type Call = Extract<ToLink, { is: "call" }>;
 
 /** The files of the phone's data folder, and what the test makes the disk do. */
-export class MemoryDisk implements Pick<Disk, "read" | "writeAtomic" | "remove"> {
+export class MemoryDisk implements Pick<Disk, "read" | "writeAtomic" | "remove" | "list"> {
   readonly files = new Map<string, Uint8Array>();
   /** Every write and removal, in order. */
   readonly did: { is: "write" | "remove"; path: string; options?: WriteOptions | undefined }[] = [];
@@ -21,11 +22,24 @@ export class MemoryDisk implements Pick<Disk, "read" | "writeAtomic" | "remove">
   locked = false;
   /** Writes of these paths fail. */
   readonly broken = new Set<string>();
-  /** Reads of these paths fail. */
+  /** Reads and listings of these paths fail. */
   readonly unreadable = new Set<string>();
   /** Removals of these paths fail. */
   readonly stuck = new Set<string>();
 
+  /** A folder is one that holds a file: an empty one is not kept. */
+  list = (folder: string) => {
+    if (this.unreadable.has(folder)) return { is: "failed", code: "EIO" } as const;
+    const under = `${folder}/`;
+    const names = new Set(
+      [...this.files.keys()]
+        .filter((path) => path.startsWith(under))
+        .map((path) => path.slice(under.length).split("/")[0] as string),
+    );
+    return names.size === 0
+      ? ({ is: "absent" } as const)
+      : { is: "ok" as const, names: [...names] };
+  };
   read = (path: string): Read => {
     if (this.unreadable.has(path)) return { is: "failed", step: "read", code: "EIO" };
     const bytes = this.files.get(path);
@@ -66,6 +80,8 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     ["channels:delete-messages", queued],
   ]);
   let fromLink: (text: string) => void = () => {};
+  /** Each link forked, in order: the data folder its `init` named, what it was posted, and what it says. */
+  const links: { data: string; posted: ToLink[]; say(message: ToMain): void }[] = [];
   let events: Parameters<PageHost["listen"]>[0] | undefined;
   const host: MainHost = {
     info: {
@@ -84,13 +100,21 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     disk,
     forkLink: (link) => {
       fromLink = link.message;
+      const own = {
+        data: "",
+        posted: [] as ToLink[],
+        say: (message: ToMain) => link.message(encode(message)),
+      };
+      links.push(own);
       return {
         post(text) {
           const message = decode(text) as ToLink;
           posted.push(message);
+          own.posted.push(message);
+          if (message.is === "init") own.data = message.data;
           if (message.is !== "call") return;
           setImmediate(() =>
-            say({ is: "result", id: message.id, value: answers.get(message.channel) }),
+            own.say({ is: "result", id: message.id, value: answers.get(message.channel) }),
           );
         },
         kill: () => {},
@@ -158,6 +182,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     open,
     request,
     posted,
+    links,
     sent,
     written,
     opened,
@@ -177,4 +202,23 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
       for (const listener of returned) listener();
     },
   };
+}
+
+/** Types `text` at `place`, as a page does. */
+export async function typeDraft(
+  phone: ReturnType<typeof phoneShell>,
+  place: object,
+  text: string,
+  label?: string,
+) {
+  const answer = await phone.request("composer:draft", { place });
+  assert.ok(answer.is === "ok");
+  const { generation } = answer.value as { generation: number };
+  const set = await phone.request("composer:set", {
+    place,
+    generation,
+    text,
+    ...(label !== undefined && { label }),
+  });
+  assert.deepEqual(set, { is: "ok", value: { kept: true, generation } });
 }

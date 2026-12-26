@@ -1,9 +1,10 @@
-/** This machine's settings as the pages see them, and as a change merges into them. */
+/** This machine's settings as the pages see them, as a change merges into them, and as several persons of the app share them. */
 import { serial } from "../../src/serial.ts";
 import { isRecord } from "../../src/values.ts";
 import { type ArgOf, MAX_FOLDS, MAX_MARKS, type Prefs, REQUESTS } from "../host-interface.ts";
 import { defined } from "../same-value.ts";
 import { text } from "../shape.ts";
+import { FIRST } from "./persons.ts";
 import { Refusal, type Router } from "./router.ts";
 
 /** What a machine with no file has: the defaults, and its own appearance. */
@@ -83,8 +84,8 @@ export interface PrefsFile {
 }
 
 /**
- * A machine's settings (design 4.3: the pages hold no storage of their own): the `Prefs` of the
- * contract in one file of the app's data folder and nothing else. A file that cannot be read, or
+ * One settings file (design 4.3: the pages hold no storage of their own): the `Prefs` of the
+ * contract in one file of a person's folder and nothing else. A file that cannot be read, or
  * holds anything but those fields, is the defaults; writes are made one after another.
  */
 export function createPrefsStore(file: PrefsFile): PrefsStore {
@@ -125,6 +126,61 @@ export function createPrefsStore(file: PrefsFile): PrefsStore {
         loaded = Promise.resolve(next);
         return next;
       }),
+  };
+}
+
+/** What is common to every person of the app, held in the first one's file (persons design, P6). */
+const COMMON = ["appearance", "columns", "menuBarItem", "githubPanel", "askBeside"] as const;
+
+const commonOf = (prefs: Prefs) =>
+  Object.fromEntries(COMMON.map((field) => [field, prefs[field]])) as Pick<
+    Prefs,
+    (typeof COMMON)[number]
+  >;
+
+/** A numbered person's settings: the common fields of the first person's store, every other from their own. */
+function overBoth(first: PrefsStore, own: PrefsStore): PrefsStore {
+  const get = async () => ({ ...(await own.get()), ...commonOf(await first.get()) });
+  return {
+    get,
+    async set(change) {
+      const fields = Object.entries(change);
+      for (const [store, common] of [
+        [first, true],
+        [own, false],
+      ] as const) {
+        const part = fields.filter(
+          ([field]) => (COMMON as readonly string[]).includes(field) === common,
+        );
+        if (part.length > 0) await store.set(Object.fromEntries(part));
+      }
+      return get();
+    },
+  };
+}
+
+/**
+ * The settings of the app's persons. `first` is the one store of the first person's file, where every person reads and writes the
+ * common fields: a store holds its file in memory and writes it whole, so two over one file would undo each other's changes.
+ * Answers the store of each person by their name: the first person's is `first`, and another's lies over the store of their own
+ * file, which `own` makes. A common change one of them stores is told to the pages of the others, through their `router`.
+ */
+export function personsPrefs(first: PrefsStore) {
+  const persons: { store: PrefsStore; router: Pick<Router, "deliver"> }[] = [];
+  return (router: Pick<Router, "deliver">, name: string, own: () => PrefsStore): PrefsStore => {
+    const store = name === FIRST ? first : overBoth(first, own());
+    const person = { store, router };
+    persons.push(person);
+    return {
+      get: store.get,
+      async set(change) {
+        const next = await store.set(change);
+        if (COMMON.some((field) => change[field] !== undefined))
+          for (const other of persons)
+            if (other !== person) other.router.deliver("prefs:changed", await other.store.get());
+        return next;
+      },
+    };
   };
 }
 

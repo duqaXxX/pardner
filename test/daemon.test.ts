@@ -81,6 +81,7 @@ import { NAMES } from "./support/names.ts";
 import { hold, PLAIN_CAPABILITIES, PlainAgent, say } from "./support/plain-agent.ts";
 import { FakeAgentBackend, type Script, sdkMessages } from "./support/scripted-agent.ts";
 import { heldByARunningDaemon, realWorkDone } from "./support/settle.ts";
+import { tick } from "./support/tick.ts";
 import { FakeMachine, FakeService } from "./support/updates.ts";
 
 const HELD = heldByARunningDaemon(1);
@@ -420,10 +421,6 @@ function fakeWatches(t: TestContext) {
     syncBuiltinESMExports();
   });
   return watches;
-}
-
-function tick(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
 }
 
 /** What a logger was asked to write while the test ran. */

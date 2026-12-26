@@ -3,16 +3,16 @@
  * while the link is down, its restarts, its stop and its events.
  */
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { type Channel, type LinkChannel, REQUESTS } from "../../../app/host-interface.ts";
-import { isToLink, type ToLink } from "../../../app/link-wire.ts";
+import { isToLink } from "../../../app/link-wire.ts";
 import { createLinkClient, DOWN, REFUSED, STOPPED_ADVICE } from "../../../app/main/link-client.ts";
 import { Refusal, type Router, type Sender } from "../../../app/main/router.ts";
 import { nodeTime } from "../../../desktop/link-node/time.ts";
 import { stillHeld } from "../../support/heap.ts";
+import { FakeProcess } from "../../support/link-process.ts";
 import { GOOD } from "../good-arguments.ts";
 
 const CHANNELS = (Object.keys(REQUESTS) as Channel[]).filter(
@@ -22,30 +22,6 @@ const FROM: Sender = { id: 7, kind: "main", binding: null };
 const INIT = { data: "/tmp/data", set: "dev" as const, ownName: "mini" };
 /** The requests a link that is down answers: the rest it refuses. */
 const ANSWERED = CHANNELS.filter((channel) => DOWN[channel] !== REFUSED);
-
-/** One process of the link: what was posted to it, and how often it was killed. */
-class FakeProcess extends EventEmitter {
-  readonly posted: ToLink[] = [];
-  kills = 0;
-  /** Whether what is posted is kept: not where a test asks what the client itself holds. */
-  keeps = true;
-  postMessage(message: ToLink): void {
-    if (this.keeps) this.posted.push(message);
-  }
-  kill(): boolean {
-    this.kills++;
-    return true;
-  }
-  say(message: unknown): void {
-    this.emit("message", message);
-  }
-  exit(): void {
-    this.emit("exit", 1);
-  }
-  calls() {
-    return this.posted.filter((message) => message.is === "call");
-  }
-}
 
 /** A client over fake processes, with timers and the monotonic clock moved by hand. */
 function rig(t: TestContext) {

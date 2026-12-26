@@ -1,7 +1,7 @@
 /**
- * The phone's main process (iPhone app design, M1, M2, M5): the router, the link's client, the
- * composer's main half, the settings and the drafts' file over a `MainHost`, with the handlers of
- * every request of the window kind `phone` and the router's window over the one page.
+ * The phone's main process (iPhone app design, M1, M2, M5): for each person of the app (persons design, P2) the router, the link's
+ * client, the composer's main half, the settings and the drafts' file over a `MainHost`, with the handlers of every request of the
+ * window kind `phone`; and the routers' window over the one page, which is the person's in use.
  */
 import { decode, encode } from "../codec.ts";
 import type { Scanned } from "../host-interface.ts";
@@ -16,16 +16,17 @@ import type { MainHost, PageHost } from "./host.ts";
 import { textLink } from "./link-port.ts";
 import { createMainHalf } from "./main-half.ts";
 import { formHandlers, systemHandlers } from "./page-handlers.ts";
+import { createPersons } from "./persons.ts";
 import { createPhoneScreens, type PhoneScreens } from "./phone-screens.ts";
-import { createPrefsStore, type PrefsStore, storingPrefs } from "./prefs-store.ts";
-import { Refusal, type Router } from "./router.ts";
+import { createPrefsStore, type PrefsStore, personsPrefs, storingPrefs } from "./prefs-store.ts";
+import { Refusal, type Router, routeAmong } from "./router.ts";
 
 /** The composer's main half, as the drafts' file and the screens reach it. */
 type Flows = { drafts: Drafts; setups: Setups; starts: Starts };
 
-/** The settings file in the data folder, written as the Mac writes it: atomically, with no drive flush. */
-function prefsOf({ disk, info }: MainHost): PrefsStore {
-  const path = join(info.data, "prefs.json");
+/** The settings file in a person's folder, written as the Mac writes it: atomically, with no drive flush. */
+function prefsOf({ disk }: MainHost, folder: string): PrefsStore {
+  const path = join(folder, "prefs.json");
   return createPrefsStore({
     async read() {
       const read = disk.read(path);
@@ -41,14 +42,19 @@ function prefsOf({ disk, info }: MainHost): PrefsStore {
 }
 
 /**
- * The page as the router's window (M4): each view of it is registered, told its events as the codec's
- * text and answered. A request's sender is the view and the origin the shell read off its frame.
+ * The page as the routers' window (M4): each view of it is registered with the person in use when it is opened, told their events
+ * as the codec's text and answered. A request's sender is the view and the origin the shell read off its frame.
  */
-function listenToPage(page: PageHost, router: Router, screens: PhoneScreens): void {
-  const views = new Map<number, { loaded(): void; destroyed(): void }>();
+function listenToPage(
+  page: PageHost,
+  current: () => { router: Router; screens: PhoneScreens },
+  routers: () => Iterable<Router>,
+): void {
+  const views = new Map<number, { screens: PhoneScreens; loaded(): void; destroyed(): void }>();
   page.listen({
     opened(view) {
-      const on = { loaded: () => {}, destroyed: () => {} };
+      const { router, screens } = current();
+      const on = { screens, loaded: () => {}, destroyed: () => {} };
       views.set(view, on);
       screens.opened(view);
       router.add(
@@ -67,9 +73,10 @@ function listenToPage(page: PageHost, router: Router, screens: PhoneScreens): vo
     },
     loaded: (view) => views.get(view)?.loaded(),
     gone(view) {
-      views.get(view)?.destroyed();
+      const on = views.get(view);
+      on?.destroyed();
       views.delete(view);
-      screens.gone(view);
+      on?.screens.gone(view);
     },
     request({ view, origin }, channel, args, reply) {
       let argument: unknown;
@@ -80,7 +87,7 @@ function listenToPage(page: PageHost, router: Router, screens: PhoneScreens): vo
       }
       if (!Array.isArray(argument))
         return reply({ is: "refused", message: "refused: wrong shape" });
-      router.route({ id: view, origin }, channel, argument).then(
+      routeAmong(routers(), { id: view, origin }, channel, argument).then(
         (value) => reply({ is: "ok", text: encode(value) }),
         // As Electron tells a page of the Mac: the error's message, which names no argument.
         (error: unknown) => reply({ is: "refused", message: (error as Error).message }),
@@ -89,14 +96,19 @@ function listenToPage(page: PageHost, router: Router, screens: PhoneScreens): vo
   });
 }
 
-/** Wires the main half, listens to the page and forks its link; call it once. */
-export function startPhoneMain(host: MainHost) {
-  const { data, set, deviceName, version, build, scans } = host.info;
+/** One person's main half over their `folder`, with no link yet: `fork` starts it. */
+function phoneHalf(
+  host: MainHost,
+  settingsOf: ReturnType<typeof personsPrefs>,
+  name: string,
+  folder: string,
+) {
+  const { set, deviceName, version, build, scans } = host.info;
   // The drafts' file and the screens are made with the main half, which they then reach.
   let flows: Flows;
   const file = createDraftsFile({
     disk: host.disk,
-    path: join(data, "drafts.json"),
+    path: join(folder, "drafts.json"),
     drafts: () => flows.drafts,
   });
   const half = createMainHalf<PhoneScreens>(
@@ -105,8 +117,8 @@ export function startPhoneMain(host: MainHost) {
     "iPhone",
   );
   flows = half;
-  const { main, link, router, windows, drafts, setups, starts, forkLink } = half;
-  const prefs = prefsOf(host);
+  const { main, link, router, windows, drafts, setups, starts, forkLink, phased } = half;
+  const prefs = settingsOf(router, name, () => prefsOf(host, folder));
   const storePrefs = storingPrefs(prefs, router);
   const writeText = (text: string) =>
     new Promise<void>((resolve, reject) =>
@@ -146,19 +158,50 @@ export function startPhoneMain(host: MainHost) {
         void (await storePrefs(change)),
     },
   );
-  listenToPage(host.page, router, windows);
   // Read before the link says anything, so that a phase that ends the pairing finds the drafts to drop (M7, M10).
   file.open();
-  const client = forkLink({
-    monotonic: () => host.monotonic(),
-    timer: (ms, fire) => host.timer(ms, fire),
-    fork: textLink((events) => host.forkLink(events)),
-    // The wire takes a name of 1 to 256 units, or none.
-    init: { data, set, ...(deviceName !== "" && { ownName: deviceName.slice(0, 256) }) },
-    prefs,
-    startingKeeps: true,
+  return {
+    main,
+    link,
+    drafts,
+    setups,
+    starts,
+    router,
+    screens: windows,
+    file,
+    phased,
+    fork: () =>
+      forkLink({
+        monotonic: () => host.monotonic(),
+        timer: (ms, fire) => host.timer(ms, fire),
+        fork: textLink((events) => host.forkLink(events)),
+        // The wire takes a name of 1 to 256 units, or none.
+        init: {
+          data: folder,
+          set,
+          ...(deviceName !== "" && { ownName: deviceName.slice(0, 256) }),
+        },
+        prefs,
+        startingKeeps: true,
+      }),
+  };
+}
+
+/** Wires a main half for each person, listens to the page and forks the links; call it once. */
+export function startPhoneMain(host: MainHost) {
+  const { data } = host.info;
+  const settingsOf = personsPrefs(prefsOf(host, data));
+  const persons = createPersons({
+    disk: host.disk,
+    data,
+    half: (name, folder) => phoneHalf(host, settingsOf, name, folder),
   });
-  host.onReturn(() => client.networkUp());
-  host.onReadable(() => file.readable());
-  return { router, main, link, client, drafts, setups, starts };
+  listenToPage(host.page, persons.current, () => [...persons.all()].map((one) => one.router));
+  persons.start();
+  host.onReturn(() => persons.networkUp());
+  host.onReadable(() => {
+    for (const { file } of persons.all()) file.readable();
+  });
+  // What the scripts' tests drive: the tables and the drafts of the person in use at the start, and the set.
+  return { ...persons.current(), persons };
 }

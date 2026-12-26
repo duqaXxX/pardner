@@ -5,6 +5,7 @@
  * adds no dependency): a page and an IPC message are plain data, which these few checks cover.
  */
 import { text as readableText } from "../src/protocol/name-rule.ts";
+import { utf8Decode } from "./utf8.ts";
 
 export interface Shape<T> {
   readonly is: (value: unknown) => value is T;
@@ -12,6 +13,18 @@ export interface Shape<T> {
 
 /** The type a shape accepts. */
 export type Of<S> = S extends Shape<infer T> ? T : never;
+
+/** The value of `bytes` that are JSON in UTF-8 of the shape `wanted`; undefined for any other bytes. */
+export function fromJson<T>(bytes: Uint8Array, wanted: Shape<T>): T | undefined {
+  const text = utf8Decode(bytes);
+  if (text === undefined) return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return wanted.is(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const shape = <T>(is: (value: unknown) => value is T): Shape<T> => ({ is });
 

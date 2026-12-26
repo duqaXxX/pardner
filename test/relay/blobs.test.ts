@@ -19,7 +19,7 @@ import { idKey } from "../../src/protocol/device-log.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { Blobs, type Limits, type Put } from "../../src/relay/blobs.ts";
 import { Code, type Conn } from "../../src/relay/sequence.ts";
-import { platform } from "./support.ts";
+import { platform, tick } from "./support.ts";
 import { channelled, fill, type Keyed, keyed, message } from "./world.ts";
 
 const MESSAGE = 4;
@@ -431,8 +431,6 @@ test("3.11: an unnamed blob is removed after 24 hours, a named one is not", asyn
   assert.equal(w.blobs.held(a.id), false);
   assert.equal(w.blobs.held(b.id), true);
 });
-
-const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 test("F2-inverse, 4b-C1: a sweep keeps a blob that a placed message, not yet on disk, wants", async () => {
   const w = await world();

@@ -1,4 +1,4 @@
-/** This Mac's settings file: the store of `app/main/prefs-store.ts` over `node:fs`. */
+/** A settings file of this Mac, one for each person: the store of `app/main/prefs-store.ts` over `node:fs`. */
 import { readFile } from "node:fs/promises";
 import { createPrefsStore, type PrefsStore } from "../../app/main/prefs-store.ts";
 import { writeAtomic } from "./files.ts";

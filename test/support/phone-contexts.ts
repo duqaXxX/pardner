@@ -340,7 +340,7 @@ export class Phone {
         deviceName: "Phone",
       }),
       disk: refusing(
-        { read: real.read, writeAtomic: real.writeAtomic, remove: real.remove },
+        { read: real.read, writeAtomic: real.writeAtomic, remove: real.remove, list: real.list },
         () => false,
         {},
         own,
