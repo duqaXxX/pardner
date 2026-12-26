@@ -8,7 +8,7 @@ import { test } from "node:test";
 import type { ModelInfo } from "../../../src/agent/seam.ts";
 import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
+import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
 
 const ALICE = { name: "alice@example.com", plan: "Max" };
 const BOB = { name: "bob@example.com", plan: "Pro" };
@@ -81,7 +81,7 @@ test(
       await firstRun(r, time);
       const b = await started(r, time, (p) => p.account(ALICE));
       try {
-        await waiting();
+        await settled(r, b);
         assert.equal((await profiles(r)).length, 1, "the same profile: nothing is written");
         // The models list is a change of its own: the profile it writes still carries the date.
         time.advance(INTERVAL);
@@ -114,7 +114,7 @@ test("two session connects and a read whose /usage failed keep the date", DARWIN
       time.advance(INTERVAL);
       b.profile?.account({ ...ALICE });
       b.profile?.loginEnds(ALICE.name, undefined);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1, "nothing differs from the stored profile");
       b.profile?.models([MODEL]);
       await b.until(async () => (await profiles(r)).length === 2);
@@ -274,7 +274,7 @@ test("a read that names no account hands the writer nothing", DARWIN, async () =
       p.loginEnds(null, LATER);
     });
     try {
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1);
     } finally {
       await b.stop();

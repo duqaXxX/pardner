@@ -24,7 +24,9 @@ interface Run {
  * The environment of a run the way a contributor's terminal has it, whatever starts this suite: a
  * hook hands every git an absolute `GIT_DIR`, CI sets `CI`, and a test file started by
  * `node --test` carries `NODE_TEST_CONTEXT`, which makes a nested `node --test` run no tests; the
- * floor job's `PARDNER_TEST_SKIP_DIRS` would make a scratch suite refuse a directory it has not.
+ * floor job's `PARDNER_TEST_SKIP_DIRS` would make a scratch suite refuse a directory it has not, and
+ * the part a CI job takes (`PARDNER_TEST_PART`) would leave a scratch suite's files out. A CI step's
+ * `GITHUB_STEP_SUMMARY` would have a scratch run write its list over the step's own.
  */
 function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env = gitEnv();
@@ -32,6 +34,8 @@ function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   delete env.CI;
   // The floor job sets it for its own run, and a scratch suite has no `desktop` directory.
   delete env.PARDNER_TEST_SKIP_DIRS;
+  delete env.PARDNER_TEST_PART;
+  delete env.GITHUB_STEP_SUMMARY;
   return Object.assign(env, extra);
 }
 
@@ -557,4 +561,79 @@ test("PARDNER_TEST_SKIP_DIRS naming no directory of test/ ends the run at once, 
   assert.equal(code, 1);
   assert.match(stderr, /"skiped"/);
   assert.ok(!existsSync(markerPath(root)), "a refused run was recorded");
+});
+
+/** A scratch test that writes `SYNC_DIR/ran-<name>` when it runs. */
+const marks = (name: string) => `import { test } from "node:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+test("runs", () => { writeFileSync(join(process.env.SYNC_DIR, "ran-${name}"), ""); });
+`;
+
+/** A file at the root of `test/`, one in a folder of Linux's part, and one beside it for macOS. */
+const PARTS = {
+  "test/desktop/reading/a.test.ts": marks("reading"),
+  "test/desktop/markdown/a.test.ts": marks("markdown"),
+  "test/github/a.test.ts": marks("github"),
+  "test/desktop/link/a.test.ts": marks("link"),
+};
+
+test("PARDNER_TEST_PART runs one part of the files, and the run records no pass", async () => {
+  for (const [part, expected] of [
+    ["linux", ["ran-github", "ran-markdown", "ran-reading"]],
+    ["macos", ["ran-link", "ran-root"]],
+    ["", ["ran-github", "ran-link", "ran-markdown", "ran-reading", "ran-root"]],
+  ] as const) {
+    const sync = tempDirSync("pardner-test-runner-sync-");
+    const root = repository({ root: marks("root") }, PARTS);
+    const { code, stderr } = await start(root, [], { SYNC_DIR: sync, PARDNER_TEST_PART: part })
+      .done;
+    assert.equal(code, 0, stderr);
+    assert.deepEqual(readdirSync(sync).sort(), expected, `the part ${JSON.stringify(part)}`);
+    assert.equal(
+      existsSync(markerPath(root)),
+      part === "",
+      `the record of ${JSON.stringify(part)}`,
+    );
+  }
+});
+
+test("a run of one part leaves the record of an earlier whole run alone, also when it fails", async () => {
+  const root = repository(
+    { root: PASSING },
+    {
+      "test/github/a.test.ts": `import { test } from "node:test";
+test("fails on request", () => { if (process.env.FAIL) throw new Error("red"); });
+`,
+    },
+  );
+  assert.equal((await start(root).done).code, 0);
+  const env = { PARDNER_TEST_PART: "linux", FAIL: "1" };
+  assert.equal((await start(root, [], env).done).code, 1);
+  assert.ok(existsSync(markerPath(root)), "a partial run deleted the record");
+});
+
+test("an unknown part, or a part beside directories to skip, ends the run at once with one line", async () => {
+  const refused: Record<string, string>[] = [
+    { PARDNER_TEST_PART: "linus" },
+    { PARDNER_TEST_PART: "linux", PARDNER_TEST_SKIP_DIRS: "github" },
+  ];
+  for (const env of refused) {
+    const sync = tempDirSync("pardner-test-runner-sync-");
+    const root = repository({ root: marks("root") }, PARTS);
+    const { code, stderr } = await start(root, [], { SYNC_DIR: sync, ...env }).done;
+    assert.equal(code, 1, JSON.stringify(env));
+    assert.match(stderr, /^[^\n]*PARDNER_TEST_PART[^\n]*\n$/);
+    assert.deepEqual(readdirSync(sync), [], "a refused run ran tests");
+  }
+});
+
+test("with GITHUB_STEP_SUMMARY set, the run writes its slowest files there, and without it no file", async () => {
+  const root = suite({ ok: PASSING });
+  const summary = join(tempDirSync("pardner-test-runner-sync-"), "summary.md");
+  assert.equal((await start(root).done).code, 0);
+  assert.ok(!existsSync(summary));
+  const { code, stderr } = await start(root, [], { GITHUB_STEP_SUMMARY: summary }).done;
+  assert.equal(code, 0, stderr);
+  assert.match(readFileSync(summary, "utf8"), /^\| test\/ok\.test\.ts \| \d+\.\d \|$/m);
 });

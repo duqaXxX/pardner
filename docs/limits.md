@@ -233,5 +233,6 @@ The messages of a reply are listed in memory only (no message id is stored: `sta
   across the replacement and worked after it. The versions used in the measurement pinned the same SDK,
   so the new copy had the same Claude Code; the first update between two different ones is the
   proof that the update works.
-- The daemon has never run on a Linux or a Windows host. CI runs its tests on macOS alone;
-  `npm run test:linux` runs them in a Linux container on request, and no test runs on Windows.
+- The daemon has never run on a Linux or a Windows host. CI runs the daemon's tests on macOS alone
+  (on Linux it runs those of `test/desktop/reading`, `test/desktop/markdown` and `test/github`);
+  `npm run test:linux` runs the whole suite in a Linux container on request, and no test runs on Windows.

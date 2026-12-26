@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { encodeProfile } from "../../../src/protocol/profile.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { botOn, hex, rig, waiting } from "./relay-rig.ts";
+import { botOn, hex, rig, settled } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 const profilesBy = async (r: Rig) =>
@@ -24,7 +24,7 @@ test(
       b.connection.start();
       await b.until(async () => (await profilesBy(r)).length === 1);
       await r.talk.epoch(); // a new epoch of the conversation channel: no profile for it
-      await waiting();
+      await settled(r, b);
       const held = await profilesBy(r);
       assert.deepEqual(
         held.map((m) => hex(m.channel)),
@@ -85,7 +85,7 @@ test(
       // The conversation channel is refused the same way and stops, as today: the space does not.
       assert.equal(b.store.saved.faults.has(hex(r.channel)), false, "the space is no fault target");
       for (let i = 0; i < 3; i++) b.outbox.take({ do: "rest", first: false });
-      await waiting();
+      await settled(r, b);
       assert.equal(
         b.lines.filter((l) => /epoch entry was refused in the space/.test(l)).length,
         1,
@@ -175,7 +175,7 @@ test(
     try {
       b.connection.start();
       await b.until(() => asked >= 1);
-      await waiting();
+      await settled(r, b);
       assert.equal(b.connection.reading.space(), undefined, "nothing was placed");
       b.outbox.take({
         do: "incarnation",

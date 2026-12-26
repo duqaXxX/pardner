@@ -180,6 +180,11 @@ Node version and a hash of `node_modules/.package-lock.json` to `pardner-suite-p
 checkout's git dir, for a hook that wants to skip a second run of the same tree. A whole run that
 fails deletes that file. `PARDNER_TEST_SKIP_DIRS=desktop npm test` leaves the named directories of
 `test/` out (the floor job's run); such a run records no pass, and a name that is no directory ends it.
+`PARDNER_TEST_PART=linux npm test` runs only the folders whose tests depend on no platform
+(`test/desktop/reading`, `test/desktop/markdown` and `test/github`, listed once, in
+`.github/scripts/test-files.mjs`), and `PARDNER_TEST_PART=macos npm test` runs every other file.
+Unset, a run takes both, and a run with it set records no pass. Any other value ends the run, and so
+does the variable set together with `PARDNER_TEST_SKIP_DIRS`.
 
 With `PARDNER_TEST_FAILURES` naming a folder, the window tests leave there what the app showed: an
 image and the HTML of each of its pages, under file names made from the title, and a `log.txt` that
@@ -195,9 +200,13 @@ Prose, comments and commit messages are English; `test/docs.test.ts` (markdown) 
 `test/english.test.ts` (source comments) fail on an Italian paragraph.
 
 CI runs the tests on macOS, the one system the daemon supports, and lint and types on Linux, which
-claims no support. `Tests (macOS)`, which the main ruleset requires by that name, fails when one of five
-parallel jobs does: `npm test`; `npm test` on the Node floor, then `test:electron-node`
-([Building the app](#building-the-app)); the two halves of `test:desktop`; the iPhone's (`ios/README.md`). `Sensitive-data scan`
+claims no support. The unit tests of the three folders above run on Linux, in a job of their own,
+`Node tests (Linux)`: those of `test/desktop/reading` and `test/desktop/markdown` run there alone, and
+those of `test/github` also run on macOS, with `npm test` on the Node floor. `Tests (macOS)`, which
+the main ruleset requires by that name, fails when one of six parallel jobs does:
+`npm test` on macOS; `npm test` on Linux;
+`npm test` on the Node floor, then `test:electron-node` ([Building the app](#building-the-app)); the
+two halves of `test:desktop`; the iPhone's (`ios/README.md`). `Sensitive-data scan`
 checks the pushed diff for secrets and private text (`.github/scripts/scan-sensitive-diff.sh`). CodeQL
 (`codeql.yml`, which uploads main's Swift result for a pull request, or a merge into `main`, that changes
 nothing that analysis reads; its weekly run analyses the whole) and `published-text-scan.yml` (issues, pull
@@ -206,6 +215,13 @@ A pull request is ready once every job is green. `npm run test:linux` runs the s
 root) to find what a Linux host would change; `npm run test:linux -- --ref <rev>` runs it on one
 commit. CI does not run it. A test whose subject exists on some systems only says so with `skip` and
 the reason.
+
+Each CI step that runs `node --test` lists its 20 slowest test files in the run's summary:
+`npm test`, the two halves of `test:desktop` and `test:electron-node` add the reporter
+`.github/scripts/slowest-files.mjs` when `GITHUB_STEP_SUMMARY` is set. The seconds are a file's test
+time, without the start of its process and its imports. A file whose process died is not listed (the
+run is red and names it), a step stopped by its time limit or a cancel writes no list, and the Swift
+tests and the simulator run are not listed. The list fails nothing.
 
 Test fixtures are synthetic in content (ids such as `U000ALICE`) and recorded in shape, under
 `test/fixtures/`, which `test/support/fixtures.ts` reads. Never write the shape of an SDK message
@@ -256,7 +272,7 @@ Two runs of tests belong to the app:
 
 - `timeout -k 10 1200 npm run test:desktop` builds the pages, the preload and the addons, then runs `test/desktop/` (CI
   passes `-- --windows-only`, which leaves out the source rules, the scheme's tests and the fuse flips, the `.test.ts` files
-  that `npm test` runs in its own job; the real-window suites stay):
+  that `npm test` runs in its own jobs; the real-window suites stay):
   the source rules (a page imports nothing of Electron or Node, makes no HTML from a string, keeps
   nothing in the engine's storage; the main process reads no variable), the scheme's path containment
   and headers, the fuse flips, and the real-window suites (`test/desktop/**/*.window.ts`), which
@@ -271,7 +287,8 @@ Two runs of tests belong to the app:
 - `timeout -k 10 600 npm run test:electron-node` runs `test/protocol`, `test/platform-node`,
   `test/chat/relay`, `test/relay-link`, `test/desktop/link` and `test/desktop/update` a second time on Electron's own Node (24, with BoringSSL), the binary run as
   plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the
-  repository's suite runs on Node 26 with OpenSSL. It takes about 200 s (207.9 s on 2026-12-13, with `test/desktop/update`). A test that cannot pass on that Node for a cause in the test says so with
+  repository's suite runs on Node 26 with OpenSSL. It runs one process per file and takes about 80 s (77.8 s for 3,163 tests on
+  2026-12-26). A test that cannot pass on that Node for a cause in the test says so with
   `skipOnElectronNode(cause)` (`test/support/electron-node.ts`): four are marked, for an RSA-PSS
   certificate, a memory counter that does not see Electron's buffers (two tests) and `v8.queryObjects`,
   which ends the process. The point forms BoringSSL cannot build are written by hand in

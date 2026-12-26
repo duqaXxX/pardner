@@ -293,12 +293,16 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
       const { signing, receiving } = paired.value.device;
       return { dir: other, id: deviceId(platform, signing, receiving) };
     },
-    /** What the relay holds, decoded: the epoch entries and the bot's messages. */
+    /** What the relay holds, decoded: the epoch entries and the bot's messages, and the head it gives. */
     async held() {
       const pass = await as((link) => link.read(0));
       assert.equal(pass.type, "pass");
-      const items = (pass as { items: { kind: number; signed: Bytes }[] }).items;
+      const { items, head } = pass as {
+        items: { kind: number; signed: Bytes }[];
+        head: { n: number };
+      };
       return {
+        head: head.n,
         epochs: items.filter((i) => i.kind === 3).map((i) => signedId(platform, i.signed)),
         messages: items
           .filter((i) => i.kind === 4)
@@ -355,6 +359,7 @@ export function botOn(
   const store = Store.open(dir, identityOf(held, pairing.device, pairing.relay));
   const lines: string[] = [];
   const outs: Out[] = [];
+  let restedOn = -1;
   const connection: Connection = new Connection({
     address: () => ({ host: "127.0.0.1", port: over.port ?? r.port }),
     ...(over.clock ? { clock: over.clock } : {}),
@@ -369,6 +374,8 @@ export function botOn(
       inbound.take(out);
       profile?.take(out);
       botState?.take(out);
+      // Set once every part was told of the rest: what each decides at it is decided.
+      if (out.do === "rest") restedOn = connection.reading.kept.head?.head.n ?? restedOn;
     },
   });
   const run = new Run(held);
@@ -479,6 +486,8 @@ export function botOn(
     until,
     queued,
     rested: () => until(() => outs.some((o) => o.do === "rest")),
+    /** The head of the relay the bot last rested on, -1 before its first rest. */
+    restedOn: () => restedOn,
     async stop() {
       profile?.stop();
       botState?.stop();
@@ -524,7 +533,34 @@ export function stepClock() {
 
 export const incarnation = (b: ReturnType<typeof botOn>) =>
   (b.outs.find((o) => o.do === "incarnation") as { incarnation: Bytes }).incarnation;
-export const waiting = () => new Promise((s) => setTimeout(s, 300));
+
+type Rig = Awaited<ReturnType<typeof rig>>;
+type Bot = ReturnType<typeof botOn>;
+
+/** A blob no relay holds: the answer to a get of it comes after the relay took all sent before it. */
+const NO_BLOB = fill(7, 32);
+
+async function restedOnAll(r: Rig, bots: Bot[], also: () => boolean): Promise<void> {
+  await (bots[0] as Bot).until(async () => {
+    await Promise.all(bots.map((b) => b.connection.getBlob(NO_BLOB, 116)));
+    const { head } = await r.held();
+    return bots.every((b) => b.restedOn() >= head) && also();
+  });
+}
+
+/**
+ * Waits until the relay took what each of `bots` sent, and each rested on all the relay then holds: the
+ * barrier a test puts before saying that something did not happen. A writer decides in the call, the
+ * clock's wait or the rest that asks it, or a microtask later, all of which end before the relay's answer
+ * is read here, and it queues or sends in that step.
+ */
+export const caughtUp = (r: Rig, ...bots: Bot[]) => restedOnAll(r, bots, () => true);
+
+/** `caughtUp`, with the outboxes empty: what the bots queued was read back, so the relay holds it. */
+export const settled = (r: Rig, ...bots: Bot[]) =>
+  restedOnAll(r, bots, () =>
+    bots.every((b) => [...b.store.saved.outboxes.values()].every((items) => items.length === 0)),
+  );
 
 /** The chat provider over the bot `b` of the rig `r`, on the bot's own clock. */
 export const provider = (r: Awaited<ReturnType<typeof rig>>, b: ReturnType<typeof botOn>) =>

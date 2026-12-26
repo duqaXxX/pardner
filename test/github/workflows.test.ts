@@ -30,13 +30,18 @@
  * inputs do not switch off.
  *
  * And the three checks the main ruleset requires by name, which `ci.yml` must keep reporting (a renamed job leaves a
- * required check that never reports, and no pull request merges). `Tests (macOS)` only reports the result of the macOS
- * test jobs, and it must run, and fail, when one of them fails; no step of `ci.yml` may ignore its own failure.
- * Those jobs are five runs at once, the runs a matrix starts counted one each, since GitHub runs five macOS jobs
+ * required check that never reports, and no pull request merges). `Tests (macOS)` only reports the result of the test
+ * jobs, the Linux one included, and it must run, and fail, when one of them fails; no step of `ci.yml` may ignore its
+ * own failure. The unit tests are in two parts: `node-tests` sets `PARDNER_TEST_PART` to `macos` and `linux-tests` to
+ * `linux`, no other job or step sets it, and `linux-tests` has one `npm test` step, with a time limit and no condition.
+ * The macOS test jobs are five runs at once, the runs a matrix starts counted one each, since GitHub runs five macOS jobs
  * at once: the window files' two halves (`--test-shard`) are both there and neither cancels the other, each test
  * command is in one job, and the Electron Node tests run after the floor's even when those failed. So that no run
  * goes uncounted, every job is written as `id:` with a runner label written out, and no other matrix is allowed.
  * The window tests have no condition, and they and the Electron Node tests have a time limit.
+ *
+ * And the iPhone's simulator: a step right after `npm ci` starts it (`phone-e2e.ts --start-simulator`), with a time
+ * limit, and the step that runs the XCUITest takes its identifier, so that it boots while the app builds.
  *
  * And the evidence of a failed test: the jobs that draw the app set `PARDNER_TEST_FAILURES` on each step that
  * runs tests, the Swift tests leave their result bundle there, and each job's last step uploads that folder when
@@ -467,23 +472,37 @@ test("ci.yml reports the three checks the main ruleset requires", () => {
   }
 });
 
-test("`Tests (macOS)` runs nothing, needs every macOS test job and runs even when one of them fails", () => {
+/** The ids in the `needs` of a job's text, read in the inline form `needs: [a, b, c]`, sorted. */
+const needsOf = (job: string): string[] =>
+  (/^ {4}needs: \[(.*)\]\s*$/m.exec(job)?.[1]?.split(",") ?? []).map((id) => id.trim()).sort();
+
+/**
+ * What in ci.yml lets the failure of a test job pass `Tests (macOS)`: the job's `needs` is every
+ * job that runs tests, the macOS ones and any other with an `npm test` command, and no other.
+ */
+function needsProblems(text: string): string[] {
+  const jobs = jobsOf(text);
+  const report = [...jobs.values()].find((job) => nameOf(job) === "Tests (macOS)") ?? "";
+  const testJobs = [...jobs]
+    .filter(
+      ([, job]) =>
+        job !== report &&
+        (runsOn(job).startsWith("macos-") ||
+          commandsOf(job).some((command) => /^npm (run )?test\b/.test(command))),
+    )
+    .map(([id]) => id)
+    .sort();
+  const needs = needsOf(report);
+  return needs.join() === testJobs.join()
+    ? []
+    : [`needs: \`Tests (macOS)\` needs ${needs.join()}, and the test jobs are ${testJobs.join()}`];
+}
+
+test("`Tests (macOS)` runs nothing, needs every test job and runs even when one of them fails", () => {
   const jobs = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8"));
-  const report = [...jobs].find(([, job]) => nameOf(job) === "Tests (macOS)");
-  assert.ok(report, "ci.yml has the job");
-  const [reportId, job] = report;
-  const macJobs = [...jobs]
-    .filter(([id, text]) => id !== reportId && runsOn(text).startsWith("macos-"))
-    .map(([id]) => id);
-  const needs = /^ {4}needs: \[(.*)\]\s*$/m
-    .exec(job)?.[1]
-    ?.split(",")
-    .map((id) => id.trim());
-  assert.deepEqual(
-    [...(needs ?? [])].sort(),
-    [...macJobs].sort(),
-    "it needs every macOS job, and no other, in the inline form `needs: [a, b, c, d]`",
-  );
+  const job = [...jobs.values()].find((job) => nameOf(job) === "Tests (macOS)");
+  assert.ok(job, "ci.yml has the job");
+  assert.deepEqual(needsProblems(readFileSync(join(DIR, "ci.yml"), "utf8")), []);
   // A skipped required check counts as passing: without `always()` a failed job would let this one be skipped.
   assert.match(job, /^ {4}if: always\(\)\s*$/m);
   assert.match(job, /RESULTS: \$\{\{ join\(needs\.\*\.result, ' '\) \}\}/);
@@ -621,6 +640,9 @@ test("ci.yml runs every test in five macOS runs, the window files in two halves"
   assert.deepEqual(testJobsProblems(ciText()), []);
 });
 
+/** The unit tests' step of `node-tests`, whole. */
+const MACOS_TESTS = "      - run: npm test\n        env:\n          PARDNER_TEST_PART: macos\n";
+
 const BROKEN_TEST_JOBS: Record<string, [from: string, to: string, rule: string]> = {
   "a third half": ["shard: [1, 2]", "shard: [1, 2, 3]", "macOS runs"],
   "a macOS job under another id": ["  ios-tests:\n", "  iphone-tests:\n", "jobs"],
@@ -647,8 +669,8 @@ const BROKEN_TEST_JOBS: Record<string, [from: string, to: string, rule: string]>
     "command",
   ],
   "the Electron Node tests in two jobs": [
-    "      - run: npm test\n\n",
-    "      - run: npm test\n      - run: npm run test:electron-node\n\n",
+    MACOS_TESTS,
+    `${MACOS_TESTS}      - run: npm run test:electron-node\n`,
     "command",
   ],
   "a failed floor run that skips the Electron Node tests": [
@@ -697,8 +719,8 @@ const BROKEN_TEST_JOBS: Record<string, [from: string, to: string, rule: string]>
     "condition",
   ],
   "a condition on the unit tests": [
-    "      - run: npm test\n\n",
-    "      - run: npm test\n        if: github.event_name == 'push'\n\n",
+    MACOS_TESTS,
+    `${MACOS_TESTS}        if: github.event_name == 'push'\n`,
     "condition",
   ],
   "a condition on the floor's tests": [
@@ -707,8 +729,8 @@ const BROKEN_TEST_JOBS: Record<string, [from: string, to: string, rule: string]>
     "condition",
   ],
   "a condition on the Swift tests": [
-    "        timeout-minutes: 20\n",
-    "        timeout-minutes: 20\n        if: github.event_name == 'push'\n",
+    'PardnerTests.xcresult"\n        timeout-minutes: 20\n',
+    "PardnerTests.xcresult\"\n        timeout-minutes: 20\n        if: github.event_name == 'push'\n",
     "condition",
   ],
   "a condition on the simulator test": [
@@ -717,8 +739,8 @@ const BROKEN_TEST_JOBS: Record<string, [from: string, to: string, rule: string]>
     "condition",
   ],
   "a second run of the tests inside a run block": [
-    "      - run: npm test\n\n",
-    "      - run: npm test\n      - run: |\n          npm ci\n          npm test\n\n",
+    MACOS_TESTS,
+    `${MACOS_TESTS}      - run: |\n          npm ci\n          npm test\n`,
     "command",
   ],
 };
@@ -750,10 +772,12 @@ function evidenceProblems(text: string): string[] {
   const problems: string[] = [];
   for (const [id, name] of Object.entries(ARTIFACTS)) {
     const steps = items(blockOf(codeOf(jobs.get(id) ?? ""), "steps"));
-    const testing = steps.filter((step) =>
-      /\bnpm (run )?test\b|\bxcodebuild test\b|\bnode test\/support\/phone-e2e\.ts\b/.test(
-        runOf(step),
-      ),
+    // The step that only starts the simulator runs no test (`simulatorProblems`).
+    const testing = steps.filter(
+      (step) =>
+        /\bnpm (run )?test\b|\bxcodebuild test\b|\bnode test\/support\/phone-e2e\.ts\b/.test(
+          runOf(step),
+        ) && !runOf(step).includes("--start-simulator"),
     );
     if (testing.length === 0) problems.push(`tests: no step of ${id} is read as running any`);
     for (const step of testing) {
@@ -851,6 +875,87 @@ for (const [what, [from, to, rule]] of Object.entries(BROKEN_EVIDENCE)) {
   });
 }
 
+const START = 'udid="$(node test/support/phone-e2e.ts --newest --start-simulator)"';
+
+/** What the iPhone job must hold so that its simulator boots while the app builds, and its test takes it. */
+function simulatorProblems(text: string): string[] {
+  const steps = items(blockOf(codeOf(jobsOf(text).get("ios-tests") ?? ""), "steps"));
+  const starts = steps.filter((step) => runOf(step).includes("--start-simulator"));
+  const [start] = starts;
+  if (starts.length !== 1 || !start)
+    return [`start: ${starts.length} steps start a simulator, not one`];
+  const problems: string[] = [];
+  // The assignment first, on its own: a substitution inside `echo` would lose the script's exit status.
+  const lines = runOf(start)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "|" && line !== "");
+  if (lines.join("\n") !== `${START}\necho "udid=$udid" >> "$GITHUB_OUTPUT"`) {
+    problems.push(`status: the step does not keep the script's status:\n${lines.join("\n")}`);
+  }
+  if (!sets(start, "timeout-minutes", "10")) {
+    problems.push("time limit: the simulator's step has no `timeout-minutes: 10`");
+  }
+  if (steps.indexOf(start) !== steps.findIndex((step) => sets(step, "run", "npm ci")) + 1) {
+    problems.push("order: the simulator does not start right after `npm ci`, before the builds");
+  }
+  const id = start.map(entry).find((found) => found?.key === "id")?.value;
+  const tests = steps.filter((step) => step !== start && runOf(step).includes("phone-e2e.ts"));
+  const [run] = tests;
+  if (
+    tests.length !== 1 ||
+    !run ||
+    !runOf(run).includes(' --simulator "$SIMULATOR"') ||
+    !sets(run, "SIMULATOR", expr(`steps.${id}.outputs.udid`))
+  ) {
+    problems.push("identifier: the XCUITest's step does not take the simulator that was started");
+  }
+  return problems;
+}
+
+test("ci.yml starts the iPhone's simulator while the app builds, and its test takes it", () => {
+  assert.deepEqual(simulatorProblems(ciText()), []);
+});
+
+const BROKEN_SIMULATOR: Record<string, [from: string, to: string, rule: string]> = {
+  "no step that starts the simulator": [" --start-simulator", "", "start"],
+  "the test's run turned into a second start": [
+    ' --simulator "$SIMULATOR"',
+    " --start-simulator",
+    "start",
+  ],
+  "a start that loses the script's status": [
+    `${START}\n          echo "udid=$udid"`,
+    `echo "udid=$(node test/support/phone-e2e.ts --newest --start-simulator)"`,
+    "status",
+  ],
+  "no time limit on the start": ["        timeout-minutes: 10\n", "", "time limit"],
+  "a start after the builds": [
+    "      - id: simulator\n",
+    "      - run: sleep 1\n      - id: simulator\n",
+    "order",
+  ],
+  "a test that makes a simulator of its own": [' --simulator "$SIMULATOR"', "", "identifier"],
+  "an identifier taken from another step": [
+    "steps.simulator.outputs",
+    "steps.other.outputs",
+    "identifier",
+  ],
+  "a start under another id": ["id: simulator", "id: boot", "identifier"],
+};
+
+for (const [what, [from, to, rule]] of Object.entries(BROKEN_SIMULATOR)) {
+  test(`ci.yml with ${what} is refused for its rule`, () => {
+    const text = ciText();
+    assert.ok(text.includes(from), `the text is in ci.yml: ${from}`);
+    const problems = simulatorProblems(text.replace(from, () => to));
+    assert.ok(
+      problems.some((problem) => problem.startsWith(rule)),
+      `${rule}: ${problems.join(" | ")}`,
+    );
+  });
+}
+
 test("the iPhone job builds the app unsigned, runs both its test suites and checks the Release build", () => {
   const job = jobsOf(readFileSync(join(DIR, "ci.yml"), "utf8")).get("ios-tests") ?? "";
   // The runner image with the Xcode and the iOS 26 simulators the job takes.
@@ -874,28 +979,48 @@ test("the iPhone job builds the app unsigned, runs both its test suites and chec
   }
 });
 
-/** The `npm test` step of a job, and whether it has a time limit: the default is 360 minutes. */
-function npmTestLimitProblems(job: string): string[] {
-  const steps = items(codeOf(job)).filter((step) => sets(step, "run", "npm test"));
-  if (steps.length !== 1) return [`${steps.length} \`npm test\` steps, not one`];
-  const [step] = steps;
-  return step && sets(step, "timeout-minutes", "30")
+/**
+ * A job runs `npm test` once, with no argument, in a step or in a line of its block, and that step has a
+ * time limit of `minutes`: the default is 360.
+ */
+function npmTestLimitProblems(job: string, minutes: number): string[] {
+  const runs = commandsOf(job).filter((command) => /\bnpm (run )?test(?![\w:-])/.test(command));
+  if (runs.join() !== "npm test") {
+    return [`command: the job runs ${runs.join() || "no test"}, not one \`npm test\``];
+  }
+  const step = items(codeOf(job)).find((item) =>
+    runOf(item)
+      .split("\n")
+      .map((line) => line.trim())
+      .includes("npm test"),
+  );
+  return step && sets(step, "timeout-minutes", String(minutes))
     ? []
-    : ["the `npm test` step has no `timeout-minutes: 30`"];
+    : [`time limit: the \`npm test\` step has no \`timeout-minutes: ${minutes}\``];
 }
 
 test("the `npm test` step of the floor job has a time limit, as its sibling jobs' steps do", () => {
   const job = jobsOf(readFileSync(join(DIR, FLOOR_JOB.workflow), "utf8")).get(FLOOR_JOB.job);
-  assert.deepEqual(npmTestLimitProblems(job ?? ""), []);
+  assert.deepEqual(npmTestLimitProblems(job ?? "", 30), []);
 });
 
 test("an `npm test` step with no time limit, or with another one, is refused", () => {
   const good =
     "    steps:\n      - run: npm ci\n      - run: npm test\n        timeout-minutes: 30\n";
-  assert.deepEqual(npmTestLimitProblems(good), []);
-  assert.notDeepEqual(npmTestLimitProblems(good.replace("        timeout-minutes: 30\n", "")), []);
-  assert.notDeepEqual(npmTestLimitProblems(good.replace("30", "360")), []);
-  assert.notDeepEqual(npmTestLimitProblems(good.replace("      - run: npm test\n", "")), []);
+  assert.deepEqual(npmTestLimitProblems(good, 30), []);
+  assert.notDeepEqual(
+    npmTestLimitProblems(good.replace("        timeout-minutes: 30\n", ""), 30),
+    [],
+  );
+  assert.notDeepEqual(npmTestLimitProblems(good.replace("30", "360"), 30), []);
+  assert.notDeepEqual(npmTestLimitProblems(good.replace("      - run: npm test\n", ""), 30), []);
+  // A run inside a `run: |` block is one too.
+  const block = good.replace(
+    "- run: npm test\n",
+    "- run: |\n          npm ci\n          npm test\n",
+  );
+  assert.deepEqual(npmTestLimitProblems(block, 30), []);
+  assert.notDeepEqual(npmTestLimitProblems(`${block}      - run: npm test\n`, 30), []);
 });
 
 test("no step of ci.yml ignores its own failure", () => {
@@ -1306,37 +1431,140 @@ for (const [what, [from, to, rule]] of Object.entries(BROKEN_REPORT_JOB)) {
 }
 
 const SKIP_VARIABLE = "PARDNER_TEST_SKIP_DIRS";
+const PART_VARIABLE = "PARDNER_TEST_PART";
 
 /**
- * The rules on the variable that makes `npm test` leave directories of `test/` out: the `npm test`
- * step of the floor job sets it to `desktop` and nothing else (the package ships `dist` only, and
- * the code of `desktop/` runs on Electron's Node), and no other job, nor a workflow's own header,
+ * The rules on a variable that makes `npm test` run fewer files: in `ci.yml`, the `npm test` step of
+ * each job of `values` sets it to that value, once, and no other job, nor a workflow's own header,
  * mentions it, so that no job skips tests in silence.
  */
-function skipDirsProblems(name: string, text: string): string[] {
+function variableProblems(
+  name: string,
+  text: string,
+  variable: string,
+  values: Record<string, string>,
+): string[] {
   const problems: string[] = [];
   const mentions = (part: string): number =>
-    codeOf(part).filter((line) => line.includes(SKIP_VARIABLE)).length;
+    codeOf(part).filter((line) => line.includes(variable)).length;
   let inJobs = 0;
   for (const [id, job] of jobsOf(text)) {
     const count = mentions(job);
     inJobs += count;
-    if (name === FLOOR_JOB.workflow && id === FLOOR_JOB.job) {
+    const value = name === "ci.yml" ? values[id] : undefined;
+    if (value !== undefined) {
       const steps = items(codeOf(job)).filter((step) => sets(step, "run", "npm test"));
       const [step] = steps;
-      if (steps.length !== 1 || !step || !sets(step, SKIP_VARIABLE, "desktop") || count !== 1) {
-        problems.push(
-          `${id}: its \`npm test\` step must set ${SKIP_VARIABLE} to \`desktop\`, once`,
-        );
+      if (steps.length !== 1 || !step || !sets(step, variable, value) || count !== 1) {
+        problems.push(`${id}: its \`npm test\` step must set ${variable} to \`${value}\`, once`);
       }
     } else if (count > 0) {
-      problems.push(`${name}: job ${id} mentions ${SKIP_VARIABLE} and skips tests in silence`);
+      problems.push(`${name}: job ${id} mentions ${variable} and skips tests in silence`);
     }
   }
   if (mentions(text) !== inJobs) {
-    problems.push(`${name}: ${SKIP_VARIABLE} outside a job, which every job would inherit`);
+    problems.push(`${name}: ${variable} outside a job, which every job would inherit`);
   }
   return problems;
+}
+
+/** The floor job alone leaves a folder out: the package ships `dist` only, and `desktop/` runs on Electron's Node. */
+const skipDirsProblems = (name: string, text: string): string[] =>
+  variableProblems(name, text, SKIP_VARIABLE, { [FLOOR_JOB.job]: "desktop" });
+
+/** The two jobs that run one part each, which between them run every file (`test-files.test.ts`). */
+const partProblems = (name: string, text: string): string[] =>
+  variableProblems(name, text, PART_VARIABLE, { "node-tests": "macos", "linux-tests": "linux" });
+
+/** What the Linux job must hold: one `npm test` step, with a time limit, and no condition. */
+function linuxJobProblems(text: string): string[] {
+  const job = jobsOf(text).get("linux-tests");
+  if (job === undefined) return ["job: ci.yml has no `linux-tests`"];
+  const problems = npmTestLimitProblems(job, 20);
+  if (codeOf(job).some((line) => entry(line)?.key === "if")) {
+    problems.push("condition: the Linux job or a step of it can be skipped");
+  }
+  return problems;
+}
+
+/** Every rule that the two parts of the unit tests rest on. */
+const twoPartsProblems = (text: string): string[] => [
+  ...needsProblems(text),
+  ...linuxJobProblems(text),
+  ...partProblems("ci.yml", text).map((problem) => `part: ${problem}`),
+];
+
+test("ci.yml runs the unit tests in two parts, on macOS and on Linux, and waits for both", () => {
+  assert.deepEqual(twoPartsProblems(ciText()), []);
+  for (const name of WORKFLOWS) {
+    assert.deepEqual(partProblems(name, readFileSync(join(DIR, name), "utf8")), [], name);
+  }
+});
+
+/** The unit tests' step of `linux-tests`, down to its time limit. */
+const LINUX_TESTS = "      - run: npm test\n        timeout-minutes: 20\n";
+
+const BROKEN_PARTS: Record<string, [from: string, to: string, rule: string]> = {
+  "no Linux job among the needs": [", linux-tests", "", "needs"],
+  "a test job nobody waits for": [
+    "  tests-result:\n",
+    "  extra:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n  tests-result:\n",
+    "needs",
+  ],
+  "no Linux job": ["  linux-tests:\n", "  other-tests:\n", "job"],
+  "a Linux job that tests nothing": [
+    LINUX_TESTS,
+    LINUX_TESTS.replace("npm test", "npm run other"),
+    "command",
+  ],
+  "two runs of the tests on Linux": [
+    LINUX_TESTS,
+    `      - run: npm test\n${LINUX_TESTS}`,
+    "command",
+  ],
+  "a second run of the tests inside a block on Linux": [
+    LINUX_TESTS,
+    `      - run: |\n          npm ci\n          npm test\n${LINUX_TESTS}`,
+    "command",
+  ],
+  "no time limit on Linux": [LINUX_TESTS, "      - run: npm test\n", "time limit"],
+  "a condition on the Linux step": [
+    LINUX_TESTS,
+    `${LINUX_TESTS}        if: github.event_name == 'push'\n`,
+    "condition",
+  ],
+  "a condition on the Linux job": [
+    "    name: Node tests (Linux)\n",
+    "    name: Node tests (Linux)\n    if: github.event_name == 'push'\n",
+    "condition",
+  ],
+  "macOS running every file": ["          PARDNER_TEST_PART: macos\n", "", "part"],
+  "macOS running Linux's part": ["PART: macos", "PART: linux", "part"],
+  "Linux running every file": ["          PARDNER_TEST_PART: linux\n", "", "part"],
+  "Linux running macOS's part": ["PART: linux", "PART: macos", "part"],
+  "the floor's run taking a part": [
+    "          PARDNER_TEST_SKIP_DIRS: desktop\n",
+    "          PARDNER_TEST_SKIP_DIRS: desktop\n          PARDNER_TEST_PART: macos\n",
+    "part",
+  ],
+  "a part on another step": [
+    "      - run: npm run electron:fetch\n      - run: npm test\n",
+    "      - run: npm run electron:fetch\n        env:\n          PARDNER_TEST_PART: macos\n      - run: npm test\n",
+    "part",
+  ],
+  "a part for every job": ["\njobs:\n", "\nenv:\n  PARDNER_TEST_PART: macos\njobs:\n", "part"],
+};
+
+for (const [what, [from, to, rule]] of Object.entries(BROKEN_PARTS)) {
+  test(`ci.yml with ${what} is refused for its rule`, () => {
+    const text = ciText();
+    assert.ok(text.includes(from), `the text is in ci.yml: ${from}`);
+    const problems = twoPartsProblems(text.replace(from, () => to));
+    assert.ok(
+      problems.some((problem) => problem.startsWith(rule)),
+      `${rule}: ${problems.join(" | ")}`,
+    );
+  });
 }
 
 test("the floor job's `npm test` step leaves out test/desktop/ and no other job skips tests", () => {

@@ -14,7 +14,7 @@ import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { icon } from "../../support/icon.ts";
-import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
+import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
 
 const ENV = icon(1);
 const PICTURE = icon(2);
@@ -85,7 +85,7 @@ test(
       b = start();
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "what it holds is what it wrote");
       await ask(r, { card: { picture: null }, seed: { name: "Another Mac's" } });
       assert.deepEqual(await written(3), {
@@ -99,7 +99,7 @@ test(
       b = start();
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 3);
       await ask(r, { card: { description: null }, seed: { name: "Another Mac's" } });
       assert.deepEqual(await written(4), { card: { name: "Rosie" }, icon: base64(ENV) });
@@ -137,7 +137,7 @@ test(
       b = start();
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "the newest profile's card and picture are held");
     } finally {
       await b.stop();

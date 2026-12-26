@@ -8,27 +8,14 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { tempDirSync } from "../support/temp.ts";
+import { standIns } from "../support/stand-ins.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const SCRIPTS = join(ROOT, ".github", "scripts");
 const PINNED = readFileSync(join(ROOT, ".node-version"), "utf8").trim();
-
-/** A folder of stand-in commands: each one appends its arguments to `calls` and runs `body`. */
-function standIns(commands: Record<string, string>): { bin: string; calls: () => string[] } {
-  const dir = tempDirSync("pardner-test-node-scripts-");
-  const log = join(dir, "calls");
-  writeFileSync(log, "");
-  for (const [name, body] of Object.entries(commands)) {
-    const file = join(dir, name);
-    writeFileSync(file, `#!/bin/sh\necho "${name} $*" >> "${log}"\n${body}\n`);
-    chmodSync(file, 0o755);
-  }
-  return { bin: dir, calls: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
-}
 
 function env(bin: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const clean: NodeJS.ProcessEnv = { ...process.env };

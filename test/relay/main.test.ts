@@ -362,7 +362,7 @@ test(
       signal();
       await serving.code;
     });
-    const port = await listeningOn(() => serving.lines.join("\n"));
+    const port = await listeningOn(() => serving.lines.join("\n"), serving.code);
     const alice = person(keyed("app", "main-min-app"), keyed("app", "main-min-sheet"));
     const link = await dial(platform, port, made.key);
     link.enrol(made.secret, alice.genesis);
@@ -397,7 +397,7 @@ async function closedOf(count: number, figures?: typeof FIGURES) {
     },
     ...(figures ? { figures } : {}),
   });
-  const port = await listeningOn(() => serving.lines.join("\n"));
+  const port = await listeningOn(() => serving.lines.join("\n"), serving.code);
   const sockets = Array.from({ length: count }, () => {
     const socket = tcp(port, "127.0.0.1");
     socket.on("error", () => {});

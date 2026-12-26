@@ -33,16 +33,16 @@ async function serving() {
   });
   const exit = new Promise<number | null>((resolve) => child.on("close", resolve));
   const guard = setTimeout(() => child.kill("SIGKILL"), 60_000);
-  const port = await listeningOn(() => err);
+  // Cleared on the end, so that a start that fails does not leave the timer holding the process.
+  void exit.then(() => clearTimeout(guard));
+  const port = await listeningOn(() => err, exit);
   return {
     dir,
     port,
     log: () => err,
     stop: async () => {
       child.kill("SIGTERM");
-      const code = await exit;
-      clearTimeout(guard);
-      return code;
+      return await exit;
     },
   };
 }

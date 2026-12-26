@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Runs the whole suite on Linux, in a container, as a way to find what a Linux host would change
-# (CI runs the tests on macOS alone and claims no Linux support): the project's Node
+# (CI runs on Linux only the folders whose tests depend on no platform, and claims no Linux support):
+# the project's Node
 # (the version in `.node-version`), `npm ci` on a clean copy (no node_modules, dist, build or
 # .git), and a user that is not root, since root ignores file permissions and some tests depend on them. A test that passes on macOS
 # can still fail on Linux, where every lock is a listening socket instead of a `flock`.

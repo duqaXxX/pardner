@@ -20,7 +20,7 @@ import { KIND_STATE, KIND_USAGE } from "../../../src/protocol/kinds.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { botOn, hex, rig, stepClock, waiting } from "./relay-rig.ts";
+import { botOn, caughtUp, hex, rig, settled, stepClock } from "./relay-rig.ts";
 
 const INTERVAL = 60_000;
 const USAGE: BotUsage = {
@@ -107,11 +107,11 @@ test(
 
       o.usage = { ...USAGE, at: USAGE.at + 1 };
       b.botState?.usageChanged();
-      await waiting();
+      await settled(r, b);
       assert.equal(time.waiting(), 0, "the date alone is no difference: no write is held");
       o.usage = { ...USAGE, session: { percent: 11, resetsAt: USAGE.session?.resetsAt ?? null } };
       b.botState?.usageChanged();
-      await waiting();
+      await settled(r, b);
       assert.equal((await usages(r)).length, 1, "the run wrote one a moment ago: held");
       assert.equal(time.waiting(), 1);
       o.usage = {
@@ -122,7 +122,7 @@ test(
       b.botState?.usageChanged();
       assert.equal(time.waiting(), 1, "one wait, however many changes");
       time.advance(INTERVAL - 1);
-      await waiting();
+      await settled(r, b);
       assert.equal((await usages(r)).length, 1, "a millisecond short");
       time.advance(1);
       await b.until(async () => (await usages(r)).length === 2);
@@ -141,7 +141,7 @@ test(
       b.botState?.source(source);
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await usages(r)).length, 3, "the same usage as the newest: nothing to write");
     } finally {
       await b.stop();
@@ -160,10 +160,10 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await usages(r)).length, 0, "no source yet");
       b.botState?.source(source);
-      await waiting();
+      await settled(r, b);
       assert.equal((await usages(r)).length, 0, "a source with no usage");
     } finally {
       await b.stop();
@@ -184,7 +184,7 @@ test(
       b.botState?.source(source);
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await usages(r)).length, 0);
       b.botState?.usageChanged();
       b.botState?.usageChanged();
@@ -335,7 +335,7 @@ test(
       for (const word of ["missing", "untrusted", "unreadable"] as const) {
         o.channels.set(talk, { ...STATE, working: [ROOT], state: word });
         b.botState?.channelChanged(talk, false);
-        await waiting();
+        await caughtUp(r, b);
       }
       assert.equal(
         (b.store.saved.outboxes.get(talk) ?? []).filter((i) => i.kind === KIND_STATE).length,
@@ -346,7 +346,7 @@ test(
       open();
       await b.until(async () => (await states(r)).length === 3);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.deepEqual(
         (await states(r)).map((item) => stateBody(item).state),
         ["usable", "usable", "unreadable"],
@@ -381,7 +381,7 @@ test(
       await b.until(async () => (await states(r)).length === 2);
       for (let i = 0; i < 5; i++) {
         await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
-        await waiting();
+        await settled(r, a, b);
       }
       assert.equal((await states(r)).length, 2, "neither answers the other");
       one.o.channels.set(talk, { ...STATE, working: [ROOT] });
@@ -389,7 +389,7 @@ test(
       await a.until(async () => (await states(r)).length === 3);
       for (let i = 0; i < 3; i++) {
         await r.send({ kind: 1 }, { text: `another quiet push ${i}` });
-        await waiting();
+        await settled(r, a, b);
       }
       assert.equal((await states(r)).length, 3, "one write for the one change");
     } finally {
@@ -507,7 +507,7 @@ test(
       );
       b.botState?.usageChanged();
       time.advance(INTERVAL);
-      await waiting();
+      await settled(r, b);
       assert.equal((await usages(r)).length, 6, "what it says is what the newest says: no write");
     } finally {
       await b.stop();
@@ -539,7 +539,7 @@ test(
       assert.equal(stateBody((await states(r, other.channel))[0]).folder, "/work/web");
       b.botState?.channelChanged(a, false);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await states(r)).length, 1, "what it would write is what it wrote");
       await b.stop();
 
@@ -547,7 +547,7 @@ test(
       b.botState?.source(source);
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await states(r)).length, 1, "the newest in the channel says the same");
       assert.equal((await states(r, other.channel)).length, 1);
       assert.ok(
@@ -607,7 +607,7 @@ test(
         return real(channel, draft, also);
       };
       release();
-      await waiting();
+      await settled(r, b);
       time.advance(INTERVAL); // the first write was a moment ago: the change is held to the minute's end
       await b.until(async () => (await states(r)).length === 2);
       assert.equal(stateBody((await states(r))[1]).folder, "/work/other");
@@ -677,7 +677,7 @@ test(
       assert.equal((await states(r)).length, 0, "no state for the folder that does not read");
       b.botState?.channelChanged(a, false);
       b.botState?.channelChanged(a, false);
-      await waiting();
+      await settled(r, b);
       const lines = b.lines.filter((l) => l.includes("a channel's state is not written"));
       assert.equal(lines.length, 1, "once for the channel, however often it is decided");
       assert.ok(lines[0]?.includes(a.slice(0, 8)), "naming the channel");
@@ -825,7 +825,7 @@ for (const { kind, words, name } of [
         await b.until(() => attempts === 2); // the retry at the next tick, not a minute later
         for (let i = 0; i < 3; i += 1) {
           await r.send({ kind: 1 }, { text: "another push" });
-          await waiting();
+          await settled(r, b);
         }
         assert.equal(attempts, 2, "the minute holds every later tick");
         assert.equal(failures(), 1, "the retry's own rejection adds no line");
@@ -834,7 +834,7 @@ for (const { kind, words, name } of [
         assert.equal(failures(), 2, "one line for the attempt of the next minute");
         for (let i = 0; i < 2; i += 1) {
           await r.send({ kind: 1 }, { text: "another push" });
-          await waiting();
+          await settled(r, b);
         }
         assert.equal(attempts, 3, "and a new minute begins at that attempt");
       } finally {
@@ -900,7 +900,7 @@ test(
       b.connection.start();
       await b.until(async () => (await states(r)).length === 1);
       assert.equal(stateBody((await states(r))[0]).state, "untrusted");
-      await waiting();
+      await settled(r, b);
       let told = false;
       let sendable: boolean | undefined;
       const take = ws.take.bind(ws);
@@ -961,10 +961,10 @@ for (const where of ["queuing", "in the outbox"] as const) {
         b.botState?.source(source);
         b.connection.start();
         await b.until(async () => o.checks.length > 0);
-        await waiting();
+        await caughtUp(r, b);
         o.channels.set(talk, { ...STATE, working: [ROOT] });
         b.botState?.channelChanged(talk, false);
-        await waiting();
+        await caughtUp(r, b);
         open();
         // The clock is never advanced: the change is written at the first item's read-back.
         await b.until(async () => (await states(r)).length === 2);
@@ -1027,7 +1027,7 @@ test(
       b.botState?.channelChanged(c, false);
       time.advance(INTERVAL);
       await b.until(async () => (await states(r, other.channel)).length === 2);
-      await waiting();
+      await settled(r, b);
       assert.equal((await usages(r)).length, 0, "no usage after the refusal, whatever changes");
       assert.equal((await states(r)).length, 0, "no state in the channel that was refused");
     } finally {
@@ -1095,10 +1095,10 @@ test("after stop() no wait is held and nothing is written, whatever changes", DA
     b.botState?.stop();
     o.usage = { ...USAGE, session: { percent: 99, resetsAt: null } };
     b.botState?.usageChanged();
-    await waiting();
+    await settled(r, b);
     assert.equal(time.waiting(), 0, "no wait is held after the stop");
     time.advance(INTERVAL);
-    await waiting();
+    await settled(r, b);
     assert.equal((await usages(r)).length, 1);
   } finally {
     await b.stop();

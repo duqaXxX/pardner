@@ -1,9 +1,11 @@
 # Runs on every pull request, and on main for the commits a release can be tagged on (see `on`
 # below). The jobs are kept separate: a leak is not a reason to stop reporting a broken test, nor the
-# reverse, so a red check names what broke. The tests run on macOS alone, the one system the daemon
-# supports, as five macOS jobs at once, and `Tests (macOS)` reports their result from Linux; lint and
-# types run on Linux, which claims no support. The main ruleset requires three checks by name:
-# `Sensitive-data scan`, `Types and lint` and `Tests (macOS)`.
+# reverse, so a red check names what broke. The tests run on macOS, the one system the daemon
+# supports, as five macOS jobs at once, but for the folders whose tests depend on no platform, which
+# `linux-tests` runs on Linux (`test/github`, one of them, also runs on macOS, on the Node floor).
+# `Tests (macOS)` reports the result of all of them from Linux; lint and types run on Linux too, which
+# claims no support. The main ruleset requires three checks by name: `Sensitive-data scan`,
+# `Types and lint` and `Tests (macOS)`.
 name: CI
 
 on:
@@ -72,15 +74,16 @@ jobs:
       # Reports rather than rewrites: CI never edits the code under review.
       - run: npm run lint
       # The tests run from the sources with the types stripped, so a type error survives a green
-      # suite (the macOS test jobs below).
+      # suite (the test jobs below).
       - run: npm run typecheck
 
-  # The unit tests, on macOS alone. They start no Claude Code process and open no connection. The test jobs run at
-  # once, so that a pull request waits for the slowest of them and not for their sum (28 min 49 s in
-  # series, 2026-12-11: 10 min, 13.5 min and 4 min, before the run on the Node floor was added). There are five,
-  # as many macOS jobs as GitHub runs at once (docs.github.com, Actions limits): a sixth waited about six minutes
-  # for a place (2026-12-24). A pull request that changes Swift has CodeQL's macOS job too. Each installs and
-  # fetches Electron for itself.
+  # The unit tests of this job: every file but those of the folders `linux-tests` runs (`PARDNER_TEST_PART`). They
+  # start no Claude Code process and open no connection. The test jobs run at once, so that a pull request waits for
+  # the slowest of them and not for their sum (28 min 49 s in series, 2026-12-11: 10 min, 13.5 min and 4 min, before
+  # the run on the Node floor was added). Five of them are macOS jobs, as many as GitHub runs at once
+  # (docs.github.com, Actions limits): a sixth waited about six minutes for a place (2026-12-24). A pull request that
+  # changes Swift has CodeQL's macOS job too. Each job installs for itself, and `node-tests`, `desktop-tests` and
+  # `other-node-tests` fetch Electron too.
   node-tests:
     name: Node tests (macOS)
     runs-on: macos-latest
@@ -97,12 +100,35 @@ jobs:
       # The Electron binary is no part of `npm ci`: its download is checked against the package's checksums.json.
       - run: npm run electron:fetch
       - run: npm test
+        env:
+          PARDNER_TEST_PART: macos
+
+  # The unit tests that depend on no platform, the folders `LINUX_FOLDERS` names in
+  # `.github/scripts/test-files.mjs`. They were about 380 s of test time in the macOS Node job, one of the three long
+  # jobs a run ends with (2026-12-26). None of them loads the Electron binary.
+  linux-tests:
+    name: Node tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache: a restored cache is code the job runs that no commit reviewed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+        timeout-minutes: 20
+        env:
+          PARDNER_TEST_PART: linux
 
   # The Electron app in real hidden windows, and its packed sets, in two halves: `--test-shard` takes every second
   # file, so each window file, the packed apps' included, runs in one. The `.test.ts` files of `test/desktop/` are
-  # left to `node-tests` (`npm test` runs them). The limit leaves room for a slow hosted runner: the window files in
-  # one job took 1005 s on 2026-12-24, and by the files' times there the halves of that day's files hold about 45%
-  # and 55% of that.
+  # left to `node-tests` and `linux-tests` (`npm test` runs them). The limit leaves room for a slow hosted runner:
+  # the window files in one job took 1005 s on 2026-12-24, and by the files' times there the halves of that day's
+  # files hold about 45% and 55% of that.
   desktop-tests:
     name: Desktop tests ${{ matrix.shard }}/2 (macOS)
     runs-on: macos-latest
@@ -157,7 +183,7 @@ jobs:
       - run: npm run electron:fetch
       # Without `test/desktop/`: the npm package ships `dist` only and the code of `desktop/` runs on Electron's own
       # Node, so the floor is no claim about it (one test of `test/desktop/markdown/` failed on 26.5.1 on 2026-12-12).
-      # `node-tests` still runs every file.
+      # `node-tests` and `linux-tests` between them still run every file.
       - run: npm test
         timeout-minutes: 30
         env:
@@ -168,11 +194,12 @@ jobs:
         timeout-minutes: 15
 
   # The iPhone app (`ios/`): built for a device, unsigned, then its Swift tests on the Mac and its XCUITest in a
-  # simulator, against a relay, a bot and a second device on the runner (`test/support/phone-e2e.ts`). `macos-26` is
-  # pinned for the Xcode and the simulators of its image (actions/runner-images, macos-26-arm64, image 20261215, read
-  # 2026-12-22: Xcode 26.6 by default, simulators of iOS 26.2, 26.4 and 26.5); its Xcode 27 image has no iOS 26
-  # simulator. The XCUITest takes the newest iOS runtime the runner has (`--newest`), so no version is named here. One
-  # run alone, for the job's time: the runner has no runtime of the oldest iOS the app runs on, which a Mac's run covers.
+  # simulator, against a relay, a bot and a second device on the runner (`test/support/phone-e2e.ts`). The simulator is
+  # started first and boots while the job builds. `macos-26` is pinned for the Xcode and the simulators of its image
+  # (actions/runner-images, macos-26-arm64, image 20261215, read 2026-12-22: Xcode 26.6 by default, simulators of iOS
+  # 26.2, 26.4 and 26.5); its Xcode 27 image has no iOS 26 simulator. The XCUITest takes the newest iOS runtime the
+  # runner has (`--newest`), so no version is named here. One run alone, for the job's time: the runner has no runtime
+  # of the oldest iOS the app runs on, which a Mac's run covers.
   ios-tests:
     name: iOS tests (macOS)
     runs-on: macos-26
@@ -186,6 +213,13 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci
+      # A new simulator's first boot takes minutes (from its line in the log to the test, 172 and 275 s on two runs,
+      # 2026-12-26). The assignment is on its own so that the step fails when the script does.
+      - id: simulator
+        run: |
+          udid="$(node test/support/phone-e2e.ts --newest --start-simulator)"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 10
       - run: ios/build.sh -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios-release" CODE_SIGNING_ALLOWED=NO
         timeout-minutes: 15
       # `xcodebuild` hands a `TEST_RUNNER_` variable to the tests, which run Node.
@@ -193,10 +227,11 @@ jobs:
         timeout-minutes: 20
         env:
           PARDNER_TEST_FAILURES: ${{ runner.temp }}/test-failures
-      - run: node test/support/phone-e2e.ts --newest --derived "$RUNNER_TEMP/ios-e2e"
+      - run: node test/support/phone-e2e.ts --newest --derived "$RUNNER_TEMP/ios-e2e" --simulator "$SIMULATOR"
         timeout-minutes: 45
         env:
           PARDNER_TEST_FAILURES: ${{ runner.temp }}/test-failures
+          SIMULATOR: ${{ steps.simulator.outputs.udid }}
       # The Release build holds no software key store; the XCUITest's Debug build shows that the check finds one.
       - run: sh .github/scripts/check-ios-release.sh "$RUNNER_TEMP/ios-release/Build/Products/Release-iphoneos/Pardner.app" "$RUNNER_TEMP/ios-e2e/Build/Products/Debug-iphonesimulator/Pardner.app"
         timeout-minutes: 5
@@ -210,12 +245,13 @@ jobs:
           retention-days: 14
 
   # The required check of the main ruleset keeps its name, `Tests (macOS)`, so that the ruleset needs no change; this job
-  # runs nothing and is the one place that says whether the macOS jobs above passed. `if: always()` is what keeps it
-  # from being skipped when one of them fails: a skipped required check counts as passing. Anything but `success`
-  # (failed, cancelled, skipped) fails it, and `desktop-tests` with one red half is `failure`.
+  # runs nothing and is the one place that says whether the test jobs above passed, `linux-tests` included.
+  # `if: always()` is what keeps it from being skipped when one of them fails: a skipped required check counts as
+  # passing. Anything but `success` (failed, cancelled, skipped) fails it, and `desktop-tests` with one red half is
+  # `failure`.
   tests-result:
     name: Tests (macOS)
-    needs: [node-tests, desktop-tests, other-node-tests, ios-tests]
+    needs: [node-tests, linux-tests, desktop-tests, other-node-tests, ios-tests]
     if: always()
     runs-on: ubuntu-latest
     steps:

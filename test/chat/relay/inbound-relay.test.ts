@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DARWIN } from "../../relay/process-support.ts";
 import { fill } from "../../relay/world.ts";
-import { botOn, hex, incarnation, rig, waiting } from "./relay-rig.ts";
+import { botOn, hex, incarnation, rig, settled } from "./relay-rig.ts";
 import { storedDecisions } from "./stored.ts";
 
 test(
@@ -16,7 +16,7 @@ test(
       await b.rested();
       await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "/bind /tmp/x" });
       await b.until(() => b.messages.length === 1);
-      await waiting();
+      await settled(r, b);
       assert.deepEqual(
         [b.messages.length, b.messages[0]?.text, b.messages[0]?.topLevel],
         [1, "/bind /tmp/x", true],

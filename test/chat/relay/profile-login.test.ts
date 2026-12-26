@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
+import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
 
 const ACCOUNT = { name: "alice@example.com", plan: "Max" };
 const SIGNED_OUT = { ...ACCOUNT, login: "signed-out" };
@@ -63,7 +63,7 @@ test(
       // Run C: its read gives none either (nothing to write: B's profile says the same), and the
       // failed turn that follows marks the login.
       b = await started(r, time, (p) => p.account(null));
-      await waiting();
+      await settled(r, b);
       assert.equal((await accounts(r)).length, 2);
       b.profile?.login("signedOut");
       await b.until(async () => (await accounts(r)).length === 3);
@@ -92,13 +92,13 @@ test(
         p.login("signedOut");
       });
       await b.until(async () => (await accounts(r)).length === 2);
-      await waiting();
+      await settled(r, b);
       assert.deepEqual(await accounts(r), [ACCOUNT, SIGNED_OUT]);
 
       // The mark again, a minute later: what it would write is what it wrote.
       time.advance(INTERVAL);
       b.profile?.login("signedOut");
-      await waiting();
+      await settled(r, b);
       assert.deepEqual(await accounts(r), [ACCOUNT, SIGNED_OUT], "nothing new to write");
       await b.stop();
 
@@ -107,7 +107,7 @@ test(
         p.account(null);
         p.login("signedOut");
       });
-      await waiting();
+      await settled(r, b);
       assert.equal((await accounts(r)).length, 2, "the same profile as the newest");
 
       // A read that names an account clears the mark.
@@ -135,7 +135,7 @@ test(
       b.profile?.account(BOB);
       b.profile?.login("signedOut");
       await b.until(async () => (await accounts(r)).length === 2);
-      await waiting();
+      await settled(r, b);
       assert.deepEqual(await accounts(r), [ACCOUNT, { ...BOB, login: "signed-out" }]);
       await b.stop();
     } finally {
@@ -154,7 +154,7 @@ test("a bot that never named an account writes none, signed out or not", DARWIN,
   });
   try {
     await b.until(async () => (await accounts(r)).length === 1);
-    await waiting();
+    await settled(r, b);
     assert.deepEqual(await accounts(r), [undefined]);
   } finally {
     await b.stop();
