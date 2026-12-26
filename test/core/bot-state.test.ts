@@ -11,12 +11,12 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { BotChannelState } from "../../src/chat/seam.ts";
 import { botStateSource } from "../../src/core/bot-state.ts";
-import { hasGithubRemote } from "../../src/core/flows/github-panel.ts";
 import { INJECTED_TURN_WAIT } from "../../src/core/sessions/constants.ts";
 import { DirectoryMissing, DirectoryUnavailable } from "../../src/core/sessions/errors.ts";
 import { type Usage, UsageCache } from "../../src/core/turn-end.ts";
 import { getLogger, setWriter } from "../../src/log.ts";
 import { git, gitInit } from "../support/git-layouts.ts";
+import { HOSTS, hasGithubRemote } from "../support/github-host.ts";
 import { hold, PLAIN_CAPABILITIES, PlainAgent, say, spend } from "../support/plain-agent.ts";
 import { settledTurn } from "../support/settle.ts";
 import { AskingWorld } from "./flows/asking-world.ts";
@@ -70,7 +70,7 @@ async function stateOf(
 test("the usage is the cache's limits and when they were read, and nothing while it holds none", async (t) => {
   const w = await world(t);
   const make = (usage: () => UsageCache | null) =>
-    botStateSource({ state: w.state, sessions: w.sessions, agent: w.agent, usage });
+    botStateSource({ state: w.state, sessions: w.sessions, agent: w.agent, hosts: HOSTS, usage });
   assert.equal(make(() => null).usage(), null, "no cache: an agent that reports no limits");
   const empty = await cacheWith(null, null);
   assert.equal(make(() => empty).usage(), null, "nothing read yet");
@@ -89,7 +89,7 @@ test("the usage is the cache's limits and when they were read, and nothing while
 test("an account with no plan has a cost in its usage: the latest the sessions noted, dated by the limits when there are any", async (t) => {
   const w = await world(t);
   const make = (usage: () => UsageCache | null) =>
-    botStateSource({ state: w.state, sessions: w.sessions, agent: w.agent, usage });
+    botStateSource({ state: w.state, sessions: w.sessions, agent: w.agent, hosts: HOSTS, usage });
   const alone = await cacheWith({ session: null, week: null, account: null }, 5);
   alone.noteCost(1.84);
   assert.deepEqual(make(() => alone).usage(), { at: 5, session: null, week: null, cost: 1.84 });
@@ -126,6 +126,7 @@ test("a turn's end with a cost tells the usage cache of an account with no plan,
       state: w.state,
       sessions: w.sessions,
       agent: w.agent,
+      hosts: HOSTS,
       usage: () => cache,
     });
     assert.equal(source.usage()?.cost, cost, `plan ${plan}`);
@@ -138,6 +139,7 @@ test("the channels are the bound ones; a channel's state is its folder, the bind
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   assert.deepEqual(source.channels(), [w.channel]);
@@ -166,6 +168,7 @@ test("a channel whose folder was removed is still told: the last folder, its che
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   assert.equal((await stateOf(source, w.channel, true))?.unbound, false);
@@ -195,6 +198,7 @@ test("a channel not bound, or removed while its folder is checked, gives nothing
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   assert.equal(await stateOf(source, "never-bound", true), undefined);
@@ -215,6 +219,7 @@ test("the word of the check stands until a check is asked for: a folder that wen
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   assert.equal((await stateOf(source, w.channel, true))?.state, "usable");
@@ -232,6 +237,7 @@ test("a word kept for one folder is not used for another: a rebind is checked, w
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   assert.equal((await stateOf(source, w.channel, true))?.state, "usable");
@@ -249,6 +255,7 @@ test("a bind that lands during the check is not missed: the check runs again and
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   const check = w.sessions.unavailable.bind(w.sessions);
@@ -274,6 +281,7 @@ test("two checks of one channel in flight, the older finishing last, leave the n
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   const answers: ((v: DirectoryUnavailable | null) => void)[] = [];
@@ -302,6 +310,7 @@ test("a decision with no check asked for, finding a check of the same folder in 
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   const answers: ((v: DirectoryUnavailable | null) => void)[] = [];
@@ -330,6 +339,7 @@ test("a check asked for supersedes one in flight, and so does another folder; th
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   const asked: { folder: string; answer: (v: DirectoryUnavailable | null) => void }[] = [];
@@ -360,6 +370,7 @@ test("a decision with no check asked for, finding a check of another folder in f
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   const asked: { folder: string; answer: (v: DirectoryUnavailable | null) => void }[] = [];
@@ -390,6 +401,7 @@ test("a check that fails, or that has no word for what it found, gives nothing a
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   const lines: string[] = [];
@@ -418,6 +430,7 @@ test("a thread is working while a background task outlives its prompt, whatever 
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
   });
   const { ref, session } = w.thread();
@@ -533,7 +546,7 @@ test("the chat is told when a bind, a defaults word or work in a thread may have
   );
 });
 
-// The GitHub tab's field (GitHub tab visibility design, "When the bot computes it").
+// The GitHub icon's field (GitHub tab visibility design, "When the bot computes it").
 
 const GITHUB = "https://github.com/alice/demo.git";
 
@@ -565,6 +578,7 @@ const sourceOf = (w: AskingWorld, clock?: AskingWorld["clock"]) =>
     state: w.state,
     sessions: w.sessions,
     agent: w.agent,
+    hosts: HOSTS,
     usage: () => null,
     ...(clock && { clock }),
   });
@@ -622,7 +636,7 @@ test("a word that is not usable runs no git: the folder is not looked up at all"
   assert.deepEqual(asked, []);
 });
 
-test("a session starting in the channel asks for a check: trusting the repository after the bind brings the tab at the next start", async (t) => {
+test("a session starting in the channel asks for a check: trusting the repository after the bind brings the icon at the next start", async (t) => {
   const w = await trusting(t);
   gitInit(w.folder);
   git(w.folder, "remote", "add", "origin", GITHUB);

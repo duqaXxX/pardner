@@ -1,5 +1,5 @@
 /**
- * The GitHub CLI on the bot's machine, run for the GitHub panel and `/issue`: `execFile` with no
+ * The GitHub CLI on the bot's machine, run for the GitHub panel: `execFile` with no
  * shell, an output bounded on both streams, and a signal that kills the child. The daemon never
  * reads gh's token or its files: gh finds them itself, and what it prints on stdout is the answer
  * the caller asked for, never a message to show.

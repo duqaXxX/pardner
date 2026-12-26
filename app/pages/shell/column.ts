@@ -12,7 +12,6 @@ import {
   type Offered,
   type OpenPanel,
   type Side,
-  sideOptions,
 } from "../panels/column/side.ts";
 import { placeKey } from "../requests/board/read-marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -131,7 +130,6 @@ export function useColumn({
 
   const show = (side: Side) =>
     thread.show(side === "thread" || at === undefined ? undefined : { is: side, channel: at });
-  const options = sideOptions(open !== undefined, offered);
   const columnShown = drawsThread(column, covered);
   const onScreen = columnShown && !agentShown;
   const placed = at === undefined || open === undefined ? undefined : placeKey(at, open);
@@ -141,7 +139,6 @@ export function useColumn({
     offered,
     column,
     show,
-    options,
     rowDrawn,
     columnShown,
     inColumn,

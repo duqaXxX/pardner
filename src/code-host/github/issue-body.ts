@@ -4,8 +4,9 @@
  * The answers are by the index of the form's elements; what is checked here is what the app's
  * window enforces too, since the bot trusts no one's window.
  */
-import type { IssueAnswers } from "../../chat/seam.ts";
-import { fenced } from "../reply/words.ts";
+
+import { fenced } from "../../text.ts";
+import type { IssueAnswers } from "../seam.ts";
 import type { Element } from "./issue-templates.ts";
 
 /** Why answers are refused: a required one is missing, or they do not belong to the form. */

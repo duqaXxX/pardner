@@ -25,14 +25,16 @@ The functions of this page:
 
 ### Details
 
-- `GitHub pull requests, issues and commits` in the channel's header shows the panel in the right column; the column's
-  head switches between it, `Files` and an open thread. It is offered while `GitHub panel` is `Yes` in
+- `GitHub pull requests, issues and commits`, in the channel's header and in the head of the main window's column,
+  shows the panel in the right column, and a second press closes it: with a thread open the panel takes the thread's
+  place under its head, and the second press goes back to the conversation. It is offered while `GitHub panel` is `Yes` in
   [Settings](desktop-settings.md), General, and the bot says the channel's folder has a GitHub remote, or is in no
   repository and has one in a direct subfolder.
 - The panel asks the open thread's bot, else the channel's first, and never on a timer: each time the panel appears,
   when the channel, the bot or the picked repository changes, and at `Refresh`. The lists already read stay while a
   request waits, unless it is for another channel, bot or repository.
-- Its head names the repository, else the folder, how old the list is and the default branch. The repository's name is
+- Under the column's head the panel names the repository, else the folder, how old the list is and the default
+  branch, with `Refresh` at the right. The repository's name is
   the link to its page on GitHub, where the bot named one.
 - The tabs `Pull requests`, `Issues` and `Commits` carry their counts, and the issues' count is GitHub's number of open
   issues. A count of zero is not shown, and where the row does not fit no count is.

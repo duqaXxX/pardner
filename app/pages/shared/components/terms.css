@@ -1,0 +1,22 @@
+/* Terms and their values: a column of terms as wide as the list's `--terms-label` says, muted, and the values beside it. */
+.pd-terms {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.pd-terms > div {
+  display: grid;
+  grid-template-columns: var(--terms-label) minmax(0, 1fr);
+  gap: var(--space-gap);
+}
+
+.pd-terms dt {
+  color: var(--color-muted);
+}
+
+.pd-terms dd {
+  margin: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}

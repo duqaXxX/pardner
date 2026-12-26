@@ -1,12 +1,12 @@
 /**
- * The main window's right column: the open thread's panel, or the Files or the GitHub panel over it, as `column.ts` says. It runs no
- * hook: what it shows is held by the page.
+ * The main window's right column: the open thread's panel, or the Files or the GitHub panel in its body's place, as `column.ts` says, with
+ * the views' icons in the head. It runs no hook: what it shows is held by the page.
  */
 import type { ComponentProps } from "react";
 import { PlaceComposer } from "../composer/view/place.tsx";
 import { SideColumn, type SideSlots } from "../panels/column/column.tsx";
-import { PanelSelector } from "../panels/column/head.tsx";
-import type { Side } from "../panels/column/side.ts";
+import { PanelButtons, ViewHead } from "../panels/column/head.tsx";
+import { afterButton, type Side } from "../panels/column/side.ts";
 import { FilesPanel } from "../panels/files/panel.tsx";
 import { GithubPanel } from "../panels/github/panel.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
@@ -26,7 +26,7 @@ export function RightColumn({
   shell: { host, layout, reading, thread },
   search,
   listedInPanel,
-  column: { open, threadScope, options, show, rowDrawn, columnShown },
+  column: { open, threadScope, offered, show, rowDrawn, columnShown },
   at,
   side: covering,
   onBoard,
@@ -66,10 +66,13 @@ export function RightColumn({
 }) {
   const { results } = search;
   const { viewer } = panels;
-  const selector =
-    options.length === 0 ? undefined : (
-      <PanelSelector options={options} value={covering} onChange={show} />
-    );
+  const views = (
+    <PanelButtons
+      offered={offered}
+      shown={covering}
+      onPanel={(asked) => show(afterButton(asked, covering))}
+    />
+  );
   const drawn: SideSlots = slots ?? {
     files: (side) => (
       <FilesPanel
@@ -100,6 +103,9 @@ export function RightColumn({
       onUse={onUse}
       shown={covering}
       channel={at}
+      head={
+        covering !== "thread" && <ViewHead view={covering} views={views} onClose={thread.close} />
+      }
       thread={
         open === undefined ? undefined : (
           // A panel of its own for each thread: it opens at its end, with its task list closed.
@@ -108,13 +114,17 @@ export function RightColumn({
             {...mainPanelOf({ channel: at, thread: open })}
             live={columnShown}
             onAgent={onAgent}
-            selector={selector}
+            views={views}
+            covered={covering !== "thread"}
             target={target}
             onTaken={thread.take}
             search={{
               open: rowDrawn,
               onSearch: () => {
-                if (threadScope) search.thread.open(threadScope);
+                if (!threadScope) return;
+                // Over Files or GitHub the thread's field comes with the conversation.
+                show("thread");
+                search.thread.open(threadScope);
               },
               onClose: () => search.thread.close(),
               row: <ThreadSearchRow search={search} reading={reading} />,
@@ -148,8 +158,6 @@ export function RightColumn({
           : drawn[covering]?.({
               channel: at,
               thread: open,
-              selector,
-              onClose: thread.close,
               exchange: panels.exchange,
               openFile: viewer.open,
             })

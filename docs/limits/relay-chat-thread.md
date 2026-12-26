@@ -82,7 +82,7 @@ The note is a field message an app writes, encrypted as the channel's messages a
 
 - A note saved while the Mac is offline is shown on that Mac until it is sent, also over a newer note from another Mac, and it replaces that note when it is sent.
 - A note that arrived while the field was open is shown first, and a changed field replaces it only with `Keep mine`. Two saves at the same moment are not detected: the later message is the note and the other text is not shown.
-- When the newest note cannot be read on a Mac (no key for it, or a content its app refuses), that Mac shows no `ⓘ` on the thread, so no note is read or written there.
+- When the newest note cannot be read on a Mac (no key for it, or a content its app refuses), that Mac shows no note button (the pencil) on the thread, so no note is read or written there.
 - Switching to another app saves what is typed so far, also in the middle of a sentence. With the link's address open it saves and closes the field, so an address copied from another app is added at the next opening.
 - The 500 characters are counted on the Markdown, so a note with many marks or a long link address can be refused while it looks shorter.
 - A note written before formatting existed opens formatted when its text happens to be Markdown (`*later*`); it is rewritten only if it is edited. An app that predates formatting shows the Markdown signs, such as `**done**`, and so do the other note shown with `Keep mine` and `Use theirs` and the line that shows hidden characters.
@@ -90,7 +90,7 @@ The note is a field message an app writes, encrypted as the channel's messages a
 - The undo history of the field is gone once the field is closed.
 - What is typed is dropped when the thread is closed while the field cannot be saved (another note arrived, the text is over 500 characters, the newest note cannot be read), and can be dropped when the app quits or reloads with the field open.
 - A note that fails after its thread was closed is not saved and nothing says so. The same holds for a note sent offline whose field was opened again before the relay refused it.
-- A click on the `ⓘ` in the moment after the relay took your note and before the Mac has read it back can show your own note as another one, with `Keep mine` and `Use theirs`.
+- A click on the pencil in the moment after the relay took your note and before the Mac has read it back can show your own note as another one, with `Keep mine` and `Use theirs`.
 - Deleting a thread removes the notes its deleter wrote. A note another person wrote stays on the relay, encrypted, as their messages do, and no app shows it.
 - A device stolen and not yet removed can write a note as it can write messages.
 - An app older than the note shows none and draws nothing for it, except a note it has no key for, which it draws as a message it cannot read.

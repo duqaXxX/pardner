@@ -8,10 +8,11 @@
 import type { AgentBackend } from "../agent/seam.ts";
 import type { BotStateSource, BotUsage } from "../chat/seam.ts";
 import type { Clock } from "../clock.ts";
+import type { CodeHost } from "../code-host/seam.ts";
 import { getLogger } from "../log.ts";
 import { errorName } from "../values.ts";
 import { stateOf } from "./flows/bind.ts";
-import { hasGithubRemote } from "./flows/github-panel.ts";
+import { hasHostedRemote } from "./flows/host-panel.ts";
 import { isCancelled } from "./flows/talk.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import { DEFAULT_CHOICE } from "./setup.ts";
@@ -25,6 +26,8 @@ export interface BotStateDeps {
   readonly sessions: SessionManager;
   /** The agent, whose record of trusted repositories says where git may run. */
   readonly agent: AgentBackend;
+  /** The code host modules, which say whether a folder's repository has a host. */
+  readonly hosts: readonly CodeHost[];
   /** The clock the git run's time limit is on; the monotonic one when absent. */
   readonly clock?: Clock;
   /** The usage cache, or null for an agent that reports no limits. */
@@ -58,7 +61,7 @@ export function usageOf(cache: UsageCache): BotUsage | null {
 /** The source a chat that tells its app the bot's state is given. */
 export function botStateSource(deps: BotStateDeps): BotStateSource {
   const { state, sessions } = deps;
-  // The last word the bind check gave for each channel's folder, with whether it has a GitHub remote; the check is made again only when asked for or when the folder is another.
+  // The last word the bind check gave for each channel's folder, with whether it has a remote on a code host; the check is made again only when asked for or when the folder is another.
   const checked = new Map<string, Checked>();
   // The checks started for each channel: one that a later check overtook is not told, whatever it found, as it found the folder before.
   const started = new Map<string, number>();
@@ -76,7 +79,7 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
         const word = stateOf(await sessions.unavailable(folder));
         // Git runs only in a folder a session can start in, and never for a channel with no folder.
         const github =
-          word === "usable" && bound ? await hasGithubRemote(deps, folder, logger) : false;
+          word === "usable" && bound ? await hasHostedRemote(deps, folder, logger) : false;
         return started.get(channel) === mine ? { folder, word, github } : undefined;
       } catch (error) {
         if (!isCancelled(error))
@@ -117,7 +120,7 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
             folder: record.last,
             unbound: record.directory === null,
             state: known.word,
-            // A cached check outlives `/unbind` (the last folder is kept), but the tab goes with the folder.
+            // A cached check outlives `/unbind` (the last folder is kept), but the icon goes with the folder.
             github: record.directory !== null && known.github,
             defaults: record.defaults ?? DEFAULT_CHOICE,
             working: sessions

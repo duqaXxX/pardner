@@ -7,10 +7,10 @@
 import type { Repository } from "../../agent/seam.ts";
 import { type Clock, monotonicClock } from "../../clock.ts";
 import { len, strip } from "../../text.ts";
+import { TIMED_OUT, within } from "../../waiting.ts";
 import { Semaphore } from "../sessions/tasks.ts";
 import { GIT_TIMEOUT, readGit, runGit } from "../turn-end.ts";
 import { GIT_CHAINS, relation, scoped, under } from "./listing.ts";
-import { TIMED_OUT, within } from "./waiting.ts";
 
 const DECIMAL = /^\p{Nd}+$/u;
 

@@ -1,5 +1,8 @@
 /** The words a reply's lines share, whoever writes them: the renderer, the fold, a chat provider. */
-import { escaped, longestBackticks, PY_SPACE } from "../../text.ts";
+import { escaped, fenced, PY_SPACE } from "../../text.ts";
+
+// Also the one a code host module uses, so it lives beside the other text helpers.
+export { fenced };
 
 export const BACKGROUND = "Running in background";
 export const STOPPED = "Stopped";
@@ -52,11 +55,4 @@ export function cutAt(value: string, limit: number): string {
 export function cutStart(value: string, limit: number): string {
   const chars = Array.from(value);
   return chars.length <= limit ? value : `…${chars.slice(chars.length - (limit - 1)).join("")}`;
-}
-
-/** `text` as a code block whose fence is longer than any run of backticks inside, so that nothing it holds can close it. */
-export function fenced(text: string, language = ""): string {
-  const longest = longestBackticks(text);
-  const fence = "`".repeat(Math.max(3, longest + 1));
-  return `${fence}${language}\n${text}\n${fence}`;
 }

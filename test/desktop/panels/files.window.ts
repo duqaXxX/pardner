@@ -472,7 +472,7 @@ test("the list, the filter, the folders and the pick stay through the thread's s
   await page.eval(
     `(() => { const s = document.querySelector(${literal(SEND_TO)}); s.value = ""; s.dispatchEvent(new Event("change", { bubbles: true })); })()`,
   );
-  await page.click(`${CELL} .pd-selector button:first-child`);
+  await page.click(`${PANEL} .pd-thread-head [data-view="files"]`);
   await page.until(gone(BODY));
   await page.click(FILES);
   await page.until(has(row("src/a.ts")));

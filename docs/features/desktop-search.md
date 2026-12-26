@@ -49,8 +49,8 @@ The dropdown
 - Two characters, not counting the spaces at the ends, and 250 ms without a key start a run and open a dropdown under
   the field. A key typed meanwhile starts the wait again, and an input method that is composing starts nothing.
 - It holds the scope rows when more than one scope applies: `Search everywhere for: <q>`,
-  `Search in #<channel> for: <q>` while a channel is shown, and `Search in this thread for: <q>` while a thread is open
-  in the Thread tab. Under them stand `Top matches <scope>, newest first`, the newest
+  `Search in #<channel> for: <q>` while a channel is shown, and `Search in this thread for: <q>` while a thread's
+  conversation is on screen. Under them stand `Top matches <scope>, newest first`, the newest
   five messages that match, each with its sender, place, date and time and a line around the match with the match
   marked, then `Show all <n> results <scope>`. While nothing matches yet it says `Searching…`, and when the run has
   ended without a match, `No message says “<q>” <scope>.`
@@ -58,7 +58,7 @@ The dropdown
   row, on the last row, or with no row selected shows the full list of the scope the dropdown shows.
   Escape closes the dropdown, a second Escape clears the field and ends the search, and a third gives the
   keyboard back to the page.
-- A click on a result, ⌘F or the Thread tab's magnifier within 250 ms of a key leaves the dropdown closed until the next key. A
+- A click on a result, ⌘F or the thread's magnifier within 250 ms of a key leaves the dropdown closed until the next key. A
   press outside the field, or the keyboard leaving it, closes the dropdown. A click on the field, or the keyboard
   coming back, opens it again over the same search.
 
@@ -138,8 +138,9 @@ Opening a result
 
 ### Details
 
-- The magnifier `Search in this thread` stands in the head of the Thread tab, before its other buttons, and reads as
-  pressed while the search's row is open. The Files and GitHub tabs have none.
+- The magnifier `Search in this thread` stands in the head of the thread's column, before the other icons, and reads
+  as pressed while the search's row is open. Over Files or GitHub a press goes back to the conversation and opens
+  the row. A view with no thread open has none.
 - A press opens a row under the head with a field that has the chip `in this thread` (with no cross), the placeholder
   `Search`, no `⌘F` hint and the keyboard. A `Close the search` button ends it.
 - The field is the bar's field with one scope: it offers no scope row. Its dropdown stands over the thread's rows with
@@ -149,13 +150,13 @@ Opening a result
   chip. The same words as the full list say what a run could not search, and the count reads `<n> results in this thread`.
 - A click on a card brings the thread's rows back, with the row of the message at the top of the list and marked. The
   row and the field keep their text, there is no `← Results`, and Return in the field shows the list again.
-- The top bar's dropdown offers `Search in this thread for: <q>` while the thread is open in the Thread tab, and
+- The top bar's dropdown offers `Search in this thread for: <q>` while the thread's conversation is on screen, and
   choosing it draws the list in the panel; under Files or GitHub the thread has no such row. One search serves both
   fields: a run started in one makes the other leave (the bar's field empties and its dropdown closes, or the row
   closes). ⌘F goes to the bar's field alone.
 - The thread's search ends with its close button, with Escape (the first closes the dropdown, the next the row), when
-  another thread opens, when the panel closes, when the channel changes, when the Files or GitHub tab covers the
-  thread, and when the window closes. A card over the window does not end it.
+  another thread opens, when the panel closes, when the channel changes, when Files or GitHub takes the
+  thread's place, and when the window closes. A card over the window does not end it.
 - A search started from the bar with the scope `in this thread` ends with the thread too: when the thread's search ends
   by its close button or by any of the changes above, the bar's field empties and its list goes. A bar search of a
   channel or of everywhere stays. Escape in the thread's row takes the bar's list out of the panel and leaves the bar's

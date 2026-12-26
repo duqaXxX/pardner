@@ -24,9 +24,27 @@ import type {
   StepKind,
   UsageLimit,
 } from "../agent/seam.ts";
+import type {
+  ChangeDetail,
+  ChangedFile,
+  ChangeRow,
+  Check,
+  Comment,
+  IssueAnswers,
+  IssueDetail,
+  IssueRow,
+  IssueTemplates,
+  Reference,
+} from "../code-host/seam.ts";
 import type { Declaration } from "../requires.ts";
 
 export type { AgentAccount, ModelInfo, StepKind, UsageLimit } from "../agent/seam.ts";
+export type {
+  IssueAnswers,
+  IssueTemplate,
+  IssueTemplateField,
+  IssueTemplates,
+} from "../code-host/seam.ts";
 
 /**
  * A thread, by the two names its chat gives it. Only the provider that made them can read
@@ -978,7 +996,7 @@ export interface BotChannelState {
   readonly unbound: boolean;
   /** What the bind check said of `folder`. */
   readonly state: ChannelBind["state"];
-  /** `folder` is in a repository the agent trusts whose `origin` names a GitHub repository, as the GitHub panel asks it: the app shows the tab only then. False for a removed folder. */
+  /** `folder` is in a repository the agent trusts whose `origin` names a GitHub repository, as the GitHub panel asks it: the app shows the icon only then. False for a removed folder. */
   readonly github: boolean;
   /** What the channel's next thread starts with. */
   readonly defaults: ChannelDefaults;
@@ -1226,44 +1244,20 @@ export interface FilesPanel {
   readonly entries: readonly PanelFile[];
 }
 
-/** A pull request of the GitHub panel, as `gh pr list` tells it with the checks reduced to a short state. */
-export interface GithubPull {
-  readonly number: number;
-  readonly title: string;
-  /** The author's login; empty when GitHub names none. */
-  readonly author: string;
-  readonly updatedAt: string;
-  readonly isDraft: boolean;
-  readonly headRefName: string;
-  readonly baseRefName: string;
+// The panel's types are the code host contract's (`src/code-host/seam.ts`) under the names the
+// messages carry: a list's or a card's fields are what the module read, and only the checks and the
+// review word are reduced here.
+
+/** A pull request of the GitHub panel, its checks reduced to a short state. */
+export interface GithubPull extends Omit<ChangeRow, "checks" | "reviewDecision"> {
   /** `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED` or empty, as GitHub gives it. */
   readonly reviewDecision: string;
   /** `passed`, `failing <n>`, `pending <done>/<total>` or `none`. */
   readonly checks: string;
-  readonly url: string;
 }
 
 /** An issue of the GitHub panel; its comments reduced to their count. */
-export interface GithubIssue {
-  readonly number: number;
-  readonly title: string;
-  readonly state: string;
-  readonly labels: readonly { readonly name: string; readonly color: string }[];
-  readonly author: string;
-  readonly comments: number;
-  /** ISO 8601; empty when gh sends null or a value that is no string. */
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  /** ISO 8601; empty for an open issue, whose `closedAt` gh sends as null. */
-  readonly closedAt: string;
-  /** The first of the body's text: the item's own read has all of it. */
-  readonly body: string;
-  /** Present when `body` was cut. */
-  readonly bodyCut?: boolean;
-  readonly url: string;
-  /** The issue's planning status (`In progress`, `Backlog`); absent when GitHub sends none. */
-  readonly status?: string;
-}
+export type GithubIssue = IssueRow;
 
 /** A commit of the default branch, read from the local repository. */
 export interface GithubCommit {
@@ -1312,106 +1306,29 @@ export interface GithubCommitDetail {
 }
 
 /** One comment of an issue or a pull request, or a pull request's review (`state` set). */
-export interface GithubComment {
-  readonly author: string;
-  /** Empty for a minimized comment. */
-  readonly body: string;
-  /** ISO 8601. */
-  readonly createdAt: string;
-  readonly minimized: boolean;
-  /** The body ends where the 64 KiB cap did. */
-  readonly cut: boolean;
-  /** Empty for a review, which gh gives no address. */
-  readonly url: string;
-  /** A review's state (`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED`); absent for a comment. */
-  readonly state?: string;
-}
+export type GithubComment = Comment;
 
 /** An issue or pull request that another names, with the repository it is in as `owner/name`. */
-export interface GithubReference {
-  readonly number: number;
-  readonly repository: string;
-  readonly url: string;
-}
-
-/** What an issue and a pull request share in `GithubItemDetail`. */
-interface GithubItemBase {
-  readonly number: number;
-  readonly title: string;
-  readonly state: string;
-  readonly author: string;
-  readonly assignees: readonly string[];
-  readonly labels: readonly { readonly name: string; readonly color: string }[];
-  /** The milestone's title; empty for none. */
-  readonly milestone: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  /** Empty while open. */
-  readonly closedAt: string;
-  readonly url: string;
-  readonly body: string;
-  /** The body ends where the 64 KiB cap did. */
-  readonly bodyCut: boolean;
-  /** Oldest first; the newest that fit 256 KiB of text. */
-  readonly comments: readonly GithubComment[];
-  /** How many comments, older than the first of `comments`, the cap left out. */
-  readonly earlier: number;
-  /** Present when the thread was too large to read at all: `comments` is then empty. */
-  readonly commentsLeftOut?: true;
-}
+export type GithubReference = Reference;
 
 /** An issue as `ChatInbound.panelGithubItem` reads it. */
-export interface GithubIssueDetail extends GithubItemBase {
+export interface GithubIssueDetail extends Omit<IssueDetail, "kind"> {
   readonly item: "issue";
-  readonly stateReason: string;
-  /** The planning status (`In progress`); absent when GitHub sends none or the read failed. */
-  readonly status?: string;
-  /** The pull requests that close it. */
-  readonly closedBy: readonly GithubReference[];
 }
 
 /** One file of a pull request: its path and the lines it adds and removes. */
-export interface GithubPullFile {
-  readonly path: string;
-  readonly added: number;
-  readonly removed: number;
-}
+export type GithubPullFile = ChangedFile;
 
 /** A pull request as `ChatInbound.panelGithubItem` reads it. */
-export interface GithubPullDetail extends GithubItemBase {
+export interface GithubPullDetail extends Omit<ChangeDetail, "kind" | "checks" | "reviewDecision"> {
   readonly item: "pull";
-  readonly isDraft: boolean;
-  readonly headRefName: string;
-  readonly baseRefName: string;
-  /** Empty unless merged. */
-  readonly mergedAt: string;
-  readonly additions: number;
-  readonly deletions: number;
-  readonly changedFiles: number;
   readonly reviewDecision: string;
   /** As `GithubPull.checks`. */
   readonly checks: string;
-  /** The newest run of each check, failing first, at most 100; absent when there are none. */
-  readonly checkList?: readonly GithubCheck[];
-  /** The issues it closes. */
-  readonly closes: readonly GithubReference[];
-  /** At most the 100 gh gives, with no paging; `changedFiles` says how many there are. */
-  readonly files: readonly GithubPullFile[];
 }
 
 /** One check of a pull request, as the card lists it. */
-export interface GithubCheck {
-  readonly name: string;
-  /** The workflow of a check run; empty for a status context. */
-  readonly workflow: string;
-  /** `fail` for every state `GithubPull.checks` counts as failing, `pending` for the ones it counts as pending. */
-  readonly state: "fail" | "pending" | "pass" | "skipped" | "neutral";
-  /** ISO times; empty when not known (a check not ended, a status context). */
-  readonly startedAt: string;
-  readonly completedAt: string;
-  /** An `https` address of the check's page; empty otherwise. */
-  readonly url: string;
-}
+export type GithubCheck = Check;
 
 /** An issue or a pull request, told apart by `item`. */
 export type GithubItemDetail = GithubIssueDetail | GithubPullDetail;
@@ -1441,66 +1358,6 @@ export interface GithubPanel {
   /** Every subfolder whose repository the panel can show, `selected` among them; present with it. */
   readonly repositories?: readonly string[];
 }
-
-/** One element of an issue form, as the New issue window draws it; `index` is its place in the template's `body`. */
-export interface IssueTemplateField {
-  readonly index: number;
-  /** `markdown` (a note), `input`, `textarea`, `dropdown` or `checkboxes`. */
-  readonly type: string;
-  readonly id?: string;
-  /** "" for a `markdown` element, which has none. */
-  readonly label: string;
-  readonly description: string;
-  readonly placeholder?: string;
-  /** The text a field starts with; for `markdown`, the note. */
-  readonly value?: string;
-  readonly render?: string;
-  /** The values of a dropdown, or the options of checkboxes. */
-  readonly options?:
-    | readonly string[]
-    | readonly { readonly label: string; readonly required: boolean }[];
-  readonly multiple?: boolean;
-  /** The index of the option a dropdown starts on. */
-  readonly default?: number;
-  readonly required: boolean;
-}
-
-/** One issue template of the repository's default branch, as `panelIssueTemplates` lists it. */
-export interface IssueTemplate {
-  /** The file's name in `.github/ISSUE_TEMPLATE`. */
-  readonly file: string;
-  /** The file's git object id: a request to create from the template names it. */
-  readonly oid: string;
-  readonly kind: "markdown" | "form";
-  readonly name: string;
-  readonly description: string;
-  readonly title?: string;
-  /** A Markdown template's text. */
-  readonly body?: string;
-  /** Why the window cannot fill it (`upload`, the type of a required field it has no control for; `size`). */
-  readonly locked?: string;
-  readonly fields?: readonly IssueTemplateField[];
-  /** A form's optional fields the window has no control for, which the issue's body says are left empty; absent when there is none. */
-  readonly unfilled?: readonly { readonly index: number; readonly label: string }[];
-}
-
-/** What the New issue window offers (`ChatInbound.panelIssueTemplates`). */
-export interface IssueTemplates {
-  readonly blank: { readonly allowed: boolean; readonly maintainersOnly: boolean };
-  readonly contacts: readonly {
-    readonly name: string;
-    readonly url: string;
-    readonly about: string;
-  }[];
-  readonly templates: readonly IssueTemplate[];
-  /** `owner/name` from the `origin` remote; null when it names none. */
-  readonly repository: string | null;
-}
-
-/** The answers of an issue form by the `index` of its elements: text, the chosen values, or a tick for each option. */
-export type IssueAnswers = Readonly<
-  Record<string, string | readonly string[] | readonly boolean[]>
->;
 
 /** What `/issue` made: the new issue's number and its address. */
 export interface CreatedIssue {
@@ -1756,7 +1613,8 @@ export interface ChatInbound {
   panelIssueTemplates?(about: PanelAbout): Promise<IssueTemplates | { readonly refusal: string }>;
   /**
    * The owner sent a new issue from the GitHub panel: `title` and `body` become an issue of the
-   * channel's repository, the body ending with a line that names `by`, the owner's person. With
+   * channel's repository (of the subfolder's, when `about.repository` names one), the body ending
+   * with a line that names `by`, the owner's person. With
    * `template` (a file and its `oid` as `panelIssueTemplates` listed them) the issue is made from
    * that template: its labels and assignees are applied, and for an issue form the body is built
    * from `answers`, `body` being ignored. A refusal is the owner's sentence.

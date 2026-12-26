@@ -24,7 +24,7 @@ function StandIn({ name, at }: { name: string; at: PanelAt }) {
   useEffect(() => void globalThis.__mounted.push(at.channel), []);
   return (
     <>
-      <PanelHead selector={at.selector} onClose={at.onClose}>
+      <PanelHead>
         <p>{name} of this channel</p>
       </PanelHead>
       <div className="pd-panel-body" data-channel={at.channel} data-thread={at.thread ?? ""}>

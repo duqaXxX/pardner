@@ -282,6 +282,7 @@ export class World {
     this.registry = {
       agents: { [AGENT_NAME]: agent, ...options.more?.agents },
       chat,
+      codeHosts: [],
       defaults: options.defaults ?? { agent: AGENT_NAME },
     };
 

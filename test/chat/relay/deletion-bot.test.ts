@@ -66,6 +66,34 @@ function holding() {
   return { hold, submit };
 }
 
+/**
+ * Holds, until `release`, the end of every write of the store that records a decision of the reader's:
+ * a hand-on waits behind such a write. The write itself lands, and the reading, whose writes record no
+ * decision, goes on, so a test reads a deletion while the hand-on waits, however long that takes.
+ */
+function heldDecisions(b: ReturnType<typeof botOn>) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let count = 0;
+  const change = b.store.change.bind(b.store);
+  b.store.change = (edit) => {
+    let decides = false;
+    const written = change((saved, lists) =>
+      edit(saved, {
+        append: (kept) => lists.append(kept),
+        decide: (changes) => {
+          decides ||= changes.size > 0;
+          lists.decide(changes);
+        },
+      }),
+    );
+    if (!decides) return written;
+    count++;
+    return Promise.all([written, released]).then(() => {});
+  };
+  return { release, count: () => count };
+}
+
 /** alice's prompt, handed to the core: the thread it opens. */
 async function prompted(r: Rig, b: ReturnType<typeof botOn>) {
   const sent = await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "hi" });
@@ -396,19 +424,15 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      const change = b.store.change.bind(b.store);
-      let slow = true;
-      b.store.change = async (edit) => {
-        if (slow) await new Promise((s) => setTimeout(s, 400));
-        return change(edit);
-      };
+      const held = heldDecisions(b);
       const sent = await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "hi" });
-      // The bot's start read back is what hands the prompt on, after a write of the store the test slows.
-      await b.until(() => b.outs.some((o) => o.do === "message" && o.message.header.kind === 3));
+      // The bot's start read back is what hands the prompt on, after a write of the store the test holds.
+      await b.until(() => held.count() === 1);
       await erase(r, 9, [{ device: r.alice.first.id, name: fromHex(sent.name) }]);
       await b.until(() => b.outs.some((o) => o.do === "deletion"));
+      held.release();
+      // The deletion's step is queued behind the hand-on: once the core is told, the hand-on has run.
       await b.until(() => b.gone.length === 1);
-      slow = false;
       assert.deepEqual(
         b.messages,
         [],
@@ -448,20 +472,17 @@ test(
         ref: { channel: hex(r.channel), thread: idOf(first) },
         type: "permission",
       });
-      const change = b.store.change.bind(b.store);
-      b.store.change = async (edit) => {
-        await new Promise((s) => setTimeout(s, 400));
-        return change(edit);
-      };
+      const held = heldDecisions(b);
       const reply = await r.send(
         { kind: 10, to: r.botId, re: { device: r.botId, name: asked } },
         { answer: { type: "permission", allow: true } },
       );
-      // The bot's start of the reply read back is what hands it on, after a write of the store the test slows.
-      await b.until(
-        () => b.outs.filter((o) => o.do === "message" && o.message.header.kind === 3).length === 2,
-      );
+      // The bot's start of the reply read back is what hands it on, after a write of the store the test holds.
+      await b.until(() => held.count() === 1);
       await erase(r, 9, [{ device: r.alice.first.id, name: fromHex(reply.name) }]);
+      await b.until(() => b.outs.some((o) => o.do === "deletion"));
+      held.release();
+      // The deletion's step is queued behind the hand-on: once the core is told, the hand-on has run.
       await b.until(() => b.gone.length === 1);
       assert.deepEqual(b.answers, [], "read, and its deletion with it, before the core had it");
     } finally {

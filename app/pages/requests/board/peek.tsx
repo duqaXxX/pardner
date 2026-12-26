@@ -4,6 +4,7 @@
  * (`peek.css`: no pointer), so a press goes through to what is under it.
  */
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isCut } from "../../shared/cut.ts";
 import "./peek.css";
 
 /** How long the pointer stays on a row before its popover opens. */
@@ -12,11 +13,8 @@ const PEEK_DELAY = 400;
 /** The leaf of the title that carries its ellipsis, not the line around it, which is never wider than its room. */
 const CUT = ".pd-board-title bdi";
 
-/** Whether the row cuts a word of its title, with a pixel of room for the rounding of a width. */
-const isCut = (row: Element): boolean =>
-  [...row.querySelectorAll<HTMLElement>(CUT)].some(
-    (leaf) => leaf.scrollWidth > leaf.clientWidth + 1,
-  );
+/** Whether the row cuts a word of its title. */
+const cutsTitle = (row: Element): boolean => [...row.querySelectorAll(CUT)].some(isCut);
 
 /** The close of the row whose popover is open or about to open: the next row to be entered closes it. */
 let closeOther: (() => void) | undefined;
@@ -50,7 +48,7 @@ export function usePeek(
       closeOther = close;
       window.addEventListener("blur", close);
       timer = window.setTimeout(() => {
-        if (latest.current.blocked || !isCut(element)) return;
+        if (latest.current.blocked || !cutsTitle(element)) return;
         setPeek(latest.current.read());
       }, PEEK_DELAY);
     };

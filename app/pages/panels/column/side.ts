@@ -21,20 +21,13 @@ export interface OpenPanel {
 /** Which panels the column's channel offers now. */
 export type Offered = Readonly<Record<Panel, boolean>>;
 
-/** The selector's entries: the thread's only while one is open, a panel's only while it is offered; none with no panel to switch to. */
-export function sideOptions(hasThread: boolean, offered: Offered): Side[] {
-  const panels = (["files", "github"] as const).filter((panel) => offered[panel]);
-  if (panels.length === 0) return [];
-  return hasThread ? ["thread", ...panels] : panels;
-}
-
 /** What the column draws, none for a closed one: the thread's panel needs its thread, another panel its offer. */
 export function drawnSide(side: Side, hasThread: boolean, offered: Offered): Side | undefined {
   if (side === "thread") return hasThread ? side : undefined;
   return offered[side] ? side : undefined;
 }
 
-/** A header button: its panel, or back to the thread (the column is closed with none) when it was showing. */
+/** A view's button, of the channel's header or of the column's head: its panel, or back to the thread (the column is closed with none) when it was showing. */
 export const afterButton = (panel: Panel, shown: Side | undefined): Side =>
   shown === panel ? "thread" : panel;
 
@@ -63,7 +56,7 @@ export function panelBot(
   return named.sort(byName)[0]?.id;
 }
 
-/** Whether the GitHub panel is offered: its setting is on and the bot it would ask says its folder, or a direct subfolder of it, has a GitHub remote. */
+/** Whether the GitHub panel is offered: its setting is on and the bot it would ask says the channel's folder, or a repository in a direct subfolder of a folder in none, has a GitHub remote. */
 export function githubOffered(
   reading: ReadingState,
   setting: boolean,

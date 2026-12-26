@@ -193,6 +193,7 @@ function botOn(
   const real: Submit = (k, s, g) => connection.submit(k, s, g);
   const realSeal: GiveSeal = (seal, sig) => connection.giveSeal(seal, sig);
   const outbox: Outbox = new Outbox({
+    hosts: "GitHub",
     platform: over.now ? { ...held, now: over.now } : held,
     pairing,
     store,

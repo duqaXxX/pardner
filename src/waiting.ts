@@ -1,7 +1,7 @@
 /**
  * The time limit the reads of files, git and GitHub put on a wait, on the injected clock.
  */
-import type { Clock } from "../../clock.ts";
+import type { Clock } from "./clock.ts";
 
 /** What `within` answers when the time ran out first. */
 export const TIMED_OUT = Symbol("timed out");

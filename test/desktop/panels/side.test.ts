@@ -1,6 +1,6 @@
 /**
  * The side column's rules (P8 plan 4, "The side column"): what the column draws, the
- * selector's entries, the header's buttons, when a panel closes, which bot a panel asks and the thread read under a card. The column on
+ * views' buttons, when a panel closes, which bot a panel asks and the thread read under a card. The column on
  * screen is `side.window.ts`'s.
  */
 import assert from "node:assert/strict";
@@ -12,7 +12,6 @@ import {
   drawsThread,
   githubOffered,
   panelBot,
-  sideOptions,
 } from "../../../app/pages/panels/column/side.ts";
 import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
@@ -51,17 +50,6 @@ test("a panel that is not offered closes the column, and comes back with the off
   assert.equal(drawnSide("files", true, FILES), "files");
   assert.equal(drawnSide("thread", true, NONE), "thread");
   assert.equal(drawnSide("files", true, NONE), undefined);
-});
-
-test("the selector lists the thread only while one is open, and a panel only while it is offered", () => {
-  assert.deepEqual(sideOptions(false, BOTH), ["files", "github"]);
-  assert.deepEqual(sideOptions(true, BOTH), ["thread", "files", "github"]);
-  assert.deepEqual(sideOptions(false, FILES), ["files"]);
-  assert.deepEqual(sideOptions(true, FILES), ["thread", "files"]);
-  assert.deepEqual(sideOptions(true, { files: false, github: true }), ["thread", "github"]);
-  // With no panel to switch to there is no selector: the thread's head stays as it is.
-  assert.deepEqual(sideOptions(true, NONE), []);
-  assert.deepEqual(sideOptions(false, NONE), []);
 });
 
 test("a header button shows its panel, and goes back to the thread when it was showing", () => {

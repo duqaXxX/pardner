@@ -1,21 +1,29 @@
 /**
- * What gh printed for one issue or pull request, as the card reads it (design of 2026-12-05,
+ * One issue or pull request: `gh issue view` or `gh pr view`, and what it printed, as the card reads it (design of 2026-12-05,
  * sections 4 and 5): the fields, the references to the other kind of item, and the comments, each
  * body cut at `BODY_BYTES` and all of them at `COMMENTS_BYTES`, the newest kept. The caps count raw
  * UTF-8 bytes. `ITEM_FILTER` has gh leave out before it prints what the card could not hold. The
  * names are gh's `--json` fields (gh 2.92.0) and, for a reference, the node of cli/cli
  * `api/query_builder.go`.
  */
+import { TIMED_OUT } from "../../waiting.ts";
 import type {
-  GithubCheck,
-  GithubComment,
-  GithubIssueDetail,
-  GithubItemDetail,
-  GithubPullDetail,
-  GithubReference,
-} from "../../chat/seam.ts";
-import { FAILED, newestRuns, PASSED, rawState } from "../github/checks.ts";
-import { list, object, text } from "../github/read.ts";
+  ChangeDetail,
+  ChangedFile,
+  Check,
+  Comment,
+  HostRun,
+  IssueDetail,
+  ItemDetail,
+  ItemRef,
+  Outcome,
+  Reference,
+} from "../seam.ts";
+import { checkStateOf, countChecks, newestRuns } from "./checks.ts";
+import { list, object, text } from "./read.ts";
+import { answerOf, ghIn, refused } from "./run.ts";
+import { partsOf, targetOf } from "./target.ts";
+import * as texts from "./texts.ts";
 
 /** The most bytes of an issue's body and of each comment's, and of all the comments an answer holds. */
 export const BODY_BYTES = 64 * 1024;
@@ -57,7 +65,7 @@ function capped(value: string): { text: string; cut: boolean } {
 }
 
 /** A comment of the thread; `left` when `ITEM_FILTER` marked it, so that the card's comments are all newer than it. */
-type Held = GithubComment & { readonly left?: true };
+type Held = Comment & { readonly left?: true };
 
 /** One comment, or a review (its `state` set); a minimized one keeps its author and date and no body. */
 function commentOf(entry: unknown, review: boolean): Held {
@@ -77,7 +85,7 @@ function commentOf(entry: unknown, review: boolean): Held {
 }
 
 /** The newest of `all`, oldest first, whose bodies fit `COMMENTS_BYTES`, and how many older ones were left out. */
-function newest(all: readonly Held[]): { comments: GithubComment[]; earlier: number } {
+function newest(all: readonly Held[]): { comments: Comment[]; earlier: number } {
   let used = 0;
   let from = all.length;
   while (from > 0 && all[from - 1]?.left !== true) {
@@ -90,8 +98,8 @@ function newest(all: readonly Held[]): { comments: GithubComment[]; earlier: num
 }
 
 /** The references of a connection: those with a number, each with the `owner/name` of its repository ("" when gh names none). */
-function referencesOf(entries: unknown): GithubReference[] {
-  const found: GithubReference[] = [];
+function referencesOf(entries: unknown): Reference[] {
+  const found: Reference[] = [];
   for (const entry of list(entries)) {
     const raw = object(entry);
     const number = count(raw.number);
@@ -114,12 +122,7 @@ const httpsUrl = (value: unknown): string => {
   return url !== null && url.protocol === "https:" && url.host !== "" ? text(value) : "";
 };
 
-const checkStateOf = (raw: string): GithubCheck["state"] => {
-  if (FAILED.has(raw)) return "fail";
-  if (!PASSED.has(raw)) return "pending";
-  return raw === "SKIPPED" ? "skipped" : raw === "NEUTRAL" ? "neutral" : "pass";
-};
-const CHECK_ORDER: Record<GithubCheck["state"], number> = {
+const CHECK_ORDER: Record<Check["state"], number> = {
   fail: 0,
   pending: 1,
   pass: 2,
@@ -131,14 +134,14 @@ const CHECK_ORDER: Record<GithubCheck["state"], number> = {
  * A pull request's checks from gh's `statusCheckRollup`: the newest run of each, failing first, then
  * pending, then the rest, each group by name, at most `CHECKS_LISTED`. Absent when there are none.
  */
-function checkListOf(rollup: unknown): readonly GithubCheck[] | undefined {
+function checkListOf(rollup: unknown): readonly Check[] | undefined {
   if (!Array.isArray(rollup)) return undefined;
-  const checks = newestRuns(rollup).map((run): GithubCheck => {
+  const checks = newestRuns(rollup).map((run): Check => {
     const status = run.__typename === "StatusContext";
     return {
       name: text(status ? run.context : run.name),
       workflow: status ? "" : text(run.workflowName),
-      state: checkStateOf(rawState(run)),
+      state: checkStateOf(run),
       startedAt: dateOf(run.startedAt),
       completedAt: dateOf(run.completedAt),
       url: httpsUrl(status ? run.targetUrl : run.detailsUrl),
@@ -153,24 +156,23 @@ function checkListOf(rollup: unknown): readonly GithubCheck[] | undefined {
 }
 
 /**
- * The item `number` of kind `item` from `view`, gh's JSON, or null when it is not that item. A pull
+ * The item `number` of kind `kind` from `view`, gh's JSON, or null when it is not that item. A pull
  * request's comments and its submitted reviews are one list by time; a pending review has no
  * `submittedAt` and is a draft no one else sees, and a `COMMENTED` review with no text is dropped. `status` is the issue's planning status ("" for
- * none); `checks` is the pull request's, reduced by the caller; its `checkList` comes from the same
- * `statusCheckRollup` (design of 2026-12-05, section 3).
+ * none); a pull request's `checks` and `checkList` both come from `statusCheckRollup` (design of
+ * 2026-12-05, section 3).
  */
 export function itemDetail(
-  item: "issue" | "pull",
+  kind: ItemRef["kind"],
   number: number,
   view: unknown,
   status: string,
-  checks: string,
-): GithubItemDetail | null {
+): ItemDetail | null {
   const raw = object(view);
   if (raw.number !== number) return null;
   const body = capped(text(raw.body));
   const reviews =
-    item === "pull"
+    kind === "change"
       ? list(raw.reviews).filter((entry) => {
           const review = object(entry);
           // A `COMMENTED` review with no text is the batch GitHub makes of inline comments (gh gives no line comments).
@@ -203,10 +205,10 @@ export function itemDetail(
     bodyCut: body.cut,
     ...newest(thread),
   };
-  if (item === "issue") {
-    const issue: GithubIssueDetail = {
+  if (kind === "issue") {
+    const issue: IssueDetail = {
       ...base,
-      item,
+      kind,
       stateReason: text(raw.stateReason),
       ...(status === "" ? {} : { status }),
       closedBy: referencesOf(raw.closedByPullRequestsReferences),
@@ -214,9 +216,9 @@ export function itemDetail(
     return issue;
   }
   const checkList = checkListOf(raw.statusCheckRollup);
-  const pull: GithubPullDetail = {
+  const change: ChangeDetail = {
     ...base,
-    item,
+    kind,
     isDraft: raw.isDraft === true,
     headRefName: text(raw.headRefName),
     baseRefName: text(raw.baseRefName),
@@ -225,10 +227,10 @@ export function itemDetail(
     deletions: count(raw.deletions),
     changedFiles: count(raw.changedFiles),
     reviewDecision: text(raw.reviewDecision),
-    checks,
+    checks: countChecks(raw.statusCheckRollup),
     ...(checkList === undefined ? {} : { checkList }),
     closes: referencesOf(raw.closingIssuesReferences),
-    files: list(raw.files).flatMap((entry) => {
+    files: list(raw.files).flatMap((entry): ChangedFile[] => {
       const file = object(entry);
       const path = text(file.path);
       return path === ""
@@ -236,5 +238,77 @@ export function itemDetail(
         : [{ path, added: count(file.additions), removed: count(file.deletions) }];
     }),
   };
-  return pull;
+  return change;
+}
+
+const ITEM_FIELDS = {
+  issue:
+    "number,title,state,stateReason,author,assignees,labels,milestone,createdAt,updatedAt,closedAt,closedByPullRequestsReferences,body,comments,url",
+  change:
+    "number,title,state,isDraft,author,assignees,labels,milestone,headRefName,baseRefName,createdAt,updatedAt,mergedAt,closedAt,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,closingIssuesReferences,body,comments,reviews,files,url",
+} as const;
+
+/** `ITEM_FIELDS` with no comments and no reviews. */
+const bare = (kind: ItemRef["kind"]): string =>
+  ITEM_FIELDS[kind]
+    .split(",")
+    .filter((field) => field !== "comments" && field !== "reviews")
+    .join(",");
+
+/** The planning status of the issue, from a REST GET; "" when it has none or the run fails. */
+async function statusOf(ref: ItemRef, run: HostRun): Promise<string> {
+  const { host, owner, name } = partsOf(ref.place);
+  const result = await ghIn(run, [
+    "api",
+    `repos/${owner}/${name}/issues/${ref.number}`,
+    "--hostname",
+    host,
+  ]);
+  const answer = answerOf(result, run);
+  if ("failed" in answer) return "";
+  try {
+    return text(object(object(JSON.parse(answer.ok)).status).name);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * `CodeHost.item`: `gh issue view` or `gh pr view`, each run under the request's time limit. An
+ * issue's planning status comes from a REST GET beside it (`gh issue view --json` has no such field,
+ * gh 2.92.0), whose failure leaves `status` out. An item too large to print even through
+ * `ITEM_FILTER` is read again with no comments and reviews, and says so. `gh issue view` answers a
+ * pull request's number too: that is refused, the answer's kind being the request's. Nothing of the
+ * card's text is logged.
+ */
+export async function item(ref: ItemRef, run: HostRun): Promise<Outcome<ItemDetail>> {
+  const { kind, number } = ref;
+  const read = (...fields: string[]) =>
+    ghIn(run, [
+      kind === "issue" ? "issue" : "pr",
+      "view",
+      String(number),
+      "--repo",
+      targetOf(ref.place),
+      "--json",
+      ...fields,
+    ]);
+  const [whole, status] = await Promise.all([
+    read(ITEM_FIELDS[kind], "--jq", ITEM_FILTER),
+    kind === "issue" ? statusOf(ref, run) : "",
+  ]);
+  const tooLarge = whole !== TIMED_OUT && !("failed" in whole) && whole.kind === "too-large";
+  const view = answerOf(tooLarge ? await read(bare(kind)) : whole, run);
+  if ("failed" in view) return view;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(view.ok);
+  } catch {} // the text of gh's output is never logged
+  const detail = itemDetail(kind, number, parsed, status);
+  if (detail === null) return refused(texts.GITHUB_RUN_UNREADABLE);
+  // `gh issue view` finds a pull request by its number: the card of the other kind is not this one.
+  if (kind === "issue" && /\/pull\/\d+$/.test(detail.url)) {
+    return refused(texts.GITHUB_ITEM_OTHER_KIND);
+  }
+  return { ok: tooLarge ? { ...detail, commentsLeftOut: true } : detail };
 }

@@ -934,7 +934,7 @@ test("the panel appearing leaves the draft of a thread that is not shown alone",
   const loaded = ((await calls(page, "draft")) as { place: PlaceRef }[]).map(({ place }) => place);
   const ofThread = loaded.find(({ thread, panel }) => thread !== undefined && panel);
   assert.ok(ofThread);
-  await page.click(`${PANEL} [aria-label="Close the panel"]`);
+  await page.click(`${PANEL} [aria-label="Close the thread"]`);
   await page.until(gone(CELL));
   // A file ticked in that thread, which the Files panel's draft holds: another source than the GitHub panel's.
   const source = { bot: hexOf(BOT, 32), folder: "/work/demo" };

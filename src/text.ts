@@ -295,3 +295,22 @@ export function cutLines(
   );
   return `${prefix(first, units)}…${tail}`;
 }
+
+/**
+ * Fills a template's `{name}` fields: every template keeps its `{name}` fields as written,
+ * and a caller fills one with this. A field without a value throws.
+ */
+export function fill(template: string, values: Readonly<Record<string, string | number>>): string {
+  return template.replace(/\{([a-z_]+)\}/g, (_field, name: string) => {
+    const value = values[name];
+    if (value === undefined) throw new Error(`no value for the field {${name}}`);
+    return String(value);
+  });
+}
+
+/** `text` as a code block whose fence is longer than any run of backticks inside, so that nothing it holds can close it. */
+export function fenced(text: string, language = ""): string {
+  const longest = longestBackticks(text);
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}${language}\n${text}\n${fence}`;
+}

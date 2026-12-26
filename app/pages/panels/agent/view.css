@@ -1,6 +1,6 @@
 /* An agent's view in its thread's place: the head's title and data line, then the transcript, the bar of a waiting session and the actions. */
 
-/* Each takes Escape from what it holds, and none of them is something to see focused. */
+/* A click on one leaves the focus in the panel, whose Escape goes back, and none of them is something to see focused. */
 .pd-agent-title:focus,
 .pd-agent-facts:focus,
 .pd-agent-body:focus {
@@ -15,13 +15,12 @@
   color: var(--color-text);
 }
 
-/* The way back is the line's height and no more. A thread's own window drags by its title row: the button is clicked. */
+/* The way back is the line's height and no more. */
 .pd-agent-title > .pd-button {
   position: relative;
   flex: none;
   margin: -4px 0;
   --button-icon-size: 24px;
-  -webkit-app-region: no-drag;
 }
 
 .pd-agent-title > .pd-button > .pd-dot {
@@ -40,13 +39,9 @@
   line-height: 16px;
 }
 
-/* A head of its own, not a panel's: it pads the row as the session's data row does. */
+/* It pads the row as the session's data row does. */
 .pd-thread-head > .pd-agent-facts {
   padding: 0 var(--space-margin) var(--space-gap);
-}
-
-.pd-thread-head.pd-panel-head:has(.pd-agent-facts) {
-  padding-bottom: 6px;
 }
 
 .pd-agent-facts > span {
@@ -73,22 +68,11 @@
   font: inherit;
 }
 
-.pd-agent-details {
+.pd-agent-facts > .pd-agent-details {
+  --terms-label: 90px;
   flex-basis: 100%;
-  margin: 4px 0 0;
+  margin-top: 4px;
   user-select: text;
-}
-
-.pd-agent-details > div {
-  display: grid;
-  grid-template-columns: 90px minmax(0, 1fr);
-  gap: var(--space-gap);
-}
-
-.pd-agent-details dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--color-text);
 }
 
 .pd-agent-body {

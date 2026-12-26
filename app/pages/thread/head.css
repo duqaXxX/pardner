@@ -1,38 +1,117 @@
-/* The thread's head: the title row, the session's data under it, one line below both. Nothing of it is selected: a
-   page's selection is the lists'. */
+/* The thread's head: the title row, the session's data under it, one line below both. The right column's head of a view with no thread
+   has the title row alone. Nothing of it is selected: a page's selection is the lists'. */
 .pd-thread-head {
   flex: none;
   border-bottom: var(--divider) solid var(--color-line);
   user-select: none;
 }
 
+/* The first row, on a line `--head-line` high with controls `--head-control` high: the lead (what names the head, then `Go to` and the
+   status tag) and the icons' groups. Where the lead has no room, `Go to` and the tag take a line of their own under it. */
 .pd-thread-title-row {
+  --head-line: var(--space-thread-title-row);
+  --head-control: 26px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-gap);
-  height: var(--space-thread-title-row);
+  min-height: var(--head-line);
   padding: 0 12px 0 var(--space-margin);
+  container-type: inline-size;
+}
+
+.pd-thread-lead {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: flex-start;
+  column-gap: var(--space-gap);
+  min-width: 0;
+}
+
+/* What names the head stands at the middle of the first line: the words by their line, the thread's sign by a move of half its size. Not the
+   words: a thread window reads its drag areas off their boxes. */
+.pd-thread-lead > :is(.pd-thread-title, .pd-agent-title, .pd-thread-caption) {
+  margin-top: calc((var(--head-line) - 1lh) / 2);
+}
+
+.pd-thread-lead > :is(.pd-dot, .pd-board-spin) {
+  margin-block: calc(var(--head-line) / 2) calc(var(--head-line) / -2);
+  translate: 0 -50%;
 }
 
 .pd-thread-title {
-  flex: 1;
-  min-width: 0;
   margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
 
+/* Up to 80 points of the title decide the line: with less room for them, `Go to` and the tag leave it. The title then grows into what
+   there is, and is never cut under 40. */
+.pd-thread-title,
+.pd-agent-title {
+  flex: 1 1 auto;
+  width: calc-size(max-content, min(size, 80px));
+  min-width: calc-size(max-content, min(size, 40px));
+}
+
+/* A shown agent's title: its `‹`, the gap and those 40 points. */
+.pd-thread-lead > .pd-agent-title {
+  min-width: 70px;
+}
+
+/* `Go to` and the tag. On their own line they may be wider than the lead, and then reach under the icons, as far as the row; past that
+   `Go to` is cut, and the tag, with what it says of a refused pick, keeps its width. */
+.pd-thread-places {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-gap);
+  min-height: var(--head-control);
+  max-width: 100cqw;
+  margin-block: calc((var(--head-line) - var(--head-control)) / 2);
+}
+
+.pd-thread-places:empty {
+  display: none;
+}
+
+/* With nothing to name the head there is no title to push `Go to` and the tag to the icons, or to leave them a line: an empty box does. */
+.pd-thread-unnamed {
+  flex: 1;
+  height: var(--head-line);
+}
+
+/* The buttons in groups, set apart by a gap: the thread's own, the column's views, the menu and close. */
 .pd-thread-buttons {
   display: flex;
   flex: none;
   gap: var(--space-gap);
-  margin-left: auto;
+  padding-top: calc((var(--head-line) - var(--head-control)) / 2);
 }
 
-/* Where a head lets it shrink, the channel's name is cut (`pd-one-line`). */
+.pd-head-group {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  --button-icon-size: var(--head-control);
+}
+
+.pd-head-group:empty {
+  display: none;
+}
+
+/* The icon of the view shown in the thread's place. */
+.pd-head-group > [data-view][aria-pressed="true"] {
+  background: var(--color-brand-soft);
+  --button-icon-color: var(--color-brand-text);
+  --button-icon-hover: var(--color-brand-soft);
+}
+
+/* A channel's name longer than its line is cut (`pd-one-line`). */
 .pd-thread-go {
   min-width: 0;
-  height: 26px;
+  height: var(--head-control);
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-control);
@@ -42,56 +121,10 @@
   font-weight: 600;
 }
 
-/* Under the right column's selector the title and the data are the head's two muted lines. */
-.pd-panel-meta > .pd-thread-title {
-  flex: none;
-}
-
-.pd-panel-meta > .pd-thread-title,
-.pd-thread-title-line > .pd-thread-title {
-  color: var(--color-text);
-  font-size: 13px;
-}
-
-/* The title's line with the state at its end. Its height is the line's: the state's capsule, taller, stands over its edges. */
-.pd-thread-title-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-gap);
-  height: 16px;
-}
-
-.pd-thread-title-line > .pd-state-control {
-  margin-left: auto;
-}
-
-.pd-panel-meta > .pd-session {
-  height: 16px;
-  padding: 0;
-}
-
-/* The head's own data row (the one of a thread window and of the thread beside a file in the main window, not a panel's) keeps 12 points under
-   its line: the row's 6 and 6 more. */
+/* The data keep 12 points under their line: the row's 6 and 6 more. */
 .pd-thread-head > .pd-session {
   height: calc(var(--space-thread-data-row) + 6px);
   padding-bottom: 6px;
-}
-
-/* The data stands nearer the head's bottom line than what is over it. What is added above is taken from below, so that the head
-   is as high as Files' and GitHub's and its line stays put between the three. */
-.pd-thread-head .pd-panel-meta > .pd-session {
-  margin-top: 4px;
-}
-
-/* 12 points under the data line: this padding and the meta's 6. Files' and GitHub's heads keep 10 and 6, so that every head is as high as the others. */
-.pd-thread-head.pd-panel-head:has(.pd-session) {
-  padding-bottom: 6px;
-}
-
-/* A narrow column cuts `Go to` before the buttons. Its padding goes too: the search, the `ⓘ`, the `…` and close take 144px with their gaps,
-   which at the least width leaves it less than the padding. */
-.pd-panel-head-actions > .pd-thread-go {
-  padding: 0 clamp(0px, calc((100% - 144px) / 2), 10px);
 }
 
 /* One line: the branch is cut first, the context and the tokens stay whole at the right. */
@@ -162,4 +195,20 @@
   height: 100%;
   border-radius: 999px;
   background: var(--color-agent);
+}
+
+/* The session details, under their `ⓘ` toward the column's start; their text can be selected, the head's cannot. */
+.pd-session-details {
+  position-area: block-end span-inline-start;
+  min-width: 200px;
+  max-width: min(420px, calc(100vw - 16px));
+  padding: var(--space-gap) calc(var(--space-gap) * 1.5);
+  font-size: 12px;
+  line-height: 16px;
+  user-select: text;
+}
+
+.pd-session-terms {
+  --terms-label: 56px;
+  gap: 4px;
 }

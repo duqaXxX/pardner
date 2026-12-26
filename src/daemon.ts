@@ -63,6 +63,7 @@ import { AgentConfigError, type AgentEntry } from "./agent/seam.ts";
 import type { ChatProvider } from "./chat/seam.ts";
 import { answerCommand, answerSetup, parseArguments } from "./cli.ts";
 import { type Clock, monotonicClock, systemClock } from "./clock.ts";
+import { hostNames } from "./code-host/seam.ts";
 import { botStateSource } from "./core/bot-state.ts";
 import { CLEAN_EVERY_SECONDS, clean } from "./core/cleanup.ts";
 import { ConfigError, loadConfig, privateConfigDir } from "./core/config.ts";
@@ -440,6 +441,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
     const context: ChatContext = {
       variables: config.chatVariables,
       allowedRoot: config.allowedRoot,
+      hosts: hostNames(registry.codeHosts),
       scratchDir,
       configDir,
       clock: wall,
@@ -503,6 +505,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
         state,
         sessions,
         agent: backend,
+        hosts: registry.codeHosts,
         clock: steady,
         usage: () => declaredUsage(backend, usage),
       }),
@@ -513,6 +516,7 @@ export async function run(options: RunOptions = {}): Promise<number> {
     const { inbound, restartQuestion } = buildFlows({
       chat,
       agent: backend,
+      hosts: registry.codeHosts,
       sessions,
       state,
       approvals,

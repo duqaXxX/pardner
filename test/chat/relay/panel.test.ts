@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idOf, toHex } from "../../../src/chat/relay/hex.ts";
 import type { FilesPanel } from "../../../src/chat/seam.ts";
-import { texts } from "../../../src/core/port.ts";
 import { Party } from "../../protocol/sequence.ts";
+import * as texts from "../../support/github-host.ts";
 import { E1, inc, OWNER_ALONE, OWNER_AND_ANOTHER, rig, wait } from "./inbound-rig.ts";
 
 const ABOUT = { channel: "ab".repeat(16), thread: "cd".repeat(32) + "ef".repeat(8) };

@@ -10,7 +10,9 @@ import type {
 } from "../../../app/pages/shared/reading/session-settings.ts";
 import {
   choiceFacts,
+  headFacts,
   sessionFacts,
+  sessionFolder,
   sessionLine,
 } from "../../../app/pages/shared/usage/session-facts.ts";
 import { linear } from "../../support/linear-time.ts";
@@ -500,4 +502,75 @@ test("the cost stands after the line without its folder", () => {
 test("a long line is read in linear time", () => {
   linear((size) => `ctx 7% · ${"1".repeat(size)}. tokens`, drawn);
   linear((size) => "x · ".repeat(size / 4), drawn);
+});
+
+// MARK: the desktop head's row and its session details (#618, decision 14)
+
+const head = (line: string | undefined, name?: string) => headFacts(sessionFacts(line, name));
+
+test("the head's row has no advisor and no effort, which the session details hold by their value", () => {
+  const { row, advisor, effort } = head(
+    "⚡ bypass permissions on · Opus 5.5 · effort low · main (+1,-2) · ctx 7% · 12k tokens",
+    "Haiku",
+  );
+  assert.deepEqual(row?.parts, [
+    mark("⚡ bypass permissions on"),
+    model("Opus 5.5"),
+    branch("main", 1, 2),
+    context(7),
+    tokens("12k tokens"),
+  ]);
+  assert.equal(
+    row?.text,
+    "⚡ bypass permissions on · Opus 5.5 · main (+1,-2) · ctx 7% · 12k tokens",
+    "the tooltip says the row",
+  );
+  assert.equal(row?.firstRight, 3, "the right side still starts at the context");
+  assert.deepEqual([advisor, effort], ["Haiku", "low"]);
+});
+
+test("the changes beside the branch are drawn only when they are not zero", () => {
+  const { row } = head("Sonnet · main (+0,-0) · ctx 7%");
+  assert.deepEqual(row?.parts, [model("Sonnet"), { is: "branch", name: "main" }, context(7)]);
+  assert.equal(row?.text, "Sonnet · main · ctx 7%");
+  // One side at zero is a change: the pair is drawn.
+  assert.deepEqual(head("Sonnet · main (+3,-0)").row?.parts[1], branch("main", 3, 0));
+  assert.deepEqual(head("Sonnet · main (+0,-3)").row?.parts[1], branch("main", 0, 3));
+  // Counts with no branch name and nothing changed say nothing at all.
+  const bare = head("Sonnet · (+0,-0) · ctx 7%").row;
+  assert.deepEqual(bare?.parts, [model("Sonnet"), context(7)]);
+  assert.equal(bare?.text, "Sonnet · ctx 7%");
+  assert.equal(bare?.firstRight, 1);
+});
+
+test("a line with nothing left for the row has no row, and a line with nothing to move has no details", () => {
+  assert.deepEqual(head("effort high"), {
+    row: undefined,
+    advisor: undefined,
+    effort: "high",
+  });
+  assert.deepEqual(head(undefined), { row: undefined, advisor: undefined, effort: undefined });
+  const { advisor, effort } = head("Sonnet · ctx 7%");
+  assert.deepEqual([advisor, effort], [undefined, undefined]);
+  assert.deepEqual(headFacts(undefined), {
+    row: undefined,
+    advisor: undefined,
+    effort: undefined,
+  });
+});
+
+test("the folder is what the bot writes after the context, the tokens or the git part", () => {
+  assert.equal(sessionFolder("Sonnet · ctx 7% · 12k tokens · a/demo"), "a/demo");
+  assert.equal(sessionFolder("Sonnet · ctx 7% · demo"), "demo");
+  assert.equal(sessionFolder("Sonnet · main (+1,-2) · demo"), "demo");
+  assert.equal(sessionFolder("Sonnet · git not trusted · demo"), "demo");
+  // A folder whose own name holds the separator is one folder.
+  assert.equal(sessionFolder("ctx 7% · a · b"), "a · b");
+  // Without one of those parts the last part may be the model or the branch: no folder is told apart.
+  assert.equal(sessionFolder("Sonnet · demo"), undefined);
+  assert.equal(sessionFolder("Sonnet · ctx 7%"), undefined);
+  assert.equal(sessionFolder(undefined), undefined);
+  assert.equal(sessionFolder(""), undefined);
+  // It is drawn as a path is: its hidden code points written out, its letters kept.
+  assert.equal(sessionFolder("ctx 7% · caf\u00e9/\u202Ex y"), "café/[U+202E]x y");
 });

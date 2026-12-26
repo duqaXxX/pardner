@@ -18,8 +18,8 @@ import { test } from "node:test";
 import { BlobFiles, type BlobOps } from "../../../src/chat/relay/blob-files.ts";
 import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
 import { identityOf, Store, storePath } from "../../../src/chat/relay/store.ts";
-import { texts } from "../../../src/core/port.ts";
 import { DARWIN } from "../../relay/process-support.ts";
+import * as texts from "../../support/github-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { botOn, hex, rig } from "./relay-rig.ts";
 

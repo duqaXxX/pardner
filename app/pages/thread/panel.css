@@ -1,0 +1,13 @@
+/* Under the thread's head: the list, the session's activity and the composer, one column that fills what the head leaves. */
+.pd-thread-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The thread under another view of the column keeps its layout, and so its scroll. */
+.pd-thread-body[inert] {
+  visibility: hidden;
+}

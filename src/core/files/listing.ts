@@ -35,12 +35,12 @@ import { type Clock, monotonicClock } from "../../clock.ts";
 import { getLogger } from "../../log.ts";
 import { compareCodePoints } from "../../text.ts";
 import { errorCode } from "../../values.ts";
+import { TIMED_OUT, within } from "../../waiting.ts";
 import { foldersWithin } from "../folders.ts";
 import { Semaphore } from "../sessions/tasks.ts";
 import { runGit } from "../turn-end.ts";
 import { relativeTo } from "./paths.ts";
 import { realpathLoose } from "./read.ts";
-import { TIMED_OUT, within } from "./waiting.ts";
 
 const logger = getLogger("pardner.core.files");
 

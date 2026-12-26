@@ -5,10 +5,11 @@
  */
 import { useSyncExternalStore } from "react";
 import type { HostApi } from "../../host-interface.ts";
+import { PanelButtons } from "../panels/column/head.tsx";
 import type { Offered, Panel, Side } from "../panels/column/side.ts";
 import { type ChannelFacts, channelFacts } from "../settings/channel-model.ts";
 import { Button } from "../shared/components/button.tsx";
-import { Ellipsis, FilesPanel, GithubPanel } from "../shared/icons.tsx";
+import { Ellipsis } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { bareChannelName } from "../shared/reading/naming.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
@@ -18,11 +19,6 @@ import { RESULTS_BACK } from "../shell/search/words.ts";
 import { headerMenu } from "../sidebar/model/menus.ts";
 import { type Filter, StatusFilter } from "./status-filter.tsx";
 import "./header.css";
-
-const PANELS = [
-  { panel: "files", label: "Files on the bot machine", Glyph: FilesPanel },
-  { panel: "github", label: "GitHub pull requests, issues and commits", Glyph: GithubPanel },
-] as const;
 
 export function ChannelHeader({
   channel,
@@ -99,18 +95,7 @@ export function ChannelHeader({
         <FactsLine text={text} lead={lead} values={values} />
       </span>
       <StatusFilter channel={channel} reading={reading} filter={filter} />
-      {PANELS.filter(({ panel }) => offered[panel]).map(({ panel, label, Glyph }) => (
-        <Button
-          key={panel}
-          kind="icon"
-          aria-label={label}
-          title={label}
-          aria-pressed={shown === panel}
-          onClick={() => onPanel(panel)}
-        >
-          <Glyph size={16} stroke={1.5} />
-        </Button>
-      ))}
+      <PanelButtons offered={offered} shown={shown} onPanel={onPanel} />
       <Button
         kind="icon"
         aria-label="Channel actions"

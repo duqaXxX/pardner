@@ -103,6 +103,7 @@ async function memoryRig(
   const provider = await chat.build({
     variables: {},
     allowedRoot: "/work",
+    hosts: "GitHub",
     scratchDir: "/scratch",
     clock: STEADY,
     steady: STEADY,

@@ -5,7 +5,7 @@
  */
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Button } from "../../shared/components/button.tsx";
-import { Cross } from "../../shared/icons.tsx";
+import { CloseButton } from "../../shared/components/close-button.tsx";
 import { useTextHost } from "../../shared/markdown/host.ts";
 import { LinkQuestion, useAskToOpen } from "../../shared/markdown/link-question.tsx";
 import { CardArrows, useCardKeys } from "../viewer/card-keys.tsx";
@@ -74,9 +74,7 @@ export function CardFrame({
               {title}
             </h2>
             {line}
-            <Button kind="icon" aria-label={close} title={close} onClick={onClose}>
-              <Cross size={13} stroke={1.8} />
-            </Button>
+            <CloseButton label={close} onClose={onClose} />
           </header>
           <div className="pd-github-card-middle">
             <div key={entry} className="pd-github-card-body scroll">

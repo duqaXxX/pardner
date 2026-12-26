@@ -1,6 +1,6 @@
 /**
- * The thread's note in the main window's side column, on the app's own shell: a field kept under Files, GitHub and a card over the window and shown again after them,
- * a send that fails while they are over the thread, and the field of a thread that is changed for another. The panels are stand-ins
+ * The thread's note in the main window's side column, on the app's own shell: a field that stays with the head over Files and GitHub, one kept
+ * under a card over the window and shown again after it, a send that fails while a panel is in the thread's place, and the field of a thread that is changed for another. The panels are stand-ins
  * (`window/pages/side.tsx`); the field's own rules are `note.window.ts`'s. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ before(async () => {
 });
 after(() => page.close());
 
-const CELL = "#pd-panel [data-side]:not([inert])";
+const CELL = "#pd-panel [data-side]:not(:has(> .pd-thread-body[inert]))";
 const THREAD = '#pd-panel [data-side="thread"]';
 const INFO = `${THREAD} [aria-label="Note"]`;
 const FIELD = `${THREAD} .pd-note-field`;
@@ -45,13 +45,8 @@ const block = (ref: Ref) => `.pd-block[data-message="${keyOf(ref)}"]`;
 const showing = (side: string) =>
   page.until(`document.querySelector(${literal(CELL)})?.dataset.side === ${literal(side)}`);
 
-/** Clicks the selector's entry `title` of the cell drawn. */
-async function pick(title: string) {
-  await page.eval(
-    `void [...document.querySelectorAll(${literal(`${CELL} .pd-selector button`)})].forEach((b) => b.dataset.pick = b.textContent)`,
-  );
-  await page.click(`${CELL} .pd-selector [data-pick="${title}"]`);
-}
+/** Presses the head's Files icon: Files takes the thread's place, and again the thread comes back. */
+const files = () => page.click('#pd-panel .pd-thread-head [data-view="files"]');
 
 async function settle(): Promise<void> {
   for (let tries = 0; tries < 3; tries++) await frames(page);
@@ -88,22 +83,22 @@ async function openField(talk: Talk) {
 
 const fieldValue = () => page.eval<string>(`document.querySelector(${literal(FIELD)}).textContent`);
 
-test("a field that could not be saved is hidden under Files with its text, and shown again with the thread, without the keyboard", async () => {
+test("a field that could not be saved stays over Files with its text, under the head's button that opened it", async () => {
   const talk = new Talk();
   await openField(talk);
   await page.type("x".repeat(501));
   await page.until(has(`${THREAD} .pd-note-line[data-failed]`));
-  await pick("Files");
+  await files();
   await showing("files");
-  await page.until(CLOSED);
   await settle();
-  assert.equal(await page.eval(CLOSED), true, "never shown while the thread is inert");
-  await pick("Thread");
+  // The head is over Files too, and so is what hangs from it.
+  assert.equal(await page.eval(OPEN), true);
+  assert.equal(await page.style(POPOVER, "visibility"), "visible");
+  await files();
   await showing("thread");
-  await page.until(OPEN);
-  assert.equal(await fieldValue(), "x".repeat(501));
   await settle();
-  assert.equal(await page.eval(FOCUSED), false);
+  assert.equal(await page.eval(OPEN), true);
+  assert.equal(await fieldValue(), "x".repeat(501));
   assert.deepEqual(await sends(), []);
 });
 
@@ -125,23 +120,19 @@ test("a field that could not be saved is hidden under a card over the window, an
   assert.deepEqual(await sends(), []);
 });
 
-test("a field hidden by a panel opened with no press keeps what was typed and sends nothing", async () => {
+test("a panel opened with no press leaves the field over it, with what was typed, and sends nothing", async () => {
   const talk = new Talk();
   await openField(talk);
   await page.type("Half a no");
   await page.eval(`void document.querySelector(${literal(FILES)}).click()`);
   await showing("files");
-  await page.until(CLOSED);
   await settle();
-  assert.deepEqual(await sends(), []);
-  await pick("Thread");
-  await showing("thread");
-  await page.until(OPEN);
+  assert.equal(await page.eval(OPEN), true);
   assert.equal(await fieldValue(), "Half a no");
   assert.deepEqual(await sends(), []);
 });
 
-test("a send that fails while Files is over the thread waits behind a marked ⓘ, and comes back with the thread, without the keyboard", async () => {
+test("a send that fails while Files is over the thread comes back under the head's button, without the keyboard", async () => {
   const talk = new Talk();
   await openField(talk);
   await page.type("Kept");
@@ -150,20 +141,11 @@ test("a send that fails while Files is over the thread waits behind a marked ⓘ
   await page.hold("send");
   await page.press("Enter", ["meta"]);
   await page.until(CLOSED);
-  await pick("Files");
+  await files();
   await showing("files");
   await page.release("send");
-  await page.until(has(`${THREAD} [aria-label="Note, not saved"]`));
-  await settle();
-  assert.equal(await page.eval(CLOSED), true, "not shown over Files");
-  await pick("Thread");
-  await showing("thread");
   await page.until(OPEN);
-  assert.equal(
-    await page.text(`${THREAD} .pd-note-line`),
-    "Not saved.",
-    "back with the thread, saying why",
-  );
+  assert.equal(await page.text(`${THREAD} .pd-note-line`), "Not saved.", "saying why");
   assert.equal(await fieldValue(), "Kept");
   await settle();
   assert.equal(await page.eval(FOCUSED), false);
