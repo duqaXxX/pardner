@@ -14,6 +14,7 @@ test("relayRows: a withdrawn request card below a reply keeps it not last, as th
   const provider = await chat.build({
     variables: {},
     allowedRoot: "/work",
+    hosts: "GitHub",
     scratchDir: "/scratch",
     clock: CLOCK,
     steady: CLOCK,

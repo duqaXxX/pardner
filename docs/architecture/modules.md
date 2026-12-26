@@ -5,15 +5,18 @@ Back to [Architecture](../architecture.md).
 The sections of this page:
 
 - [Modules](#modules)
+- [Code hosts](#code-hosts)
 
 ## Modules
 
 An agent and a chat are modules: the agent is chosen by a name in the instance's `.env` (`~/.config/pardner/.env` for the default instance) and
 built at start; the chat is the relay chat, registered as `relay`, which is in development (see [relay-provider.md](../relay-provider.md)).
+A code host is a third kind of module ("Code hosts" below), not chosen in `.env`.
 
 `registry.REGISTRY` (`src/registry.ts`) maps a name to an agent entry and holds the one chat.
 `Registry.agents` holds `AgentEntry` values (`src/agent/seam.ts`), `Registry.chat` the
-`ChatEntry` (`src/core/port.ts`, its `name` is what `state.json` records) and `Registry.defaults`
+`ChatEntry` (`src/core/port.ts`, its `name` is what `state.json` records), `Registry.codeHosts` the
+`CodeHost` values (`src/code-host/seam.ts`) and `Registry.defaults`
 the agent taken when the file selects none. `PARDNER_AGENT` selects; absent, it means `claude`. `config.loadConfig` stops the start with a `ConfigError`
 that lists the valid names when one selects a name the registry does not hold. `daemon.run` builds
 the selected entries and imports neither module; a test passes its own registry in
@@ -27,7 +30,7 @@ clock). `AgentEntry.executable`, when a module gives it, names the agent's own c
 `host/program.programOf` keeps the ones its terminal's `PATH` finds, whose folders
 `host/program.servicePath` puts on the service's `PATH`. `ChatEntry.build` returns a `ChatProvider` from a `ChatContext`: the variables, the folder
 sessions may start under, the instance's scratch folder (`ChatContext.scratchDir`), two clocks, the instance's name (`ChatContext.instance`), the agent's `AgentWords.brand` (`ChatContext.brand`) and what the agent reads as images (`ChatContext.images`, its
-`Capabilities.images`). `ChatEntry.setup` and `AgentEntry.setup`, when a module gives them, are what `pardner setup`
+`Capabilities.images`) and the code hosts' names (`ChatContext.hosts`), for the sentences about their lists. `ChatEntry.setup` and `AgentEntry.setup`, when a module gives them, are what `pardner setup`
 asks for that module; the chat's takes the picked agent's `AgentEntry.brand`, the names a bot may not carry, so that the setup checks the bot's handle as the start does (`ModuleSetup`, in `src/module-setup.ts` since both seams use it: intro
 lines and questions, each with its check and the variables it may set, `sets`); the core runs the
 flow and writes the file. It takes `SetupModules` (`chats` and `agents` by name, as the registry
@@ -136,7 +139,7 @@ any other module, of the registry or of `src/daemon.ts`, and an import of a pack
 module that lists it. `test/vocabulary.test.ts` refuses a word of one module outside it: the module's name, which comes
 from its directory, and the `words` its registry entry declares (`ModuleWords`: `names` matched
 anywhere in an identifier or a string, whole-string `literals`, and `patterns` for a family of
-names such as a library's method names). A new module adds its package to `LIBRARIES` in the
+names such as a library's method names; a code host declares them as `moduleWords`). A new module adds its package to `LIBRARIES` in the
 first test and declares its `words`, a required field of its entry (`src/agent/claude/words.ts`). The same test fails on a name of the agent's SDK in the core, the chat
 or the entry files (every name of `docs/sdk-surface.md` that is not a plain English word, apart
 from the seam's own), on a model alias of the recorded model list, and on a string of
@@ -167,6 +170,28 @@ the memory chat.
 
 Not tested: a second real agent or a second real chat. The seams were shaped on the test modules
 and the modules that ship, so a first second one may need a seam change.
+
+### Code hosts
+
+A code host is the site that holds a repository's change requests (GitHub's pull requests) and
+issues. Git itself, the commits and the branches, is the core's. `src/code-host/seam.ts` is the
+contract: `recognise` says whether an `origin` URL is the host's, with no process and no network,
+`capabilities` what one repository offers, and `lists`, `item`, `issueTemplates` and
+`createIssue` answer the panel's requests. The first module of `Registry.codeHosts` that
+recognises a repository's `origin` serves it; with none, the panel says the folder has no remote
+of theirs. No method rejects for what a host or its program does: a failure comes back with its
+kind and the sentence the owner reads, in the host's own words. A missing program or a signed-out
+one (`stopsEveryRequest`) refuses the whole panel; when `capabilities` fails in another way, the
+panel keeps the change requests and the commits and gives that sentence as the error of the issues, the closed ones included.
+The length an issue's title may have is the host's (`CodeHost.titleLimit`). The sentences the core writes
+take the host's name, its program and its word for a change request from `CodeHost.words`,
+joined with `or` when a sentence is of no one repository and the bot has several hosts.
+
+The panel's requests and the types they answer keep their names in the chat seam
+(`panelGithub`, `panelGithubItem`, `GithubPanel` and the rest), which installed apps already
+use. `test/support/plain-host.ts` is a second host made to differ (a path three levels deep, no
+issues, no reviews), and the panel's flows run on it in `test/core/flows/plain-host.test.ts`.
+No second real code host exists.
 
 ### `commandSuggestions`
 

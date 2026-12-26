@@ -111,6 +111,7 @@ function registryOf(backend: AgentBackend, chat: ChatEntry): Registry {
       },
     },
     chat,
+    codeHosts: [],
     defaults: { agent: "claude" },
   };
 }

@@ -83,27 +83,27 @@ type ListPanel =
 const LIST_REFUSED = {
   files: texts.PANEL_LIST_REFUSED,
   agent: texts.AGENT_ANSWER_REFUSED,
-  github: texts.GITHUB_LIST_REFUSED,
+  github: texts.PANEL_HOST_LIST_REFUSED,
   commit: texts.COMMIT_ANSWER_REFUSED,
-  "github-item": texts.GITHUB_ITEM_ANSWER_REFUSED,
+  "github-item": texts.PANEL_ITEM_ANSWER_REFUSED,
   issue: texts.ISSUE_ANSWER_REFUSED,
   updates: texts.UPDATES_ANSWER_REFUSED,
   update: texts.UPDATE_ANSWER_REFUSED,
   usage: texts.USAGE_ANSWER_REFUSED,
   // Nothing was created, so the issue's texts would be false.
-  "issue-templates": texts.GITHUB_LIST_REFUSED,
+  "issue-templates": texts.PANEL_HOST_LIST_REFUSED,
 } as const;
 const LIST_LOST = {
   files: texts.PANEL_LIST_LOST,
   agent: texts.AGENT_ANSWER_LOST,
-  github: texts.GITHUB_LIST_LOST,
+  github: texts.PANEL_HOST_LIST_LOST,
   commit: texts.COMMIT_ANSWER_LOST,
-  "github-item": texts.GITHUB_ITEM_ANSWER_LOST,
+  "github-item": texts.PANEL_ITEM_ANSWER_LOST,
   issue: texts.ISSUE_ANSWER_LOST,
   updates: texts.UPDATES_ANSWER_LOST,
   update: texts.UPDATE_ANSWER_LOST,
   usage: texts.USAGE_ANSWER_LOST,
-  "issue-templates": texts.GITHUB_LIST_LOST,
+  "issue-templates": texts.PANEL_HOST_LIST_LOST,
 } as const;
 /** Whether `panel` (the `panel` of an answer's body) is one whose answer is a list or a result, with its own refusal texts. */
 export const isListPanel = (panel: unknown): panel is ListPanel =>
@@ -117,9 +117,9 @@ export const isListPanel = (panel: unknown): panel is ListPanel =>
   panel === "updates" ||
   panel === "update" ||
   panel === "usage";
-/** `refusedText` for a panel's answer, which has no file name the owner knows. */
-export const listRefusedText = (code: number | undefined, panel: ListPanel = "files") =>
-  fill(LIST_REFUSED[panel], { error: reasonOf(code) });
+/** `refusedText` for a panel's answer, which has no file name the owner knows; `hosts` names the code hosts. */
+export const listRefusedText = (hosts: string, code: number | undefined, panel: ListPanel) =>
+  fill(LIST_REFUSED[panel], { error: reasonOf(code), host: hosts });
 
 /** Why a message goes without its file: the copy is gone (`lost`, the file's name), or the relay refused it (`refused`). */
 type Without =
@@ -133,7 +133,7 @@ type Without =
  * becomes a refusal of a panel: no `panel`, and `session: false`, as `#finish` writes it. The text says
  * why (`why`); for a panel's list or result it speaks of that, as `#finish` does, never of `files.json`.
  */
-function withoutFile(item: OutboxItem, why: Without): OutboxItem | undefined {
+function withoutFile(item: OutboxItem, why: Without, hosts: string): OutboxItem | undefined {
   // A body that is no JSON object is replaced by the text alone.
   const body = jsonObject(item.content) ?? {};
   if (body.say === "image") return undefined;
@@ -141,10 +141,10 @@ function withoutFile(item: OutboxItem, why: Without): OutboxItem | undefined {
   const text =
     "lost" in why
       ? isListPanel(panel)
-        ? LIST_LOST[panel]
+        ? fill(LIST_LOST[panel], { host: hosts })
         : lostText(why.lost)
       : isListPanel(panel)
-        ? listRefusedText(why.refused.code, panel)
+        ? listRefusedText(hosts, why.refused.code, panel)
         : refusedText(why.refused.name, why.refused.code);
   const content = JSON.stringify({
     ...rest,
@@ -181,6 +181,8 @@ export interface OutboxOptions {
   /** The blob files; the store's `blobs/` folder by default. */
   blobs?: BlobFiles;
   log: (line: string) => void;
+  /** `ChatContext.hosts`, which the sentences about the hosts' lists name. */
+  hosts: string;
   /** The run of the bot, shared with its `BotReader`: a start read back is of this run (SD 5.8). */
   run: Run;
 }
@@ -359,9 +361,14 @@ export class Outbox {
     }
   }
 
+  /** `refusedText` for a panel's answer, which has no file name the owner knows. */
+  listRefusedText(code: number | undefined, panel: ListPanel): string {
+    return listRefusedText(this.#o.hosts, code, panel);
+  }
+
   /** `withoutFile`, logging an image text it drops (no content: the file's count says enough). */
   #without(item: OutboxItem, why: Without): OutboxItem | undefined {
-    const next = withoutFile(item, why);
+    const next = withoutFile(item, why, this.#o.hosts);
     if (!next) this.#o.log("relay: an image was dropped, its file is lost or was refused");
     return next;
   }

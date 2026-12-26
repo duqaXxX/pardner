@@ -42,6 +42,7 @@ process.exitCode = await run({
   registry: {
     agents: { plain: entry },
     chat: relayChat(),
+    codeHosts: [],
     defaults: { agent: "plain" },
   },
 });

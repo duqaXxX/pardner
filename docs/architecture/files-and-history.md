@@ -74,53 +74,55 @@ agent without `touched` opens the files inside the folder alone). Three paths us
   it asks `sessionPlace` for the folder alone (`startedAt: false`), which reads no session info.
 - **The GitHub panel.** `ChatInbound.panelGithub(about)` reads the pull requests, the issues and the
   commits of the channel's repository (`about.channel`'s folder alone: a thread in the request changes
-  nothing, and a channel whose folder `/unbind` removed gets `PANEL_NO_FOLDER`, a thread's request included). The repository comes from `strictVerdictBy(agent)`: one the agent has not trusted gets
-  `GITHUB_UNTRUSTED` and no process runs in it, a folder in no repository and with no subfolder that holds a `.git`
-  `GITHUB_NO_REMOTE`, an agent with no
-  record of trust `GITHUB_NO_TRUST_RECORD` and a lookup that failed `GITHUB_TRUST_UNREAD`. The repository gh is
-  asked about is the one of `origin` (`git remote get-url origin`, so `url.<base>.insteadOf` applies; read once, 20 seconds): `targetOf` gives
-  `github.com/owner/name` or null (no origin, a host other than github.com, GitHub Enterprise hosts included, a path of other than two parts, or a character outside what an
-  owner (letters, digits, `-`, `_`, not starting with `-`) and a repository (those and `.`, not starting with `-`) hold, which is `GITHUB_NO_REMOTE`), and every gh run names it (`--repo <that>`, or the owner and name in a `gh api` run), so gh
+  nothing, and a channel whose folder `/unbind` removed gets `PANEL_NO_FOLDER`, a thread's request included). The flow (`src/core/flows/host-panel.ts`) asks the code host module that recognises the
+  repository's `origin` ([Code hosts](modules.md#code-hosts)); what follows about `gh` is the GitHub module
+  (`src/code-host/github/`). The repository comes from `strictVerdictBy(agent)`: one the agent has not trusted gets
+  `PANEL_UNTRUSTED` and no process runs in it, a folder in no repository and with no subfolder that holds a `.git`
+  `PANEL_NO_REMOTE`, an agent with no
+  record of trust `PANEL_NO_TRUST_RECORD` and a lookup that failed `PANEL_TRUST_UNREAD`. The repository gh is
+  asked about is the one of `origin` (`git remote get-url origin`, so `url.<base>.insteadOf` applies; read once, within the 20 seconds the repository has for this and its trust lookup): the module's `recognise` gives
+  the repository on github.com or null (no origin, a host other than github.com, GitHub Enterprise hosts included, a path of other than two parts, or a character outside what an
+  owner (letters, digits, `-`, `_`, not starting with `-`) and a repository (those and `.`, not starting with `-`) hold, which is `PANEL_NO_REMOTE`), and every gh run names it (`--repo <that>`, or the owner and name in a `gh api` run), so gh
   never takes a repository of its own (a fork's `upstream`) and the header, the lists and the issue name one. `gh` runs
-  through `runGh` (`src/core/github/gh.ts`): `execFile` with no shell, in the channel's folder (never the
-  repository's top above it), `GH_REPO` and the git redirect variables removed, at most 16 MiB on stdout and
+  through `runGh` (`src/code-host/github/gh.ts`): `execFile` with no shell, in the channel's folder (never the
+  repository's top above it; for a subfolder's repository, in that subfolder's root), `GH_REPO` and the git redirect variables removed, at most 16 MiB on stdout and
   on stderr (the child is killed past it), and killed when `within` ends its 20 seconds. Six gh runs and the git log go at
   once: `gh pr list --repo <target> --state open --limit 50`, three pages of GitHub's REST list `gh api 'repos/<owner>/<name>/issues?state=open&per_page=100&page=<n>' --hostname github.com` (pull requests, which the list holds too, are dropped, the pages are joined with an issue once by number and the first 250 kept, so fewer than 250 when pull requests take slots of the pages; a page that fails leaves the others' issues beside its sentence, the first failed page's), the count `gh api graphql --hostname github.com -f owner=<owner> -f name=<name> -f query=...` (`issues(states: OPEN) { totalCount }`; its failure leaves `openIssues` out and never refuses the panel), the closed issues `gh api 'search/issues?q=repo:<owner>/<name>+is:issue+is:closed&sort=updated&order=desc&per_page=50' --hostname github.com` (a search, since the REST list of closed issues holds the closed pull requests too; read as the REST entries and sorted by `closedAt`, newest first; its failure or refusal leaves `closedIssues` out, adds the error of source `closed` and never refuses the panel; the open pages and this search pass gh a `--jq` filter that keeps what a row reads and cuts each body to 16,000 code points, saying so in `bodyCut`, so a page fits the output cap whatever the texts hold) and `git log -n 30
   --no-show-signature` of the default branch through `runGit` (`origin`'s HEAD, else a local `main` or
   `master`; the ref is written `refs/...` so it is never an option; the branch and the log share one 20
-  seconds, the log having what the branch read left, so the worst case is 20 for `origin` and 20 for the commits, and in a folder with its repositories in subfolders 20 for the walk, 20 for each group of `GIT_CHAINS` (4) candidates' origins and 20 for the commits; a log cut at its 1 MiB cap drops its last, cut line, and one cut before its first newline is `GITHUB_COMMITS_FAILED`). The blob is `{repository, defaultBranch,
+  seconds, the log having what the branch read left. The trust lookup, the read of `origin` and a subfolder's root check share another 20 for each repository (a lookup or a check that never answers is left behind with its refusal), and the look at the channel's folder and the walk that finds whether it has subfolder repositories share 20 of their own, so the worst case is 60: the walk, the repository and the commits. In a folder with its repositories in subfolders it is 20 for the walk, 20 for each group of `GIT_CHAINS` (4) candidates and 20 for the commits; a log cut at its 1 MiB cap drops its last, cut line, and one cut before its first newline is `PANEL_COMMITS_FAILED`). The blob is `{repository, defaultBranch,
   readAt, prs, issues, openIssues?, closedIssues?, commits, errors}`: an issue's `comments` is its count, its `status` (optional) the name of its planning status and its `createdAt` and `closedAt` are GitHub's times as text (empty for an open issue, and when the value is null or no string), `openIssues` GitHub's count of the open issues (left out when the count failed, when a page of the list failed, or when the list has none to show beside its error), `closedIssues` issues of the same shape (`[]` when there are none, left out when they could not be read; with no error of source `closed` either, the bot is of before them), a pull request's checks one of
   `passed`, `failing <n>`, `pending <done>/<total>`, `none`, counted over the newest run of each check (`startedAt`; a status
   context by its `context`, a run by its name and workflow, as `gh pr checks` keeps them), and one run that fails fills `errors` and leaves the others. A
   gh that is missing, signed out (exit 4, or the words of a refused token) or with no GitHub remote refuses
   the whole panel, with the exit code and the first line of stderr for the signed out case and never what
   gh printed on stdout. `panelIssue(about, {title, body, by})` runs `gh issue create --repo <target> --title <title>
-  --body-file -` in the same folder: the title (1 to 256 characters, no control character) is one argument
+  --body-file -` in the same folder: the title (1 to 256 characters, GitHub's limit, which the module declares as `titleLimit`; no control character. The core refuses what no host takes before it looks for the repository, and the found host's own limit after) is one argument
   after `--title`, so a title that begins with `-` is still a title (a gh that could not be started is
   `ISSUE_NOT_STARTED`, a timeout or an unreadable answer `ISSUE_UNCONFIRMED`), and the body goes on stdin ending
   with `Opened from Pardner by <by>`; the answer is the number and address in the last line of stdout. Neither
   an issue's text nor anything gh printed is logged.
   A folder with no `.git` entry in it or above it takes its repository from a direct subfolder. The
   candidates come from `repositoryFolders(folder, 1)` (`src/core/files/listing.ts`), the first 20 in
-  `compareFolders` order; a walk that takes more than 20 seconds is `GITHUB_FOLDER_UNREAD`. One counts when `originOf` accepts it and the entry, not followed (`lstat`), is
+  `compareFolders` order; the look at the channel's folder and the walk share 20 seconds: past them a panel request is `PANEL_ROOT_UNREAD` when the folder itself did not answer and `PANEL_FOLDER_UNREAD` when the walk did not. One counts when `originOf` accepts it and the entry, not followed (`lstat`), is
   the repository's root by device and inode. `panelGithub` resolves all of them, `GIT_CHAINS` at a time,
   answers for the one `about.repository` names or for the first, and adds `selected` and `repositories` to the
   blob. When there are candidates and none counts, the list request and any request that names no repository
-  are refused with the refusal of the first candidate by name that is other than `GITHUB_NO_REMOTE`, and with
-  `GITHUB_NO_REMOTE` when they all are. The commit, item, templates and issue requests resolve the named
+  are refused with the refusal of the first candidate by name that is other than `PANEL_NO_REMOTE`, and with
+  `PANEL_NO_REMOTE` when they all are. The commit, item, templates and issue requests resolve the named
   candidate alone, and one that does not count gets its own refusal. They get
-  `GITHUB_NO_REPOSITORY_NAMED` when a candidate counts and the request names none, and
-  `GITHUB_REPOSITORY_GONE` when the name is no candidate (every name, in a folder that is in a repository) or
-  the entry is no longer the root. There gh runs in the subfolder's repository root. `hasGithubRemote` is true
-  when the folder's own origin resolves or, within 20 seconds for the walk and the candidates together, as soon
-  as one candidate counts.
+  `PANEL_NO_REPOSITORY_NAMED` when a candidate counts and the request names none, and
+  `PANEL_REPOSITORY_GONE` when the name is no candidate (every name, in a folder that is in a repository) or
+  the entry is no longer the root, and `PANEL_ROOT_UNREAD` when that check did not answer in time. There gh runs in the subfolder's repository root. `hasHostedRemote` is true
+  when the folder's own origin resolves (within its repository's 20 seconds) or, within another 20 seconds for
+  the walk and the candidates together, as soon as one candidate counts.
   `ChatInbound.panelIssueTemplates(about)` serves the New issue window (#356): through the same `located` check it
   runs `gh api graphql -f owner=<owner> -f name=<name> -f query=<TEMPLATE_QUERY>` once (the owner and name are
   `target`'s parts, variables of the query and never spliced into it, and `-f` keeps `123` a string), which reads
   `.github/ISSUE_TEMPLATE` on the default branch with each blob's `oid`, `byteSize` and `text` and the bot's
-  `viewerPermission` (GraphQL's `issueTemplates` does not list issue forms). `src/core/github/issue-templates.ts`
+  `viewerPermission` (GraphQL's `issueTemplates` does not list issue forms). `src/code-host/github/issue-templates.ts`
   reduces it to the JSON of `IssueTemplates` (`src/chat/seam.ts`): the files in GitHub's order, `config.yml` apart,
-  each parsed by `src/core/github/yaml-subset.ts` (a subset of YAML, since Node has none: block maps and
+  each parsed by `src/code-host/github/yaml-subset.ts` (a subset of YAML, since Node has none: block maps and
   sequences, plain and quoted scalars, `|` and `>` blocks, one-line flow sequences of scalars; anything else
   refuses that file, which is then not offered). A plain scalar resolves as YAML 1.1 does in Ruby's Psych, which
   GitHub reads templates with: `Yes`, `on`, `no`, `off` and `true` are Booleans, `012` and `0x1f` integers, and a
@@ -130,7 +132,7 @@ agent without `touched` opens the files inside the folder alone). Three paths us
   50 form elements and 16 levels. The blank issue is allowed unless `blank_issues_enabled: false`, and then for
   Write, Maintain and Admin only, marked `maintainersOnly`. `panelIssue` takes `template` and `answers` too:
   it reads the templates again, refuses a file whose `oid` is not the one named (`ISSUE_TEMPLATE_CHANGED`) and a
-  locked one, and for a form `buildBody` (`src/core/github/issue-body.ts`) checks the answers (keys are the
+  locked one, and for a form `buildBody` (`src/code-host/github/issue-body.ts`) checks the answers (keys are the
   index of an answerable element, values of the type of its control, a dropdown's values among its options:
   `ISSUE_ANSWERS_MISMATCH`; a required field or checkbox option with no answer: `ISSUE_ANSWER_REQUIRED`) and writes
   the body as GitHub does. The template's labels the repository has (`gh label list --repo <target> --limit 1000

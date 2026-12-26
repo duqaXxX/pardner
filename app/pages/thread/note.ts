@@ -25,7 +25,7 @@ export interface NoteView {
 /**
  * The note's popover while it is not closed: its field (`edit`, `failed` after a send that did not go), or a note on its way (`saving`, hidden)
  * until the relay places it or refuses it (`edit` again). `shown` is whether the popover is up: a hidden `edit` keeps its text, and one that
- * `waits` is shown again as soon as the head is not under Files or GitHub. `base` is the note the field opened on; `since` the place of the
+ * `waits` is shown again as soon as the head is not `inert` (under a card over the window). `base` is the note the field opened on; `since` the place of the
  * thread's note when it was sent; `name` the outbox item's, once the call answered; `listed` once the outbox named it. `doc` is the field's
  * model of `text`, none until the field was edited.
  */

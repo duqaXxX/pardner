@@ -38,7 +38,7 @@ The functions of this page:
 
 - A click on a thread's summary opens it in the window's right column, at its newest reply and with its task list
   closed.
-- `Close the panel` and Esc close it, and the band under its message goes. A field, a tooltip, an alert and an
+- `Close the thread` and Esc close it, and the band under its message goes. A field, a tooltip, an alert and an
   open popover (the task list, a bot's card, a menu of the composer) take their own Esc first.
 - It also closes when another channel is chosen, when the thread is deleted and when it turns out to be a typed
   word's answer. A reconnection closes it, and what the link reads again brings it back, at its end.
@@ -59,14 +59,14 @@ The functions of this page:
   window, and any number of threads can have one. The first window opens 640 wide and as high as the main window, can be
   made as small as 320 by 400, and is listed in the Window menu. It has no title bar: the traffic lights stand over
   the first row of the thread's head, which is 46 points high, shows the session's title and, in a lighter type, the
-  channel and the bot, and moves the window. In a window of one thread the grip of six dots before the title drags the
-  thread, not the window, to join it to another as a [tab](desktop-thread-tabs.md). The head always has
+  channel and the bot, and moves the window; a cut title shows its tooltip instead. With one thread, the grip of six
+  dots before the title drags it onto another window, as a [tab](desktop-thread-tabs.md). The head always has
   `Go to #channel`: the main window shows the channel at the thread's message, a `Done` thread's too, and the thread
-  keeps its window. In a narrow window the channel and the bot are cut first, then the title; `Go to` cuts a long
-  name. The window's own title, which the Window menu lists, is the session's title, the channel and the bot; a
+  keeps its window. In a narrow window the channel and the bot are cut first, then the title; then `Go to` and the
+  tag take a line below. The window's own title, which the Window menu lists, is the session's title, the channel and the bot; a
   session title longer than 80 characters is cut there.
 - The window does what the column does: the head with its status and note, the replies, requests, the activity row with Stop and
-  its tasks, and [the composer](desktop-composer.md). Its head has no magnifier and no close button. Its `…`
+  its tasks, and [the composer](desktop-composer.md). Its head has no magnifier, no Files or GitHub icon and no close button. Its `…`
   menu is always there: `Status` for a session, `Attach`, then `Delete Thread…` when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
   window opened from it (a reply, a table, a file, the composer) opens on its screen.
 - A new thread window opens at the size and on the screen of the thread window you used last, 20 points down and right
@@ -119,16 +119,22 @@ The functions of this page:
 
 ### Details
 
-- The head holds the session's title on one line, once the bot has sent one.
-- Its `…` button (`Thread actions`) offers, for a session, [`Status`](#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done),
-  then [`Detach`](#the-electron-app-gives-a-thread-a-window-of-its-own) and, when a
-  device of the person wrote the opening message, `Delete Thread…`. Before it stands the `ⓘ` of [the thread's note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread),
-  once the app holds the opening message, before the `ⓘ` the status tag of a `To verify`, `To publish` or `Done` thread (in the right column with the panel selector the tag ends the title's line under it), and before them the magnifier `Search in this thread`, which opens
-  [the thread's own search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel).
-- Under them stands the bot's session line, with 12 points of room under it, in the bot's order: the model, the branch with its lines added and
-  removed, `Context N%` with a bar, the tokens. The same line is its tooltip. The folder the bot writes at the end of
-  its line is in neither, since the channel's header names it; a line with no context, no tokens and no git part is
-  shown whole, as its last part cannot be told from the model or the branch.
+- The head has two rows. The first holds the session's title on one line, once the bot has sent one, cut to fit
+  and whole in its tooltip, then buttons named by their tooltips: the tag of a status but `Active`, the magnifier of
+  [the thread's search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel), the pencil of [the note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread), `Session details`, in the main
+  window's column the icons of [Files](desktop-files.md) and [GitHub](desktop-github.md), `…` and close. A row with
+  no room puts the tag and the board's `Go to` below it.
+- `…` (`Thread actions`) offers, for a session, `Status`,
+  then [`Detach`](#the-electron-app-gives-a-thread-a-window-of-its-own) and, when a device of the person wrote the
+  opening message, `Delete Thread…`.
+- The Files or GitHub icon shows that view under the head, and reads as pressed. A second press goes back to the
+  conversation, as does the magnifier, opening its search.
+- The second row is the bot's session line, with 12 points of room under it, in the bot's order: the mode, the model,
+  the branch, `Context N%` with a bar, the tokens. The row is its own tooltip. The lines added and removed stand
+  beside the branch unless both are zero.
+- `Session details` (`ⓘ`) lists `Advisor`, `Effort` and `Folder`, each when known, and has no button with none. The
+  folder is the one the bot writes at the end of its line. A line with no context, tokens or git part is shown whole
+  on the row, as its last part cannot be told from the model or the branch.
 - The mode mark of the data (`⏸ plan mode on`, `⏸ plan mode on, then ⚡ bypass permissions on`, `⚡ bypass permissions on`) comes from the thread's `settings` while they
   are newer than the session line, so it moves when the bot says plan mode was lost; after a turn's end has written a
   newer line, it is the one that line holds.
@@ -138,11 +144,10 @@ The functions of this page:
 - The model and the effort are drawn from the thread's `settings` too while those are newer than the session line, so a new thread shows
   them before its first turn ends and `/model` or `/effort` show at once, by the name in the bot's model list (a model the list
   does not hold keeps the name the last line gave, and shows as its value where there is none). A model or an effort that the settings leave at `default` is the line's, which names what ran. Once a
-  turn's end has written a newer line, it is the one that line holds. The context, the tokens and the branch come only from the line. The mode mark, the model, the advisor, the effort and the tokens are in bold, and the rest of the line in the muted colour, apart from the branch's added and removed counts.
+  turn's end has written a newer line, it is the one that line holds. The context, the tokens and the branch come only from the line. The mode mark, the model and the tokens are in bold, and the rest of the row in the muted colour, apart from the branch's added and removed counts.
 - For a bot whose account has no plan, `API · $X.XX this session` follows.
-- `advisor <model>` follows the model while the thread runs with an advisor. It is read from the thread's `settings` and
-  shown once, by the name in the bot's model list. A thread set to
-  `Off` shows none. An advisor that ranks below the session's model is shown although Claude Code does not attach it.
+- The advisor comes from the thread's `settings`, by the name in the bot's model list; `Off` lists none. One that ranks
+  below the session's model is listed although Claude Code does not attach it.
 - The title, the `settings`, the session line and the cost each come from the newest
   [field message](../architecture/field-messages.md#a-threads-field-messages) of the thread's bot, which the app holds whenever
   it holds the opening message, so they do not depend on how much of the thread is loaded. A value with no readable
@@ -153,11 +158,11 @@ The functions of this page:
 - Test suite: `test/desktop/thread/note.window.ts`, `test/desktop/thread/note-column.window.ts`, `test/desktop/thread/note.test.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/desktop/reading/thread-fields-link.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: not run yet: write a note on a thread from one Mac with the bot off, then open the thread on a second Mac and click its `ⓘ`: the field shows the same text
+- By hand: not run yet: write a note on a thread from one Mac with the bot off, then open the thread on a second Mac and click its pencil: the field shows the same text
 
 ### Details
 
-- A thread has one note of up to 500 characters, or none. An `ⓘ` (`Note`) stands in the thread's head, with a note or
+- A thread has one note of up to 500 characters, or none. A pencil (`Note`) stands in the thread's head, with a note or
   without one, and opens the note in a field under it. The field has no `Save` or `Cancel`.
 - The field is the composer's, with the composer's formatting row under it: bold (`⌘B`), italic (`⌘I`),
   strikethrough, paragraph style, link, the two lists, quote, code and code block. It has no attachments, mentions,
@@ -166,7 +171,7 @@ The functions of this page:
   out its empty lines, list items and quote lines, the empty lines at the end of a code block that ends the note and
   the spaces at the end of a line outside a code block. A note that would not read back even without them is sent as
   typed.
-- The note is saved when you leave the field: a click outside, the `ⓘ` again, the focus moving out of the popover
+- The note is saved when you leave the field: a click outside, the pencil again, the focus moving out of the popover
   (Tab first goes through the formatting row), another window or app coming to the front, `Cmd+Enter`, or another
   thread opened in its place. The paragraph menu and the link's address are part of the popover and save nothing. An
   unchanged field sends nothing, and neither does one whose text as sent is the note already saved. An emptied one
@@ -183,15 +188,14 @@ The functions of this page:
   field, or `The note was removed while you were editing.`, with `Use theirs` and `Keep mine`. A text that was changed
   stays in the field and is not saved by leaving it: `Keep mine` saves it over the other note and `Use theirs`
   discards it.
-- The field closes as the note is sent. This Mac shows the sent text meanwhile, offline too: the `ⓘ` opens the field
+- The field closes as the note is sent. This Mac shows the sent text meanwhile, offline too: the pencil opens the field
   on it.
 - A note that cannot be sent, or that the relay refuses, comes back in the field under `Not saved.`, without taking the
-  keyboard; with Files or GitHub over the thread, it comes back when the thread does. Leaving it untouched hides it
-  behind a dot on the `ⓘ` and sends nothing. `Cmd+Enter` sends it again, and so does changing the text and leaving.
-- A field kept open by its own line (too long, or another note saved meanwhile) is hidden while Files, GitHub, a file or a GitHub item opened over the window covers
-  the thread, and is there again, with what was typed, when the thread is. A click that opens one of them is a click
-  outside, so a field that can be saved is saved and closed first.
-- While the newest note cannot be read on this Mac, the thread has no `ⓘ` there; a field already open says
+  keyboard. Leaving it untouched hides it behind a dot on the pencil and sends nothing. `Cmd+Enter` sends it again, and so does changing the text and leaving.
+- A field kept open by its own line (too long, or another note saved meanwhile) stays over Files and GitHub, and
+  hides under a file or a GitHub item opened over the window. A click that opens one of these is a click outside, so
+  a field that can be saved is saved and closed first.
+- While the newest note cannot be read on this Mac, the thread has no pencil there; a field already open says
   `A newer note cannot be read on this device.` and is not saved.
 - The note is no message of the thread: it draws no row and counts as no reply.
 
@@ -401,7 +405,8 @@ The functions of this page:
   [iPhone app](iphone-app.md#the-iphone-app-shows-a-channel-and-a-thread-and-writes-and-stops-there) shows the same view
   in its thread screen. The step of an agent's end or reply, the
   `Resumed` step and the steps of a typed word's answer in the conversation do not open it.
-- The head keeps its tabs and buttons. In place of the thread's title and session line it has `‹`, then
+- The head keeps its buttons. In place of the thread's title and session line it has, unless Files or GitHub is shown,
+  `‹`, then
   `<type> · <task>` (the type, or `Agent`), then one line with `Status` (with a spinner while the agent runs), `Model`,
   `Effort`, `Duration`, the tokens and the calls, and `Details`, which opens `Agent type`, `Start`, `End` and `Folder`.
   Each value shows only when it is known.
@@ -411,7 +416,7 @@ The functions of this page:
 - `Copy report` (for a finished agent) and `Save transcript…` stand at the foot, where the thread has its activity row
   and composer. `Save transcript…` writes what the view shows as a Markdown file named after the agent and its task.
 - `‹` goes back one level: to the agent that started this one, else to the thread, with its scroll and open folds as
-  they were. Esc does the same while you are in the view. An agent that the agent started opens from its step, when the
+  they were. Esc does the same from anywhere in the panel. An agent that the agent started opens from its step, when the
   run's record names it; going back to its parent reads the parent's transcript again from the start.
 - A blue dot on `‹` marks a reply in the thread that you have not read, once the session is at rest, as the dots of the
   channels and the board do. While the session waits for your answer, a bar

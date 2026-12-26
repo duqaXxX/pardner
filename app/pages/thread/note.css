@@ -1,4 +1,4 @@
-/* The note's popover under the head's `ⓘ`, toward the column's start, flipped where it does not fit. Its text can be selected, the head's
+/* The note's popover under the head's note button, toward the column's start, flipped where it does not fit. Its text can be selected, the head's
    cannot. */
 .pd-note-popover {
   position-area: block-end span-inline-start;
@@ -9,7 +9,7 @@
   user-select: text;
 }
 
-/* A note that did not go waits behind the ⓘ. */
+/* A note that did not go waits behind its button. */
 .pd-button[data-note-failed] {
   position: relative;
 }

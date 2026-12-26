@@ -1,7 +1,8 @@
 /** The checks of a pull request, read from gh's `statusCheckRollup`, for the panel's row and the item's card. */
+import type { Check, Checks } from "../seam.ts";
 import { object, text } from "./read.ts";
 
-export const FAILED = new Set([
+const FAILED = new Set([
   "FAILURE",
   "ERROR",
   "TIMED_OUT",
@@ -9,7 +10,7 @@ export const FAILED = new Set([
   "STARTUP_FAILURE",
   "ACTION_REQUIRED",
 ]);
-export const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
 /**
  * The newest run of each check, as `gh pr checks` keeps them (cli/cli `pkg/cmd/pr/checks/aggregate.go`,
@@ -33,7 +34,23 @@ export function newestRuns(rollup: readonly unknown[]): Record<string, unknown>[
 }
 
 /** A check's state in GitHub's words: a status context has a `state`; a check run is done when it has a `conclusion`. */
-export function rawState(check: Record<string, unknown>): string {
+function rawState(check: Record<string, unknown>): string {
   if (check.__typename === "StatusContext") return text(check.state);
   return text(check.status) === "COMPLETED" ? text(check.conclusion) : "PENDING";
+}
+
+/** The state of one check of the rollup, as the contract names it. */
+export function checkStateOf(check: Record<string, unknown>): Check["state"] {
+  const raw = rawState(check);
+  if (FAILED.has(raw)) return "fail";
+  if (!PASSED.has(raw)) return "pending";
+  return raw === "SKIPPED" ? "skipped" : raw === "NEUTRAL" ? "neutral" : "pass";
+}
+
+/** A pull request's checks from gh's `statusCheckRollup`, counted over the newest run of each. */
+export function countChecks(rollup: unknown): Checks {
+  const states = (Array.isArray(rollup) ? newestRuns(rollup) : []).map(checkStateOf);
+  const failing = states.filter((state) => state === "fail").length;
+  const pending = states.filter((state) => state === "pending").length;
+  return { failing, pending, passed: states.length - failing - pending, all: states.length };
 }

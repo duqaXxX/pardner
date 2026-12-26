@@ -25,13 +25,16 @@ export type Fact =
   | {
       readonly is: "branch";
       readonly name: string;
-      readonly added: number;
-      readonly removed: number;
+      /** Both absent, no counts are drawn. */
+      readonly added?: number;
+      readonly removed?: number;
     }
   | { readonly is: "context"; readonly percent: number };
 
 export interface SessionFacts {
   readonly parts: readonly Fact[];
+  /** Each part as `text` writes it, in the order of `parts`. */
+  readonly written: readonly string[];
   /** The whole line marked as the row draws it, each part as its own (the branch as code): the row's tooltip. */
   readonly text: string;
   /** Where the right side of the row starts: the context or the tokens, with what the bot wrote after them. */
@@ -59,7 +62,8 @@ function changes(part: string) {
 }
 
 // The mode mark and the effort, which the turn-end message writes around the model.
-const ASIDES = ["⚡ ", "⏸ ", "effort "];
+const EFFORT = "effort ";
+const ASIDES = ["⚡ ", "⏸ ", EFFORT];
 const MARKS = ["⚡ ", "⏸ "];
 const ADVISOR = "advisor ";
 
@@ -163,7 +167,7 @@ export function sessionFacts(
       text = pinned?.model ?? text;
       parts.push({ is: "model", text });
     } else {
-      const effort = part.startsWith("effort ");
+      const effort = part.startsWith(EFFORT);
       if (effort) {
         efforted = true;
         text = pinned?.effort ?? text;
@@ -195,8 +199,46 @@ export function sessionFacts(
     parts.splice(at, 0, { is: "advisor", text });
     written.splice(at, 0, text);
   }
+  return factsOf(parts, written);
+}
+
+function factsOf(parts: readonly Fact[], written: readonly string[]): SessionFacts {
   const right = parts.findIndex((part) => part.is === "context" || part.is === "tokens");
-  return { parts, text: written.join(SEPARATOR), firstRight: right < 0 ? undefined : right };
+  const firstRight = right < 0 ? undefined : right;
+  return { parts, written, text: written.join(SEPARATOR), firstRight };
+}
+
+/** What the desktop head draws of a thread's facts (#618, decision 14): the row, and what stands in the session details. */
+export interface HeadFacts {
+  /** Undefined when nothing is left for it. */
+  readonly row: SessionFacts | undefined;
+  /** The value alone, without the word that leads it on the line. */
+  readonly advisor: string | undefined;
+  readonly effort: string | undefined;
+}
+
+/**
+ * `facts` for the desktop head: the advisor and the effort leave the row for the session details, and the branch keeps its counts only
+ * when they are not zero; a part with no name and no count is no part.
+ */
+export function headFacts(facts: SessionFacts | undefined): HeadFacts {
+  const parts: Fact[] = [];
+  const written: string[] = [];
+  let advisor: string | undefined;
+  let effort: string | undefined;
+  for (const [at, part] of (facts?.parts ?? []).entries()) {
+    if (part.is === "advisor") advisor = part.text.slice(ADVISOR.length);
+    else if (part.is === "effort") effort = part.text.slice(EFFORT.length);
+    else if (part.is === "branch" && !part.added && !part.removed) {
+      if (part.name === "") continue;
+      parts.push({ is: "branch", name: part.name });
+      written.push(part.name);
+    } else {
+      parts.push(part);
+      written.push(facts?.written[at] ?? "");
+    }
+  }
+  return { row: parts.length > 0 ? factsOf(parts, written) : undefined, advisor, effort };
 }
 
 /** The context or the tokens as the bot writes them: after the last of the two, its line has only the folder left. */
@@ -212,6 +254,13 @@ function withoutFolder(session: string): string {
   if (last < 0)
     last = parts.findLastIndex((part) => part === "git not trusted" || changes(part) !== undefined);
   return last < 0 ? session : parts.slice(0, last + 1).join(SEPARATOR);
+}
+
+/** The folder the bot's line ends with, marked as a path; none where `withoutFolder` cannot tell it apart. */
+export function sessionFolder(session: string | undefined): string | undefined {
+  if (!session) return undefined;
+  const rest = session.slice(withoutFolder(session).length + SEPARATOR.length);
+  return rest === "" ? undefined : shown(rest);
 }
 
 /**

@@ -24,12 +24,14 @@ The functions of this page:
 
 ### Details
 
-- `Files on the bot machine` in the channel's header shows the panel in place of the open thread, and goes back to
-  it. With a thread open the column's head switches between `Thread`, `Files` and, where offered,
-  [`GitHub`](desktop-github.md); `Close the panel` and Esc close the panel and the thread.
+- `Files on the bot machine`, in the channel's header and in the head of the main window's column, shows the panel,
+  and a second press closes it. With a thread open the panel takes the thread's place under its head, whose title and
+  data stay; the second press goes back to the conversation, and `Close the thread` and Esc close the panel and the
+  thread. With no thread the head is `Files`, the icons and `Close the panel`. A thread's own window has no panel.
 - The panel asks the open thread's bot, else the channel's first, and never on a timer: the first time it shows a
   place, when the channel, thread or bot changes, and at `Refresh`.
-- Its head names the repository, else the folder, the bot's machine and the branch, and how old the list is.
+- Under the column's head the panel names the repository, else the folder, the bot's machine and the branch, and how
+  old the list is, with `Refresh` at the right.
 - Folders come first and start closed. `Filter files` keeps the files whose path holds what is typed, in any case,
   with their folders open.
 - A changed file reads `Changed`, or `Changed in this thread` in a thread. A list the bot cut says so under its last

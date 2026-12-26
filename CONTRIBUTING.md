@@ -134,20 +134,24 @@ there yet. `test/imports.test.ts` fails when the core imports a module, when a m
 another module (of its layer or the other), when anything but `src/daemon.ts` imports
 `src/registry.ts`, when anything but `src/main.ts` imports `src/daemon.ts`, when anything imports
 `src/main.ts`, when a chat provider imports anything of the core but its port, when the host layer
-(`src/host/`) and the three layers import each other, and when a package is imported by a module
+(`src/host/`) and the three layers import each other, when a code host (`src/code-host/`) imports
+another layer or the core, and when a package is imported by a module
 (or the host layer) that does not list it; it also fails on an `import()` whose specifier is not a literal and on `createRequire`, which it cannot
 read. A new module adds its package to `LIBRARIES` in that test. `test/vocabulary.test.ts` fails on
-an identifier or a string outside the module directories under `src/agent/` and `src/chat/` and
-`src/registry.ts` that names an agent or a chat: the name of each module directory is one of the
+an identifier or a string outside the module directories under `src/agent/`, `src/chat/` and
+`src/code-host/` and `src/registry.ts` that names an agent, a chat or a code host (the names of
+GitHub that messages already carry are listed in the test): the name of each module directory is one of the
 words, read from the disk, so a module's own words stay in its directory and a text of the core
 takes the module's name from `AgentBackend.name` or `ChatProvider.name`. A new module declares
 the words only it has (its library, what it calls things, the names of its API) as `words` on its
-entry, a required field, in a `words.ts` of its directory.
+entry, a required field, in a `words.ts` of its directory (a code host declares them as
+`moduleWords`, in its `module.ts`).
 
 ## Checks
 
 The daemon is TypeScript, in three layers: `src/agent/` (the Claude back end), `src/core/` and
-`src/chat/` (the relay chat provider), with `src/registry.ts` and `src/daemon.ts` joining them
+`src/chat/` (the relay chat provider), with the code hosts in `src/code-host/` (a contract and the
+GitHub module) and `src/registry.ts` and `src/daemon.ts` joining them
 (`src/main.ts` is the entry: it checks the Node and loads `src/daemon.ts`).
 `src/relay-link/` is the one dial to a relay, TLS 1.3 with the relay's key pinned, which the relay chat
 and the Electron app's link both use.

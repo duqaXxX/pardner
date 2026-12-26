@@ -8,9 +8,9 @@ import type { HostApi } from "../../../host-interface.ts";
 import { viewerName } from "../../../viewer-name.ts";
 import { Avatar } from "../../shared/avatar.tsx";
 import { Button } from "../../shared/components/button.tsx";
+import { CloseButton } from "../../shared/components/close-button.tsx";
 import { Dialog } from "../../shared/components/dialog.tsx";
 import { byteSize } from "../../shared/files/rules.ts";
-import { Cross } from "../../shared/icons.tsx";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
 import { NOT_SAVED_FILE } from "../../shared/sentences.ts";
@@ -133,16 +133,7 @@ export function FileViewer({
           {header.read !== undefined && <div className="pd-viewer-read">{header.read}</div>}
           {header.note !== undefined && <div className="pd-viewer-note">{header.note}</div>}
         </div>
-        {onClose && (
-          <Button
-            kind="icon"
-            aria-label="Close the viewer"
-            title="Close the viewer"
-            onClick={onClose}
-          >
-            <Cross size={13} stroke={1.8} />
-          </Button>
-        )}
+        {onClose && <CloseButton label="Close the viewer" onClose={onClose} />}
       </div>
       <div className="pd-viewer-body" data-picture={content?.is === "image" || undefined}>
         {status && (

@@ -1,6 +1,6 @@
 /**
- * The main window's side column in a window (P8 plan 4, "The side column"), with the buttons of the header:
- * real mouse and
+ * The main window's side column in a window (P8 plan 4, "The side column"), with the icons of its head (#618, decision 14) and the
+ * buttons of the channel's header: real mouse and
  * keys. The Files and GitHub panels and the viewer's card are stand-ins (`window/pages/side.tsx`); the column's own rules are `side.test.ts`'s.
  * Synthetic content.
  */
@@ -10,10 +10,11 @@ import type { DraftState, Prefs } from "../../../app/host-interface.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
-import { Deck, ONE, ONE_ID } from "../requests/deck.ts";
+import { BOT as DECK_BOT, Deck, ONE, ONE_ID } from "../requests/deck.ts";
 import { ask, bash, CARD, focusCard, key, sent } from "../requests/page.ts";
 import { count, rect } from "../rows/page.ts";
-import { BOB, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { BOB, BOT, keyOf, type Ref, task } from "../rows/session.ts";
+import { computed } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import {
@@ -38,13 +39,23 @@ before(async () => {
 after(() => page.close());
 
 const PANEL = "#pd-panel";
-const CELL = `${PANEL} [data-side]:not([inert])`;
+const CELL = `${PANEL} [data-side]:not(:has(> .pd-thread-body[inert]))`;
 const THREAD = `${PANEL} [data-side="thread"]`;
+const BODY = `${THREAD} .pd-thread-body`;
+/** The column's one head: the open thread's, or the view's own. */
+const HEAD = `${PANEL} .pd-thread-head`;
+const TITLE = `${HEAD} .pd-thread-title`;
+/** The head's icon of a view. */
+const ICON = (view: "files" | "github") => `${HEAD} [data-view="${view}"]`;
 const LIST = `${THREAD} .pd-list`;
 const FIELD = `${THREAD} .pd-composer-field [contenteditable]`;
 const FILES = '.pd-channel-header [aria-label="Files on the bot machine"]';
 const GITHUB = '.pd-channel-header [aria-label="GitHub pull requests, issues and commits"]';
-const CLOSE = `${CELL} [aria-label="Close the panel"]`;
+/** The close button of a thread's head, and of a view with no thread. */
+const CLOSE_THREAD = `${HEAD} [aria-label="Close the thread"]`;
+const CLOSE_VIEW = `${HEAD} [aria-label="Close the panel"]`;
+const FILES_LABEL = "Files on the bot machine";
+const GITHUB_LABEL = "GitHub pull requests, issues and commits";
 const ENTRY = '[data-nav="board:"]';
 // After the talk's own channel by id, so that adding it does not move the window to it.
 const OTHER = "ee".repeat(32);
@@ -77,22 +88,12 @@ const drawn = () =>
 const showing = (side: string | null) =>
   waitFor(`the column draws ${side}`, async () => (await drawn()) === side);
 
-/** The selector's entries of the cell drawn, and the chosen one. */
-const entries = () =>
-  page.eval<string[]>(
-    `[...document.querySelectorAll(${literal(`${CELL} .pd-selector button`)})].map((e) => e.textContent)`,
+/** The head's view icons, in order, each with whether it is pressed. */
+const icons = () =>
+  page.eval<[string, string | null][]>(
+    `[...document.querySelectorAll(${literal(`${HEAD} [data-view]`)})].map((e) => [e.dataset.view, e.ariaPressed])`,
   );
-const picked = () =>
-  page.eval<string | null>(
-    `document.querySelector(${literal(`${CELL} .pd-selector [aria-pressed="true"]`)})?.textContent ?? null`,
-  );
-/** Clicks the selector's entry `title` of the cell drawn. */
-async function pick(title: string) {
-  await page.eval(
-    `void [...document.querySelectorAll(${literal(`${CELL} .pd-selector button`)})].forEach((b) => b.dataset.pick = b.textContent)`,
-  );
-  await page.click(`${CELL} .pd-selector [data-pick="${title}"]`);
-}
+const titled = () => page.eval<string>(`document.querySelector(${literal(TITLE)}).textContent`);
 
 /** The name of the header's status filter, an icon. */
 const FILTER = "Status: Active, To verify, To publish";
@@ -148,13 +149,16 @@ async function openThread(ref: Ref) {
 
 test("the Files button shows its panel and closes it, and goes back to the thread when one is open", async () => {
   const talk = new Talk();
+  talk.say("title", "Fix the turn-end message");
   await open(talk);
-  assert.deepEqual(await buttons(), [FILTER, "Files on the bot machine", "Channel actions"]);
+  assert.deepEqual(await buttons(), [FILTER, FILES_LABEL, "Channel actions"]);
   assert.equal(await page.style(FILES, "app-region"), "no-drag");
   assert.equal(await count(page, PANEL), 0);
   await page.click(FILES);
   await showing("files");
-  assert.deepEqual(await entries(), ["Files"]);
+  // With no thread the title is the view's name.
+  assert.equal(await titled(), "Files");
+  assert.deepEqual(await icons(), [["files", "true"]]);
   assert.equal(await page.eval(`document.querySelector('${FILES}').ariaPressed`), "true");
   assert.deepEqual(
     await page.eval(`({ ...document.querySelector("${CELL} .pd-panel-body").dataset })`),
@@ -164,12 +168,11 @@ test("the Files button shows its panel and closes it, and goes back to the threa
   await showing(null);
   assert.equal(await page.eval(`document.querySelector('${FILES}').ariaPressed`), "false");
   await openThread(talk.prompt);
-  assert.deepEqual(await entries(), ["Thread", "Files"]);
-  assert.equal(await picked(), "Thread");
+  assert.deepEqual(await icons(), [["files", "false"]]);
   await page.click(FILES);
   await showing("files");
-  assert.deepEqual(await entries(), ["Thread", "Files"]);
-  assert.equal(await picked(), "Files");
+  assert.deepEqual(await icons(), [["files", "true"]]);
+  assert.equal(await titled(), "Fix the turn-end message", "the title stays");
   assert.equal(
     await page.eval(`document.querySelector("${CELL} .pd-panel-body").dataset.thread`),
     keyOf(talk.prompt),
@@ -178,21 +181,19 @@ test("the Files button shows its panel and closes it, and goes back to the threa
   await showing("thread");
 });
 
-test("the GitHub button, entry and panel are there while the setting is on and the folder has a GitHub remote", async () => {
+test("the GitHub button, icon and panel are there while the setting is on and the folder has a GitHub remote", async () => {
   const talk = new Talk();
   state(talk, false);
   await open(talk);
-  assert.deepEqual(await buttons(), [FILTER, "Files on the bot machine", "Channel actions"]);
+  assert.deepEqual(await buttons(), [FILTER, FILES_LABEL, "Channel actions"]);
   await arrives(talk, () => state(talk, true));
   await page.until(has(GITHUB));
-  assert.deepEqual(await buttons(), [
-    FILTER,
-    "Files on the bot machine",
-    "GitHub pull requests, issues and commits",
-    "Channel actions",
-  ]);
+  assert.deepEqual(await buttons(), [FILTER, FILES_LABEL, GITHUB_LABEL, "Channel actions"]);
   await openThread(talk.prompt);
-  assert.deepEqual(await entries(), ["Thread", "Files", "GitHub"]);
+  assert.deepEqual(await icons(), [
+    ["files", "false"],
+    ["github", "false"],
+  ]);
   await page.click(GITHUB);
   await showing("github");
   // The setting turned off while it shows closes the column, and on brings it back.
@@ -206,17 +207,117 @@ test("the GitHub button, entry and panel are there while the setting is on and t
   assert.equal(await count(page, GITHUB), 0);
   await page.click(FILES);
   await showing("files");
-  assert.deepEqual(await entries(), ["Thread", "Files"]);
+  assert.deepEqual(await icons(), [["files", "true"]]);
   await arrives(talk, () => state(talk, true));
-  await pick("GitHub");
+  await page.until(has(ICON("github")));
+  await page.click(ICON("github"));
   await showing("github");
   await page.click(GITHUB);
   await showing("thread");
 });
 
+// MARK: the head's icons (#618, decision 14)
+// In a window: real presses and keys, the focus they leave and the pressed look. Which side a press leads to is `side.test.ts`'s.
+
+/** The names and tooltips of the head's buttons, left to right. */
+const headButtons = () =>
+  page.eval<[string, string][]>(
+    `[...document.querySelectorAll(${literal(`${HEAD} .pd-thread-buttons > .pd-head-group > button`)})].map((e) => [e.ariaLabel, e.title])`,
+  );
+/** Each name with the same words as its tooltip. */
+const named = (...labels: string[]) => labels.map((label) => [label, label]);
+
+test("Files and GitHub open and close from the head's icons, by pointer and keyboard, the shown one marked, and no selector is left", async () => {
+  const talk = new Talk();
+  talk.say("title", "Fix the turn-end message");
+  state(talk, true);
+  await open(talk);
+  await openThread(talk.prompt);
+  assert.equal(await count(page, `${PANEL} .pd-selector`), 0);
+  assert.deepEqual(
+    await headButtons(),
+    named(
+      "Search in this thread",
+      "Note",
+      FILES_LABEL,
+      GITHUB_LABEL,
+      "Thread actions",
+      "Close the thread",
+    ),
+  );
+  assert.equal(await page.style(ICON("files"), "cursor"), "pointer");
+  const idle = await page.style(ICON("files"), "background-color");
+  await page.click(ICON("files"));
+  await showing("files");
+  assert.equal(await count(page, `${PANEL} .pd-selector`), 0);
+  assert.deepEqual(await icons(), [
+    ["files", "true"],
+    ["github", "false"],
+  ]);
+  const colour = (name: string, property: string) =>
+    computed(page, property, `var(--color-${name})`);
+  assert.equal(
+    await page.style(ICON("files"), "background-color"),
+    await colour("brand-soft", "background-color"),
+  );
+  assert.equal(await page.style(ICON("files"), "color"), await colour("brand-text", "color"));
+  assert.notEqual(await page.style(ICON("files"), "background-color"), idle);
+  assert.equal(await page.style(ICON("github"), "background-color"), idle);
+  // The other view's icon takes its place, and its own goes back to the conversation.
+  await page.click(ICON("github"));
+  await showing("github");
+  assert.deepEqual(await icons(), [
+    ["files", "false"],
+    ["github", "true"],
+  ]);
+  assert.equal(await titled(), "Fix the turn-end message");
+  await page.click(ICON("github"));
+  await showing("thread");
+
+  // By the keyboard: the icon keeps the focus, so a second Return goes back.
+  for (const pressed of ["Enter", "Space"]) {
+    await page.eval(`void document.querySelector(${literal(ICON("files"))}).focus()`);
+    await key(page, pressed);
+    await showing("files");
+    await key(page, pressed);
+    await showing("thread");
+  }
+});
+
+test("with no thread open the head is the view's name, its icons and close, and the pressed icon closes the column", async () => {
+  const talk = new Talk();
+  state(talk, true);
+  await open(talk);
+  await page.click(GITHUB);
+  await showing("github");
+  assert.equal(await titled(), "GitHub");
+  assert.deepEqual(await headButtons(), named(FILES_LABEL, GITHUB_LABEL, "Close the panel"));
+  assert.equal(await count(page, `${HEAD} .pd-session`), 0);
+  await page.click(ICON("files"));
+  await showing("files");
+  assert.equal(await titled(), "Files");
+  await page.eval(`void document.querySelector(${literal(ICON("files"))}).focus()`);
+  await key(page, "Enter");
+  await showing(null);
+});
+
+test("the search of the thread, pressed over Files, goes back to the conversation with its field", async () => {
+  const talk = new Talk();
+  await open(talk);
+  await openThread(talk.prompt);
+  await page.click(ICON("files"));
+  await showing("files");
+  await page.click(`${HEAD} [aria-label="Search in this thread"]`);
+  await showing("thread");
+  await page.until(has(`${THREAD} .pd-thread-search`));
+  await page.until(
+    `document.activeElement?.closest(${literal(`${THREAD} .pd-thread-search`)}) !== null`,
+  );
+});
+
 // MARK: the thread under a panel
 
-test("the thread stays mounted under a panel, hidden and inert, and comes back as it was", async () => {
+test("the thread stays mounted under a panel, hidden and inert, its head over it, and comes back as it was", async () => {
   const talk = long();
   await open(talk);
   await openThread(talk.prompt);
@@ -229,24 +330,27 @@ test("the thread stays mounted under a panel, hidden and inert, and comes back a
   const place = () => page.eval<number>(`document.querySelector('${LIST}').scrollTop`);
   const top = await place();
   await page.eval(`void (document.querySelector('${LIST}').dataset.kept = "yes")`);
-  await pick("Files");
+  const head = await rect(page, HEAD);
+  await page.click(ICON("files"));
   await showing("files");
-  assert.equal(await page.eval(`document.querySelector('${THREAD}').inert`), true);
-  assert.equal(await page.style(THREAD, "visibility"), "hidden");
-  // The two share one cell: the panel is drawn where the thread is.
-  assert.deepEqual(await rect(page, CELL), await rect(page, THREAD));
+  assert.equal(await page.eval(`document.querySelector('${BODY}').inert`), true);
+  assert.equal(await page.style(BODY, "visibility"), "hidden");
+  // The head stays where it was, and the panel is drawn under it, where the thread's replies are.
+  assert.deepEqual(await rect(page, HEAD), head);
+  assert.equal(await page.style(HEAD, "visibility"), "visible");
+  assert.deepEqual(await rect(page, CELL), await rect(page, BODY));
   await arrives(talk, () => talk.text("a reply while it is hidden"));
-  await pick("Thread");
+  await page.click(ICON("files"));
   await showing("thread");
   assert.equal(await page.eval(`document.querySelector('${LIST}').dataset.kept`), "yes");
   assert.equal(await place(), top);
-  assert.equal(await page.style(THREAD, "visibility"), "visible");
+  assert.equal(await page.style(BODY, "visibility"), "visible");
 });
 
 const typed = () => page.eval<string>(`document.querySelector('${FIELD}').textContent`);
 /** A press of the header's Files button that moves no focus, as VoiceOver's or a shortcut's would. */
 const toggle = () => page.eval(`void document.querySelector('${FILES}').click()`);
-const within = () => page.eval<boolean>(`document.activeElement?.closest('${THREAD}') !== null`);
+const within = () => page.eval<boolean>(`document.activeElement?.closest('${BODY}') !== null`);
 
 test("the hidden composer loses the keyboard, Tab does not reach it, and it has it back on return", async () => {
   const talk = new Talk();
@@ -328,11 +432,11 @@ test("the thread is marked read while the column draws it, never under a panel o
   await openThread(talk.prompt);
   await waitFor("the first mark", async () => (await mark(talk)) !== undefined);
   const first = (await mark(talk)) as number;
-  await pick("Files");
+  await page.click(ICON("files"));
   await showing("files");
   await arrives(talk, () => talk.answer("two"));
   assert.equal(await mark(talk), first, "under the Files panel");
-  await pick("Thread");
+  await page.click(ICON("files"));
   await showing("thread");
   await waitFor("read on return", async () => ((await mark(talk)) as number) > first);
   const second = (await mark(talk)) as number;
@@ -366,17 +470,21 @@ test("the close button and Escape close the panel and the thread", async () => {
   const selected = () => count(page, ".pd-block[data-selected]");
   await openThread(talk.prompt);
   assert.equal(await selected(), 1);
-  await page.click(CLOSE);
+  await page.click(CLOSE_THREAD);
   await showing(null);
   assert.equal(await selected(), 0);
 
   await openThread(talk.prompt);
-  await pick("Files");
-  await page.click(CLOSE);
+  await page.click(ICON("files"));
+  await page.click(CLOSE_THREAD);
   await showing(null);
   assert.equal(await selected(), 0, "the thread went with the panel");
   await page.click(FILES);
-  assert.deepEqual(await entries(), ["Files"]);
+  await showing("files");
+  await page.click(CLOSE_VIEW);
+  await showing(null);
+  await page.click(FILES);
+  assert.deepEqual(await icons(), [["files", "true"]]);
 
   await page.click(`${CELL} input`);
   await page.press("Escape");
@@ -401,7 +509,7 @@ test("opening a thread takes the column from a panel, also the thread that was o
   await page.click(FILES);
   await showing("files");
   await openThread(talk.prompt);
-  assert.equal(await picked(), "Thread");
+  assert.deepEqual(await icons(), [["files", "false"]]);
 });
 
 test("a panel does not come back with another pairing", async () => {
@@ -451,7 +559,7 @@ test("choosing another channel closes a panel, and it stays closed on the way ba
   await frames(page);
   assert.equal(await drawn(), null);
   await openThread(talk.prompt);
-  await pick("Files");
+  await page.click(ICON("files"));
   await choose(page, OTHER);
   await showing(null);
   await choose(page, CHANNEL_ID);
@@ -466,7 +574,7 @@ test("a channel missing from a refilled list for a moment closes its panel and k
   await second();
   await choose(page, CHANNEL_ID);
   await openThread(talk.prompt);
-  await pick("Files");
+  await page.click(ICON("files"));
   await showing("files");
   // A reset, whose refill reaches the other channel first: the window shows it, with the choice unchanged.
   const event = linkEvents();
@@ -489,7 +597,7 @@ test("a deletion of the channel shown closes its panel", async () => {
   await showing(null);
 });
 
-test("entering the sessions board turns the column back to the thread, whose selector then shows a panel over it", async () => {
+test("entering the sessions board turns the column back to the thread, whose icons then show a panel over it", async () => {
   const deck = new Deck();
   const root = deck.ended("write the notes", ONE, 10, 20);
   await page.load("side.html", {
@@ -529,8 +637,8 @@ test("entering the sessions board turns the column back to the thread, whose sel
 
   await page.click(`${row} .pd-board-title`);
   await showing("thread");
-  assert.deepEqual(await entries(), ["Thread", "Files"]);
-  await pick("Files");
+  assert.deepEqual(await icons(), [["files", "false"]]);
+  await page.click(ICON("files"));
   await showing("files");
   assert.equal(await page.eval(has(`${row}[data-selected]`)), true, "the row keeps its band");
   assert.equal(await count(page, ".pd-dot"), 0);
@@ -539,53 +647,66 @@ test("entering the sessions board turns the column back to the thread, whose sel
   deck.answer(root, root, ONE, 30, "More.");
   await tell(page, { is: "delivered", views: deck.views.slice(from) as never });
   await page.until(has(".pd-dot"));
-  await pick("Thread");
+  await page.click(ICON("files"));
   await showing("thread");
   await page.until(gone(".pd-dot"));
 
   // Back to the channel the thread is in: the panel stays.
-  await pick("Files");
+  await page.click(ICON("files"));
   await choose(page, ONE_ID);
   await showing("files");
 });
 
 // MARK: the geometry
 
-test("the selector stands whole under the channel's header, in the same place in the thread and in a panel, also at the least width", async () => {
+/** The boxes of the head's buttons, left to right. */
+const headBoxes = () =>
+  page.eval<{ left: number; right: number; top: number; height: number }[]>(
+    `[...document.querySelectorAll(${literal(`${HEAD} .pd-thread-buttons .pd-head-group > button`)})].map((e) => {
+      const { left, right, top, height } = e.getBoundingClientRect();
+      return { left, right, top, height };
+    })`,
+  );
+
+test("the head stands whole under the channel's header, its icons in the same place in the thread and in a panel, also at the least width", async () => {
   const talk = new Talk();
+  talk.say("title", "Retry a failed payment, and say so to the customer who waits for it");
   talk.run();
   state(talk, true);
   await open(talk);
   await page.resize(942, 560);
   await openThread(talk.prompt);
-  const selector = `${CELL} .pd-selector`;
   const header = await rect(page, "#pd-header");
-  const places: { left: number; top: number }[] = [];
-  for (const side of ["Thread", "Files", "GitHub"]) {
-    await pick(side);
+  const places: unknown[] = [];
+  for (const view of [undefined, "files", "github"] as const) {
+    if (view !== undefined) await page.click(ICON(view));
+    await showing(view ?? "thread");
     await frames(page);
-    const [panel, box, close] = [
+    const [panel, head, title, boxes] = [
       await rect(page, PANEL),
-      await rect(page, selector),
-      await rect(page, CLOSE),
+      await rect(page, HEAD),
+      await rect(page, TITLE),
+      await headBoxes(),
     ];
-    assert.ok(box.top >= header.bottom, `${side}: under the header`);
-    assert.ok(box.left > panel.left && box.right <= close.left, `${side}: whole, left of close`);
-    assert.ok(close.right <= panel.right, `${side}: close inside the panel`);
-    assert.equal(box.height, 32);
-    places.push({ left: box.left, top: box.top });
+    assert.equal(boxes.length, 6, `${view}: search, note, Files, GitHub, menu and close`);
+    assert.ok(head.top >= header.bottom, `${view}: under the header`);
+    assert.ok(title.width >= 40, `${view}: the title is still to be read, ${title.width}px`);
+    assert.ok((boxes[0]?.left ?? 0) >= title.right, `${view}: the title ends before the icons`);
+    assert.ok((boxes.at(-1)?.right ?? 0) <= panel.right, `${view}: close inside the panel`);
+    for (const box of boxes) assert.equal(box.height, 26);
+    places.push(boxes);
   }
   assert.deepEqual(places, [places[0], places[0], places[0]]);
   await page.resize(1400, 900);
 });
 
-test("under the selector the thread's title and data are two muted lines, 16 px each and 12 apart, in a head as high as Files'", async () => {
+test("the head is one in the thread and over a panel: the title's row, then the session's data", async () => {
   const talk = new Talk();
   talk.say("title", "Fix the turn-end message");
   talk.put(
     1,
     BOT,
-    { say: "turn-end", markdown: "4s", session: "Opus · Effort high" },
+    { say: "turn-end", markdown: "4s", session: "Opus · ctx 7%" },
     { inThread: true },
   );
   // `Active` has no tag: a thread to verify has one.
@@ -597,43 +718,174 @@ test("under the selector the thread's title and data are two muted lines, 16 px 
   );
   await open(talk);
   await openThread(talk.prompt);
-  const [selector, title, data] = [
-    await rect(page, `${CELL} .pd-selector`),
-    await rect(page, `${CELL} .pd-thread-title`),
-    await rect(page, `${CELL} .pd-session`),
+  const parts = async () => [
+    await rect(page, `${HEAD} .pd-thread-title-row`),
+    await rect(page, TITLE),
+    await rect(page, `${HEAD} .pd-session`),
   ];
-  assert.deepEqual([title.left, data.left], [selector.left, selector.left]);
-  assert.deepEqual([title.height, data.height], [16, 16]);
-  // The state is no button of the selector's row here, which has no room for it: it ends the title's line, which stays 16 px.
-  const [mark, panel] = [await rect(page, `${CELL} .pd-state`), await rect(page, PANEL)];
-  assert.ok(
-    mark.left >= title.right && mark.right <= panel.right,
-    "at the end of the title's line",
-  );
-  assert.ok(Math.abs(mark.top + mark.bottom - title.top - title.bottom) < 2, "on the title's line");
-  assert.equal(data.top - title.bottom, 12);
-  assert.equal(await page.style(`${CELL} .pd-thread-head`, "padding-bottom"), "6px");
-  assert.equal(await page.style(`${CELL} .pd-thread-title`, "font-size"), "13px");
-  // What the three heads hold under the selector with two lines of 16 px: 6 + 6 + 40 + 6 + 10.
-  const head = await rect(page, `${CELL} .pd-thread-head`);
-  const border = parseFloat(await page.style(`${CELL} .pd-thread-head`, "border-bottom-width"));
-  assert.ok(Math.abs(head.bottom - border - selector.bottom - 68) < 0.6);
-  await pick("Files");
+  const before = await parts();
+  const [row, title, data] = before;
+  assert.equal(row?.height, 44);
+  assert.ok((data?.top ?? 0) >= (row?.bottom ?? 0), "the data are the second row");
+  const [tag, first] = [await rect(page, `${HEAD} .pd-state`), (await headBoxes())[0]];
+  assert.ok(tag.left >= (title?.right ?? 0) && tag.right <= (first?.left ?? 0), "after the title");
+  await page.click(ICON("files"));
   await showing("files");
-  assert.equal(await page.style(`${CELL} .pd-panel-meta`, "margin-top"), "6px");
-  assert.equal(await page.style(`${CELL} .pd-panel-head`, "padding-bottom"), "10px");
+  assert.deepEqual(await parts(), before);
 });
 
-test("at the least width the board's Go to is cut before the head's buttons", async () => {
-  const deck = new Deck();
-  deck.ended("write the notes", ONE, 10, 20);
+/** The head's title row, title, `Go to`, status tag and icons as drawn, each with whether its words are cut. */
+const headLayout = () =>
+  page.eval<{
+    row: Drawn;
+    title: Drawn;
+    go: Drawn | null;
+    tag: Drawn | null;
+    buttons: Drawn[];
+  }>(`(() => {
+    const head = ${literal(HEAD)};
+    const box = (el) => {
+      if (el === null) return null;
+      const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
+      return { left, right, top, bottom, width, height, cut: el.scrollWidth > el.clientWidth };
+    };
+    const one = (s) => box(document.querySelector(head + " " + s));
+    return {
+      row: one(".pd-thread-title-row"), title: one(".pd-thread-title"), go: one(".pd-thread-go"), tag: one(".pd-state"),
+      buttons: [...document.querySelectorAll(head + " .pd-head-group > button")].map(box),
+    };
+  })()`);
+type Drawn = {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+  cut: boolean;
+};
+
+/** Holds the head with no room on row 1: the title is read, the icons stand on one line, and `under` take a line below them. */
+async function assertPlacesUnder(under: ("go" | "tag")[], icons: number) {
+  await frames(page);
+  const panel = await rect(page, PANEL);
+  const head = await headLayout();
+  const said = JSON.stringify(head);
+  assert.equal(head.buttons.length, icons, said);
+  assert.ok(head.title.width >= 40, `the title is still to be read: ${said}`);
+  // The title has the room the icons leave.
+  assert.ok((head.buttons[0]?.left ?? 0) - head.title.right <= 9, `no blank beside it: ${said}`);
+  for (const button of head.buttons) {
+    assert.equal(button.top, head.buttons[0]?.top, `one line of icons: ${said}`);
+    assert.equal(button.width, 26, `no icon is squeezed: ${said}`);
+    assert.ok(button.left >= head.title.right, `after the title: ${said}`);
+    assert.ok(button.right <= panel.right, `inside the panel: ${said}`);
+  }
+  for (const name of under) {
+    const place = head[name] as Drawn;
+    assert.ok(place.top >= (head.buttons[0]?.bottom ?? 0), `${name} under the title row: ${said}`);
+    assert.ok(place.left >= panel.left && place.right <= panel.right, `${name} inside: ${said}`);
+    assert.equal(place.cut, false, `${name} is whole: ${said}`);
+  }
+}
+
+/** The view icon the Git view will add to the row (#709), stood in for by a copy of one. */
+const oneMoreIcon = () =>
+  page.eval(
+    `(() => { const icon = document.querySelector(${literal(`${HEAD} [data-view]`)}); icon.after(icon.cloneNode(true)); })()`,
+  );
+
+/** The head with room: `places` on the title's row, between the title and the icons, the row as high as without them. */
+async function assertOneRow(places: ("go" | "tag")[]) {
+  await frames(page);
+  const head = await headLayout();
+  const said = JSON.stringify(head);
+  assert.equal(head.row.height, 44, said);
+  let from = head.title.right;
+  for (const name of places) {
+    const place = head[name] as Drawn;
+    assert.ok(place.left >= from, `${name} in its place: ${said}`);
+    const off = Math.abs(place.top + place.height / 2 - (head.row.top + head.row.height / 2));
+    assert.ok(off <= 1, `${name} at the row's middle: ${said}`);
+    from = place.right;
+  }
+  assert.ok((head.buttons[0]?.left ?? 0) >= from, `before the icons: ${said}`);
+}
+
+const LONG_TITLE = "Fix the turn-end message of the payment retry";
+
+test("where row 1 has no room the status tag takes a line under it, and the title is still read (#618)", async () => {
+  const talk = new Talk();
+  talk.say("title", LONG_TITLE);
+  talk.run();
+  state(talk, true);
+  talk.put(
+    11,
+    BOB,
+    { state: "publish" },
+    { inThread: true, re: [BOB, 0xf1], field: { slot: "state", senderKind: "app" } },
+  );
+  await open(talk);
   await page.resize(942, 560);
+  await openThread(talk.prompt);
+  await assertPlacesUnder(["tag"], 6);
+  await oneMoreIcon();
+  await assertPlacesUnder(["tag"], 7);
+  await page.resize(1400, 900);
+  await assertOneRow(["tag"]);
+});
+
+test("with no title the status tag stands before the icons, not at the row's start", async () => {
+  const talk = new Talk();
+  talk.run();
+  talk.put(
+    11,
+    BOB,
+    { state: "verify" },
+    { inThread: true, re: [BOB, 0xf1], field: { slot: "state", senderKind: "app" } },
+  );
+  await open(talk);
+  await openThread(talk.prompt);
+  const head = await headLayout();
+  const said = JSON.stringify(head);
+  assert.equal(head.title, null, said);
+  assert.ok((head.buttons[0]?.left ?? 0) - (head.tag?.right ?? 0) <= 9, said);
+});
+
+/**
+ * The sessions board with one session thread open in the panel: a title, the status `To publish`, a repository on GitHub, and what
+ * `more` adds to the thread.
+ */
+async function openOnBoard(
+  channel: string,
+  title: string | undefined = LONG_TITLE,
+  more: (deck: Deck, root: [number, number]) => void = () => {},
+) {
+  const deck = new Deck();
+  const root = deck.ended("write the notes", ONE, 10, 20);
+  if (title !== undefined)
+    deck.send(1, ONE, DECK_BOT, { say: "title", markdown: title }, 21, { thread: root });
+  more(deck, root);
+  deck.state(root, ONE, "publish", 25);
+  deck.send(
+    8,
+    ONE,
+    DECK_BOT,
+    {
+      folder: "/work",
+      state: "usable",
+      defaults: { model: "default", effort: "default", mode: "normal" },
+      working: [],
+      github: true,
+    },
+    26,
+  );
   await page.load("side.html", { ...FIXTURES, ...ANSWERS });
   await paired(page);
   await tell(
     page,
     { is: "delivered", views: deck.views as never },
-    names([[ONE_ID, "a-very-long-channel-name-that-fits-no-narrow-column"]]),
+    names([[ONE_ID, channel]]),
     { is: "loaded" },
     answered(ONE_ID),
     { is: "unreached" },
@@ -643,16 +895,89 @@ test("at the least width the board's Go to is cut before the head's buttons", as
   await page.until(has(".pd-board"));
   await page.click(".pd-board [data-place] .pd-board-title");
   await showing("thread");
-  const [panel, selector, go, close] = [
-    await rect(page, PANEL),
-    await rect(page, `${CELL} .pd-selector`),
-    await rect(page, `${CELL} .pd-thread-go`),
-    await rect(page, CLOSE),
-  ];
-  assert.ok(
-    close.right <= panel.right,
-    `close at ${close.right}, the panel ends at ${panel.right}`,
-  );
-  assert.ok(go.left >= selector.right && go.right <= close.left, "between the selector and close");
+  await page.until(has(`${HEAD} .pd-state`));
+  await page.until(has(ICON("github")));
+  await page.eval("document.fonts.ready.then(() => true)");
+}
+
+test("on the board's narrow panel `Go to` and the status tag take a line under row 1, whole, also with one more icon (#618)", async () => {
+  await page.resize(942, 560);
+  await openOnBoard("releases-and-payments");
+  await assertPlacesUnder(["go", "tag"], 6);
+  await oneMoreIcon();
+  await assertPlacesUnder(["go", "tag"], 7);
+  await page.resize(1600, 900);
+  await assertOneRow(["go", "tag"]);
+  await page.resize(1400, 900);
+});
+
+test("with no title `Go to` and the tag still leave a row that has no room for them, clear of the icons", async () => {
+  await page.resize(942, 560);
+  await openOnBoard("releases-and-payments", "");
+  await frames(page);
+  const panel = await rect(page, PANEL);
+  const head = await headLayout();
+  const said = JSON.stringify(head);
+  assert.equal(head.title, null, said);
+  for (const place of [head.go, head.tag]) {
+    assert.ok((place?.top ?? 0) >= (head.buttons[0]?.bottom ?? 0), said);
+    assert.ok((place?.left ?? 0) >= panel.left && (place?.right ?? 0) <= panel.right, said);
+  }
+  await page.resize(1600, 900);
+  await frames(page);
+  const wide = await headLayout();
+  assert.equal(wide.row.height, 44, JSON.stringify(wide));
+  assert.ok((wide.buttons[0]?.left ?? 0) - (wide.tag?.right ?? 0) <= 9, JSON.stringify(wide));
+  await page.resize(1400, 900);
+});
+
+test("with no title and a shown agent's title hidden under Files, `Go to` and the tag stand before the icons (#618)", async () => {
+  let launch: [number, number] = [0, 0];
+  await openOnBoard("releases-and-payments", "", (deck, root) => {
+    const line = task("Check the docs", {
+      task: true,
+      status: "in_progress",
+      kind: "agent",
+      agent: "Check the docs",
+      agentType: "implementer",
+      run: "session/agent",
+    });
+    launch = deck.send(1, ONE, DECK_BOT, { say: "task", task: line }, 22, { thread: root });
+  });
+  await page.click(`${PANEL} [data-line="${keyOf(launch)}"] button`);
+  await page.until(has(`${HEAD} .pd-agent-title`));
+  await page.click(ICON("files"));
+  await showing("files");
+  await frames(page);
+  const wide = await headLayout();
+  const said = JSON.stringify(wide);
+  assert.equal(wide.row.height, 44, said);
+  assert.ok((wide.go?.right ?? 0) <= (wide.tag?.left ?? 0), said);
+  const before = (wide.buttons[0]?.left ?? 0) - (wide.tag?.right ?? 0);
+  assert.ok(before >= 0 && before <= 9, `before the icons: ${said}`);
+  await page.resize(942, 560);
+  await frames(page);
+  const panel = await rect(page, PANEL);
+  const narrow = await headLayout();
+  const least = JSON.stringify(narrow);
+  for (const place of [narrow.go, narrow.tag]) {
+    assert.ok((place?.top ?? 0) >= (narrow.buttons[0]?.bottom ?? 0), `under the icons: ${least}`);
+    assert.ok((place?.left ?? 0) >= panel.left && (place?.right ?? 0) <= panel.right, least);
+  }
+  await page.resize(1400, 900);
+});
+
+test("a channel's name longer than the panel is cut on the line `Go to` takes, inside the panel", async () => {
+  await page.resize(942, 560);
+  await openOnBoard("a-very-long-channel-name-that-fits-no-narrow-column");
+  await frames(page);
+  const panel = await rect(page, PANEL);
+  const head = await headLayout();
+  const said = JSON.stringify(head);
+  assert.equal(head.go?.cut, true, said);
+  assert.equal(head.tag?.cut, false, said);
+  assert.ok((head.go?.left ?? 0) >= panel.left && (head.tag?.right ?? 0) <= panel.right, said);
+  assert.ok((head.go?.top ?? 0) >= (head.buttons[0]?.bottom ?? 0), said);
+  assert.ok(head.title.width >= 40, said);
   await page.resize(1400, 900);
 });

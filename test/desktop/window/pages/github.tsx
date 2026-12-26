@@ -53,8 +53,6 @@ globalThis.__show = (channel) =>
         at={{
           channel,
           thread: undefined,
-          selector: undefined,
-          onClose: () => {},
           exchange,
           openFile: () => {},
         }}

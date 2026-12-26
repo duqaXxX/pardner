@@ -41,17 +41,27 @@ export async function init(dir: string, spawn: typeof run = run) {
   return { key: Buffer.from(key, "hex"), secret: Buffer.from(secret, "hex") };
 }
 
-/** The port a relay says it listens on, in the `log` read again until it does. */
-export async function listeningOn(log: () => string) {
-  for (let i = 0; i < 400; i++) {
+/**
+ * The port a relay says it listens on, in the `log` read again until it does. Fails with the log once
+ * `exit`, the relay process's end, has come without one.
+ */
+export async function listeningOn(log: () => string, exit: Promise<unknown>) {
+  let exited = false;
+  void exit.then(() => {
+    exited = true;
+  });
+  // The bound only ends a hang: a passing start returns at its line. 20 s ran out on a loaded Mac, the relay
+  // having said "serving" and not yet its port (2026-12-26).
+  for (let i = 0; i < 2400; i++) {
     const port = Number(/listening on port (\d+)/.exec(log())?.[1] ?? 0);
     if (port !== 0) return port;
+    if (exited) break;
     await wait(50);
   }
   throw new Error(log());
 }
 
-export const portOf = (c: ReturnType<typeof watch>) => listeningOn(c.err);
+export const portOf = (c: ReturnType<typeof watch>) => listeningOn(c.err, c.exit);
 
 export type Alice = ReturnType<typeof person>;
 

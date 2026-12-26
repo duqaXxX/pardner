@@ -28,10 +28,10 @@ import {
   LIST_BYTES,
   PATCH_BYTES,
 } from "../../../src/core/flows/commit-detail.ts";
-import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
 import { setWriter } from "../../../src/log.ts";
 import { git, gitEnv, gitInit, gitReading, shimGit } from "../../support/git-layouts.ts";
+import * as texts from "../../support/github-host.ts";
 import { MessagesWorld, PLAIN_NAMES, WithFolderTrust } from "./messages-world.ts";
 
 const SECOND = 1000;

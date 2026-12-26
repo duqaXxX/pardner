@@ -12,12 +12,12 @@ import type {
   GithubItemDetail,
   GithubPullDetail,
 } from "../../../src/chat/seam.ts";
-import { BODY_BYTES, COMMENTS_BYTES } from "../../../src/core/flows/github-item.ts";
-import { GH_MAX_OUTPUT } from "../../../src/core/github/gh.ts";
-import * as texts from "../../../src/core/texts.ts";
+import { GH_MAX_OUTPUT } from "../../../src/code-host/github/gh.ts";
+import { BODY_BYTES, COMMENTS_BYTES } from "../../../src/code-host/github/item.ts";
 import { fill } from "../../../src/core/texts.ts";
 import { setWriter } from "../../../src/log.ts";
 import { type Behavior, fakeGh, withoutGh } from "../../support/fake-gh.ts";
+import * as texts from "../../support/github-host.ts";
 import { HAS_JQ } from "../../support/jq.ts";
 import { githubWorld, REPO, refused, trustedRepo } from "./github-world.ts";
 

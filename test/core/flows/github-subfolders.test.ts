@@ -15,20 +15,19 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import fsPromises from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import type { Repository } from "../../../src/agent/seam.ts";
 import type { GithubPanel, PanelAbout } from "../../../src/chat/seam.ts";
-import { hasGithubRemote } from "../../../src/core/flows/github-panel.ts";
-import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
 import { getLogger } from "../../../src/log.ts";
 import { type Behavior, fakeGh } from "../../support/fake-gh.ts";
 import { commitAt, git, gitInit } from "../../support/git-layouts.ts";
+import * as texts from "../../support/github-host.ts";
+import { hasGithubRemote } from "../../support/github-host.ts";
 import { graphqlOf } from "../../support/issue-templates.ts";
+import { stuck } from "../../support/stuck-fs.ts";
 import { githubWorld, refused, START, trustedRepo } from "./github-world.ts";
 import { PLAIN_NAMES, type WithFolderTrust } from "./messages-world.ts";
 
@@ -580,32 +579,11 @@ test("the whole check of the subfolders has 20 seconds: with none answering by t
   assert.deepEqual(seen.toSorted(), ["a", "b", "c", "d"]);
 });
 
-/** Makes the walk's look for `name`'s `.git` block until the test ends; answers how often it was looked for. */
-function stuckWalk(t: TestContext, name: string): () => number {
-  const real = fsPromises.lstat;
-  const waiting: (() => void)[] = [];
-  let looks = 0;
-  const mocked = t.mock.method(fsPromises, "lstat", (async (...args: Parameters<typeof real>) => {
-    if (String(args[0]).endsWith(`/${name}/.git`)) {
-      looks += 1;
-      await new Promise<void>((resolve) => waiting.push(resolve));
-    }
-    return real(...args);
-  }) as typeof real);
-  syncBuiltinESMExports();
-  t.after(() => {
-    mocked.mock.restore();
-    syncBuiltinESMExports();
-    for (const wake of waiting.splice(0)) wake();
-  });
-  return () => looks;
-}
-
 test("a walk of the subfolders that blocks is cut at 20 seconds: every request is told to try again, and nothing runs", async (t) => {
   const { world: rig, sub, inbound, naming, gh } = await world(t);
   sub("alpha");
   sub("stuck");
-  const looks = stuckWalk(t, "stuck");
+  const looks = stuck(t, "lstat", (path) => path.endsWith("/stuck/.git"));
   const sha = "ab".repeat(20);
   const requests: [string, () => Promise<unknown> | undefined][] = [
     ["github", () => inbound.panelGithub?.(naming())],
@@ -635,7 +613,7 @@ test("a walk of the subfolders that blocks leaves the folder with no GitHub remo
   const { world: rig, agent, work, sub } = await world(t);
   sub("alpha");
   sub("stuck");
-  const looks = stuckWalk(t, "stuck");
+  const looks = stuck(t, "lstat", (path) => path.endsWith("/stuck/.git"));
   const asked = hasGithubRemote(
     { agent, clock: rig.clock },
     work,

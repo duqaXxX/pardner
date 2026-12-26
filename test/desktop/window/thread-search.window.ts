@@ -205,7 +205,7 @@ test("a magnifier in the Thread tab's head opens a field row with the keyboard i
   );
 });
 
-test("the magnifier is of the Thread tab alone: the Files tab has none, and ends the thread's search", async () => {
+test("Files has no magnifier of its own, and ends the thread's search", async () => {
   await ready();
   await list();
   await page.click('.pd-channel-header [aria-label="Files on the bot machine"]');
@@ -217,7 +217,7 @@ test("the magnifier is of the Thread tab alone: the Files tab has none, and ends
   assert.equal(await has(ROW), false, "the row went with the tab over it");
   assert.equal(await has(RESULTS), false);
   await waitFor("the run stopped", async () => (await stops()) > 0);
-  await page.click('#pd-panel .pd-selector button[aria-pressed="false"]');
+  await page.click('#pd-panel .pd-thread-head [data-view="files"]');
 });
 
 test("a run of the thread's field is scoped to the thread, its dropdown has no scope row, and Return draws the list in the panel", async () => {
@@ -355,7 +355,7 @@ test("closing the panel ends the thread's search", async () => {
   await ready();
   await list();
   const before = await stops();
-  await page.click('#pd-panel [aria-label="Close the panel"]');
+  await page.click('#pd-panel [aria-label="Close the thread"]');
   await page.until(
     `document.querySelector("#pd-panel") === null || document.querySelector(${literal(THREAD)}) === null`,
   );
@@ -496,7 +496,7 @@ test("W4 fix 1: a top bar run of the thread ends under Files too: Return in the 
   await frames(page);
   await frames(page);
   assert.equal(await has(".pd-results"), false, "no list in a panel nobody sees");
-  await page.click('#pd-panel .pd-selector button[aria-pressed="false"]');
+  await page.click('#pd-panel .pd-thread-head [data-view="files"]');
   await page.until(`document.querySelector(${literal(ROWS_SHOWN)}) !== null`);
   assert.equal(await has(RESULTS), false, "and none when the thread comes back");
 });

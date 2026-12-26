@@ -2,7 +2,7 @@
 
 pardner is one Node process. It drives one agent from one chat: with the modules that ship, a
 chat connection and one Claude Code process per live thread session, across every
-bound channel, all on one event loop. The agent and the chat are modules (see "Modules"); the
+bound channel, all on one event loop. The agent, the chat and the code host are modules (see "Modules"); the
 rest of this page describes the agent that ships, `claude`, and the chat seam. The one chat, the
 relay chat, has a page of its own, [relay-provider.md](relay-provider.md).
 

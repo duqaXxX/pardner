@@ -1,18 +1,20 @@
 /**
- * The thread panel's head: the session's title, the tag of its status, the note's `ⓘ` and the
- * `…` menu of the thread (`Status`, `Detach` in the main window, `Attach` in the thread's own, the deletion where it is offered), popped through
- * the host, the button that closes it (a thread's own window has none), and the session's data under them. With a panel to switch to, the title and the data are
- * the lines under the right column's selector. The title and the line are the bot's text: they reach the page as React children and
- * attribute values.
+ * The thread panel's head (#618, decision 14), in two rows. The first has the session's title, the tag of its status and the buttons:
+ * the thread's search, its note, the session details, the views of the main window's column, the `…` menu of the thread (`Status`,
+ * `Detach` in the main window, `Attach` in the thread's own, the deletion where it is offered), popped through the host, and the button
+ * that closes it (a thread's own window has none). Where the first row has no room, `Go to` and the tag take a line of their own under
+ * it. The second has the session's data. The title and the line are the bot's text: they
+ * reach the page as React children and attribute values.
  */
-import { type ReactNode, useSyncExternalStore } from "react";
+import { Activity, type KeyboardEventHandler, type ReactNode, useSyncExternalStore } from "react";
 import type { Attention, HostApi, MenuItem, Work } from "../../host-interface.ts";
-import { PanelHead } from "../panels/column/head.tsx";
 import { Button } from "../shared/components/button.tsx";
+import { CloseButton } from "../shared/components/close-button.tsx";
+import { Terms } from "../shared/components/terms.tsx";
 import { ThreadSign } from "../shared/components/thread-sign.tsx";
 import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
-import { Cross, Ellipsis, Search } from "../shared/icons.tsx";
+import { Ellipsis, Info, Search } from "../shared/icons.tsx";
 import { usePopoverNames } from "../shared/popover-names.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
@@ -23,13 +25,16 @@ import { isSession, type Thread } from "../shared/reading/thread.ts";
 import { StateTag, threadStatus } from "../shared/state/control.tsx";
 import {
   type Fact,
+  headFacts,
   type SessionFacts,
   sessionFacts,
+  sessionFolder,
   sessionLine,
 } from "../shared/usage/session-facts.ts";
 import { THREAD_LABEL } from "../shell/search/words.ts";
 import { menuPoint } from "../sidebar/keys.ts";
 import { NoteButton, NotePopover, type NoteSources, useThreadNote } from "./note.tsx";
+import { HeadTitle, TitleRow } from "./title-row.tsx";
 import "../shared/usage/fact-values.css";
 import "./head.css";
 
@@ -55,9 +60,13 @@ function Part({ part, right }: { part: Fact; right: true | undefined }) {
       return (
         <span {...look}>
           {part.name}
-          {part.name !== "" && " "}
-          <span className="pd-session-added">+{part.added}</span>{" "}
-          <span className="pd-session-removed">−{part.removed}</span>
+          {part.added !== undefined && (
+            <>
+              {part.name !== "" && " "}
+              <span className="pd-session-added">+{part.added}</span>{" "}
+              <span className="pd-session-removed">−{part.removed}</span>
+            </>
+          )}
         </span>
       );
     case "context": {
@@ -123,6 +132,51 @@ export function SessionData({
 }
 
 /**
+ * What the desktop head moves off its row, behind an `ⓘ`: the advisor, the effort and the folder, each drawn when the session says it, and
+ * no button with none. The list is the platform's popover.
+ */
+function SessionDetails({
+  advisor,
+  effort,
+  folder,
+}: {
+  advisor: string | undefined;
+  effort: string | undefined;
+  folder: string | undefined;
+}) {
+  const popover = usePopoverNames("details");
+  const rows = [
+    { label: "Advisor", value: advisor },
+    { label: "Effort", value: effort },
+    { label: "Folder", value: folder },
+  ].filter((row): row is { label: string; value: string } => row.value !== undefined);
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <Button
+        kind="icon"
+        aria-label={DETAILS_LABEL}
+        title={DETAILS_LABEL}
+        popoverTarget={popover.id}
+        style={{ anchorName: popover.anchor }}
+      >
+        <Info />
+      </Button>
+      <div
+        id={popover.id}
+        popover="auto"
+        className="pd-session-details"
+        style={{ positionAnchor: popover.anchor }}
+      >
+        <Terms rows={rows} className="pd-session-terms" />
+      </div>
+    </>
+  );
+}
+
+const DETAILS_LABEL = "Session details";
+
+/**
  * The entries of the `…` menu of the thread `key` as it is when called, none when it has nothing to offer, and what a chosen
  * one does.
  */
@@ -179,13 +233,15 @@ export function ThreadHead({
   goTo,
   onDetach,
   onAttach,
-  selector,
+  views,
+  covered = false,
   search,
   caption,
   attention,
   work,
   grip,
   agent,
+  onKeyDown,
 }: {
   store: ReadingStore;
   channel: Hex;
@@ -207,9 +263,11 @@ export function ThreadHead({
   onDetach?: (() => void) | undefined;
   /** The menu's `Attach`, which puts the thread back in the main window: a thread's own window's alone, whose menu then always shows. */
   onAttach?: (() => void) | undefined;
-  /** The right column's selector, with a panel to switch to. */
-  selector?: ReactNode;
-  /** The thread's own search (design 2.6): its magnifier stands before the other actions of the Thread tab, pressed while the search's row is open. */
+  /** The icons of the column's other views: the main window's column alone has them. */
+  views?: ReactNode;
+  /** Another view stands in the thread's place: the head then says of the thread, never of an agent shown under it. */
+  covered?: boolean;
+  /** The thread's own search (design 2.6): its magnifier stands before the other actions, pressed while the search's row is open. */
   search?: { open: boolean; onSearch(): void };
   /** The channel and bot, a lighter line after the title: a thread's own window names them, which its title bar no longer does. */
   caption?: string | undefined;
@@ -223,6 +281,8 @@ export function ThreadHead({
   grip?: ReactNode;
   /** While an agent is shown in the thread's place: its title and data line, drawn in place of the thread's title and session line. */
   agent?: { title: ReactNode; data: ReactNode } | undefined;
+  /** Takes a key from what holds the focus in the head: the panel's Escape out of a shown agent. */
+  onKeyDown?: KeyboardEventHandler | undefined;
 }) {
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
   const thread = useSyncExternalStore(store.subscribe, held);
@@ -242,93 +302,91 @@ export function ThreadHead({
     const { items, choose } = menu();
     choose(await menus.host.popMenu({ items, ...(at && { at }) }).catch(() => null));
   };
-  const heading = agent
-    ? agent.title
-    : title !== undefined && (
-        <h2 className="pd-thread-title pd-one-line">
-          <bdi>{title}</bdi>
-        </h2>
-      );
+  // An agent shown under another view is kept there, with its open details, and the head says of the thread meanwhile.
+  const onAgent = agent !== undefined && !covered;
+  const heading = title !== undefined && <HeadTitle text={title} />;
   const session = thread.root !== undefined && isSession(thread);
   // Beside a shown agent's title the thread's status word would read as the agent's: the tag then only says `Not saved.`.
   const state = session && (
-    <StateTag store={store} sources={notes} channel={channel} thread={key} status={!agent} />
+    <StateTag store={store} sources={notes} channel={channel} thread={key} status={!onAgent} />
   );
-  const buttons = (
-    <>
-      {goTo && (
-        <button type="button" className="pd-thread-go pd-one-line" onClick={goTo.onGo}>
-          Go to <bdi>{goTo.name}</bdi>
-        </button>
-      )}
-      {search && (
-        <Button
-          kind="icon"
-          aria-label={THREAD_LABEL}
-          title={THREAD_LABEL}
-          aria-pressed={search.open}
-          onClick={search.onSearch}
-        >
-          <Search size={16} stroke={1.5} />
-        </Button>
-      )}
-      {selector === undefined && state}
-      {notable && <NoteButton target={popover.id} anchor={popover.anchor} note={note} />}
-      {menu().items.length > 0 && (
-        <Button
-          kind="icon"
-          aria-label="Thread actions"
-          aria-haspopup="menu"
-          onClick={(event) =>
-            void actions(event.detail === 0 ? menuPoint(event.currentTarget) : undefined)
-          }
-        >
-          <Ellipsis size={16} />
-        </Button>
-      )}
-      {thread.root !== undefined && (
-        <NotePopover id={popover.id} anchor={popover.anchor} note={note} />
-      )}
-    </>
-  );
-  const data = agent ? agent.data : <SessionData thread={thread} profile={profile} />;
-  if (selector !== undefined)
-    return (
-      <PanelHead className="pd-thread-head" selector={selector} actions={buttons} onClose={onClose}>
-        {/* The selector's row has no room for the state at the least width: it ends the title's line. */}
-        {state ? (
-          <div className="pd-thread-title-line">
-            {heading}
-            {state}
-          </div>
-        ) : (
-          heading
-        )}
-        {data}
-      </PanelHead>
-    );
+  const facts = sessionData(thread, profile);
+  const { row, advisor, effort } = headFacts(facts);
+  const kept = (content: ReactNode) =>
+    agent && <Activity mode={covered ? "hidden" : "visible"}>{content}</Activity>;
   return (
-    <div className="pd-thread-head">
-      <div className="pd-thread-title-row">
+    // biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it
+    <div className="pd-thread-head" onKeyDown={onKeyDown}>
+      <TitleRow
+        places={
+          <>
+            {goTo && (
+              <button type="button" className="pd-thread-go pd-one-line" onClick={goTo.onGo}>
+                Go to <bdi>{goTo.name}</bdi>
+              </button>
+            )}
+            {state}
+          </>
+        }
+        groups={
+          <>
+            <span className="pd-head-group">
+              {search && (
+                <Button
+                  kind="icon"
+                  aria-label={THREAD_LABEL}
+                  title={THREAD_LABEL}
+                  aria-pressed={search.open}
+                  onClick={search.onSearch}
+                >
+                  <Search size={16} stroke={1.5} />
+                </Button>
+              )}
+              {notable && <NoteButton target={popover.id} anchor={popover.anchor} note={note} />}
+              <SessionDetails
+                advisor={advisor}
+                effort={effort}
+                folder={sessionFolder(thread.session)}
+              />
+            </span>
+            {views && <span className="pd-head-group">{views}</span>}
+            <span className="pd-head-group">
+              {menu().items.length > 0 && (
+                <Button
+                  kind="icon"
+                  aria-label="Thread actions"
+                  title="Thread actions"
+                  aria-haspopup="menu"
+                  onClick={(event) =>
+                    void actions(event.detail === 0 ? menuPoint(event.currentTarget) : undefined)
+                  }
+                >
+                  <Ellipsis size={16} />
+                </Button>
+              )}
+              {onClose && <CloseButton label={closeLabel} onClose={onClose} />}
+            </span>
+            {thread.root !== undefined && (
+              <NotePopover id={popover.id} anchor={popover.anchor} note={note} />
+            )}
+          </>
+        }
+      >
         {grip}
         {/* An agent's view marks the way back and says of a wait itself. */}
-        {!agent && <ThreadSign mark={attention} work={work} />}
-        {heading}
+        {!onAgent && <ThreadSign mark={attention} work={work} />}
+        {kept(agent?.title)}
+        {!onAgent && heading}
+        {/* An agent's title hidden under another view names nothing: CSS cannot tell it from one that shows. */}
+        {!onAgent && title === undefined && !caption && <span className="pd-thread-unnamed" />}
         {caption && (
           <span className="pd-thread-caption">
             <bdi>{caption}</bdi>
           </span>
         )}
-        <div className="pd-thread-buttons">
-          {buttons}
-          {onClose && (
-            <Button kind="icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
-              <Cross size={13} stroke={1.8} />
-            </Button>
-          )}
-        </div>
-      </div>
-      {data}
+      </TitleRow>
+      {kept(agent?.data)}
+      {!onAgent && row && <SessionRow {...row} />}
     </div>
   );
 }

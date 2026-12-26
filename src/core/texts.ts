@@ -1,20 +1,12 @@
 /** Every sentence the owner can read in the chat. English only; one place to review the wording. */
 import type { AgentBackend } from "../agent/seam.ts";
 import { ChatError, type ChatProvider } from "../chat/seam.ts";
+import { ISSUE_ANSWERS_MISMATCH, NO_REMOTE } from "../code-host/seam.ts";
+import { fill } from "../text.ts";
 import { errorName } from "../values.ts";
 import { SETUP_SECTIONS, setupGuide } from "../version.ts";
 
-/**
- * Fills a template's `{name}` fields: every template below keeps its `{name}` fields as written,
- * and a caller fills one with this. A field without a value throws.
- */
-export function fill(template: string, values: Readonly<Record<string, string | number>>): string {
-  return template.replace(/\{([a-z_]+)\}/g, (_field, name: string) => {
-    const value = values[name];
-    if (value === undefined) throw new Error(`no value for the field {${name}}`);
-    return String(value);
-  });
-}
+export { fill };
 
 /** The names a text takes from the agent and the chat the daemon runs with. */
 export interface Names {
@@ -169,38 +161,33 @@ export const PANEL_LIST_REFUSED = "The list of files could not be shared: {error
 // The list whose copy the bot lost when it stopped, as `FILE_LOST` says for a file.
 export const PANEL_LIST_LOST =
   "The list of files could not be sent: the bot lost its copy when it stopped.";
-// The GitHub panel (`gh` on the bot's machine). The app names the bot where the sentences say "the bot's".
-export const GITHUB_NO_GH = "gh is not installed on the bot's machine.";
-// `{code}` is gh's exit code and `{line}` the first line of its stderr, never anything it printed on stdout.
-export const GITHUB_SIGNED_OUT =
-  "gh on the bot's machine is not signed in to GitHub (exit {code}): {line}";
-export const GITHUB_NO_REMOTE = "This folder has no GitHub remote.";
+// The panel of a channel's repository on a code host. `{host}`, `{program}` and `{change}` are the
+// words of the code host modules (GitHub's `GitHub`, `gh` and `pull request`); what a host's program
+// did not do is said by its module. The app names the bot where the sentences say "the bot's".
+export { NO_REMOTE as PANEL_NO_REMOTE };
 // A folder in no repository holds its repositories in subfolders, and a request for a commit, an item or an issue names which.
-export const GITHUB_NO_REPOSITORY_NAMED =
-  "This folder's repositories are in its subfolders, and the request names none of them. Update the app, or refresh the GitHub panel.";
-export const GITHUB_FOLDER_UNREAD =
-  "Reading this folder's subfolders took too long, so pardner ran no git or gh. Try again.";
-export const GITHUB_REPOSITORY_GONE =
-  "That repository is not one of this folder's any more. Refresh the GitHub panel.";
+export const PANEL_NO_REPOSITORY_NAMED =
+  "This folder's repositories are in its subfolders, and the request names none of them. Update the app, or refresh the {host} panel.";
+export const PANEL_FOLDER_UNREAD =
+  "Reading this folder's subfolders took too long, so pardner ran no git or {program}. Try again.";
+export const PANEL_REPOSITORY_GONE =
+  "That repository is not one of this folder's any more. Refresh the {host} panel.";
+// The check that a subfolder's repository is that subfolder ran out of time: nothing says it is gone.
+export const PANEL_ROOT_UNREAD = "Reading this folder took too long. Try again.";
 // No trust verdict to act on: the agent has no record of trusted repositories, or none pardner can look up.
-export const GITHUB_NO_TRUST_RECORD = naming(
-  "pardner cannot tell which repositories {agent} trusts, so it runs no git or gh for it.",
+export const PANEL_NO_TRUST_RECORD = naming(
+  "pardner cannot tell which repositories {agent} trusts, so it runs no git or {program} for it.",
 );
-export const GITHUB_TRUST_UNREAD =
-  "pardner could not tell whether this repository is trusted, so it ran no git or gh in it. Try again.";
-export const GITHUB_ORIGIN_UNREAD =
+export const PANEL_TRUST_UNREAD =
+  "pardner could not tell whether this repository is trusted, so it ran no git or {program} in it. Try again.";
+export const PANEL_ORIGIN_UNREAD =
   "git could not read this repository's origin, or took too long. Try again.";
-export const GITHUB_UNTRUSTED = naming(
-  "{agent} has not trusted this repository yet, so pardner runs no git or gh in it. Open " +
+export const PANEL_UNTRUSTED = naming(
+  "{agent} has not trusted this repository yet, so pardner runs no git or {program} in it. Open " +
     "`{cli}` in its folder in the terminal once and accept the trust dialog, then refresh.",
 );
-// One run of the panel that failed while the others answered: `{code}` and `{line}` as above.
-export const GITHUB_RUN_FAILED = "gh failed (exit {code}): {line}";
-export const GITHUB_RUN_TIMED_OUT = "gh did not answer in {seconds} seconds.";
-export const GITHUB_RUN_UNREADABLE = "gh printed something that is not the list it was asked for.";
-export const GITHUB_RUN_TOO_LARGE = "gh printed more than {size} and was stopped.";
-export const GITHUB_COMMITS_FAILED = "git could not read the commits, or took too long.";
-export const GITHUB_NO_BRANCH = "The repository has no default branch to read the commits of.";
+export const PANEL_COMMITS_FAILED = "git could not read the commits, or took too long.";
+export const PANEL_NO_BRANCH = "The repository has no default branch to read the commits of.";
 // A commit opened from the panel's list (git alone, never a remote): its three refusals and the two a relay's refusal or a restart leave.
 export const COMMIT_NOT_A_COMMIT = "That is not a commit.";
 export const COMMIT_NOT_FOUND = "git could not find this commit.";
@@ -208,15 +195,15 @@ export const COMMIT_UNREAD = "git could not read this commit, or took too long."
 export const COMMIT_ANSWER_REFUSED = "The commit could not be shared: {error}.";
 export const COMMIT_ANSWER_LOST =
   "The commit could not be sent: the bot lost its copy when it stopped.";
-// An issue or a pull request opened from the panel (gh, in the channel's repository).
-export const GITHUB_ITEM_NOT_AN_ITEM = "That is not an issue or a pull request.";
-export const GITHUB_ITEM_OTHER_KIND = "That number is a pull request, not an issue.";
-export const GITHUB_ITEM_ANSWER_REFUSED = "The card could not be shared: {error}.";
-export const GITHUB_ITEM_ANSWER_LOST =
+// An issue or a change request opened from the panel.
+export const PANEL_ITEM_NOT_AN_ITEM = "That is not an issue or a {change}.";
+export const PANEL_NO_ISSUES = "This repository has no issues.";
+export const PANEL_ITEM_ANSWER_REFUSED = "The card could not be shared: {error}.";
+export const PANEL_ITEM_ANSWER_LOST =
   "The card could not be sent: the bot lost its copy when it stopped.";
-export const GITHUB_LIST_REFUSED = "The GitHub lists could not be shared: {error}.";
-export const GITHUB_LIST_LOST =
-  "The GitHub lists could not be sent: the bot lost its copy when it stopped.";
+export const PANEL_HOST_LIST_REFUSED = "The {host} lists could not be shared: {error}.";
+export const PANEL_HOST_LIST_LOST =
+  "The {host} lists could not be sent: the bot lost its copy when it stopped.";
 // The Updates panel's state (`panelUpdates`): a read of memory, so nothing was changed.
 export const UPDATES_ANSWER_REFUSED = "The state of the update could not be shared: {error}.";
 export const UPDATES_ANSWER_LOST =
@@ -235,20 +222,7 @@ export const UPDATE_ANSWER_REFUSED =
 export const UPDATE_ANSWER_LOST =
   "The answer to the update could not be sent: the bot lost its copy when it stopped. The update may have started.";
 export const ISSUE_BAD_TITLE = "An issue needs a title of 1 to {limit} characters.";
-export const ISSUE_FAILED = "The issue was not created. gh failed (exit {code}): {line}";
-export const ISSUE_NOT_STARTED =
-  "The issue was not created. gh could not be started on the bot's machine.";
-// After a timeout or an unreadable answer the issue may exist (accepted, design D6).
-export const ISSUE_UNCONFIRMED =
-  "gh did not confirm the issue. Check the repository before creating it again.";
-// Refusals of an issue made from a template (design 5): nothing was created.
-export const ISSUE_TEMPLATE_CHANGED =
-  "The template changed on GitHub. Close the window and open it again.";
-export const ISSUE_TEMPLATE_UNREADABLE = "This template could not be read.";
-export const ISSUE_ANSWER_REQUIRED = "A required field has no answer.";
-export const ISSUE_ANSWERS_MISMATCH = "The answers do not match the template.";
-export const ISSUE_LABELS_FAILED =
-  "The issue was not created. gh could not read the repository's labels.";
+export { ISSUE_ANSWERS_MISMATCH };
 export const ISSUE_ANSWER_REFUSED =
   "The issue was created, but its address could not be shared: {error}. " +
   "Check the repository before creating it again.";

@@ -13,7 +13,7 @@ import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { installedVersion } from "../../../src/version.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
+import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
 
 const PANELS = [
   "files",
@@ -92,11 +92,11 @@ test(
         "no account known yet",
       );
       b.profile?.account(ACCOUNT);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1, "the run wrote one a moment ago: held");
       assert.equal(time.waiting(), 1, "the write waits for the minute's end");
       time.advance(INTERVAL - 1);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1, "a millisecond short");
       time.advance(1);
       await b.until(async () => (await profiles(r)).length === 2);
@@ -111,17 +111,17 @@ test(
       b.profile?.account(ACCOUNT); // and back before the minute ends: nothing to write
       time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "what it would write is what it wrote");
       await b.stop();
 
       b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "the same profile, nothing to write");
       b.profile?.account(ACCOUNT);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "the account it showed before");
       await b.stop();
 
@@ -174,7 +174,7 @@ test(
       b.profile?.models(LIST.map((m) => ({ ...m }))); // another session connecting: the same list
       time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "an unchanged list is no write");
       b.profile?.models([...LIST, model("opus", { supportsEffort: true })]); // supports effort, lists no level
       time.advance(INTERVAL);
@@ -193,7 +193,7 @@ test(
       b = botOn(r, { profile: { name: "mini" }, profileClock: time.clock });
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 3, "no list known yet is no difference");
       await b.stop();
       b = botOn(r, { profile: { name: "studio" }, profileClock: time.clock });
@@ -226,7 +226,7 @@ test(
       b.profile?.models([model("a")]);
       b.profile?.models([model("a"), model("b")]);
       b.profile?.models([model("a"), model("b"), model("c")]);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1);
       assert.equal(time.waiting(), 1, "one wait, however many changes");
       time.advance(INTERVAL);
@@ -239,7 +239,7 @@ test(
       b.profile?.models([model("a"), model("b"), model("c")]); // back to what is written
       time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "what it would write is what the run wrote");
     } finally {
       await b.stop();
@@ -301,12 +301,12 @@ test(
       b.connection.start();
       await b.until(async () => (await profiles(r)).length === 1);
       b.profile?.models([model("a")]);
-      await waiting(); // the decision is made at the end of the tick
+      await settled(r, b); // the decision is made at the end of the tick
       assert.equal(time.waiting(), 1);
       b.profile?.stop();
       assert.equal(time.waiting(), 0);
       time.advance(INTERVAL);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1);
     } finally {
       await b.stop();
@@ -326,10 +326,10 @@ test("a stop in the tick of a change drops the decision that tick would make", D
     time.advance(INTERVAL);
     b.profile?.models([model("a")]);
     b.profile?.stop();
-    await waiting();
+    await settled(r, b);
     assert.equal(time.waiting(), 0, "no wait is held after the stop");
     time.advance(INTERVAL);
-    await waiting();
+    await settled(r, b);
     assert.equal((await profiles(r)).length, 1);
     assert.deepEqual(b.queued(), []);
   } finally {
@@ -373,7 +373,7 @@ test(
       assert.equal(b.store.saved.faults.size, 0, "the channel goes on");
       await b.outbox.queue(r.talk.channel, { kind: 8, content: "{}" });
       await b.until(async () => (await r.held()).messages.some((m) => m.kind === 8));
-      await waiting();
+      await settled(r, b);
       assert.equal(
         b.lines.filter((l) => l === "relay: the relay refused the bot's profile").length,
         1,
@@ -409,7 +409,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       await b.until(() => b.queued().length === 0);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1);
     } finally {
       await b.stop();
@@ -432,7 +432,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 2);
       await r.send({ kind: 1 }, { text: "a push both read to rest" });
       await a.until(() => a.lines.includes("relay: another process is writing as this bot"));
-      await waiting();
+      await settled(r, a, b);
       const held = await profiles(r);
       assert.deepEqual(
         held.map((p) => p.body.name),
@@ -473,7 +473,7 @@ test(
         timeA.advance(INTERVAL);
         timeB.advance(INTERVAL);
         await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
-        await waiting();
+        await settled(r, a, b);
       }
       const held = await profiles(r);
       assert.equal(held.length, 8, "two at the start, then one for each change of each copy");
@@ -540,7 +540,7 @@ test(
       b.store.change = write;
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
       await b.until(async () => (await profiles(r)).length === 2);
-      await waiting();
+      await settled(r, b);
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
         [
@@ -580,7 +580,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       await b.until(() => b.queued().length === 0);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
         [{ name: "studio", panels: PANELS, start: true, card: true }],
@@ -610,10 +610,21 @@ test(
     } as unknown as ChatContext;
     const provider = await relayChat().build(context);
     try {
-      await provider.start({} as ChatInbound);
+      // The core is told of the catch-up in a step after every part took the first rest.
+      let told = false;
+      await provider.start({
+        caughtUp: async () => {
+          told = true;
+        },
+      } as unknown as ChatInbound);
       provider.agentAccount?.(ACCOUNT); // before the first rest: the first profile holds them
       provider.agentModels?.(LIST);
-      await waiting();
+      await waitFor(async () => told);
+      // A profile written at that rest is in the outbox by now: the relay takes it before this ends.
+      // It also resolves when its signal ends the wait, with the write still untaken.
+      const limit = AbortSignal.timeout(20_000);
+      await provider.flushed?.(limit);
+      assert.equal(limit.aborted, false, "the relay took what was queued");
       assert.equal((await profiles(r)).length, 0, "the first profile waits for the folder scan");
       provider.agentFolders?.(["app", "app/api"], "/work");
       await waitFor(async () => (await profiles(r)).length === 1);
@@ -661,7 +672,7 @@ test(
       b.profile?.models([REFUSED]);
       time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1, "no list known is no difference, never `[]`");
       b.profile?.models(LIST);
       time.advance(INTERVAL);
@@ -669,7 +680,7 @@ test(
       b.profile?.models([REFUSED]); // the carried list stays within the run too
       time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a second push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2);
       await b.stop();
 
@@ -770,7 +781,7 @@ test(
       await b.until(() => attempts === 2); // the retry at the next tick, not a minute later
       for (let i = 0; i < 3; i += 1) {
         await r.send({ kind: 1 }, { text: "another push" });
-        await waiting();
+        await settled(r, b);
       }
       assert.equal(attempts, 2, "the minute holds every later tick");
       assert.equal(failures(), 1, "the retry's own rejection adds no line");
@@ -779,7 +790,7 @@ test(
       assert.equal(failures(), 2, "one line for the attempt of the next minute");
       for (let i = 0; i < 2; i += 1) {
         await r.send({ kind: 1 }, { text: "another push" });
-        await waiting();
+        await settled(r, b);
       }
       assert.equal(attempts, 3, "and a new minute begins at that attempt");
     } finally {
@@ -802,7 +813,7 @@ test("after a stop a change holds no timer and writes nothing", DARWIN, async ()
     assert.equal(time.waiting(), 0, "a held write after the stop would start a wait");
     time.advance(INTERVAL);
     b.profile?.models([model("b")]);
-    await waiting();
+    await settled(r, b);
     assert.equal((await profiles(r)).length, 1);
     assert.deepEqual(b.queued(), [], "nothing is queued after the stop either");
   } finally {
@@ -835,7 +846,7 @@ for (const order of ["account first", "models first"] as const) {
         for (let i = 0; i < 3; i++) {
           time.advance(INTERVAL);
           await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
-          await waiting();
+          await settled(r, b);
         }
         const held = await profiles(r);
         assert.equal(held.length, 2, "the start's, and one for the connect");
@@ -885,7 +896,7 @@ test(
       });
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1, "the same pair, nothing to write");
       await b.stop();
 

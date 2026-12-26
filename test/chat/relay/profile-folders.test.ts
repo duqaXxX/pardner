@@ -9,7 +9,7 @@ import { profileFolders } from "../../../src/chat/relay/profile.ts";
 import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
 import { encodeProfile, readProfile } from "../../../src/protocol/profile.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { botOn, rig, stepClock, waiting } from "./relay-rig.ts";
+import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
 
 const INTERVAL = 60_000;
 const FOLDERS = ["app", "app/api", "notes"];
@@ -66,7 +66,7 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 0, "the scan has not told yet: no decision");
       b.profile?.folders(FOLDERS, ROOT);
       await b.until(async () => (await profiles(r)).length === 1);
@@ -82,7 +82,7 @@ test(
       b.profile?.folders(["a"], ROOT);
       b.profile?.folders(["a", "b"], ROOT);
       b.profile?.folders([...FOLDERS, "z"], ROOT);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 1, "held for the minute");
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 2);
@@ -90,7 +90,7 @@ test(
       b.profile?.folders([...FOLDERS, "z"], ROOT); // a rescan with the same tree
       time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "an unchanged list is no write");
       b.profile?.folders([], ROOT); // the last folder gone: an empty list is a list
       time.advance(INTERVAL);
@@ -109,7 +109,7 @@ test(
       b.connection.start();
       await b.rested();
       b.profile?.folders([], ROOT);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 3, "a restart with an unchanged tree writes none");
     } finally {
       await b.stop();
@@ -142,7 +142,7 @@ test(
       b.profile?.folders(null, ROOT); // the root is unreadable now: the list in force stays
       time.advance(INTERVAL);
       await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 2);
       await b.stop();
 
@@ -174,7 +174,7 @@ test("after a stop a folder list holds no timer and writes nothing", DARWIN, asy
     b.profile?.folders(["other"], ROOT);
     assert.equal(time.waiting(), 0);
     time.advance(INTERVAL);
-    await waiting();
+    await settled(r, b);
     assert.equal((await profiles(r)).length, 1);
   } finally {
     await b.stop();
@@ -192,9 +192,9 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       time.advance(INTERVAL - 1);
-      await waiting();
+      await settled(r, b);
       assert.equal((await profiles(r)).length, 0, "still waiting for the scan");
       time.advance(1);
       await b.until(async () => (await profiles(r)).length === 1);
@@ -212,7 +212,7 @@ test(
       b = botOn(r, { profile: { name: "studio" }, profileClock: time.clock, scansFolders: true });
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       time.advance(INTERVAL);
       await b.until(async () => (await profiles(r)).length === 3);
       assert.deepEqual(
@@ -237,7 +237,7 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      await waiting();
+      await settled(r, b);
       assert.equal(time.waiting(), 1, "the wait for the scan");
       b.profile?.folders(FOLDERS, ROOT);
       await b.until(async () => (await profiles(r)).length === 1);
@@ -256,7 +256,7 @@ test(
     try {
       b2.connection.start();
       await b2.rested();
-      await waiting();
+      await settled(r2, b2);
       assert.equal(time2.waiting(), 1);
       b2.profile?.stop();
       assert.equal(time2.waiting(), 0, "a stop drops the wait");

@@ -123,6 +123,16 @@ test("a webview tag in a window that allows it attaches nothing", async () => {
   assert.equal(attached, 0);
 });
 
+test("a run killed at its limit says so, before whatever its standard error ended with", async () => {
+  // Nothing comes to end the scenario: `hold` waits for a second instance.
+  const outcome = await runScenario({ name: "hold", limitMs: 5_000 });
+  assert.equal(outcome.exit.timedOut, true);
+  assert.match(
+    (outcome.result as { error: string }).error,
+    /^no result: killed at its limit of 5000 ms\n/,
+  );
+});
+
 test("a second instance of the same data folder quits, and the first is told", async () => {
   const first = startScenario({ name: "hold", limitMs: 180_000 });
   const ready = join(first.userData, "hold-ready");

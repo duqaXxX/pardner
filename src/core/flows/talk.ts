@@ -17,6 +17,7 @@ import {
   type UpdatesWorkRow,
 } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
+import type { CodeHost } from "../../code-host/seam.ts";
 import { getLogger } from "../../log.ts";
 import { errorName } from "../../values.ts";
 import type { Holds } from "../hold.ts";
@@ -46,6 +47,8 @@ export const RESTART_WAIT_ROWS = 8;
 export interface FlowDeps {
   readonly chat: ChatProvider;
   readonly agent: AgentBackend;
+  /** The code host modules, in the registry's order: a repository is served by the first that recognises its origin. */
+  readonly hosts: readonly CodeHost[];
   readonly sessions: SessionManager;
   readonly state: StateStore;
   readonly approvals: Approvals;

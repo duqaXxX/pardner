@@ -1,9 +1,11 @@
 /**
  * The words of one module stay in that module. Outside the modules (a directory under
- * `src/agent/` or `src/chat/`) and the registry, no identifier and no string of the source names
- * an agent, a chat or what only one of them has: the core and the seams are written for any agent
- * and any chat. A module's own name is one of the words, and its directory one of the homes, from
- * the directories themselves; the rest it declares itself, as the `words` of its registry entry.
+ * `src/agent/`, `src/chat/` or `src/code-host/`) and the registry, no identifier and no string of
+ * the source names an agent, a chat, a code host or what only one of them has: the core and the
+ * seams are written for any of them. A module's own name is one of the words, and its directory one
+ * of the homes, from the directories themselves; the rest it declares itself, as the `words` of its
+ * registry entry (a code host's `moduleWords`). The names of a code host that the messages already
+ * carry are the exception, listed in `KEPT_HOST_NAMES`.
  * `src/protocol/`, `src/relay/` and `src/relay-link/`, the relay chat's protocol, its server and the
  * dial to it, may say `relay` alone, and so may the files named in `RELAY_STARTERS`, which start the relay's program.
  * Comments are exempt: they may say what was measured, and on what.
@@ -11,8 +13,8 @@
  * The scans by what they catch: `named` (a module's names, anywhere in `src/` outside the
  * modules); the tool names, the module's whole-string `literals`, the SDK's names read from
  * `docs/sdk-surface.md`, the model aliases and the `AgentWords` literals (the core, the chat seam
- * and the entry files); the `patterns` of the Web API's methods (all of `src/` outside the
- * modules); the ids shaped like a messenger's in the core's tests and the scenarios.
+ * and the entry files); the `patterns` of the Web API's methods and of a code host's words (all of
+ * `src/` outside the modules); the ids shaped like a messenger's in the core's tests and the scenarios.
  */
 
 import assert from "node:assert/strict";
@@ -30,17 +32,26 @@ import { tempDirSync } from "./support/temp.ts";
 const SRC = join(import.meta.dirname, "..", "src");
 
 // The folders of `src/` outside the agent's modules whose files the scans below read, and the same
-// without `chat/`, where the chat modules' own literals live.
-const SHARED = ["core", "chat", "protocol", "platform-js", "platform-node", "relay", "relay-link"];
-const SHARED_BUT_CHAT = SHARED.filter((folder) => folder !== "chat");
+// without `chat/` and `code-host/`, where those modules' own literals live.
+const SHARED = [
+  "core",
+  "chat",
+  "code-host",
+  "protocol",
+  "platform-js",
+  "platform-node",
+  "relay",
+  "relay-link",
+];
+const SHARED_BUT_MODULES = SHARED.filter((folder) => folder !== "chat" && folder !== "code-host");
 
 /**
- * The directories of the modules under a `src/` folder, as `agent/<name>/` and `chat/<name>/`
- * with forward slashes.
+ * The directories of the modules under a `src/` folder, as `agent/<name>/`, `chat/<name>/` and
+ * `code-host/<name>/` with forward slashes.
  */
 export function moduleDirectories(src: string): string[] {
-  return ["agent", "chat"].flatMap((layer) =>
-    readdirSync(join(src, layer), { withFileTypes: true })
+  return ["agent", "chat", "code-host"].flatMap((layer) =>
+    (existsSync(join(src, layer)) ? readdirSync(join(src, layer), { withFileTypes: true }) : [])
       .filter((entry) => entry.isDirectory())
       .map((entry) => `${layer}/${entry.name}/`),
   );
@@ -48,7 +59,10 @@ export function moduleDirectories(src: string): string[] {
 
 /** The `words` each module of the registry declares. */
 function declaredWords(): ModuleWords[] {
-  return [...Object.values(REGISTRY.agents), REGISTRY.chat].map((entry) => entry.words);
+  return [
+    ...[...Object.values(REGISTRY.agents), REGISTRY.chat].map((entry) => entry.words),
+    ...REGISTRY.codeHosts.map((host) => host.moduleWords),
+  ];
 }
 
 /**
@@ -79,6 +93,38 @@ const RELAY = "relay";
 // `CopyJobs`, are never on this list.
 const RELAY_STARTERS = ["cli.ts", "host/relay-child.ts", "host/service/relay.ts"];
 
+// The only names of a code host left outside its module (code host design 4.4): the panel's two
+// requests and types in the chat seam, the two panel words of a message and the flag of a channel's
+// state. Apps already installed read them. A name is matched whole and in this case.
+const KEPT_HOST_NAMES: ReadonlySet<string> = new Set([
+  "panelGithub",
+  "panelGithubItem",
+  "GithubCheck",
+  "GithubComment",
+  "GithubCommit",
+  "GithubCommitDetail",
+  "GithubCommitFile",
+  "GithubIssue",
+  "GithubIssueDetail",
+  "GithubItemDetail",
+  "GithubPanel",
+  "GithubPull",
+  "GithubPullDetail",
+  "GithubPullFile",
+  "GithubReference",
+  "github",
+  "github-item",
+]);
+// The project's own repository (`src/version.ts`) is an address, not a code host of a channel.
+const ADDRESS_FILES: Readonly<Record<string, string>> = { "version.ts": "github.com" };
+
+/** `source` without the kept names of a code host, so that `named` does not count them. */
+function withoutKept(file: string, source: string): string {
+  return source.replace(/[\w$-]+(?:\.com\b)?/g, (token) =>
+    KEPT_HOST_NAMES.has(token) || ADDRESS_FILES[file] === token ? "" : token,
+  );
+}
+
 /** The words of `source`, the file at `file` under `src/` (forward slashes), outside their home. */
 export function strayWords(
   file: string,
@@ -88,7 +134,7 @@ export function strayWords(
   if (HOMES.some((home) => file === home || file.startsWith(home))) return [];
   const piece =
     RELAY_PIECES.some((folder) => file.startsWith(folder)) || RELAY_STARTERS.includes(file);
-  return named(source, piece ? words.filter((word) => word !== RELAY) : words);
+  return named(withoutKept(file, source), piece ? words.filter((word) => word !== RELAY) : words);
 }
 
 function sources(directory: string): string[] {
@@ -147,7 +193,31 @@ test("the homes and the words come from the module directories, whatever their n
 test("the directories of this repository are the modules it has", () => {
   assert.deepEqual(HOMES.slice(-1), ["registry.ts"]);
   assert.ok(HOMES.includes("agent/claude/") && HOMES.includes("chat/relay/"));
-  assert.ok(WORDS.includes("claude") && WORDS.includes("relay"));
+  assert.ok(HOMES.includes("code-host/github/"));
+  assert.ok(WORDS.includes("claude") && WORDS.includes("relay") && WORDS.includes("github"));
+});
+
+test("a code host's name stands outside its module only as a name the messages carry", () => {
+  for (const kept of [
+    "target.panelGithub?.(about)",
+    "const x: GithubPanel = y;",
+    'panel === "github-item";',
+    "state.github = true;",
+  ]) {
+    assert.deepEqual(strayWords("core/x.ts", kept), [], kept);
+  }
+  for (const stray of [
+    'say("This folder has no GitHub remote.");',
+    "const githubHost = 1;",
+    "const panelGithubRemote = 1;",
+    'const host = "github.com";',
+  ]) {
+    assert.deepEqual(strayWords("core/x.ts", stray), ["1: github"], stray);
+  }
+  assert.deepEqual(strayWords("version.ts", 'const url = "https://github.com/a/b";'), []);
+  assert.deepEqual(strayWords("code-host/github/x.ts", 'const host = "github.com";'), []);
+  // The contract is not the module's home.
+  assert.deepEqual(strayWords("code-host/seam.ts", 'const host = "github.com";'), ["1: github"]);
 });
 
 test("the protocol and the relay may say relay and no other module's word", () => {
@@ -637,7 +707,7 @@ test("no source of the core, the chat or the entry files holds a tool name an ag
 
 /** The whole-string `literals` of every module, for the core and the entry files. */
 export function moduleLiteralLeaks(src: string, literals: readonly string[]): string[] {
-  return leaks(src, filesOf(src, SHARED_BUT_CHAT, true), (source) =>
+  return leaks(src, filesOf(src, SHARED_BUT_MODULES, true), (source) =>
     literalsNamed(source, literals),
   );
 }
@@ -823,12 +893,9 @@ export function sdkLeaks(
 // file and name: every hit of that name in that file passes.
 const SDK_ALLOWED: Readonly<Record<string, string>> = {
   "core/state.ts:session_id": "the key of `state.json` (invariant 3), the core's own file format",
-  "chat/seam.ts:createdAt":
-    "gh's name for when an issue was opened, in the GitHub panel's blob (issue window design, 3)",
-  "core/flows/github-item.ts:createdAt":
-    "gh's `--json createdAt` and `submittedAt` fields, copied into a card's blob (cards design, 4.2)",
-  "core/flows/github-panel.ts:createdAt":
-    "gh's `--json createdAt` field, copied into the GitHub panel's blob (issue window design, 3)",
+  "code-host/seam.ts:createdAt": "the contract's date of an issue, a comment or a change request",
+  "code-host/github/item.ts:createdAt": "gh's `--json createdAt` field, read for a card",
+  "code-host/github/lists.ts:createdAt": "the date of an issue the lists carry",
   "relay/blobs.ts:ENOSPC":
     "the errno of a full disk, which a blob's write error answers as too large (relay design 3.2)",
 };

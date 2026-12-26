@@ -230,7 +230,7 @@ test("a thread older than what the main window read is reached from its own wind
   // A later close of the column, with the window long done reading: its drop spares the window's thread, or nothing brings it back.
   await openWindow({ kind: "main", channel, thread: recent });
   await main("another thread beside", has("#pd-panel .pd-thread-head"));
-  await app.evaluate(press(`#pd-panel [aria-label="Close the panel"]`));
+  await app.evaluate(press(`#pd-panel [aria-label="Close the thread"]`));
   await main("the column closed again", `!(${has("#pd-panel")})`);
   await toBoard();
   await goTo();

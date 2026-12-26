@@ -16,7 +16,7 @@ import { fill } from "../../relay/world.ts";
 import { PLAIN_CAPABILITIES } from "../../support/plain-agent.ts";
 import { png } from "../../support/png.ts";
 import { hop } from "./hop.ts";
-import { botOn, incarnation, rig, waiting } from "./relay-rig.ts";
+import { botOn, caughtUp, incarnation, rig, settled } from "./relay-rig.ts";
 import { storedDecisions } from "./stored.ts";
 
 const file = (n: number, size = 100) => ({
@@ -48,7 +48,7 @@ test(
         file(2, 70_000),
       ]);
       await b.until(() => b.messages.length === 1);
-      await waiting();
+      await settled(r, b);
       assert.deepEqual(
         fetched.map((f) => f.size).sort((x, y) => x - y),
         [116, 70_016],
@@ -84,7 +84,7 @@ test(
       await r.send(to, { text: "m" }, [file(1)]);
       b.connection.start();
       await b.rested();
-      await waiting();
+      await caughtUp(r, b);
       assert.deepEqual(await kinds(r), [2, 2], "P's start is held behind M's wait");
       assert.equal(b.messages.length, 0);
       open();
@@ -109,7 +109,7 @@ test(
       await r.send(to, { text: "m" }, [file(1)]);
       first.connection.start();
       await first.rested();
-      await waiting();
+      await caughtUp(r, first);
       assert.deepEqual(await kinds(r), [2, 2]);
       assert.equal(storedDecisions(first.store).size, 0);
     } finally {

@@ -217,6 +217,7 @@ export class ListsWorld {
     const built = await chat.build({
       variables: {},
       allowedRoot: root,
+      hosts: "GitHub",
       scratchDir: join(root, "scratch"),
       clock,
       steady: clock,
@@ -250,6 +251,7 @@ export class ListsWorld {
     const deps: FlowDeps = {
       chat: faulty,
       agent,
+      hosts: [],
       sessions,
       state,
       approvals,

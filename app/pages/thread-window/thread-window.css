@@ -8,16 +8,16 @@
   user-select: none;
 }
 
-/* The window has no title bar: the head's row is its strip, as high as the host's strip over several tabs (46) with the traffic lights
-   over its first 80px, and moves the window. The column's row, shared through `ThreadHead`, stays at 44 and is not touched. With two or
+/* The window has no title bar: the head's row is its strip, its first line as high as the host's strip over several tabs (46) with the
+   traffic lights over its first 80px, and moves the window. The column's line, shared through `ThreadHead`, stays at 44. With two or
    more tabs the host's strip is over the page and holds both, the lights and the window's move: the row gives up the room and the drag
    and is 32 high under the strip. */
 .pd-thread-window .pd-thread-title-row {
-  height: 32px;
+  --head-line: 32px;
 }
 
 .pd-thread-window:not([data-tabbed]) .pd-thread-title-row {
-  height: 46px;
+  --head-line: 46px;
   padding-left: 80px;
   -webkit-app-region: drag;
 }
@@ -65,6 +65,7 @@
   display: flex;
   flex: none;
   align-items: center;
+  height: var(--head-line);
   margin-right: 8px;
   color: var(--color-muted);
   -webkit-app-region: no-drag;
@@ -74,41 +75,30 @@
   display: none;
 }
 
-.pd-thread-window .pd-thread-buttons > * {
+/* What has its own tooltip or takes a press is no part of the drag area, the lists over the head among them: the rest of the head moves
+   the window. So does a title that fits; one that is cut (`data-cut`) says its words in its tooltip, which a drag area would never show. */
+.pd-thread-window
+  .pd-thread-head
+  :is(button, .pd-head-group, .pd-state, .pd-state-failed, [popover], .pd-thread-title[data-cut]) {
   -webkit-app-region: no-drag;
 }
 
-/* The title keeps its own width, so that the row between it and the buttons is the strip's. The caption is cut first, down to nothing,
-   then the title, a shown agent's too, and `Go to` last, where the row has no title left to give. */
+/* The title and the caption take their own widths, so that the room left of `Go to` is the strip's. Of a line with no room for both, the
+   title has it first, and the caption is cut down to nothing. */
 .pd-thread-window .pd-thread-title,
 .pd-thread-window .pd-agent-title {
-  flex: 0 100000 auto;
+  flex-grow: 100000;
+  max-width: max-content;
 }
 
-/* An agent's title keeps the room of its `‹` button. */
-.pd-thread-window .pd-agent-title {
-  min-width: 24px;
-}
-
-.pd-thread-window .pd-thread-buttons {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.pd-thread-window .pd-thread-buttons > * {
-  flex: none;
-}
-
-/* In a narrow window a long channel's name is cut before the title is gone: the 240 points are the traffic lights, the other buttons and
-   a few characters of the title. */
-.pd-thread-window .pd-thread-go {
-  flex: 0 1 auto;
-  max-width: calc(100vw - 240px);
+.pd-thread-window .pd-thread-places {
+  margin-left: auto;
 }
 
 .pd-thread-window .pd-thread-caption {
-  flex: 0 10000000000 auto;
+  flex: 1 1 0;
   min-width: 0;
+  max-width: max-content;
   overflow: hidden;
   color: var(--color-muted);
   font-size: 12px;

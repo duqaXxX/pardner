@@ -14,6 +14,7 @@ import { botOn, hex, incarnation, rig } from "../../../chat/relay/relay-rig.ts";
 import { platform } from "../../../relay/support.ts";
 import { fill } from "../../../relay/world.ts";
 import { type JsonObject, sdkJson } from "../../../support/fixtures.ts";
+import { HOSTS } from "../../../support/github-host.ts";
 import { NAMES } from "../../../support/names.ts";
 import { type ChatSetup, type Harness, type Item, sdkMessages } from "../../../support/sessions.ts";
 import { SettledClock } from "../../../support/settle.ts";
@@ -109,6 +110,7 @@ export async function relayWorld(t: TestContext, over: Parameters<typeof botOn>[
       const flows = buildFlows({
         chat: provider,
         agent: h.backend,
+        hosts: HOSTS,
         sessions: h.manager,
         state: h.state,
         approvals: h.approvals,

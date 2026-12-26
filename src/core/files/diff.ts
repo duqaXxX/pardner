@@ -10,9 +10,9 @@
 import type { FileChange, Repository } from "../../agent/seam.ts";
 import { type Clock, monotonicClock } from "../../clock.ts";
 import { compareCodePoints, strip } from "../../text.ts";
+import { TIMED_OUT, within } from "../../waiting.ts";
 import { GIT_TIMEOUT, runGit } from "../turn-end.ts";
 import { NotAFile, readOpenable, scanOpenable, TooLarge } from "./read.ts";
-import { TIMED_OUT, within } from "./waiting.ts";
 
 /**
  * One changed file: its path from the repository's root, and its lines added and removed.
