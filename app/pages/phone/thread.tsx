@@ -181,7 +181,9 @@ export function ThreadScreen({
   const menus = useMemo(() => menusOf(phone), [phone]);
   const [reveal] = useState(createReveal);
   const card = useCallback(
-    (request: Message) => <RequestCard answers={phone.answers} request={request} />,
+    (request: Message) => (
+      <RequestCard answers={phone.answers} request={request} quiet="phone-link" />
+    ),
     [phone],
   );
   /** A failed hook's words, whole in a sheet. */

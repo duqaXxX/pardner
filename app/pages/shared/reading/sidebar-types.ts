@@ -22,10 +22,11 @@ export interface Section {
   readonly parent?: string;
 }
 
-/** What the arrangement effect tells (sections design 4.1): the tree, the Panels channel, and the flags of the lines of 3.1 and 3.2. */
+/** What the arrangement effect tells (sections design 4.1): the tree, the Panels channel, the person's `askBeside` (#682), and the flags of the lines of 3.1 and 3.2. */
 export interface Arrangement {
   readonly sections?: readonly Section[];
   readonly panels?: Hex;
+  readonly askBeside: boolean;
   readonly current: boolean;
   readonly behind: boolean;
   readonly notApplied: boolean;

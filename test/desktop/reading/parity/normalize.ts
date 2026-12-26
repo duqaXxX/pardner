@@ -174,7 +174,9 @@ const bytes = (value: Uint8Array | undefined) => value && toHex(value);
 
 /** The model of a case after a step. */
 export function modelJson(state: ReadingState): Json {
-  const { names, arrangement, profileShown } = state;
+  const { names, profileShown } = state;
+  // The Swift model held no `askBeside` (#682).
+  const { askBeside: _, ...arrangement } = state.arrangement;
   return {
     channels: object(state.channels, channelJson),
     erased: hexes(state.erased),

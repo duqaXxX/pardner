@@ -150,10 +150,11 @@ export interface SectionShown {
   parent: string | null;
 }
 
-/** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
+/** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `askBeside` (#682, true until one is read), `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
 export interface ArrangementShown {
   sections: SectionShown[] | null;
   panels: string | null;
+  askBeside: boolean;
   current: boolean;
   behind: boolean;
   notApplied: boolean;

@@ -216,7 +216,6 @@ test("an event reaches the listeners of its method until they unsubscribe", () =
     notifyWaiting: true,
     notifyDone: false,
     notifyUpdates: true,
-    askBeside: true,
     columns: {},
   } as const;
   fake.emit("prefs:changed", { ...prefs });

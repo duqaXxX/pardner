@@ -1,11 +1,16 @@
 /**
  * The General pane (`GeneralPane`): how the app looks and what it shows on this Mac, whether it
- * starts at login, and whether a message waits for a question while another thread works.
+ * starts at login, and whether a message waits for a question while another thread works. The last one is the person's, on every
+ * device: it lives in the sidebar's arrangement (#682), read from the link and changed by an act on it.
  */
+import { useSyncExternalStore } from "react";
 import { useReadOnFocus } from "../shared/read-on-focus.ts";
+import { useReadingValue } from "../shared/reading/use-reading.ts";
+import { arrangementLine } from "../shared/sentences.ts";
+import { actQueue } from "../sidebar/model/acts.ts";
 import { host } from "./host.ts";
 import { ChoiceRow, Pane, YesNoRow } from "./pane.tsx";
-import { storePref, usePrefs } from "./source.ts";
+import { reading, storePref, usePrefs } from "./source.ts";
 
 const APPEARANCES = [
   ["System", "System"],
@@ -26,6 +31,33 @@ function useLoginItem() {
       .then(setStatus)
       .catch(() => {});
   return [status, set] as const;
+}
+
+// The acts and the line of a refusal, held outside the component as the Profile pane's model is: the line lives through a change of pane.
+const acts = actQueue({
+  arrange: (argument) => host.arrange(argument),
+  current: () => reading.snapshot().reading.arrangement.current,
+});
+
+/** Whether to ask before writing beside a thread at work: off until the arrangement is current, its lines under the row. */
+function AskBeside() {
+  const arrangement = useReadingValue(reading, (state) => state.arrangement);
+  const { askBeside, current } = arrangement;
+  const problem = useSyncExternalStore(acts.subscribe, acts.problem);
+  const line = arrangementLine(arrangement, "settings");
+  return (
+    <>
+      <YesNoRow
+        label="Ask before sending while another thread is at work in the same folder"
+        detail="Applies to all your devices."
+        value={askBeside}
+        disabled={!current}
+        onChoose={(ask) => acts.make({ is: "ask-beside", ask })}
+      />
+      {line !== undefined && <p className="pd-settings-note">{line}</p>}
+      {problem !== undefined && <p className="pd-settings-problem">{problem}</p>}
+    </>
+  );
 }
 
 export function GeneralPane() {
@@ -59,11 +91,7 @@ export function GeneralPane() {
         detail={login === "requires-approval" ? APPROVAL : undefined}
         onChoose={setLogin}
       />
-      <YesNoRow
-        label="Ask before sending while another thread is at work in the same folder"
-        value={prefs?.askBeside}
-        onChoose={(askBeside) => storePref({ askBeside })}
-      />
+      <AskBeside />
     </Pane>
   );
 }

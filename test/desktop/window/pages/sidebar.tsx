@@ -38,7 +38,7 @@ let snapshot: SidebarSnapshot = {
   erased: new Set(),
   startEnded: true,
   names: { channels: new Map(), persons: new Map(), personIcons: new Map(), devices: new Map() },
-  arrangement: { current: true, behind: false, notApplied: false },
+  arrangement: { askBeside: true, current: true, behind: false, notApplied: false },
   generation: 0,
 };
 const listeners = new Set<() => void>();
@@ -72,6 +72,7 @@ function take(patch: Data) {
   if (patch.names) names = { ...names, channels: new Map(patch.names) };
   const sections = patch.sections ?? arrangement.sections;
   const flags = {
+    askBeside: arrangement.askBeside,
     current: patch.current ?? arrangement.current,
     behind: patch.behind ?? arrangement.behind,
     notApplied: patch.notApplied ?? arrangement.notApplied,

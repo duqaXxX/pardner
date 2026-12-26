@@ -1513,17 +1513,37 @@ test("no page's send carries a start: it goes by start:send alone, from the wind
   assert.equal(senderMayCall("composer", null, "composer:send", sent(undefined)), true);
 });
 
-test("no page's send carries `beside` (#575): the main process alone writes it, by the owner's setting", () => {
-  const argument = (beside: unknown) => ({ message: { ...PROMPT, files: [], beside } });
-  const composed = (beside: unknown) => ({ ...sent(undefined), message: { ...PROMPT, beside } });
-  // The link's own call takes the field, as the main process adds it.
-  assert.equal(REQUESTS["channels:send"].arg.is(argument(true)), true);
-  assert.equal(REQUESTS["channels:send"].arg.is(argument("yes")), false);
-  for (const kind of Object.keys(WINDOWS) as WindowKind[])
-    for (const beside of [true, false]) {
-      assert.equal(senderMayCall(kind, OWN, "channels:send", argument(beside)), false, kind);
-      assert.equal(senderMayCall(kind, null, "composer:send", composed(beside)), false, kind);
-    }
+test("no send carries `beside` (#682): the link adds it to the content, by the person's arrangement", () => {
+  for (const beside of [true, false]) {
+    const message = { ...PROMPT, files: [], beside };
+    assert.equal(REQUESTS["channels:send"].arg.is({ message }), false, String(beside));
+    const composed = { ...sent(undefined), message: { ...PROMPT, beside } };
+    assert.equal(REQUESTS["composer:send"].arg.is(composed), false, String(beside));
+  }
+});
+
+test("`askBeside` is no setting of this Mac (#682), and the Settings window sends its act on the arrangement and no other", () => {
+  assert.equal(REQUESTS["prefs:set"].arg.is({ askBeside: false }), false);
+  const arrange = REQUESTS["sections:arrange"].arg;
+  for (const ask of [true, false])
+    assert.equal(arrange.is({ act: { is: "ask-beside", ask } }), true, String(ask));
+  for (const act of [
+    { is: "ask-beside" },
+    { is: "ask-beside", ask: "no" },
+    { is: "ask-beside", ask: false, channel: ID },
+  ])
+    assert.equal(arrange.is({ act }), false, inspect(act));
+  const acts = (GOOD["sections:arrange"] ?? []) as { act: { is: string } }[];
+  assert.ok(acts.some(({ act }) => act.is === "ask-beside"));
+  for (const argument of acts) {
+    const { is } = argument.act;
+    assert.equal(
+      senderMayCall("settings", null, "sections:arrange", argument),
+      is === "ask-beside",
+      `settings ${is}`,
+    );
+    assert.equal(senderMayCall("main", null, "sections:arrange", argument), true, `main ${is}`);
+  }
 });
 
 test("the devices kept on a recovery's list are as many as the list showed: the protocol bounds no device count", () => {

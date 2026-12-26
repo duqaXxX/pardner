@@ -11,7 +11,13 @@
 import type { ArgOf, Sent } from "../../host-interface.ts";
 import { codePoints } from "../../shape.ts";
 import type { ShownProfile } from "../shared/reading/reading.ts";
-import { FAILED, NAME_RULE_NO_AT, NOT_CONNECTED, NOT_READY } from "../shared/sentences.ts";
+import {
+  FAILED,
+  NAME_RULE_NO_AT,
+  NOT_CONNECTED,
+  NOT_READY,
+  syncLine,
+} from "../shared/sentences.ts";
 import { held } from "../shared/store.ts";
 import { type Made, type PictureSource, REFUSAL_LINES } from "./picture.ts";
 
@@ -55,13 +61,12 @@ const saved = (picture: Picture | undefined, shown: ShownProfile) =>
 
 /** The line under the pane while the device cannot take a change, or its last one was not applied. */
 export function notice(shown: ShownProfile): string | undefined {
-  if (!shown.current)
-    return shown.behind
-      ? "Your profile from your other devices is still being read."
-      : "Reading your profile…";
-  return shown.notApplied
-    ? "Your last change to your profile was not applied. Make it again if you still want it."
-    : undefined;
+  return syncLine(shown, {
+    reading: "Reading your profile…",
+    behind: "Your profile from your other devices is still being read.",
+    notApplied:
+      "Your last change to your profile was not applied. Make it again if you still want it.",
+  });
 }
 
 /** What the mark of the picture row is drawn from: the chosen picture, else the profile's, none once removed. */

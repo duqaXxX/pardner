@@ -195,7 +195,7 @@ export function sidebarContract(label: string, make: () => Harness): void {
     assert.equal(after.startEnded, false, "startEnded");
     assert.deepEqual(
       after.arrangement,
-      { current: false, behind: false, notApplied: false },
+      { askBeside: true, current: false, behind: false, notApplied: false },
       "the whole arrangement",
     );
     assert.equal(after.generation, before.generation + 1);

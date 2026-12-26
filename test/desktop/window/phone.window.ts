@@ -13,7 +13,7 @@ import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { pageEvent } from "../reading/history-rig.ts";
 import { ALICE, BOT, task } from "../rows/session.ts";
 import { computed } from "./components.ts";
-import { openPage, type Page } from "./page-driver.ts";
+import { literal, openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
 import {
   AGENT_LINE,
@@ -1274,6 +1274,212 @@ test("a question is answered from the phone", async () => {
   const [reply] = await asked<{ message: Record<string, unknown> }>("send");
   assert.equal(reply?.message.is, "reply");
   assert.partialDeepStrictEqual(reply?.message.answer, { type: "question" });
+  await clean();
+});
+
+// The quiet card of a held message (#682).
+
+const HOLD = 'main:not([inert]) .pd-card[aria-label="Send anyway?"]';
+const HELD_WORDS = "Another session is working in this folder";
+const SESSION = "Monthly export fails on empty rows"; // the title of the session of `RUNNING`, in `NOTES`
+/** The reference of the hold request: atlas's message of the thread of `WAITING`. */
+const HELD: [number, number] = [3, 0x3e];
+
+/** A message of the thread of `WAITING`, in its channel. */
+const inWaiting = (options: Parameters<typeof messageView>[0]): Reading => ({
+  is: "delivered",
+  views: [{ ...messageView(options), channel: fromHex(RATES) }] as unknown as Json[],
+});
+
+/** Atlas holds a message of the thread of `WAITING` while the session `other` names is at work. */
+const holds = (other = { channel: NOTES, thread: RUNNING }): Reading =>
+  inWaiting({
+    kind: 9,
+    sender: 3,
+    name: HELD[1],
+    position: 960,
+    time: Date.now(),
+    re: [2, 0x20],
+    thread: [2, 0x20],
+    text: {
+      thread: WAITING,
+      title: "Send anyway?",
+      request: { type: "hold", other, link: "the session at work" },
+    },
+  });
+
+/** The owner's answer to the hold, as another device of theirs sent it. */
+const answers = (send: boolean): Reading =>
+  inWaiting({
+    kind: 10,
+    sender: 2,
+    name: 0x3f,
+    position: 961,
+    time: Date.now(),
+    to: 3,
+    re: HELD,
+    thread: [2, 0x20],
+    text: { answer: { type: "hold", send } },
+  });
+
+/** The text of each element of `selector` in the hold card. */
+const inHold = (selector = "*") =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll(${literal(`${HOLD} ${selector}`)})].map((e) => e.textContent)`,
+  );
+const holdSays = (selector: string, text: string) =>
+  page.until(
+    `document.querySelector(${literal(`${HOLD} ${selector}`)})?.textContent === ${literal(text)}`,
+  );
+/** The frame and the fill of the first element of `selector`. */
+const box = (selector: string) =>
+  page.eval<{ border: string[]; fill: string }>(
+    `(() => { const s = getComputedStyle(document.querySelector(${literal(selector)}));
+      return {
+        border: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth],
+        fill: s.backgroundColor,
+      }; })()`,
+  );
+const NO_BOX = { border: ["0px", "0px", "0px", "0px"], fill: "rgba(0, 0, 0, 0)" };
+const colourOf = (token: string) => computed(page, "color", `var(--color-${token})`);
+
+async function held(...events: Reading[]): Promise<void> {
+  await openThread(WAITING);
+  for (const event of events) await page.emit("link:reading", event);
+  await until(HOLD);
+}
+
+test("a held message's card is one muted text and two text buttons, with no frame, fill or heading", async () => {
+  await held(holds());
+  assert.deepEqual(await inHold(".pd-card-muted"), [`${HELD_WORDS}: ${SESSION}. Send anyway?`]);
+  assert.deepEqual(await inHold(":is(.pd-card-heading, .pd-card-text, .pd-button)"), []);
+  assert.deepEqual(await inHold("button"), ["Send anyway", "Don’t send"]);
+  assert.deepEqual(await box(HOLD), NO_BOX);
+  assert.equal(await page.style(`${HOLD} .pd-card-muted`, "color"), await colourOf("muted"));
+  for (const button of ["1", "2"]) {
+    const selector = `${HOLD} .pd-card-actions button:nth-child(${button})`;
+    assert.ok((await rect(selector)).height >= 44, `button ${button}`);
+    assert.deepEqual(await box(selector), NO_BOX, `button ${button}`);
+    assert.equal(await page.style(selector, "color"), await colourOf("brand-text"));
+  }
+  // Every other card of the thread keeps its frame, its heading and its buttons.
+  const other = `${CARD}:not([aria-label="Send anyway?"])`;
+  assert.equal(await page.text(`${other} .pd-card-heading`), "Allow this command?");
+  assert.deepEqual((await box(other)).border, ["1px", "1px", "1px", "1px"]);
+  assert.notEqual((await box(other)).fill, NO_BOX.fill);
+  assert.ok(
+    await page.eval(
+      `document.querySelector(${literal(other)}).querySelectorAll(".pd-button").length === 2`,
+    ),
+  );
+
+  await tap('.pd-card[aria-label="Send anyway?"] .pd-card-actions button:first-child');
+  const [reply] = await asked<{ message: Record<string, unknown> }>("send");
+  assert.deepEqual(reply?.message.answer, { type: "hold", send: true });
+  await holdSays(".pd-card-line", "Sending\u2026");
+  assert.equal(await page.style(`${HOLD} .pd-card-line`, "color"), await colourOf("muted"));
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll(${literal(`${HOLD} button`)})].map((b) => b.matches(":disabled"))`,
+    ),
+    [true, true],
+  );
+  assert.equal(await page.style(`${HOLD} button`, "color"), await colourOf("muted"));
+  await clean();
+});
+
+test("a held message's card with no title of the other session says where it is at work, with one full stop", async () => {
+  await held(holds({ channel: NOTES, thread: hexOf(2, 32) + hexOf(0x99, 16) }));
+  assert.deepEqual(await inHold(".pd-card-muted"), [`${HELD_WORDS}. Send anyway?`]);
+  assert.deepEqual(await box(HOLD), NO_BOX);
+  await clean();
+});
+
+test("a long title of the other session wraps inside the held message's card", async () => {
+  const long = `Fix_${"rounding".repeat(30)}`;
+  await held(holds(), {
+    is: "delivered",
+    views: [
+      {
+        ...messageView({
+          kind: 1,
+          sender: 4,
+          name: 0x5e,
+          position: 962,
+          time: Date.now(),
+          re: [2, 0x40],
+          thread: [2, 0x40],
+          text: { thread: RUNNING, say: "title", markdown: long },
+        }),
+        channel: fromHex(NOTES),
+      },
+    ] as unknown as Json[],
+  });
+  await holdSays(".pd-card-muted", `${HELD_WORDS}: ${long}. Send anyway?`);
+  const fits = `(() => { const card = document.querySelector(${literal(HOLD)});
+    const text = card.querySelector(".pd-card-muted");
+    return text.scrollWidth <= text.clientWidth && card.getBoundingClientRect().right <= innerWidth; })()`;
+  assert.equal(await page.eval(fits), true);
+  await clean();
+});
+
+test("a held message's card with no buttons says Waiting for you, muted and not in the waiting red", async () => {
+  await openThread(WAITING);
+  const devices = phoneDevices();
+  await page.emit("link:devices", {
+    ...devices,
+    rows: devices.rows.map((row) => (row.kind === "bot" ? { ...row, active: false } : row)),
+  });
+  await page.emit("link:reading", holds());
+  await until(HOLD);
+  await holdSays(".pd-card-line", "Waiting for you");
+  assert.deepEqual(await inHold(".pd-card-muted"), [`${HELD_WORDS}: ${SESSION}. Send anyway?`]);
+  assert.deepEqual(await inHold("button"), []);
+  assert.equal(await page.style(`${HOLD} .pd-card-line`, "color"), await colourOf("muted"));
+  assert.deepEqual(await box(HOLD), NO_BOX);
+  await clean();
+});
+
+test("a held message's card whose answer was not sent says why in red, with its buttons", async () => {
+  await held(holds());
+  await page.set({ send: { is: "not-saved" } });
+  await tap('.pd-card[aria-label="Send anyway?"] .pd-card-actions button:first-child');
+  await holdSays(".pd-card-note", "Not sent.");
+  assert.equal(await page.style(`${HOLD} .pd-card-note`, "color"), await colourOf("del-text"));
+  assert.deepEqual(await inHold("button"), ["Send anyway", "Don’t send"]);
+  await clean();
+});
+
+test("an ended held message is one muted text with where it ended, and none once the bot took Send anyway", async () => {
+  const ended = async (word: string, title = `: ${SESSION}.`) => {
+    await holdSays(".pd-card-muted", `${HELD_WORDS}${title} · ${word}`);
+    assert.deepEqual(await inHold(), [`${HELD_WORDS}${title} · ${word}`], word);
+    assert.deepEqual(await box(HOLD), NO_BOX, word);
+    assert.equal(await page.style(`${HOLD} .pd-card-muted`, "color"), await colourOf("muted"));
+  };
+  await held(holds(), answers(false));
+  await ended("Not sent");
+  await held(holds(), answers(true));
+  await ended("Sent anyway");
+  // The bot takes it: it removes its request and answers the reply with nothing.
+  const bot = (name: number, kind: number, re: [number, number], text: Record<string, unknown>) =>
+    inWaiting({
+      kind,
+      sender: 3,
+      name,
+      position: 900 + name,
+      time: Date.now(),
+      re,
+      thread: [2, 0x20],
+      text,
+    });
+  await page.emit("link:reading", bot(0x41, 11, HELD, { withdrawn: true }));
+  await page.emit("link:reading", bot(0x42, 5, [2, 0x3f], { thread: WAITING, markdown: "" }));
+  await gone(HOLD);
+  // The bot removed the request with no answer of the owner's.
+  await held(holds());
+  await page.emit("link:reading", bot(0x41, 11, HELD, { withdrawn: true }));
+  await ended("Withdrawn");
   await clean();
 });
 

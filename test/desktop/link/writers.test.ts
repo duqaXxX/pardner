@@ -52,9 +52,13 @@ test("a message of a channel's composer has no thread, whatever its kind", () =>
   assert.equal(written({ is: "prompt", channel, bot, text: "hi", files: [] }).thread, undefined);
 });
 
-test("a prompt's beside is written when the main process set it, and left out otherwise", () => {
-  const content = (beside?: boolean) =>
-    written({ is: "prompt", channel, bot, text: "go", files: [], beside }).content;
+test("a prompt's beside is written when the link says not to ask, and left out otherwise", () => {
+  const content = (beside?: boolean) => {
+    const prompt: Outgoing = { is: "prompt", channel, bot, text: "go", files: [] };
+    const out = writeDraft(platform, prompt, beside);
+    assert.ok(out.is === "draft");
+    return out.draft.content;
+  };
   assert.equal(content(true), '{"beside":true,"text":"go"}');
   assert.equal(content(false), '{"text":"go"}');
   assert.equal(content(), '{"text":"go"}');

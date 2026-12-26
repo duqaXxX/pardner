@@ -17,7 +17,6 @@ export const PREFS: Prefs = {
   notifyWaiting: true,
   notifyDone: true,
   notifyUpdates: true,
-  askBeside: true,
   columns: {},
 };
 
@@ -96,16 +95,23 @@ export const names = (entries: [channel: Hex, name: string][], person?: string):
 /** The `arrangement` event of these sections, read in full unless `flags` say otherwise. */
 export const arrangement = (
   sections: SectionShown[],
-  flags: { current?: boolean; behind?: boolean; panels?: Hex } = {},
+  flags: {
+    current?: boolean;
+    behind?: boolean;
+    panels?: Hex;
+    askBeside?: boolean;
+    notApplied?: boolean;
+  } = {},
 ): Reading => ({
   is: "arrangement",
   value: {
     do: "arrangement",
     sections: sections as unknown as Json[],
     panels: flags.panels ?? null,
+    askBeside: flags.askBeside ?? true,
     current: flags.current ?? true,
     behind: flags.behind ?? false,
-    notApplied: false,
+    notApplied: flags.notApplied ?? false,
   },
 });
 

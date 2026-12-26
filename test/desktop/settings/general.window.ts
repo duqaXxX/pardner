@@ -1,14 +1,17 @@
 /**
  * The General and Notifications panes in a real window (P9 design 4.5) and
  * `Start at login`: what each row shows, what a
- * press asks, and that the answer, never the press, decides what is shown.
+ * press asks, and that the answer, never the press, decides what is shown. The question before a send is the person's, on every device:
+ * its row shows the arrangement's `askBeside` and sends the act (#682).
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Prefs } from "../../../app/host-interface.ts";
+import { says } from "../form/form-page.ts";
 import { problems } from "../window/components.ts";
 import { openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
+import { arrangement } from "../window/shell.ts";
 import { asked, called, choices, open, PREFS, segment, texts } from "./settings-page.ts";
 
 let page: Page;
@@ -22,7 +25,23 @@ const APPROVAL =
 const UPDATES = "When a newer version of a bot is out, once for each new version.";
 const ON: Prefs = { ...PREFS, githubPanel: true };
 const ASK = "Ask before sending while another thread is at work in the same folder";
+const ALL_DEVICES = "Applies to all your devices.";
+const READING = "Reading your settings…";
+const BEHIND = "Your settings from your other devices are still being read.";
+const LOST = "A change was not applied: another device changed your sections or settings first.";
 const details = () => texts(page, ".pd-settings-detail");
+const notes = () => texts(page, ".pd-settings-note");
+const problemLines = () => texts(page, ".pd-settings-problem");
+/** The link tells the arrangement, read in full unless `flags` say otherwise. */
+const tell = (flags: Parameters<typeof arrangement>[1] = {}) =>
+  page.emit("link:reading", arrangement([], flags));
+/** The question's row: the segment chosen and whether it is off. */
+const asks = async () => (await choices(page)).find(([label]) => label === ASK)?.slice(1);
+const asksBecomes = (title: string, off: boolean) =>
+  page.until(
+    `[...document.querySelectorAll(${JSON.stringify(`[role=radiogroup][aria-label="${ASK}"] input`)})].some(
+      (input) => input.value === ${JSON.stringify(title)} && input.checked && input.disabled === ${off})`,
+  );
 const labels = () => texts(page, ".pd-settings-label");
 const becomes = (label: string, title: string) =>
   page.until(`document.querySelector(${JSON.stringify(segment(label, title))}).checked`);
@@ -30,6 +49,8 @@ const becomes = (label: string, title: string) =>
 test("General has Appearance, the GitHub panel, the menu bar item, Start at login and the question before sending", async () => {
   await open(page, "General", { prefs: ON });
   await becomes("Appearance", "Light");
+  await tell();
+  await asksBecomes("Yes", false);
   assert.deepEqual(await labels(), [
     "Appearance",
     "GitHub panel",
@@ -57,7 +78,9 @@ test("General has Appearance, the GitHub panel, the menu bar item, Start at logi
     "Yes",
     "No",
   ]);
-  assert.deepEqual(await details(), []);
+  assert.deepEqual(await details(), [ALL_DEVICES]);
+  assert.deepEqual(await notes(), []);
+  assert.deepEqual(await problemLines(), []);
   assert.deepEqual(await problems(page), []);
 });
 
@@ -87,6 +110,80 @@ test("the rows' controls are one width with equal segments, in one column", asyn
   assert.equal(new Set((await boxes(".pd-settings-label")).map(([left]) => left)).size, 1);
 });
 
+test("the question before a send is off until the arrangement is read, and shows its value", async () => {
+  await open(page, "General", { prefs: ON });
+  await becomes("Appearance", "Light");
+  assert.deepEqual(await asks(), ["Yes", true], "nothing is read: the device asks");
+  assert.deepEqual(await notes(), [READING]);
+  await tell({ current: false, behind: true });
+  await says(page, ".pd-settings-note", BEHIND);
+  assert.deepEqual(await asks(), ["Yes", true]);
+  await tell({ askBeside: false });
+  await asksBecomes("No", false);
+  assert.deepEqual(await notes(), []);
+  // A connection gone: the value told stands, and the choice is off.
+  await tell({ askBeside: false, current: false });
+  await asksBecomes("No", true);
+  assert.deepEqual(await notes(), [READING]);
+  await page.click(segment(ASK, "Yes"));
+  await tell({ askBeside: true });
+  await asksBecomes("Yes", false);
+  assert.deepEqual(await asked(page, "arrange"), [], "a row that is off takes no press");
+  assert.deepEqual(await problems(page), []);
+});
+
+test("a press on the question sends the act and stores no setting, and the row shows what the arrangement says", async () => {
+  await open(page, "General", { prefs: ON, arrange: { is: "queued", name: "0".repeat(32) } });
+  await tell();
+  await asksBecomes("Yes", false);
+  await page.click(segment(ASK, "No"));
+  await called(page, "arrange");
+  assert.deepEqual(await asks(), ["Yes", false], "the press alone changes nothing");
+  await tell({ askBeside: false });
+  await asksBecomes("No", false);
+  await page.click(segment(ASK, "Yes"));
+  await called(page, "arrange", 2);
+  assert.deepEqual(await asked(page, "arrange"), [
+    { act: { is: "ask-beside", ask: false } },
+    { act: { is: "ask-beside", ask: true } },
+  ]);
+  assert.deepEqual(await asked(page, "setPrefs"), []);
+});
+
+test("a change that lost to another device's says so over the value that stands", async () => {
+  await open(page, "General", { prefs: ON });
+  await tell({ notApplied: true });
+  await says(page, ".pd-settings-note", LOST);
+  assert.deepEqual(await asks(), ["Yes", false]);
+  await tell();
+  await page.until("!document.querySelector('.pd-settings-note')");
+});
+
+test("an act that was not made says why, and the next one takes the line away", async () => {
+  const cases = [
+    [{ is: "not-saved" }, "Pardner could not save the change. Try again."],
+    [{ is: "ended" }, "Pardner is not connected. Try again in a moment."],
+    [
+      { is: "refused", why: "too-many" },
+      "There are too many sections, or too many channels in sections. Remove some and try again.",
+    ],
+  ] as const;
+  await open(page, "General", { prefs: ON });
+  await tell();
+  await asksBecomes("Yes", false);
+  for (const [answer, sentence] of cases) {
+    await page.set({ arrange: answer });
+    await page.click(segment(ASK, "No"));
+    await page.until(
+      `document.querySelector(".pd-settings-problem")?.textContent === ${JSON.stringify(sentence)}`,
+    );
+    assert.deepEqual(await asks(), ["Yes", false], "the value that stands");
+  }
+  await page.set({ arrange: { is: "queued", name: "0".repeat(32) } });
+  await page.click(segment(ASK, "No"));
+  await page.until("!document.querySelector('.pd-settings-problem')");
+});
+
 test("each row of General asks to store its own value alone", async () => {
   await open(page, "General", { prefs: ON });
   await becomes("Appearance", "Light");
@@ -94,14 +191,12 @@ test("each row of General asks to store its own value alone", async () => {
   await page.click(segment("GitHub panel", "No"));
   await page.click(segment("Menu bar item", "No"));
   await page.click(segment("Appearance", "System"));
-  await page.click(segment(ASK, "No"));
-  await called(page, "setPrefs", 5);
+  await called(page, "setPrefs", 4);
   assert.deepEqual(await asked(page, "setPrefs"), [
     { appearance: "Dark" },
     { githubPanel: false },
     { menuBarItem: false },
     { appearance: "System" },
-    { askBeside: false },
   ]);
 });
 
@@ -133,7 +228,7 @@ test("Start at login is off until the owner turns it on", async () => {
   await page.click(segment("Start at login", "Yes"));
   await becomes("Start at login", "Yes");
   assert.deepEqual(await asked(page, "setLoginItem"), [{ on: true }]);
-  assert.deepEqual(await details(), []);
+  assert.deepEqual(await details(), [ALL_DEVICES]);
   await page.set({ setLoginItem: "not-registered" });
   await page.click(segment("Start at login", "No"));
   await becomes("Start at login", "No");
@@ -145,11 +240,11 @@ test("a login item that waits for approval is on, with where to allow it, until 
   await becomes("Start at login", "No");
   await page.click(segment("Start at login", "Yes"));
   await becomes("Start at login", "Yes");
-  assert.deepEqual(await details(), [APPROVAL]);
+  assert.deepEqual(await details(), [APPROVAL, ALL_DEVICES]);
   // The owner allows it in System Settings and comes back to the window.
   await page.set({ loginItem: "enabled" });
   await page.eval("(() => { window.dispatchEvent(new Event('focus')); })()");
-  await page.until("!document.querySelector('.pd-settings-detail')");
+  await page.until("document.querySelectorAll('.pd-settings-detail').length === 1");
   assert.deepEqual((await choices(page))[3], ["Start at login", "Yes", false]);
 });
 

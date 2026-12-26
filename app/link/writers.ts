@@ -38,7 +38,11 @@ function imagesOf(
   return images;
 }
 
-function draftOf(platform: Pick<Platform, "sha256">, message: Outgoing): Draft | undefined {
+function draftOf(
+  platform: Pick<Platform, "sha256">,
+  message: Outgoing,
+  beside: boolean,
+): Draft | undefined {
   const thread = message.thread && referenceOf(message.thread);
   if (message.is === "reply") {
     const { answer } = message;
@@ -59,14 +63,18 @@ function draftOf(platform: Pick<Platform, "sha256">, message: Outgoing): Draft |
     kind: KIND_PROMPT,
     to: bytesOf(message.bot),
     thread,
-    content: promptContent(message, images),
+    content: promptContent({ ...message, beside }, images),
     files,
   };
 }
 
-/** `message`, which the router checked against the contract's shape, as the draft the link queues. */
-export function writeDraft(platform: Pick<Platform, "sha256">, message: Outgoing): Written {
-  const draft = draftOf(platform, message);
+/** `message`, which the router checked against the contract's shape, as the draft the link queues; `beside` marks a prompt the bot writes beside a thread at work without asking. */
+export function writeDraft(
+  platform: Pick<Platform, "sha256">,
+  message: Outgoing,
+  beside = false,
+): Written {
+  const draft = draftOf(platform, message, beside);
   if (!draft) return { is: "refused", why: "bad-input" };
   if (!fitsFrame(draft.content)) return { is: "refused", why: "too-long" };
   return { is: "draft", channel: bytesOf(message.channel), draft };

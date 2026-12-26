@@ -834,6 +834,11 @@ export class AppLink {
     return [{ do: "deliver", out: this.#message(out.message, out.position, undefined, false) }];
   }
 
+  /** Whether a prompt written now is to be asked about when another thread is at work beside it (#682). False only from this device's pending change, or from an arrangement read by a reading that has reached rest in this run with no tree waiting for its key; a dropped connection keeps it. */
+  get askBeside(): boolean {
+    return this.#names.askBeside;
+  }
+
   /** Whether the start set is answered and the rest duties run (design 4.3 point 5): `loaded` tells it once, and again after a relay restart's asking again. */
   get loaded(): boolean {
     return this.#history.loaded;

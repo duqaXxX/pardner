@@ -55,7 +55,7 @@ export const imagesKey = (images: readonly Image[]) =>
 const DIGEST = "0".repeat(64);
 
 /**
- * The content the link will write for a message, as long as it can come out: a prompt may get `beside` (`app/main/beside.ts`) and a
+ * The content the link will write for a message, as long as it can come out: a prompt may get `beside` (the link, `writeDraft`) and a
  * new thread's `start` after the page.
  */
 function measured(prompt: boolean, text: string, images: readonly Image[], start?: StartChoice) {

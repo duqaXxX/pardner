@@ -181,7 +181,6 @@ function phoneHalf(
           set,
           ...(deviceName !== "" && { ownName: deviceName.slice(0, 256) }),
         },
-        prefs,
         startingKeeps: true,
       }),
   };

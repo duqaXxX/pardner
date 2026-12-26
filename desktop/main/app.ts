@@ -363,7 +363,6 @@ export async function start(options: Options = {}): Promise<Running | undefined>
             set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
             ownName: computerName,
           },
-          prefs,
           versions,
           // A drop of the older history spares the threads that have their own window.
           wrapped: (link) => keepingDetached(link, () => windows.detached()),

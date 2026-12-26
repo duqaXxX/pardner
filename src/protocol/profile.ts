@@ -533,6 +533,9 @@ export const isChannelId = (v: unknown): v is string => hexOf(v, HEX_CHANNEL);
 export const panelsOf = (a: Arrangement): string | null =>
   isChannelId(a.carried.panels) ? a.carried.panels : null;
 
+/** Whether the person asks to be asked before a prompt is written beside another thread at work (#682): the carried `askBeside`, true unless it is `false`. */
+export const askBesideOf = (a: Arrangement): boolean => a.carried.askBeside !== false;
+
 // Whether `b` is a base: null, or the sender and message name of the message it was built over.
 const baseFits = (b: unknown): b is { sender: string; name: string } | null =>
   b === null || (isRecord(b) && hexOf(b.sender, HEX_CHANNEL) && hexOf(b.name, HEX_ID));
@@ -625,6 +628,15 @@ export function encodeArrangement(a: Arrangement): string {
   if (!readArrangement(content).ok) throw new RangeError("an arrangement readArrangement refuses");
   return content;
 }
+
+/** Whether a value built over `base` takes the place of `standing`: built over it, or over none while none stands. */
+export const buildsOver = (
+  base: { sender: string; name: string } | null,
+  standing: { sender: Bytes; name: Bytes } | undefined,
+): boolean =>
+  base
+    ? !!standing && base.sender === toHex(standing.sender) && base.name === toHex(standing.name)
+    : !standing;
 
 const MAX_PERSON = 98_304; // bytes of content; above the sum of the limits, so a readable base with any valid patch over it encodes
 
@@ -808,15 +820,9 @@ export class Names {
       steps.push(step);
       const value = bodyOf(c);
       if (c.opened === undefined) step.status = "passed";
-      else if (value) {
-        const { base } = value;
-        const over = base
-          ? standing && base.sender === toHex(standing.sender) && base.name === toHex(standing.name)
-          : !standing;
-        if (over) {
-          step.status = "stands";
-          standing = { sender: c.sender, name: c.name, value };
-        }
+      else if (value && buildsOver(value.base, standing)) {
+        step.status = "stands";
+        standing = { sender: c.sender, name: c.name, value };
       }
     }
     return standing ? { steps, standing } : { steps };

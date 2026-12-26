@@ -256,7 +256,7 @@ whose entry is `desktop/link-node/main.ts`. Each app wires one main half and one
 person through `createPersons` (`app/main/persons.ts`), and each half is made by `createMainHalf`
 (`app/main/main-half.ts`). The first person's files are in the data folder itself, every other
 person's in `persons/<n>/` under it, and `person.json` in the data folder says who is in use. The
-desktop's main process builds no `MainHost`: it gives `createMainHalf` its windows, its settings,
+desktop's main process builds no `MainHost`: it gives `createMainHalf` its windows,
 the clock and timers of `desktop/link-node/time.ts` and the process it forks.
 
 A page reaches its main process through `window.host`, which holds one method for each message of its

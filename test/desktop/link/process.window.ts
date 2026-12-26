@@ -87,14 +87,6 @@ test("the app's link answers, is forked again once killed, stops with the app, a
     { is: "init", data: outcome.userData, set: "dev", ownName: "string" },
   );
   assert.ok(run.fork.posted.some((message) => message.is === "network-up"));
-  // The page wrote the same prompt twice, then sent one through the composer: the main process added `beside` to each one after the
-  // owner's setting was No (#575).
-  const prompts = run.fork.posted.flatMap((message) => {
-    const { argument } = message as { argument?: { message?: { is?: string; beside?: boolean } } };
-    return argument?.message?.is === "prompt" ? [argument.message.beside ?? false] : [];
-  });
-  assert.deepEqual(prompts, [false, true, true]);
-
   // Written while the app quit: the link was asked to stop and answered before the app ended.
   const quit = JSON.parse(readFileSync(stopped, "utf8"));
   assert.deepEqual(quit.posted, { is: "stop" });

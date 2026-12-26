@@ -215,7 +215,6 @@ const promptMessage = {
   open: maybe(flag),
   panel: maybe(text(64)), // a panel's request, through the Panels channel
   start: maybe(startChoice), // a new thread's own start: the main process writes it (`start:send`), no page's send carries one
-  beside: maybe(flag), // the owner's `askBeside` No (#575): the main process writes it (`app/main/beside.ts`), no page's send carries one
   about,
 };
 
@@ -657,6 +656,8 @@ export const REQUESTS = {
           before: maybe(id),
         }),
         object({ is: word("panels"), channel: id }),
+        // Whether to ask before writing beside a thread at work (#682), one value for every device of the person
+        object({ is: word("ask-beside"), ask: flag }),
       ),
     }),
   ),
@@ -759,7 +760,6 @@ export const REQUESTS = {
       notifyWaiting: maybe(flag),
       notifyDone: maybe(flag),
       notifyUpdates: maybe(flag),
-      askBeside: maybe(flag),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       lastChannel: maybe(id),
       read: maybe(read), // merged with what is held (`desktop/main/prefs.ts`)
@@ -908,8 +908,6 @@ export interface Prefs {
   notifyWaiting: boolean;
   notifyDone: boolean;
   notifyUpdates: boolean;
-  /** Whether the bot asks before a message is written beside another thread at work in the same folder (#575). */
-  askBeside: boolean;
   /** The newer versions the last update notification named, as the main process wrote them: none until one was sent. */
   updateNotified?: string;
   columns: { sidebar?: number; panel?: number };
@@ -1474,6 +1472,7 @@ export const WINDOWS = {
     may: names(
       "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff devices:qr pairing:change-relay profile:set",
       "pairing:pair-again channels:person-name-fits window:open dialog:open picture:convert prefs:set login-item:get",
+      "sections:arrange",
       `login-item:set notifications:access versions:act clipboard:write ${SYNC} ${SYSTEM}` as const,
     ),
     // No channel is drawn here, so none is heard of.
@@ -1762,10 +1761,6 @@ function mayFromPhone(request: Channel, argument: unknown): boolean {
 const carriesStart = (argument: unknown): boolean =>
   (argument as { message?: { start?: unknown } } | undefined)?.message?.start !== undefined;
 
-/** Whether a message to send carries `beside`: only the main process writes it, by the owner's setting. */
-const carriesBeside = (argument: unknown): boolean =>
-  (argument as { message?: { beside?: unknown } } | undefined)?.message?.beside !== undefined;
-
 /** Whether a message to send is a thread's field: its note or its state. */
 const threadField = (argument: unknown): "note" | "state" | undefined => {
   const is = (argument as { message?: { is?: unknown } } | undefined)?.message?.is;
@@ -1815,8 +1810,9 @@ function mayFromThread(binding: Binding | null, request: Channel, argument: unkn
  * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
  * other form tells a set-up's step. The composer's window opens no window (its set-up goes through
  * `composer:setup`); of the forms, only a channel's settings open one, a set-up of their channel. `start:send` is a bound
- * form's: the message window is one, and the main process answers it only to the window it follows. No page's send carries a `start` or
- * a `beside`.
+ * form's: the message window is one, and the main process answers it only to the window it follows. No page's send carries a `start`.
+ *
+ * Of the acts on the arrangement, the Settings window sends `ask-beside` alone, its one row over it (#682).
  */
 export function senderMayCall(
   kind: WindowKind,
@@ -1840,10 +1836,11 @@ export function senderMayCall(
   // phone's thread, which shows no note.
   const field = request === "channels:send" && !drawsThreads ? threadField(argument) : undefined;
   if (field && !(kind === "phone" && field === "state")) return false;
-  // No page writes a thread's start into a message: it goes by `start:send`, from the window the main process follows. Nor does it
-  // write `beside`, which the main process adds to what it hands the link.
+  // No page writes a thread's start into a message: it goes by `start:send`, from the window the main process follows.
   const sends = request === "channels:send" || request === "composer:send";
-  if (sends && (carriesStart(argument) || carriesBeside(argument))) return false;
+  if (sends && carriesStart(argument)) return false;
+  if (kind === "settings" && request === "sections:arrange")
+    return (argument as ArgOf<"sections:arrange">).act.is === "ask-beside";
   if (kind === "phone") return mayFromPhone(request, argument);
   const setup = setupOf(kind, binding);
   if (setup)

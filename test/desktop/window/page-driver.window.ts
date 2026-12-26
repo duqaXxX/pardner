@@ -108,7 +108,6 @@ test("a page is held to its window kind: its host has that kind's methods alone"
     notifyWaiting: true,
     notifyDone: false,
     notifyUpdates: true,
-    askBeside: true,
     columns: {},
   });
   await page.until("document.body.dataset.appearance === 'Dark'");

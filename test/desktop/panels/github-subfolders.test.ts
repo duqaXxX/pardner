@@ -435,7 +435,7 @@ test("the form's requests name the repository, and Create measures the text with
   };
   const name = "n".repeat(200);
   assert.equal(room(PLACE) - room(on(name)), `,"repository":"${name}"`.length);
-  // What the link writes for it, with the `beside` the main process may add.
+  // What the link writes for it, with the `beside` it may add.
   const around = {
     about: { channel: PLACE.channel },
     beside: true,

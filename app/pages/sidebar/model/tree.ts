@@ -5,7 +5,7 @@
 import type { ChannelsState } from "../../../host-interface.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { bareChannelName } from "../../shared/reading/naming.ts";
-import type { Arrangement, Section, SidebarChannel } from "../../shared/reading/sidebar-types.ts";
+import type { Section, SidebarChannel } from "../../shared/reading/sidebar-types.ts";
 
 /** A section as the sidebar draws it: only the held channels, in the content's order. `depth` is how many sections lie above it. */
 export interface Group {
@@ -139,21 +139,6 @@ export const holdsUnread = (tree: Tree, section: string, unread: ReadonlySet<Hex
 /** A channel's name on its row, without the `#`. */
 export const rowName = (names: ReadonlyMap<Hex, string>, channel: Hex): string =>
   bareChannelName(channel, { names: { channels: names } });
-
-/** The muted line at the top of the sidebar's list: why the section commands are off, or that the device's last change took no part. */
-export function sectionsLine({
-  current,
-  behind,
-  notApplied,
-}: Pick<Arrangement, "current" | "behind" | "notApplied">): string | undefined {
-  if (!current)
-    return behind
-      ? "Your sections from your other devices are still being read."
-      : "Reading your sections…";
-  return notApplied
-    ? "A change to your sections was not applied: another device changed them first."
-    : undefined;
-}
 
 /** The row of the channel being created, until the reading holds it. */
 export const creatingLine = (

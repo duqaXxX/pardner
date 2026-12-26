@@ -16,7 +16,6 @@ export const DEFAULT_PREFS: Prefs = {
   notifyWaiting: true,
   notifyDone: true,
   notifyUpdates: true,
-  askBeside: true,
   columns: {},
 };
 
@@ -96,8 +95,8 @@ export function createPrefsStore(file: PrefsFile): PrefsStore {
       const stored: unknown = JSON.parse(await file.read());
       if (!isRecord(stored)) return DEFAULT_PREFS;
       // The page's fields are judged by the contract, the main process's own one by its own. An older app kept the folded sections
-      // here (`folded`): no section's fold is a setting now.
-      const { updateNotified, folded: _, ...page } = stored;
+      // here (`folded`) and `askBeside`, which the person's arrangement holds now (#682): neither is a setting here.
+      const { updateNotified, folded: _, askBeside: __, ...page } = stored;
       if (
         !REQUESTS["prefs:set"].arg.is(page) ||
         (updateNotified !== undefined && !notified.is(updateNotified))
@@ -130,7 +129,7 @@ export function createPrefsStore(file: PrefsFile): PrefsStore {
 }
 
 /** What is common to every person of the app, held in the first one's file (persons design, P6). */
-const COMMON = ["appearance", "columns", "menuBarItem", "githubPanel", "askBeside"] as const;
+const COMMON = ["appearance", "columns", "menuBarItem", "githubPanel"] as const;
 
 const commonOf = (prefs: Prefs) =>
   Object.fromEntries(COMMON.map((field) => [field, prefs[field]])) as Pick<

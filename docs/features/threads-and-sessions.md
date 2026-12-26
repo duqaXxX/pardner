@@ -67,18 +67,21 @@ The functions of this page:
 
 ## Same-folder hold: a message to an idle session asks `Send anyway?` while another live session in the same folder is working; `/stop` and a restart cancel the wait
 
-- Test suite: `test/agent/claude/sessions/sessions.test.ts`, `test/core/flows/asking.test.ts`, `test/core/flows/messages-shell-guards.test.ts`, `test/chat/relay/inbound-beside.test.ts`, `test/desktop/beside.test.ts`, `test/desktop/rows/thread-rows.test.ts`
+- Test suite: `test/agent/claude/sessions/sessions.test.ts`, `test/core/flows/asking.test.ts`, `test/core/flows/messages-shell-guards.test.ts`, `test/chat/relay/inbound-beside.test.ts`, `test/desktop/link/channels.test.ts`, `test/protocol/app-link.test.ts`, `test/desktop/rows/thread-rows.test.ts`
 - Probe: P3
 - Rests on:
-- By hand: Bind two channels to the same folder, keep one busy, send a message in the other: it holds and asks. Run on 2026-11-09 on the dev instance, desktop: the question's link read the busy session's title (`Attesa di 60 secondi`) and opened that thread. The setting and the card leaving the thread have not been tried by hand yet.
+- By hand: Bind two channels to the same folder, keep one busy, send a message in the other: it holds and asks. Run on 2026-11-09 on the dev instance, desktop: the question's link read the busy session's title (`Attesa di 60 secondi`) and opened that thread. The setting shared between devices and the card leaving the thread have not been tried by hand yet.
 
 ### Details
 
 In the Electron app, [Settings](desktop-settings.md), General, has `Ask before sending while another thread is at work in
-the same folder`, `Yes` by default. It is one value per Mac, for every bot and channel, and each message follows the Mac
-it was sent from. With `No` the app says so in the prompt, and the bot sends it without asking. A `!command` follows the
-setting too, and is still confirmed with `Run`. The question about a session open in a terminal is not affected. A bot
-older than the setting asks anyway.
+the same folder`, `Yes` by default. It is one value for all your devices, the iPhone included, and for every bot and
+channel. You change it in the Mac app. With `No` the app that sends says so in the prompt, and the bot sends it without
+asking. A message keeps the value it had when you sent it, also while it waits for the relay. A device asks until it
+has read your settings from the relay since it started, and while some of what another device wrote there cannot be read
+yet. A connection that drops afterwards leaves the choice it had read, and a change you make in the Mac app counts on
+that Mac at once. A `!command` follows the setting too, and is still confirmed with `Run`. The question about a session
+open in a terminal is not affected. A bot older than the setting asks anyway.
 
 Once you press `Send anyway` and the bot has taken the answer, the app no longer draws the card in the thread, nor counts
 it as a reply, whatever the setting says. The card stays while the answer is on its way, when it is refused or not

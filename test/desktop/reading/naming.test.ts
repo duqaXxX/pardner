@@ -18,6 +18,7 @@ import {
   botName,
   botPictures,
   busy,
+  busySentence,
   byName,
   calendar,
   channelName,
@@ -820,4 +821,16 @@ test("a held message names the busy session by its title, when this page holds i
     messageView({ kind: 2, sender: ALICE, name: 1, to: BOT, text: { text: "" } }),
   ]);
   assert.equal(busy({ channel, key }, blank), `${words}.`, "a thread with no words to name it");
+  // As a whole sentence, for words that go on after it (#682): a title that ends its own takes no second mark.
+  const sentence = (text: string) => {
+    const views = [messageView({ kind: 2, sender: ALICE, name: 1, to: BOT, text: { text } })];
+    return busySentence({ channel, key }, takeViews(emptyReading(), views));
+  };
+  assert.equal(sentence("build"), `${words}: build.`);
+  for (const title of ["Fix it.", "Why does it fail?", "Ship it!", "Wait…"])
+    assert.equal(sentence(title), `${words}: ${title}`);
+  assert.equal(sentence("Why does it fail? "), `${words}: Why does it fail?`, "a blank after it");
+  assert.equal(sentence("build "), `${words}: build.`, "a blank and no mark");
+  assert.equal(sentence("v2.1"), `${words}: v2.1.`, "a mark inside it");
+  assert.equal(busySentence(undefined, model), `${words}.`);
 });

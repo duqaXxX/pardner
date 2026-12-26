@@ -32,9 +32,11 @@ export const sortedJson = (value: unknown): string =>
 
 const listed = (images: readonly ListedImage[]) => (images.length > 0 ? images : undefined);
 
-/** A prompt's content, `images` the list of the images among its files. */
+/** A prompt's content, `images` the list of the images among its files; `beside` is the person's `askBeside` No (#575), which the link adds. */
 export function promptContent(
-  message: Omit<Prompt, "is" | "channel" | "bot" | "thread" | "files" | "images">,
+  message: Omit<Prompt, "is" | "channel" | "bot" | "thread" | "files" | "images"> & {
+    beside?: boolean;
+  },
   images: readonly ListedImage[],
 ): string {
   return sortedJson({

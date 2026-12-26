@@ -345,7 +345,12 @@ export class RelayConnection {
     return this.#queued<Extract<ProfileAnswer, string>>((now) => this.#link.setProfile(patch, now));
   }
 
-  /** An act on the sidebar's sections. */
+  /** Whether the person asks to be asked before a prompt is written beside another thread at work (#682), as the link says: true while it has no arrangement it can go by. */
+  get askBeside(): boolean {
+    return this.#link.askBeside;
+  }
+
+  /** An act on the sidebar's sections, or on the person's `askBeside`, which the same arrangement holds. */
   arrange(act: ArrangeAct): Promise<Queued<Extract<ArrangeAnswer, string>>> {
     return this.#queued<Extract<ArrangeAnswer, string>>((now) => this.#link.arrange(act, now));
   }

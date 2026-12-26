@@ -39,7 +39,6 @@ function person(window: number) {
     monotonic: () => performance.now(),
     timer: () => () => {},
     init: { data: `/data/${window}`, set: "dev" },
-    prefs: { get: async () => DEFAULT_PREFS },
   });
   const phase = (payload: unknown) =>
     process.say({ is: "event", event: "link:phase", payload } satisfies ToMain);

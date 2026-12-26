@@ -521,6 +521,7 @@ button.phone-place-line {
   text-align: start;
 }
 
+.phone-link:disabled,
 .phone-action:disabled {
   color: var(--color-muted);
 }
@@ -789,6 +790,13 @@ button.phone-place-line {
 
 .phone-screen .pd-card-other {
   font-size: 16px;
+}
+
+/* A held message's quiet card (#682): it takes no frame, fill or padding, open or ended. */
+.phone-screen .pd-card[data-quiet] {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 /*

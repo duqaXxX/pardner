@@ -16,6 +16,7 @@ import { Pill } from "../../shared/components/pill.tsx";
 import { Checkbox, Close, Radio, TickCard } from "../../shared/icons.tsx";
 import { ownerRequest } from "../../shared/reading/derived.ts";
 import type { Message } from "../../shared/reading/message.ts";
+import { busySentence } from "../../shared/reading/naming.ts";
 import { useReadingState } from "../../shared/reading/use-reading.ts";
 import { Cut, Mark } from "../../shared/rows/call.tsx";
 import { type CardBody, type Controls, cardBody, cardHeading } from "./card.ts";
@@ -122,16 +123,20 @@ function useClickFocus(
 
 /**
  * The card that answers `request`. `held` is passed where the card may move under the pointer (opened in a row): its answering
- * buttons are off while it holds, and the second press of a double click answers nothing.
+ * buttons are off while it holds, and the second press of a double click answers nothing. `quiet` asks for the quiet form of a
+ * held message's card (#682), the iPhone's: no frame and no heading, one muted text that names the session at work, and text
+ * buttons of the class it names. A card of any other type is drawn the same with it.
  */
 export function RequestCard({
   answers,
   request,
   held,
+  quiet,
 }: {
   answers: Answers;
   request: Message;
   held?: boolean;
+  quiet?: string;
 }) {
   const world = useCardWorld(answers, request);
   const state = cardState(world);
@@ -142,47 +147,68 @@ export function RequestCard({
     if (held === undefined || detail < 2) press(button);
   };
   const mouse = useClickFocus(held);
+  const owner = ownerRequest(request);
+  // The quiet card's one text: the session at work, then the question, or where the card ended.
+  const asked =
+    quiet !== undefined && owner?.is === "hold"
+      ? busySentence(owner.other, world.reading)
+      : undefined;
+  const look = asked === undefined ? undefined : quiet;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of the card's own, which takes the keys; a fieldset would be disabled with its controls.
     <div
       className="pd-request pd-card"
       role="group"
       aria-label={heading}
+      data-quiet={asked !== undefined || undefined}
       data-open={!ended || undefined}
       tabIndex={ended ? undefined : 0}
       onKeyDown={ended ? undefined : (event) => keyed(event, state, press)}
       {...mouse}
     >
       {state.is === "ended" ? (
-        <Ended state={state} heading={heading} />
+        asked === undefined ? (
+          <Ended state={state} heading={heading} />
+        ) : (
+          <div className="pd-card-muted">{`${asked} \u00b7 ${state.words}`}</div>
+        )
       ) : (
         <>
-          <div className="pd-card-heading">{heading}</div>
+          {asked === undefined && <div className="pd-card-heading">{heading}</div>}
           {/* While the answer is on its way the fieldset disables every control in it. */}
           <fieldset className="pd-card-set" disabled={state.is === "sending"}>
-            <Body answers={answers} world={world} body={cardBody(world)} />
+            {asked === undefined ? (
+              <Body answers={answers} world={world} body={cardBody(world)} />
+            ) : (
+              <div className="pd-card-muted">{`${asked} ${heading}`}</div>
+            )}
             {state.controls && (
               <div className="pd-card-actions">
-                <Button
+                <AnswerButton
+                  look={look}
                   kind="prominent"
                   disabled={held || !state.controls.primary.answer}
                   onClick={(event) => clicked(state.controls?.primary, event)}
                 >
                   {state.controls.primary.title}
-                </Button>
+                </AnswerButton>
                 {state.controls.secondary && (
-                  <Button
+                  <AnswerButton
+                    look={look}
                     disabled={held}
                     onClick={(event) => clicked(state.controls?.secondary, event)}
                   >
                     {state.controls.secondary.title}
-                  </Button>
+                  </AnswerButton>
                 )}
               </div>
             )}
           </fieldset>
           {state.line !== undefined && (
-            <div className="pd-card-line" data-waiting={state.is === "open" || undefined}>
+            <div
+              className="pd-card-line"
+              data-waiting={(state.is === "open" && asked === undefined) || undefined}
+            >
               {state.line}
             </div>
           )}
@@ -197,6 +223,22 @@ export function RequestCard({
       )}
     </div>
   );
+}
+
+/** An answer of a card: the app's button, or the quiet card's text button of the class `look`. */
+function AnswerButton({
+  look,
+  kind,
+  ...button
+}: {
+  look: string | undefined;
+  kind?: "prominent";
+  disabled?: boolean;
+  onClick(event: MouseEvent): void;
+  children: string;
+}) {
+  if (look === undefined) return <Button kind={kind} {...button} />;
+  return <button type="button" className={look} {...button} />;
 }
 
 /** An ended permission the owner answered is one row; any other card is its heading and where it ended. */

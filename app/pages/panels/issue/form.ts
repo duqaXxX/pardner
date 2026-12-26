@@ -252,7 +252,7 @@ export function createIssueForm({
       if (draft.selection?.is === "template" && templates.snapshot().served !== true)
         return put({ notice: ISSUE_WORDS.templatesGone });
       const own = fields();
-      // The content the link writes (`message-content.ts`), measured as the frame takes it, with `beside`, which the main process may add.
+      // The content the link writes (`message-content.ts`), measured as the frame takes it, with `beside`, which the link may add.
       const { channel, thread, repository } = place;
       const about = {
         channel,

@@ -186,8 +186,6 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
     });
 
     await t.test("it holds a first mention with the thread's settings and sends it", async () => {
-      // The owner does not want to be asked before writing beside a thread at work: the prompt says so.
-      await main.main.setPrefs(sender, own({ askBeside: false }));
       const place = own({ channel });
       const { generation } = main.drafts.draft(sender, own({ place: { channel } }));
       const draft = { place, generation, text: "go ☃ 😀", label: bot };
@@ -197,15 +195,11 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
       assert.equal(main.drafts.sendHeld(sender, place, own({ start })), true);
       const sent = () =>
         phone.toLink.find((m) => m.is === "call" && m.channel === "channels:send") as
-          | {
-              id: number;
-              argument: { message: { text: string; start: unknown; beside?: boolean } };
-            }
+          | { id: number; argument: { message: { text: string; start: unknown } } }
           | undefined;
       await wait(() => sent() !== undefined, "the message did not reach the link");
       assert.deepEqual(sent()?.argument.message.start, start);
       assert.equal(sent()?.argument.message.text, "go ☃ 😀");
-      assert.equal(sent()?.argument.message.beside, true);
       await wait(
         () => main.drafts.draft(sender, own({ place: { channel } })).entries[0]?.phase === "queued",
         "the message was not queued",
