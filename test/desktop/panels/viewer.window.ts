@@ -15,6 +15,7 @@ import { linkEvents } from "../reading/sidebar-link.ts";
 import { ask, bash, sent } from "../requests/page.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
+import { WIDE } from "../table/wide.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import {
@@ -580,6 +581,79 @@ test("bytes with an image's start that decode to none are drawn as what else the
   await page.until(`document.querySelector(".pd-viewer-text") !== null`);
   assert.equal(await read(".pd-viewer-text"), "GIF89a is how this note starts");
   assert.equal(await count(page, IMG), 0);
+});
+
+test("a Markdown file's lines fill the width, its comments are not shown, and Save writes it as it is", async () => {
+  const { talk } = talkWithFiles();
+  const wrapped = `A paragraph wrapped\nat a short width\nin the file <!-- c --> itself.\n\n<!--\nhidden\n-->\n\n- an item wrapped\n  too\n`;
+  await open(talk, file(bytes(wrapped)));
+  await shows(alone("a.md"));
+  await page.until(has(`${CARD} .pd-md p`));
+  const paragraphs = () =>
+    page.eval<string[]>(
+      `[...document.querySelectorAll(${literal(`${CARD} .pd-md p`)})].map((p) => p.innerText)`,
+    );
+  assert.deepEqual(await paragraphs(), [
+    "A paragraph wrapped at a short width in the file itself.",
+    "an item wrapped too",
+  ]);
+  await page.click(SAVE);
+  await waitFor("the save", async () => (await calls(page, "savePanel")).length === 1);
+  const [saved] = (await calls(page, "savePanel")) as { bytes: Uint8Array }[];
+  assert.equal(new TextDecoder().decode(saved?.bytes), wrapped);
+});
+
+test("a Markdown file that draws nothing says so, in a muted line", async () => {
+  const { talk } = talkWithFiles();
+  await open(talk, file(bytes("<!-- a -->\n\n<!--\nb\n-->\n")));
+  await shows(alone("a.md"));
+  const line = `${CARD} .pd-viewer-status`;
+  const nothing = `document.querySelector(${literal(line)})?.textContent === "Nothing in this file shows in the preview."`;
+  await page.until(nothing);
+  assert.equal(await count(page, `${CARD} .pd-md`), 0);
+  assert.equal(
+    await page.style(line, "color"),
+    await page.eval(
+      `(() => { const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = "var(--color-muted)";
+        const color = getComputedStyle(probe).color; probe.remove(); return color; })()`,
+    ),
+  );
+  // Whatever draws nothing: a link definition, an empty heading, a comment with no end.
+  for (const [text, blob] of [
+    ["[a]: http://a.com", 0x43],
+    ["#", 0x44],
+    ["<!-- open\n\nmore", 0x45],
+  ] as const) {
+    await page.set(file(bytes(text)));
+    await view(alone("b.md", blob));
+    await page.until(nothing);
+    assert.equal(await count(page, `${CARD} .pd-viewer-markdown`), 0, JSON.stringify(text));
+  }
+  // A blank file is an empty card.
+  for (const [text, blob] of [
+    ["", 0x46],
+    [" \n\t\n", 0x47],
+  ] as const) {
+    await page.set(file(bytes(text)));
+    await view(alone("b.md", blob));
+    await page.until(has(`${CARD} .pd-viewer-markdown`));
+    await frames(page);
+    assert.equal(await count(page, line), 0, JSON.stringify(text));
+  }
+});
+
+test("a table opened in its window from a Markdown file is read as the file's preview reads it", async () => {
+  const { talk } = talkWithFiles();
+  const text = `<!-- c -->\n\n${WIDE}`;
+  await open(talk, file(bytes(text)), { ...ANSWERS, openWindow: { is: "opened" } });
+  await shows(alone("a.md"));
+  await page.until(has(`${CARD} .pd-md-table-open`));
+  await page.click(`${CARD} .pd-md-table-open`);
+  await waitFor("the window", async () => (await calls(page, "openWindow")).length === 1);
+  assert.deepEqual(await calls(page, "openWindow"), [
+    { content: { kind: "table", text, piece: 0, size: 14, file: true } },
+  ]);
 });
 
 // MARK: text and names

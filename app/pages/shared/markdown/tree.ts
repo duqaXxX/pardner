@@ -42,7 +42,10 @@ export interface Piece {
   body: Body;
 }
 
-export type Decision = { type: "refused" } | { type: "read"; pieces: Piece[]; links: string[] };
+export type Decision =
+  | { type: "refused" }
+  /** `file`: read as a Markdown file's preview, which a table's window has to read the same to find its piece. */
+  | { type: "read"; pieces: Piece[]; links: string[]; file?: true };
 
 /** The deepest nesting drawn; the same for lists and quotes. */
 export const DEEPEST = 8;

@@ -15,8 +15,11 @@ import {
   type ViewerTarget,
   viewOf,
 } from "../../../app/pages/panels/viewer/model.ts";
+import { parse } from "../../../app/pages/shared/markdown/parse.ts";
+import { bodyText, FILE_BOUNDS } from "../../../app/pages/shared/markdown/tree.ts";
 import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { FileInfo } from "../../../app/pages/shared/reading/message.ts";
+import { linear } from "../../support/linear-time.ts";
 import { Talk } from "../conversation/data.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT as BOT_BYTE, keyOf } from "../rows/session.ts";
@@ -66,6 +69,186 @@ test("UTF-8 with no NUL is Markdown by its name up to 256,000 bytes, else text, 
   assert.deepEqual(contentOf(bytes(""), "empty.txt"), { is: "text", text: "" });
   // A byte order mark is no part of the text.
   assert.deepEqual(contentOf(raw(0xef, 0xbb, 0xbf, 0x61), "a.txt"), { is: "text", text: "a" });
+});
+
+/** The pieces a Markdown file of `markdown` is drawn as. */
+function preview(markdown: string) {
+  const content = contentOf(bytes(markdown), "a.md");
+  assert.ok(content.is === "markdown", markdown);
+  return content.read.pieces;
+}
+const previewed = (markdown: string) => preview(markdown).map((piece) => bodyText(piece.body));
+
+test("a Markdown file reads as on GitHub: a single line break is a space, and a hard break stays", () => {
+  for (const [markdown, drawn] of [
+    ["one\ntwo", ["one two"]],
+    ["one\r\ntwo", ["one two"]],
+    ["- item\n  more\n\n> quote\n> more", ["item more", "quote more"]],
+    ["Title\nmore\n===", ["Title more"]],
+    ["one  \ntwo\\\nthree", ["one\ntwo\nthree"]],
+    // In a link's text and an image's words too.
+    [
+      "[a\nlink](http://a.com) ![two\nwords](http://a.com/i.png)",
+      ["a link two words (http://a.com/i.png)"],
+    ],
+    ["[a\\\nb](http://a.com)", ["a\nb"]],
+    // With a space the parser drops at the line's end.
+    ["*a* \nb", ["a b"]],
+    ["`c` \nd", ["c d"]],
+    ["[x](http://a.com) \ny", ["x y"]],
+    ["e &amp; \nf", ["e & f"]],
+  ] as const)
+    assert.deepEqual(previewed(markdown), drawn, JSON.stringify(markdown));
+});
+
+test("a Markdown file's HTML comments are not shown, and one in code is", () => {
+  for (const [markdown, drawn] of [
+    // Inside a paragraph, a heading and a cell, with one blank left where there were two.
+    ["a <!-- c --> b", ["a b"]],
+    ["a<!-- c -->b", ["ab"]],
+    ["a <!-- one\ntwo -->\nb", ["a b"]],
+    ["a\n    <!-- c -->\nb", ["a b"]],
+    ["a <!-- c -->  \nb", ["a \nb"]],
+    ["# <!-- c --> Title", ["Title"]],
+    ["| a <!-- c --> b | <!-- d --> |\n|---|---|", ["a b "]],
+    // On lines of its own, over one line or several, with what it holds.
+    ["one\n<!-- c -->\ntwo", ["one", "two"]],
+    ["<!--\n# hidden\n\n```\nalso\n```\n-->\n\nshown", ["shown"]],
+    ["<!-->\n\ntext", ["text"]],
+    // What else its line or its HTML holds stays text, as written.
+    ["<!-- a --> **after** it", ["**after** it"]],
+    ["<div>\n<!-- c -->\n</div>", ["<div>\n</div>"]],
+    ["<div>a<!-- c -->b</div>", ["<div>ab</div>"]],
+    ["a <b>x</b>", ["a <b>x</b>"]],
+    // In a code span and a code block it is code.
+    ["`<!-- c -->` and", ["<!-- c --> and"]],
+    ["```\n<!-- d -->\n```\n\n    <!-- e -->", ["<!-- d -->", "<!-- e -->"]],
+    // One blank stays where an emptied marker or an image stands beside a comment or a line's end.
+    ["see [<!-- icon --> docs](http://a.com)", ["see docs"]],
+    ["word **<!-- c --> bold**", ["word bold"]],
+    ["![Build status ](http://a.com/i.png)\nnext", ["Build status  (http://a.com/i.png) next"]],
+    ["![a ](http://a.com/i.png)<!-- c --> next", ["a  (http://a.com/i.png) next"]],
+    // An image that draws no address, in a link or with none to draw, ends in its alt text.
+    ["[![Build status ](http://a.com/i.png)](http://a.com)\nnext", ["Build status next"]],
+    ["[![a ](http://a.com/i.png)](http://a.com)<!-- c --> next", ["a next"]],
+    ["![a ](<>)\nnext", ["a next"]],
+    ["see [![](http://a.com/i.png)](http://a.com)\nnow", ["see now"]],
+    // An image whose alt text is trimmed to nothing keeps its address.
+    ["a ![\n](http://a.com/i.png) b", ["a  (http://a.com/i.png) b"]],
+    // With no end and later in a line it is no comment.
+    ["a <!-- b", ["a <!-- b"]],
+    ["a\nb <!-- c", ["a b <!-- c"]],
+    ["<!-- a --> <!-- b", ["<!-- b"]],
+    ["<!--\nx --> <!-- y", ["<!-- y"]],
+    // Nothing but comments draws nothing.
+    ["<!-- a -->", []],
+    ["<!-- a -->\n\n<!--\nb\n-->\n", []],
+  ] as const)
+    assert.deepEqual(previewed(markdown), drawn, JSON.stringify(markdown));
+  // A list item whose first line is a comment keeps its marker on what follows.
+  assert.deepEqual(
+    preview("- <!-- c -->\n  text").map((piece) => piece.marker),
+    ["•"],
+  );
+});
+
+test("in a Markdown file a comment with no end that starts a line hides the rest of the file or of its container", () => {
+  for (const [markdown, drawn] of [
+    ["<!-- open\n\nmore", []],
+    ["<!--", []],
+    ["   <!-- open", []],
+    ["<!---\nmore", []],
+    ["one\r\n<!-- open\r\n# two\r\n\r\n```\r\nthree\r\n```", ["one"]],
+    ["> <!-- open\n> hidden\n\nafter", ["after"]],
+    ["> <!-- open\nafter", ["after"]],
+    // The HTML above it, and a closed comment, keep what they draw.
+    ["<div>a</div>\n\n<!-- open\n\nmore", ["<div>a</div>"]],
+    ["<!-- c -->\n<!-- open\nmore", []],
+    // In a code block or span it is code.
+    ["```\n<!-- open\n```\n\n    <!-- too\n\nafter", ["<!-- open", "<!-- too", "after"]],
+    ["`<!-- open` after", ["<!-- open after"]],
+    // Inside another HTML block it starts no block of its own.
+    ["<div>\n<!-- open", ["<div>\n<!-- open"]],
+  ] as const)
+    assert.deepEqual(previewed(markdown), drawn, JSON.stringify(markdown));
+  // A list item's ends with the item.
+  assert.deepEqual(
+    preview("- <!-- open\n\n  hidden\n- b").map((piece) => [piece.marker, bodyText(piece.body)]),
+    [
+      ["•", ""],
+      ["•", "b"],
+    ],
+  );
+});
+
+test("a list item of a Markdown file that holds only a comment stays, empty, with its marker", () => {
+  const items = (markdown: string) =>
+    preview(markdown).map((piece) => [piece.marker, piece.depth, bodyText(piece.body)]);
+  for (const [markdown, drawn] of [
+    ["- <!-- c -->", [["•", 1, ""]]],
+    [
+      "1. a\n2. <!-- c -->\n3. b",
+      [
+        ["1.", 1, "a"],
+        ["2.", 1, ""],
+        ["3.", 1, "b"],
+      ],
+    ],
+    [
+      "- a\n  - <!-- c -->\n- b",
+      [
+        ["•", 1, "a"],
+        ["•", 2, ""],
+        ["•", 1, "b"],
+      ],
+    ],
+    // One item whatever the number of comments in it, a heading's too.
+    ["- <!-- c -->\n\n  <!-- d -->", [["•", 1, ""]]],
+    ["- <!-- c -->\n\n  # <!-- d -->", [["•", 1, ""]]],
+    ["- # <!-- c -->", [["•", 1, ""]]],
+    [
+      "> - <!-- c -->\n\nafter",
+      [
+        ["•", 2, ""],
+        [null, 0, "after"],
+      ],
+    ],
+    // The marker goes to what the item draws after its comment, and no empty item is added.
+    ["- <!-- c -->\n  text", [["•", 1, "text"]]],
+    ["- text\n\n  <!-- c -->", [["•", 1, "text"]]],
+    // Outside a list a comment leaves nothing.
+    ["<!-- c -->\n\n> <!-- d -->", []],
+  ] as const)
+    assert.deepEqual(items(markdown), drawn, JSON.stringify(markdown));
+  // An empty item is a piece of the file's bound.
+  assert.equal(contentOf(bytes("- <!--x-->\n".repeat(5_000)), "a.md").is, "markdown");
+  assert.equal(contentOf(bytes("- <!--x-->\n".repeat(5_001)), "a.md").is, "text");
+});
+
+test("a message keeps its line breaks and shows a comment as written", () => {
+  for (const [markdown, drawn] of [
+    ["one\ntwo <!-- c -->", ["one\ntwo <!-- c -->"]],
+    ["<!-- c -->", ["<!-- c -->"]],
+    ["<!-- open\n\nmore", ["<!-- open\n\nmore"]],
+    ["- <!-- c -->", ["<!-- c -->"]],
+  ] as const) {
+    const read = parse(markdown);
+    assert.ok(read.type === "read");
+    assert.deepEqual(
+      read.pieces.map((piece) => bodyText(piece.body)),
+      drawn,
+    );
+  }
+});
+
+test("a file of comments, closed or not, is read in linear time", () => {
+  const file = (text: string) => parse(text, FILE_BOUNDS, true);
+  linear((size) => `a ${"<!--x--> ".repeat(size / 9)}`, file, 64_000);
+  linear((size) => `<div>\n${"<!--x-->\n".repeat(size / 9)}`, file, 64_000);
+  linear((size) => `<div>\n${"<!--".repeat(size / 4)}`, file, 64_000);
+  linear((size) => `<!--x-->${" ".repeat(size)}y`, file, 64_000);
+  linear((size) => `<!--\n${"x\n".repeat(size / 2)}`, file, 64_000);
+  linear((size) => "- <!--x-->\n".repeat(size / 11), file, 44_000);
 });
 
 test("a parser that throws leaves the file readable as text", (t) => {

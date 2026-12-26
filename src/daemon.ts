@@ -621,7 +621,8 @@ export async function run(options: RunOptions = {}): Promise<number> {
         clock: steady,
         signal: cleaning.signal,
       });
-      // The registry is asked now and every 6 hours, never while the daemon stops.
+      // The registry is asked now and every 6 hours, never while the daemon stops. Before the chat,
+      // so that a panel's ask finds the first check under way and waits for it.
       checked = checkEvery({
         seconds: UPDATE_CHECK_SECONDS,
         retrySeconds: UPDATE_RETRY_SECONDS,

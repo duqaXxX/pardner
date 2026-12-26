@@ -38,7 +38,7 @@ export function contentOf(bytes: Uint8Array, name: string, image = true): Conten
     if (bytes.length <= FILE_BOUNDS.characters && /\.(?:md|markdown)$/i.test(name)) {
       // The viewer has no error boundary: a reader that fails leaves the file readable as text.
       try {
-        const read = parse(text, FILE_BOUNDS);
+        const read = parse(text, FILE_BOUNDS, true);
         if (read.type === "read") return { is: "markdown", text, read };
       } catch {}
     }

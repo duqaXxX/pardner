@@ -524,7 +524,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "part",
                     "position" : 12,
                     "ref" : {
@@ -764,7 +763,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "answer",
                     "position" : 12,
                     "prompt" : {
@@ -1020,7 +1018,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "answer",
                     "position" : 12,
                     "prompt" : {
@@ -1316,7 +1313,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "answer",
                     "position" : 12,
                     "prompt" : {
@@ -1640,7 +1636,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "answer",
                     "position" : 12,
                     "prompt" : {
@@ -1973,7 +1968,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "answer",
                     "position" : 12,
                     "prompt" : {
@@ -2343,7 +2337,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "answer",
                     "position" : 12,
                     "prompt" : {
@@ -2718,7 +2711,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "answer",
                     "position" : 12,
                     "prompt" : {
@@ -3098,7 +3090,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "answer",
                     "position" : 12,
                     "prompt" : {

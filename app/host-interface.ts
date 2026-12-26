@@ -374,7 +374,14 @@ const plainContent = union(
     about: subject,
   }),
   object({ kind: word("reply"), title: text(512), output: text(MAX_TEXT) }),
-  object({ kind: word("table"), text: text(MAX_TEXT), piece: int(0, 100_000), size: int(8, 64) }),
+  // `file`: the text is a Markdown file's, read as its preview reads it
+  object({
+    kind: word("table"),
+    text: text(MAX_TEXT),
+    piece: int(0, 100_000),
+    size: int(8, 64),
+    file: maybe(flag),
+  }),
   object({ kind: word("composer"), channel: id, thread: maybe(text(200)), panel: flag }),
   // `inChannel`: leave the board and scroll the channel to the thread's message; absent, the thread opens beside
   object({ kind: word("main"), channel: id, thread: maybe(text(200)), inChannel: maybe(flag) }),

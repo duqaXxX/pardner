@@ -1,6 +1,7 @@
 /**
  * The versions the main window reads from its bots and tells the main process (versions and updates design, unit 2). It asks each
- * bot's `updates` panel through the exchange, as the other panels are asked, and keeps for each bot the last state read. A bot whose
+ * bot's `updates` panel through the exchange, as the other panels are asked, and keeps for each bot the last state read; one of a
+ * bot that has not checked yet keeps the newer version known of the same installed version. A bot whose
  * profile does not name `updates` is never asked. An ask goes out when the bot turns online, when its profile comes with another
  * version, while an update is followed (about every 60 seconds, up to about 35 minutes, until the bot reports `failed` or runs the
  * version asked for) and when the owner presses Update. That press reads the bot again first: with work running the owner is asked
@@ -110,6 +111,21 @@ const phaseOf = (phase: UpdatesPhase): BotVersion["phase"] =>
   phase.kind === "restarting"
     ? { kind: "restarting", version: phase.version, ...(phase.note && { note: phase.note }) }
     : phase;
+
+/**
+ * What a new answer makes known. A bot that has not checked yet says nothing of a newer version (#708): for the same installed
+ * version, what was known of it stands, with what that version declares and the block that only a check tells (`outside`).
+ */
+function known(said: UpdatesState, before: UpdatesState | undefined): UpdatesState {
+  if (!said.unchecked || !before?.newer || before.installed !== said.installed) return said;
+  const { newer, declaration, blocked } = before;
+  return {
+    ...said,
+    newer,
+    ...(declaration && { declaration }),
+    ...(blocked?.kind === "outside" && { blocked }),
+  };
+}
 
 /** Starts the model of a pairing: it listens to the reading and the link until `stop`. */
 export function createUpdates(deps: UpdatesDeps): UpdatesModel {
@@ -251,8 +267,9 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
   const standing = (track: Track, state: UpdatesState, expect: string) =>
     state.newer === expect && askable(track.bot, state);
 
-  /** A state the bot gave, from either panel: kept, and the follow judged by its phase. */
-  function take(track: Track, state: UpdatesState): void {
+  /** A state the bot gave, from either panel: kept and returned as it is known, and the follow judged by its phase. */
+  function take(track: Track, said: UpdatesState): UpdatesState {
+    const state = known(said, track.answer);
     track.answer = state;
     const { phase } = state;
     const { following } = track;
@@ -268,6 +285,7 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
       (following.target === undefined || following.target === state.installed)
     )
       stopFollowing(track);
+    return state;
   }
 
   function send(track: Track, expect: string, restart?: "now" | "wait"): void {
@@ -292,8 +310,8 @@ export function createUpdates(deps: UpdatesDeps): UpdatesModel {
     const read = track.read.snapshot().value;
     if (read && read !== track.readSeen) {
       track.readSeen = read;
-      take(track, read);
-      if (track.pressed !== undefined) pressed(track, read, track.pressed);
+      const state = take(track, read);
+      if (track.pressed !== undefined) pressed(track, state, track.pressed);
     }
     const unread = track.read.snapshot();
     if (track.pressed !== undefined && unread.step === "failed") {

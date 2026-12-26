@@ -308,7 +308,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "shown",
                     "position" : 11,
                     "ref" : {
@@ -543,7 +542,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "shown",
                     "position" : 11,
                     "prompt" : {

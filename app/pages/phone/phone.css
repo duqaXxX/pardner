@@ -480,9 +480,14 @@ button.phone-place-line {
   min-height: 44px;
 }
 
-/* A thread's summary is pressed with a finger. */
+/* A thread's summary is pressed with a finger, and so is the picture in it that opens its bot's card. */
 .phone-screen .pd-summary {
   min-height: 40px;
+}
+
+.phone-screen .pd-summary-line .pd-who-mark {
+  width: 44px;
+  height: 44px;
 }
 
 /* A table's whole view is a window of the desktop's: the preview stays. */

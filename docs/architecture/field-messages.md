@@ -26,13 +26,21 @@ with the same `readField`. The vectors are `test/protocol/vectors/field.json` an
 | Slot | Writer | Content | Written |
 |---|---|---|---|
 | `title` | The thread's bot | `{"title": "…"}` | With the `say` `title` text (`titleThread`), and alone by `publishTitle` |
-| `settings` | The thread's bot | `{"settings": {…}}`, the object a turn-end message carries, with `runs`, the agent's name for the mode in force, where it has one | Beside each message that carries `settings`, and alone after each mode the agent reports (`ThreadChat.settingsChanged`), when they differ from the last this process queued for the thread, and the first time after a start |
+| `settings` | The thread's bot | `{"settings": {…}}`, the object a turn-end message carries, with `runs`, the agent's name for the mode in force, where it has one | Beside each message that carries `settings`, and alone after each mode the agent reports (`ThreadChat.settingsChanged`), when they differ from the last this process queued for the thread, the first time after a start, and [again after a `work` field](#a-threads-field-messages) |
 | `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}}`, each key optional | Beside a work's end that has a session line or a cost; a forced end writes none |
 | `note` | An app device of any person in the channel | `{"note": "…"}`, up to 500 code points, empty for no note | When the person leaves the changed field, or at `Cmd+Enter` or `Keep mine`, through `channels:send` (`writeNote`, `app/link/writers.ts`) |
 | `state` | An app device of any person in the channel | `{"state": "active"}`, `"verify"`, `"publish"` or `"done"`, padded with spaces to 32 bytes so the four seal to one length | When the person picks a value from `Status`, in the right click menu of the thread's block, of its row of the sessions board or of its opening message, or in the thread's `…` menu, through `channels:send` (`writeState`, `app/link/writers.ts`) |
 
 The bot goes on writing the `title` text and the fields inside the turn-end message, which is what
 an app without field messages reads. A field message that cannot be queued is logged by its slot.
+
+A text and a turn-end message write their `settings` field once they are stored, and a mode can
+change during that wait. The relay chat orders settings by the call that handed them over, and
+writes no field with settings older than the last it queued for the thread. A `say` `tell` line built
+after newer settings were queued carries those newest settings, and a turn-end message built after them
+carries no `settings`. The app takes a `work`
+field newer than the `settings` field to mean that the settings are behind, so when newer settings were
+queued before a turn-end message's `work` field, the relay chat queues the newest again after it.
 
 A thread titled before field messages existed gets its title field from `title.publishTitles`. At
 each start, once the chat has started, it goes over the threads of `state.json` that have a session

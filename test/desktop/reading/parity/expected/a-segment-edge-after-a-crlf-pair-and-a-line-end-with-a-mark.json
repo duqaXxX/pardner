@@ -524,7 +524,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "\r\n\ńtext\r\n\r\n",
                     "position" : 12,
                     "ref" : {

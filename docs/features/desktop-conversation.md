@@ -67,7 +67,7 @@ The functions of this page:
 
 ## The Electron app opens a card with a bot's description from its name or picture
 
-- Test suite: `test/desktop/conversation/open-click.window.ts`, `test/desktop/rows/message-rows.window.ts`, `test/desktop/conversation/model.test.ts`
+- Test suite: `test/desktop/conversation/open-click.window.ts`, `test/desktop/rows/message-rows.window.ts`, `test/desktop/conversation/model.test.ts`, `test/desktop/window/phone.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on: the browser's popover and CSS anchor positioning
 - By hand: not run yet
@@ -77,12 +77,15 @@ The functions of this page:
 - In a channel and in a thread, a click on a bot's picture or name in the head of its message opens a card with the
   picture at 64 points, the name and the description you gave the bot in [`Edit bot`](desktop-settings.md#the-electron-apps-edit-bot-form-sets-a-bots-picture-name-and-description-which-the-bot-stores). The iPhone app does the same
   at a tap.
+- The bot's picture in a thread's summary line, under the message that opened the thread, opens the same card; the
+  rest of the line opens the thread. On the iPhone the picture answers a tap anywhere in a square of 44 points around
+  it. The keyboard and a screen reader meet the line as one button that opens the thread.
 - The card stands under the picture, or above it at the window's end; on the iPhone with the keyboard open it stands
   above. A second click on the name, a press outside and Escape close it, and that Escape leaves the thread panel
   open. The press that closes it outside also does what it does there: on a message with a thread, it opens the
   thread.
-- A bot with no description has no card: its name and picture look and act as before. A message under one of the same
-  author has no head, and so no card.
+- A bot with no description has no card: its name, its picture and its thread's line look and act as before. A message
+  under one of the same author has no head, and so no card from that message.
 
 ## The Electron app's channel shows the threads of the statuses you tick
 
@@ -206,7 +209,8 @@ The functions of this page:
 
 ### Details
 
-- A message under the pointer stands on a band across the column. A click on a summary opens its thread: the
+- A message under the pointer stands on a band across the column. A click on a summary, the picture of a bot with a
+  description aside, which [opens its card](#the-electron-app-opens-a-card-with-a-bots-description-from-its-name-or-picture), opens its thread: the
   message keeps a stronger band and [the thread column](desktop-thread.md) opens beside the conversation. A thread with
   [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised instead.
 - A click on a message that has a thread opens it as the summary does. It works on the whole block: the message's text and

@@ -524,7 +524,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Looking.",
                     "position" : 12,
                     "ref" : {
@@ -767,7 +766,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Looking.",
                     "position" : 12,
                     "ref" : {
@@ -1042,7 +1040,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : false,
                     "markdown" : "Looking.",
                     "position" : 12,
                     "ref" : {
@@ -1081,7 +1078,6 @@
                     "continues" : true,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "\n\nBash(Sleep)\n  Running in background\n\n",
                     "position" : 14,
                     "ref" : {
@@ -1341,7 +1337,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : false,
                     "markdown" : "Looking.",
                     "position" : 12,
                     "ref" : {
@@ -1380,7 +1375,6 @@
                     "continues" : true,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "\n\nBash(Sleep)\n  Running in background\n\n",
                     "position" : 14,
                     "ref" : {
@@ -1673,7 +1667,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : false,
                     "markdown" : "Looking.",
                     "position" : 12,
                     "ref" : {
@@ -1712,7 +1705,6 @@
                     "continues" : true,
                     "done" : false,
                     "item" : "answer",
-                    "last" : false,
                     "markdown" : "\n\nBash(Sleep)\n  Running in background\n\n",
                     "position" : 14,
                     "ref" : {
@@ -1751,7 +1743,6 @@
                     "continues" : true,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "\n\nDone.\n",
                     "position" : 16,
                     "ref" : {

@@ -2,8 +2,27 @@
  * The card of a bot that has a description: its picture, name and description, a popover under its mark. The browser opens and
  * closes it (`popoverTarget` on the mark and on the name, a press outside, Escape).
  */
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Avatar } from "../avatar.tsx";
+
+/** The text of a sender's card: only a bot that has a description has one. */
+export const cardText = (bot: boolean, description: string | undefined): string | undefined =>
+  bot ? description : undefined;
+
+/** The button of the mark that opens the card `id`: the pointer's way to it alone, the keyboard and a screen reader have another beside it. */
+export function WhoMark({ id, children }: { id: string; children?: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className="pd-who pd-who-mark"
+      popoverTarget={id}
+      tabIndex={-1}
+      aria-hidden="true"
+    >
+      {children}
+    </button>
+  );
+}
 
 export function WhoCard({
   id,

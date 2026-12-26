@@ -14,7 +14,7 @@ import { refKey } from "../reading/ids.ts";
 import type { Message } from "../reading/message.ts";
 import { time as clock, dateTime, shownText, unreadableWords, worked } from "../reading/naming.ts";
 import { type AnswerGroup, shownOf } from "../reading/thread.ts";
-import { WhoCard } from "./who-card.tsx";
+import { cardText, WhoCard, WhoMark } from "./who-card.tsx";
 import "./message.css";
 
 export interface BlockProps {
@@ -33,17 +33,15 @@ export interface BlockProps {
   joins?: boolean | undefined;
   /** As a thread's column draws it: a mark of 32, and `Bot` beside a bot's name. */
   thread?: boolean | undefined;
-  /** The answer under this head is still being written. */
-  writing?: boolean | undefined;
   children: ReactNode;
 }
 
 /** A sender's mark beside a column that starts with its name and time. */
 export function Block(props: BlockProps) {
   const { name, markName, pictures, bot, description, time, duration } = props;
-  const { joins, thread, writing, children } = props;
+  const { joins, thread, children } = props;
   const id = useId();
-  const card = !joins && bot && description !== undefined ? description : undefined;
+  const card = joins ? undefined : cardText(bot, description);
   const mark = <Avatar name={markName} pictures={pictures} bot={bot} size={thread ? 32 : 36} />;
   return (
     <div className={thread ? "pd-msg pd-msg-thread" : "pd-msg"}>
@@ -53,15 +51,7 @@ export function Block(props: BlockProps) {
             mark
           ) : (
             // The name beside it is the keyboard's way to the same card.
-            <button
-              type="button"
-              className="pd-who pd-who-mark"
-              popoverTarget={id}
-              tabIndex={-1}
-              aria-hidden="true"
-            >
-              {mark}
-            </button>
+            <WhoMark id={id}>{mark}</WhoMark>
           ))}
       </div>
       <div className="pd-msg-column">
@@ -79,7 +69,6 @@ export function Block(props: BlockProps) {
               {clock(time)}
               {duration !== undefined && ` · ${worked(duration)}`}
             </span>
-            {writing && <span className="pd-msg-time">Writing…</span>}
           </div>
         )}
         {children}

@@ -115,10 +115,15 @@ interface Read {
   exits: Map<number, Node[]>;
   /** The order the nodes were found in, inner before outer. */
   order: Map<Node, number>;
+  /** Where a file's comment was left out: before the token of each index. */
+  gaps: ReadonlySet<number>;
 }
 
-/** cmark's inline pass over `s`: the tokens, and for each token index the nodes that start before it (inner first) and end at it (inner first). */
-function read(s: string, definitions: ReadonlyMap<string, string>): Read {
+/**
+ * cmark's inline pass over `s`: the tokens, and for each token index the nodes that start before it (inner first) and end at it (inner first).
+ * In a `file` a comment is no token.
+ */
+function read(s: string, definitions: ReadonlyMap<string, string>, file = false): Read {
   const n = s.length;
   const tokens: Leaf[] = [];
   const enters = new Map<number, Node[]>();
@@ -134,6 +139,8 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
   // A link holds no link: a `[` opened before this token, where the last link opened, opens nothing.
   let linked = -1;
 
+  // Where a `file`'s comment was left out: before the token of each index.
+  const gaps = new Set<number>();
   const push = (kind: Kind, text: string): number => tokens.push({ kind, text }) - 1;
   const put = (map: Map<number, Node[]>, key: number, node: Node) => {
     const list = map.get(key);
@@ -484,8 +491,9 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
       push("text", "<");
       pos++;
     } else if (found.url === undefined) {
-      push("html", found.text);
       pos = found.end;
+      if (!file || !found.text.startsWith("<!--")) push("html", found.text);
+      else gaps.add(tokens.length);
     } else {
       const from = tokens.length - 1;
       // An autolink's text and address have their character references read, nothing else.
@@ -570,7 +578,7 @@ function read(s: string, definitions: ReadonlyMap<string, string>): Read {
   }
   processEmphasis(null);
   for (const delim of all) (tokens[delim.token] as Leaf).text = delim.char.repeat(delim.left);
-  return { tokens, enters, exits, order };
+  return { tokens, enters, exits, order, gaps };
 }
 
 interface Run {
@@ -585,8 +593,11 @@ interface Run {
   title: string;
 }
 
-/** The runs Foundation's reader makes of `read`: attributes set when a node starts and cleared when it ends, an image's text flat. */
-function runsOf({ tokens, enters, exits, order }: Read): Run[] {
+/**
+ * The runs Foundation's reader makes of `read`: attributes set when a node starts and cleared when it ends, an image's text flat. In a `file`
+ * a link and an image keep their line breaks.
+ */
+function runsOf({ tokens, enters, exits, order, gaps }: Read, file = false): Run[] {
   const runs: Run[] = [];
   const state = {
     em: false,
@@ -602,8 +613,17 @@ function runsOf({ tokens, enters, exits, order }: Read): Run[] {
   // whatever `u` is), and what stands inside it neither starts nor ends a style of the text around the link.
   // An outer link keeps its address over the links inside it (`[a <http://x.com> b](http://y.com)` is one link).
   let inLink = 0;
-  const emit = (kind: Kind, text: string) => {
-    if (text === "") return;
+  // A file's blanks are drawn as they are: where a comment was left out, and at a soft break, the blank that follows a drawn
+  // one goes. It is judged on what is drawn, where an emptied marker is nothing and an image ends in its address, if it draws
+  // one. A code span's own blank is part of its code.
+  let blank = true;
+  let trimming = false;
+  /** Whether something of `text` is drawn. */
+  const emit = (kind: Kind, text: string): boolean => {
+    if (trimming && kind !== "code") text = text.replace(/^[ \t]+/, "");
+    if (text === "") return false;
+    trimming = false;
+    blank = kind !== "code" && " \t\n".includes(text.slice(-1));
     if (inLink > 0 && kind === "code") kind = "text";
     const last = runs[runs.length - 1];
     const same =
@@ -616,6 +636,7 @@ function runsOf({ tokens, enters, exits, order }: Read): Run[] {
       last.title === state.title;
     if (last && same) last.text += text;
     else runs.push({ kind, text, ...state });
+    return true;
   };
   const apply = (node: Node, on: boolean) => {
     if (node.type === "link") {
@@ -634,6 +655,8 @@ function runsOf({ tokens, enters, exits, order }: Read): Run[] {
     } else {
       // An empty alt text is the object replacement character; Foundation has none inside a link.
       if (empty && inLink === 0) emit("text", "\ufffc");
+      // What draws the image puts its address after it.
+      if (state.image !== null) blank = trimming = false;
       alt = null;
       state.image = null;
       state.title = "";
@@ -669,13 +692,14 @@ function runsOf({ tokens, enters, exits, order }: Read): Run[] {
     }
     const token = tokens[at];
     if (!token) continue;
+    if (file && blank && (gaps.has(at) || token.kind === "soft")) trimming = true;
     if (!alt) {
-      // A link's text has its line breaks dropped, as an image's alt text does.
-      if (inLink === 0 || (token.kind !== "soft" && token.kind !== "hard"))
+      // In a message a link's text has its line breaks dropped, as an image's alt text does.
+      if (file || inLink === 0 || (token.kind !== "soft" && token.kind !== "hard"))
         emit(token.kind, token.text);
-    } else if (token.kind !== "soft" && token.kind !== "hard" && token.text !== "") {
-      empty = false;
-      emit("text", token.text);
+    } else if ((file || (token.kind !== "soft" && token.kind !== "hard")) && token.text !== "") {
+      // An alt text whose blanks are all left out is an empty one.
+      if (emit("text", token.kind === "hard" ? " " : token.text)) empty = false;
     }
   }
   return runs;
@@ -768,8 +792,9 @@ function placeOf(links: string[], address: string, keep: (address: string) => bo
  * `text`, one block's raw inline source, as the view draws it: emphasis, strong and strikethrough kept, a code span
  * as `ground` (`muted` in a list item or a table cell, which is `data`), a soft break as a line break, an image as its
  * text and ` (address)` (without it when `addresses` is false), a link by `keep` (`isKept`, the message's rule, unless a reader gives its own); the addresses of the links it keeps are added to `links` and a link is an
- * index into it. A paragraph loses its last Character when that is a line end (`Reader.trimmed`). `room` counts
+ * index into it. A paragraph loses its last Character when that is a line end (`Reader.trimmed`). `drawing.addresses` counts
  * down the characters of image addresses still to draw; below zero none is drawn, and the caller refuses the text.
+ * `drawing.file` reads a Markdown file as GitHub shows it: a soft break is a blank and a comment is left out.
  * `code` writes a code span's text: the view marks what is hidden in it, a reader that writes Markdown back keeps it.
  */
 export function inlines(
@@ -780,7 +805,7 @@ export function inlines(
   paragraph = false,
   addresses = true,
   keep: (address: string) => boolean = isKept,
-  room?: { addresses: number },
+  drawing?: { addresses: number; file?: boolean },
   code: (text: string) => string = shown,
 ): Inline[] {
   const out: Inline[] = [];
@@ -798,13 +823,14 @@ export function inlines(
   let image: string | null = null;
   const closeImage = () => {
     if (image !== null && addresses) {
-      if (room) room.addresses -= image.length;
-      if (!room || room.addresses >= 0) add({ text: ` (${image})` });
+      if (drawing) drawing.addresses -= image.length;
+      if (!drawing || drawing.addresses >= 0) add({ text: ` (${image})` });
     }
     image = null;
   };
+  const file = drawing?.file;
   for (const run of aligned(
-    runsOf(read(text, definitions)),
+    runsOf(read(text, definitions, file), file),
     sameRun,
     (run) => run.kind === "soft",
   )) {
@@ -814,8 +840,8 @@ export function inlines(
     }
     // Foundation gives an image with no alt text the object replacement character as its text.
     let text = image !== null && run.text === "\ufffc" ? "" : run.text;
-    // A soft break is drawn as a line break whatever is left of its text.
-    if (run.kind === "soft") text = "\n";
+    // A message's soft break is drawn as a line break whatever is left of its text; a file's is the blank it reads as.
+    if (run.kind === "soft" && !file) text = "\n";
     const piece: Inline =
       run.kind === "code"
         ? { text: code(text), code: data ? "muted" : "ground" }

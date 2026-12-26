@@ -986,6 +986,47 @@ test("a bot's card opens above its mark while the keyboard is up", async () => {
   await clean();
 });
 
+test("a tap near a described bot's picture in a thread's line opens its card, the rest of the line its thread", async () => {
+  await open();
+  await tap(".phone-section[aria-expanded]");
+  await tap(`[data-channel="${NOTES}"]`);
+  await on("channel");
+  await page.emit("link:reading", {
+    is: "profile",
+    value: {
+      do: "profile",
+      bot: filled(4, 32),
+      profile: { name: "bruno", card: { description: "Writes docs." } },
+    } as unknown as Json,
+  });
+  const line = `main:not([inert]) .pd-block[data-message="${RUNNING}"] .pd-summary-line`;
+  await until(`${line} .pd-who-mark`);
+  await frames(page);
+  // 44 points square around the picture, the finger's size: every corner is the picture's button, not the line's.
+  const missed = await page.eval<string[]>(
+    `(() => { const line = document.querySelector(${JSON.stringify(line)});
+      line.scrollIntoView({ block: "center" });
+      const picture = line.querySelector(".pd-summary .pd-avatar").getBoundingClientRect();
+      const x = picture.left + picture.width / 2, y = picture.top + picture.height / 2;
+      return [[-21, -21], [21, -21], [-21, 21], [21, 21], [0, 0]]
+        .map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy))
+        .filter((el) => el !== line.querySelector(".pd-who-mark"))
+        .map((el) => el?.outerHTML.slice(0, 80) ?? "nothing"); })()`,
+  );
+  assert.deepEqual(missed, []);
+  await page.click(`${line} .pd-who-mark`);
+  await until("main:not([inert]) .pd-who-card:popover-open");
+  assert.equal(
+    await page.eval(`document.querySelector("main:not([inert])").dataset.screen`),
+    "channel",
+  );
+  await page.press("Escape");
+  await gone("main:not([inert]) .pd-who-card:popover-open");
+  await page.click(`${line} .pd-summary-replies`);
+  await on("thread");
+  await clean();
+});
+
 /** A paired page with the extra sessions, its history read from a link that answers no page. */
 async function openAll(
   floor: number | null = null,

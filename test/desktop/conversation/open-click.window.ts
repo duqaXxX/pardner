@@ -456,6 +456,91 @@ test("a bot with no description has no card, and its name and mark keep the arro
     assert.equal(await page.style(what, "cursor"), "auto", what);
 });
 
+/** Two prompts to the bot, each with a reply of it under: two lines that show its picture, its profile read. */
+async function linesOfBot(description?: string) {
+  const talk = emptied();
+  const prompts = [talk.prompted("hello"), talk.prompted("again")] as const;
+  for (const prompt of prompts) talk.put(1, BOT, { markdown: "Yes." }, { thread: prompt });
+  await column(page, talk);
+  const card = description === undefined ? true : { description };
+  await page.emit("link:reading", profile("atlas", undefined, undefined, undefined, card));
+  await page.until(`document.querySelector(".pd-summary").ariaLabel.includes("atlas")`);
+  await frames(page);
+  return prompts;
+}
+
+/** The line's button and its picture, and what a screen reader hears of it. */
+const line = async (b: string) => ({
+  button: await rect(page, `${b} .pd-summary`),
+  picture: await rect(page, `${b} .pd-summary .pd-avatar`),
+  replies: await rect(page, `${b} .pd-summary-replies`),
+  heard: await page.eval<string>(
+    `document.querySelector(${literal(`${b} .pd-summary`)}).ariaLabel`,
+  ),
+});
+
+test("a click on a described bot's picture in a thread's line opens its card under it, and the rest of the line its thread", async () => {
+  const [first, second] = await linesOfBot();
+  const plain = await line(block(second));
+  assert.equal(await count(page, ".pd-who, .pd-who-card"), 0);
+  // The wrapper every line stands in adds nothing to its box.
+  assert.deepEqual(await rect(page, `${block(second)} .pd-summary-line`), plain.button);
+
+  await linesOfBot("Writes and checks the docs.");
+  assert.deepEqual(await line(block(second)), plain, "the line looks and is heard as before");
+  assert.equal(await count(page, "button button"), 0);
+  for (const ref of [second, first]) {
+    const b = block(ref);
+    const mark = `${b} .pd-summary-line .pd-who-mark`;
+    const open = `${b} .pd-who-card:popover-open`;
+    assert.equal(await page.style(mark, "cursor"), "pointer");
+    const picture = await rect(page, `${b} .pd-summary .pd-avatar`);
+    assert.deepEqual(await rect(page, mark), picture, "the button is over the picture");
+    await press(page, await inside(page, `${b} .pd-summary .pd-avatar`));
+    await page.until(has(open));
+    assert.equal(await page.text(`${open} .pd-who-card-name`), "atlas");
+    assert.equal(await page.text(`${open} .pd-who-card-text`), "Writes and checks the docs.");
+    const card = await rect(page, open);
+    assert.ok(card.top >= picture.bottom, "under its own line's picture");
+    assert.ok(card.top - picture.bottom < 8 && Math.abs(card.left - picture.left) < 1);
+    await press(page, await inside(page, `${open} .pd-who-card-text`));
+    await page.press("Escape");
+    await page.until(`!${has(open)}`);
+  }
+  assert.deepEqual(await chosen(), [], "no thread from the picture or the card");
+  // The mouse's way alone, as a head's mark: the keyboard and a screen reader meet the line's button alone.
+  assert.deepEqual(
+    await page.eval(
+      `(() => { const el = document.querySelector(".pd-summary-line .pd-who-mark");
+        return [el.tabIndex, el.ariaHidden]; })()`,
+    ),
+    [-1, "true"],
+  );
+  await press(page, await inside(page, `${block(first)} .pd-summary-replies`));
+  await opened(first);
+  assert.deepEqual(await problems(), []);
+});
+
+test("the keyboard's focus stays on a thread's line when its bot's description comes or goes", async () => {
+  const [first] = await linesOfBot();
+  await page.eval(
+    `(() => { globalThis.__line = document.querySelector(${literal(`${block(first)} .pd-summary`)});
+      globalThis.__line.focus(); })()`,
+  );
+  const focused = "document.activeElement === globalThis.__line";
+  assert.equal(await page.eval(focused), true);
+  for (const [card, marks] of [
+    [{ description: "Writes docs." }, 1],
+    [true, 0],
+  ] as const) {
+    await page.emit("link:reading", profile("atlas", undefined, undefined, undefined, card));
+    await page.until(
+      `document.querySelectorAll(${literal(`${block(first)} .pd-who-mark`)}).length === ${marks}`,
+    );
+    assert.equal(await page.eval(focused), true, `${marks} marks`);
+  }
+});
+
 // MARK: the hand
 
 test("the hand shows over what opens the thread, its text included, and the arrow over what does not", async () => {

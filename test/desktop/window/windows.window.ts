@@ -160,7 +160,7 @@ test("a second ask for what a file's, a table's or a New issue window shows rais
 });
 
 test("the same path of two bots, another table and a relative path each open a window of their own", () => {
-  assert.deepEqual(live.another, { bot: 1, table: 1, relative: 1 });
+  assert.deepEqual(live.another, { bot: 1, table: 1, fileTable: 1, relative: 1 });
 });
 
 test("a New issue for another channel takes the window's place", () => {

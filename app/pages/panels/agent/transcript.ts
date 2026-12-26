@@ -95,7 +95,6 @@ export function transcriptOf(
         markdown: entry.text,
         done: true,
         continues: false,
-        last: false,
       });
     else if (entry.is === "call")
       items.push({

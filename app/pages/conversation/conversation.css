@@ -100,6 +100,29 @@
   text-align: left;
 }
 
+/* The summary's wrapper. With a described bot, the button of its card lies over the picture, placed on it wherever the line wraps. The
+   anchors are the line's own, so each card stands under its own picture. */
+.pd-summary-line {
+  position: relative;
+  display: flex;
+  max-width: 100%;
+  anchor-scope: --pd-summary-mark, --pd-who;
+}
+
+.pd-summary-line .pd-summary .pd-avatar {
+  anchor-name: --pd-summary-mark;
+}
+
+.pd-summary-line .pd-who-mark {
+  position: absolute;
+  position-anchor: --pd-summary-mark;
+  top: anchor(center);
+  left: anchor(center);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  translate: -50% -50%;
+}
+
 /* The summary and, beside it, the tag of the session's status. */
 .pd-summary-row {
   display: flex;

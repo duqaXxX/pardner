@@ -1821,7 +1821,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Done.",
                     "position" : 16,
                     "prompt" : {

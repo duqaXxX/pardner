@@ -524,7 +524,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "café",
                     "position" : 12,
                     "ref" : {
@@ -764,7 +763,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "café",
                     "position" : 12,
                     "prompt" : {

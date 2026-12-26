@@ -27,8 +27,13 @@ test("a state is read whole, with its relays", () => {
   assert.deepEqual(readUpdates(bytes(STATE)), READ);
 });
 
+test("a bot whose first check has not ended is read as not checked yet", () => {
+  const unchecked = { ...STATE, newer: null, checkedAt: null };
+  assert.deepEqual(readUpdates(bytes(unchecked)), { ...READ, newer: null, unchecked: true });
+});
+
 test("a field no page draws refuses nothing: the check's time, and a refusal's code", () => {
-  for (const checkedAt of [undefined, null, "now"])
+  for (const checkedAt of [undefined, "now"])
     assert.deepEqual(readUpdates(bytes({ ...STATE, checkedAt })), READ, String(checkedAt));
   for (const why of [undefined, "", 4]) {
     const outcome = { kind: "refused", why, text: "An update is under way." };

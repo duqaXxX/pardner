@@ -117,7 +117,7 @@ test("a call's head wears the Bot badge for a bot the app knows nothing of yet",
   assert.deepEqual(await texts(`${lineRow(call)} .pd-bot-badge`), ["Bot"]);
 });
 
-test("a bot's reply has one head, with the turn's length, and Writing under a headless answer", async () => {
+test("a bot's reply has one head, with the turn's length, and no word under a headless answer still open", async () => {
   const talk = session();
   const call = talk.line("Bash: ls");
   // The whole answer is the message its parts name: the next but one the talk makes.
@@ -128,13 +128,12 @@ test("a bot's reply has one head, with the turn's length, and Writing under a he
   assert.deepEqual(await texts(`${lineRow(call)} .pd-bot-badge`), ["Bot"]);
   const segment = '[data-row^="a"]';
   assert.equal(await count(`${segment} .pd-msg-head`), 0, "it joins the call's head");
-  assert.deepEqual(await texts(`${segment} .pd-note`), ["Writing…"]);
+  assert.equal(await count(`${segment} .pd-note`), 0, "the row above the composer says it");
 
   const from = talk.views.length;
   talk.answer("The first answer.");
   talk.turnEnd("9s");
   await arrives(page, talk, from);
-  await page.until(`document.querySelector('${segment} .pd-note') === null`);
   assert.doesNotMatch((await texts(`${lineRow(call)} .pd-msg-time`))[0] as string, /worked/);
   assert.equal(await count(".pd-msg-head"), 2, "alice's prompt and the bot's reply");
   assert.deepEqual(await texts(".pd-thread-rows > :last-child .pd-note"), ["Worked for 9s"]);
@@ -214,13 +213,14 @@ test("a turn that was stopped draws no length line", async () => {
   assert.equal(await count('[data-row^="w"]'), 0);
 });
 
-test("an answer still being written says so beside its head's time", async () => {
+test("an answer still being written has no word beside its head or under its text", async () => {
   const talk = session();
   talk.part(200, "Working on it");
   await list(page, talk);
-  const head = '[data-row^="a"] .pd-msg-head';
-  assert.deepEqual((await texts(`${head} > span`)).at(-1), "Writing…");
-  assert.equal(await count('[data-row^="a"] .pd-note'), 0);
+  const row = '[data-row^="a"]';
+  // The head holds the `Bot` badge and the time alone: the row above the composer says the bot works.
+  assert.equal(await count(`${row} .pd-msg-head > span`), 2);
+  assert.equal(await count(`${row} .pd-note`), 0);
 });
 
 test("a message under the same author and day has no head", async () => {

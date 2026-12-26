@@ -1470,11 +1470,6 @@ scenario(
       answers(w.t).map((a) => a.continues),
       [false, true, true],
     );
-    assert.deepEqual(
-      answers(w.t).map((a) => a.last),
-      [false, false, true],
-      "Writing stands on the last segment alone",
-    );
     assert.equal(
       answers(w.t).every((a) => !a.done),
       true,
@@ -1552,7 +1547,6 @@ scenario(
       ["One. A part never queued. Two."],
     );
     assert.equal(answers(w.t)[0]?.done, true);
-    assert.equal(answers(w.t)[0]?.last, true);
     assert.deepEqual(
       w.t.items.map((i) => i.item),
       ["answer", "line"],

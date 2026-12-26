@@ -8,10 +8,10 @@ import type { HostApi } from "../../../host-interface.ts";
 
 export type TextHost = Pick<HostApi, "openLink" | "writeClipboard"> & {
   /**
-   * Asks for the window of the table that is piece `piece` of `text`. Absent in a page that may open no table's window: a
-   * wide table then scrolls in its card, since a preview would leave out columns nothing could show.
+   * Asks for the window of the table that is piece `piece` of `text`, read as a Markdown file when `file`. Absent in a page that may
+   * open no table's window: a wide table then scrolls in its card, since a preview would leave out columns nothing could show.
    */
-  openTable?(text: string, piece: number): void;
+  openTable?(text: string, piece: number, file?: true): void;
 };
 
 /** The host of the texts drawn under it, which each entry that draws a whole text gives. */
@@ -49,6 +49,10 @@ export const withTables = (
 ): TextHost => ({
   openLink: (asked) => host.openLink(asked),
   writeClipboard: (asked) => host.writeClipboard(asked),
-  openTable: (text, piece) =>
-    send(() => host.openWindow({ content: { kind: "table", text, piece, size: 14 } })),
+  openTable: (text, piece, file) =>
+    send(() =>
+      host.openWindow({
+        content: { kind: "table", text, piece, size: 14, ...(file && { file }) },
+      }),
+    ),
 });

@@ -1093,7 +1093,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "done",
                     "position" : 14,
                     "prompt" : {

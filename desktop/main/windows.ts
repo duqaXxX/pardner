@@ -57,7 +57,7 @@ const endsSettings = (phase: Phase): boolean => phase.is !== "paired" && phase.i
 
 /**
  * What tells one window from another for the kinds that have one for each value they show:
- * a reply's title and output, a table's text, piece and size,
+ * a reply's title and output, a table's text, piece, size and whether it is a file's,
  * a file's channel, thread, bot, source and subject. A digest, since the main process keeps no
  * reply's or table's text (design 3.1). In JSON, which says where a string ends and keeps apart the
  * halves of a character that UTF-8 would read alike.
@@ -65,7 +65,8 @@ const endsSettings = (phase: Phase): boolean => phase.is !== "paired" && phase.i
 const digestOf = (content?: Content): string | undefined => {
   let value: unknown[];
   if (content?.kind === "reply") value = [content.title, content.output];
-  else if (content?.kind === "table") value = [content.text, content.piece, content.size];
+  else if (content?.kind === "table")
+    value = [content.text, content.piece, content.size, content.file === true];
   else if (content?.kind === "file") {
     const { channel, thread, bot, source, about } = content;
     const from =

@@ -77,6 +77,14 @@ The functions of this page:
   apart (`Save…` writes the file's own bytes). A Markdown file of over 5,000 blocks (a table counts
   its cells), with a table of over 20 columns, or whose images' addresses, one per image, add up to over 256,000
   characters, is drawn as monospace text too.
+- A Markdown file reads as it does on GitHub. A single line break inside a paragraph, a list item or a quote is a
+  space, so the text fills the width, and a hard break (two spaces or a backslash at the end of the line) stays a
+  break. HTML comments are not shown, except inside a code block or a code span, and a list item that holds only a
+  comment stays as an empty item. A comment with no end that starts a line of its own hides the rest of the file, or
+  of its quote or list item; one with no end later in a line, or inside another block of HTML, is shown as written.
+  Other HTML stays text. A file that is not blank and draws nothing says `Nothing in this file shows in the preview.`.
+  A table opened in its window from the file reads the same way, and `Save…` writes the file as it is. A message keeps
+  its line breaks and shows its comments.
 - Any other file shows its name, type and size. For the extensions `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`,
   `pptx`, `pages`, `numbers`, `key`, `zip`, `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`, `tif`, `tiff`, `heic`,
   `heif`, `mp3`, `m4a`, `aac`, `wav`, `aif`, `aiff`, `mp4`, `m4v` and `mov`, in either case, `Quick Look` opens

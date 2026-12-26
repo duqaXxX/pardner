@@ -308,7 +308,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Working",
                     "position" : 11,
                     "ref" : {

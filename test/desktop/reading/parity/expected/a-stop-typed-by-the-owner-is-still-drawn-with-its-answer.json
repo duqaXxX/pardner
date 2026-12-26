@@ -2087,7 +2087,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Stopped.",
                     "position" : 17,
                     "prompt" : {

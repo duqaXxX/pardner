@@ -1,6 +1,6 @@
 /**
  * What the app shows of a restart (#686), on a real relay: the messages the bot wrote before and after it are
- * folded with the pages' own reading, which the Mac app and the iPhone app share. A cut reply is not `Writing…`,
+ * folded with the pages' own reading, which the Mac app and the iPhone app share. A cut reply is closed,
  * and the line the restart left in the channel says when the bot came back.
  */
 import assert from "node:assert/strict";

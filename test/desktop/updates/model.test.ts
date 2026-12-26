@@ -338,6 +338,63 @@ async function press(m: ReturnType<typeof rig>, at: number, more: Record<string,
   await m.r.requests(at + 2);
 }
 
+/** An answer of a bot that has just started: its first check of npm has not ended. */
+const UNCHECKED = { newer: null, checkedAt: null };
+
+/** The bot goes and comes back, as a restart does: request `at` is the ask it then gets, answered with `more`. */
+async function restarted(
+  m: ReturnType<typeof rig>,
+  at: number,
+  more: Record<string, unknown> = {},
+) {
+  m.setPresent([]);
+  m.setPresent([BOT]);
+  await m.r.requests(at + 1);
+  // The relay's version marks the answer as taken: nothing else of it may change.
+  const mark = `0.17.${at}`;
+  await m.answer(at, state({ ...more, relays: [{ name: "relay-a", version: mark }] }));
+  await until(() => m.bot().relays[0]?.version === mark, "the answer is read");
+}
+
+test("a bot that has not checked yet keeps the newer version known for the same installed version (#708)", async (t) => {
+  const m = await readied(t, needs({ bot: { app: "0.18.0" } }));
+  m.model.setApp("0.17.0");
+  const { compat } = m.bot();
+  assert.equal(compat?.kind, "too-old");
+  for (const at of [1, 2]) {
+    await restarted(m, at, UNCHECKED);
+    assert.equal(m.bot().newer, "0.18.0");
+    assert.deepEqual(m.bot().compat, compat, "with what that version declares");
+  }
+  await restarted(m, 3, { newer: null });
+  assert.equal(m.bot().newer, undefined, "a check that ended is believed");
+});
+
+test("a bot that has not checked yet and runs another version has no newer one kept (#708)", async (t) => {
+  const m = await readied(t);
+  await restarted(m, 1, { ...UNCHECKED, installed: "0.18.0" });
+  assert.equal(m.bot().newer, undefined);
+});
+
+test("a bot that has not checked yet keeps the block of a copy that updates outside the chat (#708)", async (t) => {
+  const blocked = { kind: "outside", text: "This copy updates outside the chat." };
+  const m = await readied(t, { blocked });
+  await restarted(m, 1, UNCHECKED);
+  assert.deepEqual(
+    { newer: m.bot().newer, kind: m.bot().blockedKind, text: m.bot().blocked },
+    { newer: "0.18.0", kind: "outside", text: blocked.text },
+  );
+});
+
+test("a press whose read finds the bot not checked yet asks about its work for the version shown (#708)", async (t) => {
+  const m = await readied(t);
+  m.model.update(BOT);
+  await m.r.requests(2);
+  await m.answer(1, state({ ...UNCHECKED, work: WORK }));
+  await until(() => m.bot().question !== undefined, "the question");
+  assert.equal(m.r.sent.length, 2, "no `update` yet");
+});
+
 test("Update reads again, then sends `update` with the newer version it showed, and a started install is followed", async (t) => {
   const m = await readied(t);
   m.model.update(BOT);
