@@ -90,7 +90,6 @@ const BLOCK_TAGS = new Set(
 );
 const RAW_TAG = /^<(?:script|pre|style|textarea)(?:[ \t>]|$)/i;
 const RAW_END = /<\/(?:script|pre|style|textarea)>/i;
-const COMMENT_END = /-->/;
 // A complete tag alone on its line. Each attribute starts with a blank and a name, so no two ways to split a run.
 const TAG_LINE =
   /^(?:<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>`]+|'[^']*'|"[^"]*"))?)*[ \t]*\/?>|<\/[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*$/;
@@ -277,7 +276,7 @@ export function parseBlocks(input: string, file = false): Blocks {
         // HTML ends such a comment where its input ends, so in a file it hides the rest of its container. Ended here, it is
         // left out like any comment, also in a block joined to the HTML above.
         const unended =
-          file && leaf.end === COMMENT_END && !lines.some((line) => COMMENT_END.test(line));
+          file && leaf.end?.source === "-->" && !lines.some((line) => line.includes("-->"));
         const text = lines.join("\n") + (unended ? "-->" : "");
         put(container, { type: "paragraph", text, html: true }, true);
         break;
@@ -412,7 +411,7 @@ export function parseBlocks(input: string, file = false): Blocks {
   function htmlStart(interrupts: boolean): RegExp | null | undefined {
     const line = s.slice(ns);
     if (RAW_TAG.test(line)) return RAW_END;
-    if (line.startsWith("<!--")) return COMMENT_END;
+    if (line.startsWith("<!--")) return /-->/;
     if (line.startsWith("<?")) return /\?>/;
     if (line.startsWith("<![CDATA[")) return /\]\]>/;
     if (/^<![A-Z]/.test(line)) return />/;

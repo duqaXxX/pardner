@@ -1004,7 +1004,7 @@ test("a tap near a described bot's picture in a thread's line opens its card, th
   await frames(page);
   // 44 points square around the picture, the finger's size: every corner is the picture's button, not the line's.
   const missed = await page.eval<string[]>(
-    `(() => { const line = document.querySelector(${JSON.stringify(line)});
+    `(() => { const line = document.querySelector("main:not([inert]) .pd-summary-line:has(.pd-who-mark)");
       line.scrollIntoView({ block: "center" });
       const picture = line.querySelector(".pd-summary .pd-avatar").getBoundingClientRect();
       const x = picture.left + picture.width / 2, y = picture.top + picture.height / 2;
