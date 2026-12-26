@@ -73,6 +73,7 @@ export interface HarnessOptions {
   /** The reply's debounce, in seconds on `chatClock`. */
   readonly debounceSeconds?: number;
   readonly finalRetrySeconds?: number;
+  readonly gitTimeout?: number;
   readonly tasksKept?: number;
   readonly taskRepliesKept?: number;
   /**
@@ -196,6 +197,7 @@ export class Harness {
       clock: this.clock,
       now: () => this.wall ?? Date.now(),
       updating: async () => this.updatingElsewhere,
+      ...(options.gitTimeout !== undefined && { gitTimeout: options.gitTimeout }),
       ...(options.tasksKept !== undefined && { tasksKept: options.tasksKept }),
       ...(options.taskRepliesKept !== undefined && { taskRepliesKept: options.taskRepliesKept }),
     };

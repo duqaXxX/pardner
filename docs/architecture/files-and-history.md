@@ -37,7 +37,9 @@ come from git:
   seconds). It is computed when the list is built and kept nowhere, so a restart gives the
   same answer. A reflog that does not go back that far gives its oldest entry, unless the
   repository was made or cloned since the thread began: then every file counts. With no reflog
-  or no commit yet, the list is the uncommitted and untracked files.
+  (or one with no entry left) or no commit yet, the list is the uncommitted and untracked files.
+  When git fails to read the start, or `diff-tree` from it fails (a start that rewritten history
+  removed), the repository gives those files alone and the answer is not complete.
 
 A file is opened by `openPath` (`src/core/files/openable.ts`): the file is inside the
 session's folder, or `AgentBackend.touched` says a call of the session named it and ended with no error (an

@@ -195,8 +195,9 @@ claims no support. `Tests (macOS)`, which the main ruleset requires by that name
 parallel jobs does: `npm test`; `npm test` on the Node floor, then `test:electron-node`
 ([Building the app](#building-the-app)); the two halves of `test:desktop`; the iPhone's (`ios/README.md`). `Sensitive-data scan`
 checks the pushed diff for secrets and private text (`.github/scripts/scan-sensitive-diff.sh`). CodeQL
-(`codeql.yml`, which uploads main's Swift result for a pull request that changes nothing that analysis
-reads) and `published-text-scan.yml` (issues, pull requests and comments) are workflows of their own.
+(`codeql.yml`, which uploads main's Swift result for a pull request, or a merge into `main`, that changes
+nothing that analysis reads; its weekly run analyses the whole) and `published-text-scan.yml` (issues, pull
+requests and comments) are workflows of their own.
 A pull request is ready once every job is green. `npm run test:linux` runs the suite in Docker (the Node of `.node-version` unless `PARDNER_LINUX_IMAGE` names another image, a clean copy, a user that is not
 root) to find what a Linux host would change; `npm run test:linux -- --ref <rev>` runs it on one
 commit. CI does not run it. A test whose subject exists on some systems only says so with `skip` and

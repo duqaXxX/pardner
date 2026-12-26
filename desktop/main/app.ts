@@ -32,6 +32,7 @@ import { type AppMenu, createAppMenu } from "./os/app-menu.ts";
 import { createLock, mayAnswer } from "./os/gate.ts";
 import { createMenuBar, type MacAppearance, type MacPower, type TrayItem } from "./os/menu-bar.ts";
 import { createNotifications, type NotificationMaker } from "./os/notifications.ts";
+import { restartForScrollBar } from "./os/scroll-bar.ts";
 import { createPictures } from "./pictures.ts";
 import { createPrefs } from "./prefs.ts";
 import { createPreviews } from "./previews.ts";
@@ -109,8 +110,9 @@ interface PersonRunning {
 
 /**
  * Starts the app: every setting that must come before `ready`, then the session, the message
- * handlers, each person's link process and the window. Returns undefined in the second instance, which quits at once. Call it
- * from the entry's first turn, since the scheme is registered before `ready`.
+ * handlers, each person's link process and the window. Returns undefined in the second instance, which quits at once, and in a
+ * first launch that restarts for the scroll bar. Call it from the entry's first turn, since the scheme is registered before
+ * `ready`.
  */
 export async function start(options: Options = {}): Promise<Running | undefined> {
   // The folder is named by the identifier, as design D7 says: Electron names it by the app's name.
@@ -134,11 +136,21 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   app.commandLine.appendSwitch("host-resolver-rules", "MAP * ^NOTFOUND");
   // The system bar of "Show scroll bars: always" takes 15 px and shows at rest; "when scrolling" is the overlay bar
   // of #397 (design 4.1). The key goes into the app's own preferences, so the Mac's setting is never touched. AppKit
-  // reads it as the process starts: a first launch that finds another value keeps that bar until it quits, and every
-  // later launch has the overlay (measured 2026-12-07, `scroll-bar.window.ts`). Chromium's `OverlayScrollbar` is no
-  // way round it: it works only from the command line.
-  if (process.platform === "darwin")
-    systemPreferences.setUserDefault("AppleShowScrollBars", "string", "WhenScrolling");
+  // reads it as the process starts (measured 2026-12-07, `scroll-bar.window.ts`), so a launch that finds another value
+  // restarts once, when packaged and in an Applications folder; run otherwise it keeps that bar until it quits.
+  // Chromium's `OverlayScrollbar` is no way round it: it works only from the command line.
+  if (
+    restartForScrollBar({
+      platform: process.platform,
+      packaged: app.isPackaged,
+      inApplications: () => app.isInApplicationsFolder(),
+      read: (key) => systemPreferences.getUserDefault(key, "string"),
+      write: (key, value) => systemPreferences.setUserDefault(key, "string", value),
+      relaunch: (args) => app.relaunch({ args }),
+      exit: () => app.exit(0),
+    })
+  )
+    return undefined;
   protocol.registerSchemesAsPrivileged([
     { scheme: "app", privileges: { standard: true, secure: true } },
   ]);

@@ -26,7 +26,7 @@ import {
 } from "../../src/core/turn-end.ts";
 import { formatUntil } from "../../src/text.ts";
 import { type Json, sdkRecords } from "../support/fixtures.ts";
-import { git, gitInit } from "../support/git-layouts.ts";
+import { git, gitInit, UNHURRIED_GIT } from "../support/git-layouts.ts";
 import { ticked } from "../support/memory-chat/marking.ts";
 import { repositoryAt } from "../support/repositories.ts";
 
@@ -271,21 +271,27 @@ function repo(): string {
 }
 
 async function gitChanges(folder: string): Promise<readonly [number, number] | null> {
-  return (await gitState(folder, repositoryAt))[1];
+  return (await gitState(folder, repositoryAt, UNHURRIED_GIT))[1];
 }
 
 test("git branch", async () => {
   const folder = repo();
   git(folder, "switch", "-q", "-c", "feature-x");
-  assert.deepEqual(await gitState(folder, repositoryAt), ["feature-x", [0, 0]]);
-  assert.deepEqual(await gitState(join(folder, "missing"), repositoryAt), [null, null]);
+  assert.deepEqual(await gitState(folder, repositoryAt, UNHURRIED_GIT), ["feature-x", [0, 0]]);
+  assert.deepEqual(await gitState(join(folder, "missing"), repositoryAt, UNHURRIED_GIT), [
+    null,
+    null,
+  ]);
 });
 
 test("a branch name keeps what Python's strip leaves", async () => {
   // U+FEFF is no whitespace to Python: git prints it, and the name is shown as it is.
   const folder = repo();
   git(folder, "switch", "-q", "-c", "feature-x\ufeff");
-  assert.deepEqual(await gitState(folder, repositoryAt), ["feature-x\ufeff", [0, 0]]);
+  assert.deepEqual(await gitState(folder, repositoryAt, UNHURRIED_GIT), [
+    "feature-x\ufeff",
+    [0, 0],
+  ]);
 });
 
 test("git changes add staged and unstaged lines", async () => {

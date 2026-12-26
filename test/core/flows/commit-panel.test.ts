@@ -31,8 +31,7 @@ import {
 import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
 import { setWriter } from "../../../src/log.ts";
-import { git, gitEnv, gitInit } from "../../support/git-layouts.ts";
-import { gitReading } from "./github-world.ts";
+import { git, gitEnv, gitInit, gitReading, shimGit } from "../../support/git-layouts.ts";
 import { MessagesWorld, PLAIN_NAMES, WithFolderTrust } from "./messages-world.ts";
 
 const SECOND = 1000;
@@ -90,20 +89,6 @@ function spyGit(t: TestContext, hang?: string) {
         )
         .map((args) => args.slice(4)),
   };
-}
-
-/** `git` for `PATH` that runs `rule` (shell) first: the rule may exit or print in place of git, else git runs as it is. */
-function shimGit(t: TestContext, rule: string) {
-  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-  const dir = mkdtempSync(join(tmpdir(), "pardner-test-shim-git-"));
-  writeFileSync(join(dir, "git"), `#!/bin/sh\n${rule}\nexec ${real} "$@"\n`);
-  chmodSync(join(dir, "git"), 0o755);
-  const earlier = process.env.PATH;
-  process.env.PATH = `${dir}:${earlier}`;
-  t.after(() => {
-    process.env.PATH = earlier;
-    rmSync(dir, { recursive: true, force: true });
-  });
 }
 
 /** The lines the daemon's log gets while the test runs. */

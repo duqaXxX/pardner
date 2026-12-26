@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { gitReading, gitState, readGit, runGit } from "../../src/core/turn-end.ts";
-import { committed, git, gitEnv } from "../support/git-layouts.ts";
+import { committed, git, gitEnv, UNHURRIED_GIT } from "../support/git-layouts.ts";
 import { repositoryAt } from "../support/repositories.ts";
 
 let tmp = "";
@@ -61,10 +61,10 @@ function gitDiffsThere(folder: string): void {
 
 test("the branch and the changes of a plain repository", async () => {
   writeFileSync(join(app, "README"), "one\nmore\n");
-  assert.deepEqual(await gitState(app, repositoryAt), ["main", [1, 0]]);
+  assert.deepEqual(await gitState(app, repositoryAt, UNHURRIED_GIT), ["main", [1, 0]]);
   mkdirSync(join(app, "src"));
-  assert.deepEqual(await gitState(join(app, "src"), repositoryAt), ["main", [1, 0]]);
-  assert.deepEqual(await gitState(join(tmp, "nowhere"), repositoryAt), [null, null]);
+  assert.deepEqual(await gitState(join(app, "src"), repositoryAt, UNHURRIED_GIT), ["main", [1, 0]]);
+  assert.deepEqual(await gitState(join(tmp, "nowhere"), repositoryAt, UNHURRIED_GIT), [null, null]);
 });
 
 test("readGit tells a run killed at its cap, counted in bytes, from one that ended on its own, and runGit keeps its text", async () => {
@@ -97,7 +97,7 @@ test("a nested repository staged as a gitlink is not entered", async () => {
   // The control: a plain diff asks the nested repository whether it is dirty, under its config.
   gitDiffsThere(app);
   assert.ok(filterRan());
-  assert.deepEqual(await gitState(app, repositoryAt), ["main", [0, 0]]);
+  assert.deepEqual(await gitState(app, repositoryAt, UNHURRIED_GIT), ["main", [0, 0]]);
   assert.ok(!filterRan());
 });
 
@@ -107,9 +107,9 @@ test("a submodule counts by its commit alone", async () => {
   git(app, "commit", "-q", "-am", "sub");
   writeFileSync(join(app, "sub", "new"), "untracked\n");
   writeFileSync(join(app, "sub", "README"), "changed\n");
-  assert.deepEqual(await gitState(app, repositoryAt), ["main", [0, 0]]);
+  assert.deepEqual(await gitState(app, repositoryAt, UNHURRIED_GIT), ["main", [0, 0]]);
   git(join(app, "sub"), "commit", "-q", "-am", "moved");
-  assert.deepEqual(await gitState(app, repositoryAt), ["main", [1, 1]]);
+  assert.deepEqual(await gitState(app, repositoryAt, UNHURRIED_GIT), ["main", [1, 1]]);
 });
 
 test("a file named head at the root does not change the count", async () => {
@@ -118,7 +118,7 @@ test("a file named head at the root does not change the count", async () => {
   writeFileSync(join(app, "HEAD"), "a file\n".repeat(500));
   git(app, "add", "-A");
   git(app, "commit", "-q", "-m", "a file named HEAD");
-  assert.deepEqual(await gitState(join(app, "src"), repositoryAt), ["main", [0, 0]]);
+  assert.deepEqual(await gitState(join(app, "src"), repositoryAt, UNHURRIED_GIT), ["main", [0, 0]]);
 });
 
 test("git is given the repository and never looks for one", async () => {
@@ -133,7 +133,7 @@ test("git is given the repository and never looks for one", async () => {
   filterRan();
   gitDiffsThere(kept);
   assert.ok(filterRan()); // the control
-  assert.deepEqual(await gitState(kept, repositoryAt), [null, null]);
+  assert.deepEqual(await gitState(kept, repositoryAt, UNHURRIED_GIT), [null, null]);
   assert.ok(!filterRan());
 });
 

@@ -36,6 +36,10 @@ Choose `Done`, not `Move to Trash`. Then, with the steps of Apple's page
 app, open System Settings, click `Privacy & Security`, scroll down and click `Open Anyway`, then `Open` in the prompt that
 follows. macOS then saves the app as an exception to your security settings, as that page says.
 
+The first time the app runs from an Applications folder, it may close and open again by itself, once. macOS reads the
+scroll bar setting as an app starts, so the restart is how the app has its thin scroll bar from the first launch; the
+setting is the app's own, and the Mac's is not changed.
+
 ## Checking the download
 
 The SHA-256 of the zip (`shasum -a 256 Pardner-<version>-arm64.zip`) is the digest GitHub shows beside the file on the

@@ -330,6 +330,25 @@ interface Drafted {
 }
 
 /**
+ * A field or a draft in which nothing was chosen: no text, and no label other than `own`, one the app wrote there
+ * itself (a panel's, or the one a failed send gave back).
+ */
+export function untouched(
+  field: { readonly text: string; readonly label?: string | undefined },
+  own: string | undefined,
+): boolean {
+  return field.text === "" && (field.label === undefined || field.label === own);
+}
+
+/** `label` where the app writes it into the field itself, in the panel's composer of a channel: no choice of the owner's. */
+export function appLabel(
+  where: { thread: boolean; panel: boolean },
+  label: string | undefined,
+): string | undefined {
+  return where.panel && !where.thread ? label : undefined;
+}
+
+/**
  * A call that failed gives its text back: into an empty field with no label (the panel's own label being the
  * entry's, no later choice), with the label of a channel's composer. The files are the store's own (`restore` of
  * `main/composer-drafts.ts`). A text typed since, a label chosen since, a command and a reply are never written over; the draft itself is then returned.
@@ -339,9 +358,7 @@ export function restoreAfterFailure<D extends Drafted>(
   entry: Pick<Entry, "text" | "label" | "control">,
   where: { thread: boolean; panel: boolean },
 ): D {
-  const free =
-    draft.label === undefined || (where.panel && !where.thread && draft.label === entry.label);
-  if (entry.control || draft.text !== "" || !free) return draft;
+  if (entry.control || !untouched(draft, appLabel(where, entry.label))) return draft;
   return {
     ...draft,
     text: entry.text,

@@ -5,8 +5,9 @@ import XCTest
 /// on the Mac (`test/support/phone-e2e.ts`, which runs this test). The pages' web view is in Lockdown
 /// Mode and is read through accessibility alone, by the labels the pages give.
 final class DailyFlowTests: XCTestCase {
-    /// What an effect that crosses the relay may take on a slow runner.
-    private static let patience: TimeInterval = 60
+    /// What one wait may take on a slow runner, where one query of the screen has taken 30 s (GitHub's runner,
+    /// 2026-12-26) and a wait makes several.
+    private static let patience: TimeInterval = 180
 
     @MainActor
     func testPairReadWriteAnswerStopAndReturn() async throws {
@@ -104,15 +105,40 @@ final class DailyFlowTests: XCTestCase {
         XCTAssertTrue(element.waitForNonExistence(timeout: Self.patience), "still there: \(element)", file: file, line: line)
     }
 
-    /// Taps `element` once it is there and on: a button is drawn off before it is ready. Not `hittable`:
+    /// Taps `element` once it is there, on and drawn: a button is drawn off before it is ready. Not `hittable`:
     /// `tap` brings an element the keyboard covers into view.
     @MainActor
     private func press(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         need(element, file: file, line: line)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: Self.patience), .completed, "not to be pressed: \(element)", file: file, line: line)
+        needDrawn(element, file: file, line: line)
         element.tap()
         stopAtAFailure(file: file, line: line)
+    }
+
+    /// Waits until the screen, where `element` is, shows more than one colour. The tree XCTest reads holds a web page
+    /// before the web view has drawn it, and a tap on a focused field closed the keyboard then (GitHub's runner,
+    /// 2026-12-26).
+    @MainActor
+    private func needDrawn(_ element: XCUIElement, file: StaticString, line: UInt) {
+        let drawn = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
+            MainActor.assumeIsolated {
+                guard let image = (element as? XCUIElement)?.screenshot().image.cgImage else { return false }
+                return !Self.isOneColour(image)
+            }
+        }, object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [drawn], timeout: Self.patience), .completed, "not drawn: \(element)", file: file, line: line)
+    }
+
+    /// Whether every pixel of `image` is the same, as where a web view has drawn nothing yet.
+    private static func isOneColour(_ image: CGImage) -> Bool {
+        var pixels = [UInt32](repeating: 0, count: image.width * image.height)
+        pixels.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return pixels.allSatisfy { $0 == pixels.first }
     }
 
     /// Ends a test that went on with a failure on record. An accessibility call that timed out in a tap is recorded
@@ -123,27 +149,22 @@ final class DailyFlowTests: XCTestCase {
         XCTAssertEqual(testRun?.totalFailureCount, 0, "the failure above did not end the test", file: file, line: line)
     }
 
-    /// Types `text` in the composer's field.
+    /// Types `text` in the composer's field and waits until the field holds it whole, so that `Send` sends all of it.
     @MainActor
     private func write(_ text: String, in web: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        enter(text, into: web.textViews.firstMatch, file: file, line: line)
+        fill(web.textViews.firstMatch, with: text, file: file, line: line)
     }
 
-    /// Types `text` in `field` and waits until the field holds it whole. Typed, with no paste: the system's edit
-    /// menu takes a long press, which a slow simulator may not answer, and no code of the app is on this path.
+    /// Taps `field`, types `text` at its caret and waits until the field holds it whole. Typed, with no paste: the
+    /// system's edit menu takes a long press, which a slow simulator may not answer, and no code of the app is on
+    /// this path.
     @MainActor
     private func fill(_ field: XCUIElement, with text: String, file: StaticString = #filePath, line: UInt = #line) {
-        enter(text, into: field, file: file, line: line)
-        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: Self.patience), .completed, "not typed into \(field)", file: file, line: line)
-    }
-
-    /// Taps `field` and types `text` at its caret.
-    @MainActor
-    private func enter(_ text: String, into field: XCUIElement, file: StaticString, line: UInt) {
         press(field, file: file, line: line)
         field.typeText(text)
         stopAtAFailure(file: file, line: line)
+        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: Self.patience), .completed, "not typed into \(field): it holds \(String(reflecting: field.value)), not \(String(reflecting: text))", file: file, line: line)
     }
 }
 

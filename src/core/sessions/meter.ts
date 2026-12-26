@@ -627,7 +627,8 @@ export class SessionMeter {
       }
     }
     const here = this.host.workingDirectory() || this.place.directory;
-    const reading = await gitReading(here, verdictBy(this.place.deps.agent));
+    const { agent, gitTimeout } = this.place.deps;
+    const reading = await gitReading(here, verdictBy(agent), gitTimeout);
     const [branch, changes] = reading.state;
     const gitUntrusted = reading.untrusted !== null;
     // One read of the limits: a read of another session may land at any await.

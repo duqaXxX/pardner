@@ -14,7 +14,12 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Repository } from "../../../src/agent/seam.ts";
-import { changedAcross, changedParts, startCommit } from "../../../src/core/files/changed.ts";
+import {
+  changedAcross,
+  changedParts,
+  GIT_FAILED,
+  startCommit,
+} from "../../../src/core/files/changed.ts";
 import { projectFiles } from "../../../src/core/files/listing.ts";
 import { GIT_TIMEOUT } from "../../../src/core/turn-end.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
@@ -30,9 +35,21 @@ import {
   T0,
   write,
 } from "../../support/files.ts";
-import { commitAt, committed, git, gitAt, gitInit } from "../../support/git-layouts.ts";
+import {
+  commitAt,
+  committed,
+  git,
+  gitAt,
+  gitFailing,
+  gitInit,
+  shimGit,
+} from "../../support/git-layouts.ts";
 
 const tmp = scratch();
+
+// `changedAcross` gives each repository 5 seconds, which real git can pass on a loaded machine. A
+// test that is not about that limit runs on a clock nothing advances.
+const unhurried = { clock: new FakeClock() };
 
 /** A repository with one commit, `README`: the session's folder when it is itself one. */
 function app(): string {
@@ -81,15 +98,17 @@ test("a repository made after the thread began counts every file", async () => {
   const start = await startCommit(found, started(T0 + 10));
   assert.equal(start, emptyTree(repo));
   assert.notEqual(start, commitOf(repo, 2));
-  assert.deepEqual((await changedParts(found, repo, start))?.committed.toSorted(), [
+  assert.deepEqual((await changedParts(found, repo, start))?.committed?.toSorted(), [
     "c1.py",
     "c2.py",
     "c3.py",
   ]);
   // A thread that began once the first commit was made counts from it, as before.
   assert.equal(await startCommit(found, started(T0 + 100)), commitOf(repo, 2));
-  const across = await changedAcross(repo, [found], started(T0 + 10));
+  // git exits 128 for the oldest entry's null old value: no failure.
+  const across = await changedAcross(repo, [found], started(T0 + 10), unhurried);
   assert.deepEqual(across.paths, ["c1.py", "c2.py", "c3.py"]);
+  assert.equal(across.complete, true);
 });
 
 test("a clone made after the thread began counts every file", async () => {
@@ -126,7 +145,9 @@ test("a linked worktree made after the thread began counts from the commit it wa
   write(folder, "new.txt", "work");
   assert.equal(await startCommit(found, started(T0 + 100)), commitOf(main, 0));
   assert.notEqual(await startCommit(found, started(T0 + 100)), emptyTree(main));
-  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 100))).paths, ["new.txt"]);
+  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 100), unhurried)).paths, [
+    "new.txt",
+  ]);
 });
 
 test("a linked worktree made before the thread began counts from where its head was", async () => {
@@ -134,7 +155,9 @@ test("a linked worktree made before the thread began counts from where its head 
   write(folder, "d.txt");
   gitAt(folder, T0 + 150, "add", "-A");
   gitAt(folder, T0 + 150, "commit", "-q", "-m", "d");
-  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 100))).paths, ["d.txt"]);
+  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 100), unhurried)).paths, [
+    "d.txt",
+  ]);
 });
 
 test("a repository that is no linked worktree keeps the empty tree for a thread that began first", async () => {
@@ -162,8 +185,9 @@ test("without a reflog there is no start", async () => {
   write(repo, "b.py");
   commitAt(repo, "c.py", T0 + 200);
   write(repo, "d.py");
-  const across = await changedAcross(repo, [await repository(repo)], started(T0 + 150));
+  const across = await changedAcross(repo, [await repository(repo)], started(T0 + 150), unhurried);
   assert.deepEqual(across.paths, ["d.py"]);
+  assert.equal(across.complete, true);
 });
 
 test("a repository with no commit has no start and lists what is staged", async () => {
@@ -172,8 +196,20 @@ test("a repository with no commit has no start and lists what is staged", async 
   git(fresh, "add", "staged.py");
   write(fresh, "untracked.py");
   assert.equal(await startCommit(await repository(fresh), started(T0)), null);
-  const found = await changedAcross(fresh, [await repository(fresh)], started(T0));
+  const found = await changedAcross(fresh, [await repository(fresh)], started(T0), unhurried);
   assert.deepEqual(found.paths.toSorted(), ["staged.py", "untracked.py"]);
+  assert.equal(found.complete, true);
+});
+
+test("a reflog with no entry left has no start and stays complete", async () => {
+  // What `git gc` leaves of a repository quiet for 90 days: git exits 128, as for a failure.
+  const repo = datedRepo(join(tmp.dir, "expired"));
+  git(repo, "reflog", "expire", "--expire=all", "--all");
+  write(repo, "b.py");
+  const found = await repository(repo);
+  assert.equal(await startCommit(found, started(T0 + 150)), null);
+  const across = await changedAcross(repo, [found], started(T0 + 150), unhurried);
+  assert.deepEqual(across, { paths: ["b.py"], committed: [], complete: true });
 });
 
 test("a thread that started before a branch switch counts from where it began", async () => {
@@ -199,11 +235,11 @@ test("a thread that started before a branch switch counts from where it began", 
   });
 });
 
-test("a start that git cannot read is none", async () => {
+test("a start that git fails to read is told from none", async () => {
   const repo = dated(join(tmp.dir, "dated"));
   const found = await repository(repo);
   const broken = { ...found, gitDir: join(repo, "no-such-git-dir") };
-  assert.equal(await startCommit(broken, started(T0 + 250)), null);
+  assert.equal(await startCommit(broken, started(T0 + 250)), GIT_FAILED);
 });
 
 test("the changed files are those added or modified since the start", async () => {
@@ -230,7 +266,7 @@ test("the changed files are those added or modified since the start", async () =
   write(folder, "ignored.py");
   const found = await changedParts(await repository(folder), folder, start);
   // `reverted.py` was committed changed and committed back: no net change since the start.
-  assert.deepEqual(found?.committed.toSorted(), ["committed_new.py", "kept.py"]);
+  assert.deepEqual(found?.committed?.toSorted(), ["committed_new.py", "kept.py"]);
   assert.deepEqual(found?.uncommitted.toSorted(), [
     ".gitignore",
     "README",
@@ -390,6 +426,7 @@ test("the changes of nested repositories are relative to the folder", async () =
     folder,
     [await repository(one), await repository(two)],
     started(T0 + 300),
+    unhurried,
   );
   assert.deepEqual(found.toSorted(), ["group/two/b.py", "group/two/c.py", "one/a.py"]);
 });
@@ -406,6 +443,7 @@ test("each repository is counted from where its own head was", async () => {
     folder,
     [await repository(one), await repository(two)],
     started(T0 + 300),
+    unhurried,
   );
   assert.deepEqual(found.toSorted(), ["one/during_one.py", "two/during_two.py"]);
 });
@@ -416,14 +454,16 @@ test("a repository whose git fails adds no changes", async () => {
   write(one, "a.py");
   const found = await repository(one);
   const broken = { ...found, gitDir: join(folder, "no-such-git-dir") };
-  assert.deepEqual((await changedAcross(folder, [broken], started(T0 + 150))).paths, []);
-  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 150))).paths, ["one/a.py"]);
+  assert.deepEqual((await changedAcross(folder, [broken], started(T0 + 150), unhurried)).paths, []);
+  assert.deepEqual((await changedAcross(folder, [found], started(T0 + 150), unhurried)).paths, [
+    "one/a.py",
+  ]);
 });
 
 test("a repository with nothing made since the thread began has no changes", async () => {
   const folder = work();
   const repo = datedRepo(join(folder, "one"));
-  const found = await changedAcross(folder, [await repository(repo)], started(T0 + 400));
+  const found = await changedAcross(folder, [await repository(repo)], started(T0 + 400), unhurried);
   assert.deepEqual(found, { paths: [], committed: [], complete: true });
 });
 
@@ -432,18 +472,29 @@ test("the changes of a repository inside the folder are listed, the folder s own
   const nested = datedRepo(join(folder, "workspace"));
   write(nested, "docs/new.md");
   write(folder, "notes.txt"); // outside any repository: not a change
-  const found = await changedAcross(folder, [await repository(nested)], started(T0 + 400));
+  const found = await changedAcross(
+    folder,
+    [await repository(nested)],
+    started(T0 + 400),
+    unhurried,
+  );
   assert.deepEqual(found.paths, ["workspace/docs/new.md"]);
 });
 
 // --- whether every repository answered, and what was committed since the start ---
 
-test("every repository answering makes the changes complete, told apart by what was committed", async () => {
+/** A repository under `work()` with `during.py` committed since `T0 + 300` and `dirty.py` not. */
+async function changedRepository() {
   const folder = work();
   const one = datedRepo(join(folder, "one"));
   commitAt(one, "during.py", T0 + 400);
   write(one, "dirty.py");
-  const found = await changedAcross(folder, [await repository(one)], started(T0 + 300));
+  return { folder, found: await repository(one) };
+}
+
+test("every repository answering makes the changes complete, told apart by what was committed", async () => {
+  const { folder, found: one } = await changedRepository();
+  const found = await changedAcross(folder, [one], started(T0 + 300), unhurried);
   assert.equal(found.complete, true);
   assert.deepEqual(found.paths.toSorted(), ["one/dirty.py", "one/during.py"]);
   assert.deepEqual(found.committed, ["one/during.py"]);
@@ -456,7 +507,12 @@ test("a repository whose git fails makes the changes incomplete, the others stil
   write(one, "a.py");
   write(two, "b.py");
   const broken = { ...(await repository(one)), gitDir: join(folder, "no-such-git-dir") };
-  const found = await changedAcross(folder, [broken, await repository(two)], started(T0 + 150));
+  const found = await changedAcross(
+    folder,
+    [broken, await repository(two)],
+    started(T0 + 150),
+    unhurried,
+  );
   assert.equal(found.complete, false);
   assert.deepEqual(found.paths, ["two/b.py"]);
 });
@@ -472,6 +528,80 @@ test("a repository that runs over the time limit makes the changes incomplete", 
   await nextTurn();
   await clock.advance(GIT_TIMEOUT / 1000);
   assert.deepEqual(await pending, { paths: [], committed: [], complete: false });
+});
+
+test("a diff that fails makes the changes incomplete and keeps the uncommitted files", async (t) => {
+  const { folder, found } = await changedRepository();
+  gitFailing(t, "diff-tree");
+  const start = await startCommit(found, started(T0 + 300));
+  assert.equal((await changedParts(found, folder, start as string))?.committed, null);
+  assert.deepEqual(await changedAcross(folder, [found], started(T0 + 300), unhurried), {
+    paths: ["one/dirty.py"],
+    committed: [],
+    complete: false,
+  });
+});
+
+test("a start that git fails to read makes the changes incomplete and keeps the uncommitted files", async (t) => {
+  const { folder, found } = await changedRepository();
+  gitFailing(t, "rev-parse");
+  assert.deepEqual(await changedAcross(folder, [found], started(T0 + 300), unhurried), {
+    paths: ["one/dirty.py"],
+    committed: [],
+    complete: false,
+  });
+});
+
+// A thread that began before the repository was made has `startCommit` ask all it can of the log.
+for (const [call, pattern, failure] of [
+  ["the count of the entries up to the thread's start", "*'rev-list -g --until='*", "exit 128"],
+  ["the count of all the entries", "*'rev-list -g --count HEAD --'", "exit 128"],
+  // Exit 128 is git's answer for a null old value: a signal is a failure it can be told from.
+  ["the oldest entry's old value", "*'rev-parse --verify --quiet HEAD@{'[0-9]'}'", "kill -9 $$"],
+  ["the empty tree", "*'hash-object -t tree'*", "exit 128"],
+] as const) {
+  test(`git failing on ${call} makes the changes incomplete`, async (t) => {
+    const { folder, found } = await changedRepository();
+    shimGit(t, `case "$*" in ${pattern}) ${failure};; esac`);
+    assert.deepEqual(await changedAcross(folder, [found], started(T0 + 10), unhurried), {
+      paths: ["one/dirty.py"],
+      committed: [],
+      complete: false,
+    });
+  });
+}
+
+// A path at the root named like the revision: git takes a bare `HEAD` for either, and refuses it. `head`
+// is the same name to the file system of a Mac.
+for (const [bound, expected] of [
+  ["", ["HEAD/x.txt", "app/during.py"]],
+  ["app", ["during.py"]],
+] as const) {
+  test(`a folder named HEAD leaves the changes complete, bound to "${bound}"`, async () => {
+    const repo = datedRepo(join(work(), "one"));
+    commitAt(repo, "HEAD/x.txt", T0 + 400);
+    commitAt(repo, "app/during.py", T0 + 401);
+    const found = [await repository(repo)];
+    const folder = join(repo, bound);
+    for (const thread of [T0 + 10, T0 + 300]) {
+      const changed = await changedAcross(folder, found, started(thread), unhurried);
+      assert.equal(changed.complete, true, `thread of ${thread}`);
+      for (const path of expected) assert.ok(changed.committed.includes(path), path);
+    }
+  });
+}
+
+test("a start that no longer resolves makes the changes incomplete", async () => {
+  // Rewritten history: the commit the reflog names is gone.
+  const { folder, found } = await changedRepository();
+  const gone = "0123456789".repeat(4);
+  assert.deepEqual(
+    await changedAcross(folder, [found], started(T0 + 300), {
+      ...unhurried,
+      start: async () => gone,
+    }),
+    { paths: ["one/dirty.py"], committed: [], complete: false },
+  );
 });
 
 test("no repository is complete with no changes", async () => {

@@ -28,6 +28,7 @@ import {
   git,
   gitEnv,
   trust,
+  UNHURRIED_GIT,
 } from "../../support/git-layouts.ts";
 
 type Lookup = (directory: string) => Promise<Repository | null>;
@@ -201,7 +202,7 @@ for (const [name, plant] of PLANTED) {
     // The control: git, left to find the repository from the folder, runs the filter.
     gitDiffsThere(folder);
     assert.ok(filterRan());
-    assert.deepEqual(await gitState(folder, repository), [null, null]);
+    assert.deepEqual(await gitState(folder, repository, UNHURRIED_GIT), [null, null]);
     assert.ok(!filterRan());
   });
 }
@@ -215,7 +216,7 @@ test("a nested repository staged as a gitlink is not entered", async () => {
   // The control: a plain diff asks the nested repository whether it is dirty, under its config.
   gitDiffsThere(app);
   assert.ok(filterRan());
-  assert.deepEqual(await gitState(app, repository), ["main", [0, 0]]);
+  assert.deepEqual(await gitState(app, repository, UNHURRIED_GIT), ["main", [0, 0]]);
   assert.ok(!filterRan());
 });
 
@@ -228,14 +229,17 @@ test("a submodule counts by its commit alone", async () => {
   git(app, "commit", "-q", "-am", "sub");
   writeFileSync(join(app, "sub", "new"), "untracked\n");
   writeFileSync(join(app, "sub", "README"), "changed\n");
-  assert.deepEqual(await gitState(app, repository), ["main", [0, 0]]);
+  assert.deepEqual(await gitState(app, repository, UNHURRIED_GIT), ["main", [0, 0]]);
   git(join(app, "sub"), "commit", "-q", "-am", "moved");
-  assert.deepEqual(await gitState(app, repository), ["main", [1, 1]]);
+  assert.deepEqual(await gitState(app, repository, UNHURRIED_GIT), ["main", [1, 1]]);
 });
 
 test("inside the trusted repository s git dir the branch alone shows", async () => {
-  assert.deepEqual(await gitState(join(app, ".git"), repository), ["main", null]);
-  assert.deepEqual(await gitState(join(app, ".git", "refs"), repository), ["main", null]);
+  assert.deepEqual(await gitState(join(app, ".git"), repository, UNHURRIED_GIT), ["main", null]);
+  assert.deepEqual(await gitState(join(app, ".git", "refs"), repository, UNHURRIED_GIT), [
+    "main",
+    null,
+  ]);
 });
 
 test("a bare layout shows nothing and a trusted bare container its branch", async () => {
@@ -245,22 +249,22 @@ test("a bare layout shows nothing and a trusted bare container its branch", asyn
   git(container, "clone", "-q", "--bare", app, ".git");
   trust(newHome(), [dirname(app), container]);
   const lookup = lookupFor(join(tmp, "home"));
-  assert.deepEqual(await gitState(layout, lookup), [null, null]);
-  assert.deepEqual(await gitState(container, lookup), ["main", null]); // no work tree to diff
+  assert.deepEqual(await gitState(layout, lookup, UNHURRIED_GIT), [null, null]);
+  assert.deepEqual(await gitState(container, lookup, UNHURRIED_GIT), ["main", null]); // no work tree to diff
 });
 
 test("a worktree shows its own branch and changes", async () => {
   const worktree = addWorktree(app, join(dirname(app), "feature-x"));
   writeFileSync(join(worktree, "README"), "one\nmore\n");
-  assert.deepEqual(await gitState(worktree, repository), ["feature-x", [1, 0]]);
+  assert.deepEqual(await gitState(worktree, repository, UNHURRIED_GIT), ["feature-x", [1, 0]]);
 });
 
 test("inside a worktree s admin dir the branch is that worktree s", async () => {
   addWorktree(app, join(dirname(app), "feature-x"));
-  assert.deepEqual(await gitState(join(app, ".git", "worktrees", "feature-x"), repository), [
-    "feature-x",
-    null,
-  ]);
+  assert.deepEqual(
+    await gitState(join(app, ".git", "worktrees", "feature-x"), repository, UNHURRIED_GIT),
+    ["feature-x", null],
+  );
 });
 
 test("a file named head at the root does not change the count", async () => {
@@ -269,7 +273,7 @@ test("a file named head at the root does not change the count", async () => {
   writeFileSync(join(app, "HEAD"), "a file\n".repeat(500));
   git(app, "add", "-A");
   git(app, "commit", "-q", "-m", "a file named HEAD");
-  assert.deepEqual(await gitState(join(app, "src"), repository), ["main", [0, 0]]);
+  assert.deepEqual(await gitState(join(app, "src"), repository, UNHURRIED_GIT), ["main", [0, 0]]);
 });
 
 test("a gitfile s trailing space belongs to the path", NO_TRAILING_SPACE, async () => {
@@ -288,7 +292,7 @@ test("a gitfile s trailing space belongs to the path", NO_TRAILING_SPACE, async 
   writeFileSync(join(folder, ".git"), "gitdir: ../store \n");
   trust(newHome(), [folder]);
   const lookup = lookupFor(join(tmp, "home"));
-  assert.equal((await gitState(folder, lookup))[0], "spaced");
+  assert.equal((await gitState(folder, lookup, UNHURRIED_GIT))[0], "spaced");
 });
 
 test("git is given the repository and never looks for one", async () => {
@@ -304,7 +308,7 @@ test("git is given the repository and never looks for one", async () => {
   filterRan();
   gitDiffsThere(kept);
   assert.ok(filterRan()); // the control
-  assert.deepEqual(await gitState(kept, lookupFor(join(tmp, "home"))), [null, null]);
+  assert.deepEqual(await gitState(kept, lookupFor(join(tmp, "home")), UNHURRIED_GIT), [null, null]);
   assert.ok(!filterRan());
 });
 
@@ -346,11 +350,11 @@ test("the turn-end message shows a repository inside the folder only with its ow
   const lookup = lookupFor(home);
   const repo = committed(join(folder, "a"));
   mkdirSync(join(repo, "src"));
-  assert.deepEqual(await gitState(repo, lookup), [null, null]);
+  assert.deepEqual(await gitState(repo, lookup, UNHURRIED_GIT), [null, null]);
   trust(home, [folder, repo]);
-  assert.deepEqual(await gitState(repo, lookup), ["main", [0, 0]]);
+  assert.deepEqual(await gitState(repo, lookup, UNHURRIED_GIT), ["main", [0, 0]]);
   writeFileSync(join(repo, "README"), "one\nmore\n");
-  assert.deepEqual(await gitState(join(repo, "src"), lookup), ["main", [1, 0]]);
+  assert.deepEqual(await gitState(join(repo, "src"), lookup, UNHURRIED_GIT), ["main", [1, 0]]);
 });
 
 test("the turn-end message runs no filter of a repository inside the folder it has no trust for", async () => {
@@ -361,6 +365,6 @@ test("the turn-end message runs no filter of a repository inside the folder it h
   filterRan();
   gitDiffsThere(clone);
   assert.ok(filterRan()); // the control: git left to itself runs the planted filter
-  assert.deepEqual(await gitState(clone, lookupFor(home)), [null, null]);
+  assert.deepEqual(await gitState(clone, lookupFor(home), UNHURRIED_GIT), [null, null]);
   assert.ok(!filterRan());
 });

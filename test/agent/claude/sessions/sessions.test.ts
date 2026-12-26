@@ -57,7 +57,7 @@ import { setLevel, setWriter } from "../../../../src/log.ts";
 import { shellQuote } from "../../../../src/text.ts";
 import { AsyncEvent } from "../../../support/fake-clock.ts";
 import { type JsonObject, sdkJson } from "../../../support/fixtures.ts";
-import { repoUnder } from "../../../support/git-layouts.ts";
+import { repoUnder, UNHURRIED_GIT } from "../../../support/git-layouts.ts";
 import { CHANNEL, OTHER_THREAD, THREAD } from "../../../support/ids.ts";
 import { assertMarked, ticked } from "../../../support/memory-chat/marking.ts";
 import { markedChats } from "../../../support/memory-session-chat.ts";
@@ -3086,7 +3086,7 @@ test("the turn-end message names the bound folder", async (t) => {
 test("the turn-end message follows the folder the session works in", async (t) => {
   // The layout where the bound folder's branch was always missing. The folder shown
   // stays the channel's, where the owner bound it; the branch is the session's.
-  const make = memoryHarnessFor(t);
+  const make = memoryHarnessFor(t, { gitTimeout: UNHURRIED_GIT });
   const repo = repoUnder(make.tmpPath);
   const moved = { ...(sdkJson("stop-hook") as JsonObject), cwd: repo };
   const h = make({ turns: [withStopHook(sdkMessages("tools"), moved)] });
@@ -3123,7 +3123,7 @@ test("status gives the folder the agent moved into to the chat's code, whatever 
 });
 
 test("status writes every value of its lines with the chat's code, once", async (t) => {
-  const make = harnessFor(t, {}, markedChats());
+  const make = harnessFor(t, { gitTimeout: UNHURRIED_GIT }, markedChats());
   const repo = repoUnder(make.tmpPath);
   const moved = { ...(sdkJson("stop-hook") as JsonObject), cwd: repo };
   const h = make({ turns: [withStopHook(sdkMessages("tools"), moved)] });
@@ -3144,7 +3144,7 @@ test("status writes every value of its lines with the chat's code, once", async 
 test("a tool s hook moves the branch when no stop hook runs", async (t) => {
   // A turn stopped or failed runs no Stop hook; PostToolUse still reports where the session
   // went after the tool (measured 2026-09-27 on 2.1.283), so the turn-end message is not left behind.
-  const make = memoryHarnessFor(t);
+  const make = memoryHarnessFor(t, { gitTimeout: UNHURRIED_GIT });
   const repo = repoUnder(make.tmpPath);
   const messages = sdkMessages("tools");
   const firstResult = messages.findIndex(isToolResult);
@@ -3185,7 +3185,7 @@ test("the turn-end message leaves out the branch of a repository not trusted", a
 });
 
 test("a restarted client starts again in the bound folder", async (t) => {
-  const make = memoryHarnessFor(t);
+  const make = memoryHarnessFor(t, { gitTimeout: UNHURRIED_GIT });
   const repo = repoUnder(make.tmpPath);
   const moved = { ...(sdkJson("stop-hook") as JsonObject), cwd: repo };
   const h = make({ turns: [withStopHook(sdkMessages("tools"), moved)] }, { turns: [] });

@@ -5,7 +5,7 @@
  * and a new issue made by `gh issue create` with the title as one argument and the body on stdin.
  */
 import assert from "node:assert/strict";
-import childProcess, { execFileSync, spawnSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -26,8 +26,9 @@ import * as texts from "../../../src/core/texts.ts";
 import { fill, named } from "../../../src/core/texts.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
 import { type Behavior, fakeGh, withoutGh } from "../../support/fake-gh.ts";
-import { git } from "../../support/git-layouts.ts";
-import { githubWorld, gitReading, REPO, refused, trustedRepo } from "./github-world.ts";
+import { git, gitReading } from "../../support/git-layouts.ts";
+import { HAS_JQ } from "../../support/jq.ts";
+import { githubWorld, REPO, refused, trustedRepo } from "./github-world.ts";
 import { PLAIN_NAMES } from "./messages-world.ts";
 
 const SECOND = 1000;
@@ -448,7 +449,6 @@ test("a failed page with nothing beside it leaves no count: a number over an emp
   );
 });
 
-const JQ = spawnSync("jq", ["--version"]).status === 0;
 /** What the bot hands `gh --jq` for the list whose `gh api` run holds `path`. */
 const filterOf = (calls: readonly { args: string[] }[], path: string): string => {
   const args = calls.find((c) => c.args[1]?.includes(path))?.args ?? [];
@@ -473,7 +473,7 @@ test("gh is told to reduce each issue before it prints: the open pages and the c
   }
 });
 
-test("the filter gh runs drops nothing a row reads", { skip: !JQ }, async (t) => {
+test("the filter gh runs drops nothing a row reads", { skip: !HAS_JQ }, async (t) => {
   const rows = [
     restIssue(7, {
       labels: [{ id: 1, name: "bug", description: "Something is wrong", color: "d73a4a" }],
@@ -506,7 +506,7 @@ test("the filter gh runs drops nothing a row reads", { skip: !JQ }, async (t) =>
 });
 
 test("the filter gh runs cuts a long body, and the row says it was cut", {
-  skip: !JQ,
+  skip: !HAS_JQ,
 }, async (t) => {
   const face = "\u{1F600}";
   const rows = [
@@ -531,7 +531,9 @@ test("the filter gh runs cuts a long body, and the row says it was cut", {
   );
 });
 
-test("a full page of the longest bodies still fits what gh may print", { skip: !JQ }, async (t) => {
+test("a full page of the longest bodies still fits what gh may print", {
+  skip: !HAS_JQ,
+}, async (t) => {
   const gh = fakeGh(t, OK);
   const { agent, work, listed } = await githubWorld(t);
   trustedRepo(agent, work);

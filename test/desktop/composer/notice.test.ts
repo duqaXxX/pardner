@@ -32,16 +32,14 @@ import {
   conversation,
   devices,
   id,
-  MINE,
   MINI,
   shows,
-  threadPlace,
+  THREAD_PLACE,
 } from "./rig.ts";
 import { withBound, withProfile } from "./world.ts";
 
 /** The words that follow the bot's name, which the card puts before them. */
 const WORDS = "runs pardner 0.17.0, and 0.18.0 is out. Update it in Settings, About.";
-const THREAD_PLACE = threadPlace(MINE);
 
 /** The bot's entry of the versions with a newer version to install. */
 const entry = (more: Partial<BotVersion> = {}): BotVersion => ({

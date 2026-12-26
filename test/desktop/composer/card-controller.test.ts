@@ -280,10 +280,10 @@ test("a text typed just after a send is set with the generation of the send and 
   await settle();
   assert.equal(controller.get().text, "", "the page clears its copy at the call");
   controller.edit(say("two"));
-  // The set goes while the send is in flight, with the generation the page knew; main answers it after the send, as it handled them.
+  // A blur or a pagehide sets while the send is in flight, with the generation the page knew; main answers it after the send, as it handled them.
   const set = later<Results["composer:set"]>();
   r.answers.setDraft = () => set.promise;
-  r.frame();
+  controller.flush();
   await settle();
   answer.resolve({ is: "sent", entry: "e1", generation: 2 });
   await sending;
@@ -327,6 +327,97 @@ test("a text typed during a send whose frame comes after the answer is set once,
     [[2, "two"]],
   );
 });
+
+/** Each way a send ends: how its open call is answered, and the generation the set that follows carries. */
+const ENDS: {
+  end: string;
+  call: "sendDraft" | "askSetup" | "askStart";
+  generation: number;
+  answer(r: Rig, open: ReturnType<typeof later<unknown>>): void;
+}[] = [
+  {
+    end: "sent",
+    call: "sendDraft",
+    generation: 2,
+    answer: (_r, open) => open.resolve({ is: "sent", entry: "e1", generation: 2 }),
+  },
+  {
+    end: "refused",
+    call: "sendDraft",
+    generation: 1,
+    answer: (_r, open) => open.resolve({ is: "refused", line: "Not sent." }),
+  },
+  {
+    end: "thrown",
+    call: "sendDraft",
+    generation: 1,
+    answer: (_r, open) => open.reject(new Error("ipc dropped")),
+  },
+  {
+    end: "stale, with a restored draft",
+    call: "sendDraft",
+    generation: 2,
+    answer: (r, open) => {
+      r.answers.draft = state({ text: "failed", generation: 2, restored: true });
+      open.resolve({ is: "stale", generation: 2 });
+    },
+  },
+  {
+    end: "a set-up window asked",
+    call: "askSetup",
+    generation: 1,
+    answer: (_r, open) => open.resolve({ is: "opened" }),
+  },
+  {
+    end: "a start window asked",
+    call: "askStart",
+    generation: 1,
+    answer: (_r, open) => open.resolve({ is: "opened" }),
+  },
+];
+
+for (const { end, call, generation, answer } of ENDS) {
+  test(`a text a frame reads during a send is set when the send ends: ${end}`, async () => {
+    const r = rig();
+    r.answers.draft = state({ generation: 1 });
+    // A first mention asks for a window where the channel takes one, and the bot's set-up says which.
+    if (call !== "sendDraft") {
+      r.world.channels = undefined;
+      const profiled = withProfile(conversation(), MINI, {
+        name: "mini",
+        root: "/srv/code",
+        folders: ["demo"],
+      });
+      r.world.reading = call === "askStart" ? withBound(profiled, MINI) : profiled;
+    }
+    const controller = await r.of();
+    controller.edit(say("one", id(MINI)));
+    const open = later<unknown>();
+    // biome-ignore lint/suspicious/noExplicitAny: each call has its own answer, set by its row
+    r.answers[call] = open.promise as any;
+    const sending = controller.send();
+    await settle();
+    assert.equal(r.called(call).length, 1);
+    const before = r.called("setDraft").length;
+    controller.edit(say("two"));
+    r.frame();
+    await settle();
+    assert.equal(r.called("setDraft").length, before, "nothing is set while the send is in flight");
+    assert.equal(controller.get().text, "two", "the frame read the field");
+    answer(r, open);
+    await sending;
+    r.frame();
+    await settle();
+    assert.deepEqual(
+      r
+        .called("setDraft")
+        .slice(before)
+        .map((s) => [s.generation, s.text]),
+      [[generation, "two"]],
+    );
+    assert.equal(controller.get().text, "two");
+  });
+}
 
 // MARK: send
 
@@ -1108,6 +1199,64 @@ test("a flush reads the pending change", async () => {
   controller.flush();
   assert.equal(one.reads.count, 1);
   assert.equal(controller.get().text, "late");
+});
+
+test("the generation a kept set answers is the one the next set carries", async () => {
+  const r = rig();
+  r.answers.draft = state({ generation: 1 });
+  // Main kept what was written against the draft a restore replaced, and says where the draft is.
+  r.answers.setDraft = { kept: true, generation: 3 };
+  const controller = await r.of();
+  controller.edit(say("a"));
+  r.frame();
+  await settle();
+  controller.edit(say("ab"));
+  r.frame();
+  await settle();
+  assert.deepEqual(
+    r.called("setDraft").map((argument) => argument.generation),
+    [1, 3],
+  );
+});
+
+test("a set refused during a send is read once the send ends", async () => {
+  const r = rig();
+  const controller = await r.of();
+  const answer = later<Results["composer:send"]>();
+  r.answers.sendDraft = answer.promise;
+  controller.edit(say("first"));
+  const sent = controller.send();
+  await settle();
+  r.answers.setDraft = { kept: false, generation: 5 };
+  r.answers.draft = state({ text: "from main", generation: 5 });
+  controller.edit(say("next"));
+  controller.flush();
+  await settle();
+  assert.equal(r.called("draft").length, 1, "nothing is read while the send is in flight");
+  answer.resolve({ is: "sent", entry: "e1", generation: 2 });
+  await sent;
+  await settle();
+  assert.equal(controller.get().text, "from main");
+});
+
+test("a refused set's read takes main's draft only if it is still newer than the page's", async () => {
+  const r = rig();
+  r.answers.draft = state({ generation: 1 });
+  const controller = await r.of();
+  const read = later<DraftState>();
+  r.answers.draft = read.promise;
+  r.answers.setDraft = { kept: false, generation: 3 };
+  controller.edit(say("a"));
+  r.frame();
+  await settle();
+  // The event of the move comes while the read is out, and the owner types on.
+  r.changed(CHANNEL_PLACE, state({ text: "from main", generation: 3 }));
+  r.answers.setDraft = { kept: true, generation: 3 };
+  controller.edit(say("from main, and more"));
+  read.resolve(state({ text: "from main", generation: 3 }));
+  await settle();
+  assert.equal(controller.get().text, "from main, and more");
+  assert.equal(r.called("setDraft").at(-1)?.text, "from main, and more");
 });
 
 test("a draft main moved drops the change the field announced but nobody read", async () => {
