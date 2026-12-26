@@ -104,15 +104,40 @@ final class DailyFlowTests: XCTestCase {
         XCTAssertTrue(element.waitForNonExistence(timeout: Self.patience), "still there: \(element)", file: file, line: line)
     }
 
-    /// Taps `element` once it is there and on: a button is drawn off before it is ready. Not `hittable`:
+    /// Taps `element` once it is there, on and drawn: a button is drawn off before it is ready. Not `hittable`:
     /// `tap` brings an element the keyboard covers into view.
     @MainActor
     private func press(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         need(element, file: file, line: line)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: Self.patience), .completed, "not to be pressed: \(element)", file: file, line: line)
+        needDrawn(element, file: file, line: line)
         element.tap()
         stopAtAFailure(file: file, line: line)
+    }
+
+    /// Waits until the screen, where `element` is, shows more than one colour. The tree XCTest reads holds a web page
+    /// before the web view has drawn it, and a tap on a focused field closed the keyboard then (GitHub's runner,
+    /// 2026-12-26).
+    @MainActor
+    private func needDrawn(_ element: XCUIElement, file: StaticString, line: UInt) {
+        let drawn = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
+            MainActor.assumeIsolated {
+                guard let image = (element as? XCUIElement)?.screenshot().image.cgImage else { return false }
+                return !Self.isOneColour(image)
+            }
+        }, object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [drawn], timeout: Self.patience), .completed, "not drawn: \(element)", file: file, line: line)
+    }
+
+    /// Whether every pixel of `image` is the same, as where a web view has drawn nothing yet.
+    private static func isOneColour(_ image: CGImage) -> Bool {
+        var pixels = [UInt32](repeating: 0, count: image.width * image.height)
+        pixels.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return pixels.allSatisfy { $0 == pixels.first }
     }
 
     /// Ends a test that went on with a failure on record. An accessibility call that timed out in a tap is recorded
