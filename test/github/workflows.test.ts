@@ -43,18 +43,36 @@
  * the job failed, for 14 days, under a name of its own for each job and half.
  *
  * And one rule about `codeql.yml`: the Swift entry uploads main's own result in place of analysing only for a
- * pull request, after `plan` succeeded and gave an analysis; `plan` checks out the event's own commit and runs
- * the base branch's copy of its script with the two read permissions it needs, and a failed `plan` still runs
- * every analysis, whole. It runs for pull requests to `main`, pushes to `main` and the weekly schedule.
+ * pull request or a push of `main`, never on the schedule, after `plan` succeeded and gave an analysis, and on a
+ * push only when that `plan` ran in the current attempt of the run. `plan` checks out the event's own commit, has
+ * the two read permissions it needs, and runs the base branch's copy of its script for a pull request and, for a
+ * push, the copy at the commit of main's newest Swift analysis (its step runs here, against a scratch
+ * repository). A failed `plan` still runs every analysis, whole. The workflow runs for pull requests to `main`,
+ * pushes to `main` and the weekly schedule.
  *
  * And one rule about when CI runs: `ci.yml` runs on `main` only for a push that changes
  * `package.json`, the file `release.yml` reads the version from, and `release.yml` asks for that
  * push run on the tagged commit. The last test pins the two together.
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+import type { Behavior, FakeGh } from "../support/fake-gh.ts";
+import { gitEnv } from "../support/git-layouts.ts";
+import {
+  analysis,
+  checkoutOf,
+  commit,
+  gitIn,
+  javascript,
+  mergeCommit,
+  REUSE_SCRIPT_FILE,
+  reuseTest,
+} from "../support/swift-reuse.ts";
+import { tempDirSync } from "../support/temp.ts";
 
 const DIR = join(import.meta.dirname, "..", "..", ".github", "workflows");
 const WORKFLOWS = readdirSync(DIR).filter((name) => /\.ya?ml$/.test(name));
@@ -1381,10 +1399,11 @@ test("codeql.yml runs for a pull request to main, a push to main and the week's 
 
 /**
  * The four conditions of a reuse, three of them written out and the fourth, `reuse` set, by each of
- * the two expressions that read it: `runs-on` cannot read `env`, so the job holds them twice.
+ * the two expressions that read it: `runs-on` cannot read `env`, so the job holds them twice. The
+ * event's condition takes a push only with a `plan` of the current attempt.
  */
 const REUSE_WHEN =
-  "matrix.language == 'swift' && github.event_name == 'pull_request' && needs.plan.result == 'success'";
+  "matrix.language == 'swift' && (github.event_name == 'pull_request' || github.event_name == 'push' && needs.plan.outputs.attempt == github.run_attempt) && needs.plan.result == 'success'";
 const EXPECTED_RUNS_ON = expr(
   `${REUSE_WHEN} && needs.plan.outputs.reuse != '' && 'ubuntu-latest' || matrix.runner`,
 );
@@ -1431,11 +1450,21 @@ function planProblems(job: string): string[] {
   if (/\b(bash|sh|source) +(\.\/)?\.github\/scripts\//.test(scripts)) {
     problems.push("own copy: runs a script of the pull request");
   }
+  if (!/^\s*export NEWEST$/m.test(scripts)) {
+    problems.push("one choice: the script is not handed the analysis the step chose");
+  }
+  if (!scripts.includes('if [ "$EVENT" = "push" ]; then')) {
+    problems.push("event choice: the script's copy is not chosen by the event's name");
+  }
   const outputs = blockOf(lines, "outputs").map(entry);
   if (
     outputs.find((found) => found?.key === "reuse")?.value !== expr("steps.reuse.outputs.reuse")
   ) {
     problems.push("outputs: no `reuse` from the step `reuse`");
+  }
+  // "Re-run failed jobs" keeps this output from the attempt that ran `plan`.
+  if (outputs.find((found) => found?.key === "attempt")?.value !== expr("github.run_attempt")) {
+    problems.push("attempt: no output with the attempt `plan` ran in");
   }
   return problems;
 }
@@ -1489,6 +1518,48 @@ test("codeql.yml's jobs reuse main's Swift result only under the four conditions
   assert.deepEqual(analyzeProblems(codeqlJob("analyze")), []);
 });
 
+/**
+ * What the Swift entry of `analyze` does with a plan's outputs: the two expressions of codeql.yml
+ * read as JavaScript, whose `&&`, `||` and `==` of strings give what GitHub's give here.
+ */
+function swiftEntry(event: string, attempt: string, plan: { result: string; outputs: object }) {
+  const lines = codeOf(codeqlJob("analyze"));
+  const env = blockOf(lines, "env")
+    .map(entry)
+    .find((found) => found?.key === "REUSE_ANALYSIS")?.value;
+  const value = (expression = ""): unknown =>
+    runInNewContext(expression.replace(/^\$\{\{|\}\}$/g, ""), {
+      matrix: { language: "swift", runner: "macos-26" },
+      github: { event_name: event, run_attempt: attempt },
+      needs: { plan },
+    });
+  return { uploads: value(env), runsOn: value(jobScalar(lines, "runs-on")) };
+}
+
+const COPIES = { uploads: "1002", runsOn: "ubuntu-latest" };
+const ANALYSES = { uploads: "", runsOn: "macos-26" };
+/** `plan` as the first attempt of a run left it. */
+const PLANNED = { result: "success", outputs: { reuse: "1002", attempt: "1" } };
+
+test("a push copies only with the plan of its own attempt, a pull request with an earlier one's too", () => {
+  assert.deepEqual(swiftEntry("push", "1", PLANNED), COPIES);
+  // "Re-run failed jobs", or the Swift job alone: `plan` did not run again, and a finding made since
+  // its attempt is in no output of it.
+  assert.deepEqual(swiftEntry("push", "2", PLANNED), ANALYSES);
+  // A re-run of every job, `plan` included.
+  const again = { result: "success", outputs: { reuse: "1002", attempt: "2" } };
+  assert.deepEqual(swiftEntry("push", "2", again), COPIES);
+  assert.deepEqual(swiftEntry("pull_request", "2", PLANNED), COPIES);
+  for (const event of ["schedule", "workflow_dispatch"]) {
+    assert.deepEqual(swiftEntry(event, "1", PLANNED), ANALYSES, event);
+  }
+  for (const event of ["push", "pull_request"]) {
+    assert.deepEqual(swiftEntry(event, "1", { ...PLANNED, result: "failure" }), ANALYSES, event);
+    const none = { result: "success", outputs: { reuse: "", attempt: "1" } };
+    assert.deepEqual(swiftEntry(event, "1", none), ANALYSES, event);
+  }
+});
+
 type Break = [from: string, to: string, rule: string];
 
 const BROKEN_PLAN_JOB: Record<string, Break> = {
@@ -1499,16 +1570,24 @@ const BROKEN_PLAN_JOB: Record<string, Break> = {
   "a macOS runner": ["runs-on: ubuntu-latest", "runs-on: macos-latest", "runs-on"],
   "a shallow checkout of one commit": ["fetch-depth: 2", "fetch-depth: 1", "fetch-depth"],
   "the pull request's script": [
-    'bash "$RUNNER_TEMP/swift-analysis-reuse.sh"',
+    'bash "$script"',
     "bash .github/scripts/swift-analysis-reuse.sh",
     "own copy",
   ],
   "a script read from the merge commit": ["git show HEAD^1:", "git show HEAD:", "base copy"],
   "a value written into the script": [
-    'bash "$RUNNER_TEMP/swift-analysis-reuse.sh"',
-    `bash "$RUNNER_TEMP/swift-analysis-reuse.sh" ${expr("github.event_name")}`,
+    'bash "$script"',
+    `bash "$script" ${expr("github.event_name")}`,
     "interpolation",
   ],
+  "a copy chosen by a value being empty": [
+    'if [ "$EVENT" = "push" ]; then',
+    'if [ -z "$BASE" ]; then',
+    "event choice",
+  ],
+  "a choice the script does not get": ["export NEWEST\n", "\n", "one choice"],
+  "no attempt output": ["      attempt: ", "      tried: ", "attempt"],
+  "an attempt that is not the run's": ["github.run_attempt }}", "github.run_number }}", "attempt"],
   "no output": ["      reuse: ", "      reused: ", "outputs"],
   "the pull request's head checked out": [
     "fetch-depth: 2\n",
@@ -1527,8 +1606,18 @@ const BROKEN_ANALYZE_JOB: Record<string, Break> = {
     "runs-on",
   ],
   "a runner chosen on any event": [
-    "&& github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
+    "&& (github.event_name == 'pull_request' || github.event_name == 'push' && needs.plan.outputs.attempt == github.run_attempt) && needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
     "&& needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
+    "runs-on",
+  ],
+  "a runner chosen on the schedule": [
+    "github.run_attempt) && needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
+    "github.run_attempt || github.event_name == 'schedule') && needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
+    "runs-on",
+  ],
+  "a runner chosen on a push with an earlier attempt's plan": [
+    " && needs.plan.outputs.attempt == github.run_attempt) && needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
+    ") && needs.plan.result == 'success' && needs.plan.outputs.reuse != ''",
     "runs-on",
   ],
   "a runner chosen after a failed plan": [
@@ -1543,8 +1632,18 @@ const BROKEN_ANALYZE_JOB: Record<string, Break> = {
     "REUSE_ANALYSIS",
   ],
   "a reuse on any event": [
-    "&& github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
+    "&& (github.event_name == 'pull_request' || github.event_name == 'push' && needs.plan.outputs.attempt == github.run_attempt) && needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
     "&& needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
+    "REUSE_ANALYSIS",
+  ],
+  "a reuse on the schedule": [
+    "github.run_attempt) && needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
+    "github.run_attempt || github.event_name == 'schedule') && needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
+    "REUSE_ANALYSIS",
+  ],
+  "a reuse on a push with an earlier attempt's plan": [
+    " && needs.plan.outputs.attempt == github.run_attempt) && needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
+    ") && needs.plan.result == 'success' && needs.plan.outputs.reuse || ''",
     "REUSE_ANALYSIS",
   ],
   "a reuse after a failed plan": [
@@ -1604,3 +1703,226 @@ for (const [id, broken, problemsOf] of [
     });
   }
 }
+
+const REUSE_PATH = ".github/scripts/swift-analysis-reuse.sh";
+const REUSE_SCRIPT = readFileSync(REUSE_SCRIPT_FILE, "utf8");
+/** The script with its comparison of the compared files switched off, as a merge could bring it. */
+const LOOSE_SCRIPT = REUSE_SCRIPT.replace("differs=$?\n", "differs=0\n");
+
+/** A repository whose one commit of main is the one analysed whole, with the script as it is. */
+function analysedMain(): { origin: string; analysed: string } {
+  assert.notEqual(LOOSE_SCRIPT, REUSE_SCRIPT);
+  const root = tempDirSync("pardner-test-plan-");
+  const origin = join(root, "origin.git");
+  gitIn(root, ["init", "-q", "--bare", origin]);
+  const analysed = commit(origin, {
+    [REUSE_PATH]: REUSE_SCRIPT,
+    "ios/App/A.swift": "let a = 1\n",
+    "src/a.ts": "1\n",
+  });
+  return { origin, analysed };
+}
+
+/**
+ * The step `reuse` of the job `plan`, run as the runner runs it (`bash -e`) on a checkout of `sha`,
+ * with `gh` answering the list of analyses with `list`. `reuse` is the job's output.
+ */
+function plan(
+  gh: FakeGh,
+  origin: string,
+  sha: string,
+  list: unknown[] | Behavior,
+  event = "push",
+): { reuse: string; stdout: string } {
+  const root = tempDirSync("pardner-test-plan-run-");
+  const checkout = checkoutOf(root, origin, sha);
+  gh.behave({ api: Array.isArray(list) ? { stdout: JSON.stringify(list) } : list });
+  const [step] = items(codeOf(codeqlJob("plan"))).filter((item) => sets(item, "id", "reuse"));
+  assert.ok(step, "`plan` has a step with the id `reuse`");
+  const file = join(root, "step.sh");
+  // The first line is the block's `|`.
+  writeFileSync(file, runOf(step).split("\n").slice(1).join("\n"));
+  const output = join(root, "output");
+  const done = spawnSync("bash", ["-e", file], {
+    cwd: checkout,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: gitEnv({
+      EVENT: event,
+      REPO: "owner/name",
+      GH_TOKEN: "none",
+      RUNNER_TEMP: root,
+      GITHUB_OUTPUT: output,
+    }),
+  });
+  assert.equal(done.status, 0, done.stderr);
+  const written = existsSync(output) ? readFileSync(output, "utf8") : "";
+  return { reuse: /^reuse=(.*)$/m.exec(written)?.[1] ?? "", stdout: done.stdout };
+}
+
+reuseTest("a push copies main's result after a commit with no Swift, not after one with", (gh) => {
+  const { origin, analysed } = analysedMain();
+  const list = [javascript(analysed), analysis(analysed)];
+  const quiet = commit(origin, { "src/a.ts": "2\n" }, analysed);
+  assert.equal(plan(gh, origin, quiet, list).reuse, "1002");
+  // One listing: the script judges the analysis whose commit it was read from.
+  assert.deepEqual(
+    gh.calls().map((call) => call.args),
+    [
+      [
+        "api",
+        "repos/owner/name/code-scanning/analyses?ref=refs/heads/main&tool_name=CodeQL&per_page=100",
+      ],
+    ],
+  );
+  const swift = commit(origin, { "ios/App/A.swift": "let a = 2\n" }, quiet);
+  assert.equal(plan(gh, origin, swift, list).reuse, "");
+});
+
+// Merge P1 changes the script and a Swift file, and its run waits behind the one analysing. Merge P2
+// changes no Swift, and its run replaces P1's: `HEAD^1` is then P1, which no analysis read.
+reuseTest(
+  "a push whose pending predecessor was replaced is judged by the analysed script",
+  (gh) => {
+    const { origin, analysed } = analysedMain();
+    const p1 = commit(
+      origin,
+      { [REUSE_PATH]: LOOSE_SCRIPT, "ios/App/A.swift": "let a = 2\n" },
+      analysed,
+    );
+    const p2 = commit(origin, { "src/a.ts": "2\n" }, p1);
+    // A newer analysis of another language, of the commit with the loose script, is not the one read.
+    const done = plan(gh, origin, p2, [javascript(p1), analysis(analysed)]);
+    assert.equal(done.reuse, "", done.stdout);
+    assert.match(done.stdout, /a compared file differs/);
+  },
+);
+
+reuseTest("a rebase merge of two commits is judged by the script from before both", (gh) => {
+  const { origin, analysed } = analysedMain();
+  const first = commit(origin, { [REUSE_PATH]: LOOSE_SCRIPT }, analysed);
+  const second = commit(origin, { "ios/App/A.swift": "let a = 2\n" }, first);
+  const done = plan(gh, origin, second, [analysis(analysed)]);
+  assert.equal(done.reuse, "", done.stdout);
+  assert.match(done.stdout, /a compared file differs/);
+});
+
+/** Commits from which a push gets no script, so that none runs: not the one of `HEAD^1` either. */
+const NO_SCRIPT: Record<string, (origin: string) => unknown[]> = {
+  // `HEAD` would read the run's own script.
+  "a commit that is a ref": () => [analysis("HEAD")],
+  "a commit that cannot be fetched": () => [analysis("0123456789".repeat(4))],
+  "a commit with no script": (origin) => [analysis(commit(origin, { "src/a.ts": "1\n" }))],
+};
+
+for (const [what, listOf] of Object.entries(NO_SCRIPT)) {
+  reuseTest(`a push gets the whole analysis after ${what}`, (gh) => {
+    const { origin, analysed } = analysedMain();
+    gitIn(origin, ["update-ref", "refs/heads/main", analysed]);
+    const quiet = commit(origin, { "src/a.ts": "2\n" }, analysed);
+    const done = plan(gh, origin, quiet, listOf(origin));
+    assert.equal(done.reuse, "", done.stdout);
+    assert.match(done.stdout, /^whole analysis: the script at the commit of main's newest Swift/);
+  });
+}
+
+/** The step on a pull request that changes no Swift, with `gh` answering as `listOf` says. */
+function onQuietPull(gh: FakeGh, listOf: (analysed: string) => unknown[] | Behavior) {
+  const { origin, analysed } = analysedMain();
+  const quiet = mergeCommit(origin, analysed, commit(origin, { "src/a.ts": "2\n" }, analysed));
+  return plan(gh, origin, quiet, listOf(analysed), "pull_request");
+}
+
+/** Answers of GitHub that give no analysis to judge, with the line the step says for each. */
+const NO_ANALYSIS: Record<string, [(analysed: string) => unknown[] | Behavior, RegExp]> = {
+  "main with no analysis gives the whole analysis": [() => [], /no analysis of \/language:swift/],
+  "main with analyses of other languages alone gives the whole analysis": [
+    (sha) => [javascript(sha)],
+    /no analysis of \/language:swift/,
+  ],
+  // The second line is what gh adds when the token lacks a scope.
+  "a refused call says so with the API's status": [
+    () => ({
+      stdout: '{"message":"Resource not accessible by integration","status":"403"}',
+      stderr:
+        "gh: Resource not accessible by integration (HTTP 403)\ngh: This API operation needs a scope.\n",
+      code: 1,
+    }),
+    /the call that lists main's analyses failed: .*\(HTTP 403\)/,
+  ],
+  "a call that fails with no answer says what gh said": [
+    () => ({
+      stdout: "",
+      stderr: "error connecting to api.github.com\ncheck your connection\n",
+      code: 1,
+    }),
+    /failed: error connecting to api\.github\.com check your connection/,
+  ],
+  "an empty answer gives the whole analysis": [
+    () => ({ stdout: "" }),
+    /no analysis of \/language:swift/,
+  ],
+};
+
+for (const [name, [listOf, why]] of Object.entries(NO_ANALYSIS)) {
+  reuseTest(name, (gh) => {
+    const done = onQuietPull(gh, listOf);
+    assert.equal(done.reuse, "", done.stdout);
+    assert.match(done.stdout, /^whole analysis: [^\n]+\n$/);
+    assert.match(done.stdout, why);
+  });
+}
+
+reuseTest("an answer that is no list of analyses gives the whole analysis", (gh) => {
+  for (const body of ["<html></html>", '{"message":"Moved"}', '["x"]']) {
+    const done = onQuietPull(gh, () => ({ stdout: body }));
+    assert.equal(done.reuse, "", done.stdout);
+    assert.match(done.stdout, /is not what was expected/);
+  }
+});
+
+reuseTest(
+  "the Swift analysis is the one read, whatever a newer one of another language holds",
+  (gh) => {
+    assert.equal(onQuietPull(gh, (sha) => [javascript(sha), analysis(sha)]).reuse, "1002");
+  },
+);
+
+reuseTest("the newest analysis is the one reused", (gh) => {
+  const done = onQuietPull(gh, (sha) => [
+    analysis(sha, { id: 1004 }),
+    analysis(sha, { results_count: 2 }),
+  ]);
+  assert.equal(done.reuse, "1004", done.stdout);
+});
+
+reuseTest("a newest analysis that is not clean is not passed over for an older clean one", (gh) => {
+  const done = onQuietPull(gh, (sha) => [
+    analysis(sha, { results_count: 1 }),
+    analysis(sha, { id: 1001 }),
+  ]);
+  assert.equal(done.reuse, "", done.stdout);
+  assert.match(done.stdout, /an error, a warning or a result/);
+});
+
+reuseTest("a pull request is judged by the base branch's script, and lists once", (gh) => {
+  const { origin, analysed } = analysedMain();
+  const list = [analysis(analysed)];
+  const merged = (change: Record<string, string>) =>
+    mergeCommit(origin, analysed, commit(origin, change, analysed));
+  const quiet = merged({ "src/a.ts": "2\n" });
+  assert.equal(plan(gh, origin, quiet, list, "pull_request").reuse, "1002");
+  assert.equal(gh.calls().length, 1);
+  const loose = merged({ [REUSE_PATH]: LOOSE_SCRIPT, "ios/App/A.swift": "let a = 2\n" });
+  const done = plan(gh, origin, loose, list, "pull_request");
+  assert.equal(done.reuse, "", done.stdout);
+  assert.match(done.stdout, /a compared file differs/);
+});
+
+reuseTest("the schedule copies nothing", (gh) => {
+  const { origin, analysed } = analysedMain();
+  const quiet = commit(origin, { "src/a.ts": "2\n" }, analysed);
+  const done = plan(gh, origin, quiet, [analysis(analysed)], "schedule");
+  assert.equal(done.reuse, "", done.stdout);
+  assert.match(done.stdout, /the event 'schedule' is not a pull request or a push/);
+});

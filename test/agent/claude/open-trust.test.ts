@@ -17,6 +17,7 @@ import {
   type RepositoryLookup,
   repositoriesOf,
 } from "../../../src/core/files/listing.ts";
+import { FakeClock } from "../../support/fake-clock.ts";
 import { scratch, T0, write } from "../../support/files.ts";
 import { commitAt, committed, git, gitInit, trust } from "../../support/git-layouts.ts";
 
@@ -62,7 +63,7 @@ test("the changed files run no git in a nested repository the owner did not trus
   commitAt(trusted, "made.py", T0 + 500);
   trust(home, [realpathSync.native(folder), realpathSync.native(trusted)]);
   const repositories = await repositoriesOf(folder, lookup);
-  const changed = await changedAcross(folder, repositories, T0);
+  const changed = await changedAcross(folder, repositories, T0, { clock: new FakeClock() });
   assert.deepEqual(changed.paths, ["elsewhere/made.py"]);
   assert.ok(!existsSync(marker));
 });
@@ -93,7 +94,7 @@ test("a repository the owner did trust is read by git", async () => {
     repositories.map((found) => found.root),
     [nested],
   );
-  const changed = (await changedAcross(folder, repositories, T0)).paths;
+  const changed = (await changedAcross(folder, repositories, T0, { clock: new FakeClock() })).paths;
   assert.ok(changed.includes("workspace/README"), "git lists the file the config's filter reads");
   assert.ok(existsSync(marker));
 });

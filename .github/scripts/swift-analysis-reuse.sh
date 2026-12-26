@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 #
-# Says whether a pull request's CodeQL run may upload main's own Swift result in place of analysing
-# (codeql.yml): the analysis takes about 21 minutes of a macOS runner, and most pull requests change
-# nothing it compiles.
+# Says whether a CodeQL run, a pull request's or a push of main's, may upload main's own Swift result
+# in place of analysing (codeql.yml): the analysis takes about 21 minutes of a macOS runner, and most
+# pull requests change nothing it compiles.
 #
-#   GH_TOKEN=... EVENT=pull_request REPO=owner/name GITHUB_OUTPUT=... bash swift-analysis-reuse.sh
+#   EVENT=pull_request NEWEST='{"id":1,...}' GITHUB_OUTPUT=... bash swift-analysis-reuse.sh
 #
-# Run it at the root of the checkout of the pull request's merge commit. It writes `reuse=<id>`, the
-# id of an analysis of main, when every condition below holds, and `reuse=` for anything else, with
-# one line that says which case it was. `plan` runs the base branch's copy of this file, so that a
-# pull request cannot loosen the comparison that judges it.
+# Run it at the root of the checkout of the pull request's merge commit, or of the commit a push brought
+# to main. `NEWEST` is main's newest Swift analysis as GitHub lists it, which `plan` reads once
+# (codeql.yml): this script judges that one and lists nothing itself. It writes `reuse=<id>`, its id,
+# when every condition below holds, and `reuse=` for anything else, with one line that says which case
+# it was. `plan` never runs the run's own copy of this file, so that what is being judged cannot loosen
+# the comparison that judges it.
 set -euo pipefail
 
 EVENT="${EVENT:?EVENT is required}"
-REPO="${REPO:?REPO is required}"
 OUTPUT="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
 # The files whose content the Swift analysis depends on: what it compiles, how it is run and this
@@ -45,14 +46,13 @@ whole() {
 
 said() { tr '\n' ' ' < "$errors"; }
 
-[ "$EVENT" = "pull_request" ] || whole "the event '$EVENT' is not a pull request"
+[ "$EVENT" = "pull_request" ] || [ "$EVENT" = "push" ] \
+  || whole "the event '$EVENT' is not a pull request or a push"
 
-# Newest first, the API's default order. A failed call's status is in what gh writes to stderr.
-list="$(gh api "repos/$REPO/code-scanning/analyses?ref=refs/heads/main&tool_name=CodeQL&per_page=100" \
-  2> "$errors")" || whole "the call that lists main's analyses failed: $(said)"
-newest="$(jq -c 'first(.[] | select(.category == "/language:swift")) // empty' <<< "$list" 2> "$errors")" \
-  || whole "the list of main's analyses is not what was expected: $(said)"
-[ -n "$newest" ] || whole "main has no analysis of /language:swift in the list"
+newest="${NEWEST:-}"
+[ -n "$newest" ] || whole "no analysis of main was handed over"
+jq -e 'type == "object"' <<< "$newest" > /dev/null 2> "$errors" \
+  || whole "what was handed over is not an analysis: $(said)"
 
 # A finding or an error on main means a whole analysis: how a reused result with findings is taken
 # was never tried.

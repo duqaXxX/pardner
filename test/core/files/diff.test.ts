@@ -13,7 +13,7 @@ import {
 import { gitState } from "../../../src/core/turn-end.ts";
 import { FakeClock } from "../../support/fake-clock.ts";
 import { commitAll, plainRepository, scratch, write } from "../../support/files.ts";
-import { committed, git } from "../../support/git-layouts.ts";
+import { committed, git, UNHURRIED_GIT } from "../../support/git-layouts.ts";
 import { repositoryAt } from "../../support/repositories.ts";
 
 const tmp = scratch();
@@ -88,7 +88,7 @@ test("the totals equal what the turn-end message reports for the same tree", asy
   const rows = await diffStats(await plainRepository(root), LIMIT, new FakeClock());
   const added = rows?.reduce((sum, row) => sum + row.added, 0);
   const removed = rows?.reduce((sum, row) => sum + row.removed, 0);
-  const [, changes] = await gitState(root, repositoryAt);
+  const [, changes] = await gitState(root, repositoryAt, UNHURRIED_GIT);
   assert.deepEqual([added, removed], changes);
 });
 

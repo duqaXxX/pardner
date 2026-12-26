@@ -15,7 +15,14 @@ import {
   walkFiles,
 } from "../../../../src/core/files/listing.ts";
 import { AsyncEvent, FakeClock } from "../../../support/fake-clock.ts";
-import { addWorktree, committed, git, gitInit, trust } from "../../../support/git-layouts.ts";
+import {
+  addWorktree,
+  committed,
+  git,
+  gitInit,
+  ROOMY,
+  trust,
+} from "../../../support/git-layouts.ts";
 import {
   anyRepository,
   commitAll,
@@ -62,9 +69,6 @@ function trustAlso(folder: string, home: string, ...repositories: string[]): voi
 async function roots(folder: string, lookup: RepositoryLookup): Promise<string[]> {
   return (await repositoriesOf(folder, lookup)).map((found) => found.root).toSorted();
 }
-
-/** A budget no listing of a test uses up, on a loaded machine too. */
-const ROOMY = 60;
 
 /** The files of `folder` as the Files panel lists them: its repositories looked up, then listed. */
 async function filesOf(lookup: RepositoryLookup, folder: string): Promise<readonly string[]> {

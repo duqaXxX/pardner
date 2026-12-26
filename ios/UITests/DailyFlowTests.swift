@@ -123,27 +123,22 @@ final class DailyFlowTests: XCTestCase {
         XCTAssertEqual(testRun?.totalFailureCount, 0, "the failure above did not end the test", file: file, line: line)
     }
 
-    /// Types `text` in the composer's field.
+    /// Types `text` in the composer's field and waits until the field holds it whole, so that `Send` sends all of it.
     @MainActor
     private func write(_ text: String, in web: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        enter(text, into: web.textViews.firstMatch, file: file, line: line)
+        fill(web.textViews.firstMatch, with: text, file: file, line: line)
     }
 
-    /// Types `text` in `field` and waits until the field holds it whole. Typed, with no paste: the system's edit
-    /// menu takes a long press, which a slow simulator may not answer, and no code of the app is on this path.
+    /// Taps `field`, types `text` at its caret and waits until the field holds it whole. Typed, with no paste: the
+    /// system's edit menu takes a long press, which a slow simulator may not answer, and no code of the app is on
+    /// this path.
     @MainActor
     private func fill(_ field: XCUIElement, with text: String, file: StaticString = #filePath, line: UInt = #line) {
-        enter(text, into: field, file: file, line: line)
-        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: Self.patience), .completed, "not typed into \(field)", file: file, line: line)
-    }
-
-    /// Taps `field` and types `text` at its caret.
-    @MainActor
-    private func enter(_ text: String, into field: XCUIElement, file: StaticString, line: UInt) {
         press(field, file: file, line: line)
         field.typeText(text)
         stopAtAFailure(file: file, line: line)
+        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: Self.patience), .completed, "not typed into \(field): it holds \(String(reflecting: field.value)), not \(String(reflecting: text))", file: file, line: line)
     }
 }
 

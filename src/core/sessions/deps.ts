@@ -34,6 +34,8 @@ export interface SessionDeps {
   readonly updating?: () => Promise<boolean>;
   /** Milliseconds since the epoch, for the time left to a limit's reset; `Date.now` when absent. */
   readonly now?: () => number;
+  /** `GIT_TIMEOUT` (milliseconds) of the turn-end message's git, unless a test raises it. */
+  readonly gitTimeout?: number;
   /** `TASKS_KEPT`, unless a test lowers it. */
   readonly tasksKept?: number;
   /** `TASK_REPLIES_KEPT`, unless a test lowers it. */

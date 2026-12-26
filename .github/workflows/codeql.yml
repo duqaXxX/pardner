@@ -3,11 +3,12 @@
 # is the one default setup used; whether the alerts on main keep their history across the switch is not
 # documented and is checked on main after it.
 #
-# A pull request that changes nothing the Swift analysis reads uploads main's own Swift result in place
-# of analysing (`plan`, .github/scripts/swift-analysis-reuse.sh), since the analysis takes a macOS
-# runner for about 21 minutes. The main ruleset asks each pull request for the analyses main holds
-# (github/codeql-action issue 4330), so the entry uploads one rather than being left out. `main` and the
-# weekly run always analyse the whole.
+# A pull request, or a push of `main`, that changes nothing the Swift analysis reads uploads main's own
+# Swift result in place of analysing (`plan`, .github/scripts/swift-analysis-reuse.sh), since the
+# analysis takes a macOS runner for about 21 minutes. The main ruleset asks each pull request for the
+# analyses main holds (github/codeql-action issue 4330), so the entry uploads one rather than being left
+# out, on `main` too, whose result the next pull request is compared with. The weekly run always
+# analyses the whole.
 name: CodeQL
 
 on:
@@ -39,15 +40,24 @@ jobs:
       security-events: read
     outputs:
       reuse: ${{ steps.reuse.outputs.reuse }}
+      # "Re-run failed jobs" keeps this job's outputs from the attempt that ran it: on a push, `analyze`
+      # copies only with a plan of its own attempt, since a finding may be newer than an earlier one.
+      attempt: ${{ github.run_attempt }}
     steps:
       # Depth 2: the merge commit of a pull request and, as its first parent, the base branch's.
+      # A push needs its own commit alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
-      # The base branch's copy of the script, so that a pull request cannot loosen the comparison that
-      # judges it. A base with no copy gives a whole analysis; the list it prints there shows that the
-      # call is permitted, on the pull request that adds the script.
+      # One listing and one choice: main's newest Swift analysis, handed to the script in `NEWEST`, is the
+      # result that would be copied, and on a push its commit is where the script is read from. Two
+      # listings could differ, and the script of one analysis would then judge the copy of another.
+      # Never the run's own copy of the script, which could loosen the comparison that judges it. A pull
+      # request takes the base branch's. A push of main takes the copy at the commit of that analysis:
+      # a push may bring several commits, and a run replaced while it waited, or a failed one, leaves a
+      # change of the script that no analysis read, so `HEAD^1` would not do there. A call, fetch or
+      # read that fails, or a base with no copy, gives a whole analysis.
       - id: reuse
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,14 +65,31 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if git show HEAD^1:.github/scripts/swift-analysis-reuse.sh > "$RUNNER_TEMP/swift-analysis-reuse.sh"; then
-            bash "$RUNNER_TEMP/swift-analysis-reuse.sh"
-          else
-            echo "whole analysis: the base branch holds no swift-analysis-reuse.sh"
-            gh api "repos/$REPO/code-scanning/analyses?ref=refs/heads/main&per_page=1" \
-              --jq '.[0] | "newest analysis of main: \(.id) \(.category) of \(.commit_sha)"' \
-              || echo "the call that lists main's analyses failed"
+          whole() {
+            echo "whole analysis: $1"
+            exit 0
+          }
+          errors="$RUNNER_TEMP/list-errors"
+          said() { tr '\n' ' ' < "$errors"; }
+          # Newest first, the API's default order.
+          list="$(gh api "repos/$REPO/code-scanning/analyses?ref=refs/heads/main&tool_name=CodeQL&per_page=100" \
+            2> "$errors")" || whole "the call that lists main's analyses failed: $(said)"
+          NEWEST="$(jq -c 'first(.[] | select(.category == "/language:swift")) // empty' <<< "$list" 2> "$errors")" \
+            || whole "the list of main's analyses is not what was expected: $(said)"
+          [ -n "$NEWEST" ] || whole "main has no analysis of /language:swift in the list"
+          export NEWEST
+          script="$RUNNER_TEMP/swift-analysis-reuse.sh"
+          if [ "$EVENT" = "push" ]; then
+            commit="$(jq -r '.commit_sha' <<< "$NEWEST")"
+            if ! { [[ "$commit" =~ ^[0-9a-f]{40}$ ]] \
+              && git fetch --quiet --no-tags --depth=1 origin "$commit" \
+              && git show "$commit:.github/scripts/swift-analysis-reuse.sh" > "$script"; }; then
+              whole "the script at the commit of main's newest Swift analysis ('$commit') could not be fetched or read"
+            fi
+          elif ! git show HEAD^1:.github/scripts/swift-analysis-reuse.sh > "$script"; then
+            whole "the base branch holds no swift-analysis-reuse.sh"
           fi
+          bash "$script"
 
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -70,14 +97,15 @@ jobs:
     # A failed `plan` still runs every analysis, whole.
     if: ${{ !cancelled() }}
     # The Swift entry that uploads main's result needs no Mac. The same four conditions as
-    # `REUSE_ANALYSIS`, which `runs-on` cannot read.
-    runs-on: ${{ matrix.language == 'swift' && github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.reuse != '' && 'ubuntu-latest' || matrix.runner }}
+    # `REUSE_ANALYSIS`, which `runs-on` cannot read. A push takes a reuse only from a plan of the current
+    # attempt.
+    runs-on: ${{ matrix.language == 'swift' && (github.event_name == 'pull_request' || github.event_name == 'push' && needs.plan.outputs.attempt == github.run_attempt) && needs.plan.result == 'success' && needs.plan.outputs.reuse != '' && 'ubuntu-latest' || matrix.runner }}
     permissions:
       contents: read
       security-events: write
     env:
       # The id of main's analysis that this entry uploads again, empty when it analyses.
-      REUSE_ANALYSIS: ${{ matrix.language == 'swift' && github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.reuse || '' }}
+      REUSE_ANALYSIS: ${{ matrix.language == 'swift' && (github.event_name == 'pull_request' || github.event_name == 'push' && needs.plan.outputs.attempt == github.run_attempt) && needs.plan.result == 'success' && needs.plan.outputs.reuse || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -130,9 +158,9 @@ jobs:
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
-      # Main's result, as GitHub gives it back ("Get a code scanning analysis"), uploaded for this pull
-      # request under the category main holds. A failed download or upload fails the job, and the rule
-      # then blocks the pull request.
+      # Main's result, as GitHub gives it back ("Get a code scanning analysis"), uploaded for this run's
+      # commit under the category main holds. A failed download or upload fails the job: the rule then
+      # blocks a pull request, and on main the run is red and the commit holds no Swift result.
       - if: env.REUSE_ANALYSIS != ''
         env:
           GH_TOKEN: ${{ github.token }}

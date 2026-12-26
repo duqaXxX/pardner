@@ -28,6 +28,9 @@ const KEY = `${REF.device}${REF.name}`;
 const CHANNEL = { channel: ID };
 const THREAD = { channel: ID, thread: KEY };
 const PANEL = { channel: ID, panel: true };
+// The two panel places a draft moves between (`composer:move`).
+const NEW_THREAD = { channel: ID, panel: true };
+const OF_THREAD = { channel: ID, thread: KEY, panel: true };
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
 const WINDOW: Sender = { id: 2, kind: "composer", binding: null };
 
@@ -220,7 +223,7 @@ test("a keystroke typed just after a send survives the failure's restore: it is 
   assert.equal(state.entries[0]?.text, "first");
 });
 
-test("a keystroke typed before the answer, carrying the generation of the send, is dropped and the page sends it again", async () => {
+test("an emptied field's set that carries the generation of the send, after the restore, is refused and the restored text stays", async () => {
   const { drafts, calls } = rig();
   typed(drafts, CHANNEL, "first");
   const sent = (await drafts.send(MAIN, {
@@ -230,7 +233,7 @@ test("a keystroke typed before the answer, carrying the generation of the send, 
   })) as { generation: number };
   calls[0]?.answer({ is: "ended" });
   await turn();
-  // The failure restored "first" and raised the generation: a set of the send's generation is the page's old copy.
+  // The failure restored "first" and raised the generation: an untouched field at the send's generation is the page's old copy.
   const restored = stateOf(drafts, CHANNEL);
   assert.equal(restored.text, "first");
   assert.notEqual(restored.generation, sent.generation);
@@ -1160,18 +1163,24 @@ test("a send carries the generation the page saw: a repeat reaches the link once
   assert.equal(stateOf(raw, CHANNEL).entries.length, 1);
   // A generation from the future is no page's, either.
   assert.equal((await raw.send(MAIN, { ...arg, generation: generation + 1000 })).is, "stale");
-  // The failure's restore raises the generation, so a send of the old copy is stale and the page asks again with the new one.
+  // The failure's restore raises the generation. A send of a page that had not heard of it, at the generation the restore
+  // replaced, goes: what that page holds is newer than the restored text.
   calls[0]?.answer({ is: "ended" });
   await turn();
   const restored = stateOf(raw, CHANNEL);
   assert.equal(restored.text, "hello");
+  assert.equal(calls.length, 1);
   assert.equal(
     (await raw.send(MAIN, { ...arg, generation: (first as { generation: number }).generation })).is,
-    "stale",
+    "sent",
   );
-  assert.equal(calls.length, 1);
-  assert.equal((await raw.send(MAIN, { ...arg, generation: restored.generation })).is, "sent");
   assert.equal(calls.length, 2);
+  // And one of a page that has heard goes at the current generation.
+  calls[1]?.answer({ is: "ended" });
+  await turn();
+  const { generation: current } = stateOf(raw, CHANNEL);
+  assert.equal((await raw.send(MAIN, { ...arg, generation: current })).is, "sent");
+  assert.equal(calls.length, 3);
 });
 
 test("a late failure after the place was dropped puts nothing into the dropped place and tells no window", async () => {
@@ -1204,6 +1213,182 @@ test("a removal the link did not queue keeps the drafts: a delete of messages an
     await link.deleteChannel(MAIN, { channel: ID });
     assert.equal(stateOf(drafts, THREAD).text, "t", JSON.stringify(answer));
   }
+});
+
+/** A text as a page of `place` sends it, naming the place's thread. */
+const said = (place: Place, body: string) => ({
+  ...without(text(body)),
+  ...(place.thread !== undefined && { thread: REF }),
+});
+
+/** "first" leaves `place` for a bot, or as text with no label, and fails: answers the generation the restore replaced. */
+async function restored(
+  { drafts, calls }: ReturnType<typeof rig>,
+  place: Place = CHANNEL,
+  label?: string,
+): Promise<number> {
+  typed(drafts, place, "first", label === undefined ? {} : { label });
+  const message =
+    label === undefined
+      ? said(place, "first")
+      : without(prompt("first", { bot: label, files: [] }));
+  const sent = await drafts.send(MAIN, { place, message, files: [] });
+  assert.equal(sent.is, "sent");
+  calls.at(-1)?.answer({ is: "ended" });
+  await turn();
+  assert.equal(stateOf(drafts, place).text, "first");
+  return (sent as { generation: number }).generation;
+}
+
+test("a set at the generation a restore replaced is kept and answers the current one, until a set at the current one", async () => {
+  const store = rig();
+  const { raw } = store;
+  const replaced = await restored(store);
+  const { generation, restored: told } = stateOf(raw, CHANNEL);
+  assert.equal(told, true);
+  const set = (at: number, body: string) =>
+    raw.set(MAIN, { place: CHANNEL, generation: at, text: body });
+  assert.deepEqual(set(replaced, "second"), { kept: true, generation });
+  // What the page had already sent behind it is kept too.
+  assert.deepEqual(set(replaced, "second, longer"), { kept: true, generation });
+  assert.equal(stateOf(raw, CHANNEL).text, "second, longer");
+  assert.equal(stateOf(raw, CHANNEL).restored, true);
+  assert.deepEqual(set(generation, "third"), { kept: true, generation });
+  assert.equal(stateOf(raw, CHANNEL).restored, undefined);
+  assert.equal(set(replaced, "late").kept, false);
+  assert.equal(stateOf(raw, CHANNEL).text, "third");
+});
+
+test("an untouched field does not replace the restored text: no text and no label other than the restored one", async () => {
+  const store = rig();
+  const { raw } = store;
+  const replaced = await restored(store, CHANNEL, BOT);
+  const set = (label?: string) =>
+    raw.set(MAIN, {
+      place: CHANNEL,
+      generation: replaced,
+      text: "",
+      ...(label !== undefined && { label }),
+    });
+  assert.equal(set().kept, false);
+  assert.equal(set(BOT).kept, false);
+  assert.equal(stateOf(raw, CHANNEL).text, "first");
+  // A bot chosen since the failure is a later choice.
+  assert.equal(set(OTHER).kept, true);
+  assert.deepEqual([stateOf(raw, CHANNEL).text, stateOf(raw, CHANNEL).label], ["", OTHER]);
+  // And stays one for what the page sends behind it: the restored label is the one the restore wrote.
+  assert.equal(set(OTHER).kept, true);
+});
+
+test("a second restore keeps the first replaced generation, and an emptied field does not replace its text", async () => {
+  const store = rig();
+  const { raw, calls } = store;
+  const goes = (at: number, body: string) =>
+    raw.send(MAIN, { place: CHANNEL, generation: at, message: without(text(body)), files: [] }) as {
+      is: string;
+      generation: number;
+    };
+  const set = (at: number, body: string) =>
+    raw.set(MAIN, { place: CHANNEL, generation: at, text: body });
+  typed(raw, CHANNEL, "first");
+  const { generation: before } = goes(stateOf(raw, CHANNEL).generation, "first");
+  set(before, "second");
+  // The page's generation from here: it hears of neither failure.
+  const { generation: page } = goes(before, "second");
+  calls[0]?.answer({ is: "ended" });
+  await turn();
+  const { generation: between } = stateOf(raw, CHANNEL);
+  assert.equal(stateOf(raw, CHANNEL).text, "first");
+  assert.equal(set(page, "typed").kept, true);
+  assert.equal(set(page, "").kept, true);
+  calls[1]?.answer({ is: "ended" });
+  await turn();
+  assert.equal(stateOf(raw, CHANNEL).text, "second");
+  // The page has not heard of this text either: its emptied field does not take it away.
+  assert.equal(set(page, "").kept, false);
+  assert.equal(stateOf(raw, CHANNEL).text, "second");
+  // A page that heard the first failure alone is as much behind.
+  assert.equal(set(between, "third").kept, true);
+  assert.equal(goes(page, "third").is, "sent");
+});
+
+/** Each later move of the draft's generation, from a place where a restore has replaced one. */
+const MOVES: {
+  name: string;
+  place?: Place;
+  label?: string;
+  move(store: ReturnType<typeof rig>, replaced: number): void | Promise<void>;
+}[] = [
+  {
+    name: "a send",
+    async move({ drafts }) {
+      const sent = await drafts.send(MAIN, {
+        place: CHANNEL,
+        message: without(text("first")),
+        files: [],
+      });
+      assert.equal(sent.is, "sent");
+    },
+  },
+  { name: "a thread's window ending", move: ({ raw }) => raw.rewritten(CHANNEL) },
+  {
+    name: "a hold",
+    label: BOT,
+    move: ({ raw }) => assert.equal(raw.hold(CHANNEL, BOT), true),
+  },
+  {
+    name: "the phone's file read",
+    // The load writes only into a draft with no text: a bot chosen in the emptied field leaves one.
+    move({ raw }, replaced) {
+      const chosen = { place: CHANNEL, generation: replaced, text: "", label: OTHER };
+      assert.equal(raw.set(MAIN, chosen).kept, true);
+      raw.load([{ place: CHANNEL, text: "saved" }]);
+      assert.equal(stateOf(raw, CHANNEL).text, "saved");
+    },
+  },
+  { name: "the place dropped", move: ({ raw }) => raw.forget(CHANNEL) },
+  {
+    name: "a move away from the place",
+    place: OF_THREAD,
+    move: ({ raw }) => raw.move(MAIN, { from: OF_THREAD, to: NEW_THREAD }),
+  },
+  {
+    name: "a move into the place",
+    place: NEW_THREAD,
+    move({ raw }) {
+      typed(raw, OF_THREAD, "from the thread");
+      raw.move(MAIN, { from: OF_THREAD, to: NEW_THREAD });
+    },
+  },
+];
+
+for (const { name, place = CHANNEL, label, move } of MOVES) {
+  test(`${name} ends what was accepted against the replaced draft`, async () => {
+    const store = rig();
+    const { raw } = store;
+    const replaced = await restored(store, place, label);
+    assert.equal(stateOf(raw, place).restored, true);
+    await move(store, replaced);
+    assert.equal(stateOf(raw, place).restored, undefined);
+    const calls = store.calls.length;
+    assert.equal(raw.set(MAIN, { place, generation: replaced, text: "late" }).kept, false);
+    const message = said(place, "late");
+    assert.equal(raw.send(MAIN, { place, generation: replaced, message, files: [] }).is, "stale");
+    assert.equal(store.calls.length, calls);
+  });
+}
+
+test("a held message given back ends what was accepted against the replaced draft", async () => {
+  const store = rig();
+  const { raw } = store;
+  typed(raw, CHANNEL, "task", { label: BOT });
+  assert.equal(raw.hold(CHANNEL, BOT), true);
+  // Another message goes and fails while the first is held.
+  const replaced = await restored(store);
+  raw.putBack(CHANNEL);
+  assert.equal(stateOf(raw, CHANNEL).restored, undefined);
+  assert.equal(raw.set(MAIN, { place: CHANNEL, generation: replaced, text: "late" }).kept, false);
+  assert.equal(stateOf(raw, CHANNEL).text, "task\n\nfirst");
 });
 
 test("a failure that restored nothing leaves the generation as it was", async () => {
@@ -1246,8 +1431,6 @@ test("the draft text's bound and the refusal words are the contract's", () => {
 
 // `composer:move`: the panel's `Send to` moves what a draft holds to another panel place of the channel
 
-const NEW_THREAD = { channel: ID, panel: true };
-const OF_THREAD = { channel: ID, thread: KEY, panel: true };
 /** The two ways round: from the thread's panel draft to the new thread's, as `Send to` moves it. */
 const move = (drafts: Drafts, from: Place = OF_THREAD, to: Place = NEW_THREAD) =>
   drafts.move(MAIN, { from, to });

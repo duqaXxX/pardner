@@ -218,6 +218,7 @@ test("the settings that must come before ready come before it", () => {
     '"second-instance"',
     '"host-resolver-rules", "MAP * ^NOTFOUND"',
     "registerSchemesAsPrivileged",
+    "restartForScrollBar({",
   ]) {
     const at = app.indexOf(early);
     assert.ok(at > 0 && at < ready, `${early} is before ready`);
@@ -226,6 +227,25 @@ test("the settings that must come before ready come before it", () => {
     app.indexOf("web-contents-created") < ready,
     "every window's contents are locked from the first",
   );
+});
+
+test("app.ts hands the first launch's restart the real calls, after the lock", () => {
+  // What the fakes of `scroll-bar.test.ts` cannot hold: which call of Electron's stands behind each one.
+  const app = MAIN.get("main/app.ts") ?? "";
+  assert.match(
+    app,
+    /if \(\s*restartForScrollBar\(\{\s*platform: process\.platform,\s*packaged: app\.isPackaged,\s*inApplications: \(\) => app\.isInApplicationsFolder\(\),\s*read: \(key\) => systemPreferences\.getUserDefault\(key, "string"\),\s*write: \(key, value\) => systemPreferences\.setUserDefault\(key, "string", value\),\s*relaunch: \(args\) => app\.relaunch\(\{ args \}\),\s*exit: \(\) => app\.exit\(0\),?\s*\}\)\s*\)\s*return undefined;/,
+  );
+  // A second instance quits before it can restart.
+  assert.ok(app.indexOf("requestSingleInstanceLock()") < app.indexOf("restartForScrollBar({"));
+  // No other restart, and the key and value are written in no other place.
+  const naming = (pattern: RegExp) =>
+    [...MAIN].flatMap(([file, text]) => [...text.matchAll(pattern)].map(() => file));
+  assert.deepEqual(naming(/\bapp\s*\.\s*relaunch\b/g), [join("main", "app.ts")]);
+  assert.deepEqual(naming(/AppleShowScrollBars|WhenScrolling/g), [
+    join("main", "os", "scroll-bar.ts"),
+    join("main", "os", "scroll-bar.ts"),
+  ]);
 });
 
 test("a test run carries no update keys, so no run asks GitHub for an update", () => {

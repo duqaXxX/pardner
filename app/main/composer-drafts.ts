@@ -9,7 +9,11 @@
  * A place has the draft, the sends in flight or failed (its entries), the windows that asked for it and, after a bot's first message
  * of a launch has left from it, the words of that bot's update, until they are closed or no longer true. The draft has a generation:
  * the page sets its text with the one it was told last, and a set that carries an older one is dropped, so that a late set of a
- * frame or of `pagehide` never refills a draft that a send emptied. Bytes never go back to a page: it gets names, sizes and
+ * frame or of `pagehide` never refills a draft that a send emptied. Older generations are accepted after a failed send's restore:
+ * from the one the first restore replaced, since a page still there has not heard of it and what it holds is newer than the restored
+ * text. A send made there goes, and a set is kept unless its field is untouched and none was kept there since the last restore,
+ * until a set at the current generation or any move of the draft that is not a restore.
+ * Bytes never go back to a page: it gets names, sizes and
  * thumbnails. A file's bytes are held by one record (the draft's, then its entry's while the call is open): the release of a
  * trigger is that record leaving the store, so `stats` counts what is held and a test sees the trigger free it. The triggers are a
  * file's removal (an image's included: nothing of the text's undo holds it), the send (the draft moves into the entry with the files the
@@ -40,6 +44,7 @@ import {
   TOO_MANY_FILES,
   UNTYPED,
   uniqueNames,
+  untouched,
 } from "../composer-rules.ts";
 import type { Device } from "../host-interface.ts";
 import {
@@ -89,7 +94,16 @@ interface Slot {
   /** The items its panel ticked; none rather than an empty list. */
   refs?: NonNullable<DraftState["refs"]>;
   generation: number;
+  /**
+   * What restores have replaced, while no page has shown that it heard of them: a `set` and a `send` made from `generation`, the one
+   * the first restore replaced, are still accepted. `label` is what the last one wrote, `written` that a `set` behind it was kept.
+   */
+  replaced?: { generation: number; label: string | undefined; written?: true };
 }
+
+/** What a call at `generation` has not heard of, when that is restores alone. */
+const unheard = ({ replaced, generation: now }: Slot, generation: number) =>
+  replaced && generation >= replaced.generation && generation < now ? replaced : undefined;
 
 /** A send: its row's words, and the files while its call is open. */
 interface Kept {
@@ -347,6 +361,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       refs: { source: draft.refs.source, items: [...draft.refs.items] },
     }),
     generation: draft.generation,
+    ...(draft.replaced && { restored: true as const }),
     entries: entries.map(({ entry, files }) => ({
       ...entry,
       ...(files.length > 0 && { files: files.map(({ name, type }) => ({ name, type })) }),
@@ -359,6 +374,11 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     for (const id of where.windows)
       deps.router.deliverTo(id, "composer:changed", { place: where.ref, state: stateOf(where) });
     deps.changed?.();
+  };
+  /** The draft moves on: nothing written against an older generation is accepted. */
+  const advance = (draft: Slot) => {
+    draft.generation = ++clock;
+    delete draft.replaced;
   };
   /** The draft's items are `items`, ticked on `source`; with none it holds neither. */
   const tickedOn = (draft: Slot, source: ArgOf<"composer:tick">["source"], items: TickedItem[]) => {
@@ -396,7 +416,11 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     draft.text = after.text;
     if (after.label === undefined) delete draft.label;
     else draft.label = after.label;
-    draft.generation = ++clock;
+    // Restores in a row, the page having heard of none, leave it as far behind as the first did.
+    const generation = draft.replaced?.generation ?? draft.generation;
+    const replaced = { generation, label: after.label };
+    advance(draft);
+    draft.replaced = replaced;
   }
 
   function answered(where: Where, kept: Kept, sent: Sent | undefined) {
@@ -479,7 +503,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     draft.files = [...joined.files];
     if (joined.label === undefined) delete draft.label;
     else draft.label = joined.label;
-    draft.generation = ++clock;
+    advance(draft);
     delete where.held;
     where.moves++;
     tell(where);
@@ -526,12 +550,19 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     set(from, { place, generation, text, label }) {
       const where = at(from, place);
       const { draft } = where;
-      if (generation !== draft.generation) return { kept: false, generation: draft.generation };
+      const behind = unheard(draft, generation);
+      // A set at the current generation shows that the page has heard of the restore.
+      if (generation === draft.generation) delete draft.replaced;
+      // Until a set behind it is kept, an untouched field is the page's copy from before the text came back. After one, the page's
+      // field is the draft, and an emptied one is what the owner deleted.
+      else if (!behind || (!behind.written && untouched({ text, label }, behind.label)))
+        return { kept: false, generation: draft.generation };
+      else behind.written = true;
       draft.text = text;
       if (label === undefined) delete draft.label;
       else draft.label = label;
       deps.changed?.();
-      return { kept: true, generation };
+      return { kept: true, generation: draft.generation };
     },
 
     attach: (from, { place, ...file }) => add(at(from, place), file),
@@ -563,14 +594,15 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       const where = known(from, place);
       if (where === undefined) return refused();
       const { draft } = where;
-      // A repeat of a send, or a send of a page that missed a change, reaches the link once: the page asked for the draft it saw. A
-      // tick raises no generation (a text on its way would be refused), so the items the page wrote are compared with the draft's.
+      // A repeat of a send, or a send of a page that missed a change, reaches the link once: the page asked for the draft it saw, a
+      // restore being the one change it may have missed and still send. A tick raises no generation (a text on its way would be
+      // refused), so the items the page wrote are compared with the draft's.
       const items = draft.refs?.items ?? [];
       const written =
         refs.length === items.length &&
         items.every((item, i) => sameItem(item, refs[i] as TickedItem));
-      if (generation !== draft.generation || !written)
-        return { is: "stale", generation: draft.generation };
+      const seen = generation === draft.generation || unheard(draft, generation) !== undefined;
+      if (!seen || !written) return { is: "stale", generation: draft.generation };
       // The page refuses it too: a command takes no items, which the bot would run inside the command's text. The draft's text and the
       // page's own are both asked.
       if (items.length > 0 && (isCommand(draft.text) || isCommand(message.text))) return refused();
@@ -634,7 +666,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     rewritten(place) {
       const where = places.get(keyOf(place));
       if (where === undefined) return;
-      where.draft.generation = ++clock;
+      advance(where.draft);
       tell(where);
     },
 
@@ -834,8 +866,8 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         tickedOn(there, source, [...kept, ...added]);
         delete here.refs;
       }
-      here.generation = ++clock;
-      there.generation = ++clock;
+      advance(here);
+      advance(there);
       // A pick that is reading for the draft that was left adds no file to it.
       if (text || going.size > 0) left.moves++;
       tell(left);
@@ -917,7 +949,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         if (draft.text !== "") continue;
         draft.text = text;
         if (label !== undefined) draft.label = label;
-        draft.generation = ++clock;
+        advance(draft);
         tell(where);
       }
     },

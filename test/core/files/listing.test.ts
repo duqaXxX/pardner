@@ -27,7 +27,7 @@ import {
   write,
   writeAll,
 } from "../../support/files.ts";
-import { committed, gitInit } from "../../support/git-layouts.ts";
+import { committed, gitInit, ROOMY } from "../../support/git-layouts.ts";
 import { repositoryAt as anyRepository } from "../../support/repositories.ts";
 
 const tmp = scratch();
@@ -63,9 +63,6 @@ function trustAlso(_folder: string, _home: string, ..._repositories: string[]): 
 async function roots(folder: string, lookup: RepositoryLookup): Promise<string[]> {
   return (await repositoriesOf(folder, lookup)).map((found) => found.root).toSorted();
 }
-
-/** A budget no listing of a test uses up, on a loaded machine too. */
-const ROOMY = 60;
 
 /** The files of `folder` as the Files panel lists them: its repositories looked up, then listed. */
 async function filesOf(lookup: RepositoryLookup, folder: string): Promise<readonly string[]> {

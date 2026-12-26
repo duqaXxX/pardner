@@ -82,8 +82,11 @@ async function panelWorld(
   world.state.bind(world.channel, work);
   const ref = await world.opened();
   const about: PanelAbout = { channel: ref.channel, thread: ref.thread };
+  // The list on the world's fake clock, which nothing advances: real git on a loaded machine can
+  // take longer than the 5 seconds the panel gives it.
+  const inbound = world.inboundWith(world.clock);
   const listed = async (what: PanelAbout = about): Promise<FilesPanel> => {
-    const answer = await world.inbound.panelFiles?.(what);
+    const answer = await inbound.panelFiles?.(what);
     assert.ok(answer && refused(answer) === null, String(refused(answer)));
     return answer as FilesPanel;
   };

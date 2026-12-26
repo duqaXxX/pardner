@@ -3,8 +3,31 @@
  * archive can carry (a `git clone` delivers no `.git` entry). Measured on git 2.54.0, 2026-10-04.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import type { TestContext } from "node:test";
+import { tempDirSync } from "./temp.ts";
+
+/**
+ * A time budget, in seconds, that no test which is not about a limit uses up: real git under a
+ * loaded machine can take longer than the daemon's limits.
+ */
+export const ROOMY = 60;
+
+/** `ROOMY` in milliseconds: the `timeout` of a `gitState` or `gitReading`. */
+export const UNHURRIED_GIT = ROOMY * 1000;
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "alice",
@@ -141,4 +164,56 @@ export function repoUnder(tmpPath: string): string {
   const repo = join(tmpPath, "app");
   execFileSync("git", ["init", "-q", "-b", "feature-x", repo], { env: gitEnv() });
   return repo;
+}
+
+/**
+ * Puts first on `PATH`, for the test's length, a `git` that runs `rule` (shell) first: the rule may
+ * exit or print in place of git, else the machine's `git` runs as it is. Set up the repositories
+ * first: the helpers here run the same `git`.
+ */
+export function shimGit(t: TestContext, rule: string): void {
+  const earlier = process.env.PATH;
+  const dir = tempDirSync("pardner-test-shim-git-");
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const quoted = `'${real.replaceAll("'", "'\\''")}'`;
+  writeFileSync(join(dir, "git"), `#!/bin/sh\n${rule}\nexec ${quoted} "$@"\n`);
+  chmodSync(join(dir, "git"), 0o755);
+  process.env.PATH = `${dir}:${earlier}`;
+  t.after(() => {
+    process.env.PATH = earlier;
+  });
+}
+
+/** `shimGit` that exits 128 when `subcommand` is one of the arguments. */
+export function gitFailing(t: TestContext, subcommand: string): void {
+  shimGit(t, `for a in "$@"; do [ "$a" = ${subcommand} ] && exit 128; done`);
+}
+
+/**
+ * `git <args>` in `work` with `input` on its standard input, read from a file: `execFileSync`'s own
+ * `input` is a pipe that Node's synchronous spawn feeds in pieces once it passes the pipe's size, and
+ * under load it stopped feeding, leaving git asleep on its stdin for ever (seen on 2026-12-05, 4 of 4
+ * runs of a 100 KiB input hung within 410 tries with 12 busy loops running; none of 12,000 from a file).
+ */
+export function gitReading(
+  work: string,
+  args: string[],
+  input: string | Buffer,
+  env: Record<string, string> = {},
+): string {
+  const dir = mkdtempSync(join(tmpdir(), "pardner-test-stdin-"));
+  const file = join(dir, "input");
+  writeFileSync(file, input);
+  const fd = openSync(file, "r");
+  try {
+    return execFileSync("git", args, {
+      cwd: work,
+      env: gitEnv(env),
+      stdio: [fd, "pipe", "pipe"],
+      encoding: "utf8",
+    }).trim();
+  } finally {
+    closeSync(fd);
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

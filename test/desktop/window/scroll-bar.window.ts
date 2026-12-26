@@ -5,10 +5,11 @@
  * installed binary's domain, `com.github.Electron`, would be written), and that domain is seeded to
  * `Always` before the start and deleted after it: the Mac's own setting and every other app's are never
  * read or changed, and the command-line argument `-AppleShowScrollBars`, which would override the app's
- * domain, is not used. AppKit reads the key as the process starts, so the app is started twice: the first
- * launch finds `Always` and keeps that bar (an open question, the `todo` below); it leaves its own value
- * behind, and the second launch has the overlay bar. With the line of `desktop/main/app.ts` removed, the
- * second launch takes 15 px too (measured 2026-12-07).
+ * domain, is not used. AppKit reads the key as the process starts, and the app restarts for it only when
+ * packaged and in an Applications folder, and the clone is neither, so the app is started twice: the first
+ * launch finds `Always` and keeps that bar; it leaves its own value behind, and the second launch has the
+ * overlay bar.
+ * With the app's write removed, the second launch takes 15 px too (measured 2026-12-07).
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -17,6 +18,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { electronBinary } from "../../../desktop/build/electron-binary.ts";
+import { SCROLL_BAR_KEY, SCROLL_BAR_VALUE } from "../../../desktop/main/os/scroll-bar.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 
@@ -83,7 +85,7 @@ let first: number;
 let page: Page;
 before(async () => {
   const binary = copyOfElectron();
-  defaults("write", identifier, "AppleShowScrollBars", "-string", "Always");
+  defaults("write", identifier, SCROLL_BAR_KEY, "-string", "Always");
   const one = await launch(binary);
   first = await widthOf(one);
   await one.close();
@@ -99,13 +101,9 @@ after(async () => {
   }
 });
 
-test(
-  "the first launch on a Mac that says Always already has the overlay bar",
-  {
-    todo: "AppKit reads the setting as the process starts; an open question for the maintainer (the unit's report)",
-  },
-  () => assert.equal(first, 0),
-);
+test("outside the Applications folder the first launch keeps the system bar", () => {
+  assert.ok(first > 0, `the system's bar takes room: ${first} px`);
+});
 
 test("the second launch: a scrolling box takes no width, though the setting was Always", async () => {
   assert.equal(await page.style("#box", "overflow-y"), "auto", "the shared sheet makes it scroll");
@@ -113,7 +111,7 @@ test("the second launch: a scrolling box takes no width, though the setting was 
 });
 
 test("the app set its own preference, and no other", () => {
-  assert.equal(defaults("read", identifier, "AppleShowScrollBars"), "WhenScrolling");
+  assert.equal(defaults("read", identifier, SCROLL_BAR_KEY), SCROLL_BAR_VALUE);
 });
 
 test("no content moves or rewraps when the bar shows: the text's box is the same after a scroll", async () => {

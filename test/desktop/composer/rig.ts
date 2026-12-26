@@ -74,6 +74,7 @@ export function conversation(): ReadingState {
 /** The channel's own composer. */
 export const CHANNEL_PLACE: Place = { channel: CHANNEL_ID };
 export const threadPlace = (thread: string): Place => ({ channel: CHANNEL_ID, thread });
+export const THREAD_PLACE = threadPlace(MINE);
 
 /** What a field says of a draft when the caret is of no matter to the test: block 0's line (up to the first line break, which is kept when a block follows) and none. */
 export const shows = <D extends { text: string }>(draft: D) => ({

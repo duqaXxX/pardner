@@ -804,7 +804,9 @@ export const REQUESTS = {
 
   // The composer's drafts, kept by the main process (P7 plan 5.5): the page's text and label, the files it read, and the sends in flight
   "composer:draft": toMain("draft", object({ place })),
-  // `generation` is the one the page was told last: a set that carries an older one is dropped and answered with the current
+  // `generation` is the one the page was told last: a set that carries an older one is dropped and answered with the current, but
+  // for one a failed send's restore replaced (`DraftState.restored`), where it is kept unless its field is untouched (no text, and
+  // no label other than the restored one) and none was kept there since the last restore. A kept one gets the current one too
   "composer:set": toMain(
     "setDraft",
     object({
@@ -828,7 +830,7 @@ export const REQUESTS = {
   // The page's message without its files: the store adds the files named by `files`, in that order. The page's `send` (U2) passes the
   // generation of the draft it showed and `refs`, the ticked items it wrote into the text (none: absent). A `stale` answer, for a
   // draft or items that are no longer those, means nothing went out, and the page takes the draft and asks again only if the owner
-  // presses send again (U5 shows the draft as it is).
+  // presses send again (U5 shows the draft as it is). A draft a restore replaced still counts as the one seen: the send goes.
   "composer:send": toMain(
     "sendDraft",
     object({
@@ -1058,7 +1060,7 @@ export interface Results {
   "composer:send":
     | { is: "sent"; entry: string; generation: number }
     | { is: "refused"; line: string }
-    // The draft or its ticked items are not what the page saw (a repeat of a send, a change the page missed): nothing was sent, and `generation` is the draft's
+    // The draft or its ticked items are not what the page saw (a repeat of a send, a change other than a restore that the page missed): nothing was sent, and `generation` is the draft's
     | { is: "stale"; generation: number };
   "composer:move": undefined;
   "composer:tick": undefined;
@@ -1102,6 +1104,11 @@ export interface DraftState {
   refs?: { source: TickedSource; items: TickedItem[] };
   /** The order of writes: the page sets its text with the one it was told last. */
   generation: number;
+  /**
+   * A failed send's text came back into the draft, and what was written against a draft a restore replaced is still accepted: a
+   * page that holds typing main has not confirmed keeps its own.
+   */
+  restored?: true;
   entries: Entry[];
   /** Whether the place's window is open: the small composer then shows its stub (plan 5.5). */
   window: boolean;

@@ -5,7 +5,14 @@
  * No DOM: the frame is a port, and the field (U7b) reads the state and calls `edit`.
  */
 
-import { type Entry, type Outgoing, otherSource } from "../../../composer-rules.ts";
+import {
+  appLabel,
+  blank,
+  type Entry,
+  type Outgoing,
+  otherSource,
+  untouched,
+} from "../../../composer-rules.ts";
 import type {
   ChannelsState,
   Device,
@@ -249,6 +256,8 @@ export function createController(deps: ControllerDeps): Controller {
   let field: FieldHandle | undefined;
   let serial = 0;
   let sentSerial = -1;
+  // The latest generation main told while a send was in flight: the send's end reads the draft when it has not reached it.
+  let told = 0;
   let local = 0;
   const asked = new Set<string>();
   // The first read of the main process's draft while it is in flight: a second ask shares it, and a failed one is made again by the next ask.
@@ -315,6 +324,16 @@ export function createController(deps: ControllerDeps): Controller {
   function adopt(next: DraftState, takeText: boolean) {
     put({ generation: next.generation, ...mains(next) });
     if (!takeText) return;
+    // A restore may have replaced a draft this page has written since without its knowing: what it holds then is the newer one.
+    if (next.restored) {
+      take();
+      if (dirty) {
+        // An untouched field takes main's and says so: field and draft stay equal.
+        if (untouched(state.get(), next.label)) own(next.text, next.label);
+        else schedule();
+        return;
+      }
+    }
     cancelFrame?.();
     cancelFrame = undefined;
     dirty = false;
@@ -382,6 +401,8 @@ export function createController(deps: ControllerDeps): Controller {
       .then((answer) => {
         if (closed) return;
         if (answer.kept) {
+          // Kept against a draft a restore replaced: the page is at main's generation from here.
+          if (answer.generation > state.get().generation) put({ generation: answer.generation });
           if (serial === mine) dirty = false;
         } else void moved(answer.generation);
       })
@@ -391,28 +412,37 @@ export function createController(deps: ControllerDeps): Controller {
       });
   }
 
-  /** A set was not kept: main moved the draft to `generation` since the page last heard. */
+  /** Main moved the draft to `generation` since the page last heard: it did not keep a set, or told it during a send. */
   async function moved(generation: number) {
-    if (state.get().generation < generation) {
+    let next: DraftState | undefined;
+    if (!state.get().sending && state.get().generation < generation) {
       // The event that tells the move may be on its way: main's own state is read, which is the truth either way.
-      const next = await host.draft({ place }).catch(() => undefined);
+      next = await host.draft({ place }).catch(() => undefined);
       if (closed) return;
       if (next === undefined) {
         // The text is still not main's: the next flush sets it again.
         sentSerial = -1;
         return;
       }
-      adopt(next, true);
     }
     // What was typed since main moved the draft, or after the page's own send, is not main's: it is set again.
     sentSerial = -1;
+    // While a send is in flight nothing of main's draft is taken and nothing is set again: the send's end does both.
+    if (state.get().sending) {
+      told = Math.max(told, next?.generation ?? generation);
+      return;
+    }
+    // The event may have come during the read and been taken, with what was typed since.
+    if (next !== undefined && next.generation > state.get().generation) adopt(next, true);
     if (dirty) flush();
   }
 
   const schedule = () => {
     cancelFrame ??= deps.frame(() => {
       cancelFrame = undefined;
-      flush();
+      // The send in flight moves the draft: what is typed meanwhile is set when it ends.
+      if (state.get().sending) take();
+      else flush();
     });
   };
 
@@ -495,10 +525,8 @@ export function createController(deps: ControllerDeps): Controller {
     // The text goes back only into an empty field with no label and no edit since (plan 5.3): what was typed meanwhile is never
     // overwritten. A panel's own label, which `address` writes again at once, is no later choice.
     const restore = (words: string) => {
-      const free =
-        state.get().label === undefined ||
-        (place.panel === true && place.thread === undefined && state.get().label === label);
-      if (state.get().text === "" && free && !dirty) {
+      const where = { thread: place.thread !== undefined, panel: place.panel === true };
+      if (untouched(state.get(), appLabel(where, label)) && !dirty) {
         given(text, label, typed);
         dirty = true;
         serial += 1;
@@ -525,7 +553,13 @@ export function createController(deps: ControllerDeps): Controller {
       if (closed) return;
       // Main's draft cannot be read: nothing went, and the text it held is the owner's still.
       if (next === undefined) return restore(SENT_THREW);
-      adopt(next, true);
+      // Main's draft holds the message that did not go, and it is nowhere else: what was typed since is not kept over it, and
+      // `own` sets it back where a set has carried that typing. Blanks are no message: files and items are main's.
+      if (!blank(text) && next.text === text) {
+        adopt(next, false);
+        own(next.text, next.label);
+        // Where main has not moved, its draft is older than what the page holds unset.
+      } else adopt(next, !dirty || next.generation > generation);
       return;
     }
     // Only the files of this message go: one attached to the next draft during the send stays.
@@ -566,9 +600,10 @@ export function createController(deps: ControllerDeps): Controller {
     changed(next) {
       if (closed) return;
       // A send in flight moves the draft by itself: its answer says where, and what is typed meanwhile is the next message's. The files are
-      // main's, as they stand: a file attached to the next draft is not the send's.
+      // main's, as they stand: a file attached to the next draft is not the send's. The generation told is noted for the send's end.
       if (state.get().sending) {
         put(mains(next));
+        told = Math.max(told, next.generation);
         return;
       }
       // A window that had the draft has closed: its text, set under the generation both pages hold, is main's now.
@@ -672,6 +707,9 @@ export function createController(deps: ControllerDeps): Controller {
       } finally {
         gate = released();
         put({ sending: false });
+        // What main told during the send is read now; else what it has not kept yet is set.
+        if (!closed && told > state.get().generation) void moved(told);
+        else if (dirty) schedule();
       }
     },
     dismiss(row) {

@@ -4,7 +4,7 @@
  * references, the comments and their caps, the kind of the answer and the refusals.
  */
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import type {
@@ -18,6 +18,7 @@ import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
 import { setWriter } from "../../../src/log.ts";
 import { type Behavior, fakeGh, withoutGh } from "../../support/fake-gh.ts";
+import { HAS_JQ } from "../../support/jq.ts";
 import { githubWorld, REPO, refused, trustedRepo } from "./github-world.ts";
 
 const SECOND = 1000;
@@ -870,7 +871,6 @@ test("nothing of a card's text is logged, a refused one included", async (t) => 
   assert.equal(lines.join("\n").includes("secret-body-text"), false);
 });
 
-const JQ = spawnSync("jq", ["--version"]).status === 0;
 /** The filter the bot hands `gh --jq` for an item's view. */
 async function filterOf(t: Parameters<typeof githubWorld>[0]): Promise<string> {
   const w = await world(t, behaviors(issueView()));
@@ -901,7 +901,7 @@ async function bothWays(t: Parameters<typeof githubWorld>[0], view: Record<strin
   return { whole, filtered: await w.ask(item, view.number as number), printed };
 }
 
-test("a pending review is left out before the budget counts", { skip: !JQ }, async (t) => {
+test("a pending review is left out before the budget counts", { skip: !HAS_JQ }, async (t) => {
   const reviews = [
     ...Array.from({ length: 8 }, (_, at) =>
       review(at, "COMMENTED", { body: "r".repeat(60 * 1024) }),
@@ -916,7 +916,7 @@ test("a pending review is left out before the budget counts", { skip: !JQ }, asy
   );
 });
 
-test("the filter gh runs changes nothing the card shows", { skip: !JQ }, async (t) => {
+test("the filter gh runs changes nothing the card shows", { skip: !HAS_JQ }, async (t) => {
   const big = "€".repeat(30_000);
   const views = [
     issueView(),
@@ -960,7 +960,9 @@ test("the filter gh runs changes nothing the card shows", { skip: !JQ }, async (
   }
 });
 
-test("a thread too long to print whole fits once the filter cut it", { skip: !JQ }, async (t) => {
+test("a thread too long to print whole fits once the filter cut it", {
+  skip: !HAS_JQ,
+}, async (t) => {
   // 90 comments of the longest body, in characters of four bytes: 22 MiB as gh would print them.
   const body = "\u{1F600}".repeat(65_536);
   const comments = Array.from({ length: 90 }, (_, at) => comment(at % 59, { body }));
