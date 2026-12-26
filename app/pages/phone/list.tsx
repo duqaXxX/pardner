@@ -58,14 +58,14 @@ export function ChannelList({ phone }: { phone: Phone }) {
     phone.reading.subscribe,
     phone.reading.snapshot,
   );
-  const { light, relay } = useSyncExternalStore(phone.link.subscribe, phone.link.get);
+  const { light, relay, channels } = useSyncExternalStore(phone.link.subscribe, phone.link.get);
   const warning = linkWarning(relay);
   /** The open sections: closed at each start, as the desktop's sidebar. */
   const [open, setOpen] = useState<readonly string[]>([]);
   const tree = treeOf(side.channels, side.arrangement.sections);
   const counts = countsOf(side.channels);
   const coming = comingOf(side.channels);
-  const unread = new Set(unreadChannels(reading, phone.marks).split(","));
+  const unread = new Set(unreadChannels(reading, phone.marks, channels?.outboxes).split(","));
   const live = [...board.waiting, ...board.running];
   const counting = isComing(history);
 

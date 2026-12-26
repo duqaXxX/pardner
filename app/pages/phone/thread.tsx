@@ -161,7 +161,7 @@ function AgentBar({
   content: AgentContent;
   onBack(): void;
 }) {
-  const unread = useReplyUnread(phone.reading, phone.marks, content.about);
+  const unread = useReplyUnread(phone.reading, phone, content.about);
   return <NavBar title={<AgentName content={content} />} unread={unread} onBack={onBack} />;
 }
 

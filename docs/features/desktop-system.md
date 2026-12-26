@@ -20,10 +20,10 @@ The functions of this page:
 
 ## The Electron app's menu bar item shows whether a session waits or runs
 
-- Test suite: `test/desktop/window/menu-bar.window.ts`, `test/desktop/window/menu-bar-images.window.ts`, `test/desktop/menu-bar-look.test.ts`, `test/desktop/menu-panel/panel.test.ts`
+- Test suite: `test/desktop/window/menu-bar.window.ts`, `test/desktop/window/menu-bar-images.window.ts`, `test/desktop/menu-bar-look.test.ts`, `test/desktop/menu-panel/panel.test.ts`, `test/desktop/menu-panel/engine.test.ts`, `test/desktop/gate.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: the item on a real menu bar, in its light and dark looks, whether it changes at once when the Mac's appearance changes with another app in front, and the panel over a full screen app; none has been tried yet
+- By hand: the item on a real menu bar, in its light and dark looks, whether it changes at once when the Mac's appearance changes with another app in front, and the panel over a full screen app, and whether the arc turns again after a screen lock with a session working; none has been tried yet
 
 ### Details
 
@@ -31,15 +31,17 @@ The functions of this page:
 |---|---|
 | The mascot dimmed | The Mac is not paired, or the link is unreached, refused for another key or ended; also before the panel's first reading |
 | The mascot | Paired, with nothing waiting or running. A link that is reconnecting keeps the state of what the app holds |
-| An amber dot | A session runs and none waits for you |
+| A turning amber arc | A session works and none waits for you. It turns once a second |
+| An amber dot | Only queued prompts, or sessions of a bot that is offline, run, and none waits for you |
 | A red dot and a number | The number of sessions that wait for you, as the panel lists them |
 
 While a thread is still on its way to the app, the item keeps its last state: at the app's start, the dimmed mascot.
 The panel shows a spinner in place of its numbers meanwhile.
 
 - `Menu bar item` in [Settings](desktop-settings.md), General, shows or removes it. It is `Yes` by default.
-- The mascot beside a dot is black or white by the Mac's appearance, also when `Appearance` differs from it. The app
-  reads the Mac's appearance each time it draws the item.
+- The mascot beside a dot or the arc is black or white by the Mac's appearance, also when `Appearance` differs from
+  it. The app reads the Mac's appearance each time it draws the item.
+- The arc stands still while the Mac is locked or asleep, and while Reduce Motion is on.
 - Closing the main window leaves the app running and closes every
   [thread window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) with it. When the main window
   shows again, the app asks whether [those open again](desktop-thread-restore.md), unless a thread window opened in between; a quit before the answer

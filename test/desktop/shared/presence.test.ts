@@ -9,6 +9,7 @@ import {
   activeBot,
   activeBots,
   activeBotsOf,
+  botsPresence,
   isActiveBot,
 } from "../../../app/pages/shared/presence.ts";
 import { random } from "../../support/random.ts";
@@ -74,4 +75,16 @@ test("activeBot gives the row that a find, and a some, gave", () => {
       if (row !== undefined) found++;
     }
   assert.ok(found > 100, `${found} rows found`);
+});
+
+test("the presence a link's state says holds the person's active bots, and is none with no light heard", () => {
+  for (const devices of lists()) {
+    const present = [IDS[0] as string];
+    assert.deepEqual(botsPresence({ light: "connected", present, devices }), {
+      light: "connected",
+      present,
+      activeBots: activeBotsOf(devices),
+    });
+    assert.equal(botsPresence({ present, devices }), undefined);
+  }
 });

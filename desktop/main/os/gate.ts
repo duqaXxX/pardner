@@ -19,16 +19,22 @@ const SIGNS: ReadonlySet<string> = new Set(["mouseDown", "rawKeyDown", "keyDown"
 /** The lock as the app has heard it: `lock-screen`, `unlock-screen` and the input of its pages. */
 export function createLock() {
   let lock: Lock = "unknown";
+  const watchers: (() => void)[] = [];
+  const heard = (next: Lock) => {
+    if (next === lock) return;
+    lock = next;
+    for (const changed of watchers) changed();
+  };
   return {
     get: () => lock,
-    locked: () => {
-      lock = "locked";
+    /** Calls `changed` when what is known of the lock changes. */
+    watch: (changed: () => void) => {
+      watchers.push(changed);
     },
-    unlocked: () => {
-      lock = "unlocked";
-    },
+    locked: () => heard("locked"),
+    unlocked: () => heard("unlocked"),
     input: (type: string) => {
-      if (SIGNS.has(type)) lock = "unlocked";
+      if (SIGNS.has(type)) heard("unlocked");
     },
   };
 }

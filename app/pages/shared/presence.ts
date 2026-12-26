@@ -30,6 +30,27 @@ export const isActiveBot = (devices: DevicesState | undefined, id: string): bool
 export const activeBotsOf = (devices: DevicesState | undefined): ReadonlySet<Hex> =>
   new Set(activeBots(devices).map((row) => row.id));
 
+/** What a page holds of its link for the presence: `devices` is the person's device list. */
+interface LinkPresence {
+  readonly present?: Events["link:present"] | undefined;
+  readonly devices?: DevicesState | undefined;
+}
+
+/** The presence a link's state says: none while no light is heard. */
+export function botsPresence(
+  link: LinkPresence & { readonly light: Events["link:light"] },
+): BotsPresence;
+export function botsPresence(
+  link: LinkPresence & { readonly light?: Events["link:light"] | undefined },
+): BotsPresence | undefined;
+export function botsPresence({
+  light,
+  present,
+  devices,
+}: LinkPresence & { readonly light?: Events["link:light"] | undefined }): BotsPresence | undefined {
+  return light && { light, present, activeBots: activeBotsOf(devices) };
+}
+
 export type BotLight = "online" | "offline" | "unknown";
 
 /**

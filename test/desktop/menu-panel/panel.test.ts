@@ -41,20 +41,28 @@ test("an idle reading is idle", () => {
   assert.deepEqual(icon(emptyReading()), { face: "idle", waiting: 0 });
 });
 
-test("a running session is running, with no count", () => {
+test("a session that works is working, with no count", () => {
   const deck = new Deck();
   deck.start(deck.prompt("a", ONE, 0), ONE, 1);
   deck.start(deck.prompt("b", TWO, 2), TWO, 3);
-  assert.deepEqual(icon(deck.reading), { face: "running", waiting: 0 });
+  assert.deepEqual(icon(deck.reading), { face: "working", waiting: 0 });
 });
 
-test("a prompt sent and not taken runs, as the board's queued row does", () => {
+test("one row that works beside a queued one is working", () => {
+  const deck = new Deck();
+  deck.prompt("queued", ONE, 0);
+  deck.start(deck.prompt("b", TWO, 2), TWO, 3);
+  assert.equal(board(deck.reading).running.length, 2);
+  assert.equal(icon(deck.reading).face, "working");
+});
+
+test("a prompt sent and not taken runs, as the board's queued row does, and does not work yet", () => {
   const deck = new Deck();
   deck.prompt("queued", ONE, 0);
   assert.equal(icon(deck.reading).face, "running");
 });
 
-test("a session its bot names as working is in the running group and the icon is running", () => {
+test("a session its bot names as working is in the running group and the icon is working", () => {
   const deck = new Deck();
   const root = deck.ended("watch the build", ONE, 0, 30);
   deck.ended("at rest", ONE, 40, 50);
@@ -64,7 +72,7 @@ test("a session its bot names as working is in the running group and the icon is
     running.map((row) => [row.title, row.chip]),
     [["watch the build", "Running"]],
   );
-  assert.deepEqual(icon(deck.reading), { face: "running", waiting: 0 });
+  assert.deepEqual(icon(deck.reading), { face: "working", waiting: 0 });
   deck.working([], ONE, 120);
   assert.deepEqual(icon(deck.reading), { face: "idle", waiting: 0 });
 });
@@ -188,7 +196,7 @@ test("a row names a bot known only by its pairing label, in quotes", () => {
   assert.equal(look({ channel: ONE_ID, bot: BOT_ID }).bot, "\u201cstudio\u201d");
 });
 
-test("a running row whose bot goes offline says so, and the icon stays running", () => {
+test("a running row whose bot goes offline says so, and the icon stops working but stays running", () => {
   const deck = new Deck();
   deck.start(deck.prompt("write the docs", ONE, 0), ONE, 1);
   const at = (present: string[]) =>
@@ -202,4 +210,5 @@ test("a running row whose bot goes offline says so, and the icon stays running",
     ["Running"],
   );
   assert.deepEqual(panelIcon(at([]), "paired", "connected"), { face: "running", waiting: 0 });
+  assert.deepEqual(panelIcon(at([BOT_ID]), "paired", "connected"), { face: "working", waiting: 0 });
 });

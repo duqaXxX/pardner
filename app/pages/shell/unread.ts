@@ -10,14 +10,25 @@ export function useUnread(shell: Shell, shown: Hex | undefined, drawnPlace: stri
   const { reading, threadWindows } = shell;
   // The channels the sidebar marks unread and the threads the shown channel's list marks, by the same reading of the marks as the
   // board's rows. Each is read as one string, so that a delivery that changes neither renders nothing.
-  const readOrDelivered = useMemo(() => joined(reading, shell.marks), [reading, shell.marks]);
-  const unreadIds = useSyncExternalStore(readOrDelivered, () =>
-    unreadChannels(reading.snapshot().reading, shell.marks, drawnPlace),
+  // A status picked here, still in the link's outbox, counts as the board counts it.
+  const changes = useMemo(
+    () => joined(reading, shell.marks, shell.link),
+    [reading, shell.marks, shell.link],
   );
-  const unreadKeys = useSyncExternalStore(readOrDelivered, () =>
+  const outboxes = () => shell.link.get().channels?.outboxes;
+  const unreadIds = useSyncExternalStore(changes, () =>
+    unreadChannels(reading.snapshot().reading, shell.marks, outboxes(), drawnPlace),
+  );
+  const unreadKeys = useSyncExternalStore(changes, () =>
     shown === undefined
       ? ""
-      : unreadThreads(reading.snapshot().reading, shown, shell.marks, drawnPlace),
+      : unreadThreads(
+          reading.snapshot().reading,
+          shown,
+          shell.marks,
+          outboxes()?.[shown],
+          drawnPlace,
+        ),
   );
   const unread = useMemo(() => new Set(unreadIds.split(",") as Hex[]), [unreadIds]);
   const unreadInList = useMemo(() => new Set(unreadKeys.split(",")), [unreadKeys]);

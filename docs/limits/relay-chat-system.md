@@ -20,7 +20,8 @@ it does is on [The Electron app: the system](../features/desktop-system.md).
 | Quitting, restarting, logging out or updating the app | Not a terminal feature | The notifications the app posted leave Notification Center, `Work done` too. What still waits is in the menu bar's number and the panel, with no new notification | none |
 | Dragging the item out of the menu bar | Not a terminal feature | The app is not told, so `Menu bar item` in Settings stays `Yes` | none |
 | VoiceOver on the menu bar item | Not a terminal feature | It reads the number and not whether a session waits or runs | none |
-| The menu bar item's dot where the bar's look differs from the Mac's appearance | Not a terminal feature | The mascot beside the dot may be black on a bar with white text | none |
+| The menu bar item's dot or arc where the bar's look differs from the Mac's appearance | Not a terminal feature | The mascot beside it may be black on a bar with white text | none |
+| The menu bar item's arc after Reduce Motion is switched off, or while macOS holds back a lock notification | Not a terminal feature | The arc stays as it was, still or turning, until the app hears a change of what the item shows, of the Mac's appearance, of the lock or a wake from sleep | none |
 | An answer sent from the panel while the same card is open in the main window | Not a terminal feature | The card keeps its buttons until the answer is read back. The bot treats a second answer as it does one from a second Mac | none |
 | A button of a notification pressed while the panel's page reloads after a crash | Not a terminal feature | The press is lost: nothing opens, macOS has removed the banner, and the request still waits with no notification | none |
 | `Stop` on the panel that fails | The terminal says what failed | The row stays `Running` and no message says why | none |

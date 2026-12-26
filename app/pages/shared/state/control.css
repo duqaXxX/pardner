@@ -1,4 +1,5 @@
-/* The tag of a thread's status: a capsule of the pill's height, in the summary and in the thread's head; on the board's row only the note `Not saved.` of a refused pick. */
+/* The tag of a thread's status: a capsule of the pill's height, in the summary and in the thread's head; on the board's row only the note `Not saved.` of a refused pick.
+   A thread window's tab draws the status as an icon (`glyph.tsx`), in the same hue. */
 .pd-state-control {
   display: inline-flex;
   flex: none;
@@ -20,16 +21,22 @@
 }
 
 /* Violet, cyan and green: no hue of the live pills beside the tag (brand blue, amber, red). One hue serves both themes, so each token has the same value in both. */
-.pd-state[data-state="verify"] {
+:is(.pd-state, .pd-state-glyph)[data-state="verify"] {
   --pd-state-hue: var(--color-state-verify);
 }
 
-.pd-state[data-state="publish"] {
+:is(.pd-state, .pd-state-glyph)[data-state="publish"] {
   --pd-state-hue: var(--color-state-publish);
 }
 
-.pd-state[data-state="done"] {
+:is(.pd-state, .pd-state-glyph)[data-state="done"] {
   --pd-state-hue: var(--color-state-done);
+}
+
+/* The status as an icon: the tag's hue taken towards the text's colour, so that it holds 3:1 on a tab strip in both themes. */
+.pd-state-glyph {
+  flex: none;
+  color: color-mix(in srgb, var(--pd-state-hue) 60%, var(--color-text));
 }
 
 .pd-state-failed {

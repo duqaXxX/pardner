@@ -53,8 +53,9 @@ The functions of this page:
   [headings and folds of the Electron app's board](desktop-requests.md#the-electron-app-lists-every-session-on-its-sessions-board):
   a tap on a heading of `To verify`, `To publish` or `Active` folds or opens it. The iPhone keeps its
   own folds, and drops them when the pairing ends. A row shows its title, what the session does or
-  asks where there is something, and the time, after its bot where the heading names none. An unread
-  reply has its dot and a bold title.
+  asks where there is something, and the time, after its bot where the heading names none. A running
+  session has the arc of the Electron app's board, still while its prompt is queued or its bot is
+  offline. An unread reply has its dot and a bold title.
 - While the app and the relay cannot work together, the first screen says [why, and which to
   update](../setup/updating.md#what-a-release-declares), under its `Pardner` header, and a connected dot turns amber.
 - A channel opens on its conversation, drawn as in the Electron app: every message, yours

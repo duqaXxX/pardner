@@ -145,6 +145,7 @@ export const GOOD: Record<string, unknown[]> = {
   "tabs:report": [
     { title: "go · #one · alpha", mark: "unread" },
     { title: "", mark: "waiting" },
+    { title: "go", work: "running", status: "verify" },
     { title: "" },
   ],
   "tabs:select": [{ id: 11 }],

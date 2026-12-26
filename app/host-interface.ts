@@ -15,7 +15,7 @@
  */
 
 import { MODES } from "../src/protocol/bot-state.ts";
-import { MAX_NOTE } from "../src/protocol/fields.ts";
+import { MAX_NOTE, WORK_STATES, type WorkState } from "../src/protocol/fields.ts";
 import { MAX_BLOB, SEAL_OVERHEAD } from "../src/protocol/files.ts";
 import { MAX_CHANNEL_NAME, MAX_ICON } from "../src/protocol/profile.ts";
 import type { Entry } from "./composer-rules.ts";
@@ -42,6 +42,14 @@ import {
 /** What a thread asks of the owner: a request waits for an answer, or a reply is not read once the turn is over (`attentionOf`, the board's own rules). */
 const attention = word("waiting", "unread");
 export type Attention = Of<typeof attention>;
+/** The arc of a thread that runs: it turns while the thread works, and stands still for a queued prompt or an offline bot. */
+const work = word("running", "still");
+export type Work = Of<typeof work>;
+/** A thread's status that is said: any but `active`. */
+const tabStatus = word(
+  ...WORK_STATES.filter((state): state is Exclude<WorkState, "active"> => state !== "active"),
+);
+export type TabStatus = Of<typeof tabStatus>;
 
 const MAX_TEXT = 1_048_576; // the protocol's frame limit, in bytes: more units never fit
 /** The most of a search's query a request for a row carries. */
@@ -528,6 +536,15 @@ const request =
 const toMain = request("main");
 const toLink = request("link");
 
+/** A thread's tab as its page says it: the title the host window shows, what the thread asks of the owner, its work and its status, each absent for none. */
+const tabReport = object({
+  title: text(1000),
+  mark: maybe(attention),
+  work: maybe(work),
+  status: maybe(tabStatus),
+});
+export type TabReport = Of<typeof tabReport>;
+
 /**
  * Every request, by channel: who answers (`to`: the main process's handlers, or the link, to which
  * the router forwards; the link is P1's), the page's method, and the shape of its one argument
@@ -686,8 +703,8 @@ export const REQUESTS = {
   "window:close": toMain("closeWindow", null),
   // A thread's window's Attach: the thread goes back to the main window and the window closes (#115)
   "window:attach": toMain("attachThread", null),
-  // What a thread's page says of its tab, in place of `document.title`: the title the host window shows, and what the thread asks of the owner (absent: nothing)
-  "tabs:report": toMain("reportTab", object({ title: text(1000), mark: maybe(attention) })),
+  // What a thread's page says of its tab, in place of `document.title` (`tabReport`)
+  "tabs:report": toMain("reportTab", tabReport),
   // The strip's own calls on its host's tabs, and a drop on a strip or a thread's head (`tabs:join`): each id is checked in the main process (`tab-groups.ts`)
   "tabs:select": toMain("selectTab", object({ id: tabId })),
   "tabs:close": toMain("closeTab", object({ id: tabId })),
@@ -760,7 +777,7 @@ export const REQUESTS = {
   "panel:state": toMain(
     "panelState",
     object({
-      face: word("offline", "idle", "running", "waiting"),
+      face: word("offline", "idle", "running", "working", "waiting"), // `running`: queued or offline sessions alone
       waiting: int(0, Number.MAX_SAFE_INTEGER),
       canCreate: flag, // whether `New Channel…` is on
     }),
@@ -1115,7 +1132,7 @@ export interface Candidate {
 
 /** The tabs of a thread window's host, in order, for its strip: what each thread's page reports of it, and the one shown (none once the last has gone). */
 export interface TabList {
-  tabs: { id: number; title: string; mark?: Attention }[];
+  tabs: (TabReport & { id: number })[];
   shown: number | null;
 }
 

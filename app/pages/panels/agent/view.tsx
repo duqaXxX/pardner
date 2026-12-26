@@ -169,14 +169,14 @@ export function useAgentStack({
 /** `attentionOf` the thread the agent ran in, which is not on screen while the view is. */
 function useAttention(
   reading: ReadingStore,
-  marks: Agents["marks"],
+  { marks, link }: Pick<Agents, "marks" | "link">,
   { channel, thread }: AgentContent["about"],
 ): Attention | undefined {
-  const subscribe = useMemo(() => joined(reading, marks), [reading, marks]);
+  const subscribe = useMemo(() => joined(reading, marks, link), [reading, marks, link]);
   return useSyncExternalStore(subscribe, () => {
     const { reading: state } = reading.snapshot();
     const held = state.channels.get(channel)?.threads.get(thread);
-    return held && attentionOf(state, channel, held, marks);
+    return held && attentionOf(state, channel, held, marks, link.get().channels?.outboxes[channel]);
   });
 }
 
@@ -189,9 +189,9 @@ const named = (content: AgentContent) => ({
 /** Whether the thread an agent ran in holds a reply not read: what marks the way back from the view. */
 export const useReplyUnread = (
   reading: ReadingStore,
-  marks: Agents["marks"],
+  agents: Pick<Agents, "marks" | "link">,
   about: AgentContent["about"],
-): boolean => useAttention(reading, marks, about) === "unread";
+): boolean => useAttention(reading, agents, about) === "unread";
 
 /** The agent's type and task, as the view's title says them. */
 export function AgentName({ content }: { content: AgentContent }) {
@@ -207,17 +207,17 @@ export function AgentName({ content }: { content: AgentContent }) {
 export function AgentTitle({
   content,
   reading,
-  marks,
+  agents,
   onBack,
   onKeyDown,
 }: {
   content: AgentContent;
   reading: ReadingStore;
-  marks: Agents["marks"];
+  agents: Pick<Agents, "marks" | "link">;
   onBack: () => void;
   onKeyDown: KeyboardEventHandler;
 }) {
-  const unread = useReplyUnread(reading, marks, content.about);
+  const unread = useReplyUnread(reading, agents, content.about);
   const back = useRef<HTMLButtonElement>(null);
   // The keys are the view's as it opens, and again at each agent it reaches.
   useLayoutEffect(() => back.current?.focus(), []);
@@ -376,13 +376,13 @@ export function AgentBody({
   onThread: () => void;
   onKeyDown?: KeyboardEventHandler;
 }) {
-  const { host, marks } = agents;
+  const { host } = agents;
   const { entries, facts, sentence, following } = useSyncExternalStore(
     model.subscribe,
     model.snapshot,
   );
   const bot = useReadingValue(reading, (state) => shownInProse(shownBot(content.bot, state)));
-  const waits = useAttention(reading, marks, content.about) === "waiting";
+  const waits = useAttention(reading, agents, content.about) === "waiting";
   const [alert, setAlert] = useState<string>();
   const column = useRef<HTMLDivElement>(null);
   // One text at a time is selectable, as in a thread's list.

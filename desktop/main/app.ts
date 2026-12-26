@@ -30,7 +30,7 @@ import { createMainHandlers, prefsWriter, type System } from "./handlers.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
 import { type AppMenu, createAppMenu } from "./os/app-menu.ts";
 import { createLock, mayAnswer } from "./os/gate.ts";
-import { createMenuBar, type MacAppearance, type TrayItem } from "./os/menu-bar.ts";
+import { createMenuBar, type MacAppearance, type MacPower, type TrayItem } from "./os/menu-bar.ts";
 import { createNotifications, type NotificationMaker } from "./os/notifications.ts";
 import { createPictures } from "./pictures.ts";
 import { createPrefs } from "./prefs.ts";
@@ -68,6 +68,8 @@ export interface Options {
   tray?: (image: NativeImage) => TrayItem;
   /** The Mac's appearance, in place of the system's: a test turns it and changes no setting. */
   macAppearance?: MacAppearance;
+  /** The Mac's sleep, in place of the system's: a test says it and the Mac stays awake. */
+  macPower?: MacPower;
   /** The notifications, in place of Electron's: a test shows none and asks macOS for nothing. */
   notifications?: NotificationMaker;
   /** The keys an update's manifest may be signed by, in place of the carried ones: a test carries none, so it asks GitHub for nothing. */
@@ -140,7 +142,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   protocol.registerSchemesAsPrivileged([
     { scheme: "app", privileges: { standard: true, secure: true } },
   ]);
-  // The lock as the app has heard it, which gates a notification's buttons (P10 design 4.6).
+  // The lock as the app has heard it, which gates a notification's buttons (P10 design 4.6) and stills the menu bar item's arc.
   const lock = createLock();
   app.on("web-contents-created", (_event, contents) => {
     lockContents(contents);
@@ -178,7 +180,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   // menu and the notifications ask for.
   const computerName = await ownName();
   const userData = app.getPath("userData");
-  const menuBar = createMenuBar(options.tray, options.macAppearance);
+  const menuBar = createMenuBar(lock, options.tray, options.macAppearance, options.macPower);
   // The first person's settings file, which holds what is common to every person (persons design, P6).
   const common = createPrefs(join(userData, "prefs.json"));
   const settingsOf = personsPrefs(common);

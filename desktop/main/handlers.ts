@@ -2,13 +2,13 @@ import { randomBytes } from "node:crypto";
 import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
-  type Attention,
   type Content,
   type Held,
   type MenuItem,
   type Prefs,
   type Results,
   setupOf,
+  type TabReport,
 } from "../../app/host-interface.ts";
 import type { Drafts } from "../../app/main/composer-drafts.ts";
 import { composerHandlers } from "../../app/main/composer-handlers.ts";
@@ -48,8 +48,8 @@ export interface Windows extends ComposerWindows {
   fit(id: number, height: number): void;
   /** A thread's window's Attach (#115): the thread goes back to the main window and its tab ends, the window with it when it was the last. */
   attach(id: number): void;
-  /** The title and the mark the thread's page `id` reports for its tab, which the window shows. */
-  report(id: number, title: string, mark: Attention | undefined): void;
+  /** What the thread's page `id` reports of its tab, which the window and the strip show. */
+  report(id: number, reported: TabReport): void;
   /**
    * What a strip or a thread's page asks of the tabs of its window (#571): `from` is the page that sent it, `id` a tab it names. Each is
    * checked here against the window's own list and does nothing for an id that is no live tab of the right window.
@@ -202,8 +202,8 @@ export function createMainHandlers(deps: {
     attachThread: (from) => {
       windows.attach(from.id);
     },
-    reportTab: (from, { title, mark }) => {
-      windows.report(from.id, title, mark);
+    reportTab: (from, reported) => {
+      windows.report(from.id, reported);
     },
     selectTab: (from, { id }) => {
       windows.selectTab(from.id, id);

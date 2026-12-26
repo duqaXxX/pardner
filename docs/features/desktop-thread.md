@@ -97,10 +97,10 @@ The functions of this page:
 - A detached thread counts as read while its window is open, not minimised and the window you are using (the focused one). A
   thread in a window that has no focus does not count as read: it keeps its dot until you click that window.
 - A window whose thread waits for the owner's answer to a request, or holds a reply not read once its turn is over while it does
-  not count as read, leads its title with `● `, which the Window menu and Mission Control show. A dot before the title in the
-  head marks the same thing, since the window has no title bar to draw it: red for a request that waits, blue for a reply not
-  read, as in the channel and on the sessions board. A reply that arrives in a window you are using is read at once and marks
-  nothing, and a turn that is still running marks nothing. The mark adds no notification.
+  not count as read, leads its title with `● `, which the Window menu and Mission Control show. The window has no title bar
+  to draw it, so its head shows [a tab's sign](desktop-thread-tabs.md) before the title, the status aside. A reply that
+  arrives in a window you are using is read at once and marks nothing, and a turn still running puts no `●` in the title. The
+  mark adds no notification.
 - The window closes when its thread or channel is deleted, when the pairing ends and when you close the main window.
   Quitting the app closes it without attaching. The thread windows open at a quit, or closed with the main window, can
   open again, as [thread windows reopened](desktop-thread-restore.md) describes.

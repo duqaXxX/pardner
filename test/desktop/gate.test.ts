@@ -46,6 +46,21 @@ test("a button of the mouse or a key sent to a page says the Mac is unlocked, a 
     assert.equal(after(type), "locked", type);
 });
 
+test("a watcher is told of each change of the lock, the input's included, and of nothing else", () => {
+  const lock = createLock();
+  const heard: Lock[] = [];
+  lock.watch(() => heard.push(lock.get()));
+  lock.locked();
+  lock.locked();
+  lock.input("mouseMove");
+  lock.input("keyDown");
+  lock.unlocked();
+  lock.input("mouseDown");
+  lock.locked();
+  lock.unlocked();
+  assert.deepEqual(heard, ["locked", "unlocked", "locked", "unlocked"]);
+});
+
 const CHANNEL = "ab".repeat(32);
 const THREAD = "cd".repeat(48);
 const REQUEST = "ef".repeat(48);

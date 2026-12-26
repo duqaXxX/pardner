@@ -6,6 +6,7 @@
 
 import type { Attention, OutboxItem } from "../../../host-interface.ts";
 import { type BotsPresence, isAway } from "../../shared/presence.ts";
+import type { Channel } from "../../shared/reading/channel.ts";
 import { listedChannels, waiting as waitingIn } from "../../shared/reading/derived.ts";
 import type { BoardInputs } from "../../shared/reading/history.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
@@ -105,19 +106,40 @@ const unreadRow = (
   marks?.isUnread(id, thread) === true;
 
 /**
+ * The session of `thread` as the board's row, the channel's status filter, the lists' dots and a thread window's tab and head say it: at rest
+ * it is in the group of the status shown (`stateView`: a pick still in `outbox` stands), and a running one whose bot `presence` says is away
+ * reads `Bot offline`. None for a thread that is no session. Applied to what `sessionOf` keeps by thread, so that a change of outbox or
+ * presence reads no stale value.
+ */
+export function shownSession(
+  thread: Thread,
+  channel: Channel,
+  outbox: readonly OutboxItem[] | undefined,
+  presence?: BotsPresence,
+): Session | undefined {
+  const session = isSession(thread) ? sessionOf(thread, channel) : undefined;
+  if (!session) return undefined;
+  if (isAtRest(session.group)) return { ...session, group: stateView(thread, outbox).state };
+  return presence && session.chip === "Running" && isAway(session.bot, presence)
+    ? offlineSession(session)
+    : session;
+}
+
+/**
  * What `thread` of channel `id` asks of the owner: `waiting` when the board lists it in its waiting group (the menu bar's count is that group),
  * `unread` when `unreadRow` marks it, none otherwise. The rule behind the sidebar's and the lists' dots (`unreadThreads`) and a thread window's
- * tab. The board's rows apply `unreadRow` to the group after `stateView`, which reads a state pick still in the outbox: the one difference.
+ * tab. `outbox` is this device's in the channel.
  */
 export function attentionOf(
   reading: ReadingState,
   id: Hex,
   thread: Thread,
   marks: Pick<ReadMarks, "isUnread">,
+  outbox: readonly OutboxItem[] | undefined,
   drawn?: string,
 ): Attention | undefined {
   const channel = reading.channels.get(id);
-  const session = channel && isSession(thread) ? sessionOf(thread, channel) : undefined;
+  const session = channel && shownSession(thread, channel, outbox);
   if (!session) return undefined;
   if (session.group === "waiting") return "waiting";
   return unreadRow(session.group, id, thread, marks, drawn) ? "unread" : undefined;
@@ -130,10 +152,11 @@ export function attentionOf(
 export const unreadChannels = (
   reading: ReadingState,
   marks: Pick<ReadMarks, "isUnread">,
+  outboxes: BoardWorld["outboxes"],
   drawn?: string,
 ): string =>
   listedChannels(reading)
-    .filter((id) => unreadThreads(reading, id, marks, drawn) !== "")
+    .filter((id) => unreadThreads(reading, id, marks, outboxes?.[id], drawn) !== "")
     .join(",");
 
 /** The keys of `id`'s threads that hold such a session, joined by commas: what its list marks. */
@@ -141,6 +164,7 @@ export const unreadThreads = (
   reading: ReadingState,
   id: Hex,
   marks: Pick<ReadMarks, "isUnread">,
+  outbox: readonly OutboxItem[] | undefined,
   drawn?: string,
 ): string => {
   const channel = reading.channels.get(id);
@@ -149,7 +173,7 @@ export const unreadThreads = (
   for (const thread of channel.threads.values()) {
     // The mark first: a row's words are worked out only for a thread not read.
     if (!isSession(thread) || !marks.isUnread(id, thread)) continue;
-    if (attentionOf(reading, id, thread, marks, drawn) === "unread") keys.push(thread.key);
+    if (attentionOf(reading, id, thread, marks, outbox, drawn) === "unread") keys.push(thread.key);
   }
   return keys.join(",");
 };
@@ -181,12 +205,6 @@ export interface BoardWorld {
   readonly presence?: BotsPresence | undefined;
 }
 
-/** `session` under `presence`, applied to what `sessionOf` keeps by thread, so that a change of presence reads no stale row. */
-const present = (session: Session, presence: BotsPresence | undefined): Session =>
-  presence && session.chip === "Running" && isAway(session.bot, presence)
-    ? offlineSession(session)
-    : session;
-
 /** The board of `world`. With `marks`, the first one built with a session at rest that has a reply may set their floor. */
 export function buildBoard(world: BoardWorld): Board {
   const { reading, marks, drawn } = world;
@@ -198,12 +216,8 @@ export function buildBoard(world: BoardWorld): Board {
     const channel = reading.channels.get(id);
     if (!channel) continue;
     for (const thread of channel.threads.values()) {
-      const held = isSession(thread) ? sessionOf(thread, channel) : undefined;
-      if (!held) continue;
-      const atRest = isAtRest(held.group)
-        ? { ...held, group: stateView(thread, world.outboxes?.[id]).state }
-        : held;
-      const session = present(atRest, world.presence);
+      const session = shownSession(thread, channel, world.outboxes?.[id], world.presence);
+      if (!session) continue;
       const place = placeKey(id, thread.key);
       const unread = unreadRow(session.group, id, thread, marks, drawn);
       rows.push({ ...session, channel: id, thread: thread.key, place, unread });

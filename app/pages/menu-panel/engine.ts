@@ -8,6 +8,7 @@ import { canCommand, stop as stopWord } from "../composer/model/control.ts";
 import type { Stopper } from "../composer/view/composers.ts";
 import { createAnswers } from "../requests/cards/store.ts";
 import { hearPrefs } from "../shared/prefs.ts";
+import { botsPresence } from "../shared/presence.ts";
 import { isComing, type ReadingStore, startReading } from "../shared/reading/store.ts";
 import { held, joined } from "../shared/store.ts";
 import { type NotifyPrefs, startNotifier } from "./model/notifier.ts";
@@ -72,7 +73,7 @@ function tellIcon(host: HostOf<"menu-panel">, reading: ReadingStore, link: Panel
     const { gate, light, devices } = link.get();
     if (gate === undefined) return;
     const { reading: read, history } = reading.snapshot();
-    const icon = panelIcon(panelBoard(read), gate, light);
+    const icon = panelIcon(panelBoard(read, botsPresence(link.get())), gate, light);
     // While a thread is on its way a count may lack it: the icon keeps its last state. A link that is not connected is said at once.
     if (icon.face === "offline" || !isComing(history)) last = icon;
     const state: ArgOf<"panel:state"> = {

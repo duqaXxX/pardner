@@ -10,7 +10,7 @@ import { SessionRow } from "../requests/board/row.tsx";
 import type { Row } from "../requests/board/rows.ts";
 import { Counting } from "../shared/components/counting.tsx";
 import { useWindowFit } from "../shared/fit.ts";
-import { activeBotsOf } from "../shared/presence.ts";
+import { botsPresence } from "../shared/presence.ts";
 import { isComing } from "../shared/reading/store.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import type { Panel } from "./engine.ts";
@@ -43,11 +43,10 @@ function Sessions({ panel }: { panel: Panel }) {
   );
   const counting = isComing(history);
   const { devices, light, present } = useSyncExternalStore(panel.link.subscribe, panel.link.get);
-  const activeBots = useMemo(() => activeBotsOf(devices), [devices]);
   // The waiting and running groups do not depend on the clock; a row's time counts on its own.
   const board = useMemo(
-    () => panelBoard(reading, light && { light, present, activeBots }),
-    [reading, light, present, activeBots],
+    () => panelBoard(reading, botsPresence({ light, present, devices })),
+    [reading, light, present, devices],
   );
   const look = useMemo(() => rowLooks(reading), [reading]);
   const held = useHold(board.waiting);

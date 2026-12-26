@@ -7,7 +7,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { imageName, panelPlace, titleOf } from "../../desktop/main/os/menu-bar-look.ts";
+import {
+  imageName,
+  panelPlace,
+  titleOf,
+  WORKING_FRAMES,
+} from "../../desktop/main/os/menu-bar-look.ts";
 
 const IMAGES = join(import.meta.dirname, "..", "..", "desktop", "build", "menu-bar");
 const FACES = ["offline", "idle", "running", "waiting"] as const;
@@ -28,16 +33,39 @@ test("a face with no dot is a template image, one with a dot has a black and a w
   );
 });
 
+test("the working face has an image for each frame of its turn, in the bar's look", () => {
+  assert.equal(WORKING_FRAMES, 8);
+  assert.equal(imageName("working", false), "working-light-0");
+  assert.equal(imageName("working", false, 7), "working-light-7");
+  assert.equal(imageName("working", true, 3), "working-dark-3");
+});
+
 test("the count stands beside the waiting face alone, and a count of none is not written", () => {
   assert.equal(titleOf({ face: "waiting", waiting: 3, canCreate: false }), "3");
   assert.equal(titleOf({ face: "waiting", waiting: 1234, canCreate: false }), "1234");
   assert.equal(titleOf({ face: "waiting", waiting: 0, canCreate: false }), "");
-  for (const face of ["offline", "idle", "running"] as const)
+  for (const face of ["offline", "idle", "running", "working"] as const)
     assert.equal(titleOf({ face, waiting: 3, canCreate: false }), "", face);
 });
 
-test("every image is committed at 1x and 2x, 18 points high and 28 wide with a dot", () => {
-  const names = [...new Set(FACES.flatMap((f) => [imageName(f, false), imageName(f, true)]))];
+test("each frame of the turn is a drawing of its own", () => {
+  for (const dark of [false, true])
+    for (const suffix of ["", "@2x"]) {
+      const drawn = Array.from({ length: WORKING_FRAMES }, (_, at) =>
+        readFileSync(join(IMAGES, `${imageName("working", dark, at)}${suffix}.png`), "base64"),
+      );
+      assert.equal(new Set(drawn).size, WORKING_FRAMES, `${dark ? "dark" : "light"}${suffix}`);
+    }
+});
+
+test("every image is committed at 1x and 2x, 18 points high and 28 wide with a dot or an arc", () => {
+  const frames = Array.from({ length: WORKING_FRAMES }, (_, frame) => frame);
+  const names = [
+    ...new Set([
+      ...FACES.flatMap((face) => [imageName(face, false), imageName(face, true)]),
+      ...frames.flatMap((at) => [imageName("working", false, at), imageName("working", true, at)]),
+    ]),
+  ];
   assert.deepEqual(
     readdirSync(IMAGES).sort(),
     names.flatMap((name) => [`${name}.png`, `${name}@2x.png`]).sort(),

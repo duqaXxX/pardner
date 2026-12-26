@@ -4,6 +4,7 @@
  */
 import type { ArgOf, Events } from "../../../host-interface.ts";
 import { type Board, buildBoard } from "../../requests/board/board.ts";
+import { workOf } from "../../requests/board/rows.ts";
 import type { BotsPresence } from "../../shared/presence.ts";
 import { listedChannels } from "../../shared/reading/derived.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
@@ -28,8 +29,10 @@ export function panelStatus(gate: Events["link:gate"] | undefined): string | und
 }
 
 /**
- * The icon's state: waiting, then running, then idle, with a Mac off the paired screen or a link that is not connected over all of them
- * (`reconnecting` keeps the state of the reading the app holds). The count is the rows the panel lists as waiting (P10 design 8, decision 1).
+ * The icon's state: waiting, then working, then running, then idle, with a Mac off the paired screen or a link that is not connected over all
+ * of them (`reconnecting` keeps the state of the reading the app holds). `working` is a running group with a row that reads `Running`, and
+ * `running` one of queued prompts and sessions of an offline bot alone. The count is the rows the panel lists as waiting (P10 design 8,
+ * decision 1).
  */
 export function panelIcon(
   board: PanelBoard,
@@ -41,5 +44,7 @@ export function panelIcon(
   if (offline) return { face: "offline", waiting: 0 };
   const waiting = board.waiting.length;
   if (waiting > 0) return { face: "waiting", waiting };
+  if (board.running.some((row) => workOf(row.chip) === "running"))
+    return { face: "working", waiting: 0 };
   return { face: board.running.length > 0 ? "running" : "idle", waiting: 0 };
 }

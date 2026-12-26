@@ -5,11 +5,12 @@
 import type { WorkState } from "../../../src/protocol/fields.ts";
 import { WORK_STATES } from "../../../src/protocol/fields.ts";
 import type { OutboxItem, Prefs } from "../../host-interface.ts";
-import { isAtRest, sessionOf } from "../requests/board/rows.ts";
+import { shownSession } from "../requests/board/board.ts";
+import { isAtRest } from "../requests/board/rows.ts";
 import type { Channel } from "../shared/reading/channel.ts";
 import type { Hex } from "../shared/reading/ids.ts";
-import { isSession, type Thread } from "../shared/reading/thread.ts";
-import { STATE_WORDS, stateView } from "../shared/state/state.ts";
+import type { Thread } from "../shared/reading/thread.ts";
+import { STATE_WORDS } from "../shared/state/state.ts";
 
 /** What a channel shows until the owner changes it. */
 const SHOWN: readonly WorkState[] = ["active", "verify", "publish"];
@@ -39,11 +40,7 @@ export function hiddenByState(
   shown: readonly WorkState[],
   outbox: readonly OutboxItem[] | undefined,
 ): boolean {
-  if (!thread || !isSession(thread)) return false;
-  const session = sessionOf(thread, channel);
-  return (
-    session !== undefined &&
-    isAtRest(session.group) &&
-    !shown.includes(stateView(thread, outbox).state)
-  );
+  if (!thread) return false;
+  const session = shownSession(thread, channel, outbox);
+  return session !== undefined && isAtRest(session.group) && !shown.includes(session.group);
 }

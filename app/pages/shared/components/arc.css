@@ -1,0 +1,33 @@
+/* The arc of a running session: it turns while the session works, in the running amber, and stands still while it only waits to start or its
+   bot is offline; Reduce Motion stills it too. A place gives it its room. */
+.pd-board-spin {
+  flex: none;
+  box-sizing: content-box;
+  width: 11px;
+  height: 11px;
+  border: 1.8px solid var(--color-brand-text);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: pd-board-turn 1s linear infinite;
+}
+
+.pd-board-spin:not([data-still]) {
+  border-color: var(--color-mention-text);
+  border-top-color: transparent;
+}
+
+.pd-board-spin[data-still] {
+  animation: none;
+}
+
+@keyframes pd-board-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-board-spin {
+    animation: none;
+  }
+}

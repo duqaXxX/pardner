@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import type { BrowserWindow, WebContentsView } from "electron";
+import type { TabList } from "../../app/host-interface.ts";
 import { createTabGroups, markedTitle, STRIP } from "../../desktop/main/tab-groups.ts";
 
 /** A page's contents: its events, and what is asked of it. */
@@ -281,24 +282,44 @@ test("the strip's own title never replaces the window's", () => {
 test("the window's title is the shown tab's title, led by a dot when it is marked, and a report for no tab is ignored", () => {
   const { groups, host, tab } = rig();
   tab(10);
-  groups.report(10, "go · #one", undefined);
+  groups.report(10, { title: "go · #one" });
   assert.equal(host.title, "go · #one");
-  groups.report(10, "go · #one", "unread");
+  groups.report(10, { title: "go · #one", mark: "unread" });
   assert.equal(host.title, "● go · #one");
-  groups.report(99, "no tab", "unread");
+  groups.report(99, { title: "no tab", mark: "unread" });
   assert.equal(host.title, "● go · #one");
   assert.equal(markedTitle("a", true), "● a");
   assert.equal(markedTitle("a", false), "a");
   assert.equal(markedTitle("", true), "● ");
 });
 
+test("a tab's work and status reach the strip's list, and mark the window's title with nothing", () => {
+  const { groups, told, a } = pair();
+  groups.select(a.webContents.id, 10);
+  const listed = () =>
+    told
+      .filter(([id, event]) => id === a.webContents.id && event === "tabs:changed")
+      .map(([, , list]) => (list as TabList).tabs[0])
+      .at(-1);
+  groups.report(10, { title: "go", work: "running", status: "verify" });
+  assert.deepEqual(listed(), { id: 10, title: "go", work: "running", status: "verify" });
+  assert.equal(a.title, "go");
+  groups.report(10, { title: "go", mark: "waiting", status: "done" });
+  assert.deepEqual(listed(), { id: 10, title: "go", mark: "waiting", status: "done" });
+  assert.equal(a.title, "● go");
+  // A report says all of the tab: what it leaves out is gone.
+  groups.report(10, { title: "go", work: "still" });
+  assert.deepEqual(listed(), { id: 10, title: "go", work: "still" });
+  assert.equal(a.title, "go");
+});
+
 test("a tab's report does not set the window's title while another tab is shown, and the title follows the tab shown once its tab ends", () => {
   const { groups, host, tab } = rig();
   tab(10);
   tab(11);
-  groups.report(10, "first", undefined);
+  groups.report(10, { title: "first" });
   assert.equal(host.title, "Thread", "the tab shown is the other one, which has not reported");
-  groups.report(11, "second", "unread");
+  groups.report(11, { title: "second", mark: "unread" });
   assert.equal(host.title, "● second");
   groups.endTab(11, false);
   assert.equal(host.title, "first");
@@ -603,7 +624,7 @@ test("a tab's window:seen follows the tab shown: the one selected is seen once t
 
 test("the strip of a host hears the tab list: ids, titles, marks and the one shown, and no other strip does", () => {
   const { groups, told, a, b } = pair();
-  groups.report(10, "first", "unread");
+  groups.report(10, { title: "first", mark: "unread" });
   const heard = (strip: number) =>
     told
       .filter(([id, event]) => id === strip && event === "tabs:changed")
@@ -919,9 +940,9 @@ test("the red button's close of a host with two tabs gives the keys to the tab l
 
 test("the window's title follows the shown tab through a move, a join and a select", () => {
   const { groups, a, b, B } = pair();
-  groups.report(10, "ten", undefined);
-  groups.report(11, "eleven", "unread");
-  groups.report(20, "twenty", undefined);
+  groups.report(10, { title: "ten" });
+  groups.report(11, { title: "eleven", mark: "unread" });
+  groups.report(20, { title: "twenty" });
   assert.equal(a.title, "● eleven");
   groups.moveTab(11, B, 0);
   assert.equal(a.title, "ten", "the tab left in A is shown");
@@ -969,15 +990,15 @@ test("a tab's Quick Look panel is closed before the tab leaves its host, for a m
 
 test("a tab that has not reported a title gives its window the untitled one, with no dot, and never another tab's", () => {
   const { groups, a, A, B } = pair();
-  groups.report(10, "ten", "unread");
-  groups.report(11, "eleven", undefined);
+  groups.report(10, { title: "ten", mark: "unread" });
+  groups.report(11, { title: "eleven" });
   groups.select(a.webContents.id, 10);
   assert.equal(a.title, "● ten");
   // A tab that has not reported joins and is shown: the title and the dot of the tab left are not its own.
   groups.moveTab(20, A, 0);
   assert.equal(groups.shownOf(A), 20);
   assert.equal(a.title, "Thread");
-  groups.report(20, "twenty", "unread");
+  groups.report(20, { title: "twenty", mark: "unread" });
   assert.equal(a.title, "● twenty");
   groups.moveTab(20, B, 0);
   assert.equal(a.title, "● ten", "the tab left in A is shown, with its own title and dot");
