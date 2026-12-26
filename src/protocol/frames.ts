@@ -1,4 +1,4 @@
-import { decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
+import { concat, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
 import { readTombstone, type Tombstone, writeTombstone } from "./deletion.ts";
 import { type HistorySeal, readHistorySeal, writeHistorySeal } from "./epochs.ts";
 import { ITEM } from "./kinds.ts";
@@ -228,11 +228,8 @@ export function encodeFrame(frame: Frame, proven: boolean): Bytes {
     (frame.type === "item" || frame.type === "got") && frame.kind === ITEM.tombstone
       ? writeTombstone(putAll(start, ITEM_HEADS[frame.type], frame), frame.tombstone)
       : putAll(start, FIELDS[frame.type] as Field[], frame);
-  const bytes = body.bytes();
-  if (bytes.length > limit(proven)) throw new RangeError("a frame past its limit");
-  const out = new Uint8Array(4 + bytes.length);
-  new DataView(out.buffer).setUint32(0, bytes.length);
-  out.set(bytes, 4);
+  const out = body.counted();
+  if (out.length - 4 > limit(proven)) throw new RangeError("a frame past its limit");
   return out;
 }
 
@@ -250,7 +247,7 @@ export class FrameCutter {
   #size = 0;
   #need = 0; // the length of the frame being cut once its prefix is read, else 0
 
-  /** Holds a copy of bytes that arrived, so the caller may reuse its buffer (a socket's chunk often is). */
+  /** Holds bytes that arrived: a copy of a plain `Uint8Array`, but a view of a Node Buffer, which the caller must not write to again. */
   push(bytes: Bytes): void {
     this.#chunks.push(bytes.slice());
     this.#size += bytes.length;
@@ -282,13 +279,7 @@ export class FrameCutter {
 
   #joined(): Bytes {
     if (this.#chunks.length !== 1) {
-      const out = new Uint8Array(this.#size);
-      let at = 0;
-      for (const c of this.#chunks) {
-        out.set(c, at);
-        at += c.length;
-      }
-      this.#chunks = [out];
+      this.#chunks = [concat(this.#chunks)];
     }
     return this.#chunks[0] as Bytes;
   }

@@ -373,9 +373,12 @@ A bot of 0.23.0 or older does not read the new store. Its start stops with
 `<path>/store.json does not parse: remove it, or move the instance's .env away, then run setup again`. To go back, stop the
 service, remove `store.json` and start the older bot. It reads the relay's messages again from the first one. It has lost
 the answers that were not sent yet and the channels it had stopped writing to. It works out again from the relay's
-messages which prompts it had handled, except one whose start never reached the relay. If the bot had stopped because of a
-fault of the relay, or because the relay had been put back from a copy, it has lost that too and connects again. When you
-update again, the newer bot has its own decisions back from `store-decided`.
+messages which prompts it had handled, except one whose start never reached the relay. For each of them it writes on the
+relay that the run was cut, also when it had answered. The answers stay, but the apps can then show such a prompt as
+"Interrupted": under the answer to a word, and on its session in the sessions board. That start is also slow when there are
+many prompts: more than a minute with 2,500, measured on 2026-12-25 on the newer bot, which does the same without its store
+(issue #739). If the bot had stopped because of a fault of the relay, or because the relay had been put back from a copy, it has lost that too and
+connects again. When you update again, the newer bot has its own decisions back from `store-decided`.
 
 A start that logs `holds <n> records of the <m> stored in it` found one of the three files shorter than it was, for example
 after a copy that did not finish. The bot goes on with what is there. It reads the missing ids from the relay again, and

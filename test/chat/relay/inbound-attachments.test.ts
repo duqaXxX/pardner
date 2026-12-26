@@ -14,7 +14,7 @@ import { attach, imagePositions } from "../../../src/chat/relay/attachments.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { hex } from "../../protocol/bot.ts";
 import { fill } from "../../protocol/sequence.ts";
-import { skipOnElectronNode } from "../../support/electron-node.ts";
+import { BUFFERS_NOT_COUNTED, skipOnElectronNode } from "../../support/electron-node.ts";
 import { IMAGE_LIMITS } from "../../support/image-limits.ts";
 import { PLAIN_CAPABILITIES } from "../../support/plain-agent.ts";
 import { rig, wait } from "./inbound-rig.ts";
@@ -203,9 +203,7 @@ test("a prompt whose blob the relay does not give is not read, as before", async
 
 // D2 on the bot: the fetched bytes leave memory once saved or put in the prompt (ledger G).
 test("the fetched bytes leave memory when the files are saved", {
-  skip: skipOnElectronNode(
-    "`process.memoryUsage().arrayBuffers` does not count the buffers Electron allocates",
-  ),
+  skip: skipOnElectronNode(BUFFERS_NOT_COUNTED),
 }, async () => {
   const r = rig();
   const item = r.prompt({ text: "big" }, r.bot.id, [text("big.txt", "x".repeat(40 * MB))]);
@@ -222,9 +220,7 @@ test("the fetched bytes leave memory when the files are saved", {
 });
 
 test("a prompt deleted during its fetch frees its bytes when its start is dropped", {
-  skip: skipOnElectronNode(
-    "`process.memoryUsage().arrayBuffers` does not count the buffers Electron allocates",
-  ),
+  skip: skipOnElectronNode(BUFFERS_NOT_COUNTED),
 }, async () => {
   const r = rig();
   const item = r.prompt({ text: "big" }, r.bot.id, [text("big.txt", "x".repeat(40 * MB))]);

@@ -20,6 +20,7 @@ import {
 } from "../../src/protocol/frames.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
+import { BUFFERS_NOT_COUNTED, skipOnElectronNode } from "../support/electron-node.ts";
 
 /** The frames that cross before a proof; the handshake ones never cross after it. */
 const BEFORE = ["hello", "refused", "prove-active", "prove-recovery", "prove-upload", "enrol"];
@@ -709,4 +710,24 @@ test("deletion design 4: a result of code 12 is deleted", () => {
   assert.deepEqual(encodeFrame(frame, true), bytes);
   assert.deepEqual(readFrame(bytes, true), { ok: true, value: frame });
   assert.equal(readFrame(framed(0x44, cat(u(9, 4), Uint8Array.of(13))), true).ok, false);
+});
+
+// Every piece of a file goes through these two, and each copy more is memory that waits for a collection (#735).
+test("a piece of a file is copied twice to write its frame, and once out of a frame that is whole", {
+  skip: skipOnElectronNode(BUFFERS_NOT_COUNTED),
+}, () => {
+  const size = 512 * 1024;
+  /** What `run` allocates in array buffers, in pieces; a collection in between can only make it less. */
+  const pieces = <T>(run: () => T): [number, T] => {
+    const before = process.memoryUsage().arrayBuffers;
+    const out = run();
+    return [(process.memoryUsage().arrayBuffers - before) / size, out];
+  };
+  const chunk = fill(7, size);
+  const put = { type: "put-blob", request: 1, blob: fill(1), size, offset: 0, chunk } as const;
+  const [written, frame] = pieces(() => encodeFrame(put, true));
+  assert.ok(written < 2.5, `${written} pieces to write a frame`);
+  const [read, got] = pieces(() => readFrame(frame, true));
+  assert.ok(read < 1.5, `${read} pieces to read a frame`);
+  assert.deepEqual(got, { ok: true, value: put });
 });

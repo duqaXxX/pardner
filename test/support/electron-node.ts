@@ -8,6 +8,10 @@
 /** True when the tests run on Electron's Node (the development binary with `ELECTRON_RUN_AS_NODE`). */
 export const ON_ELECTRON_NODE = process.versions.electron !== undefined;
 
+/** The cause for a test that measures what array buffers take. */
+export const BUFFERS_NOT_COUNTED =
+  "`process.memoryUsage().arrayBuffers` does not count the buffers Electron allocates";
+
 /** The `skip` option of a test that cannot run on Electron's Node, with the cause. */
 export function skipOnElectronNode(cause: string): string | false {
   return ON_ELECTRON_NODE && `Electron's Node: ${cause}`;
