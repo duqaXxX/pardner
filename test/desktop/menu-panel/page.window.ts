@@ -933,7 +933,7 @@ test("the menu bar item is told the face, the count and whether a channel can be
   const root = deck.prompt("write the docs", ONE, 0);
   deck.start(root, ONE, 1);
   await deliver(deck);
-  await told({ face: "running", waiting: 0, canCreate: true });
+  await told({ face: "working", waiting: 0, canCreate: true });
   deck.waiting("fix the build", bash("ls"), ONE, 2, 5);
   await deliver(deck);
   await told({ face: "waiting", waiting: 1, canCreate: true });

@@ -4,7 +4,7 @@
  * select the one focused; a tab dragged inside the strip is moved, one of another window dropped on it joins, and one released over nothing
  * is torn out. Everything but the tabs and their buttons moves the window, and the traffic lights stand over the first 80 points. A tab is at most
  * 250 points wide and gives way down to 180 when the strip is full; the tabs that then do not fit are listed by the button at the strip's end.
- * It holds no thread's data and no store of its own: the titles and marks come from the main process.
+ * It holds no thread's data and no store of its own: each tab's title and signs (`ThreadSign`) come from the main process.
  */
 import {
   type DragEvent,
@@ -16,9 +16,17 @@ import {
   useSyncExternalStore,
 } from "react";
 import { cutAt } from "../../../src/core/reply/words.ts";
-import { type Attention, type HostOf, MAX_LABEL, MAX_MENU } from "../../host-interface.ts";
+import {
+  type HostOf,
+  MAX_LABEL,
+  MAX_MENU,
+  type TabList,
+  type TabStatus,
+} from "../../host-interface.ts";
 import { Dot } from "../shared/components/dot.tsx";
+import { ThreadSign } from "../shared/components/thread-sign.tsx";
 import { Cross, Menu } from "../shared/icons.tsx";
+import { STATE_WORDS } from "../shared/state/state.ts";
 import { carriesTab, TAB_TYPE, tabIdOf } from "../shared/tab-drag.ts";
 import { indexAfter, slotAt } from "./slots.ts";
 import type { StripStore } from "./state.ts";
@@ -30,10 +38,16 @@ interface Drag {
   readonly lifted: boolean;
 }
 
+/** A tab's title with its status word, the title cut so that the whole stays within `most` code points. */
+const named = (title: string, status: TabStatus | undefined, most = Number.POSITIVE_INFINITY) => {
+  const word = status === undefined ? "" : ` · ${STATE_WORDS[status]}`;
+  return `${cutAt(title, most - word.length)}${word}`;
+};
+
 /** The dot of `mark` leads a menu entry's label as it does the window's title, within the label's limit. */
-const entryOf = ({ id, title, mark }: { id: number; title: string; mark?: Attention }) => {
-  const cut = cutAt(title, MAX_LABEL - 2);
-  return { is: "item" as const, id: String(id), label: mark === undefined ? cut : `● ${cut}` };
+const entryOf = ({ id, title, mark, status }: TabList["tabs"][number]) => {
+  const label = named(title, status, MAX_LABEL - 2);
+  return { is: "item" as const, id: String(id), label: mark === undefined ? label : `● ${label}` };
 };
 
 export function Strip({ host, store }: { host: HostOf<"thread-frame">; store: StripStore }) {
@@ -193,7 +207,7 @@ export function Strip({ host, store }: { host: HostOf<"thread-frame">; store: St
             Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
         }}
       >
-        {tabs.map(({ id, title, mark }, at) => (
+        {tabs.map(({ id, title, mark, work, status }, at) => (
           <div
             key={id}
             className="pd-strip-item"
@@ -216,7 +230,7 @@ export function Strip({ host, store }: { host: HostOf<"thread-frame">; store: St
               data-id={id}
               aria-selected={id === shown}
               tabIndex={stop === id ? 0 : -1}
-              title={title}
+              title={named(title, status)}
               draggable
               onClick={() => ask(host.selectTab({ id }))}
               onKeyDown={(event) => step(event, at)}
@@ -250,9 +264,7 @@ export function Strip({ host, store }: { host: HostOf<"thread-frame">; store: St
                 moved.current = false;
               }}
             >
-              {mark !== undefined && (
-                <Dot waiting={mark === "waiting"} label="Needs your attention" />
-              )}
+              <ThreadSign mark={mark} work={work} status={status} />
               <span className="pd-strip-title pd-one-line">
                 <bdi>{title}</bdi>
               </span>

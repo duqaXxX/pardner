@@ -314,7 +314,7 @@ h2.phone-section {
   overflow-wrap: anywhere;
 }
 
-/* A session's mark: the dot of a request, the spinner of a turn, the dot of a reply not read. */
+/* A session's mark: the dot of a request, the arc of a turn, the dot of a reply not read. */
 .phone-mark {
   display: flex;
   flex: none;

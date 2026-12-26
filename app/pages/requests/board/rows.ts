@@ -4,6 +4,7 @@
  * agent or a bot wrote comes out marked.
  */
 import type { WorkState } from "../../../../src/protocol/fields.ts";
+import type { Work } from "../../../host-interface.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
@@ -45,6 +46,9 @@ export type Chip =
   | "Ended"
   | "Interrupted"
   | "Not run";
+
+/** The arc of a running session by its chip: it turns while it works, and stands still while it only waits to start or its bot is offline. */
+export const workOf = (chip: Chip): Work => (chip === "Running" ? "running" : "still");
 
 /** Whether the row draws the chip as a pill: only a state that adds to what its group and its icon say. */
 export const isPill = (chip: Chip): boolean =>

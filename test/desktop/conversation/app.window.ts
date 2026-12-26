@@ -6,8 +6,9 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Json } from "../../../app/host-interface.ts";
+import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
-import { fileView, filled, messageView } from "../reading/fixtures.ts";
+import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { pageEvent } from "../reading/history-rig.ts";
 import { channelId } from "../reading/sidebar-changes.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
@@ -362,6 +363,33 @@ test("an unread reply is marked in the sidebar and on its thread until the threa
   assert.match(label, /, Unread reply$/);
   await page.click(".pd-summary");
   await page.until(gone(".pd-summary .pd-dot:not([data-waiting])"));
+  await page.until(gone(".pd-side .pd-dot"));
+});
+
+test("a thread set Done while the link is down loses its dot in the sidebar before the state is read back", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await app(talk, { prefs: { ...PREFS, read: { floor: 0, marks: {} } } });
+  await page.until(has(".pd-side .pd-dot"));
+  // What the pick leaves in the link's outbox while the relay is not there.
+  await page.emit("link:channels", {
+    outboxes: {
+      [CHANNEL_ID]: [
+        {
+          name: "ab".repeat(16),
+          kind: 11,
+          thread: refOfKey(keyOf(talk.prompt)),
+          re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
+          content: JSON.stringify({ state: "done" }).padEnd(32),
+          state: "waiting",
+          files: [],
+        },
+      ],
+    },
+    faulted: [],
+    unreadable: [],
+    undelivered: {},
+  });
   await page.until(gone(".pd-side .pd-dot"));
 });
 

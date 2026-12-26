@@ -30,6 +30,7 @@ import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import type { Thread as Held } from "../shared/reading/thread.ts";
 import { useReadingValue } from "../shared/reading/use-reading.ts";
+import { usePresence } from "../shared/use-presence.ts";
 import { onReaderInput } from "../shell/opening.ts";
 import { realClock } from "../shell/search/clock.ts";
 import { markRow } from "../shell/search/opening.ts";
@@ -37,7 +38,7 @@ import { openThread } from "../shell/state.ts";
 import { ThreadPanel } from "../thread/panel.tsx";
 import { ReadsDrawn, useThreadWiring } from "../thread/wiring.tsx";
 import { Grip } from "./grip.tsx";
-import { markOf } from "./mark.ts";
+import { markOf, statusOf, workingOf } from "./mark.ts";
 import type { Subject, ThreadShell, WantedRow } from "./state.ts";
 import { useTabDrop } from "./tab-drop.ts";
 import "./thread-window.css";
@@ -183,14 +184,31 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   });
   // The read marks are drawn from `shell.marks`, which says through its own subscription that one rose.
   useSyncExternalStore(shell.marks.subscribe, shell.marks.get);
+  // A status picked here stands before it is read back, and an offline bot stills the arc: both are the link's.
+  const outbox = useSyncExternalStore(
+    shell.link.subscribe,
+    () => shell.link.get().channels?.outboxes[channel],
+  );
+  const presence = usePresence(shell.link);
+  const heldIn = (read: ReadingState) => read.channels.get(channel)?.threads.get(thread);
   const mark = useReadingValue(reading, (read) => {
-    const held = read.channels.get(channel)?.threads.get(thread);
-    return held && markOf(read, channel, held, !seen || agentShown, shell.marks);
+    const held = heldIn(read);
+    return held && markOf(read, channel, held, !seen || agentShown, shell.marks, outbox);
   });
-  // The host window shows the title and the mark: a view's `document.title` does not reach it.
+  const work = useReadingValue(reading, (read) => {
+    const held = heldIn(read);
+    return held && workingOf(read, channel, held, outbox, presence);
+  });
+  const status = useReadingValue(reading, (read) => {
+    const held = heldIn(read);
+    return held && statusOf(read, channel, held, outbox);
+  });
+  // The host window and its strip show what is reported: a view's `document.title` does not reach them.
   useLayoutEffect(() => {
-    if (title !== undefined) void host.reportTab({ title, ...(mark && { mark }) }).catch(() => {});
-  }, [host, title, mark]);
+    if (title === undefined) return;
+    const signs = { ...(mark && { mark }), ...(work && { work }), ...(status && { status }) };
+    void host.reportTab({ title, ...signs }).catch(() => {});
+  }, [host, title, mark, work, status]);
   const place = { channel, thread };
   return (
     // A drop is the page's, not a control's. The viewer's card makes the window inert, which is not hit-testable, and a drop then lands on
@@ -219,6 +237,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
             }}
             {...(caption && { caption })}
             attention={mark}
+            work={work}
             {...(id !== undefined && { grip: <Grip id={id} /> })}
           />
         )}

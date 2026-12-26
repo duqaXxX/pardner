@@ -19,6 +19,7 @@ import {
   pendingPicks,
   refusedStates,
   STATE_WORDS,
+  saidStatus,
   stateItems,
   stateMessage,
   stateView,
@@ -163,15 +164,15 @@ export function StateTag({
     void host.acknowledgeUndelivered({ channel, names }).catch(() => {});
   }, [undelivered, host, channel, key, record]);
 
-  const state = thread && stateView(thread, outbox).state;
-  const tagged = status && state !== undefined && state !== "active";
-  if (!tagged && !failed) return null;
+  const word = thread && saidStatus(stateView(thread, outbox).state);
+  const tagged = status ? word : undefined;
+  if (tagged === undefined && !failed) return null;
 
   return (
     <span className="pd-state-control">
-      {tagged && (
-        <span className="pd-state" data-state={state} title="Status">
-          {STATE_WORDS[state]}
+      {tagged !== undefined && (
+        <span className="pd-state" data-state={tagged} title="Status">
+          {STATE_WORDS[tagged]}
         </span>
       )}
       {failed && (

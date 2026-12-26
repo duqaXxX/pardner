@@ -9,11 +9,13 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import {
   type Channel,
+  MAX_LABEL,
   REQUESTS,
   senderMayCall,
   type TabList,
 } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
+import { contrast, readChip } from "./chip-colours.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { calls, frames } from "./shell.ts";
 import { driveDrags, TYPE } from "./tab-drive.ts";
@@ -136,6 +138,115 @@ test("a marked tab leads its title with a dot that is named, and an unmarked one
   assert.deepEqual(await all(ITEM, "el.getAttribute('data-marked')"), [null, "unread", null]);
   // The dot and the title are the tab's; the name of the tab does not repeat the close button's.
   assert.equal(await one(`${nth(1)} ${TAB}`, "el.textContent"), TITLES[1]);
+});
+
+/** What stands before each tab's title: nothing, or its one sign. */
+const signs = () =>
+  all<string>(
+    TAB,
+    `[...el.children].slice(0, -1).map((c) => c.getAttribute("data-state") ?? (c.classList.contains("pd-board-spin") ? (c.hasAttribute("data-still") ? "still" : "turning") : c.hasAttribute("data-waiting") ? "waiting" : "unread")).join(" ")`,
+  );
+
+/** Tabs of these signs, their ids 11 on. */
+const signed = (...tabs: Omit<TabList["tabs"][number], "id" | "title">[]): TabList => ({
+  tabs: tabs.map((tab, at) => ({ id: 11 + at, title: TITLES[at] ?? `Thread ${at + 1}`, ...tab })),
+  shown: 11,
+});
+
+test("a tab says one sign, the first that applies: a request that waits, its work, a reply not read, its status", async () => {
+  await open(
+    signed(
+      { mark: "waiting", status: "verify" },
+      { work: "running", status: "done" },
+      { work: "still" },
+      { mark: "unread", status: "publish" },
+      { status: "verify" },
+      { status: "publish" },
+      { status: "done" },
+      {},
+    ),
+    1900,
+  );
+  assert.deepEqual(await signs(), [
+    "waiting",
+    "turning",
+    "still",
+    "unread",
+    "verify",
+    "publish",
+    "done",
+    "",
+  ]);
+  assert.deepEqual(
+    await all(
+      "svg.pd-state-glyph",
+      "el.getAttribute('role') + ':' + el.getAttribute('aria-label')",
+    ),
+    ["img:To verify", "img:To publish", "img:Done"],
+    "each icon is named by its word",
+  );
+  assert.deepEqual(
+    await all(
+      `${TAB} .pd-board-spin`,
+      "el.getAttribute('role') + ':' + el.getAttribute('aria-label')",
+    ),
+    ["img:Running", "img:Queued or offline"],
+    "each arc is named",
+  );
+  assert.deepEqual(
+    await all(
+      "svg.pd-state-glyph",
+      "[el.getBoundingClientRect().width, el.getBoundingClientRect().height].join('x')",
+    ),
+    ["13x13", "13x13", "13x13"],
+  );
+});
+
+test("a status icon has its state's colour and holds 3:1 on the strip and on the shown tab, and the arc has the board's colours, in both themes", async () => {
+  const list = signed(
+    { status: "verify" },
+    { status: "publish" },
+    { status: "done" },
+    { work: "running" },
+    { work: "still" },
+  );
+  for (const theme of ["light", "dark"]) {
+    const colours = new Set<string>();
+    for (const [at, state] of ["verify", "publish", "done"].entries()) {
+      for (const shown of [11, 11 + at]) {
+        await open({ ...list, shown }, 1300, theme);
+        const drawn = await readChip(page, `${nth(at)} svg[data-state="${state}"]`);
+        const ratio = contrast(drawn.text, drawn.ground);
+        assert.ok(ratio >= 3, `${theme} ${state} ${ratio.toFixed(2)}:1`);
+        colours.add(drawn.text.join(","));
+      }
+    }
+    assert.equal(colours.size, 3, `${theme}: three colours`);
+    const token = (name: string) =>
+      page.eval<string>(
+        `(() => { const d = document.createElement('i'); d.style.color = 'var(--color-${name})'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; })()`,
+      );
+    assert.equal(
+      await page.style(`${nth(3)} .pd-board-spin`, "border-right-color"),
+      await token("mention-text"),
+      theme,
+    );
+    assert.equal(
+      await page.style(`${nth(4)} .pd-board-spin`, "border-right-color"),
+      await token("brand-text"),
+      theme,
+    );
+  }
+});
+
+test("a tab's tooltip adds its status word to the title, which the tab and its close button keep as it is", async () => {
+  await open(signed({ status: "verify" }, {}));
+  assert.deepEqual(await all(TAB, "el.title"), [`${TITLES[0]} · To verify`, TITLES[1]]);
+  assert.deepEqual(await all(TAB, "el.textContent"), TITLES.slice(0, 2));
+  assert.deepEqual(
+    await all(`${ITEM} button`, "el.getAttribute('aria-label')"),
+    TITLES.slice(0, 2).map((title) => `Close ${title}`),
+  );
 });
 
 test("a title that does not fit is cut at its end and the dot stays", async () => {
@@ -302,6 +413,41 @@ test("the button's menu lists the tabs out of view, the ones that need the owner
   assert.deepEqual(at, box, "under the button");
   await waitFor("the tab chosen is selected", async () => (await asked("selectTab")).length > 0);
   assert.deepEqual(await asked("selectTab"), [{ id: hidden[0] }], "the tab chosen is selected");
+});
+
+test("a menu entry adds the status word, and cuts the title so that the word stays within the limit", async () => {
+  const list = listOf(8, 0);
+  const long = "A very long title of a thread ".repeat(5);
+  list.tabs[6] = { id: 17, title: long, status: "publish", work: "running" };
+  list.tabs[7] = { id: 18, title: long, status: "verify", mark: "waiting" };
+  list.tabs[5] = { id: 16, title: "Short", status: "done" };
+  await open(list, 640);
+  await settled();
+  await page.click(MORE);
+  await waitFor("the menu is asked for", async () => (await asked("popMenu")).length > 0);
+  const [call] = await asked("popMenu");
+  const { items } = call as { items: { id: string; label: string }[] };
+  const labelOf = (id: number) => items.find((item) => Number(item.id) === id)?.label ?? "";
+  assert.equal(labelOf(16), "Short · Done");
+  for (const [id, lead, word] of [
+    [17, "", " · To publish"],
+    [18, "● ", " · To verify"],
+  ] as const) {
+    const label = labelOf(id);
+    assert.ok(label.startsWith(`${lead}A very long`), label);
+    assert.ok(label.endsWith(`…${word}`), label);
+    // The dot's room is kept whether the entry has one or not.
+    assert.equal([...label].length - lead.length, MAX_LABEL - 2, label);
+  }
+});
+
+test("work and status put no dot on the button of the tabs out of view", async () => {
+  const list = listOf(8, 0);
+  list.tabs[6] = { id: 17, title: "Seven", work: "running" };
+  list.tabs[7] = { id: 18, title: "Eight", status: "verify" };
+  await open(list, 640);
+  await settled();
+  assert.equal(await page.eval(`document.querySelector(${literal(`${MORE} .pd-dot`)})`), null);
 });
 
 test("a menu that chooses nothing gives the keys back to the shown tab", async () => {

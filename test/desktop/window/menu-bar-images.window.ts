@@ -32,6 +32,8 @@ async function run(change: { draw?: string | null; limit?: number; keptProfile?:
   for (const file of [
     SCRIPT,
     join("desktop", "build", "menu-bar-draw.js"),
+    join("desktop", "main", "os", "menu-bar-look.ts"),
+    join("desktop", "main", "os", "window-place.ts"),
     join("app", "pages", "shared", "logo-paths.ts"),
   ]) {
     mkdirSync(dirname(join(copy, file)), { recursive: true });
@@ -69,11 +71,14 @@ fs.chmodSync(join(profile, "kept"), 0o500);`,
   return { ...exit, images: () => readdirSync(out).length };
 }
 
-test("it writes the twelve images and ends", async () => {
+// Six faces and the eight frames of the turning arc in both looks, each at 1x and 2x.
+const IMAGES = 44;
+
+test("it writes every image and ends", async () => {
   const done = await run({});
   assert.equal(done.timedOut, false, done.stderr);
   assert.equal(done.code, 0, done.stderr);
-  assert.equal(done.images(), 12);
+  assert.equal(done.images(), IMAGES);
 });
 
 test("a failure ends it with a line that says why and a code that is not zero", async () => {
@@ -87,7 +92,7 @@ test("a profile that cannot be removed does not keep it from ending", async () =
   const done = await run({ keptProfile: true });
   assert.equal(done.timedOut, false, `it did not end by itself: ${done.stderr}`);
   assert.equal(done.code, 0, done.stderr);
-  assert.equal(done.images(), 12);
+  assert.equal(done.images(), IMAGES);
   assert.match(done.stderr, /pardner: the temporary profile was not removed: .*EACCES/);
 });
 

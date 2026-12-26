@@ -12,6 +12,7 @@ import {
   byChannel,
   headingLooks,
   moved,
+  shownSession,
   unreadChannels,
   unreadThreads,
   visible,
@@ -197,25 +198,52 @@ test("a thread at rest is in the group of its state; one that waits or runs is n
   );
 });
 
+/** This device's pick of `value` in the thread of `root`, not read back yet: what a link that is down holds. */
+const pick = (root: Ref, value: string): OutboxItem => ({
+  name: hexOf(0x77, 16),
+  kind: 11,
+  thread: refOfKey(keyOf(root)),
+  re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
+  content: JSON.stringify({ state: value }).padEnd(32),
+  state: "waiting",
+  files: [],
+});
+
 test("a state picked on this device moves the row before it is read back", () => {
   const deck = new Deck();
   const root = deck.ended("picked", ONE, 0, 10);
-  const item: OutboxItem = {
-    name: hexOf(0x77, 16),
-    kind: 11,
-    thread: refOfKey(keyOf(root)),
-    re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
-    content: JSON.stringify({ state: "done" }).padEnd(32),
-    state: "waiting",
-    files: [],
-  };
   const board = buildBoard({
     reading: deck.reading,
     history: { done: new Set([ONE_ID]), floors: new Map() },
-    outboxes: { [ONE_ID]: [item] },
+    outboxes: { [ONE_ID]: [pick(root, "done")] },
   });
   assert.deepEqual(titles(board.done), ["picked"]);
   assert.deepEqual(board.active, []);
+});
+
+test("a thread set Done while the link is down has no dot: on its row, in the sidebar's and the lists', and to its tab", async () => {
+  const deck = new Deck();
+  const root = deck.ended("picked", ONE, 0, 10);
+  const marks = await loadedMarks(marksHost(), () => 1000);
+  const thread = deck.thread(root, ONE);
+  const outbox = [pick(root, "done")];
+  assert.equal(attentionOf(deck.reading, ONE_ID, thread, marks, undefined), "unread");
+  assert.equal(unreadThreads(deck.reading, ONE_ID, marks, undefined), thread.key);
+  assert.equal(unreadChannels(deck.reading, marks, undefined), ONE_ID);
+
+  const board = buildBoard({
+    reading: deck.reading,
+    history: { done: new Set([ONE_ID]), floors: new Map() },
+    marks,
+    outboxes: { [ONE_ID]: outbox },
+  });
+  assert.deepEqual(
+    board.done.map((row) => row.unread),
+    [false],
+  );
+  assert.equal(attentionOf(deck.reading, ONE_ID, thread, marks, outbox), undefined);
+  assert.equal(unreadThreads(deck.reading, ONE_ID, marks, outbox), "");
+  assert.equal(unreadChannels(deck.reading, marks, { [ONE_ID]: outbox }), "");
 });
 
 // MARK: running, queued and the turn's start
@@ -1196,7 +1224,7 @@ test("a thread's attention is what its row says: waiting in the waiting group, u
     assert.ok(thread, row.title);
     const want = row.group === "waiting" ? "waiting" : row.unread ? "unread" : undefined;
     seen.add(want);
-    assert.equal(attentionOf(deck.reading, row.channel, thread, marks), want, row.title);
+    assert.equal(attentionOf(deck.reading, row.channel, thread, marks, undefined), want, row.title);
   }
   assert.deepEqual([...seen].sort(), ["unread", "waiting", undefined], "every kind is met");
 });
@@ -1207,13 +1235,21 @@ test("the channels the sidebar marks unread are those with a row the board marks
   const other = deck.ended("zeta", TWO, 8, 40);
   deck.waiting("alpha", bash("touch a.txt"), ONE, 0, 10);
   const marks = await loadedMarks(marksHost(), () => 1000);
-  assert.equal(unreadChannels(deck.reading, marks), [ONE_ID, TWO_ID].join(","));
-  assert.equal(unreadThreads(deck.reading, ONE_ID, marks), deck.thread(read, ONE).key);
+  assert.equal(unreadChannels(deck.reading, marks, undefined), [ONE_ID, TWO_ID].join(","));
+  assert.equal(unreadThreads(deck.reading, ONE_ID, marks, undefined), deck.thread(read, ONE).key);
   marks.markRead(ONE_ID, deck.thread(read, ONE));
-  assert.equal(unreadThreads(deck.reading, ONE_ID, marks), "");
-  assert.equal(unreadChannels(deck.reading, marks), TWO_ID, "a waiting session is no unread one");
+  assert.equal(unreadThreads(deck.reading, ONE_ID, marks, undefined), "");
+  assert.equal(
+    unreadChannels(deck.reading, marks, undefined),
+    TWO_ID,
+    "a waiting session is no unread one",
+  );
   const drawn = `${TWO_ID}/${deck.thread(other, TWO).key}`;
-  assert.equal(unreadChannels(deck.reading, marks, drawn), "", "the thread on screen is read");
+  assert.equal(
+    unreadChannels(deck.reading, marks, undefined, drawn),
+    "",
+    "the thread on screen is read",
+  );
 });
 
 // MARK: the keyboard's selection
@@ -1265,6 +1301,31 @@ function mixed(): Deck {
   deck.waiting("asks", bash("ls"), TWO, 500, 510);
   return deck;
 }
+
+test("a thread's session is what its row says: the pick at rest, `Bot offline` for a running one whose bot is away", () => {
+  const deck = mixed();
+  const rested = deck.ended("rested", ONE, 600, 610);
+  const outboxes = { [ONE_ID]: [pick(rested, "verify")] };
+  const told = presence([]);
+  const board = buildBoard({
+    reading: deck.reading,
+    history: { done: new Set([ONE_ID, TWO_ID]), floors: new Map() },
+    presence: told,
+    outboxes,
+  });
+  const rows = [...board.waiting, ...board.running, ...board.active, ...board.verify];
+  assert.equal(rows.length, 5);
+  for (const { channel: id, thread: key, place, unread: _, ...row } of rows) {
+    const channel = deck.reading.channels.get(id);
+    const thread = channel?.threads.get(key);
+    assert.ok(channel && thread, place);
+    assert.deepEqual(shownSession(thread, channel, outboxes[id], told), row, row.title);
+  }
+  assert.deepEqual(
+    board.verify.map((row) => row.title),
+    ["rested"],
+  );
+});
 
 test("a running session whose bot is offline keeps its group and says so, with no detail and no running time", () => {
   const rows = byTitle(seen(mixed(), presence([])).running);

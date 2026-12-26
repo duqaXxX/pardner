@@ -4,9 +4,18 @@ import { kept } from "./window-place.ts";
 
 export type PanelState = ArgOf<"panel:state">;
 
-/** The name of a face's image (`desktop/build/menu-bar-images.ts`): a template image where there is no dot, else the one of the bar's look. */
-export const imageName = (face: PanelState["face"], dark: boolean): string =>
-  face === "offline" || face === "idle" ? `${face}Template` : `${face}-${dark ? "dark" : "light"}`;
+/** The frames of the working face's arc, each an eighth of a turn past the one before it. */
+export const WORKING_FRAMES = 8;
+
+/**
+ * The name of a face's image (`desktop/build/menu-bar-images.ts`): a template image where there is no dot and no arc, else the one of the
+ * bar's look, and of the working face the one of `frame`.
+ */
+export const imageName = (face: PanelState["face"], dark: boolean, frame = 0): string => {
+  if (face === "offline" || face === "idle") return `${face}Template`;
+  const name = `${face}-${dark ? "dark" : "light"}`;
+  return face === "working" ? `${name}-${frame}` : name;
+};
 
 /** The text beside the image: the count of what waits, and nothing while nothing does. */
 export const titleOf = ({ face, waiting }: PanelState): string =>

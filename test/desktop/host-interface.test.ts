@@ -237,7 +237,7 @@ test("the panel's messages have limits: one past each is refused, and the limit 
   assert.equal(remove.is({ ids: Array(4097).fill(NOTICE) }), false);
   const state = REQUESTS["panel:state"].arg;
   const panel = { face: "idle", waiting: 0, canCreate: false };
-  for (const face of ["offline", "idle", "running", "waiting"])
+  for (const face of ["offline", "idle", "running", "working", "waiting"])
     assert.equal(state.is({ ...panel, face }), true, face);
   assert.equal(state.is({ ...panel, face: "busy" }), false);
   assert.equal(state.is({ ...panel, waiting: Number.MAX_SAFE_INTEGER }), true);

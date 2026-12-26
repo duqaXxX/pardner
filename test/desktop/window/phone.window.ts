@@ -215,6 +215,22 @@ test("the list has the tiles, the sections and channels, and each waiting or run
   await clean();
 });
 
+test("a running session's mark is the board's arc, which stands still while its bot is offline", async () => {
+  await open();
+  await tap(".phone-section[aria-expanded]");
+  const mark = `.phone-under[data-thread="${RUNNING}"] .phone-mark`;
+  await until(`${mark} .pd-board-spin:not([data-still])`);
+  assert.equal(await page.eval(`document.querySelector('.phone-mark .pd-spinner')`), null);
+  await page.emit("link:present", []);
+  await until(`${mark} .pd-board-spin[data-still]`);
+  await tap(".phone-tile");
+  await on("sessions");
+  await until(
+    `main[data-screen="sessions"] [data-thread="${RUNNING}"] .phone-mark .pd-board-spin[data-still]`,
+  );
+  await clean();
+});
+
 test("the list says under its header why the app and the relay cannot work together, with the dot in the waiting colour", async () => {
   await open();
   const RELAY = { address: "relay.example:8443", key: `04${"ab".repeat(64)}` };

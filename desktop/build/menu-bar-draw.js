@@ -3,6 +3,8 @@
  * and the main process has none. It answers the PNG of one drawing, as base64. The mascot is
  * 18 points square, the logo's bubble and hat cropped to the 54 units that hold them, with the
  * hat's outline, its band, the eyes and the mouth cut out; the dot of 7 points stands 3 to its right.
+ * With a `turn` the dot is an arc in its place: 270 degrees, its gap at the top at no turn, as the
+ * panel's arc, turned that part of a full turn clockwise.
  */
 function draw(spec, paths, scale) {
   const side = 18;
@@ -63,9 +65,18 @@ function draw(spec, paths, scale) {
     out.globalAlpha = 1;
     out.scale(scale, scale);
     out.fillStyle = spec.dot;
+    out.strokeStyle = spec.dot;
+    out.lineWidth = 1.5;
     out.beginPath();
-    out.ellipse(side + 3 + 3.5, side / 2, 3.5, 3.5, 0, 0, 2 * Math.PI);
-    out.fill();
+    if (spec.turn === undefined) {
+      out.ellipse(side + 3 + 3.5, side / 2, 3.5, 3.5, 0, 0, 2 * Math.PI);
+      out.fill();
+    } else {
+      const from = (spec.turn - 1 / 8) * 2 * Math.PI;
+      // The radius is to the middle of the line: the arc is as wide as the dot.
+      out.arc(side + 3 + 3.5, side / 2, 3.5 - out.lineWidth / 2, from, from + 1.5 * Math.PI);
+      out.stroke();
+    }
   }
   return image.convertToBlob({ type: "image/png" }).then(
     (blob) =>

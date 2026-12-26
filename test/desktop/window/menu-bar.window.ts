@@ -46,7 +46,7 @@ test("a run that shows its windows does not show the panel, and never throttles 
   assert.deepEqual(live.unhidden, { visible: false, throttling: false });
 });
 
-test("Electron loads each image at 1x and 2x: templates in black, a dot in its own colour", () => {
+test("Electron loads each image at 1x and 2x: templates in black, a dot and an arc in their own colour", () => {
   const image = (width: number, template: boolean, colours: string[]) => ({
     size: [width, 18],
     scales: [1, 2],
@@ -61,6 +61,12 @@ test("Electron loads each image at 1x and 2x: templates in black, a dot in its o
     "running-dark": image(28, false, ["e9b04f", "ffffff"]),
     "waiting-light": image(28, false, ["000000", "a9321f"]),
     "waiting-dark": image(28, false, ["ee8b7a", "ffffff"]),
+    ...Object.fromEntries(
+      Array.from({ length: 8 }, (_, frame) => [
+        [`working-light-${frame}`, image(28, false, ["000000", "e8a33d"])],
+        [`working-dark-${frame}`, image(28, false, ["e9b04f", "ffffff"])],
+      ]).flat(),
+    ),
   });
 });
 
@@ -77,10 +83,19 @@ test("the Mac's appearance is read at every draw, also one the app was not told 
   assert.deepEqual(live.unsaid, { before: "waiting-dark", after: "waiting-light" });
 });
 
-test("the item's appearance is the Mac's under a forced theme, and its change is listened to", () => {
+test("the app's item turns while a session works, and stands at its first frame for a lock, a sleep and Reduce Motion", () => {
+  assert.deepEqual(live.turns, {
+    locked: "working-light-0",
+    asleep: "working-light-0",
+    reducedMotion: "working-light-0",
+  });
+});
+
+test("the item's appearance is the Mac's under a forced theme, and its change and the Mac's sleep are listened to", () => {
   assert.deepEqual(live.system, {
     same: true,
     heard: ["AppleInterfaceThemeChangedNotification", "changed"],
+    slept: ["suspended", "resumed"],
   });
 });
 
@@ -191,4 +206,39 @@ test("a real second launch shows a closed main window", async () => {
   assert.match(JSON.stringify(second.result), /another instance holds it/);
   const held = await first.done;
   assert.deepEqual(held.result, { before: false, after: true });
+});
+
+test("the arc turns once a second on one timer, only while it can be seen to", async () => {
+  const run = await runScenario({ name: "menu-bar-turn", options: { pages: pagesOfEveryKind() } });
+  assert.equal(run.exit.code, 0, JSON.stringify(run.result));
+  const light = (frame: number) => `working-light-${frame}`;
+  // After two eighths of a turn, whatever the frame: stopped at the first one with no image more, then turning again from it.
+  const stopped = { image: light(0), next: Array(3).fill(`0 ${light(0)}`) };
+  const condition = { ...stopped, ended: light(0), turns: `1 ${light(1)}` };
+  assert.deepEqual(run.result, {
+    before: { image: "offlineTemplate", next: "0 offlineTemplate" },
+    start: {
+      image: light(0),
+      turn: [1, 2, 3, 4, 5, 6, 7, 0, 1].map((frame) => `1 ${light(frame)}`),
+    },
+    again: { image: light(1), next: `1 ${light(2)}` },
+    dark: { image: "working-dark-2", next: "1 working-dark-3" },
+    conditions: {
+      locked: condition,
+      typed: condition,
+      asleep: condition,
+      reducedMotion: condition,
+      // The other face's own image in place of the first frame.
+      otherFace: {
+        ...condition,
+        image: "waiting-light",
+        next: Array(3).fill("0 waiting-light"),
+      },
+    },
+    unsaid: [`1 ${light(0)}`, `0 ${light(0)}`, `0 ${light(0)}`],
+    gone: { destroyed: true, drawn: 0 },
+    back: { image: light(0), next: `1 ${light(1)}` },
+    quitting: stopped,
+    after: stopped,
+  });
 });

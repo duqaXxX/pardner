@@ -3,35 +3,16 @@
  * windows with the item replaced by `tray.ts`'s. The panel is shown transparent and without the
  * keys, so that the run takes nothing from the Mac's owner.
  */
-import { join } from "node:path";
-import { app, BrowserWindow, nativeImage, nativeTheme, screen, systemPreferences } from "electron";
+import { app, BrowserWindow, nativeTheme, powerMonitor, screen, systemPreferences } from "electron";
 import { WINDOWS } from "../../../../app/host-interface.ts";
 import type { Running } from "../../../../desktop/main/app.ts";
-import { MAC_APPEARANCE } from "../../../../desktop/main/os/menu-bar.ts";
+import { MAC_APPEARANCE, MAC_POWER } from "../../../../desktop/main/os/menu-bar.ts";
 import { createWindow } from "../../../../desktop/main/window.ts";
 import { createWindows } from "../../../../desktop/main/windows.ts";
 import { pairWindows, watchStub } from "../app-windows.ts";
-import { mac, trays } from "../tray.ts";
+import { load, NAMES, nameOf } from "../menu-images.ts";
+import { mac, power, trays } from "../tray.ts";
 import { waitFor } from "../wait.ts";
-
-const IMAGES = join(import.meta.dirname, "..", "..", "..", "..", "desktop", "build", "menu-bar");
-const NAMES = [
-  "offlineTemplate",
-  "idleTemplate",
-  "running-light",
-  "running-dark",
-  "waiting-light",
-  "waiting-dark",
-] as const;
-const load = (name: string) => nativeImage.createFromPath(join(IMAGES, `${name}.png`));
-
-/** The committed image `image` is, by its pixels at both scales. */
-const nameOf = (image: Electron.NativeImage) =>
-  NAMES.find((name) =>
-    [1, 2].every(
-      (scaleFactor) => load(name).toDataURL({ scaleFactor }) === image.toDataURL({ scaleFactor }),
-    ),
-  ) ?? "none";
 
 /** What Electron loads of an image: its size in points, its scales, whether it is a template, its colours. */
 const read = (name: string) => {
@@ -115,6 +96,39 @@ export default async function (running: Running) {
   mac.dark = false;
   const unsaid = { before: looks().image, after: (await tell("waiting", 3)).image };
 
+  // The app's own item turns on the real clock, and stops for the lock and the sleep the app hears.
+  const turned = () => waitFor("the arc's fourth frame", () => looks().image === "working-light-3");
+  const stoppedBy = async (stop: () => void, end: () => void) => {
+    await turned();
+    stop();
+    const still = looks().image;
+    end();
+    return still;
+  };
+  await tell("working", 0);
+  const turns = {
+    locked: await stoppedBy(
+      () => powerMonitor.emit("lock-screen"),
+      () => powerMonitor.emit("unlock-screen"),
+    ),
+    asleep: await stoppedBy(
+      () => power.suspend(),
+      () => power.resume(),
+    ),
+    reducedMotion: await stoppedBy(
+      () => {
+        mac.reducedMotion = true;
+        mac.changed();
+      },
+      () => {
+        mac.reducedMotion = false;
+        mac.changed();
+      },
+    ),
+  };
+  await turned();
+  await tell("waiting", 3);
+
   // What the product reads is the Mac's own, whatever theme the app is under.
   const underTheme = (theme: "light" | "dark") => {
     nativeTheme.themeSource = theme;
@@ -132,7 +146,14 @@ export default async function (running: Running) {
   };
   MAC_APPEARANCE.watch(() => heard.push("changed"));
   systemPreferences.subscribeNotification = subscribe;
-  const system = { same: underLight === underDark, heard };
+  const slept: string[] = [];
+  MAC_POWER.watch(
+    () => slept.push("suspended"),
+    () => slept.push("resumed"),
+  );
+  powerMonitor.emit("suspend");
+  powerMonitor.emit("resume");
+  const system = { same: underLight === underDark, heard, slept };
 
   // From here the panel can be shown: transparent, and without the keys.
   panel.setOpacity(0);
@@ -307,6 +328,7 @@ export default async function (running: Running) {
     faces,
     dark,
     unsaid,
+    turns,
     system,
     lightAgain,
     toggles,

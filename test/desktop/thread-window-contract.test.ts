@@ -212,7 +212,7 @@ test("a thread's window touches no channel and no section, and sends no set-up, 
   }
 });
 
-test("a thread's page reports its tab's title and mark, and no other kind may", () => {
+test("a thread's page reports its tab's title, mark, work and status, and no other kind may", () => {
   const request = REQUESTS["tabs:report"];
   assert.deepEqual([request.to, request.as], ["main", "reportTab"]);
   for (const kind of KINDS)
@@ -230,12 +230,20 @@ test("a thread's page reports its tab's title and mark, and no other kind may", 
     { title: "go", mark: true },
     { title: "t".repeat(1001), mark: "waiting" },
     { title: "go", mark: "unread", more: 1 },
+    { title: "go", work: "waiting" },
+    { title: "go", work: true },
+    { title: "go", status: "active" },
+    { title: "go", status: "To verify" },
   ])
     assert.equal(request.arg.is(bad), false, JSON.stringify(bad));
   for (const good of [
     { title: "go" },
     { title: "go", mark: "unread" },
     { title: "t".repeat(1000), mark: "waiting" },
+    { title: "go", work: "running" },
+    { title: "go", work: "still", status: "verify" },
+    { title: "go", mark: "unread", status: "publish" },
+    { title: "go", status: "done" },
   ])
     assert.equal(request.arg.is(good), true, JSON.stringify(good));
 });

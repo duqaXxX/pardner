@@ -79,7 +79,7 @@ export function ChannelScreen({ phone, channel }: { phone: Phone; channel: Hex }
     phone.link.subscribe,
     () => phone.link.get().channels?.outboxes[channel],
   );
-  const keys = unreadThreads(reading, channel, phone.marks);
+  const keys = unreadThreads(reading, channel, phone.marks, outbox);
   const unread = useMemo(() => new Set(keys.split(",")), [keys]);
   const filters = useSyncExternalStore(phone.filters.subscribe, phone.filters.get);
   const shown = shownStates(filters, channel);

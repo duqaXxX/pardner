@@ -6,10 +6,10 @@
  * attribute values.
  */
 import { type ReactNode, useSyncExternalStore } from "react";
-import type { Attention, HostApi, MenuItem } from "../../host-interface.ts";
+import type { Attention, HostApi, MenuItem, Work } from "../../host-interface.ts";
 import { PanelHead } from "../panels/column/head.tsx";
 import { Button } from "../shared/components/button.tsx";
-import { Dot } from "../shared/components/dot.tsx";
+import { ThreadSign } from "../shared/components/thread-sign.tsx";
 import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
 import { Cross, Ellipsis, Search } from "../shared/icons.tsx";
@@ -183,6 +183,7 @@ export function ThreadHead({
   search,
   caption,
   attention,
+  work,
   grip,
   agent,
 }: {
@@ -212,8 +213,12 @@ export function ThreadHead({
   search?: { open: boolean; onSearch(): void };
   /** The channel and bot, a lighter line after the title: a thread's own window names them, which its title bar no longer does. */
   caption?: string | undefined;
-  /** A dot before the title, where the window's own title no longer shows the mark: the thread waits for the owner, or holds a reply not read. */
+  /**
+   * The sign before the title, where the window's own title no longer shows the mark: the thread waits for the owner, works (`work`), or
+   * holds a reply not read. Given by a thread's own window alone.
+   */
   attention?: Attention | undefined;
+  work?: Work | undefined;
   /** What the window drags the thread by, before the title: given by a thread's own window alone, which has no strip while it holds one thread. */
   grip?: ReactNode;
   /** While an agent is shown in the thread's place: its title and data line, drawn in place of the thread's title and session line. */
@@ -307,9 +312,7 @@ export function ThreadHead({
       <div className="pd-thread-title-row">
         {grip}
         {/* An agent's view marks the way back and says of a wait itself. */}
-        {attention !== undefined && !agent && (
-          <Dot waiting={attention === "waiting"} label="Needs your attention" />
-        )}
+        {!agent && <ThreadSign mark={attention} work={work} />}
         {heading}
         {caption && (
           <span className="pd-thread-caption">

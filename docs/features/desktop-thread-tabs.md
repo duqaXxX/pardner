@@ -15,10 +15,10 @@ The functions of this page:
 
 ## The Electron app shows several threads as tabs of one window
 
-- Test suite: `test/desktop/window/thread-tabs.window.ts`, `test/desktop/window/thread-strip.window.ts`, `test/desktop/window/thread-restore.window.ts`, `test/desktop/tab-groups.test.ts`, `test/desktop/thread-frame.test.ts`
+- Test suite: `test/desktop/window/thread-tabs.window.ts`, `test/desktop/window/thread-strip.window.ts`, `test/desktop/window/thread-restore.window.ts`, `test/desktop/tab-groups.test.ts`, `test/desktop/thread-frame.test.ts`, `test/desktop/thread-window-mark.test.ts`, `test/desktop/window/thread-page.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: not run yet: drag a tab along its strip, onto another thread window's strip and its head, and out onto the desktop; try the same with a window of one tab; look at the strip in the light and the dark theme with two, five and eight tabs, and at the button that lists the tabs out of view; see the blue and the red dot on a tab, and none while a turn runs
+- By hand: not run yet: drag a tab along its strip, onto another thread window's strip and its head, and out onto the desktop; try the same with a window of one tab; look at the strip in the light and the dark theme with two, five and eight tabs, and at the button that lists the tabs out of view; see on a tab the red dot, the arc turning while a turn runs and still with the bot offline, the blue dot and each of the three status icons
 
 ### Details
 
@@ -30,14 +30,28 @@ The functions of this page:
   a step darker than the page in both themes. The other tabs have a muted title, a thin line between them and a fill under the
   pointer. A tab is at most 250 points wide, however much room the strip has, and a longer title is cut at its end; when the
   tabs do not fit they all give way alike down to 180 points. A title has 24 points before it and its `×` a room of 38 after it. A `×` shows on the shown tab and on the tab under the pointer.
-- A dot shows before the title of a tab and of a window's head: blue when the thread holds a reply you have not read once its
-  turn is over, red while a request waits for your answer. They are the dots of the channel and of the sessions board, which
-  the tab asks for through the same function, so a turn still running shows none. A window you are looking at (its tab shown,
-  the window in front and not minimised) reads each reply as it arrives and shows no blue dot. The window's title carries a `●`
-  for either kind, which the Window menu and Mission Control show.
+- A tab shows one sign before its title, the first of these that applies:
+
+  | Sign | When |
+  |---|---|
+  | Red dot | A request waits for your answer |
+  | The arc of the sessions board | The thread works: turning while a turn or a background task runs, still while a prompt is queued or the bot is offline, and always under Reduce Motion |
+  | Blue dot | A reply you have not read, once the turn is over |
+  | Icon of the status, in its colour | An eye for `To verify`, an arrow for `To publish`, a tick for `Done` |
+
+  An `Active` thread at rest shows none, and so does one whose status this Mac cannot read. The tooltip of a tab adds the
+  status word to its title. A window you are looking at (its tab shown, the window in front and not minimised) reads each
+  reply as it arrives and shows no blue dot. A [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done)
+  you picked while the link was down counts at once.
+- The window's title carries a `●` for a waiting request or an unread reply, which the Window menu and Mission Control show.
+  The arc and the status add nothing to it.
+- The head of a thread's own window, with one tab or more, shows the same red dot, arc or blue dot before its title; the
+  status is its tag there. While an agent is shown in the thread's place, the head shows none of them. The dots are those of
+  the channel and of the sessions board.
 - When the tabs do not fit, the strip draws no scrollbar. A button at its end, with the three lines of a menu, lists the tabs out
-  of view in the system's menu, a `●` before the ones that need you, and shows a blue or a red dot of its own for the most
-  urgent of them. Choosing one shows it. The menu lists at most 20 tabs and cuts a title at 80 characters. The trackpad and the
+  of view in the system's menu, a `●` before the ones that need you and the status word after a title, and shows a blue or a
+  red dot of its own for the most urgent of them. Choosing one shows it. The menu lists at most 20 tabs and cuts a title so
+  that an entry stays within 80 characters. The trackpad and the
   wheel still move the tabs sideways, and the shown tab is kept in view. A click shows a tab, and its `×` closes it as the red
   button does; after a click the keys stay with the thread, so you go on typing in it. The strip's own keys (the arrow keys, Home
   and End to move the focus along the tabs, Return and Space to show the one in focus) are for assistive technology such as

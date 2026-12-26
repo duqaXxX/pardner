@@ -15,7 +15,7 @@ import { app, BrowserWindow, webContents } from "electron";
 import { type Options, start } from "../../../desktop/main/app.ts";
 import { beforeLimitMs, capture } from "./capture.ts";
 import { fakeNotifications, type Seed } from "./notification.ts";
-import { fakeAppearance, fakeTray } from "./tray.ts";
+import { fakeAppearance, fakePower, fakeTray } from "./tray.ts";
 
 const run: {
   options: Options;
@@ -93,6 +93,7 @@ start({
   temp,
   tray: fakeTray,
   macAppearance: fakeAppearance,
+  macPower: fakePower,
   notifications: fakeNotifications(seed),
   // A run asks GitHub for no update, whatever keys the app carries.
   updateKeys: [],

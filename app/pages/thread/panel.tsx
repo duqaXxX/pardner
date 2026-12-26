@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Attention } from "../../host-interface.ts";
+import type { Attention, Work } from "../../host-interface.ts";
 import type { Stopper } from "../composer/view/composers.ts";
 import type { OpenAgent } from "../panels/agent/content.ts";
 import {
@@ -46,6 +46,7 @@ export function ThreadPanel({
   selector,
   caption,
   attention,
+  work,
   grip,
   composer,
   stop,
@@ -75,8 +76,9 @@ export function ThreadPanel({
   selector?: ReactNode;
   /** The head's channel and bot, given by a thread's own window alone. */
   caption?: string;
-  /** The head's dot for a thread that needs the owner, given by a thread's own window alone. */
+  /** The head's sign for a thread that needs the owner or works, given by a thread's own window alone. */
   attention?: Attention;
+  work?: Work;
   /** What the window drags the thread by, before the title, given by a thread's own window alone. */
   grip?: ReactNode;
   /** Under the activity row (the composer's, P7). */
@@ -168,6 +170,7 @@ export function ThreadPanel({
         selector={selector}
         caption={caption}
         attention={attention}
+        work={work}
         grip={grip}
         {...(search && { search: { open: search.open, onSearch: search.onSearch } })}
         {...(top &&
@@ -178,7 +181,7 @@ export function ThreadPanel({
                   key={`title ${level}`}
                   content={top}
                   reading={reading}
-                  marks={agents.marks}
+                  agents={agents}
                   onBack={back}
                   onKeyDown={onEscape}
                 />

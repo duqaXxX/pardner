@@ -6,7 +6,8 @@
  *
  * A face with no dot is a template image (its name ends in `Template`), which macOS draws in the
  * menu bar's own colour. A dot keeps its own colour only in an image that is no template, so a face
- * with a dot has a black mascot for a light bar and a white one for a dark bar (design D6).
+ * with a dot has a black mascot for a light bar and a white one for a dark bar (design D6). The
+ * working face has the running one's dot as an arc, one image for each frame of its turn.
  *
  * A failure, and a run with no end within `LIMIT_MS`, ends the process with a line and code 1.
  */
@@ -15,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow } from "electron";
 import { BAND, BUBBLE, HAT } from "../../app/pages/shared/logo-paths.ts";
+import { WORKING_FRAMES } from "../main/os/menu-bar-look.ts";
 
 const OUT = join(import.meta.dirname, "menu-bar");
 const LIMIT_MS = 60_000;
@@ -24,15 +26,32 @@ interface Drawing {
   face: "closed" | "dots" | "open";
   ink: string;
   dot?: string;
+  /** The dot drawn as an arc, turned this part of a full turn. */
+  turn?: number;
   /** Not connected is the idle face at 0.4. */
   dimmed?: boolean;
 }
 
+// The two looks of a bar: the mascot's ink and the amber of work on it.
+const LOOKS = [
+  { look: "light", ink: "#000000", amber: "#E8A33D" },
+  { look: "dark", ink: "#FFFFFF", amber: "#E9B04F" },
+];
+
 const DRAWINGS: Drawing[] = [
   { name: "offlineTemplate", face: "closed", ink: "#000000", dimmed: true },
   { name: "idleTemplate", face: "closed", ink: "#000000" },
-  { name: "running-light", face: "dots", ink: "#000000", dot: "#E8A33D" },
-  { name: "running-dark", face: "dots", ink: "#FFFFFF", dot: "#E9B04F" },
+  ...LOOKS.flatMap(({ look, ink, amber }): Drawing[] => {
+    const running: Drawing = { name: `running-${look}`, face: "dots", ink, dot: amber };
+    return [
+      running,
+      ...Array.from({ length: WORKING_FRAMES }, (_, at) => ({
+        ...running,
+        name: `working-${look}-${at}`,
+        turn: at / WORKING_FRAMES,
+      })),
+    ];
+  }),
   { name: "waiting-light", face: "open", ink: "#000000", dot: "#A9321F" },
   { name: "waiting-dark", face: "open", ink: "#FFFFFF", dot: "#EE8B7A" },
 ];

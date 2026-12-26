@@ -24,6 +24,7 @@ import {
 } from "react";
 import type { Stopper } from "../../composer/view/composers.ts";
 import { StopButton } from "../../composer/view/stop-button.tsx";
+import { Arc } from "../../shared/components/arc.tsx";
 import { Dot } from "../../shared/components/dot.tsx";
 import { Clock, Close, Dash } from "../../shared/icons.tsx";
 import { cardState } from "../cards/state.ts";
@@ -33,7 +34,7 @@ import { DetailWords } from "./detail.tsx";
 import { Peeked, usePeek } from "./peek.tsx";
 import "./row.css";
 import { RowBot } from "./heading.tsx";
-import { type Chip, detailWords, isAtRest, isPill, type Row } from "./rows.ts";
+import { type Chip, detailWords, isAtRest, isPill, type Row, workOf } from "./rows.ts";
 import { useTimeWords } from "./sessions.ts";
 
 /** What the page names of a row: the channel's `#name`, the bot's name and the sections the channel sits in. */
@@ -103,7 +104,7 @@ function Icon({ chip, unread }: { chip: Chip; unread: boolean }) {
     case "Running":
     case "Bot offline":
     case "Queued":
-      return <span className="pd-board-spin" data-still={chip !== "Running" || undefined} />;
+      return <Arc work={workOf(chip)} />;
     case "Ended":
       // The dot alone: the words are the title button's, which is where a screen reader goes.
       return <span className="pd-board-icon">{unread && <Dot />}</span>;

@@ -2,13 +2,14 @@
  * The menu bar item and its panel (P10 design 4.1, 4.7). The panel's window is made hidden at the
  * app's start and kept until it quits, with the item or without it: its page holds the model of the
  * icon's count and of the notifications. So its close only hides it, and a page whose process is
- * gone is loaded again.
+ * gone is loaded again. While a session works the item's arc turns, on a timer this file alone owns.
  */
 import { join } from "node:path";
 import {
   type BrowserWindow,
   type NativeImage,
   nativeImage,
+  powerMonitor,
   type Rectangle,
   screen,
   systemPreferences,
@@ -16,10 +17,19 @@ import {
 } from "electron";
 import { WINDOWS } from "../../../app/host-interface.ts";
 import { logNotLoaded } from "../window.ts";
-import { imageName, type PanelState, panelPlace, titleOf } from "./menu-bar-look.ts";
+import type { createLock } from "./gate.ts";
+import {
+  imageName,
+  type PanelState,
+  panelPlace,
+  titleOf,
+  WORKING_FRAMES,
+} from "./menu-bar-look.ts";
 
 /** The committed images, at the same place from here in a development run and in the pack. */
 const IMAGES = join(import.meta.dirname, "..", "..", "build", "menu-bar");
+/** One turn of the arc a second, as the panel's (`pd-board-turn`). */
+const FRAME_MS = 1000 / WORKING_FRAMES;
 
 /** What the item needs of Electron's `Tray`: a test run gives one that puts nothing in the Mac's menu bar. */
 export interface TrayItem {
@@ -31,9 +41,11 @@ export interface TrayItem {
   destroy(): void;
 }
 
-/** The Mac's own appearance, which the images with a dot follow: a test run gives one it can turn. */
+/** The Mac's own appearance, which the images with a dot or an arc follow: a test run gives one it can turn. */
 export interface MacAppearance {
   dark(): boolean;
+  /** Reduce Motion, under which the arc stands still. */
+  reducedMotion(): boolean;
   /** Calls `changed` when macOS says it has changed. */
   watch(changed: () => void): void;
 }
@@ -42,10 +54,23 @@ export interface MacAppearance {
 // default stays the Mac's (read on Electron 45.6.1, 2026-12-11).
 export const MAC_APPEARANCE: MacAppearance = {
   dark: () => systemPreferences.getUserDefault("AppleInterfaceStyle", "string") === "Dark",
+  reducedMotion: () => systemPreferences.getAnimationSettings().prefersReducedMotion,
   watch: (changed) => {
     systemPreferences.subscribeNotification("AppleInterfaceThemeChangedNotification", () =>
       changed(),
     );
+  },
+};
+
+/** The Mac's sleep, through which the arc stands still: a test run gives one it can say. */
+export interface MacPower {
+  watch(suspended: () => void, resumed: () => void): void;
+}
+
+export const MAC_POWER: MacPower = {
+  watch: (suspended, resumed) => {
+    powerMonitor.on("suspend", suspended);
+    powerMonitor.on("resume", resumed);
   },
 };
 
@@ -62,24 +87,69 @@ export interface MenuBar {
 }
 
 export function createMenuBar(
+  lock: Pick<ReturnType<typeof createLock>, "get" | "watch">,
   tray: (image: NativeImage) => TrayItem = (image) => new Tray(image),
   mac: MacAppearance = MAC_APPEARANCE,
+  power: MacPower = MAC_POWER,
 ): MenuBar {
   // Until the first `panel:state` nothing is known of the link.
   let state: PanelState = { face: "offline", waiting: 0, canCreate: false };
   let item: TrayItem | undefined;
   let panel: BrowserWindow | undefined;
   let quit = false;
+  let asleep = false;
+  let turning: NodeJS.Timeout | undefined;
+  let frame = 0;
+  // The frames of one appearance, read once: the arc asks for one an eighth of a second.
+  let arc: { dark: boolean; frames: NativeImage[] } | undefined;
 
+  const load = (name: string) => nativeImage.createFromPath(join(IMAGES, `${name}.png`));
   // Read at every draw: macOS may hold its notification of a change while the app is not active.
-  const image = () =>
-    nativeImage.createFromPath(join(IMAGES, `${imageName(state.face, mac.dark())}.png`));
-  const draw = () => {
-    item?.setImage(image());
-    item?.setTitle(titleOf(state));
+  const image = () => {
+    const dark = mac.dark();
+    if (state.face !== "working") return load(imageName(state.face, dark));
+    if (arc?.dark !== dark) {
+      const frames = Array.from({ length: WORKING_FRAMES }, (_, at) =>
+        load(imageName("working", dark, at)),
+      );
+      arc = { dark, frames };
+    }
+    return arc.frames[frame] as NativeImage;
   };
-  // The mascot beside a dot is black or white by the Mac's appearance, which may change under it.
+  // The one place the arc's turn starts and stops: it runs only while it can be seen to turn.
+  const draw = () => {
+    const turns =
+      item !== undefined &&
+      state.face === "working" &&
+      lock.get() !== "locked" &&
+      !asleep &&
+      !quit &&
+      !mac.reducedMotion();
+    if (turns) {
+      turning ??= setInterval(() => {
+        frame = (frame + 1) % WORKING_FRAMES;
+        draw();
+      }, FRAME_MS);
+    } else {
+      clearInterval(turning);
+      turning = undefined;
+      frame = 0;
+    }
+    item?.setImage(image());
+  };
+  // The mascot beside a dot or an arc is black or white by the Mac's appearance, which may change under it.
   mac.watch(draw);
+  lock.watch(draw);
+  power.watch(
+    () => {
+      asleep = true;
+      draw();
+    },
+    () => {
+      asleep = false;
+      draw();
+    },
+  );
 
   const hidePanel = () => {
     if (panel !== undefined && !panel.isDestroyed()) panel.hide();
@@ -116,12 +186,14 @@ export function createMenuBar(
     state(next) {
       state = next;
       draw();
+      item?.setTitle(titleOf(state));
     },
     shown(on) {
       if (on === (item !== undefined)) return;
       if (!on) {
         item?.destroy();
         item = undefined;
+        draw();
         hidePanel();
         return;
       }
@@ -130,10 +202,12 @@ export function createMenuBar(
       item.setIgnoreDoubleClickEvents(true);
       item.on("click", toggle);
       item.setTitle(titleOf(state));
+      draw();
     },
     hidePanel,
     quitting() {
       quit = true;
+      draw();
     },
   };
 }

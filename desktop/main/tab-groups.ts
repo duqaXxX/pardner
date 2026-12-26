@@ -1,5 +1,5 @@
 import type { BrowserWindow, WebContents, WebContentsView } from "electron";
-import type { Attention, TabList } from "../../app/host-interface.ts";
+import type { TabList, TabReport } from "../../app/host-interface.ts";
 import type { Router } from "../../app/main/router.ts";
 
 /** `title` led by the dot the Window menu and Mission Control show, when `marked`. */
@@ -19,8 +19,8 @@ interface Tab {
   view: WebContentsView;
   /** The view's contents, kept: a view that has lost its contents answers none. */
   contents: WebContents;
-  title: string | undefined;
-  mark: Attention | undefined;
+  /** None until the page has reported. */
+  reported: TabReport | undefined;
 }
 
 /** A host window and the tabs it holds, in order, with the part of the owner's state that tells a tab is seen (#571, D8). */
@@ -72,8 +72,8 @@ export interface TabGroups {
   shownOf(window: BrowserWindow): number | undefined;
   /** The contents of the tab shown in `window`: where the Edit menu and the keyboard go. */
   contentsOf(window: BrowserWindow): WebContents | undefined;
-  /** The title and the mark a tab's page reports; nothing for an id that is no tab. */
-  report(id: number, title: string, mark: Attention | undefined): void;
+  /** What a tab's page reports of it, all of it each time; nothing for an id that is no tab. */
+  report(id: number, reported: TabReport): void;
   /**
    * The host's `close`: the shown tab ends (`attach`, see `endTab`), unless it is the last one, and the host stays when it holds
    * another tab and the app is not `quitting`. True when the close is to be prevented.
@@ -160,11 +160,7 @@ export function createTabGroups(options: TabGroupsOptions): TabGroups {
   /** The strip of the host, and no other, hears its tabs. */
   const tellTabs = (host: Host) => {
     const list: TabList = {
-      tabs: host.tabs.map(({ id, title, mark }) => ({
-        id,
-        title: title ?? UNTITLED,
-        ...(mark !== undefined && { mark }),
-      })),
+      tabs: host.tabs.map(({ id, reported }) => ({ id, title: UNTITLED, ...reported })),
       shown: host.shown ?? null,
     };
     router.deliverTo(host.strip, "tabs:changed", list);
@@ -173,7 +169,9 @@ export function createTabGroups(options: TabGroupsOptions): TabGroups {
   const retitle = (host: Host) => {
     const tab = shownTab(host);
     if (tab !== undefined && alive(host))
-      host.window.setTitle(markedTitle(tab.title ?? UNTITLED, tab.mark !== undefined));
+      host.window.setTitle(
+        markedTitle(tab.reported?.title ?? UNTITLED, tab.reported?.mark !== undefined),
+      );
   };
   /** Everything a change of the list or of the tab shown changes, except the keys. */
   const refresh = (host: Host) => {
@@ -334,7 +332,7 @@ export function createTabGroups(options: TabGroupsOptions): TabGroups {
       const host = hostFor(window);
       const { webContents } = view;
       const { id } = webContents;
-      const tab: Tab = { id, view, contents: webContents, title: undefined, mark: undefined };
+      const tab: Tab = { id, view, contents: webContents, reported: undefined };
       host.tabs.splice(Math.max(0, Math.min(index, host.tabs.length)), 0, tab);
       host.shown ??= id;
       tabs.set(id, { host, tab });
@@ -369,10 +367,10 @@ export function createTabGroups(options: TabGroupsOptions): TabGroups {
       const host = hosts.get(window);
       return host === undefined ? undefined : shownTab(host)?.contents;
     },
-    report(id, title, mark) {
+    report(id, reported) {
       const found = tabs.get(id);
       if (found === undefined) return;
-      Object.assign(found.tab, { title, mark });
+      found.tab.reported = reported;
       if (found.host.shown === id) retitle(found.host);
       tellTabs(found.host);
     },

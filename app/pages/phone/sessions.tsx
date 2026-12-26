@@ -6,11 +6,11 @@
 import { BoardBlank, NONE_NOTE } from "../requests/board/blank.tsx";
 import { OPEN_GROUPS } from "../requests/board/board.ts";
 import { HeadingWords, RowBot } from "../requests/board/heading.tsx";
-import { detailWords, isBold, isPill, type Row } from "../requests/board/rows.ts";
+import { detailWords, isBold, isPill, type Row, workOf } from "../requests/board/rows.ts";
 import { type Section, useBoard, useListing, useTimeWords } from "../requests/board/sessions.ts";
 import { Counting } from "../shared/components/counting.tsx";
-import { Dot } from "../shared/components/dot.tsx";
 import { Pill } from "../shared/components/pill.tsx";
+import { ThreadSign } from "../shared/components/thread-sign.tsx";
 import { PhoneFold } from "../shared/icons.tsx";
 import { DONE_ROWS } from "../shared/reading/history.ts";
 import { usePresence } from "../shared/use-presence.ts";
@@ -44,21 +44,19 @@ function Time({ row, bot }: { row: Row; bot: string | undefined }) {
   ) : null;
 }
 
-/** A session row's mark: it waits, it runs, or its unread dot. */
+/** A session row's mark: the sign a thread's tab draws, with no status, under the phone's words. */
 export function Mark({ row }: { row: Row }) {
-  if (row.group === "waiting")
-    return (
-      <span className="phone-mark">
-        <Dot waiting label="Waiting for you" />
-      </span>
-    );
-  if (row.group === "running")
-    return (
-      <span className="phone-mark" aria-hidden="true">
-        <span className="pd-spinner" />
-      </span>
-    );
-  return <span className="phone-mark">{row.unread && <Dot label="Unread reply" />}</span>;
+  const waits = row.group === "waiting";
+  const runs = row.group === "running";
+  return (
+    <span className="phone-mark" aria-hidden={runs || undefined}>
+      <ThreadSign
+        mark={waits ? "waiting" : row.unread ? "unread" : undefined}
+        work={runs ? workOf(row.chip) : undefined}
+        words={{ waiting: "Waiting for you", unread: "Unread reply" }}
+      />
+    </span>
+  );
 }
 
 /** One session: its title, its last line and its state, under its channel's heading; `bot` where the heading names none. */

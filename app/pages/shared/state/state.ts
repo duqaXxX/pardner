@@ -17,6 +17,10 @@ export const STATE_WORDS: Readonly<Record<WorkState, string>> = {
   done: "Done",
 };
 
+/** The status that is said of a thread in `state`: none for `active`. The tag's and the tab's. */
+export const saidStatus = (state: WorkState): Exclude<WorkState, "active"> | undefined =>
+  state === "active" ? undefined : state;
+
 /** What the screens show of a thread's status. */
 export interface StateView {
   /** The value shown: `active` for a thread with no state and for one whose state is not known. */

@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import {
   type Binding,
   bindingOf,
@@ -17,7 +18,7 @@ import {
   type Reading,
   senderMayCall,
 } from "../../../app/host-interface.ts";
-import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
+import { fromHex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import { buildRows, rowId } from "../../../app/pages/shared/rows/thread-rows.ts";
 import { markedTitle } from "../../../desktop/main/tab-groups.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
@@ -630,6 +631,79 @@ test("a request waiting for the owner leads the window's title with a dot and sh
   await page.emit("window:seen", true);
   await frames(page);
   assert.equal(await shown(), "● go · #one · alpha");
+  // A request that waits is the one sign: no arc on the head, and no work told of the tab.
+  assert.equal(await count(page, `${HEAD} .pd-board-spin`), 0);
+  assert.deepEqual(await reported(), { title: "go · #one · alpha", mark: "waiting" });
+});
+
+/** The page's last report of its tab, whole. */
+const reported = async () => (await calls(page, "reportTab")).at(-1);
+/** Waits until the last report is `wanted`. */
+async function reports(wanted: object): Promise<void> {
+  const end = Date.now() + 30_000;
+  while (!isDeepStrictEqual(await reported(), wanted)) {
+    if (Date.now() > end) assert.deepEqual(await reported(), wanted);
+    await frames(page);
+  }
+}
+const TAB = { title: "go · #one · alpha" };
+const ROW_ARC = `${HEAD} .pd-thread-title-row > .pd-board-spin`;
+
+test("its tab is told the thread's work and status, and its head shows the board's arc while it works", async () => {
+  // A prompt the bot has started and not answered.
+  const talk = new Talk();
+  await open(talk);
+  await reports({ ...TAB, work: "running" });
+  assert.equal(await count(page, `${ROW_ARC}:not([data-still])`), 1);
+  // The bot goes offline: the arc stands, on the head and in what the tab is told.
+  await page.emit("link:present", []);
+  await reports({ ...TAB, work: "still" });
+  assert.equal(await count(page, `${ROW_ARC}[data-still]`), 1);
+  await page.emit("link:present", [BOT_ID]);
+  await reports({ ...TAB, work: "running" });
+  await arrives(talk, () =>
+    talk.put(
+      11,
+      ALICE,
+      { state: "verify" },
+      { inThread: true, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
+    ),
+  );
+  await reports({ ...TAB, work: "running", status: "verify" });
+  // The head's tag says the status: it draws no icon of it.
+  assert.equal(await count(page, `${HEAD} .pd-state-glyph`), 0);
+  await arrives(talk, () => talk.answer("Done at last."));
+  await reports({ ...TAB, status: "verify" });
+  assert.equal(await count(page, ROW_ARC), 0);
+  assert.equal(await count(page, MARK), 0);
+});
+
+test("a thread set Done while the link is down has no mark on its tab or head", async () => {
+  const talk = new Talk();
+  talk.answer("Done at last.");
+  await load(contentOf(talk));
+  await replay(talk);
+  await reports({ ...TAB, mark: "unread" });
+  await page.emit("link:channels", {
+    outboxes: {
+      [CHANNEL_ID]: [
+        {
+          name: "ab".repeat(16),
+          kind: 11,
+          thread: refOfKey(keyOf(talk.prompt)),
+          re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
+          content: JSON.stringify({ state: "done" }).padEnd(32),
+          state: "waiting",
+          files: [],
+        },
+      ],
+    },
+    faulted: [],
+    unreadable: [],
+    undelivered: {},
+  });
+  await reports({ ...TAB, status: "done" });
+  assert.equal(await count(page, MARK), 0);
 });
 
 test("an unread reply marks the title while the page is not seen, and the dot goes when it is seen", async () => {

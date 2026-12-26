@@ -236,7 +236,8 @@ The functions of this page:
 - A session that neither waits nor runs and is not `Done`, with a reply you have not read, has a blue dot: in the
   mark's place when it ended, before the title when it is marked `Interrupted` or `Not run`. In the dark theme its
   title is also whiter than the others. Setting a session `Done` marks what it holds read on this Mac. Taken back, it shows the dot
-  only for a reply written while it was `Done`.
+  only for a reply written while it was `Done`. A status picked while the link was down counts at
+  once for this dot, in the sidebar, in a channel's list and in a thread's window.
 - A thread is read when the panel draws it, on the sessions board or in a channel, and again at each new reply
   while it stays open. The row of the thread the panel draws shows no dot.
 - This Mac alone remembers what is read: it is not synced, and a mark is kept for 30 days.
