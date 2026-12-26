@@ -24,12 +24,14 @@ import {
   createThreadView,
   createWindow,
   displayOf,
+  type LastPlace,
+  lastPlace,
   logNotLoaded,
   onScreen,
   placeWindow,
   raise,
 } from "./window.ts";
-import type { SavedHost } from "./windows-file.ts";
+import { keptTabs, type SavedHost } from "./windows-file.ts";
 
 /** What the main process follows of the thread windows. */
 export interface ThreadWatch {
@@ -65,15 +67,17 @@ export interface ThreadWindows
    * thread. A thread's page ends its own tab: its window is the host, which a close would take with every other tab.
    */
   closePage(id: number): boolean;
-  /** The owner closes the main window: the open thread windows are kept for the quit and the question, then end, attaching none. */
+  /** The owner closes the main window: the thread windows, open or waiting, are kept for the quit and the question, then end, attaching none. */
   mainClosing(): void;
-  /** The pairing has ended: the list the main window's close kept is dropped. */
-  pairingOver(): void;
+  /** The pairing has ended, or a switch has left the person: the list the main window's close kept is dropped, and what waits. */
+  dropClosed(): void;
+  /** How many thread windows are open. */
+  count(): number;
   /** The threads that have their own window, in the order detached. */
   detached(): DetachedThread[];
   /**
    * The thread windows a quit keeps, in the order opened, each with its normal bounds, its tabs in order and the index of the one shown:
-   * those open now, or those the owner's close of the main window closed (`closed`).
+   * those open now, or those the owner's close of the main window closed (`closed`), and those `restore` holds.
    */
   snapshot(): SavedHost[];
   /** The thread windows the owner's last close of the main window closed, until a thread window opens or `forget`; none else. */
@@ -83,9 +87,11 @@ export interface ThreadWindows
   /**
    * Opens the thread windows saved at a quit: each at its saved bounds, kept on the screens there now (`threadBounds`), else as a new
    * thread window opens; its tabs in order and the saved one shown. A thread open already or listed before is left out, and a window left
-   * with none is not opened. Nothing once a quit is asked.
+   * with none is not opened. Nothing once a quit is asked. It resolves once each window it opened is loaded and, where windows show,
+   * on screen, or gone. With the main window in full screen it makes none and resolves at once: they open when the main window leaves
+   * full screen, the thread it then shows staying in front, and `snapshot` and `mainClosing` keep them until then.
    */
-  restore(hosts: SavedHost[]): void;
+  restore(hosts: SavedHost[]): Promise<void>;
   /**
    * `Arrange Thread Windows` (#571): the open thread windows that are not minimised, in full screen or zoomed, and on the screen of the
    * window in front, are tiled on that screen's work area. The set is read at the press; nothing happens when the tiles do not fit.
@@ -121,9 +127,12 @@ export function createThreadWindows(options: {
   size(): { width: number; height: number };
   /** Shows the thread beside in the main window. */
   toMain(thread: DetachedThread): void;
+  /** The thread the main window's page last said it draws, or none. */
+  mainShows(): DetachedThread | undefined;
   quitting(): boolean;
 }): ThreadWindows {
-  const { hidden, router, pages, watch, main, ofPairing, size, toMain, quitting } = options;
+  const { hidden, router, pages, watch, main, ofPairing, size, toMain, mainShows, quitting } =
+    options;
   // The detached set, by the id of the thread's page (its view's `webContents.id`) in the order detached. A thread is known by
   // `placeKey`; the host of its page is `pages`' to say.
   const threads = new Map<number, DetachedThread>();
@@ -132,9 +141,20 @@ export function createThreadWindows(options: {
   // The thread page the owner focused last, by id, and the normal bounds of the last window closed, kept while the app runs (#571, D3).
   let focused: number | undefined;
   let remembered: Rectangle | undefined;
+  /** Where each host last stood neither zoomed, in full screen nor in the Dock: kept where the app puts it, and heard after that. */
+  const placed = new WeakMap<BrowserWindow, LastPlace>();
+  /** The place a host goes back to from a zoom, a full screen or the Dock. */
+  const placeOf = (window: BrowserWindow) =>
+    (window.isNormal() ? undefined : placed.get(window)?.get()) ?? window.getNormalBounds();
   // The thread windows the owner's close of the main window closed, kept for the quit's save and the question of the main window made
   // again, while no thread window opens that changes them and the pairing holds.
   let closedWith: SavedHost[] | undefined;
+  /** Saved windows that wait for the main window to leave full screen: one shown while it is there goes full screen itself. */
+  let waiting: SavedHost[] = [];
+  /** The main windows whose leave is listened for. One closed in full screen never leaves it, and the next one is listened to anew. */
+  const awaited = new WeakSet<BrowserWindow>();
+  /** How often every thread window has been ended at once: by the main window's close, a switch away or the end of the pairing. */
+  let endings = 0;
 
   /** The host of a thread of the set. Each has one to say: a thread is released before its page is over. */
   const windowOf = (id: number) => pages.windowOf(id) as BrowserWindow;
@@ -144,7 +164,7 @@ export function createThreadWindows(options: {
 
   /**
    * The normal bounds of the thread window the owner focused last, else of the newest in the set; a window that is closing has none.
-   * `getNormalBounds`, not `getBounds`: a zoomed or full-screen window's are its screen's.
+   * `placeOf`, not `getBounds`: a zoomed or full-screen window's are its screen's.
    */
   const referenceBounds = () => {
     const last = focused === undefined ? undefined : windowOf(focused);
@@ -152,17 +172,17 @@ export function createThreadWindows(options: {
       last !== undefined && !last.isDestroyed()
         ? last
         : [...threads.keys()].map(windowOf).findLast((window) => !window.isDestroyed());
-    return reference?.getNormalBounds();
+    return reference === undefined ? undefined : placeOf(reference);
   };
 
   /**
-   * A thread's window takes the screen and size of the thread window used last, or of the one closed last, except that a zoomed one used
-   * last gives its screen alone and a zoomed one closed last gives nothing (`threadBounds`). With none to follow it is placed by
-   * `anchor`, as any window (`placeWindow`).
+   * A thread's window takes the screen and size of the thread window used last, or of the one closed last, except that one used last
+   * that fills its screen gives its screen alone and such a one closed last gives nothing (`threadBounds`). With none to follow it is
+   * placed by `anchor`, as any window (`placeWindow`).
    */
   const placeOnScreen = (window: BrowserWindow, anchor: BrowserWindow | undefined) => {
-    // A thread's window follows the one the owner placed last (#571); with none to follow it is placed as any other. A zoomed reference
-    // gives its screen alone: the window opens there at the default size, placed as the old path places it.
+    // A thread's window follows the one the owner placed last (#571); with none to follow it is placed as any other. A reference that
+    // fills its screen gives its screen alone: the window opens there at the default size, placed as the old path places it.
     const displays = screen.getAllDisplays();
     const areas = displays.map((display) => display.workArea);
     const follow = threadBounds({ reference: referenceBounds(), remembered, areas });
@@ -242,20 +262,34 @@ export function createThreadWindows(options: {
   /** Whether a close the owner asks of a tab sends its thread back to the main window: the main window is open or minimised. */
   const canAttach = () => mainThere() !== undefined;
 
-  /** What a thread's host needs beside any other window: the ends and the focus of its window. */
+  /** What a thread's host needs beside any other window: the ends, the focus and the last place of its window. */
   const hookHost = (window: BrowserWindow) => {
     // The red button and Command-W, which attach with the main window open or minimised. A `destroy` sends no `close`, and the page's
     // own close has left the set before this hears it.
     window.on("close", (event) => {
       const prevented = groups.closing(window, canAttach(), quitting());
       if (prevented) event.preventDefault();
-      else remembered = window.getNormalBounds();
+      else remembered = placeOf(window);
     });
     // The reference of the next one (#571). A window being closed is focused again by macOS after its tab left the set: it is not kept.
     window.on("focus", () => {
       const shown = groups.shownOf(window);
       if (shown !== undefined && threads.has(shown)) focused = shown;
     });
+    // `resized` comes once a change of size has ended, and `resize` is not heard: the frames of a zoom's animation say the window is
+    // normal. `moved` is `move` on macOS, so it may be a frame that a later event corrects. On the way out of full screen the first
+    // `resized` says normal too, of a window still at its zoomed size: nothing is kept until it has left.
+    let filling = false;
+    window.on("enter-full-screen", () => {
+      filling = true;
+    });
+    window.on("leave-full-screen", () => {
+      filling = false;
+    });
+    placed.set(
+      window,
+      lastPlace(window, ["moved", "resized"], () => !filling && window.isNormal()),
+    );
   };
 
   /** A tab moved to another host: the pages and the menu hold the new one. */
@@ -286,12 +320,24 @@ export function createThreadWindows(options: {
   const logNoThreadWindow = logNotLoaded("a thread window");
 
   /**
+   * A window shows when it is ready, which may be after its pages have loaded, and takes the front then: its own listener of
+   * `ready-to-show` (`window.ts`) was added first. Not `show`, which macOS tells by occlusion and a covered window never has.
+   */
+  const onScreenOrGone = (window: BrowserWindow): Promise<void> | undefined =>
+    hidden || window.isDestroyed() || window.isVisible()
+      ? undefined
+      : new Promise((resolve) => {
+          window.once("ready-to-show", () => resolve());
+          window.once("closed", () => resolve());
+        });
+
+  /**
    * A new host for a tab that leaves `from`, the size of `from`: where the tab was released, kept whole on that screen (centred on the
    * point, the height cut to the screen's), or, with no point, beside `from` as the next window of its kind opens. It holds no tab yet.
    * `from` may be zoomed or full screen: its normal bounds are followed, as `referenceBounds` follows them.
    */
   const openHost = (from: BrowserWindow, at?: { x: number; y: number }): BrowserWindow => {
-    const bounds = from.getNormalBounds();
+    const bounds = placeOf(from);
     const { window, loaded } = makeHost({ width: bounds.width, height: bounds.height });
     const [wide = 0, high = 0] = window.getSize();
     const area = (
@@ -306,6 +352,8 @@ export function createThreadWindows(options: {
       const { x, y } = cascadeFrom(bounds, [wide, cut], area);
       window.setPosition(x, y);
     }
+    // A call of the app that changes the size sends neither `moved` nor `resized`.
+    placed.get(window)?.keep();
     newest.add(window);
     loadedOrGone(window, [loaded]).catch(logNoThreadWindow);
     return window;
@@ -336,6 +384,7 @@ export function createThreadWindows(options: {
       if (beside !== undefined) window.setSize(window.getSize()[0] ?? 0, beside.getSize()[1] ?? 0);
       placeOnScreen(window, anchorOf(from));
     }
+    placed.get(window)?.keep();
     newest.add(window);
     return made;
   };
@@ -367,11 +416,21 @@ export function createThreadWindows(options: {
     groups.contentsOf(window)?.focus();
   };
 
+  const raiseLive = (thread: DetachedThread) => {
+    const id = liveThread(placeKey(thread));
+    const own = id === undefined ? undefined : groups.hostOf(id);
+    if (id === undefined || own === undefined) return undefined;
+    raiseThread(own, id);
+    return own;
+  };
+
   const open = async (
     content: Extract<Content, { kind: "thread" }>,
     held: Held | undefined,
     from: number | undefined,
   ): Promise<BrowserWindow> => {
+    // Opened by hand, it waits no longer: closing its window does not bring it back.
+    waiting = unopened(waiting, new Set([placeKey(content)]));
     const again = liveThread(placeKey(content));
     const have = again === undefined ? undefined : groups.hostOf(again);
     if (again !== undefined && have !== undefined) {
@@ -403,7 +462,10 @@ export function createThreadWindows(options: {
     // By where each is now, so that windows already placed keep their tiles.
     const at = new Map(set.map((window) => [window, window.getBounds()]));
     const ordered = inTileOrder(set, (window) => at.get(window) as Rectangle);
-    for (const [i, window] of ordered.entries()) window.setBounds(tiles[i] as Rectangle);
+    for (const [i, window] of ordered.entries()) {
+      window.setBounds(tiles[i] as Rectangle);
+      placed.get(window)?.keep();
+    }
   };
 
   /**
@@ -423,7 +485,7 @@ export function createThreadWindows(options: {
     groups.mergeAll(into);
   };
 
-  // `getNormalBounds`, as `referenceBounds` reads: a zoomed or full-screen window's own are its screen's.
+  // `placeOf`, as `referenceBounds` reads: a zoomed or full-screen window's own are its screen's.
   const openHosts = (): SavedHost[] =>
     hostsOf().flatMap((window) => {
       // A tab with no thread in the set is not saved.
@@ -437,52 +499,84 @@ export function createThreadWindows(options: {
         held.findIndex(({ id }) => id === groups.shownOf(window)),
       );
       const tabs = held.map(({ channel, thread }) => ({ channel, thread }));
-      return [{ bounds: window.getNormalBounds(), shown, tabs }];
+      return [{ bounds: placeOf(window), shown, tabs }];
     });
+  /** `hosts` without the threads open, in `taken` or met earlier in them. */
+  const unopened = (hosts: SavedHost[], taken = new Set<string>()): SavedHost[] =>
+    keptTabs(hosts, (thread) => {
+      const key = placeKey(thread);
+      if (taken.has(key) || liveThread(key) !== undefined) return false;
+      taken.add(key);
+      return true;
+    });
+  /** `hosts` and what waits beside them: what a quit, a switch or a close of the main window keeps. */
+  const withWaiting = (hosts: SavedHost[]) => [
+    ...hosts,
+    ...unopened(waiting, new Set(hosts.flatMap(({ tabs }) => tabs.map(placeKey)))),
+  ];
   // A thread window opened since the main window's close has cleared the list: none is open while it is kept.
-  const snapshot = () => closedWith ?? openHosts();
+  const snapshot = () => withWaiting(closedWith ?? openHosts());
   const closed = () => closedWith ?? [];
   const forget = (hosts: SavedHost[]) => {
     if (closedWith === hosts) closedWith = undefined;
   };
 
-  const restore = (hosts: SavedHost[]) => {
+  const build = async (hosts: SavedHost[]) => {
     if (quitting()) return;
+    const up: Promise<void>[] = [];
     const areas = screen.getAllDisplays().map((display) => display.workArea);
-    // One view a thread: one open already, or met earlier in this call, is left out, and a window left with none is not built.
-    const seen = new Set<string>();
-    for (const saved of hosts) {
-      const kept = saved.tabs.flatMap((thread, index) => {
-        const key = placeKey(thread);
-        if (seen.has(key) || liveThread(key) !== undefined) return [];
-        seen.add(key);
-        return [{ content: { kind: "thread" as const, ...thread }, index }];
-      });
-      if (kept.length === 0) continue;
+    // One view a thread.
+    for (const saved of unopened(hosts)) {
       const { window, loaded } = newHost(
         undefined,
         threadBounds({ remembered: saved.bounds, areas })?.bounds,
       );
-      const tabs = kept.map(({ content, index }, at) => ({
-        index,
-        ...addTab(window, content, at),
-      }));
-      // A shown tab that was left out leaves the first one shown.
-      const shown = tabs.find(({ index }) => index === saved.shown)?.id;
+      const tabs = saved.tabs.map((thread, at) =>
+        addTab(window, { kind: "thread", ...thread }, at),
+      );
+      const shown = tabs[saved.shown]?.id;
       if (shown !== undefined) groups.show(shown);
-      loadedOrGone(window, [loaded, ...tabs.map((tab) => tab.loaded)]).catch(logNoThreadWindow);
+      up.push(
+        loadedOrGone(window, [loaded, ...tabs.map((tab) => tab.loaded)])
+          .then(() => onScreenOrGone(window))
+          .catch(logNoThreadWindow),
+      );
     }
+    await Promise.all(up);
+  };
+
+  /**
+   * Opens what waited, as `main` has left full screen. The thread the main window shows stays in front: its window if it was among
+   * them, else the main window.
+   */
+  const openWaiting = async (main: BrowserWindow) => {
+    const held = waiting;
+    waiting = [];
+    if (held.length === 0) return;
+    // Read before any window is made: the page lets a thread go once it hears that the thread has a window.
+    const looked = mainShows();
+    const before = endings;
+    await build(held);
+    // Ended since: what was to come in front is gone, and the main window may be going.
+    if (quitting() || endings !== before) return;
+    if (looked === undefined || raiseLive(looked) === undefined) raise(main, hidden);
+  };
+
+  const restore = async (hosts: SavedHost[]) => {
+    const main = mainThere();
+    if (quitting() || !main?.isFullScreen()) return build(hosts);
+    waiting.push(...hosts);
+    if (awaited.has(main)) return;
+    awaited.add(main);
+    main.once("leave-full-screen", () => {
+      awaited.delete(main);
+      openWaiting(main).catch(logNoThreadWindow);
+    });
   };
 
   return {
     open,
-    raise(thread) {
-      const id = liveThread(placeKey(thread));
-      const own = id === undefined ? undefined : groups.hostOf(id);
-      if (id === undefined || own === undefined) return undefined;
-      raiseThread(own, id);
-      return own;
-    },
+    raise: raiseLive,
     anchorOf,
     closePage(id) {
       // A tab that is ending is in the set a moment longer, and no longer a tab: it is not closed again.
@@ -492,14 +586,19 @@ export function createThreadWindows(options: {
     },
     mainClosing() {
       // A close with no thread window open, as of a main window made again whose question is still up, keeps the list it waits on.
-      const open = openHosts();
+      const open = withWaiting(openHosts());
       if (open.length > 0) closedWith = open;
+      waiting = [];
+      endings += 1;
       pages.end([...threads.keys()]);
     },
-    pairingOver() {
+    dropClosed() {
       // A re-pairing, maybe to another workspace, never offers these ids.
       closedWith = undefined;
+      waiting = [];
+      endings += 1;
     },
+    count: () => hostsOf().length,
     detached,
     snapshot,
     closed,

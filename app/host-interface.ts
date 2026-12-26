@@ -704,6 +704,12 @@ export const REQUESTS = {
   "window:close": toMain("closeWindow", null),
   // A thread's window's Attach: the thread goes back to the main window and the window closes (#115)
   "window:attach": toMain("attachThread", null),
+  // The main page's word of the thread it draws, in its column or beside a file, or of none: the app keeps that one in front when saved
+  // thread windows open after a full screen (#665)
+  "window:showing-thread": toMain(
+    "showingThread",
+    object({ thread: maybe(object(detachedThread)) }),
+  ),
   // What a thread's page says of its tab, in place of `document.title` (`tabReport`)
   "tabs:report": toMain("reportTab", tabReport),
   // The strip's own calls on its host's tabs, and a drop on a strip or a thread's head (`tabs:join`): each id is checked in the main process (`tab-groups.ts`)
@@ -1019,6 +1025,7 @@ export interface Results {
   "window:fit": undefined;
   "window:close": undefined;
   "window:attach": undefined;
+  "window:showing-thread": undefined;
   "tabs:report": undefined;
   "tabs:select": undefined;
   "tabs:close": undefined;
@@ -1464,7 +1471,7 @@ export const WINDOWS = {
       "bots:card-settled",
       "search:candidates search:open search:stop window:open dialog:open dialog:save",
       "emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell agent:sweep agent:swept",
-      "window:content prefs:get menu:pop clipboard:write link:open",
+      "window:content prefs:get menu:pop clipboard:write link:open window:showing-thread",
       `${DRAFTS} ${MESSAGES} ${SYNC}` as const,
     ),
     hears: names(

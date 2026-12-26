@@ -184,7 +184,55 @@ export default async function (running: Running) {
   press(undefined);
   press(e);
   const nobody = { was: idle, now: rects(four) };
+
+  // What a quit keeps of a window that is zoomed or in full screen. `a` says what a window on screen would: its states and its events.
+  const kept = (key = KEYS[0]) =>
+    running.windows.snapshot().find((host) => host.tabs[0]?.thread === key)?.bounds;
+  const screenful = { x: 0, y: 25, width: 1500, height: 875 };
+  const stands = (bounds: Electron.Rectangle) => {
+    a.isNormal = () => true;
+    a.getBounds = () => bounds;
+  };
+  const zooms = () => {
+    a.isNormal = () => false;
+    a.getBounds = () => screenful;
+  };
+  // Electron's own answer, older than the move.
+  a.getNormalBounds = () => ({ x: 10, y: 30, width: 400, height: 500 });
+  stands({ x: 130, y: 140, width: 400, height: 500 });
+  a.emit("moved");
+  // A frame of a zoom's animation says the window is normal.
+  a.getBounds = () => screenful;
+  a.emit("resize");
+  zooms();
+  const moved = kept();
+  stands({ x: 130, y: 140, width: 600, height: 450 });
+  a.emit("resized");
+  zooms();
+  const resized = kept();
+  // On the way out of full screen the first resize says so too, of a window still at the zoomed size.
+  a.emit("enter-full-screen");
+  stands(screenful);
+  a.emit("resized");
+  a.emit("leave-full-screen");
+  zooms();
+  const afterFullScreen = kept();
+  // A tile changes the size, so it sends neither `moved` nor `resized`, and is kept as the app makes it.
+  Reflect.deleteProperty(a, "getBounds");
+  Reflect.deleteProperty(a, "isNormal");
+  reset();
+  press(main);
+  const tile = a.getBounds();
+  zooms();
+  const arranged = kept();
+  // A window no one has moved, zoomed: it goes back to where the app opened it.
+  const g = await open(KEYS[4] as string);
+  const made5 = g.getBounds();
+  g.isNormal = () => false;
+  g.getNormalBounds = () => ({ x: 0, y: 25, width: 1500, height: 875 });
+  const untouched = kept(KEYS[4]);
   return {
+    saved: { moved, resized, afterFullScreen, arranged, tile, untouched, opened: made5 },
     counts,
     columns,
     rightToLeft,

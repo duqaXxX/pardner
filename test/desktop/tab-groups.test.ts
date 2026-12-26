@@ -351,6 +351,7 @@ test("the shown tab takes the keys back when the window is focused, and a layout
   const { log, host, tab } = rig();
   tab(10);
   log.length = 0;
+  host.key = true;
   host.emit("focus");
   assert.deepEqual(log, ["focus 10"]);
   host.emit("blur");
@@ -358,6 +359,16 @@ test("the shown tab takes the keys back when the window is focused, and a layout
   host.emit("enter-full-screen");
   host.emit("leave-full-screen");
   assert.deepEqual(log, ["focus 10"]);
+});
+
+// `focus()` of a view makes its window the key window: taken on a focus heard late, several windows pass the keys round without end.
+test("a focus heard after the window has lost the keys takes none", () => {
+  const { log, host, tab } = rig();
+  tab(10);
+  log.length = 0;
+  host.key = false;
+  host.emit("focus");
+  assert.deepEqual(log, []);
 });
 
 // A click in the strip makes the strip the first responder (macOS): whatever the request changed, the shown tab takes the keys back.

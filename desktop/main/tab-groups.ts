@@ -282,8 +282,8 @@ export function createTabGroups(options: TabGroupsOptions): TabGroups {
     window.on("focus", () => {
       host.focused = true;
       // On macOS the window hands the keys back to its own page, the strip, when it becomes the key window: the shown tab takes them
-      // again, after that.
-      shownTab(host)?.contents.focus();
+      // again, after that. This may be heard late, with another window the key window: several would pass the keys round without end.
+      focusShown(host);
       tellSeen(host);
     });
     window.on("blur", () => {

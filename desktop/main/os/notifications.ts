@@ -6,10 +6,14 @@
  * - a removal waits for the `show` or the `failed` of an add that is in flight;
  * - a removal takes the id off the screen and closes the object: either alone leaves one of the two behind.
  *
+ * Electron's notifications are the app's, so the module is one and each person of the app is given a view of it (persons design,
+ * P5): their ids and groups carry `<person>:`, but the first person's, and a view lists and removes its own alone.
+ *
  * A quit needs nothing here: Electron removes what its run posted.
  */
 import type { NotificationConstructorOptions } from "electron";
 import type { ArgOf, Events, Results } from "../../../app/host-interface.ts";
+import { FIRST, isPersonName } from "../../../app/main/persons.ts";
 import { readNoteId } from "../../../app/note-id.ts";
 import { UPDATES_NOTICE } from "../versions.ts";
 
@@ -51,18 +55,33 @@ interface Held {
 }
 
 export type Notifications = ReturnType<typeof createNotifications>;
+/** The notifications of one person, as their pages know them. */
+export type PersonNotifications = ReturnType<Notifications["view"]>;
+
+const posted = (person: string, id: string): string => (person === FIRST ? id : `${person}:${id}`);
+/** Whose notification `id` is, and its name as that person's page gave it. */
+const ownerOf = (id: string): { person: string; own: string } => {
+  // A page's own id holds no colon, so what stands before the first one is a person's name.
+  const colon = id.indexOf(":");
+  const prefix = id.slice(0, Math.max(0, colon));
+  return isPersonName(prefix)
+    ? { person: prefix, own: id.slice(colon + 1) }
+    : { person: FIRST, own: id };
+};
 
 export function createNotifications(deps: {
   maker: NotificationMaker;
   /**
-   * The `Notifications` switch at the app's start: with it on, what macOS still shows is held then, and the permission
-   * asked. With it off, both wait for the first `show`.
+   * The `Notifications` switch at the app's start: with it on for any person, what macOS still shows is held then, and the
+   * permission asked. With it off, both wait for the first `show`.
    */
   enabled: Promise<boolean>;
-  /** A press on the body of the notification `id`. */
-  open(id: string): void;
+  /** Whether `person` is one of the app's. */
+  listed(person: string): boolean;
+  /** A press on the body of `person`'s notification `id`. */
+  open(person: string, id: string): void;
   /** A press on one of its buttons. */
-  press(id: string, button: Events["notify:press"]["button"]): void;
+  press(person: string, id: string, button: Events["notify:press"]["button"]): void;
 }) {
   const { maker } = deps;
   const held = new Map<string, Held>();
@@ -107,13 +126,14 @@ export function createNotifications(deps: {
     });
     object.on("close", () => later(drop));
     // macOS takes a pressed notification off the screen: so does the app, for one whose `close` would not.
+    const { person, own } = ownerOf(id);
     object.on("click", () => {
-      deps.open(id);
+      deps.open(person, own);
       later(remove);
     });
     object.on("action", ({ actionIndex }) => {
       if (actionIndex === 0 || actionIndex === 1)
-        deps.press(id, actionIndex === 0 ? "first" : "second");
+        deps.press(person, own, actionIndex === 0 ? "first" : "second");
       later(remove);
     });
   }
@@ -123,9 +143,14 @@ export function createNotifications(deps: {
   const adopt = async () => {
     for (const object of await maker.history()) {
       const { id } = object;
+      const { person, own } = ownerOf(id);
       // What is not ours is left, and one shown while the history was read is the newer.
-      if (!readNoteId(id) && id !== UPDATES_NOTICE) continue;
-      if (held.has(id)) object.close();
+      if (!readNoteId(own) && own !== UPDATES_NOTICE) continue;
+      if (!deps.listed(person)) {
+        // Of a person who is no longer one of the app's: no press on it could be answered.
+        maker.remove([id]);
+        object.close();
+      } else if (held.has(id)) object.close();
       else hold(id, object, false);
     }
   };
@@ -142,42 +167,68 @@ export function createNotifications(deps: {
     })
     .catch(() => {});
 
+  const show = ({ id, group, title, subtitle, body, buttons }: ArgOf<"notify:show">): void => {
+    drop(id);
+    // Asked before the new one is shown, so that it is not among what is read.
+    void read();
+    const object = maker.make({
+      id,
+      groupId: group,
+      title,
+      subtitle,
+      body,
+      ...(buttons && {
+        actions: BUTTONS[buttons].map((text) => ({ type: "button" as const, text })),
+      }),
+    });
+    hold(id, object, true);
+    object.show();
+  };
+  const removeShown = (ids: readonly string[]): void => {
+    // Nothing was shown or read: there is nothing to remove.
+    if (!used) return;
+    takeAway(
+      ids.filter((id) => {
+        const one = held.get(id);
+        if (!one?.inFlight) return true;
+        one.removing = true;
+        return false;
+      }),
+    );
+  };
+  /** The ids held as delivered, once a history that was asked has answered. */
+  const delivered = (): Promise<string[]> =>
+    atStart
+      .then(() => history)
+      .then(() => [...held.values()].flatMap((one) => (one.removing ? [] : [one.id])));
+
   return {
-    show({ id, group, title, subtitle, body, buttons }: ArgOf<"notify:show">): void {
-      drop(id);
-      // Asked before the new one is shown, so that it is not among what is read.
-      void read();
-      const object = maker.make({
-        id,
-        groupId: group,
-        title,
-        subtitle,
-        body,
-        ...(buttons && {
-          actions: BUTTONS[buttons].map((text) => ({ type: "button" as const, text })),
-        }),
-      });
-      hold(id, object, true);
-      object.show();
+    /**
+     * The notifications of `person`, under the names their pages use. `named` answers the name said first in the subtitle, or
+     * nothing while the app has one person.
+     */
+    view(person: string, named: () => string | undefined) {
+      return {
+        show(note: ArgOf<"notify:show">): void {
+          const name = named();
+          show({
+            ...note,
+            id: posted(person, note.id),
+            group: posted(person, note.group),
+            subtitle: [name, note.subtitle].filter(Boolean).join(" · "),
+          });
+        },
+        remove: (ids: readonly string[]): void => removeShown(ids.map((id) => posted(person, id))),
+        delivered: (): Promise<string[]> =>
+          delivered().then((ids) =>
+            ids.flatMap((id) => {
+              const of = ownerOf(id);
+              return of.person === person ? [of.own] : [];
+            }),
+          ),
+        /** What the last delivery met: macOS documents no way to ask. */
+        access: (): Results["notifications:access"] => access,
+      };
     },
-    remove(ids: readonly string[]): void {
-      // Nothing was shown or read: there is nothing to remove.
-      if (!used) return;
-      takeAway(
-        ids.filter((id) => {
-          const one = held.get(id);
-          if (!one?.inFlight) return true;
-          one.removing = true;
-          return false;
-        }),
-      );
-    },
-    /** The ids held as delivered, once a history that was asked has answered. */
-    delivered: (): Promise<string[]> =>
-      atStart
-        .then(() => history)
-        .then(() => [...held.values()].flatMap((one) => (one.removing ? [] : [one.id]))),
-    /** What the last delivery met: macOS documents no way to ask. */
-    access: () => access,
   };
 }

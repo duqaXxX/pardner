@@ -1,8 +1,8 @@
 /**
  * The persons of one app (persons design, P1 and P2): a main half each, over a folder of its own with its link, and one of them
  * in use, which is the one on screen. The first person is the data folder itself, under the name `1`; every other is a numbered
- * folder under `persons/`. The folders are the list: nothing here deletes a file, and no phase takes a person out of it. A
- * `persons/` that cannot be listed leaves the numbered persons out until the next start, with their files as they were.
+ * folder under `persons/`. The list is those folders and the names `person.json` holds, so that a `persons/` that cannot be listed
+ * takes no one out. Nothing here deletes a file, and no phase takes a person out of the list.
  */
 import { serial } from "../../src/serial.ts";
 import { type AppUpdate, holds } from "../host-interface.ts";
@@ -18,12 +18,15 @@ export const FIRST = "1";
 
 /** A person's name inside the app: a number that counts from 1 and that JavaScript holds exactly. */
 const NAME = /^[1-9]\d{0,8}$/;
-const name: Shape<string> = { is: (v): v is string => typeof v === "string" && NAME.test(v) };
+/** Whether `v` is a person's name, as their folder has it. */
+export const isPersonName = (v: unknown): v is string => typeof v === "string" && NAME.test(v);
+const name: Shape<string> = { is: isPersonName };
 
-/** `person.json`: who is in use, and the persons whose removal is not finished. */
+/** `person.json`: who is in use, every person, and those whose removal is not finished. */
 const personFile = object({
   version: only(1),
   current: name,
+  persons: list(name, Number.MAX_SAFE_INTEGER),
   removing: list(name, Number.MAX_SAFE_INTEGER),
 });
 
@@ -54,6 +57,8 @@ export function createPersons<H extends PersonHalf>(deps: {
    * takes at once.
    */
   swap?(from: H, to: H, take: () => boolean): Promise<void>;
+  /** Every link starts at once: where each has a process of its own (the Mac). Else the person in use starts alone first. */
+  together?: boolean;
 }) {
   const { disk, data } = deps;
   const others = join(data, "persons");
@@ -66,18 +71,22 @@ export function createPersons<H extends PersonHalf>(deps: {
     return listed.is === "ok" ? listed.names.filter((one) => one !== FIRST && name.is(one)) : [];
   };
   /** A file that is missing or cannot be read says no one and no removal. */
-  const stored = (): { current?: string; removing: string[] } => {
+  const stored = (): { current?: string; persons: string[]; removing: string[] } => {
     const read = disk.read(file);
-    return (read.is === "ok" ? fromJson(read.bytes, personFile) : undefined) ?? { removing: [] };
+    const held = read.is === "ok" ? fromJson(read.bytes, personFile) : undefined;
+    return held ?? { persons: [], removing: [] };
   };
 
-  const { current: last, removing } = stored();
-  const folders = (numbered() ?? []).sort((a, b) => Number(a) - Number(b));
+  const { current: last, persons: kept, removing } = stored();
+  const numbers = [
+    ...new Set([...(numbered() ?? []), ...kept.filter((one) => one !== FIRST)]),
+  ].sort((a, b) => Number(a) - Number(b));
   const own = disk.list(data);
-  // The data folder is a person once it holds a person's stores, or while it is the only one. A listing that fails says
-  // nothing of what it holds, and takes no one out of the list.
+  // The data folder is a person once it holds a person's stores, while it is the only one, or once the file has named it. A
+  // listing that fails says nothing of what it holds, and takes no one out of the list.
   const first =
-    folders.length === 0 ||
+    numbers.length === 0 ||
+    kept.includes(FIRST) ||
     own.is === "failed" ||
     (own.is === "ok" && own.names.some((one) => one === KEYS_FOLDER || one === PAIRING_FOLDER));
 
@@ -87,6 +96,7 @@ export function createPersons<H extends PersonHalf>(deps: {
   let current = "";
   let asked = 0;
   let stopped = false;
+  let quitting = false;
   let update: AppUpdate | undefined;
 
   /** One past the highest number taken: by a folder, by a person not yet in one, or by one being removed. */
@@ -110,10 +120,16 @@ export function createPersons<H extends PersonHalf>(deps: {
 
   // A name being removed gets no half: it is never forked nor switched to. A removal needs a second person, so a file that
   // leaves no one was not written by the app, and a new person is made in place of starting one that is being removed.
-  const names = [...(first ? [FIRST] : []), ...folders].filter((one) => !removing.includes(one));
-  if (names.length === 0) names.push(next(folders));
+  const names = [...(first ? [FIRST] : []), ...numbers].filter((one) => !removing.includes(one));
+  if (names.length === 0) names.push(next(numbers));
   current = last !== undefined && names.includes(last) ? last : (names[0] as string);
   for (const person of names) make(person);
+
+  /** Called in the queue's turn, and only with two persons or more: one person's app has no such file. */
+  const write = (): void => {
+    const value = { version: 1, current, persons: [...halves.keys()], removing };
+    disk.writeAtomic(file, utf8Encode(JSON.stringify(value)), { durable: false });
+  };
 
   // At `sheet` a recovery key is on screen to be written down, and the window holds it.
   const held = (): boolean => holds(inUse().router.latest("link:phase")) === "sheet";
@@ -124,7 +140,7 @@ export function createPersons<H extends PersonHalf>(deps: {
     fork(person);
     const take = (): boolean => {
       // Asked again: a quit or a recovery key may have come while the swap made ready.
-      if (stopped || held()) return false;
+      if (stopped || quitting || held()) return false;
       current = person;
       return true;
     };
@@ -132,8 +148,7 @@ export function createPersons<H extends PersonHalf>(deps: {
     else take();
     if (current !== person) return;
     // Only now: a crash halfway returns to the person before. A write that fails does the same at the next start.
-    const value = { version: 1, current, removing };
-    disk.writeAtomic(file, utf8Encode(JSON.stringify(value)), { durable: false });
+    write();
   }
 
   return {
@@ -141,15 +156,29 @@ export function createPersons<H extends PersonHalf>(deps: {
     current: inUse,
     /** Every person, the one in use included. */
     all: (): IterableIterator<H> => halves.values(),
+    /** The person of this name, if they are one of the app's. */
+    get: (person: string): H | undefined => halves.get(person),
+    /** How many persons there are. */
+    size: (): number => halves.size,
+    /** Whether the person in use stays: a recovery key is on their screen to be written down. */
+    held,
+    /** The app was asked to quit: no switch takes from here. */
+    quitting(): void {
+      quitting = true;
+    },
     /**
-     * Forks the links, once the app can hear them: the person in use first, and the others after their first phase, so that
-     * the first screen waits for one link.
+     * Forks the links, once the app can hear them: the person in use first. The others start at once where `together`, else
+     * after that one's first phase, so that the first screen waits for one link. A person the file does not name is kept in it.
      */
     start(): void {
+      if (halves.size > 1 && [...halves.keys()].some((one) => !kept.includes(one)))
+        void inTurn(async () => write());
       fork(current);
-      void inUse().phased.then(() => {
+      const rest = () => {
         for (const person of halves.keys()) fork(person);
-      });
+      };
+      if (deps.together) rest();
+      else void inUse().phased.then(rest);
     },
     /** Puts `person` on screen. Of the switches asked while one is made, only the last is made. */
     switchTo(person: string): Promise<void> {
@@ -169,6 +198,8 @@ export function createPersons<H extends PersonHalf>(deps: {
         if (stopped || held() || listed === undefined) return;
         const person = next(listed);
         make(person);
+        // Before the switch: their row stays also when it fails, and their folder is made by the link alone.
+        write();
         await change(person);
       });
     },

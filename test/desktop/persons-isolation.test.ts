@@ -100,7 +100,9 @@ async function twoOnPhone(current = "1") {
   if (current !== "1")
     disk.files.set(
       "/data/person.json",
-      new TextEncoder().encode(JSON.stringify({ version: 1, current, removing: [] })),
+      new TextEncoder().encode(
+        JSON.stringify({ version: 1, current, persons: ["1", "2"], removing: [] }),
+      ),
     );
   const phone = phoneShell(disk);
   const view = phone.open();

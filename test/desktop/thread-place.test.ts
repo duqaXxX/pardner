@@ -113,8 +113,8 @@ test("a zoomed reference gives the size and the place it had before", () => {
   });
 });
 
-test("a reference that covers 90% of its work area is a zoomed window's: its size is dropped, its screen kept", () => {
-  // A window zoomed then minimised: `getNormalBounds` gives the zoomed rectangle.
+test("a reference that covers 90% of its work area fills it: its size is dropped, its screen kept", () => {
+  // As a window macOS filled its screen with, which is normal to AppKit.
   assert.deepEqual(placeOf({ reference: LEFT, areas: AREAS }), { screen: LEFT });
   // Larger than the screen in both dimensions is covering all of it.
   assert.deepEqual(placeOf({ reference: rect(-50, 0, 1600, 1000), areas: AREAS }), {

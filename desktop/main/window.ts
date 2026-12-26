@@ -1,5 +1,12 @@
 import { join } from "node:path";
-import { BrowserWindow, type Display, nativeTheme, screen, WebContentsView } from "electron";
+import {
+  BrowserWindow,
+  type Display,
+  nativeTheme,
+  type Rectangle,
+  screen,
+  WebContentsView,
+} from "electron";
 import { type Content, WINDOWS, type WindowKind } from "../../app/host-interface.ts";
 import type { Router } from "../../app/main/router.ts";
 import { GROUND } from "./ground.ts";
@@ -36,8 +43,12 @@ export function createWindow(options: {
   hidden: boolean;
   router: Router;
   content?: Content;
+  /** The name of a main window, under which Electron keeps its place: one for each person, `main` where none is given. */
+  name?: string;
+  /** The window is not shown when it is ready: the caller shows it. */
+  unshown?: boolean;
 }): { window: BrowserWindow; loaded: Promise<void> } {
-  const { kind, size, hidden, router, content } = options;
+  const { kind, size, hidden, router, content, name = "main", unshown = false } = options;
   const spec = WINDOWS[kind];
   const window = new BrowserWindow({
     ...size,
@@ -56,7 +67,7 @@ export function createWindow(options: {
           trafficLightPosition: { x: 9, y: 9 },
           // The place and the size alone, kept by Electron under this name (P10 design 4.10). Two live windows
           // cannot share it, and a closed one holds it for one more turn of the event loop (Electron 45.6.1).
-          name: "main",
+          name,
           windowStatePersistence: { displayMode: false },
         }
       : {}),
@@ -97,7 +108,8 @@ export function createWindow(options: {
   if (kind !== "main" && kind !== "thread" && kind !== "thread-frame")
     window.excludedFromShownWindowsMenu = true;
   router.add(window.webContents, kind, content);
-  if (!hidden && kind !== "menu-panel") window.once("ready-to-show", () => window.show());
+  if (!hidden && !unshown && kind !== "menu-panel")
+    window.once("ready-to-show", () => window.show());
   const url = `${WINDOWS[kind].origin}/`;
   return { window, loaded: window.loadURL(url) };
 }
@@ -108,6 +120,29 @@ export function raise(window: BrowserWindow, hidden: boolean): void {
   if (!hidden) window.show();
   window.focus();
 }
+
+/**
+ * Where `window` stood when one of `events` was last heard while `counts` held, or when `keep` was last called. Electron's
+ * `getNormalBounds` answers an older place after a move followed by macOS's own zoom or full screen button: it refreshes it on its
+ * own calls only (45.8.2).
+ */
+export function lastPlace(
+  window: BrowserWindow,
+  events: ("move" | "moved" | "resize" | "resized")[],
+  counts: () => boolean,
+) {
+  let place: Rectangle | undefined;
+  const keep = () => {
+    place = window.getBounds();
+  };
+  for (const event of events)
+    window.on(event as "move", () => {
+      if (counts()) keep();
+    });
+  return { keep, get: () => place };
+}
+
+export type LastPlace = ReturnType<typeof lastPlace>;
 
 /** Whether `window` is there and on screen: neither gone nor minimised. */
 export const onScreen = (window: BrowserWindow | undefined): window is BrowserWindow =>

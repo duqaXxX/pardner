@@ -205,7 +205,7 @@ test("the menu bar's panel is a frameless panel, never shown by its load and nev
   // No call of Electron's tells a window's type, so the option is read here.
   assert.match(window, /type: "panel" as const,\s*frame: false,/);
   assert.match(window, /backgroundThrottling: !hidden && kind !== "menu-panel"/);
-  assert.match(window, /if \(!hidden && kind !== "menu-panel"\)/);
+  assert.match(window, /if \(!hidden && !unshown && kind !== "menu-panel"\)/);
 });
 
 test("the settings that must come before ready come before it", () => {

@@ -636,3 +636,15 @@ test("the contract takes a fold's two bits by channel and nothing else", () => {
   }))
     assert.equal(takes(folds), false, what);
 });
+
+test("the read marks are each person's: one person's marks are no one else's", async () => {
+  const { data, second, one, two } = twoPersons();
+  const mine = { floor: 7, marks: {} };
+  const theirs = { floor: 9, marks: {} };
+  await one.set({ read: mine });
+  assert.equal((await two.get()).read, undefined);
+  await two.set({ read: theirs });
+  assert.deepEqual((await one.get()).read, mine);
+  assert.deepEqual(stored(data).read, mine);
+  assert.deepEqual(stored(second).read, theirs);
+});

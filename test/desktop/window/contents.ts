@@ -2,6 +2,8 @@
 import type { Content } from "../../../app/host-interface.ts";
 
 export const ID = "ab".repeat(32);
+/** A thread's key as the pages hold it: its opening message's sender and name. */
+export const keyOf = (n: string) => `${n.repeat(32)}${n.repeat(16)}`;
 export const CONTENT: Record<string, Content> = {
   settings: { kind: "settings", pane: "Relay" },
   form: { kind: "form", form: { is: "create" } },

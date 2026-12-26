@@ -184,8 +184,12 @@ export default async function (running: Running) {
   });
   const area = screen.getPrimaryDisplay().workArea;
   /** A tear at a point inside the source window is no tear: the window is put at the top left, where the area's far corner is outside it. */
-  const corner = (host: BrowserWindow) =>
+  const corner = (host: BrowserWindow) => {
     host.setBounds({ x: area.x + 20, y: area.y + 20, width: 640, height: 500 });
+    // As macOS tells the owner's own move and resize, which a `setBounds` that changes the size does not.
+    host.emit("moved");
+    host.emit("resized");
+  };
   const within = (box: Electron.Rectangle) =>
     box.x >= area.x &&
     box.y >= area.y &&
@@ -667,14 +671,24 @@ export default async function (running: Running) {
     work: area.height,
     inside: within(tallOut.getBounds()),
   };
+  // The new window, placed where the tab was let go and moved by no one since, zoomed: it goes back to that place.
+  const openedAt = tallOut.getBounds();
+  tallOut.isNormal = () => false;
+  tallOut.getNormalBounds = () => ({ ...area });
+  const zoomedKept = {
+    opened: openedAt,
+    saved: running.windows.snapshot().find((host) => host.tabs[0]?.thread === keyOf("36"))?.bounds,
+  };
   await clear();
 
-  // The window a join empties is gone from the places a new window is put beside: with a zoomed one used last, the next opens beside
-  // the window that is left, and not at the centre.
+  // The window a join empties is gone from the places a new window is put beside: with one used last that fills its screen, the
+  // next opens beside the window that is left, and not at the centre.
   const c1 = await open(keyOf("37"));
   const c2 = await open(keyOf("38"));
   await joinTo(c1, c2);
   c1.host.setBounds(area);
+  // As one macOS filled its screen with: normal to AppKit, and covering the work area.
+  c1.host.isNormal = () => true;
   const c3 = await open(keyOf("39"));
   const placedAt = c3.host.getBounds();
   const beside = {
@@ -906,6 +920,7 @@ export default async function (running: Running) {
     fromZoomed,
     cutToScreen,
     beside,
+    zoomedKept,
     unpairedTorn,
     mergeAround,
     mergeRestored,

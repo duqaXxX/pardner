@@ -12,6 +12,8 @@ export interface OpenPages {
   /** The page is in another window: a tab that left its host. It keeps its place among the pairing's. */
   moved(id: number, to: BrowserWindow): void;
   windowOf(id: number): BrowserWindow | undefined;
+  /** The pages that are open, in the order added. */
+  ids(): number[];
   /** What the page pulls once: the content it was opened with, a file's bytes beside it. What is left out is kept as it was. */
   keep(id: number, content?: Content, held?: Held): void;
   take(id: number): Content | null;
@@ -50,6 +52,7 @@ export function createOpenPages(ended: (id: number) => void): OpenPages {
     },
     moved: (id, to) => void byId.set(id, to),
     windowOf: (id) => byId.get(id),
+    ids: () => [...byId.keys()],
     keep(id, content, held) {
       if (content !== undefined) contents.keep(id, content);
       if (held !== undefined) helds.keep(id, held);

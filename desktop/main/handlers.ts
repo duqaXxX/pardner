@@ -3,6 +3,7 @@ import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type Content,
+  type DetachedThread,
   type Held,
   type MenuItem,
   type Prefs,
@@ -22,7 +23,7 @@ import { checkedLink, safeName } from "./checks.ts";
 import { offerChosen, readChosenAll } from "./files.ts";
 import type { AppMenu } from "./os/app-menu.ts";
 import type { MenuBar } from "./os/menu-bar.ts";
-import type { Notifications } from "./os/notifications.ts";
+import type { PersonNotifications } from "./os/notifications.ts";
 import type { createPictures } from "./pictures.ts";
 import type { Previews } from "./previews.ts";
 import type { VersionsStore } from "./versions.ts";
@@ -48,6 +49,8 @@ export interface Windows extends ComposerWindows {
   fit(id: number, height: number): void;
   /** A thread's window's Attach (#115): the thread goes back to the main window and its tab ends, the window with it when it was the last. */
   attach(id: number): void;
+  /** The word of the main page `id` of the thread it draws, or of none. */
+  showsThread(id: number, thread: DetachedThread | undefined): void;
   /** What the thread's page `id` reports of its tab, which the window and the strip show. */
   report(id: number, reported: TabReport): void;
   /**
@@ -139,6 +142,11 @@ export function prefsWriter(deps: {
  */
 export function createMainHandlers(deps: {
   windows: Windows;
+  /**
+   * For a page of a person not in use, which has no window to raise: switches to them and shows their main window (persons
+   * design, P4). Nothing for the person in use, whose windows do it.
+   */
+  switchFirst?(target?: MainTarget): Promise<void> | undefined;
   system: System;
   prefs: PrefsStore;
   router: Pick<Router, "deliver">;
@@ -158,8 +166,8 @@ export function createMainHandlers(deps: {
   menuBar: Pick<MenuBar, "state" | "shown" | "hidePanel">;
   /** The application menu, whose `New Channel…` follows the panel's state. */
   appMenu: Pick<AppMenu, "canCreate" | "appearance">;
-  /** The notifications the menu panel's page asks for. */
-  notifications: Pick<Notifications, "show" | "remove" | "delivered" | "access">;
+  /** The notifications the menu panel's page asks for, its person's own. */
+  notifications: PersonNotifications;
   /** The versions the main window read, told to Settings. */
   versions: Pick<VersionsStore, "tell" | "act">;
   /** The name of a save's stage; tests pin it to make two saves meet. */
@@ -202,6 +210,9 @@ export function createMainHandlers(deps: {
     attachThread: (from) => {
       windows.attach(from.id);
     },
+    showingThread: (from, { thread }) => {
+      windows.showsThread(from.id, thread);
+    },
     reportTab: (from, reported) => {
       windows.report(from.id, reported);
     },
@@ -222,7 +233,7 @@ export function createMainHandlers(deps: {
     },
     showMain: async (from, { channel, thread, inChannel }) => {
       leavePanel(from);
-      await windows.showMain(
+      const target: MainTarget | undefined =
         channel === undefined
           ? undefined
           : {
@@ -230,8 +241,8 @@ export function createMainHandlers(deps: {
               channel,
               ...(thread === undefined ? {} : { thread }),
               ...(inChannel === undefined ? {} : { inChannel }),
-            },
-      );
+            };
+      await (deps.switchFirst?.(target) ?? windows.showMain(target));
     },
     printWindow: async (from) => {
       await system.print(from.id);

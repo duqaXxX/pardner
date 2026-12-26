@@ -1,14 +1,14 @@
 /**
  * Where thread windows go (#571): a new one opens at the size and on the screen of the thread window the owner focused last, or of the
- * one that closed last (point 2); a zoomed or near-full-size one used last gives its screen alone and one closed last gives nothing, and `Arrange Thread Windows` tiles the open ones (point 4). On rectangles alone; `thread-windows.ts` reads
- * the windows and the screens.
+ * one that closed last (point 2); one used last that fills its screen gives that screen alone and such a one closed last gives nothing,
+ * and `Arrange Thread Windows` tiles the open ones (point 4). On rectangles alone; `thread-windows.ts` reads the windows and the screens.
  */
 import type { Rectangle } from "electron";
 import { WINDOWS } from "../../../app/host-interface.ts";
 import { cascadeFrom, heightIn, kept } from "./window-place.ts";
 
 const LEAST = WINDOWS.thread.least;
-/** A rectangle that covers this much of its screen's work area is a zoomed window's, not one the owner placed. */
+/** A rectangle that covers this much of its screen's work area fills it, as a zoomed window does: its size is not one to follow. */
 const ZOOMED = { of: 9, over: 10 };
 /** Less than this much of a remembered rectangle inside a work area counts as off every screen. */
 const REACHABLE = { width: 64, height: 32 };
@@ -30,7 +30,7 @@ const screenOf = (rect: Rectangle, areas: Rectangle[]): Rectangle | undefined =>
   return best;
 };
 
-/** Whether `rect` covers so much of `area` that it is a zoomed window's, not one the owner placed. */
+/** Whether `rect` covers so much of `area` that it fills it, as a zoomed window does. */
 const zoomed = (rect: Rectangle, area: Rectangle) =>
   covered(rect, area) * ZOOMED.over >= ZOOMED.of * area.width * area.height;
 
@@ -40,8 +40,8 @@ export type ThreadPlace = { screen: Rectangle; bounds?: Rectangle };
 /**
  * Where a new thread's window opens, or undefined when there is nothing to follow and it opens as any window does. `reference` is the
  * normal bounds of the open thread window focused last; `remembered` those of the last one closed; `areas` the work areas of the screens.
- * With a reference the window has its size and cascades from it. A reference that covers 90% of its work area is a zoomed window's
- * (`getNormalBounds` gives the zoomed rectangle for one zoomed then minimised): its size is dropped but not its screen, the window opens
+ * With a reference the window has its size and cascades from it. A reference that covers 90% of its work area fills it, as a zoomed
+ * window does: its size is dropped but not its screen, the window opens
  * there at the default size, and the remembered rectangle is not used. A reference on no screen at all is dropped whole. With only a
  * remembered rectangle the window takes its size and place, moved into the screen where it hangs over an edge; one that covers 90% of its
  * screen gives nothing. A remembered rectangle with less than 64 by 32 points inside any screen is off them all (a screen unplugged):
