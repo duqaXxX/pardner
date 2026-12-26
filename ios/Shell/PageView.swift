@@ -12,9 +12,9 @@ struct PageScript {
 /// The web view of the shared pages, locked down (design M4): the desktop's lockdown
 /// (`desktop/main/lockdown.ts`) layer by layer in WebKit's terms. It loads nothing but
 /// `app://phone/`, keeps nothing of a page on disk and gives the page no permission, new window,
-/// JavaScript dialog, file panel or download. It is made only with its rule list
-/// compiled and attached, so no page loads before. The owner holds it: the web view holds its
-/// delegates weakly.
+/// JavaScript dialog or download; a file input shows the system's own menu, for the composer's
+/// attachments. It is made only with its rule list compiled and attached, so no page loads before.
+/// The owner holds it: the web view holds its delegates weakly.
 @MainActor
 final class PageView: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Every URL is blocked but those of the pages and the `blob:` URLs they make (the images).
@@ -140,13 +140,6 @@ final class PageView: NSObject, WKNavigationDelegate, WKUIDelegate {
     @objc(webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
                  initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision { .deny }
-
-    // A file input would else offer the camera, the photos and the files, as in Safari: the phone
-    // takes no attachment.
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
-                 completionHandler: @escaping @MainActor ([URL]?) -> Void) {
-        completionHandler(nil)
-    }
 
     #if os(iOS)
     // No menu for a link's long press. WebKit asks this for a link alone: a picture's menu, whose

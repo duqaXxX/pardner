@@ -50,6 +50,25 @@ const tree = (folder: string) =>
 
 const wait = (matches: () => boolean, what: string) => until(matches, 60, () => what);
 
+/** The blob of the file `name`, wherever `value` names it. */
+function blobOf(value: unknown, name: string): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const one = value as { name?: unknown; blob?: unknown };
+  if (one.name === name && one.blob !== undefined)
+    return typeof one.blob === "string"
+      ? one.blob
+      : Buffer.from(one.blob as Uint8Array).toString("hex");
+  const inner =
+    Object.prototype.toString.call(value) === "[object Map]"
+      ? [...(value as Map<unknown, unknown>).values()]
+      : Object.values(value);
+  for (const each of inner) {
+    const found = blobOf(each, name);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 test("the contexts of the test have no global a phone's lack", () => {
   const { run } = bareContext();
   for (const name of ABSENT) assert.equal(run(`typeof ${name}`), "undefined", name);
@@ -205,6 +224,27 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
         "the message was not queued",
       );
     });
+
+    await t.test(
+      "a large file it sends and reads back crosses beside the text, whole",
+      async () => {
+        const bytes = new Uint8Array(1_500_000).map((_, i) => (i * 31) % 251);
+        const sha256 = (of: Uint8Array) => createHash("sha256").update(of).digest("hex");
+        const file = { name: "big.bin", type: "application/octet-stream", bytes };
+        const message = own({ is: "text", channel, text: "a large file", files: [file] });
+        assert.equal((await main.link.send(sender, own({ message }))).is, "queued");
+        await wait(() => phone.read("big.bin"), "the message with the file did not come back");
+        const blob = blobOf(phone.told("link:reading"), "big.bin");
+        assert.ok(blob, "the reading names no blob for the file");
+        const got = await main.link.fetchFile(sender, own({ channel, blob }));
+        assert.equal(got.is, "file");
+        assert.equal(sha256(got.bytes), sha256(bytes));
+        // Each way once, as memory: no text of the wire held the file.
+        const large = (to: string) => phone.beside.filter((one) => one.to === to);
+        assert.deepEqual(large("link"), [{ to: "link", length: bytes.length }]);
+        assert.deepEqual(large("main"), [{ to: "main", length: bytes.length }]);
+      },
+    );
 
     await t.test("it keeps the settings through a new main context", async () => {
       await main.main.setPrefs(sender, own({ appearance: "Dark" }));

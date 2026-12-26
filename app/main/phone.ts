@@ -78,10 +78,10 @@ function listenToPage(
       views.delete(view);
       on?.screens.gone(view);
     },
-    request({ view, origin }, channel, args, reply) {
+    request({ view, origin }, channel, args, reply, beside) {
       let argument: unknown;
       try {
-        argument = decode(args);
+        argument = decode(args, beside);
       } catch {
         argument = undefined;
       }

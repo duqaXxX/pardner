@@ -52,6 +52,14 @@ typed fields (`app/join-code.ts`). The button shows only where
 `DataScannerViewController.isSupported` is true. It is false in the simulator, which has no camera,
 so the three values are entered by hand there.
 
+## Attaching files
+
+`+` in the composer opens a file input of the page (`app/pages/phone/pick.ts`), which WebKit answers
+with the system's menu: the photo library, the camera and the Files picker. The shell implements no
+`webView(_:runOpenPanelWith:)`, so that the web view keeps that behaviour. The camera's usage
+description names attachments as well as the QR code, and the microphone has one for a video
+recorded from the menu. That the recording needs it is not verified, and the simulator has no camera.
+
 ## The page and the main context
 
 The pages get `window.host`, the API of `app/host-interface.ts`, with one method for each request
@@ -60,6 +68,16 @@ document; requests go to one `WKScriptMessageHandlerWithReply` named `host` as t
 `app/codec.ts`, and events come back through `callAsyncJavaScript`. The page reports its own `load`
 to the main context. `WKNavigationDelegate`'s `didFinish` came before the page's module script had
 run when the Mac's CPU was busy (WebKit of macOS 27.3, measured 2026-12-22).
+
+`WKScriptMessage.body` documents no binary type, and a posted `Uint8Array` arrived as a dictionary
+with an entry for each byte (probed on macOS 27, 2026-12-26). The page therefore posts each array
+of 64 KiB or more of a request first, in base64 pieces of 3 MiB, one at a time. `PageBridge` joins
+them and delivers the arrays with the request. It takes pieces from the main frame of the pages'
+origin alone and in their order, holds at most 300 MiB of them, and drops what it holds when the
+page loads again or its process ends. While a hand-over is under way, the composer's requests
+(`composer:*` and `start:send`) wait until its request is posted, so that a Send does not overtake
+an attach; every other request goes at once, a Stop and an approval's answer among them. An answer
+to the page carries its bytes in the text, as base64.
 
 A long press on a picture must not offer `Save to Photos`, which ends an app that has no usage
 description for the photos. The web view turns link previews off and gives no menu for a link; a

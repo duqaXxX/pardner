@@ -26,19 +26,20 @@ final class LinkFork: @unchecked Sendable {
         guard !killed else { return }
         let link = shell.makeContext(.link)
         self.link = link
-        link.post = { [weak self] text in self?.toMain(text) }
+        link.post = { [weak self] text, beside in self?.toMain(text, beside) }
         link.onFault = { [weak self] in self?.exit() }
         link.enter { link.context?.evaluateScript(shell.linkScript) }
     }
 
-    func post(_ text: String) {
-        shell.submit { [self] in if !killed { link?.deliver(text) } }
+    func post(_ text: String, _ beside: [Carried]) {
+        shell.submit { [self] in if !killed { link?.deliver(text, beside) } }
     }
 
-    private func toMain(_ text: String) {
+    private func toMain(_ text: String, _ beside: [Carried]) {
         shell.submit { [self] in
             guard !killed, let main, let events, let context = main.context else { return }
-            main.enter { events.invokeMethod("message", withArguments: [Values(context: context).text(text)]) }
+            let values = Values(context: context)
+            main.enter { events.invokeMethod("message", withArguments: [values.text(text), values.adopt(beside)]) }
         }
     }
 

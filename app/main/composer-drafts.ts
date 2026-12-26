@@ -6,13 +6,20 @@
  * keys stay in the link. A panel place's draft also holds the items its panel ticked, which are written into the message it sends or
  * holds.
  *
+ * The link keeps a message without files on disk until the relay holds it, and one with files in memory alone. Where there is a
+ * drafts file, the store keeps the text of such a message too, until the relay holds it, and gives it back to the draft if the app or
+ * the link ends first, saying that the files were not sent. If the link does not queue the message and the draft is empty, the text
+ * comes back the same way, with no notice. A page that has typed since puts that text in front of its own (`DraftState.cameBack`), and the link is told to forget
+ * a refusal of that message, which would be a row beside its text.
+ *
  * A place has the draft, the sends in flight or failed (its entries), the windows that asked for it and, after a bot's first message
  * of a launch has left from it, the words of that bot's update, until they are closed or no longer true. The draft has a generation:
  * the page sets its text with the one it was told last, and a set that carries an older one is dropped, so that a late set of a
- * frame or of `pagehide` never refills a draft that a send emptied. Older generations are accepted after a failed send's restore:
- * from the one the first restore replaced, since a page still there has not heard of it and what it holds is newer than the restored
- * text. A send made there goes, and a set is kept unless its field is untouched and none was kept there since the last restore,
- * until a set at the current generation or any move of the draft that is not a restore.
+ * frame or of `pagehide` never refills a draft that a send emptied. Older generations are accepted after a failed send's restore,
+ * but that of a message whose text the store keeps: from the one the first restore replaced, since a page still there has not heard
+ * of it and what it holds is newer than the restored text. A send made there goes, and a set is kept unless its field is untouched
+ * and none was kept there since the last restore, until a set at the current generation or any move of the draft that is not a
+ * restore.
  * Bytes never go back to a page: it gets names, sizes and
  * thumbnails. A file's bytes are held by one record (the draft's, then its entry's while the call is open): the release of a
  * trigger is that record leaving the store, so `stats` counts what is held and a test sees the trigger free it. The triggers are a
@@ -21,13 +28,16 @@
  * order of arrival, and the page shows its pictures apart from the text.
  */
 
+import { toHex } from "../../src/protocol/bytes.ts";
 import { SEAL_OVERHEAD } from "../../src/protocol/files.ts";
 import {
+  acknowledging,
   blank,
   composedWith,
   type Entry,
   FILES_TOO_BIG,
   HELD_FIRST,
+  inFront,
   isCommand,
   isPicture,
   isSendable,
@@ -49,8 +59,10 @@ import {
 import type { Device } from "../host-interface.ts";
 import {
   type ArgOf,
+  type ChannelsState,
   type DraftFile,
   type DraftState,
+  type Events,
   MAX_FILES,
   type Phase,
   type PickedFile,
@@ -99,6 +111,8 @@ interface Slot {
    * the first restore replaced, are still accepted. `label` is what the last one wrote, `written` that a `set` behind it was kept.
    */
   replaced?: { generation: number; label: string | undefined; written?: true };
+  /** `DraftState.cameBack`, until the draft moves on or a page is heard at this generation. */
+  cameBack?: DraftState["cameBack"];
 }
 
 /** What a call at `generation` has not heard of, when that is restores alone. */
@@ -118,6 +132,21 @@ interface Withheld {
   files: Held[];
 }
 
+/**
+ * A message launched with files, kept until the relay holds it: its row's entry, its text (empty for a message of files alone) and
+ * its mention where the place is no thread.
+ */
+interface Launched {
+  readonly entry: string;
+  readonly text: string;
+  readonly label?: string;
+  /** Who sent it. */
+  readonly from: Sender;
+  /** The send has answered; `name` is its outbox item's, where it was queued. */
+  answered?: true;
+  name?: string;
+}
+
 /** A bot's update as a place holds it: what the page is told, and whether the versions known now still say it. */
 export type HeldUpdate = NonNullable<DraftState["update"]> & { stands(): boolean };
 
@@ -133,6 +162,10 @@ interface Where {
    */
   moves: number;
   readonly entries: Kept[];
+  /** Apart from the entries and their rows: a row's end does not say that the relay holds the message. */
+  launched: Launched[];
+  /** Files meant for a message from here were not sent: said until the owner closes it, attaches a file or sends. */
+  unsent?: true;
   /** The windows that asked for this place: they hear its changes. */
   readonly windows: Set<number>;
 }
@@ -142,6 +175,8 @@ export interface SavedDraft {
   place: PlaceRef;
   text: string;
   label?: string;
+  /** It held files that were not sent, or is the text of a message with files the relay may not hold. */
+  unsent?: true;
 }
 
 /** A file a pick read: its name, its type and its bytes. */
@@ -168,7 +203,7 @@ export interface Drafts {
   send(from: Sender, arg: ArgOf<"composer:send">): Results["composer:send"];
   dismiss(from: Sender, arg: ArgOf<"composer:dismiss">): Results["composer:dismiss"];
   settled(from: Sender, arg: ArgOf<"composer:settled">): Results["composer:settled"];
-  /** The link's phase changed: the drafts are dropped where the pairing ends. */
+  /** The link's phase changed: the drafts are dropped where the pairing ends, and a `starting` that ends none brings back what the link held. */
   phase(phase: Phase, restart?: boolean): void;
   /** The place's window opened or closed: the pages that show the place are told its state again. A place no page asked for is no one's. */
   refresh(place: PlaceRef): void;
@@ -222,7 +257,7 @@ export interface Drafts {
   tick(from: Sender, arg: ArgOf<"composer:tick">): Results["composer:tick"];
   /** The panel place is about `source`: items of another bot or folder go, and `label` becomes the draft's. */
   address(from: Sender, arg: ArgOf<"composer:address">): Results["composer:address"];
-  /** The owner closed the update's words of a place. */
+  /** The owner closed the words over a place's field: the notice of the files not sent, else the update's. */
   closeUpdate(from: Sender, arg: ArgOf<"composer:close-update">): Results["composer:close-update"];
   /** The versions were told anew: the update's words that no longer stand go. */
   judgeUpdates(): void;
@@ -234,11 +269,17 @@ export interface Drafts {
   forgetThread(channel: string, thread: string): void;
   /**
    * The unsent text of each place, for the phone's file (iPhone app design, M10): the draft's, with a message held for a set-up in
-   * front of it as `putBack` joins them. A send in flight and a failed one are rows, no drafts; a file's bytes are never written.
+   * front of it as `putBack` joins them, and the texts of the messages with files the relay may not hold in front of both. A send in
+   * flight and a failed one are otherwise rows, no drafts; a file's bytes are never written.
    */
   saved(): SavedDraft[];
-  /** Puts the drafts a file held into their places, but where a text was typed meanwhile; the windows that show a place are told. */
+  /**
+   * Puts the drafts a file held into their places, but where a text was typed meanwhile; one that lost files joins what was typed,
+   * in front of it, and says so. The windows that show a place are told.
+   */
   load(saved: readonly SavedDraft[]): void;
+  /** One of the link's publications, or its light: what says the relay holds a message with files, or that the link holding it ended. */
+  heard(event: keyof Events, payload: unknown): void;
   /** What the store holds, counted from its own records: the bytes of files and thumbnails, the files, the entries and the places. */
   stats(): { bytes: number; files: number; entries: number; places: number };
 }
@@ -296,8 +337,13 @@ export interface DraftsDeps {
   windowOpen?(place: PlaceRef): boolean;
   /** Closes the place's window, if it has one: at the call of a send. */
   closeWindow?(place: PlaceRef): void;
-  /** A draft's text or label may have changed: the phone's file follows (M10). */
+  /**
+   * A draft's text or label may have changed: the phone's file follows (M10). Given where there is such a file, and only there is
+   * the text of a message with files kept.
+   */
   changed?(): void;
+  /** The link's `channels:acknowledge` as the main process's own call: given with `changed`. */
+  acknowledge?(from: Sender, refused: ArgOf<"channels:acknowledge">): Promise<unknown>;
   /** The device a refusal's line names; the Mac where none. */
   device?: Device;
   /** The update of `bot` to say, asked when a message to it has gone; none where the app updates no bot. */
@@ -314,6 +360,10 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   // The empty draft each dropped place told its windows, by key: the place the next call makes again takes it, so the generation the
   // windows were told is the one the page's first `set` must carry. Holds no bytes.
   const dropped = new Map<string, Slot>();
+  // The names the link told the relay holds while a send of a message with files had not answered: a name can be told first.
+  const relayHeld = new Set<string>();
+  const launched = () => [...places.values()].flatMap((where) => where.launched);
+  const unanswered = () => launched().some((record) => !record.answered);
 
   /** The place, made when there is none. */
   const made = (place: PlaceRef): Where => {
@@ -325,6 +375,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         draft: dropped.get(key) ?? fresh(),
         moves: 0,
         entries: [],
+        launched: [],
         windows: new Set(),
       };
       dropped.delete(key);
@@ -353,7 +404,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     size,
     ...(thumbnail !== undefined && { thumbnail }),
   });
-  const stateOf = ({ draft, entries, held, ref, update }: Where): DraftState => ({
+  const stateOf = ({ draft, entries, held, ref, update, unsent }: Where): DraftState => ({
     text: draft.text,
     ...(draft.label !== undefined && { label: draft.label }),
     files: draft.files.map(fileOf),
@@ -362,6 +413,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     }),
     generation: draft.generation,
     ...(draft.replaced && { restored: true as const }),
+    ...(draft.cameBack && { cameBack: draft.cameBack }),
     entries: entries.map(({ entry, files }) => ({
       ...entry,
       ...(files.length > 0 && { files: files.map(({ name, type }) => ({ name, type })) }),
@@ -369,6 +421,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     window: deps.windowOpen?.(ref) ?? false,
     ...(held !== undefined && { held: true as const }),
     ...(update && { update: { bot: update.bot, words: update.words } }),
+    ...(unsent && { unsent }),
   });
   const tell = (where: Where) => {
     for (const id of where.windows)
@@ -379,6 +432,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   const advance = (draft: Slot) => {
     draft.generation = ++clock;
     delete draft.replaced;
+    delete draft.cameBack;
   };
   /** The draft's items are `items`, ticked on `source`; with none it holds neither. */
   const tickedOn = (draft: Slot, source: ArgOf<"composer:tick">["source"], items: TickedItem[]) => {
@@ -398,21 +452,31 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     // A message held for a set-up goes with its place; the windows are told a draft that holds nothing.
     delete where.held;
     delete where.update;
+    delete where.unsent;
+    where.launched = [];
+    if (!unanswered()) relayHeld.clear();
     tell(where);
   };
 
   /**
    * A call that queued nothing gives its text and label back: only into an empty draft with no label. The files are released on the answer,
-   * the images with them; the draft's own files, attached after the send, stay.
+   * the images with them; the draft's own files, attached after the send, stay. Whether it gave them back.
    */
-  function restore(where: Where, kept: Kept) {
+  function restore(where: Where, kept: Kept): boolean {
     const { draft, ref } = where;
     const before = { ...draft };
     const after = restoreAfterFailure(before, kept.entry, {
       thread: ref.thread !== undefined,
       panel: ref.panel === true,
     });
-    if (after === before) return;
+    if (after === before) return false;
+    // A text that is kept on disk is in the draft alone once its record goes: it comes back as when the link ends, so that no
+    // write made before it takes its place.
+    const record = where.launched.find((one) => one.entry === kept.entry.id);
+    if (record !== undefined) {
+      comeBack(where, [record]);
+      return true;
+    }
     draft.text = after.text;
     if (after.label === undefined) delete draft.label;
     else draft.label = after.label;
@@ -421,10 +485,79 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     const replaced = { generation, label: after.label };
     advance(draft);
     draft.replaced = replaced;
+    return true;
   }
 
-  function answered(where: Where, kept: Kept, sent: Sent | undefined) {
-    if (!live(where, kept)) return;
+  /** The record of `entry` is not kept: the owner dismissed its row, or the draft has its text again. */
+  function forgetRecord(where: Where, entry: string) {
+    where.launched = where.launched.filter((record) => record.entry !== entry);
+  }
+
+  /** A message whose text came back is no refused row of its own: the link forgets its refusal, if it holds one. */
+  function forgetRefusal(from: Sender, { ref }: Where, name: string) {
+    deps.acknowledge?.(from, acknowledging(ref.channel, name)).catch(() => {});
+  }
+
+  /** The relay holds these messages: their records go. */
+  function relayHolds(names: readonly string[]) {
+    const told = new Set(names);
+    let went = false;
+    for (const where of places.values()) {
+      const rest = where.launched.filter(({ name }) => name === undefined || !told.has(name));
+      went ||= rest.length < where.launched.length;
+      where.launched = rest;
+    }
+    if (unanswered()) for (const name of told) relayHeld.add(name);
+    if (went) deps.changed?.();
+  }
+
+  /** The record of an answered send takes its name, and goes if the link told that name first. */
+  function named(where: Where, entry: string, name: string | undefined) {
+    const record = where.launched.find((one) => one.entry === entry);
+    if (record !== undefined) {
+      record.answered = true;
+      if (name !== undefined) {
+        record.name = name;
+        if (relayHeld.has(name)) forgetRecord(where, entry);
+      }
+    }
+    if (!unanswered()) relayHeld.clear();
+  }
+
+  /** `earlier` comes back into the place's draft, in front of what is there. */
+  function comeBack(where: Where, earlier: Parameters<typeof inFront>[0]) {
+    const back = inFront(earlier, { text: "" });
+    // Those no page has shown that it heard of stay named beside this one; `advance` drops them.
+    const before = where.draft.cameBack ?? [];
+    Object.assign(where.draft, inFront([back], where.draft));
+    advance(where.draft);
+    where.draft.cameBack = [{ ...back, generation: where.draft.generation }, ...before];
+  }
+
+  /** The link that held the messages in memory is gone: their texts come back, and their rows go. */
+  function linkEnded() {
+    for (const where of places.values()) {
+      const records = where.launched;
+      if (records.length === 0) continue;
+      const gone = new Set(records.map((record) => record.entry));
+      const rest = where.entries.filter((kept) => !gone.has(kept.entry.id));
+      where.entries.splice(0, where.entries.length, ...rest);
+      where.launched = [];
+      comeBack(where, records);
+      where.unsent = true;
+      tell(where);
+      for (const { from, name } of records)
+        if (name !== undefined) forgetRefusal(from, where, name);
+    }
+    relayHeld.clear();
+  }
+
+  function answered(where: Where, kept: Kept, from: Sender, sent: Sent | undefined) {
+    if (!live(where, kept)) {
+      // Its text can come back before its name is known.
+      if (sent?.is === "queued") forgetRefusal(from, where, sent.name);
+      return;
+    }
     kept.files = [];
     const line = sent === undefined ? SENT_THREW : failureLine(sent, deps.device);
     if (line === undefined && sent?.is === "queued") {
@@ -435,8 +568,10 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (update) where.update = update;
     } else {
       kept.entry = { ...kept.entry, phase: "failed", line: line ?? SENT_THREW };
-      restore(where, kept);
+      // A text given back is the draft's to keep; a message of files alone has none to give, and stays with its row.
+      if (restore(where, kept) && kept.entry.text !== "") forgetRecord(where, kept.entry.id);
     }
+    named(where, kept.entry.id, kept.entry.name);
     tell(where);
   }
 
@@ -470,10 +605,21 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     };
     where.entries.push(kept);
     delete where.update;
+    delete where.unsent;
+    if (deps.changed && files.length > 0) {
+      const { id, text, label } = kept.entry;
+      const mention = where.ref.thread === undefined ? label : undefined;
+      where.launched.push({
+        entry: id,
+        text,
+        from,
+        ...(mention !== undefined && { label: mention }),
+      });
+    }
     tell(where);
     (async () => deps.send(from, message))().then(
-      (sent) => answered(where, kept, sent),
-      () => answered(where, kept, undefined),
+      (sent) => answered(where, kept, from, sent),
+      () => answered(where, kept, from, undefined),
     );
     // A message that goes ends the composer's own window, whichever path sent it, unless the field already holds the next one:
     // a held message goes later than its Return, and the window must not close under what is being written.
@@ -533,6 +679,9 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     const line = limit(where.draft, piece, more);
     if (line !== undefined) return { is: "refused", line };
     where.draft.files.push(piece);
+    // A stored file closes the notice of the files not sent. No state tells it: the page that attached closes its own as it takes
+    // the file, so that no state draws the file twice.
+    delete where.unsent;
     return { is: "attached", file: fileOf(piece) };
   }
 
@@ -551,8 +700,11 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       const where = at(from, place);
       const { draft } = where;
       const behind = unheard(draft, generation);
-      // A set at the current generation shows that the page has heard of the restore.
-      if (generation === draft.generation) delete draft.replaced;
+      // A set at the current generation shows that the page has heard of the restore, or of what came back.
+      if (generation === draft.generation) {
+        delete draft.replaced;
+        delete draft.cameBack;
+      }
       // Until a set behind it is kept, an untouched field is the page's copy from before the text came back. After one, the page's
       // field is the draft, and an emptied one is what the owner deleted.
       else if (!behind || (!behind.written && untouched({ text, label }, behind.label)))
@@ -565,7 +717,12 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       return { kept: true, generation: draft.generation };
     },
 
-    attach: (from, { place, ...file }) => add(at(from, place), file),
+    attach(from, { place, ...file }) {
+      const where = at(from, place);
+      const answer = add(where, file);
+      if (answer.is === "attached") deps.changed?.();
+      return answer;
+    },
 
     remove(from, { place, file }) {
       const draft = known(from, place)?.draft;
@@ -573,6 +730,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       const found = draft.files.find((one) => one.id === file);
       if (found === undefined) return false;
       draft.files = draft.files.filter((one) => one !== found);
+      deps.changed?.();
       return true;
     },
 
@@ -638,6 +796,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       const found = where?.entries.find((kept) => kept.entry.id === entry);
       if (where === undefined || found === undefined || found.entry.phase === "calling") return;
       where.entries.splice(where.entries.indexOf(found), 1);
+      forgetRecord(where, entry);
       tell(where);
     },
 
@@ -654,8 +813,26 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     },
 
     phase(phase, restart = false) {
-      if (!dropsDrafts(phase, restart)) return;
-      for (const [key, where] of [...places]) drop(key, where);
+      if (dropsDrafts(phase, restart)) for (const [key, where] of [...places]) drop(key, where);
+      // A new fork, or a retry after the connection was stopped: no link holds what was in memory.
+      else if (phase.is === "starting") linkEnded();
+    },
+
+    heard(event, payload) {
+      if (launched().length === 0) return;
+      // Only a stopped connection says `ended`; a fault does not, and may leave one running.
+      if (event === "link:light" && payload === "ended") linkEnded();
+      else if (event === "link:channels") {
+        const items = Object.values((payload as ChannelsState).outboxes).flat();
+        relayHolds(items.filter((item) => item.state === "sent").map((item) => item.name));
+      } else if (event === "link:reading") {
+        const reading = payload as Events["link:reading"];
+        if (reading.is !== "delivered") return;
+        const views = reading.views as unknown as { do: string; name?: Uint8Array }[];
+        relayHolds(
+          views.flatMap(({ do: kind, name }) => (kind === "message" && name ? [toHex(name)] : [])),
+        );
+      }
     },
 
     refresh(place) {
@@ -911,8 +1088,10 @@ export function createDrafts(deps: DraftsDeps): Drafts {
 
     closeUpdate(from, { place }) {
       const where = known(from, place);
-      if (where?.update === undefined) return;
-      delete where.update;
+      if (where === undefined || (where.update === undefined && !where.unsent)) return;
+      // The page draws the notice of the files over the update's words: a close takes the one that shows.
+      if (where.unsent) delete where.unsent;
+      else delete where.update;
       tell(where);
     },
 
@@ -937,19 +1116,34 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     },
 
     saved: () =>
-      [...places.values()].flatMap(({ ref, draft, held }) => {
-        const { text, label } = held === undefined ? draft : putBack(held, draft);
-        return text === "" ? [] : [{ place: ref, text, ...(label !== undefined && { label }) }];
+      [...places.values()].flatMap(({ ref, draft, held, launched, unsent }) => {
+        const own = held === undefined ? draft : putBack(held, draft);
+        const { text, label } = inFront(launched, own);
+        const lost = unsent === true || launched.length > 0 || own.files.length > 0;
+        if (text === "" && !lost) return [];
+        return [
+          {
+            place: ref,
+            text,
+            ...(label !== undefined && { label }),
+            ...(lost && { unsent: true as const }),
+          },
+        ];
       }),
 
     load(saved) {
-      for (const { place, text, label } of saved) {
+      for (const { place, text, label, unsent } of saved) {
         const where = made(place);
         const { draft } = where;
-        if (draft.text !== "") continue;
-        draft.text = text;
-        if (label !== undefined) draft.label = label;
-        advance(draft);
+        const entry = { text, ...(label !== undefined && { label }) };
+        if (unsent) {
+          comeBack(where, [entry]);
+          where.unsent = true;
+        } else if (draft.text !== "") continue;
+        else {
+          Object.assign(draft, entry);
+          advance(draft);
+        }
         tell(where);
       }
     },

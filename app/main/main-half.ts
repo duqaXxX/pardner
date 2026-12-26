@@ -59,7 +59,10 @@ export function createMainHalf<W extends MainWindows>(
     windowOpen: (place) => windows.composerOpen(place),
     closeWindow: (place) => windows.closeComposer(place),
     update: (bot) => updates?.banner(bot),
-    ...(draftsChanged && { changed: draftsChanged }),
+    ...(draftsChanged && {
+      changed: draftsChanged,
+      acknowledge: async (from, refused) => link.acknowledgeUndelivered(from, refused),
+    }),
     ...(device && { device }),
   });
   const setups = createSetups({ windows, drafts });
@@ -80,7 +83,11 @@ export function createMainHalf<W extends MainWindows>(
       ...client,
       // The drafts and the windows follow the phase; a link process coming back is no pairing ending.
       router: {
-        deliver: router.deliver,
+        // What the link publishes to every page says what became of a message with files.
+        deliver(event, payload) {
+          router.deliver(event, payload);
+          drafts.heard(event, payload);
+        },
         deliverTo: router.deliverTo,
         publishPhase(phase, restart) {
           follow(phase, restart);

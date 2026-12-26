@@ -281,8 +281,9 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Pardner Dev";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Pardner uses the camera to scan the QR code your other device shows.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Pardner uses the camera to scan the QR code your other device shows, and to take a photo or a video you attach.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pardner connects to your relay when it is on your local network.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Pardner uses the microphone for the sound of a video you record to attach.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				MARKETING_VERSION = 0.0.0;
@@ -305,8 +306,9 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Pardner;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Pardner uses the camera to scan the QR code your other device shows.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Pardner uses the camera to scan the QR code your other device shows, and to take a photo or a video you attach.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pardner connects to your relay when it is on your local network.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Pardner uses the microphone for the sound of a video you record to attach.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				MARKETING_VERSION = 0.0.0;

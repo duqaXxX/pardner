@@ -326,7 +326,29 @@ export function putBack<F>(
 /** A draft of the page: the field's text and the bot label. */
 interface Drafted {
   readonly text: string;
-  readonly label?: string;
+  readonly label?: string | undefined;
+}
+
+/** The `channels:acknowledge` that closes the refused message `name` of `channel`. */
+export const acknowledging = (channel: string, name: string): ArgOf<"channels:acknowledge"> => ({
+  channel,
+  names: [name],
+});
+
+/**
+ * `later` with the texts of `earlier` in front of it, as a held message comes back (`putBack`). The mention is `later`'s own,
+ * else the newest of `earlier`'s that has one.
+ */
+export function inFront(
+  earlier: readonly Drafted[],
+  later: Drafted,
+): { text: string; label?: string } {
+  const text = earlier.reduceRight(
+    (rest, one) => putBack({ text: one.text, files: [] }, { text: rest, files: [] }).text,
+    later.text,
+  );
+  const label = later.label ?? earlier.findLast((one) => one.label !== undefined)?.label;
+  return { text, ...(label !== undefined && { label }) };
 }
 
 /**

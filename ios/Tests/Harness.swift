@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import JavaScriptCore
 import XCTest
@@ -43,6 +44,11 @@ final class Harness {
         context.run("var dir = \(quoted(dir))")
         return context
     }
+}
+
+/// The hex of `data`'s SHA-256, as `hex` of `testHelpers` writes a script's.
+func sha256Hex(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 }
 
 let testHelpers = """

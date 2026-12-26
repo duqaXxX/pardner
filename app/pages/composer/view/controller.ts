@@ -9,6 +9,7 @@ import {
   appLabel,
   blank,
   type Entry,
+  inFront,
   type Outgoing,
   otherSource,
   untouched,
@@ -139,6 +140,8 @@ export interface ComposerState {
   readonly notice: { readonly text: string; readonly count: number } | undefined;
   /** A bot's update, as main holds it for the place (`DraftState.update`): never copied into `notice`, this page's own. */
   readonly update: DraftState["update"];
+  /** Main says files of a message from here were not sent (`DraftState.unsent`). */
+  readonly unsent: boolean;
   readonly sending: boolean;
   /** The names an outbox listing held, and the refused items the owner closed. */
   readonly seen: ReadonlySet<string>;
@@ -159,7 +162,7 @@ export interface Controller {
   notify(text: string): void;
   /** Closes this page's own notice: no one else is told. */
   closeNotice(): void;
-  /** Closes the update's words, which main holds: they go in every window that shows the place. */
+  /** Closes the words main holds, the notice of the files not sent or else the update's: they go in every window that shows the place. */
   closeUpdate(): void;
   /** One press of Send; a repeat of a held key and a press during a send do nothing. */
   send(key?: { repeat?: boolean }): Promise<void>;
@@ -241,6 +244,7 @@ export function createController(deps: ControllerDeps): Controller {
     held: false,
     notice: undefined,
     update: undefined,
+    unsent: false,
     sending: false,
     seen: new Set(),
     dismissed: new Set(),
@@ -298,6 +302,7 @@ export function createController(deps: ControllerDeps): Controller {
     window: next.window,
     held: next.held === true,
     update: next.update,
+    unsent: next.unsent === true,
     ...heardLabel(next),
   });
 
@@ -322,14 +327,22 @@ export function createController(deps: ControllerDeps): Controller {
   }
 
   function adopt(next: DraftState, takeText: boolean) {
+    const held = state.get().generation;
     put({ generation: next.generation, ...mains(next) });
     if (!takeText) return;
     // A restore may have replaced a draft this page has written since without its knowing: what it holds then is the newer one.
-    if (next.restored) {
+    // Texts that came back are in main's draft alone: what the page holds goes behind them, in place of neither.
+    if (next.restored || next.cameBack) {
       take();
       if (dirty) {
+        if (next.cameBack) {
+          // Those that came back after the draft this page held: the others are in front of its text already.
+          const fresh = next.cameBack.filter((one) => one.generation > held);
+          const joined = inFront(fresh, state.get());
+          own(joined.text, joined.label);
+        }
         // An untouched field takes main's and says so: field and draft stay equal.
-        if (untouched(state.get(), next.label)) own(next.text, next.label);
+        else if (untouched(state.get(), next.label)) own(next.text, next.label);
         else schedule();
         return;
       }
@@ -553,6 +566,14 @@ export function createController(deps: ControllerDeps): Controller {
       if (closed) return;
       // Main's draft cannot be read: nothing went, and the text it held is the owner's still.
       if (next === undefined) return restore(SENT_THREW);
+      // Texts came back while the message was on its way, and main's draft may hold neither it nor what was typed since: both
+      // stay, in this order, and `adopt` puts the texts that came back in front of them.
+      if (next.cameBack) {
+        take();
+        const kept = inFront([{ text, label }], state.get());
+        own(kept.text, kept.label);
+        return adopt(next, true);
+      }
       // Main's draft holds the message that did not go, and it is nowhere else: what was typed since is not kept over it, and
       // `own` sets it back where a set has carried that typing. Blanks are no message: files and items are main's.
       if (!blank(text) && next.text === text) {
@@ -687,7 +708,10 @@ export function createController(deps: ControllerDeps): Controller {
     },
     claim: (claims) => put({ claims }),
     took(file) {
-      if (!closed && !state.get().files.some((one) => one.id === file.id))
+      if (closed) return;
+      // Main closed its notice of files not sent as it took the file, and tells no state for it.
+      if (state.get().unsent) put({ unsent: false });
+      if (!state.get().files.some((one) => one.id === file.id))
         put({ files: [...state.get().files, file] });
     },
     notify,

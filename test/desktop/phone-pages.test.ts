@@ -138,7 +138,15 @@ function fake(answers: Record<string, unknown> = {}) {
       calls.push(name);
       return answers[name];
     },
-    ownKeys: () => ["send", "askStart", "askSetup", "openWindow"],
+    ownKeys: () => [
+      "send",
+      "askStart",
+      "askSetup",
+      "openWindow",
+      "attach",
+      "removeFile",
+      "closeUpdate",
+    ],
     getOwnPropertyDescriptor: (_, name: string) => ({
       enumerable: true,
       configurable: true,
@@ -155,11 +163,16 @@ test("what a desktop alone has is answered without a call of the phone's host", 
   const { host, calls } = fake();
   const own = phoneHost(host, () => assert.fail("no form"));
   assert.equal(await own.popMenu({ items: [] }), null);
-  assert.deepEqual(await own.attach({ place: { channel: CHANNEL } } as never), {
-    is: "refused",
-    line: "Attachments are not available yet",
-  });
   assert.deepEqual(calls, []);
+});
+
+test("the composer's files and notice are the main half's, which the phone's host asks", async () => {
+  const { host, calls } = fake();
+  const own = phoneHost(host, () => assert.fail("no form"));
+  await own.attach({ place: { channel: CHANNEL } } as never);
+  await own.removeFile({ place: { channel: CHANNEL }, file: "f1" });
+  await own.closeUpdate({ place: { channel: CHANNEL } });
+  assert.deepEqual(calls, ["attach", "removeFile", "closeUpdate"]);
 });
 
 test("each load of the page sweeps what earlier loads left of their agent views, older than its own start", async () => {

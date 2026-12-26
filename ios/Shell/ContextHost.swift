@@ -30,8 +30,8 @@ final class ContextHost: @unchecked Sendable {
 
     // The link's end of the wire.
     var receiver: JSValue?
-    private var inbox: [String] = []
-    var post: ((String) -> Void)?
+    private var inbox: [(text: String, beside: [Carried])] = []
+    var post: ((String, [Carried]) -> Void)?
 
     init(shell: Shell, kind: ContextKind) {
         self.shell = shell
@@ -177,9 +177,9 @@ final class ContextHost: @unchecked Sendable {
     // MARK: the wire
 
     /// A message for this context, held until it listens and delivered in order, on a later turn.
-    func deliver(_ text: String) {
+    func deliver(_ text: String, _ beside: [Carried]) {
         guard !ended else { return }
-        inbox.append(text)
+        inbox.append((text, beside))
         pump()
     }
 
@@ -194,8 +194,9 @@ final class ContextHost: @unchecked Sendable {
     private func pump() {
         shell.submit { [weak self] in
             guard let self, let receiver, !inbox.isEmpty else { return }
-            let text = inbox.removeFirst()
-            enter { receiver.call(withArguments: [Values(context: self.context!).text(text)]) }
+            let (text, beside) = inbox.removeFirst()
+            let values = Values(context: self.context!)
+            enter { receiver.call(withArguments: [values.text(text), values.adopt(beside)]) }
         }
     }
 }

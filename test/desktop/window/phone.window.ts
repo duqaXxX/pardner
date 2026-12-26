@@ -397,7 +397,7 @@ test("a channel opens on its conversation and composer", async () => {
   await clean();
 });
 
-test("the composer's row holds the iPhone's tools and no other: a mention in a channel, the settings in a thread", async () => {
+test("the composer's row holds the iPhone's tools and no other: attach and formatting, then a channel's mention or a thread's settings", async () => {
   /** What the top screen's tool row draws to press, by name, what a stylesheet hides included. */
   const drawn = () =>
     page.eval<string[]>(
@@ -407,14 +407,14 @@ test("the composer's row holds the iPhone's tools and no other: a mention in a c
   await tap(`[data-channel="${GENERAL}"]`);
   await on("channel");
   await until("main:not([inert]) .pd-composer");
-  assert.deepEqual(await drawn(), ["Mention a bot", "Send"]);
+  assert.deepEqual(await drawn(), ["Attach a file", "Formatting", "Mention a bot", "Send"]);
   await tap('[aria-label="Back"]');
   await on("list");
   await tap(".phone-tile");
   await tap(`[data-thread="${RUNNING}"]`);
   await on("thread");
   await until("main:not([inert]) .pd-composer");
-  assert.deepEqual(await drawn(), ["Session settings", "Send"]);
+  assert.deepEqual(await drawn(), ["Attach a file", "Formatting", "Session settings", "Send"]);
   await clean();
 });
 
@@ -510,6 +510,170 @@ test("a channel deleted takes its screens away", async () => {
   await on("channel");
   await page.emit("link:reading", deletion(GENERAL));
   await on("list");
+  await clean();
+});
+
+/** The channel of `GENERAL`, its composer drawn, over a draft that answers as `fixtures` say. */
+async function composing(fixtures: Fixtures = {}): Promise<void> {
+  await open(fixtures);
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await until("main:not([inert]) .pd-composer-field [contenteditable]");
+}
+
+/**
+ * A tap on `+` and a choice from the system's menu: the file input's click, which would open a dialog of the Mac, keeps the input,
+ * which is then given `name` as iOS gives a chosen file.
+ */
+async function choose(name: string, type: string): Promise<Record<string, unknown>> {
+  await page.eval(
+    `void (HTMLInputElement.prototype.click = function () { globalThis.__chooser = this; })`,
+  );
+  await tap('[aria-label="Attach a file"]');
+  return page.eval(`(async () => {
+    const input = globalThis.__chooser;
+    const asked = { type: input.type, multiple: input.multiple, accept: input.accept, drawn: input.getClientRects().length > 0 };
+    let bytes = new Uint8Array([1, 2, 3]);
+    if (${JSON.stringify(type)} === "image/png") {
+      const canvas = new OffscreenCanvas(8, 8);
+      canvas.getContext("2d").fillRect(0, 0, 8, 8);
+      bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    }
+    const chosen = new DataTransfer();
+    chosen.items.add(new File([bytes], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
+    input.files = chosen.files;
+    input.dispatchEvent(new Event("change"));
+    return asked;
+  })()`);
+}
+
+/** A picture of one pixel, which a tile draws as a thumbnail. */
+const PIXEL = new Uint8Array(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+);
+
+const attached = (id: string, name: string, type: string, more: object = {}) => ({
+  is: "attached" as const,
+  file: { id, name, type, size: 3, ...more },
+});
+
+test("+ opens the system's menu through a file input, and the chosen files are a tile and a chip that can be removed and sent", async () => {
+  await composing({ attach: attached("f1", "rates-report.pdf", "application/pdf") });
+  const input = await choose("rates-report.pdf", "application/pdf");
+  // No `accept`: any file can be chosen.
+  assert.deepEqual(input, { type: "file", multiple: true, accept: "", drawn: false });
+  await until("main:not([inert]) .pd-file-chip");
+  const [chip] = await asked<{ name: string; type: string; bytes: Uint8Array }>("attach");
+  assert.equal(chip?.name, "rates-report.pdf");
+  assert.equal(chip?.type, "application/pdf");
+
+  // The chip's touch area adds nothing to scroll up and down.
+  assert.ok(
+    await page.eval<boolean>(
+      `(() => { const row = document.querySelector("main:not([inert]) .pd-composer-files"); return row.scrollHeight <= row.clientHeight; })()`,
+    ),
+  );
+  await page.set({
+    attach: attached("f2", "photo.png", "image/png", { thumbnail: PIXEL }),
+  });
+  await choose("photo.png", "image/png");
+  await until("main:not([inert]) img.pd-composer-image-thumb");
+
+  // Each remove button is 20 points, and takes a touch 44 points wide and high.
+  for (const remove of [".pd-file-chip .pd-remove", ".pd-composer-image .pd-remove"]) {
+    const { left: x, top: y, right, height } = await rect(`main:not([inert]) ${remove}`);
+    assert.deepEqual({ width: right - x, height }, { width: 20, height: 20 }, remove);
+    const taken = await page.eval<boolean[]>(
+      `(() => { const button = document.querySelector("main:not([inert]) ${remove}"); return [[-21, 0], [21, 0], [0, -21], [0, 21]].map(([dx, dy]) => button.contains(document.elementFromPoint(${x + 10} + dx, ${y + 10} + dy))); })()`,
+    );
+    assert.deepEqual(taken, [true, true, true, true], remove);
+  }
+
+  await page.set({ removeFile: true });
+  await tap(".pd-file-chip .pd-remove");
+  await gone("main:not([inert]) .pd-file-chip");
+  assert.deepEqual(
+    (await asked<{ file: string }>("removeFile")).map((one) => one.file),
+    ["f1"],
+  );
+
+  await until("main:not([inert]) .pd-send:not(:disabled)");
+  await tap(".pd-send");
+  const [sent] = await asked<{ files: string[] }>("sendDraft");
+  assert.deepEqual(sent?.files, ["f2"]);
+  await clean();
+});
+
+test("Formatting shows its ten tools in one row for a finger, and what it opens stays above the keyboard", async () => {
+  await composing();
+  await keyboard(470);
+  await tap('[aria-label="Formatting"]');
+  await until("main:not([inert]) .pd-formatting");
+  const tools = await page.eval<{ top: number; width: number; height: number; right: number }[]>(
+    `[...document.querySelectorAll("main:not([inert]) .pd-formatting > * > .pd-tool, main:not([inert]) .pd-formatting > .pd-tool")].map((b) => { const r = b.getBoundingClientRect(); return { top: r.top, width: r.width, height: r.height, right: r.right }; })`,
+  );
+  assert.equal(tools.length, 10);
+  assert.equal(new Set(tools.map((tool) => tool.top)).size, 1, JSON.stringify(tools));
+  for (const tool of tools) {
+    assert.ok(tool.width >= 36 && tool.height >= 36, JSON.stringify(tool));
+    assert.ok(tool.right <= 393 - 12, JSON.stringify(tool));
+  }
+  for (const [tool, opened] of [
+    ["Paragraph style", ".pd-paragraph-menu"],
+    ["Link", ".pd-link-pop"],
+  ] as const) {
+    await tap(`.pd-formatting [aria-label="${tool}"]`);
+    await until(`main:not([inert]) ${opened}:popover-open`);
+    const { top, bottom, left, right } = await rect(`main:not([inert]) ${opened}`);
+    assert.ok(
+      top >= 0 && bottom <= 470 && left >= 0 && right <= 393,
+      `${tool}: ${top} to ${bottom}, ${left} to ${right}`,
+    );
+    await page.press("Escape");
+    await gone(`main:not([inert]) ${opened}:popover-open`);
+  }
+  await clean();
+});
+
+/** The words over the top screen's field, if any. */
+const notice = () =>
+  page.eval<string>(
+    `document.querySelector("main:not([inert]) .pd-composer-notice p")?.textContent ?? ""`,
+  );
+
+test("a place that lost files says so over its field until it is closed or a file is attached", async () => {
+  const lost = {
+    text: "look",
+    files: [],
+    generation: 3,
+    window: false,
+    entries: [],
+    unsent: true as const,
+  };
+  await composing({ draft: lost, closeUpdate: undefined });
+  await until("main:not([inert]) .pd-composer-notice");
+  assert.equal(await notice(), "The attachments were not sent. Add them again.");
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type(" again");
+  await frames(page);
+  assert.equal(await notice(), "The attachments were not sent. Add them again.", "typing keeps it");
+  await tap('[aria-label="Close notice"]');
+  assert.deepEqual(
+    (await asked<{ place: { channel: string } }>("closeUpdate")).map((one) => one.place),
+    [{ channel: GENERAL }],
+  );
+  const state = { ...lost, unsent: undefined };
+  await page.emit("composer:changed", { place: { channel: GENERAL }, state });
+  await gone("main:not([inert]) .pd-composer-notice");
+
+  await page.emit("composer:changed", { place: { channel: GENERAL }, state: lost });
+  await until("main:not([inert]) .pd-composer-notice");
+  await page.set({ attach: attached("f1", "a.pdf", "application/pdf") });
+  await choose("a.pdf", "application/pdf");
+  await gone("main:not([inert]) .pd-composer-notice");
   await clean();
 });
 
