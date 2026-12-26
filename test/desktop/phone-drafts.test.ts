@@ -5,28 +5,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_DRAFT, type Phase } from "../../app/host-interface.ts";
-import { DATA, MemoryDisk, phoneShell } from "../support/phone-shell.ts";
+import { DATA, MemoryDisk, phoneShell, typeDraft } from "../support/phone-shell.ts";
+import { tick } from "../support/tick.ts";
 import { ID, OTHER } from "./good-arguments.ts";
 
 const FILE = `${DATA}/drafts.json`;
 const PLACE = { channel: ID };
 const THREAD = { channel: ID, thread: "t" };
 type Phone = ReturnType<typeof phoneShell>;
-const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-/** Types `text` at `place`, as a page does. */
-async function type(phone: Phone, place: object, text: string, label?: string) {
-  const answer = await phone.request("composer:draft", { place });
-  assert.ok(answer.is === "ok");
-  const { generation } = answer.value as { generation: number };
-  const set = await phone.request("composer:set", {
-    place,
-    generation,
-    text,
-    ...(label !== undefined && { label }),
-  });
-  assert.deepEqual(set, { is: "ok", value: { kept: true, generation } });
-}
 async function draft(phone: Phone, place: object) {
   const answer = await phone.request("composer:draft", { place });
   assert.ok(answer.is === "ok");
@@ -52,9 +39,9 @@ const started = (disk?: MemoryDisk) => {
 test("each change of a draft is written, unreadable while locked and out of the backup", async () => {
   const phone = started();
   assert.equal(phone.disk.files.has(FILE), false);
-  await type(phone, PLACE, "h");
-  await type(phone, PLACE, "hello ☃ 😀\nsecond line", OTHER);
-  await type(phone, THREAD, "a reply");
+  await typeDraft(phone, PLACE, "h");
+  await typeDraft(phone, PLACE, "hello ☃ 😀\nsecond line", OTHER);
+  await typeDraft(phone, THREAD, "a reply");
   assert.deepEqual(held(phone.disk), [
     { place: PLACE, text: "hello ☃ 😀\nsecond line", label: OTHER },
     { place: THREAD, text: "a reply" },
@@ -64,15 +51,15 @@ test("each change of a draft is written, unreadable while locked and out of the 
   for (const { options } of writes)
     assert.deepEqual(options, { durable: false, protection: "complete", excludeFromBackup: true });
   // A set that changes nothing writes nothing.
-  await type(phone, THREAD, "a reply");
+  await typeDraft(phone, THREAD, "a reply");
   assert.equal(phone.disk.did.filter((one) => one.path === FILE).length, 3);
 });
 
 test("a draft leaves the file when it leaves memory: cleared, sent, or the pairing ended", async () => {
   const phone = started();
-  await type(phone, PLACE, "one");
-  await type(phone, THREAD, "two");
-  await type(phone, THREAD, "");
+  await typeDraft(phone, PLACE, "one");
+  await typeDraft(phone, THREAD, "two");
+  await typeDraft(phone, THREAD, "");
   assert.deepEqual(held(phone.disk), [{ place: PLACE, text: "one" }]);
   const state = await phone.request("composer:draft", { place: PLACE });
   const { generation } = (state as { value: { generation: number } }).value;
@@ -80,7 +67,7 @@ test("a draft leaves the file when it leaves memory: cleared, sent, or the pairi
   await phone.request("composer:send", { place: PLACE, generation, message, files: [] });
   await tick();
   assert.equal(phone.disk.files.has(FILE), false);
-  await type(phone, PLACE, "three");
+  await typeDraft(phone, PLACE, "three");
   phone.phase({ is: "removed" } satisfies Phase);
   assert.equal(phone.disk.files.has(FILE), false);
 });
@@ -88,7 +75,7 @@ test("a draft leaves the file when it leaves memory: cleared, sent, or the pairi
 test("a draft the channel refuses the phone says iPhone", async () => {
   const phone = started();
   phone.answers.set("channels:send", { is: "refused", why: "not-member" });
-  await type(phone, PLACE, "one");
+  await typeDraft(phone, PLACE, "one");
   const state = await phone.request("composer:draft", { place: PLACE });
   const { generation } = (state as { value: { generation: number } }).value;
   const message = { is: "text", channel: ID, text: "one" };
@@ -104,7 +91,7 @@ test("a draft the channel refuses the phone says iPhone", async () => {
 
 test("a message held for a set-up is on the disk until it is sent", async () => {
   const phone = started();
-  await type(phone, PLACE, "do it", OTHER);
+  await typeDraft(phone, PLACE, "do it", OTHER);
   await phone.request("composer:setup", { place: PLACE, bot: OTHER });
   await phone.request("setup:step", { step: "started" });
   assert.deepEqual(held(phone.disk), [{ place: PLACE, text: "do it", label: OTHER }]);
@@ -138,7 +125,7 @@ test("a locked phone's file is not written, and is merged when it can be read", 
   const phone = started(disk);
   phone.phase({ is: "starting" } satisfies Phase);
   phone.phase({ is: "paired" } satisfies Phase);
-  await type(phone, PLACE, "typed meanwhile");
+  await typeDraft(phone, PLACE, "typed meanwhile");
   assert.equal(phone.disk.did.filter((one) => one.path === FILE).length, 0);
   phone.readable(); // still locked
   assert.equal(phone.disk.did.filter((one) => one.path === FILE).length, 0);
@@ -193,26 +180,26 @@ test("a file that does not read as drafts is deleted, and the drafts reach the d
   for (const disk of cases) {
     const phone = started(disk);
     assert.equal(disk.files.has(FILE), false);
-    await type(phone, PLACE, "new");
+    await typeDraft(phone, PLACE, "new");
     assert.deepEqual(held(disk), [{ place: PLACE, text: "new" }]);
   }
 });
 
 test("a write that fails leaves no older draft on the disk, and the next change writes", async () => {
   const phone = started();
-  await type(phone, PLACE, "one");
+  await typeDraft(phone, PLACE, "one");
   phone.disk.broken.add(FILE);
-  await type(phone, PLACE, "two");
+  await typeDraft(phone, PLACE, "two");
   assert.equal(phone.disk.files.has(FILE), false);
   phone.disk.broken.delete(FILE);
-  await type(phone, PLACE, "three");
+  await typeDraft(phone, PLACE, "three");
   assert.deepEqual(held(phone.disk), [{ place: PLACE, text: "three" }]);
 });
 
 test("a send the link does not take puts the text back in the file", async () => {
   const phone = started();
   phone.answers.set("channels:send", { is: "ended" });
-  await type(phone, PLACE, "one");
+  await typeDraft(phone, PLACE, "one");
   const state = await phone.request("composer:draft", { place: PLACE });
   const { generation } = (state as { value: { generation: number } }).value;
   const message = { is: "text", channel: ID, text: "one" };
@@ -225,7 +212,7 @@ test("Retry of a failed link keeps the drafts: on the phone no starting ends a p
   const phone = started(stored({ place: PLACE, text: "from the file" }));
   phone.phase({ is: "starting" } satisfies Phase);
   phone.phase({ is: "paired" } satisfies Phase);
-  await type(phone, THREAD, "typed");
+  await typeDraft(phone, THREAD, "typed");
   phone.phase({ is: "fault", kind: "failed", advice: "x" } satisfies Phase);
   phone.phase({ is: "starting" } satisfies Phase); // `retry` of `link/pairing.ts`
   phone.phase({ is: "paired" } satisfies Phase);
@@ -245,17 +232,17 @@ test("a failed write keeps a file that holds only drafts memory still has", asyn
   phone.phase({ is: "paired" } satisfies Phase);
   const writes = disk.did.filter((one) => one.is === "write");
   assert.equal(writes.length, 0, "what was read is what the file holds: nothing to write");
-  await type(phone, THREAD, "x");
+  await typeDraft(phone, THREAD, "x");
   assert.deepEqual(held(disk), [{ place: PLACE, text: "kept" }]);
   // The draft the file holds is rewritten: the older text must not come back.
-  await type(phone, PLACE, "kept, and more");
+  await typeDraft(phone, PLACE, "kept, and more");
   assert.equal(disk.files.has(FILE), false);
 });
 
 test("a send whose write fails does not leave the sent draft in the file", async () => {
   const phone = started();
-  await type(phone, PLACE, "sent");
-  await type(phone, THREAD, "other");
+  await typeDraft(phone, PLACE, "sent");
+  await typeDraft(phone, THREAD, "other");
   const state = await phone.request("composer:draft", { place: PLACE });
   const { generation } = (state as { value: { generation: number } }).value;
   phone.disk.broken.add(FILE);
@@ -271,7 +258,7 @@ test("a file that fails to read is neither written nor removed, and is merged wh
   const phone = started(disk);
   phone.phase({ is: "starting" } satisfies Phase);
   phone.phase({ is: "paired" } satisfies Phase);
-  await type(phone, THREAD, "typed");
+  await typeDraft(phone, THREAD, "typed");
   assert.equal(disk.did.length, 0);
   assert.deepEqual(held(disk), [{ place: PLACE, text: "from the file" }]);
   disk.unreadable.delete(FILE);
@@ -285,9 +272,9 @@ test("a file that fails to read is neither written nor removed, and is merged wh
 
 test("a removal that fails is tried again", async () => {
   const phone = started();
-  await type(phone, PLACE, "one");
+  await typeDraft(phone, PLACE, "one");
   phone.disk.stuck.add(FILE);
-  await type(phone, PLACE, "");
+  await typeDraft(phone, PLACE, "");
   assert.equal(phone.disk.files.has(FILE), true);
   phone.disk.stuck.delete(FILE);
   phone.readable();
@@ -296,11 +283,11 @@ test("a removal that fails is tried again", async () => {
 
 test("a held message joined to a full field is read again, with the other drafts", async () => {
   const phone = started();
-  await type(phone, THREAD, "there");
-  await type(phone, PLACE, "do it", OTHER);
+  await typeDraft(phone, THREAD, "there");
+  await typeDraft(phone, PLACE, "do it", OTHER);
   await phone.request("composer:setup", { place: PLACE, bot: OTHER });
   await phone.request("setup:step", { step: "started" });
-  await type(phone, PLACE, "x".repeat(MAX_DRAFT));
+  await typeDraft(phone, PLACE, "x".repeat(MAX_DRAFT));
   const next = started(phone.disk);
   assert.equal((await draft(next, PLACE)).text, `do it\n\n${"x".repeat(MAX_DRAFT)}`);
   assert.deepEqual(await draft(next, THREAD), { text: "there" });
@@ -311,9 +298,9 @@ test("the temporary a cut write left goes wherever the drafts file does", async 
   const left = (disk: MemoryDisk) => disk.files.set(TEMPORARY, new Uint8Array([1]));
   // Cleared.
   const phone = started();
-  await type(phone, PLACE, "one");
+  await typeDraft(phone, PLACE, "one");
   left(phone.disk);
-  await type(phone, PLACE, "");
+  await typeDraft(phone, PLACE, "");
   assert.deepEqual([...phone.disk.files.keys()], []);
   // Unpaired with no drafts file, and with one not read yet.
   for (const disk of [new MemoryDisk(), stored({ place: PLACE, text: "t" })]) {
@@ -334,11 +321,11 @@ test("a cold start removes the temporary a cut first write left", async () => {
 
 test("a failed write removes a file whose content is not known", async () => {
   const phone = started();
-  await type(phone, PLACE, "one");
+  await typeDraft(phone, PLACE, "one");
   phone.disk.stuck.add(FILE);
-  await type(phone, PLACE, "");
+  await typeDraft(phone, PLACE, "");
   phone.disk.stuck.delete(FILE);
   phone.disk.broken.add(FILE);
-  await type(phone, PLACE, "two");
+  await typeDraft(phone, PLACE, "two");
   assert.equal(phone.disk.files.has(FILE), false);
 });

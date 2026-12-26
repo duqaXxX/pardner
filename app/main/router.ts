@@ -8,6 +8,7 @@ import {
   type Content,
   EVENT_STATE,
   type Events,
+  holds,
   kindOf,
   type Phase,
   REQUESTS,
@@ -75,7 +76,7 @@ export interface InvokeEvent {
   senderFrame: { origin: string } | null;
 }
 
-/** What `install` needs of the shell's ipc (Electron's `ipcMain`): a handler for each request by its channel. */
+/** What `installRouters` needs of the shell's ipc (Electron's `ipcMain`): a handler for each request by its channel. */
 export interface Ipc {
   handle(channel: string, listener: (event: InvokeEvent, ...args: unknown[]) => unknown): void;
 }
@@ -176,8 +177,8 @@ export interface Router {
     channel: string,
     args: unknown[],
   ): Promise<unknown>;
-  /** Registers every request of the contract on the ipc. */
-  install(ipc: Ipc): void;
+  /** Whether the window `id` is registered here: one that ended is not. */
+  holds(id: number): boolean;
   /** Sends an event to every window whose kind hears it, and to no other, an issue window's cut to its channel; a state is kept for the windows opened later. */
   deliver<E extends Exclude<keyof Events, Published>>(event: E, payload: Events[E]): void;
   /** Sends an event to one window, if its kind hears it: an announcement that is that window's alone, and never kept. */
@@ -218,7 +219,10 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     if (!senderMayCall(kind, window.binding, channel, argument))
       throw new Refusal(channel, "not allowed");
     // The recovery key is answered only while a sheet shows: no other phase asks the link for it.
-    if (channel === "pairing:recovery-key" && (last.get("link:phase") as Phase)?.is !== "sheet")
+    if (
+      channel === "pairing:recovery-key" &&
+      holds(last.get("link:phase") as Phase | undefined) !== "sheet"
+    )
       return null;
     const table = handlers[request.to] as Record<string, (...call: unknown[]) => unknown>;
     const handle = table[request.as];
@@ -263,12 +267,7 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
       });
     },
     route,
-    install(ipc) {
-      for (const channel of Object.keys(REQUESTS))
-        ipc.handle(channel, (event, ...args) =>
-          route({ id: event.sender.id, origin: event.senderFrame?.origin }, channel, args),
-        );
-    },
+    holds: (id) => windows.has(id),
     deliver: send,
     deliverTo(id, event, payload) {
       const window = windows.get(id);
@@ -282,4 +281,32 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     has: (kind) => [...windows.values()].some((window) => window.kind === kind),
     onEnd: (listener) => void endings.push(listener),
   };
+}
+
+/**
+ * One message answered by the router that holds the sending page, among those of the app's persons (persons design, P3). A page
+ * none holds is refused by the first, as any router refuses a page it does not know.
+ */
+export function routeAmong(
+  routers: Iterable<Router>,
+  from: Parameters<Router["route"]>[0],
+  channel: string,
+  args: unknown[],
+): Promise<unknown> {
+  const all = [...routers];
+  const router = all.find((one) => one.holds(from.id)) ?? (all[0] as Router);
+  return router.route(from, channel, args);
+}
+
+/** Registers every request of the contract on the ipc, once: it takes one handler for a channel, whatever the persons. */
+export function installRouters(ipc: Ipc, routers: () => Iterable<Router>): void {
+  for (const channel of Object.keys(REQUESTS))
+    ipc.handle(channel, (event, ...args) =>
+      routeAmong(
+        routers(),
+        { id: event.sender.id, origin: event.senderFrame?.origin },
+        channel,
+        args,
+      ),
+    );
 }

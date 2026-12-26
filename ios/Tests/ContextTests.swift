@@ -259,7 +259,7 @@ final class ContextTests: XCTestCase {
     func testTheMainHostHoldsWhatTheMainHalfNeeds() throws {
         let (harness, main) = try forked()
         XCTAssertEqual(main.value("mainHost.info") as? [String: String], ["data": harness.dir, "set": "dev", "version": "1.2.3", "build": "7", "deviceName": "iPhone"])
-        XCTAssertEqual(main.strings("Object.keys(mainHost.disk).sort()"), ["read", "remove", "writeAtomic"])
+        XCTAssertEqual(main.strings("Object.keys(mainHost.disk).sort()"), ["list", "read", "remove", "writeAtomic"])
         XCTAssertEqual(main.strings("Object.keys(mainHost).sort()"), ["disk", "forkLink", "info", "monotonic", "onReadable", "onReturn", "page", "system", "timer"])
         XCTAssertEqual(main.strings("Object.keys(mainHost.page).sort()"), ["listen", "send"])
         XCTAssertEqual(main.strings("Object.keys(mainHost.system).sort()"), ["checkedLink", "openExternal", "scanCode", "share", "writeText"])

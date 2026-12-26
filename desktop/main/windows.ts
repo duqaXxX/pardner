@@ -4,6 +4,7 @@ import { placeKey } from "../../app/composer-rules.ts";
 import {
   type Content,
   type Held,
+  holds,
   type Phase,
   type PlaceRef,
   WINDOWS,
@@ -43,12 +44,6 @@ const OF_PAIRING: ReadonlySet<WindowKind> = new Set([
  * yet. A failed fault ends it too, where the other kinds stay: the window is reset there.
  */
 const endsSettings = (phase: Phase): boolean => phase.is !== "paired" && phase.is !== "starting";
-
-/** What a phase has the main window hold: the recovery key shown on it (`sheet`), or typed in it (P9 design 4.4). */
-const holds = (phase: Phase): "sheet" | "entry" | undefined => {
-  if (phase.is === "sheet") return "sheet";
-  return phase.is === "recovering" && phase.step.is === "type-key" ? "entry" : undefined;
-};
 
 /**
  * What tells one window from another for the kinds that have one for each value they show:
@@ -104,6 +99,7 @@ export interface Watch extends ThreadWatch {
  * is closed or minimised.
  *
  * The threads' own windows are `thread-windows.ts`'s: it is asked for them here, and it shows a thread in the main window through `show`.
+ * These are one person's windows (persons design, P4): while that person is not in use, nothing here opens one by itself.
  */
 export function createWindows(options: {
   hidden: boolean;
@@ -111,6 +107,8 @@ export function createWindows(options: {
   watch?: Watch;
   /** Turns the Mac's secure keyboard entry on or off. */
   secureInput(on: boolean): void;
+  /** Whether the person of these windows is the one on screen; always, where not given. */
+  inUse?(): boolean;
 }): Omit<Windows, "showMain"> &
   Pick<
     ThreadWindows,
@@ -135,7 +133,7 @@ export function createWindows(options: {
     /** The app was asked to quit: the main window may be closed, whatever the phase holds, and `reveal` shows it no more. */
     quitting(): void;
   } {
-  const { hidden, router, watch, secureInput } = options;
+  const { hidden, router, watch, secureInput, inUse = () => true } = options;
   const one = new Map<WindowKind, BrowserWindow>();
   const values = new Map<string, BrowserWindow>();
   const composers = new Map<string, BrowserWindow>();
@@ -412,7 +410,7 @@ export function createWindows(options: {
 
   const mainOnScreen = () => onScreen(one.get("main"));
   const reveal = () => {
-    if (quit) return;
+    if (quit || !inUse()) return;
     show("main").catch(logNotLoaded("the main window"));
   };
 

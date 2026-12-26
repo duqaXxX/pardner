@@ -87,4 +87,4 @@ export function item(i: number): Item {
 /** Every entry of a journal's index, in order. */
 export const entries = (journal: { placed: PlacedList }): Placed[] =>
   Array.from({ length: journal.placed.length }, (_, i) => journal.placed.at(i) as Placed);
-export const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+export { tick } from "../support/tick.ts";

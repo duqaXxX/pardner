@@ -13,11 +13,14 @@ import {
   type UtilityProcess,
   utilityProcess,
 } from "electron";
-import { WINDOWS } from "../../app/host-interface.ts";
+import { type AppUpdate, WINDOWS } from "../../app/host-interface.ts";
 import type { PolicyName } from "../../app/main/content-policy.ts";
 import { createMainHalf } from "../../app/main/main-half.ts";
-import type { Router } from "../../app/main/router.ts";
+import { createPersons } from "../../app/main/persons.ts";
+import { personsPrefs } from "../../app/main/prefs-store.ts";
+import { installRouters, type Router } from "../../app/main/router.ts";
 import { readNoteId } from "../../app/note-id.ts";
+import { nodeDisk } from "../link-node/disk.ts";
 import { nodeTime } from "../link-node/time.ts";
 import manifest from "../package.json" with { type: "json" };
 import { spawnSwap, startAppUpdate } from "./app-swap.ts";
@@ -78,6 +81,7 @@ const ELECTRON_NOTIFICATIONS: NotificationMaker = {
   remove: (ids) => Notification.remove(ids),
 };
 
+/** `window`, `router`, `linkProcess` and `windows` are the person's who is in use at the start. */
 export interface Running {
   window: BrowserWindow;
   /** Delivers the events of the contract: the main process's own, and the link's. */
@@ -88,11 +92,22 @@ export interface Running {
   windows: ReturnType<typeof createWindows>;
   /** What Electron does for a page; the handlers call its methods when they run, so a test replaces them. */
   system: System;
+  /** The persons, each with their link's process, for tests. */
+  persons: {
+    current(): PersonRunning;
+    all(): Iterable<PersonRunning>;
+  };
+}
+
+/** What a test reads of one person. */
+interface PersonRunning {
+  phased: Promise<void>;
+  linkProcess(): UtilityProcess | undefined;
 }
 
 /**
  * Starts the app: every setting that must come before `ready`, then the session, the message
- * handlers, the link's process and the window. Returns undefined in the second instance, which quits at once. Call it
+ * handlers, each person's link process and the window. Returns undefined in the second instance, which quits at once. Call it
  * from the entry's first turn, since the scheme is registered before `ready`.
  */
 export async function start(options: Options = {}): Promise<Running | undefined> {
@@ -159,45 +174,28 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     ),
   );
   await lockSession(session.defaultSession);
-  // The tables are filled once the router exists: the handlers deliver through it and the windows register with it.
-  const { main, router, windows, drafts, setups, starts, forkLink } = createMainHalf((router) =>
-    // The windows tell the drafts when a composer's window starts or ends or a thread's ends, and the held message when a set-up's does.
-    createWindows({
-      hidden: options.hidden ?? false,
-      router,
-      secureInput: (on) => system.secureInput(on),
-      watch: {
-        composer: (place) => drafts.refresh(place),
-        threadEnded: (place) => drafts.rewritten(place),
-        setupClosed: (id) => setups.step(id, "closed"),
-        startClosed: (id) => starts.closed(id),
-        ended: (id) => previews.close(id),
-        paired: (on) => appMenu.paired(on),
-        threads: (count) => appMenu.threadWindows(count),
-        pairing: (held) => kept.pairing(held),
-        main: () => kept.shown(),
-      },
-    }),
-  );
-  router.install(ipcMain);
+  // Each link's `init` takes it, a person's added later included. No `await` follows until the persons are made, which the
+  // menu and the notifications ask for.
+  const computerName = await ownName();
+  const userData = app.getPath("userData");
   const menuBar = createMenuBar(options.tray, options.macAppearance);
-  const prefs = createPrefs(join(app.getPath("userData"), "prefs.json"));
-  // The thread windows a quit saves and the next start offers to open again, as does a main window made again after the owner closed
-  // it. The question is read off `system` when it is asked, so that a test replaces it.
-  const kept = keepThreadWindows({
-    file: createWindowsFile(join(app.getPath("userData"), "windows.json")),
-    windows,
-    ask: (threads) => system.askReopen(threads),
-  });
-  // In place of Electron's default menu, whose Reload drops typed text (P10 design 4.9).
+  // The first person's settings file, which holds what is common to every person (persons design, P6).
+  const common = createPrefs(join(userData, "prefs.json"));
+  const settingsOf = personsPrefs(common);
+  // In place of Electron's default menu, whose Reload drops typed text (P10 design 4.9). What it asks of windows and
+  // settings, it asks of the person in use.
   const appMenu: AppMenu = createAppMenu({
     set: (template) => Menu.setApplicationMenu(Menu.buildFromTemplate(template)),
     actions: {
       open: (content) => {
-        windows.open(content).catch(logNotLoaded(`the ${content.kind} window`));
+        persons
+          .current()
+          .windows.open(content)
+          .catch(logNotLoaded(`the ${content.kind} window`));
       },
-      appearance: (appearance) => storePrefs({ appearance }),
+      appearance: (appearance) => persons.current().storePrefs({ appearance }),
       edit: (edit, window) => {
+        const { windows, router } = persons.current();
         // A thread's window is a host whose own page is the strip: the keys of Undo and Redo are for the tab shown.
         const front = window as BrowserWindow | undefined;
         const contents =
@@ -211,9 +209,10 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         contents[edit]();
         router.deliverTo(contents.id, "window:edit", edit);
       },
-      arrange: (front) => windows.arrange(front),
-      tabs: (action, front) => windows.tabs(action, front),
+      arrange: (front) => persons.current().windows.arrange(front),
+      tabs: (action, front) => persons.current().windows.tabs(action, front),
       find: () => {
+        const { windows, router } = persons.current();
         // A window that is still loading, or made by this press, loses an event sent to it, and its page is `inert` until its start cover goes.
         const open = router.has("main");
         windows
@@ -226,8 +225,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       },
     },
   });
-  const storePrefs = prefsWriter({ prefs, router, menuBar, appMenu, system });
-  void prefs.get().then(({ appearance }) => {
+  void common.get().then(({ appearance }) => {
     system.appearance(appearance);
     appMenu.appearance(appearance);
   });
@@ -235,6 +233,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   powerMonitor.on("unlock-screen", lock.unlocked);
   /** What a press on a notification opens: the app comes forward on the thread its id names, or on Settings, About for an update's. */
   const openThread = (id: string) => {
+    const { windows } = persons.current();
     if (id === UPDATES_NOTICE) {
       app.focus({ steal: true });
       windows.open({ kind: "settings", pane: "About" }).catch(logNotLoaded("the settings window"));
@@ -247,10 +246,14 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   };
   const notifications = createNotifications({
     maker: options.notifications ?? ELECTRON_NOTIFICATIONS,
-    enabled: prefs.get().then((stored) => stored.notifications),
+    // Asked on a later turn: the persons are made below, with these notifications.
+    enabled: Promise.resolve()
+      .then(() => persons.current().prefs.get())
+      .then((stored) => stored.notifications),
     open: openThread,
     // A button answers from the notification only where `mayAnswer` says so; else it opens the app.
     press: (id, button) => {
+      const { router } = persons.current();
       if (mayAnswer(lock.get(), router.latest("link:light")))
         router.deliver("notify:press", { id, button });
       else openThread(id);
@@ -258,19 +261,121 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   });
   // The app's own update: the release app alone has one, and it is told to Settings through the versions.
   let appUpdate: Awaited<ReturnType<typeof startAppUpdate>>;
-  const versions = createVersions({
-    router,
-    prefs,
-    storePrefs,
-    notify: (note) => notifications.show(note),
-    pressApp: () => void appUpdate?.press(),
-  });
+
+  /** One person's main half over their `folder`, with no link yet: `fork` starts it. */
+  const personHalf = (name: string, folder: string, inUse: () => boolean) => {
+    // The tables are filled once the router exists: the handlers deliver through it and the windows register with it.
+    const { main, router, windows, drafts, setups, starts, forkLink, phased } = createMainHalf(
+      (router) =>
+        // The windows tell the drafts when a composer's window starts or ends or a thread's ends, and the held message when a set-up's does.
+        createWindows({
+          hidden: options.hidden ?? false,
+          router,
+          inUse,
+          secureInput: (on) => system.secureInput(on),
+          watch: {
+            composer: (place) => drafts.refresh(place),
+            threadEnded: (place) => drafts.rewritten(place),
+            setupClosed: (id) => setups.step(id, "closed"),
+            startClosed: (id) => starts.closed(id),
+            ended: (id) => previews.close(id),
+            // The app has one menu, which follows the person in use alone.
+            paired: (on) => {
+              if (inUse()) appMenu.paired(on);
+            },
+            threads: (count) => appMenu.threadWindows(count),
+            pairing: (held) => kept.pairing(held),
+            main: () => kept.shown(),
+          },
+        }),
+    );
+    const prefs = settingsOf(router, name, () => createPrefs(join(folder, "prefs.json")));
+    // The thread windows a quit saves and the next start offers to open again, as does a main window made again after the owner closed
+    // it. The question is read off `system` when it is asked, so that a test replaces it.
+    const kept = keepThreadWindows({
+      file: createWindowsFile(join(folder, "windows.json")),
+      windows,
+      ask: (threads) => system.askReopen(threads),
+    });
+    const storePrefs = prefsWriter({ prefs, router, menuBar, appMenu, system });
+    const versions = createVersions({
+      router,
+      prefs,
+      storePrefs,
+      notify: (note) => notifications.show(note),
+      pressApp: () => void appUpdate?.press(),
+    });
+    Object.assign(
+      main,
+      createMainHandlers({
+        windows,
+        system,
+        previews,
+        pictures,
+        qrCode: createQrCode(),
+        prefs,
+        router,
+        drafts,
+        setups,
+        starts,
+        menuBar,
+        appMenu,
+        notifications,
+        versions,
+      }),
+      {
+        appInfo: async () => ({
+          version: app.getVersion(),
+          ...(build !== undefined && { build }),
+          computerName: await ownName(),
+          userName: await fullName(),
+        }),
+      },
+    );
+    let linkProcess: UtilityProcess | undefined;
+    return {
+      router,
+      windows,
+      kept,
+      prefs,
+      storePrefs,
+      phased,
+      linkProcess: () => linkProcess,
+      appUpdate: (state: AppUpdate) => versions.setAppUpdate(state),
+      fork: () =>
+        forkLink({
+          ...nodeTime,
+          // The link gets no variable of this process: its data folder arrives in `init`. Electron takes an
+          // empty `env` for none given and hands the child the whole of this one (measured 2026-12-08,
+          // Electron 45.6.1), so it holds one variable, which nothing reads.
+          fork: () => {
+            linkProcess = utilityProcess.fork(LINK_ENTRY, [], {
+              serviceName: "pardner-link",
+              env: { PARDNER_LINK: "1" },
+              stdio: options.linkPiped ? "pipe" : "ignore",
+            });
+            return linkProcess;
+          },
+          init: {
+            data: folder,
+            set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
+            ownName: computerName,
+          },
+          prefs,
+          versions,
+          // A drop of the older history spares the threads that have their own window.
+          wrapped: (link) => keepingDetached(link, () => windows.detached()),
+        }),
+    };
+  };
+  const persons = createPersons({ disk: nodeDisk(), data: userData, half: personHalf });
+  installRouters(ipcMain, () => [...persons.all()].map((half) => half.router));
   const updateKeys = options.updateKeys ?? UPDATE_KEYS;
   appUpdate = await startAppUpdate({
     identifier: manifest.identifier,
     // `Pardner.app/Contents/MacOS/Pardner`: the bundle is three folders up.
     bundle: dirname(dirname(dirname(app.getPath("exe")))),
-    userData: app.getPath("userData"),
+    userData,
     keys: updateKeys,
     fetch,
     arch: process.arch,
@@ -279,70 +384,22 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       await spawnSwap(paths, process.pid);
       app.quit();
     },
-    publish: (state) => versions.setAppUpdate(state),
+    publish: (state) => persons.appUpdate(state),
   });
   // With no key carried there is nothing to verify a release with, so no request is made (a test run carries none).
   if (updateKeys.length > 0) void appUpdate?.check();
-  Object.assign(
-    main,
-    createMainHandlers({
-      windows,
-      system,
-      previews,
-      pictures,
-      qrCode: createQrCode(),
-      prefs,
-      router,
-      drafts,
-      setups,
-      starts,
-      menuBar,
-      appMenu,
-      notifications,
-      versions,
-    }),
-    {
-      appInfo: async () => ({
-        version: app.getVersion(),
-        ...(build !== undefined && { build }),
-        computerName: await ownName(),
-        userName: await fullName(),
-      }),
-    },
-  );
-
-  let linkProcess: UtilityProcess | undefined;
-  const client = forkLink({
-    ...nodeTime,
-    // The link gets no variable of this process: its data folder arrives in `init`. Electron takes an
-    // empty `env` for none given and hands the child the whole of this one (measured 2026-12-08,
-    // Electron 45.6.1), so it holds one variable, which nothing reads.
-    fork: () => {
-      linkProcess = utilityProcess.fork(LINK_ENTRY, [], {
-        serviceName: "pardner-link",
-        env: { PARDNER_LINK: "1" },
-        stdio: options.linkPiped ? "pipe" : "ignore",
-      });
-      return linkProcess;
-    },
-    init: {
-      data: app.getPath("userData"),
-      set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
-      ownName: await ownName(),
-    },
-    prefs,
-    versions,
-    // A drop of the older history spares the threads that have their own window.
-    wrapped: (link) => keepingDetached(link, () => windows.detached()),
-  });
-  powerMonitor.on("resume", () => client.networkUp());
-  // The quit waits for the link to give its stores back: the client kills one that does not in 5 s.
+  persons.start();
+  powerMonitor.on("resume", () => persons.networkUp());
+  // The quit waits for every link to give its stores back: the client kills one that does not in 5 s.
   let stopped = false;
   app.on("will-quit", (event) => {
     if (stopped) return;
     event.preventDefault();
     // And for the save of the thread windows: with no link process the stop is over at once, and the app would end before the write.
-    void Promise.all([client.stop(), kept.leaving()]).then(() => {
+    void Promise.all([
+      persons.stop(),
+      ...[...persons.all()].map(({ kept }) => kept.leaving()),
+    ]).then(() => {
       stopped = true;
       // On a turn of its own: with no link process the stop is over at once, still inside the quit
       // that was just prevented, where Electron ignores a second one.
@@ -353,19 +410,22 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   // A window that cannot be closed refuses the quit too, so Command-Q, a logout and a restart make it
   // closable first. On every `before-quit`: the quit that `will-quit` puts off asks again.
   app.on("before-quit", () => {
-    kept.quitting();
-    windows.quitting();
+    // Of the person in use alone: no other has a window open, and a save of none would delete their `windows.json`.
+    persons.current().kept.quitting();
+    for (const { windows } of persons.all()) windows.quitting();
     menuBar.quitting();
   });
 
+  const { windows, router, linkProcess } = persons.current();
   const window = await windows.showMain();
-  secondLaunch = () => windows.reveal();
+  secondLaunch = () => persons.current().windows.reveal();
   // A click on the Dock's icon with the main window closed or minimised.
   app.on("activate", () => {
-    if (!windows.mainOnScreen()) windows.reveal();
+    const current = persons.current().windows;
+    if (!current.mainOnScreen()) current.reveal();
   });
   // The panel is made at start, also with the item off and on a Mac not paired (P10 design 4.1).
-  menuBar.attach(windows.panel());
-  menuBar.shown((await prefs.get()).menuBarItem);
-  return { window, router, windows, system, linkProcess: () => linkProcess };
+  menuBar.attach(persons.current().windows.panel());
+  menuBar.shown((await common.get()).menuBarItem);
+  return { window, router, windows, system, linkProcess, persons };
 }

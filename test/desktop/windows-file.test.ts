@@ -1,5 +1,5 @@
 /**
- * The thread windows kept from one run to the next (`desktop/main/windows-file.ts`): the file `windows.json` of the data folder, bounded
+ * The thread windows kept from one run to the next (`desktop/main/windows-file.ts`): the file `windows.json` of a person's folder, bounded
  * on its read, and what the app does with it at a quit, at the start and at the end of a pairing. The real windows and the real quit are
  * `window/thread-restore.window.ts`.
  */

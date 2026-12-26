@@ -1,5 +1,5 @@
 /**
- * The thread windows kept from one run to the next: `windows.json` of the data folder, written by the main process alone at a quit and
+ * The thread windows kept from one run to the next: `windows.json` of a person's folder, written by the main process alone at a quit and
  * read once at the next start, where the owner is asked whether they open again. It holds ids and numbers, never a message's content
  * (invariant 3), and is the app's own state on this Mac.
  */

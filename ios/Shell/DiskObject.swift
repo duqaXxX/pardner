@@ -1,7 +1,7 @@
 import Foundation
 import JavaScriptCore
 
-/// `disk` of `LinkHost`, and the three operations of it `MainHost` has.
+/// `disk` of `LinkHost`, and the four operations of it `MainHost` has.
 enum DiskObject {
     static func make(_ values: Values, _ host: ContextHost) -> JSValue {
         let disk = Disk(flush: host.shell.seams.flush)

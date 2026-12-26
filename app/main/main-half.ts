@@ -67,19 +67,28 @@ export function createMainHalf<W extends MainWindows>(
   });
   const setups = createSetups({ windows, drafts });
   const starts = createStarts({ windows, drafts });
+  let told = () => {};
+  /** Resolves at the first phase the link tells that says something: any but `starting`. */
+  const phased = new Promise<void>((resolve) => {
+    told = resolve;
+  });
 
   /** Forks the link and fills its table; call it once. */
   function forkLink({ prefs, versions, wrapped, ...client }: LinkWiring) {
     updates = versions;
     // The update's words a place holds are judged again at each state of the versions.
     versions?.onTold(() => drafts.judgeUpdates());
+    const follow = followingPhases(router, drafts, windows, versions);
     const forked = createLinkClient({
       ...client,
       // The drafts and the windows follow the phase; a link process coming back is no pairing ending.
       router: {
         deliver: router.deliver,
         deliverTo: router.deliverTo,
-        publishPhase: followingPhases(router, drafts, windows, versions),
+        publishPhase(phase, restart) {
+          follow(phase, restart);
+          if (phase.is !== "starting") told();
+        },
       },
     });
     // A channel or a thread the link queued the removal of takes its drafts with it, the app's wrappers come next,
@@ -94,5 +103,5 @@ export function createMainHalf<W extends MainWindows>(
     return forked;
   }
 
-  return { main, link, router, windows, drafts, setups, starts, forkLink };
+  return { main, link, router, windows, drafts, setups, starts, forkLink, phased };
 }

@@ -14,7 +14,7 @@ enum MainHostObject {
         let disk = DiskObject.make(values, host)
         let object = values.object([
             ("info", values.object(fields)),
-            ("disk", values.object(["read", "writeAtomic", "remove"].map { ($0, disk.forProperty($0)) })),
+            ("disk", values.object(["read", "writeAtomic", "remove", "list"].map { ($0, disk.forProperty($0)) })),
             ("page", PageHostObject.make(values, host)),
             ("system", SystemObject.make(values, host)),
         ])

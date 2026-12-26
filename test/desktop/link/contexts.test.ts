@@ -278,7 +278,7 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
     );
     assert.deepEqual(phone.faults, []);
   } finally {
-    await main.client.stop();
+    await main.persons.stop();
     phone.close();
     await mac.pairing.stop();
     await relay.close();

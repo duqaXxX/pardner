@@ -251,11 +251,13 @@ still allow, `globalThis` and `SharedArrayBuffer`. The messages between the halv
 contexts exchange only strings, so there they cross as text in the codec of `app/codec.ts`, JSON
 that carries bytes as base64 and keeps a `Map` and `undefined`.
 
-On the Mac, `desktop/link-node/` gives `LinkHost` over Node, and the link is a utility process
-whose entry is `desktop/link-node/main.ts`. Both main processes wire `app/main/` through
-`createMainHalf` (`app/main/main-half.ts`). The desktop's builds no `MainHost`: it gives that
-function its windows, its settings, the clock and timers of `desktop/link-node/time.ts` and the
-process it forks.
+On the Mac, `desktop/link-node/` gives `LinkHost` over Node, and each link is a utility process
+whose entry is `desktop/link-node/main.ts`. Each app wires one main half and one link for each
+person through `createPersons` (`app/main/persons.ts`), and each half is made by `createMainHalf`
+(`app/main/main-half.ts`). The first person's files are in the data folder itself, every other
+person's in `persons/<n>/` under it, and `person.json` in the data folder says who is in use. The
+desktop's main process builds no `MainHost`: it gives `createMainHalf` its windows, its settings,
+the clock and timers of `desktop/link-node/time.ts` and the process it forks.
 
 A page reaches its main process through `window.host`, which holds one method for each message of its
 window's kind and no other, as `WINDOWS` in `app/host-interface.ts` lists them. The Mac's preload and the

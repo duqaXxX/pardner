@@ -1142,6 +1142,11 @@ export type Phase =
     };
 /** The phase of a fault that no other kind names, which says `advice`. */
 export const failedPhase = (advice: string): Phase => ({ is: "fault", kind: "failed", advice });
+/** What a phase has the main window hold: the recovery key shown on it (`sheet`), or typed in it (P9 design 4.4). */
+export const holds = (phase: Phase | undefined): "sheet" | "entry" | undefined => {
+  if (phase?.is === "sheet") return "sheet";
+  return phase?.is === "recovering" && phase.step.is === "type-key" ? "entry" : undefined;
+};
 export type RecoveryStep =
   | { is: "starting" | "type-key" | "reading" | "ask-new-key" | "sending" | "placed" } // `type-key`: `pairing:key-answer`
   | {

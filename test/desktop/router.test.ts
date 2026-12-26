@@ -19,6 +19,7 @@ import {
 import {
   createRouter,
   gateOf,
+  installRouters,
   type LinkInterface,
   type MainHandlers,
   Refusal,
@@ -382,9 +383,10 @@ test("a table that lacks a method refuses as not built, and no handler changes a
 test("the router answers each of the contract's channels on the ipc, with the sender's frame", async () => {
   const h = harness();
   const registered = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
-  h.router.install({
-    handle: (channel, listener) => void registered.set(channel, listener as never),
-  });
+  installRouters(
+    { handle: (channel, listener) => void registered.set(channel, listener as never) },
+    () => [h.router],
+  );
   assert.deepEqual([...registered.keys()].sort(), [...CHANNELS].sort());
   const main = h.open("main");
   const event = (origin: string | undefined) => ({
@@ -401,6 +403,25 @@ test("the router answers each of the contract's channels on the ipc, with the se
     registered.get("app:info")?.(event("app://main"), 1) as Promise<unknown>,
     /wrong shape/,
   );
+});
+
+test("one registration answers for every router, the one that holds the sending page, and refuses a page none holds", async () => {
+  const [first, second] = [harness(), harness()];
+  const registered = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
+  installRouters(
+    { handle: (channel, listener) => void registered.set(channel, listener as never) },
+    () => [first.router, second.router],
+  );
+  const event = (id: number) => ({ sender: { id }, senderFrame: { origin: "app://main" } });
+  // Ids are unique in the app: the second's page has one the first never gave out.
+  first.open("main");
+  second.open("menu-panel");
+  const theirs = second.open("main");
+  assert.equal(await registered.get("app:info")?.(event(theirs.id)), "answer:appInfo");
+  assert.deepEqual(first.heard, [], "never the other person's table");
+  assert.equal(second.heard.length, 1);
+  await refused(registered.get("app:info")?.(event(99)) as Promise<unknown>, /wrong sender/);
+  assert.equal(first.heard.length + second.heard.length, 1);
 });
 
 // What a bound window may send, through the router
