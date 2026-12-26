@@ -79,7 +79,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     ["channels:send", queued],
     ["channels:delete-messages", queued],
   ]);
-  let fromLink: (text: string) => void = () => {};
+  let fromLink: (text: string, beside: Uint8Array[]) => void = () => {};
   /** Each link forked, in order: the data folder its `init` named, what it was posted, and what it says. */
   const links: { data: string; posted: ToLink[]; say(message: ToMain): void }[] = [];
   let events: Parameters<PageHost["listen"]>[0] | undefined;
@@ -103,12 +103,12 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
       const own = {
         data: "",
         posted: [] as ToLink[],
-        say: (message: ToMain) => link.message(encode(message)),
+        say: (message: ToMain) => link.message(encode(message), []),
       };
       links.push(own);
       return {
-        post(text) {
-          const message = decode(text) as ToLink;
+        post(text, beside) {
+          const message = decode(text, beside) as ToLink;
           posted.push(message);
           own.posted.push(message);
           if (message.is === "init") own.data = message.data;
@@ -143,7 +143,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     onReturn: (listener) => void returned.push(listener),
     onReadable: (listener) => void readable.push(listener),
   };
-  const say = (message: ToMain) => fromLink(encode(message));
+  const say = (message: ToMain) => fromLink(encode(message), []);
   const main = startPhoneMain(host);
   const page = () => {
     if (events === undefined) throw new Error("the page is not listened to");
@@ -172,6 +172,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
         channel,
         from.args ?? encode(argument === undefined ? [] : [argument]),
         (answer) => resolve(answer.is === "ok" ? { is: "ok", value: decode(answer.text) } : answer),
+        [],
       );
     });
   return {

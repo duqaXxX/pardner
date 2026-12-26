@@ -5,7 +5,7 @@
  * give the same rows and a restart rebuilds them from the outbox alone. What a panel's composer queued is drawn by that composer alone.
  */
 import { KIND_PROMPT, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
-import type { Entry } from "../../../composer-rules.ts";
+import { acknowledging, type Entry } from "../../../composer-rules.ts";
 import type { ArgOf, OutboxItem } from "../../../host-interface.ts";
 import { parseObject, refKey } from "../../shared/reading/ids.ts";
 import { holdsControl } from "../../shared/reading/message.ts";
@@ -95,7 +95,7 @@ export function acknowledgement(
   item: { kind: number; name?: string },
 ): ArgOf<"channels:acknowledge"> | undefined {
   return item.name !== undefined && (item.kind === KIND_TEXT || item.kind === KIND_PROMPT)
-    ? { channel, names: [item.name] }
+    ? acknowledging(channel, item.name)
     : undefined;
 }
 

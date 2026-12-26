@@ -8,7 +8,8 @@
  * - an expected failure is a returned value with an `is` field; a throw is a programmer error,
  *   `crypto` aside, whose primitives throw as `Primitives` says;
  * - bytes are `Uint8Array`: the host copies what it takes before it returns, at the view's offset
- *   and length, and what it gives is new memory at offset 0;
+ *   and length (a large array that a method only reads, it may read in place until then), and what
+ *   it gives is new memory at offset 0;
  * - after a cancel, stop or close returns, the cancelled callback never runs (`closed` aside);
  * - the events of one source arrive in order, one at a time;
  * - after its context ended, a method of `disk`, `enclave` or `dial` does nothing and answers its
@@ -54,16 +55,17 @@ export interface LinkPort {
 
 /**
  * What the phone's shell gives: the host with its port as text, since two JavaScriptCore contexts
- * exchange only strings. The script's entry reads and writes it in the codec (`phone-script.ts`).
+ * exchange no value of each other's. The script's entry reads and writes it in the codec
+ * (`phone-script.ts`), large arrays of bytes beside the text.
  */
 export interface PhoneLinkHost extends Omit<LinkHost, "port"> {
   readonly port: TextPort;
 }
 
-/** A `LinkPort` whose messages are each the codec's text of one. */
+/** A `LinkPort` whose messages are each the codec's text of one, and the arrays it put beside it. */
 export interface TextPort {
-  listen(receive: (text: string) => void): void;
-  post(text: string): void;
+  listen(receive: (text: string, beside: Uint8Array[]) => void): void;
+  post(text: string, beside: readonly Uint8Array[]): void;
 }
 
 export type Enclaved =

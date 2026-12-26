@@ -23,7 +23,7 @@ final class ScriptsTests: XCTestCase {
         main.run("""
         var told = [], exited = false, fork = mainHost.forkLink;
         mainHost.forkLink = (events) => fork({
-          message: (text) => { told.push(JSON.parse(text)); events.message(text); },
+          message: (text, beside) => { told.push(JSON.parse(text)); events.message(text, beside); },
           exit: () => { exited = true; events.exit(); },
         });
         """)

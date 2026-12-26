@@ -24,8 +24,8 @@ enum MainHostObject {
             let handle = v.object()
             let fork = host?.live.map { LinkFork(main: $0, events: events) }
             v.method(handle, "post") { v, a in
-                let text = try v.string(a[0])
-                fork?.post(text)
+                let (text, beside) = (try v.string(a[0]), try v.carried(a[1]))
+                fork?.post(text, beside)
                 return v.undefined
             }
             v.method(handle, "kill") { v, _ in

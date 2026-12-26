@@ -45,8 +45,8 @@ enum LinkHostObject {
             return v.undefined
         }
         values.method(port, "post") { [weak host] v, a in
-            let text = try v.string(a[0])
-            host?.live?.post?(text)
+            let (text, beside) = (try v.string(a[0]), try v.carried(a[1]))
+            host?.live?.post?(text, beside)
             return v.undefined
         }
         return port

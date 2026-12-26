@@ -3,13 +3,20 @@ import WebKit
 /// The page view joined to the main context (design M4). A request of the page goes to the router
 /// with the view's id and the origin read off its frame; an event comes back through
 /// `callAsyncJavaScript`; an end of the page's process ends the router's target, so that the page
-/// loaded next registers as a new view. The owner holds it.
+/// loaded next registers as a new view. A request's large arrays come before it in pieces, joined
+/// here. The owner holds it.
 @MainActor
 final class PageBridge {
     private let shell: Shell
     private(set) var page: PageView!
     /// The view's id as the router knows it: a new one for each process of the page.
     private(set) var view = 0
+
+    /// The arrays of each hand-over under way, by the page's number for it, with how much of each is in.
+    private var handOvers: [Int: [(bytes: Carried, filled: Int)]] = [:]
+    /// The most that they may take: the page hands over one request at a time, and the files of one
+    /// message are at most 256 MiB (`LIMITS.message`, `app/composer-rules.ts`).
+    private static let mostHeld = 300 * 1_048_576
 
     private init(shell: Shell) {
         self.shell = shell
@@ -44,12 +51,29 @@ final class PageBridge {
                                  port: frame.securityOrigin.port, mainFrame: frame.isMainFrame)
         // The document's `load`, as `bridge.js` tells it: the main context's `did-finish-load`.
         if body["loaded"] as? Bool == true, origin != nil {
+            handOvers = [:] // what the document before was handing over has no request to come
             shell.page(.loaded, view: view)
             return reply(nil, nil)
         }
+        let hand = body["hand"] as? Int
+        // A hand-over is the main frame's alone: a frame's message touches nothing held.
+        if hand != nil, origin == nil { return reply(nil, "refused: wrong shape") }
+        if let hand, body["data"] != nil {
+            guard take(hand, body) else {
+                handOvers[hand] = nil
+                return reply(nil, "refused: wrong shape")
+            }
+            return reply("", nil)
+        }
         guard let channel = body["channel"] as? String, let args = body["args"] as? String
         else { return reply(nil, "refused: wrong shape") }
-        shell.pageRequest(view: view, origin: origin, channel: channel, args: args) { answer in
+        var beside: [Carried] = []
+        if let hand {
+            guard let arrays = handOvers.removeValue(forKey: hand), arrays.allSatisfy({ $0.filled == $0.bytes.count })
+            else { return reply(nil, "refused: wrong shape") }
+            beside = arrays.map(\.bytes)
+        }
+        shell.pageRequest(view: view, origin: origin, channel: channel, args: args, beside: beside) { answer in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     switch answer {
@@ -61,12 +85,35 @@ final class PageBridge {
         }
     }
 
+    /// Joins one piece into its array. False for no piece, one out of turn, or one past what may be held.
+    private func take(_ hand: Int, _ body: [String: Any]) -> Bool {
+        guard let index = body["index"] as? Int, let size = body["size"] as? Int,
+              let offset = body["offset"] as? Int, let text = body["data"] as? String else { return false }
+        var arrays = handOvers[hand] ?? []
+        // An array starts at its first piece, in its turn, once the one before it is whole.
+        if offset == 0, index == arrays.count, arrays.last.map({ $0.filled == $0.bytes.count }) ?? true {
+            let held = handOvers.values.joined().reduce(0) { $0 + $1.bytes.count }
+            guard size > 0, size <= Self.mostHeld - held, let bytes = Carried(count: size) else { return false }
+            arrays.append((bytes, 0))
+        }
+        return autoreleasepool { // the piece's own copies go as soon as it is in
+            guard let one = arrays.last, index == arrays.count - 1, offset == one.filled, size == one.bytes.count,
+                  let base = one.bytes.base, let data = Data(base64Encoded: text), !data.isEmpty, data.count <= size - offset
+            else { return false }
+            UnsafeMutableRawBufferPointer(start: base + offset, count: data.count).copyBytes(from: data)
+            arrays[index].filled += data.count
+            handOvers[hand] = arrays
+            return true
+        }
+    }
+
     private func opened() {
         view += 1
         shell.page(.opened, view: view)
     }
 
     private func ended() {
+        handOvers = [:]
         shell.page(.gone, view: view)
         opened()
     }

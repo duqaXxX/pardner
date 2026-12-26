@@ -19,9 +19,12 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     readonly scans?: boolean;
   };
   readonly disk: Pick<Disk, "read" | "writeAtomic" | "remove" | "list">;
-  /** A new link context. `exit` comes at most once, never after `kill`. */
-  forkLink(events: { message(text: string): void; exit(): void }): {
-    post(text: string): void;
+  /**
+   * A new link context. A message is the codec's text of it and the arrays of bytes beside that
+   * text, which `post` copies before it returns. `exit` comes at most once, never after `kill`.
+   */
+  forkLink(events: { message(text: string, beside: Uint8Array[]): void; exit(): void }): {
+    post(text: string, beside: readonly Uint8Array[]): void;
     kill(): void;
   };
   readonly page: PageHost;
@@ -60,6 +63,8 @@ export interface PageHost {
           | { readonly is: "ok"; readonly text: string }
           | { readonly is: "refused"; readonly message: string },
       ) => void,
+      /** The arrays of bytes beside `args`, which the page handed over. */
+      beside: Uint8Array[],
     ): void;
   }): void;
   send(view: number, event: string, text: string): void;

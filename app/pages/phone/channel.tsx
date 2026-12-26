@@ -28,9 +28,9 @@ export const menusOf = (phone: Phone): Menus => ({
   onDelete: () => {},
 });
 
-/** The phone's composer draws one tool: a channel's mention, which starts a thread, and a thread's settings. */
-const CHANNEL_TOOLS: ReadonlySet<ComposerTool> = new Set(["mention"]);
-const THREAD_TOOLS: ReadonlySet<ComposerTool> = new Set(["settings"]);
+/** The phone's composer draws files and formatting, then a channel's mention, which starts a thread, or a thread's settings. */
+const CHANNEL_TOOLS: ReadonlySet<ComposerTool> = new Set(["attach", "formatting", "mention"]);
+const THREAD_TOOLS: ReadonlySet<ComposerTool> = new Set(["attach", "formatting", "settings"]);
 
 /** The composer of a place, under the screen's list. */
 export function Writing({ phone, channel, thread }: PlaceOf) {

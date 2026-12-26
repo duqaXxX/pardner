@@ -12,7 +12,7 @@ enum PrimitivesObject {
     static func make(_ values: Values) -> JSValue {
         let crypto = values.object()
         values.method(crypto, "sha256") { v, a in
-            try v.bytes(SHA256.hash(data: v.view(a[0])))
+            try v.bytes(SHA256.hash(data: v.borrow(a[0])))
         }
         values.method(crypto, "hmacSha256") { v, a in
             try v.bytes(HMAC<SHA256>.authenticationCode(for: v.view(a[1]), using: SymmetricKey(data: v.view(a[0]))))
@@ -63,15 +63,22 @@ enum PrimitivesObject {
         }
         values.method(crypto, "aesGcmSeal") { v, a in
             let (key, nonce) = try aes(v.view(a[0]), v.view(a[1]))
-            let box = try AES.GCM.seal(v.view(a[3]), using: key, nonce: nonce, authenticating: v.view(a[2]))
-            return try v.bytes(box.ciphertext + box.tag)
+            let aad = try v.view(a[2]) // before the borrow, which no call of JavaScriptCore may follow
+            let box = try AES.GCM.seal(v.borrow(a[3]), using: key, nonce: nonce, authenticating: aad)
+            // Written where they end up: joined first, the ciphertext would be held once more.
+            let (text, tag) = (box.ciphertext, box.tag)
+            return try v.array(text.count + tag.count) { out in
+                text.withUnsafeBytes { out.copyMemory(from: $0) }
+                tag.withUnsafeBytes { UnsafeMutableRawBufferPointer(rebasing: out[text.count...]).copyMemory(from: $0) }
+            }
         }
         values.method(crypto, "aesGcmOpen") { v, a in
             let (key, nonce) = try aes(v.view(a[0]), v.view(a[1]))
-            let sealed = try v.view(a[3])
+            let aad = try v.view(a[2])
+            let sealed = try v.borrow(a[3])
             guard sealed.count >= 16 else { throw HostFault("aes-256-gcm: no tag") }
             let box = try AES.GCM.SealedBox(nonce: nonce, ciphertext: sealed.dropLast(16), tag: sealed.suffix(16))
-            var plain = try AES.GCM.open(box, using: key, authenticating: v.view(a[2]))
+            var plain = try AES.GCM.open(box, using: key, authenticating: aad)
             defer { plain.resetBytes(in: plain.startIndex..<plain.endIndex) }
             return try v.bytes(plain)
         }

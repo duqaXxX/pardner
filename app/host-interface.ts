@@ -864,7 +864,7 @@ export const REQUESTS = {
   "composer:move": toMain("moveDraft", object({ from: place, to: place })),
   "composer:dismiss": toMain("dismiss", object({ place, entry: draftId })),
   "composer:settled": toMain("settled", object({ place, entries: list(draftId, 4096) })),
-  // The owner's close of the update's words (`DraftState.update`), in each window that shows the place.
+  // The owner's close of the words over the field (`DraftState.unsent`, else `DraftState.update`), in each window that shows the place.
   "composer:close-update": toMain("closeUpdate", object({ place })),
   // The first mention of a bot not set up (plan 5.6): the main process opens the set-up and holds the message while it works. This is the
   // composer's only way to a set-up window, so that no ask goes unrecorded.
@@ -1113,9 +1113,16 @@ export interface DraftState {
   generation: number;
   /**
    * A failed send's text came back into the draft, and what was written against a draft a restore replaced is still accepted: a
-   * page that holds typing main has not confirmed keeps its own.
+   * page that holds typing main has not confirmed keeps its own. Not for a text that `cameBack` names.
    */
   restored?: true;
+  /**
+   * The texts of messages with files put back into the draft, where the app keeps them on disk, the link not having queued one or
+   * having ended: main's draft alone has them, so a page that holds typing main has not confirmed puts them in front of it. The
+   * front one first, each with the generation it came back at: a page that holds that generation has it already. They stay until
+   * the draft moves on or a page is heard at this generation.
+   */
+  cameBack?: { text: string; label?: string; generation: number }[];
   entries: Entry[];
   /** Whether the place's window is open: the small composer then shows its stub (plan 5.5). */
   window: boolean;
@@ -1127,6 +1134,12 @@ export interface DraftState {
    * which the page puts before them.
    */
   update?: { bot: string; words: string };
+  /**
+   * The files of a message from here were not sent: the app ended with them in the draft, or the app or the link ended before the
+   * relay held the message. Said until the owner closes it (`composer:close-update`), attaches a file or sends from the place.
+   * Only where there is a drafts file, the phone.
+   */
+  unsent?: true;
 }
 export interface Candidate {
   channel: string;
@@ -1576,7 +1589,8 @@ export const WINDOWS = {
     may: names(
       "app:info pairing:join pairing:read-code pairing:cancel pairing:pair-again pairing:retry qr:scan share:open",
       `${MESSAGES} files:fetch history:page history:floor history:drop channels:alone` as const,
-      "composer:draft composer:set composer:send composer:dismiss composer:settled composer:setup composer:start start:send",
+      "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
+      "composer:close-update composer:setup composer:start start:send",
       `setup:step window:open window:content window:close clipboard:write link:open prefs:get prefs:set ${SYNC}` as const,
     ),
     hears: names(`link:phase composer:changed link:light link:present link:relay ${LIVE}` as const),

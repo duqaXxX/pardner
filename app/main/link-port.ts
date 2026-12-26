@@ -1,6 +1,6 @@
 /**
  * The phone's link context as the `LinkProcess` the client forks (`MainHost.forkLink`): its wire is
- * the messages of `../link-wire.ts` as text (`../codec.ts`).
+ * the messages of `../link-wire.ts` as text and the arrays beside it (`../codec.ts`).
  */
 import { decode, encode } from "../codec.ts";
 import type { MainHost } from "./host.ts";
@@ -11,10 +11,10 @@ export const textLink = (forkLink: MainHost["forkLink"]) => (): LinkProcess => {
   let heard: (message: unknown) => void = () => {};
   let exited: (code: number) => void = () => {};
   const context = forkLink({
-    message(text) {
+    message(text, beside) {
       let message: unknown;
       try {
-        message = decode(text);
+        message = decode(text, beside);
       } catch {
         return; // not the codec's: no message of the wire
       }
@@ -27,7 +27,10 @@ export const textLink = (forkLink: MainHost["forkLink"]) => (): LinkProcess => {
     else if (event === "exit") exited = listener;
   };
   return {
-    postMessage: (message) => context.post(encode(message)),
+    postMessage: (message) => {
+      const beside: Uint8Array[] = [];
+      context.post(encode(message, beside), beside);
+    },
     // A context that fails is an exit: there is no `error` of its own.
     on: on as LinkProcess["on"],
     kill() {

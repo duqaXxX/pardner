@@ -20,6 +20,7 @@ The functions of this page:
 - [The iPhone app answers a bot's request with its card](#the-iphone-app-answers-a-bots-request-with-its-card)
 - [The iPhone app starts a thread with its own model, effort and mode](#the-iphone-app-starts-a-thread-with-its-own-model-effort-and-mode)
 - [The iPhone app sets up a bot in a channel and shows the channel's settings](#the-iphone-app-sets-up-a-bot-in-a-channel-and-shows-the-channels-settings)
+- [The iPhone app attaches files and formats a message](#the-iphone-app-attaches-files-and-formats-a-message)
 - [The iPhone app keeps your unsent drafts](#the-iphone-app-keeps-your-unsent-drafts)
 
 ## The iPhone app joins your relay as an added device
@@ -157,9 +158,27 @@ opens it. `Cancel`, or a tap above the sheet, closes it and keeps the message in
   threads' defaults, `Change…` and `Set up…`. A bare `/bind` typed in the channel opens the same
   screen.
 
+## The iPhone app attaches files and formats a message
+
+- Test suite: `test/desktop/phone-main.test.ts`, `test/desktop/phone-pages.test.ts`, `test/desktop/window/phone.window.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone: attach from the photo library, the camera and the Files picker, a file of 100 MiB and a message of three, and record a video from the menu
+
+### Details
+
+- Under the field, `+` and `Formatting` stand before `@` in a channel and before `Session settings`
+  in a thread.
+- `+` opens the system's menu. The chosen files are shown and sent as
+  [the Electron app's composer does](desktop-composer.md#the-electron-apps-composer-attaches-files-and-pictures),
+  with the same limits. A file's button that removes it takes a touch 44 points wide and high.
+- `Formatting` shows the row of
+  [the Electron app's composer](desktop-composer.md#the-electron-apps-composer-formats-your-text)
+  in one line. What the row opens goes up from it, above the keyboard.
+
 ## The iPhone app keeps your unsent drafts
 
-- Test suite: `test/desktop/phone-drafts.test.ts`
+- Test suite: `test/desktop/phone-drafts.test.ts`, `test/desktop/phone-unsent.test.ts`, `test/desktop/window/phone.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: not run yet on an iPhone: write a message, end the app from the app switcher and open it again
@@ -169,3 +188,12 @@ opens it. `Cancel`, or a tap above the sheet, closes it and keeps the message in
 The composer's unsent text is in one file on the iPhone, unreadable while the phone is locked and
 left out of the backup. A draft leaves it when sent or cleared, or when the pairing ends. A message
 that waits for a bot to be set up counts as unsent.
+
+The bytes of a file are never written. The text of a message with files, with its mention, stays in
+the file until the relay holds the message or you dismiss its `Not sent.` or `Not delivered.` row. If
+iOS ends the app first, or the link to the relay ends, the text comes back to the field, in front of
+what you typed since, and `The attachments were not sent. Add them again.` stands over it. A draft
+that held files when the app ended says the same. A message shown as `Not sent.` whose text is already
+back in the field gets no such notice. If you were typing as that text came back, it goes in front of
+what you typed, and a `Send` pressed at that moment sends nothing. The words stay while you type, and
+go when you close them, attach a file or send.

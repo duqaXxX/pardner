@@ -78,6 +78,8 @@ export interface FieldKit {
   // A method, not a property: a field made for an element takes any host the card gives it.
   make(host: object, port: PartPort, zone?: object): PartField;
   platform: Pick<Ports<File>, "readBytes" | "decode" | "encode">;
+  /** The page's own chooser of files, which `take` then adds as a paste's; a page with none asks the host's open panel. */
+  choose?(take: PartPort["files"]): void;
 }
 
 /** What the card reads of the field: the tools that are on at the caret or the selection, and whether an input method composes. */
@@ -98,7 +100,7 @@ export interface FieldPart {
   /** A tool of the formatting row as one step; false when the link's address is refused or an input method composes. */
   tool(id: ToolId, address?: string | null): boolean;
   focus(): void;
-  /** The system's open panel: the files go to the draft. */
+  /** The page's chooser, else the system's open panel: the files go to the draft. */
   attach(): void;
   /** The address of an image's thumbnail, made once for the file and let go when it leaves the draft; none for a file with no thumbnail. */
   thumbnail(file: DraftFile): string | undefined;
@@ -365,7 +367,7 @@ export function createPart(deps: PartDeps): FieldPart {
       return done;
     },
     focus: () => field?.focus(),
-    attach: () => void choose(),
+    attach: () => (kit.choose ? kit.choose(port.files) : void choose()),
     thumbnail: thumbnailOf,
     mention() {
       if (controller.startMention()) field?.focus();

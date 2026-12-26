@@ -42,6 +42,7 @@ import {
   wanted,
 } from "./nav.ts";
 import { phoneHost } from "./phone-host.ts";
+import { pickFiles } from "./pick.ts";
 
 /** The phone's stores, its composers and its screens, over `pageHost`, the host of the page. */
 export function startPhone(pageHost: HostOf<"phone">) {
@@ -96,7 +97,7 @@ export function startPhone(pageHost: HostOf<"phone">) {
   const composers = createComposers({
     host,
     frame: inFrame,
-    field: webField,
+    field: { ...webField, choose: pickFiles },
     // Return makes a new line and the button sends.
     sends: false,
     device: "iPhone",

@@ -25,6 +25,7 @@ import {
 import { shown } from "../../shared/markdown/marks.ts";
 import { availabilityOf, disabledLine } from "../model/availability.ts";
 import { canMention, envOf, isPicking, matches } from "../model/bots.ts";
+import { UNSENT_NOTICE } from "../model/notice.ts";
 import { canSend } from "../model/send.ts";
 import { heldLine, sendHint } from "../model/window.ts";
 import { BotList } from "./bot-list.tsx";
@@ -92,7 +93,7 @@ function FieldHost({
 const FOCUSABLE =
   'textarea, input, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
 
-/** What the composer says over the field: why it refused the last action, or a bot's update. `keyboard` tells a close made with Enter or Space from a click. */
+/** What the composer says over the field: why it refused the last action, that files were not sent, or a bot's update. `keyboard` tells a close made with Enter or Space from a click. */
 function Notice({ text, onClose }: { text: string; onClose(keyboard: boolean): void }) {
   return (
     <div className="pd-composer-notice">
@@ -257,8 +258,8 @@ export function Composer({
   const line = disabledLine(availability);
   const held = heldLine(state.held);
   const update = state.update && `${botShown(world, state.update.bot)} ${state.update.words}`;
-  // The page's own notice covers the update's words, which main holds: each is closed by its own call.
-  const words = state.notice?.text ?? update;
+  // The page's own notice covers what main holds, the files not sent before the update's words: each is closed by its own call.
+  const words = state.notice?.text ?? (state.unsent ? UNSENT_NOTICE : update);
   const thread = place.thread !== undefined;
   const typing = typingOf(state);
   const env = envOf(where);
@@ -322,7 +323,7 @@ export function Composer({
         <div role="status">
           {words !== undefined && (
             <Notice
-              key={state.notice?.count ?? "update"}
+              key={state.notice?.count ?? (state.unsent ? "unsent" : "update")}
               text={words}
               onClose={(keyboard) => {
                 if (state.notice === undefined) controller.closeUpdate();

@@ -368,17 +368,11 @@ final class PageViewTests: XCTestCase {
         }
     }
 
-    /// A file input opens nothing: attachments are not in the phone's first version (design). The
-    /// parameters are those of a real input, taken by the control view.
-    func testAFileInputIsAnsweredWithNoFile() async throws {
+    /// A file input keeps the web view's own behaviour, Safari's menu on iOS (`WKUIDelegate.h`): the
+    /// composer's `+` opens one, and a delegate that implements the open panel would answer in its place.
+    func testAFileInputKeepsTheSystemsMenu() async throws {
         let view = try await locked()
-        let control = try await control()
-        try await js(control, "const input = document.createElement('input'); input.type = 'file'; document.body.append(input); input.click()")
-        try await until("the panel asked for") { opener.asked != nil }
-        let (parameters, frame) = try XCTUnwrap(opener.asked)
-        var answers: [[URL]?] = []
-        view.webView(view.webView, runOpenPanelWith: parameters, initiatedByFrame: frame) { answers.append($0) }
-        XCTAssertEqual(answers, [nil])
+        XCTAssertFalse(view.responds(to: NSSelectorFromString("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:")))
     }
 
     /// WebKit asks a delegate only for what it responds to: a method whose signature drifts from
@@ -394,7 +388,6 @@ final class PageViewTests: XCTestCase {
             "webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:",
             "webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:",
             "webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:",
-            "webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:",
         ] {
             XCTAssertTrue(view.responds(to: NSSelectorFromString(name)), name)
         }
@@ -500,16 +493,9 @@ final class Frames: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { frame = message.frameInfo }
 }
 
-/// The control view's delegate: new windows are made, and a file panel is noted and cancelled.
+/// The control view's delegate: new windows are made.
 final class Opener: NSObject, WKUIDelegate {
     private var made: [WKWebView] = []
-    private(set) var asked: (WKOpenPanelParameters, WKFrameInfo)?
-
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
-                 completionHandler: @escaping @MainActor ([URL]?) -> Void) {
-        asked = (parameters, frame)
-        completionHandler(nil)
-    }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         let web = WKWebView(frame: .zero, configuration: configuration)

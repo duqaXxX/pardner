@@ -3,8 +3,9 @@
  * design, M4): every value of the contract, bytes and `undefined` included, comes back as it went.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { decode, encode } from "../../app/codec.ts";
+import { BESIDE, decode, encode } from "../../app/codec.ts";
 import { GOOD, HELD } from "./good-arguments.ts";
 
 /** What `value` reads as after a trip over the wire. */
@@ -133,4 +134,46 @@ test("a map comes back as a map, its keys and values whole, and a set is refused
   };
   assert.deepStrictEqual(decode(encode(value)), value);
   assert.throws(() => encode({ seen: new Set(["aa"]) }), TypeError);
+});
+
+test("with a list, an array of 64 KiB or more goes beside the text, which holds its number from 1", () => {
+  assert.equal(BESIDE, 65_536);
+  const under = new Uint8Array(BESIDE - 1).fill(1);
+  const at = new Uint8Array(BESIDE).fill(2);
+  const whole = new Uint8Array(BESIDE + 8).fill(3);
+  const view = whole.subarray(3, BESIDE + 5);
+  const value = { under, at, more: [new Map([["view", view]])], again: at };
+  const beside: Uint8Array[] = [];
+  const text = encode(value, beside);
+  // Each array as it is, with no copy of its own: the carrier takes it from there.
+  assert.equal(beside.length, 3);
+  assert.equal(beside[0], at);
+  assert.equal(beside[1], view);
+  assert.equal(beside[2], at);
+  const parsed = JSON.parse(text);
+  assert.equal(typeof parsed.under["~"], "string");
+  assert.deepEqual([parsed.at, parsed.again], [{ "~": 1 }, { "~": 3 }]);
+  assert.ok(text.length < 2 * BESIDE, "the large arrays are not in the text");
+  assert.deepStrictEqual(decode(text, beside), value);
+  assert.equal((decode(text, beside) as { at: Uint8Array }).at, at, "the list's own array");
+});
+
+test("with no list, every array is written in the text", () => {
+  const value = { at: new Uint8Array(BESIDE).fill(2) };
+  assert.equal(typeof JSON.parse(encode(value)).at["~"], "string");
+  assert.deepStrictEqual(decode(encode(value)), value);
+});
+
+test("a number that names no array beside the text throws", () => {
+  const beside = [new Uint8Array(1)];
+  for (const text of ['{"~":2}', '{"~":-1}', '{"~":1.5}', '[{"~":1},{"~":2}]'])
+    assert.throws(() => decode(text, beside), SyntaxError, text);
+  assert.throws(() => decode('{"~":1}'), SyntaxError);
+  assert.deepStrictEqual(decode('{"~":0}', beside), undefined);
+});
+
+test("the iPhone shell's large array is the codec's", () => {
+  const swift = readFileSync(new URL("../../ios/Shell/Values.swift", import.meta.url), "utf8");
+  const large = swift.match(/^private let large = ([\d_]+)$/m)?.[1];
+  assert.equal(Number(large?.replaceAll("_", "")), BESIDE);
 });

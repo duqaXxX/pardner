@@ -2,7 +2,8 @@
  * The phone's unsent drafts on its disk (iPhone app design, M10): iOS ends a suspended app when it
  * needs the memory, and a draft held in memory alone would be lost in normal use. One file beside the
  * settings, written by the main half alone after each change of a draft and removed when there is no
- * draft. It is unreadable while the phone is locked and left out of the backup.
+ * draft. It is unreadable while the phone is locked and left out of the backup. It also holds the text of a
+ * message with files until the relay holds it, flagged as one whose files a new start has lost.
  */
 import { REQUESTS } from "../host-interface.ts";
 import { sameValue } from "../same-value.ts";
@@ -13,16 +14,17 @@ import type { MainHost } from "./host.ts";
 
 /**
  * A place, a text and a label as `saved()` gives them: the first and the last as `composer:set` takes them. The text may be longer
- * than a field takes, since a message held for a set-up is joined to what was typed meanwhile.
+ * than a field takes, since a message held for a set-up is joined to what was typed meanwhile, and empty where files were lost.
  */
-const isDraft = (value: unknown): value is SavedDraft =>
-  typeof value === "object" &&
-  value !== null &&
-  "place" in value &&
-  "text" in value &&
-  typeof value.text === "string" &&
-  value.text !== "" &&
-  REQUESTS["composer:set"].arg.is({ ...value, text: "", generation: 0 });
+function isDraft(value: unknown): value is SavedDraft {
+  if (typeof value !== "object" || value === null || !("place" in value) || !("text" in value))
+    return false;
+  // The flag is none of `composer:set`'s, whose shape the rest is held to.
+  const { unsent, ...rest } = value as { unsent?: unknown; text: unknown };
+  if (unsent !== undefined && unsent !== true) return false;
+  if (typeof rest.text !== "string" || (rest.text === "" && !unsent)) return false;
+  return REQUESTS["composer:set"].arg.is({ ...rest, text: "", generation: 0 });
+}
 
 const draftsFile = list({ is: isDraft }, Number.MAX_SAFE_INTEGER);
 

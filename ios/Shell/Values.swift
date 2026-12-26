@@ -1,6 +1,31 @@
 import Foundation
 import JavaScriptCore
 
+/// The least length of an array that is large, as `BESIDE` of `app/codec.ts`: its bytes are read
+/// where they are, and they cross between contexts beside a message's text.
+private let large = 65_536
+
+/// Bytes on their way into a context, from another one or from the page: memory of the host's own,
+/// freed here unless a context adopts it, which then views it as it is and frees it with its array.
+final class Carried: @unchecked Sendable {
+    let count: Int
+    private(set) var base: UnsafeMutableRawPointer?
+
+    init?(count: Int) {
+        guard count > 0, let base = malloc(count) else { return nil }
+        self.count = count
+        self.base = base
+    }
+
+    /// The memory, whose owner the caller becomes; `nil` once taken.
+    func take() -> UnsafeMutableRawPointer? {
+        defer { base = nil }
+        return base
+    }
+
+    deinit { if let base { free(base) } }
+}
+
 /// A programmer error of a host method (interface R4): it reaches the script as a plain `Error`.
 struct HostFault: Error {
     let message: String
@@ -29,6 +54,14 @@ struct Values {
     func bool(_ value: Bool) -> JSValue { JSValue(bool: value, in: context) }
     func number(_ value: Double) -> JSValue { JSValue(double: value, in: context) }
 
+    /// A `Uint8Array` as an object, with the length of the bytes it views.
+    private func bytes(_ value: JSValue) throws -> (array: JSObjectRef, count: Int) {
+        guard JSValueGetTypedArrayType(ref, value.jsValueRef, nil) == kJSTypedArrayTypeUint8Array,
+              let array = JSValueToObject(ref, value.jsValueRef, nil)
+        else { throw HostFault("not a Uint8Array") }
+        return (array, JSObjectGetTypedArrayByteLength(ref, array, nil))
+    }
+
     /// The bytes a `Uint8Array` views, at its offset, in a copy of the host's own: valid until the
     /// host method returns, when it is erased, so never kept (R5).
     ///
@@ -40,15 +73,51 @@ struct Values {
     /// For `function`'s block alone, whose end erases. A `deinit` could not: Swift may release a
     /// `Values` before its caller is done with the pointer.
     func view(_ value: JSValue) throws -> UnsafeRawBufferPointer {
-        guard JSValueGetTypedArrayType(ref, value.jsValueRef, nil) == kJSTypedArrayTypeUint8Array,
-              let array = JSValueToObject(ref, value.jsValueRef, nil)
-        else { throw HostFault("not a Uint8Array") }
-        let count = JSObjectGetTypedArrayByteLength(ref, array, nil)
+        let (_, count) = try bytes(value)
         guard count > 0 else { return UnsafeRawBufferPointer(start: Self.nothing, count: 0) }
         let copy = try make(count)
         copies.held.append(copy)
         try fill(copy.array, with: value)
         return UnsafeRawBufferPointer(copy.bytes)
+    }
+
+    /// A large array's bytes where they are, at its offset, for a method that only reads them: no
+    /// copy. A smaller one is copied as `view` does, so that what the script erases stays in one place.
+    ///
+    /// The pointer is temporary (`JSTypedArray.h`): nothing calls JavaScriptCore while it is in use.
+    func borrow(_ value: JSValue) throws -> UnsafeRawBufferPointer {
+        let (array, count) = try bytes(value)
+        guard count >= large else { return try view(value) }
+        // The offset first: the pointer, asked last, is the buffer's start and not the view's.
+        let offset = JSObjectGetTypedArrayByteOffset(ref, array, nil)
+        guard let base = JSObjectGetTypedArrayBytesPtr(ref, array, nil) else { throw HostFault("out of memory") }
+        return UnsafeRawBufferPointer(start: base + offset, count: count)
+    }
+
+    /// Copies of the arrays of bytes beside a message, out of this context; none for `undefined`.
+    func carried(_ value: JSValue) throws -> [Carried] {
+        if value.isUndefined { return [] }
+        let length = try count(record(value).forProperty("length"))
+        return try (0..<length).map { at in
+            let from = try borrow(value.atIndex(at))
+            guard let carried = Carried(count: from.count), let base = carried.base else { throw HostFault("out of memory") }
+            base.copyMemory(from: from.baseAddress!, byteCount: from.count)
+            return carried
+        }
+    }
+
+    /// The carried arrays as an array of this context's `Uint8Array`s over their own memory, which
+    /// this context then owns.
+    func adopt(_ carried: [Carried]) -> JSValue {
+        let list = JSValue(newArrayIn: context)!
+        for (at, one) in carried.enumerated() {
+            guard let base = one.take() else { continue }
+            // A refusal calls the deallocator too (`JSTypedArray.h`): the memory is not ours either way.
+            if let array = JSObjectMakeTypedArrayWithBytesNoCopy(ref, kJSTypedArrayTypeUint8Array, base, one.count, { bytes, _ in free(bytes) }, nil, nil) {
+                list.setValue(JSValue(jsValueRef: array, in: context), at: at)
+            }
+        }
+        return list
     }
 
     /// Sets `copy` to `source` by the context's own `set`, through the C API so that a `set` that

@@ -601,7 +601,7 @@ button.phone-place-line {
   font-size: 13px;
 }
 
-/* The composer: the bot's mention, the session's settings and Send. */
+/* The composer: files and formatting, the bot's mention or the session's settings, and Send. */
 .phone-composer .pd-composer {
   padding: 0 12px 8px;
 }
@@ -636,6 +636,44 @@ button.phone-place-line {
 .phone-composer .pd-tool {
   width: 40px;
   height: 36px;
+}
+
+/* The formatting row's ten tools in one line, each as wide as a finger needs where the screen has the room. */
+.phone-composer .pd-formatting {
+  flex-wrap: nowrap;
+  gap: 0;
+  padding-inline: 3px;
+}
+
+.phone-composer .pd-formatting > * {
+  flex: 0 1 36px;
+  min-width: 0;
+}
+
+.phone-composer .pd-formatting .pd-tool {
+  width: 100%;
+  height: 36px;
+}
+
+/* The row is above the keyboard: what it opens goes up from it, or the keyboard would cover it. */
+.phone-composer :is(.pd-paragraph-menu, .pd-link-pop) {
+  position-area: block-start span-inline-end;
+}
+
+/* A file's button keeps its drawing and takes a finger's touch, 44 points each way. It passes a chip's foot by a point, which the
+   row holds so that it has nothing to scroll. */
+.phone-composer .pd-composer-files {
+  padding-bottom: 1px;
+}
+
+.phone-composer .pd-file-chip .pd-remove {
+  position: relative;
+}
+
+.phone-composer .pd-remove::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
 }
 
 /* The hint names a key of a keyboard. */

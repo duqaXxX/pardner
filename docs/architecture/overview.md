@@ -248,8 +248,12 @@ does either use a global that a JavaScriptCore context lacks, such as `Buffer`, 
 (`app/tsconfig.phone.json`), and `test/desktop/sources.test.ts` fails on the two names those types
 still allow, `globalThis` and `SharedArrayBuffer`. The messages between the halves are those of
 `app/link-wire.ts`. On the Mac they pass between the two processes as objects. The iPhone's two
-contexts exchange only strings, so there they cross as text in the codec of `app/codec.ts`, JSON
-that carries bytes as base64 and keeps a `Map` and `undefined`.
+contexts share no value, so there a message crosses as text in the codec of `app/codec.ts`, JSON
+that carries bytes as base64 and keeps a `Map` and `undefined`. An array of bytes of 64 KiB or more
+stays out of the text, which holds its number: the shell copies it once out of the sending context
+into memory of its own (`Carried`, `ios/Shell/Values.swift`), and the receiving context views that
+memory as its array. How the iPhone's page hands such an array to the shell is in `ios/README.md`,
+under "The page and the main context".
 
 On the Mac, `desktop/link-node/` gives `LinkHost` over Node, and each link is a utility process
 whose entry is `desktop/link-node/main.ts`. Each app wires one main half and one link for each

@@ -10,12 +10,10 @@ import { refusals } from "../shared/refusals.ts";
 
 /** What the shared components name, the phone's window kind does not list and this page refuses. */
 const REFUSED = [
-  // A composer's: attachments, ticks, addresses, the update's words and the emoji panel.
+  // A composer's: the Mac's file panel (the phone picks in the page, `pick.ts`), ticks, addresses and the emoji panel.
   "openPanel",
-  "removeFile",
   "tickDraft",
   "addressDraft",
-  "closeUpdate",
   "showEmoji",
   "deleteChannel",
   // The pairing screens' of a Mac: the first device, a recovery and the recovery key's sheet.
@@ -48,8 +46,6 @@ export function phoneHost(
     agentSwept: async () => undefined,
     // No context menu on a phone.
     popMenu: async () => null,
-    // No attachments on a phone (design 1): a pasted or dropped file is said so.
-    attach: async () => ({ is: "refused", line: "Attachments are not available yet" }),
   } satisfies Partial<Pick<HostApi, Unheld<"phone">>>;
   return {
     ...host,

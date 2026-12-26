@@ -117,10 +117,10 @@ export class LinkContext {
   readonly sockets = new Set<Socket>();
   readonly #cancels = new Set<() => void>();
   readonly #folders = new Set<HeldFolder>();
-  #receive: ((text: string) => void) | undefined;
-  readonly #held: string[] = [];
+  #receive: ((text: string, beside: Uint8Array[]) => void) | undefined;
+  readonly #held: { text: string; beside: Uint8Array[] }[] = [];
 
-  constructor(phone: Phone, post: (text: string) => void) {
+  constructor(phone: Phone, post: (text: string, beside: readonly Uint8Array[]) => void) {
     const realm = bareContext();
     const { own } = realm;
     this.own = own;
@@ -150,10 +150,10 @@ export class LinkContext {
       port: {
         listen: (receive) => {
           this.#receive = receive;
-          for (const text of this.#held.splice(0)) this.deliver(text);
+          for (const { text, beside } of this.#held.splice(0)) this.deliver(text, beside);
         },
-        post: (text) => {
-          if (!this.ended) post(text);
+        post: (text, beside = []) => {
+          if (!this.ended) post(text, beside);
         },
       },
       dial: (options, events) => {
@@ -253,13 +253,11 @@ export class LinkContext {
     );
   }
 
-  deliver(text: string) {
+  deliver(text: string, beside: Uint8Array[] = []) {
     if (this.ended) return;
-    if (this.#receive) this.#phoneCall?.(text);
-    else this.#held.push(text);
+    if (this.#receive) this.#receive(text, this.own(beside));
+    else this.#held.push({ text, beside });
   }
-
-  #phoneCall = (text: string) => this.#receive?.(text);
 
   /** The end of the context, in M3's order: revoked, then its timers, sockets and folders. */
   end() {
@@ -299,6 +297,8 @@ export class Phone {
   readonly disk = new Set<string>();
   readonly toLink: ToLink[] = [];
   readonly fromLink: ToMain[] = [];
+  /** The length of each array that crossed beside a message's text, by the way it went. */
+  readonly beside: { to: "link" | "main"; length: number }[] = [];
   readonly logged: string[] = [];
   /** What a callback into a context threw: on the phone, the context's exit. */
   readonly faults: unknown[] = [];
@@ -360,28 +360,40 @@ export class Phone {
   }
 
   /** Runs the main script over this phone; its link is forked as it asks. A test may give its own `fork`. */
-  startMain(fork: MainHost["forkLink"] = (events) => this.#fork(events)) {
+  startMain(fork?: MainHost["forkLink"]) {
     const realm = bareContext();
-    Object.assign(realm.context, { mainHost: this.#mainHost(realm.own, fork) });
+    const own = fork ?? ((events) => this.#fork(events, realm.own));
+    Object.assign(realm.context, { mainHost: this.#mainHost(realm.own, own) });
     this.realms.push(realm);
     new Script(this.scripts.main, { filename: "main.js" }).runInContext(realm.context);
     return realm;
   }
 
-  #fork(events: Parameters<MainHost["forkLink"]>[0]): ReturnType<MainHost["forkLink"]> {
+  /** The host's own copy of each array, as Swift's `Carried`, made before the post returns. */
+  #carry(to: "link" | "main", beside: readonly Uint8Array[]) {
+    for (const { length } of beside) this.beside.push({ to, length });
+    return beside.map((bytes) => new Uint8Array(bytes));
+  }
+
+  #fork(
+    events: Parameters<MainHost["forkLink"]>[0],
+    main: <T>(value: T) => T,
+  ): ReturnType<MainHost["forkLink"]> {
     this.link?.end(); // the last one is done before the next starts
-    const context = new LinkContext(this, (text) => {
-      this.fromLink.push(decode(text) as ToMain);
+    const context = new LinkContext(this, (text, beside) => {
+      const carried = this.#carry("main", beside);
+      this.fromLink.push(decode(text, carried) as ToMain);
       setImmediate(() => {
-        if (!context.ended) this.call(() => events.message(text));
+        if (!context.ended) this.call(() => events.message(text, main(carried)));
       });
     });
     this.link = context;
     this.#exit = events.exit;
     return {
-      post: (text) => {
-        this.toLink.push(decode(text) as ToLink);
-        setImmediate(() => this.call(() => context.deliver(text)));
+      post: (text, beside = []) => {
+        const carried = this.#carry("link", beside);
+        this.toLink.push(decode(text, carried) as ToLink);
+        setImmediate(() => this.call(() => context.deliver(text, carried)));
       },
       kill: () => void setImmediate(() => context.end()),
     };

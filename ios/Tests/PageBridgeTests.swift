@@ -182,6 +182,137 @@ final class PageBridgeTests: XCTestCase {
         }
     }
 
+    // MARK: a large array, handed over in pieces
+
+    /// The page's bytes to the link, by every hop: the page's pieces, the joined memory, the main
+    /// context, the link's context and its hash of them.
+    func testALargeFileCrossesFromThePageToTheLinkWhole() async throws {
+        let main = """
+        var waiting;
+        const link = mainHost.forkLink({ message: (text) => waiting({ is: "ok", text }), exit: () => {} });
+        mainHost.page.listen({
+          opened: () => {}, loaded: () => {}, gone: () => {},
+          request: (from, channel, args, reply, beside) => { waiting = reply; link.post(channel, beside); },
+        });
+        """
+        let hashing = testHelpers + """
+        linkHost.port.listen((text, beside) => linkHost.port.post(JSON.stringify(beside.map((b) =>
+          b.length + " " + hex(linkHost.crypto.sha256(b)))), []));
+        """
+        let harness = try Harness(enclave: SoftwareEnclave(), scripts: ShellScripts(main: main, link: hashing))
+        let bridge = try await bridge(harness)
+        let said = try await js(bridge, """
+        const file = (size) => ({ name: "a.bin", type: "a/b", bytes: new Uint8Array(size).map((_, i) => i % 251) });
+        const message = { is: "text", channel: "ab".repeat(32), text: "x", files: [file(7_000_000), file(65_536)] };
+        return await window.host.send({ message });
+        """) as? [String]
+        let expected = [7_000_000, 65_536].map { size in
+            "\(size) " + sha256Hex(Data((0..<size).map { UInt8($0 % 251) }))
+        }
+        XCTAssertEqual(said, expected)
+    }
+
+    /// One piece posted as the page's script posts it; `data` is base64.
+    private func piece(_ hand: Int, _ index: Int = 0, size: Int, offset: Int = 0, data: String = "AAAA", from: String = "window") -> String {
+        "\(from).webkit.messageHandlers.host.postMessage({ hand: \(hand), index: \(index), size: \(size), offset: \(offset), data: '\(data)' })"
+    }
+
+    /// A request that names a hand-over: the echo answers it when the shell delivers it.
+    private func naming(_ hand: Int, from: String = "window") -> String {
+        "\(from).webkit.messageHandlers.host.postMessage({ channel: 'link:sync', args: '[]', hand: \(hand) })"
+    }
+
+    private func expect(_ bridge: PageBridge, _ call: String, refused: Bool, _ what: String = "",
+                        file: StaticString = #filePath, line: UInt = #line) async throws {
+        let answer = try await refusal(bridge, call)
+        XCTAssertEqual(answer, refused ? "refused: wrong shape" : "answered", "\(what) \(call)", file: file, line: line)
+    }
+
+    func testAPieceOutOfTurnIsRefusedAndItsHandOverDropped() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        // Whole, the hand-over goes with its request, once.
+        try await expect(bridge, piece(1, size: 6), refused: false)
+        try await expect(bridge, piece(1, size: 6, offset: 3), refused: false)
+        try await expect(bridge, piece(1, 1, size: 3), refused: false)
+        try await expect(bridge, naming(1), refused: false)
+        try await expect(bridge, naming(1), refused: true, "a second time")
+        // Each out of turn after a first piece that was taken; then nothing of the hand-over is left.
+        for (what, wrong) in [
+            ("a wrong offset", piece(2, size: 9, offset: 6)),
+            ("the same again", piece(2, size: 9)),
+            ("another size", piece(2, size: 12, offset: 3)),
+            ("an array skipped", piece(2, 2, size: 3)),
+            ("the next before the last is whole", piece(2, 1, size: 3)),
+            ("past the size", piece(2, size: 9, offset: 3, data: "AAAAAAAAAAAA")),
+            ("an empty piece", piece(2, size: 9, offset: 3, data: "")),
+            ("no base64", piece(2, size: 9, offset: 3, data: "!!!!")),
+            ("no offset", "window.webkit.messageHandlers.host.postMessage({ hand: 2, index: 0, size: 9, data: 'AAAA' })"),
+        ] {
+            try await expect(bridge, piece(2, size: 9), refused: false, what)
+            try await expect(bridge, wrong, refused: true, what)
+            try await expect(bridge, piece(2, size: 9, offset: 3), refused: true, "\(what): dropped")
+        }
+        for (what, wrong) in [
+            ("a first piece past the start", piece(3, size: 6, offset: 3)),
+            ("a first array that is not the first", piece(3, 1, size: 3)),
+            ("an empty array", piece(3, size: 0, data: "")),
+            ("a size below zero", piece(3, size: -1)),
+        ] {
+            try await expect(bridge, wrong, refused: true, what)
+            try await expect(bridge, naming(3), refused: true, "\(what): nothing held")
+        }
+        // A request before its arrays are whole is refused, and they are dropped.
+        try await expect(bridge, piece(4, size: 6), refused: false)
+        try await expect(bridge, naming(4), refused: true, "not whole")
+        try await expect(bridge, piece(4, size: 6, offset: 3), refused: true, "dropped")
+    }
+
+    func testWhatIsHeldStaysUnder300MiB() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        let most = 300 * 1_048_576
+        try await expect(bridge, piece(1, size: most + 1), refused: true, "one array past it")
+        try await expect(bridge, piece(1, size: 200 * 1_048_576), refused: false)
+        try await expect(bridge, piece(2, size: 100 * 1_048_576 + 1), refused: true, "past it with another hand-over")
+        try await expect(bridge, piece(2, size: 100 * 1_048_576), refused: false, "up to it")
+        try await expect(bridge, piece(3, size: 1, data: "AA=="), refused: true, "full")
+        // A refused one drops its own alone, which makes room again.
+        try await expect(bridge, piece(2, size: 100 * 1_048_576), refused: true, "out of turn")
+        try await expect(bridge, piece(3, size: 100 * 1_048_576), refused: false)
+    }
+
+    func testAFrameNeitherHandsOverNorTouchesWhatIsHeld() async throws {
+        let pages = try PageFolder()
+        try pages.write("index.html", "<!doctype html><meta charset=\"utf-8\"><iframe src=\"/frame.html\"></iframe>")
+        try pages.write("frame.html", "<!doctype html><meta charset=\"utf-8\"><p>frame</p>")
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness, pages: pages.url, policy: "default-src 'self'")
+        try await until("the frame", bridge, "return frames[0]?.document.querySelector('p') !== null")
+        try await expect(bridge, piece(1, size: 6), refused: false)
+        for call in [piece(1, size: 6, offset: 3, from: "frames[0]"), piece(2, size: 3, from: "frames[0]"), naming(1, from: "frames[0]")] {
+            try await expect(bridge, call, refused: true)
+        }
+        // The main frame's hand-over is as it was.
+        try await expect(bridge, piece(1, size: 6, offset: 3), refused: false)
+        try await expect(bridge, naming(1), refused: false)
+    }
+
+    func testAPageThatLoadsAgainOrWhoseProcessEndsDropsTheHeldPieces() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        try await until("the first load", bridge, "return (await window.host.appInfo()).includes('loaded 1')")
+        try await expect(bridge, piece(1, size: 3), refused: false)
+        bridge.page.load()
+        try await until("the second load", bridge, "return (await window.host.appInfo()).split('loaded 1').length === 3")
+        try await expect(bridge, naming(1), refused: true, "after a load")
+
+        try await expect(bridge, piece(1, size: 3), refused: false)
+        kill(try XCTUnwrap(bridge.page.webView.value(forKey: "_webProcessIdentifier") as? Int32), SIGKILL)
+        try await until("the page of a new process", bridge, "return typeof window.host === 'object' && (await window.host.appInfo()).includes('loaded 2')")
+        try await expect(bridge, naming(1), refused: true, "after the process ended")
+    }
+
     // MARK: the built main context
 
     /// The first screen of the pairing, which the page draws once it is told the link is unpaired.

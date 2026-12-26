@@ -3,10 +3,12 @@
  * world (`ios/build-resources.ts` builds it, `PageView` adds it): `window.host` over the shell's one
  * handler of requests.
  */
-import { installHost, type Posted } from "./host.ts";
+import { installHost, type Piece, type Posted } from "./host.ts";
 
 declare const webkit: {
-  messageHandlers: { host: { postMessage(message: Posted | { loaded: true }): Promise<string> } };
+  messageHandlers: {
+    host: { postMessage(message: Posted | Piece | { loaded: true }): Promise<string> };
+  };
 };
 
 installHost(window, (message) => webkit.messageHandlers.host.postMessage(message));

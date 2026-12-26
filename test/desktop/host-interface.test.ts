@@ -1164,13 +1164,8 @@ const NOT_A_THREADS: readonly string[] = [
   "composer:setup",
   "composer:start",
 ];
-/** The phone has no attachments, no panel's item and no composer window yet. */
-const NOT_A_PHONES: readonly string[] = [
-  "composer:attach",
-  "composer:remove",
-  "composer:tick",
-  "composer:address",
-];
+/** The phone has no panel, so no item to tick and none to address. */
+const NOT_A_PHONES: readonly string[] = ["composer:tick", "composer:address"];
 
 test("the composer's messages are the main process's, sent by the main and composer windows and the phone's page, by a thread's but for what its composer never sends, and by no other, and its event is not a state", () => {
   for (const channel of COMPOSER) {
@@ -1343,7 +1338,7 @@ test("the versions have their own windows: the main window tells them, Settings 
     kinds.filter((kind) => (WINDOWS[kind].hears as readonly string[]).includes(event));
   assert.deepEqual(may("versions:tell"), ["main"]);
   assert.deepEqual(may("versions:act"), ["settings"]);
-  assert.deepEqual(may("composer:close-update"), ["main", "composer", "thread"]);
+  assert.deepEqual(may("composer:close-update"), ["main", "composer", "thread", "phone"]);
   // The main window hears them to know the app's own update, which only the main process holds, for the sidebar's dot.
   assert.deepEqual(hears("versions:changed"), ["main", "settings", "form"]);
   assert.deepEqual(hears("versions:ask"), ["main"]);

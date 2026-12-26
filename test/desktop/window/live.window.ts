@@ -80,7 +80,7 @@ test("the app's own window: the built page, a locked-down engine, the main windo
 const NAMES: Record<WindowKind, number> = {
   main: 80,
   thread: 45,
-  phone: 42,
+  phone: 45,
   settings: 31,
   composer: 26,
   form: 22,
