@@ -5,8 +5,9 @@ import XCTest
 /// on the Mac (`test/support/phone-e2e.ts`, which runs this test). The pages' web view is in Lockdown
 /// Mode and is read through accessibility alone, by the labels the pages give.
 final class DailyFlowTests: XCTestCase {
-    /// What an effect that crosses the relay may take on a slow runner.
-    private static let patience: TimeInterval = 60
+    /// What one wait may take on a slow runner, where one query of the screen has taken 30 s (GitHub's runner,
+    /// 2026-12-26) and a wait makes several.
+    private static let patience: TimeInterval = 180
 
     @MainActor
     func testPairReadWriteAnswerStopAndReturn() async throws {
