@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import crypto, { randomBytes, verify } from "node:crypto";
 import dns from "node:dns";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { sensitiveHeaders } from "node:http2";
+import http2, { sensitiveHeaders } from "node:http2";
 import { syncBuiltinESMExports } from "node:module";
 import { Socket } from "node:net";
 import { join } from "node:path";
@@ -279,6 +279,12 @@ test("one connection serves the rings, and a new one is opened after the service
   const w = await world();
   t.after(() => w.apns.close());
   addKey(w.dir, "sandbox");
+  const dialed = t.mock.method(http2, "connect");
+  syncBuiltinESMExports();
+  t.after(() => {
+    dialed.mock.restore();
+    syncBuiltinESMExports();
+  });
   await w.apns.send(ringFrame());
   await w.apns.send(ringFrame());
   assert.deepEqual(
@@ -286,7 +292,10 @@ test("one connection serves the rings, and a new one is opened after the service
     [1, 1],
   );
   w.sandbox.connections[0]?.goaway();
-  await until(() => w.sandbox.closed() === 1, "the connection that went away has ended", 10_000);
+  // What the sender reads at its next ring. When the old connection's socket ends is Node's: 26.5.1
+  // leaves it open until the service closes it.
+  const first = dialed.mock.calls[0]?.result;
+  await until(() => first?.closed === true, "the sender's connection was told to go away", 10_000);
   assert.equal(await w.apns.send(ringFrame()), 0);
   assert.equal(w.sandbox.asked.at(-1)?.connection, 2);
 });
