@@ -212,7 +212,7 @@ export function ThreadPanel({
         onDetach={onDetach}
         onAttach={onAttach}
         views={views}
-        git={{ shown: git, onToggle: toggleGit }}
+        gitView={{ shown: git, onToggle: toggleGit }}
         covered={covered}
         caption={caption}
         attention={attention}

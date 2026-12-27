@@ -119,8 +119,8 @@ function Repository({
     if (opens?.is === "page") return () => ask(opens.url);
     return opens && cards && at ? () => card(cards, at) : undefined;
   };
-  const item = ({ opens, item: done }: ItemRow) =>
-    press(opens, (cards, at) => cards.openLoneItem(panelItem(done), repository, at));
+  const item = ({ opens, item: listed }: ItemRow) =>
+    press(opens, (cards, at) => cards.openLoneItem(panelItem(listed), repository, at));
   return (
     <div className="pd-git-repository">
       {name !== undefined && (
@@ -186,10 +186,10 @@ export function GitView({
 }) {
   useSends(sends, onSent);
   const held = () => reading.snapshot().reading.channels.get(channel)?.threads.get(thread);
-  const done = useSyncExternalStore(reading.subscribe, () => held()?.done);
+  const git = useSyncExternalStore(reading.subscribe, () => held()?.git);
   const bot = useSyncExternalStore(reading.subscribe, () => held()?.bot);
   const host = useTextHost();
-  const { sections, left } = gitView(done, cards !== undefined, Date.now());
+  const { sections, left } = gitView(git, cards !== undefined, Date.now());
   return (
     <LinkQuestion host={host}>
       {/* Focusable by the pointer, so that a click on it leaves the focus in the panel, whose Escape goes back. */}

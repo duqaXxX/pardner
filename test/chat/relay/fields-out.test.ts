@@ -528,15 +528,11 @@ test("what a thread did goes into its work field beside the session's line and c
   await tell(w, 1);
   await tell(w, 1);
   await tell(w, 2);
-  assert.deepEqual(works(w.queued), [
-    first,
-    { ...first, done: did(1) },
-    { ...first, done: did(2) },
-  ]);
+  assert.deepEqual(works(w.queued), [first, { ...first, git: did(1) }, { ...first, git: did(2) }]);
   assert.deepEqual(w.provider.threadWork.told(ref), did(2));
   // The next work's end carries what was last told.
   await w.thread.openReply(() => {}).showTurnEnd(end);
-  assert.deepEqual(works(w.queued).at(-1), { ...first, done: did(2) });
+  assert.deepEqual(works(w.queued).at(-1), { ...first, git: did(2) });
 });
 
 test("a thread older than the start with no field read back has its work written at its next turn end", async () => {
@@ -544,7 +540,7 @@ test("a thread older than the start with no field read back has its work written
   await tell(w, 1);
   assert.deepEqual(works(w.queued), []);
   await w.thread.openReply(() => {}).showTurnEnd(turnEnd({ folder: "/work/app" }));
-  assert.deepEqual(works(w.queued), [{ session: "work/app", done: did(1) }]);
+  assert.deepEqual(works(w.queued), [{ session: "work/app", git: did(1) }]);
 });
 
 test("a thread this run opened has its work written before its first turn ends, one that did nothing none", async () => {
@@ -552,33 +548,33 @@ test("a thread this run opened has its work written before its first turn ends, 
   await tell(w, 0, true);
   assert.deepEqual(works(w.queued), []);
   await tell(w, 1, true);
-  assert.deepEqual(works(w.queued), [{ done: did(1) }]);
+  assert.deepEqual(works(w.queued), [{ git: did(1) }]);
 });
 
 test("after a restart the field read back is compared, and its line and cost stay", async () => {
-  const work = { slot: "work", session: "opus", usage: { at: 5, cost: 1 }, done: did(1) };
+  const work = { slot: "work", session: "opus", usage: { at: 5, cost: 1 }, git: did(1) };
   const w = setup([], [], undefined, { readBack: true, work });
   assert.deepEqual(w.provider.threadWork.told(ref), did(1));
   await tell(w, 1);
   assert.deepEqual(works(w.queued), []);
   await tell(w, 2);
-  assert.deepEqual(works(w.queued), [{ session: "opus", usage: { at: 5, cost: 1 }, done: did(2) }]);
+  assert.deepEqual(works(w.queued), [{ session: "opus", usage: { at: 5, cost: 1 }, git: did(2) }]);
   assert.deepEqual(w.provider.threadWork.told(ref), did(2));
 });
 
 test("nothing is written before the read-back is whole: the newest field may still be unread", async () => {
-  const back = { readBack: false, work: { slot: "work", session: "old", done: did(1) } };
+  const back = { readBack: false, work: { slot: "work", session: "old", git: did(1) } };
   const w = setup([], [], undefined, back);
   await tell(w, 2, true);
   assert.deepEqual(works(w.queued), []);
   back.readBack = true;
-  back.work = { slot: "work", session: "new", done: did(1) };
+  back.work = { slot: "work", session: "new", git: did(1) };
   await tell(w, 2);
-  assert.deepEqual(works(w.queued), [{ session: "new", done: did(2) }]);
+  assert.deepEqual(works(w.queued), [{ session: "new", git: did(2) }]);
 });
 
 test("what was held before the first rest is dropped there when the core tells it again: a work's end carries the field read back", async () => {
-  const work = { slot: "work", session: "opus", done: did(1) };
+  const work = { slot: "work", session: "opus", git: did(1) };
   const back = { readBack: false, work };
   const w = setup([], [], undefined, back);
   await tell(w, 2, true);
@@ -588,11 +584,11 @@ test("what was held before the first rest is dropped there when the core tells i
   assert.deepEqual(works(w.queued), []);
   // A turn that ends before the core's telling: what was composed without the field is not its account.
   await w.thread.openReply(() => {}).showTurnEnd(turnEnd({ folder: "/work/app" }));
-  assert.deepEqual(works(w.queued), [{ session: "work/app", done: did(1) }]);
+  assert.deepEqual(works(w.queued), [{ session: "work/app", git: did(1) }]);
 });
 
 test("a work's end with no line and no cost writes a changed account over the last line, and an unchanged one nothing", async () => {
-  const work = { slot: "work", session: "opus", done: did(1) };
+  const work = { slot: "work", session: "opus", git: did(1) };
   const back = { readBack: false, work };
   const w = setup([], [], undefined, back);
   const end = turnEnd({});
@@ -603,7 +599,7 @@ test("a work's end with no line and no cost writes a changed account over the la
   assert.deepEqual(works(w.queued), []);
   back.readBack = true;
   await w.thread.openReply(() => {}).showTurnEnd(end);
-  assert.deepEqual(works(w.queued), [{ session: "opus", done: did(2) }]);
+  assert.deepEqual(works(w.queued), [{ session: "opus", git: did(2) }]);
   // A forced end writes no work field, whatever the thread did.
   back.readBack = false;
   await tell(w, 3);
@@ -617,7 +613,7 @@ test("an account whose field was not queued is written at the next telling", asy
   const w = setup([false]);
   await tell(w, 1, true);
   await tell(w, 1, true);
-  assert.deepEqual(works(w.queued), [{ done: did(1) }, { done: did(1) }]);
+  assert.deepEqual(works(w.queued), [{ git: did(1) }, { git: did(1) }]);
 });
 
 test("an account of which no field was ever queued is written at the next telling", async (t) => {

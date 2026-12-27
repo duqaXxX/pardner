@@ -10,6 +10,8 @@
   gap: 6px;
   min-width: 0;
   padding: 0 var(--space-margin) var(--space-margin);
+  /* Two cards are on one page: each `+` menu stands by its own. */
+  anchor-scope: --pd-card;
 }
 
 .pd-composer-line {
@@ -20,6 +22,7 @@
 }
 
 .pd-composer-card {
+  anchor-name: --pd-card;
   min-width: 0;
   border: 1px solid var(--color-composer-line);
   border-radius: var(--radius-container);
@@ -141,12 +144,25 @@
   gap: 2px;
 }
 
-/* The menu of `+` opens over its button, from its left side. */
+/*
+ * The menu of `+` opens over the whole card, at its left side, so that it covers nothing typed or ticked. It goes under the card where
+ * there is no room over it, and over its button where the card leaves room on neither side, as in the composer's own window.
+ */
 .pd-add-menu {
+  position-anchor: --pd-card;
+  position-area: block-start span-inline-end;
+  position-try-fallbacks:
+    flip-block,
+    --pd-add-button;
+  width: 252px;
+  margin-inline-start: var(--space-gap);
+  padding: 4px;
+}
+
+@position-try --pd-add-button {
   position-anchor: --pd-add;
   position-area: block-start span-inline-end;
-  width: 252px;
-  padding: 4px;
+  margin: 6px 0;
 }
 
 .pd-add-menu:popover-open {

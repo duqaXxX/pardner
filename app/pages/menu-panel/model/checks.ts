@@ -4,7 +4,7 @@
  * or with none yet, while the thread does not run and has said nothing since they ended: once for each head, whichever threads hold
  * it, and once more when a head seen as passed is read as failed, unless that failure ended before the pass told.
  */
-import type { DoneItem, DoneRepository } from "../../../../src/protocol/work-done.ts";
+import type { GitItem, GitRepository } from "../../../../src/protocol/work-git.ts";
 import { checksFailed, isOwnChange } from "../../panels/git/content.ts";
 import { type Thread, threadState } from "../../shared/reading/thread.ts";
 
@@ -45,8 +45,8 @@ export function forgetGone(seen: ReturnType<typeof copySeen>, there: ReadonlySet
 }
 
 export interface EndedChecks {
-  readonly repository: DoneRepository;
-  readonly item: DoneItem & { readonly checks: NonNullable<DoneItem["checks"]> };
+  readonly repository: GitRepository;
+  readonly item: GitItem & { readonly checks: NonNullable<GitItem["checks"]> };
 }
 
 /** The requests of `thread`, named `holder`, whose checks end with this reading of it; `seen` is written as it is read. */
@@ -56,7 +56,7 @@ export function endedChecks(
   seen: ReturnType<typeof copySeen>,
 ): EndedChecks[] {
   const ended: EndedChecks[] = [];
-  for (const repository of thread.done?.repositories ?? []) {
+  for (const repository of thread.git?.repositories ?? []) {
     for (const item of repository.items) {
       const { number, state, head, url, checks } = item;
       if (!isOwnChange(item) || head === undefined) continue;

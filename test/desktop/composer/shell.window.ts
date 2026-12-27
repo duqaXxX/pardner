@@ -293,6 +293,22 @@ test("the window button opens the place's window, with the draft set first", asy
   assert.deepEqual((await asked("openWindow", 1)).at(-1), OPENED);
 });
 
+test("with the panel's composer on the page too, a composer's `+` menu stands by its own card", async () => {
+  await app(new Talk());
+  await openThread();
+  for (const column of ["#pd-conversation", "#pd-panel"]) {
+    await page.click(`${column} [aria-label="Add"]`);
+    await page.until(`document.querySelector("${column} .pd-add-menu").matches(":popover-open")`);
+    const [menu, card] = await page.eval<{ left: number; bottom: number; top: number }[]>(
+      `[".pd-add-menu", ".pd-composer-card"].map((s) => { const r = document.querySelector("${column} " + s).getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom }; })`,
+    );
+    assert.equal(menu?.left, (card?.left ?? 0) + 8, column);
+    assert.equal(menu?.bottom, (card?.top ?? 0) - 6, column);
+    await page.press("Escape");
+    await page.until(`!document.querySelector("${column} .pd-add-menu").matches(":popover-open")`);
+  }
+});
+
 test("while the place's window is open the small composer shows the stub, and Show raises the window", async () => {
   const talk = new Talk();
   await app(talk);

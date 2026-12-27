@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { ArgOf, DraftState, Prefs, Reading } from "../../../app/host-interface.ts";
 import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
-import type { WorkDone } from "../../../src/protocol/work-done.ts";
+import type { WorkGit } from "../../../src/protocol/work-git.ts";
 import { BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
@@ -83,7 +83,7 @@ const ANSWERS: Fixtures = {
 };
 
 const HUB = { name: "GitHub", change: "pull request", sign: "#" };
-const DONE: WorkDone = {
+const GIT: WorkGit = {
   commits: 2,
   items: 2,
   issues: 1,
@@ -130,22 +130,20 @@ const DONE: WorkDone = {
     },
   ],
 };
-/** As `DONE`, of a repository the channel's panel does not serve. */
-const ELSEWHERE: WorkDone = {
-  ...DONE,
-  repositories: DONE.repositories.map(
-    ({ panel: _panel, subfolder: _subfolder, ...other }) => other,
-  ),
+/** As `GIT`, of a repository the channel's panel does not serve. */
+const ELSEWHERE: WorkGit = {
+  ...GIT,
+  repositories: GIT.repositories.map(({ panel: _panel, subfolder: _subfolder, ...other }) => other),
 };
 
 /** The name byte a field message's `re` names: no message of the talk has it. */
 const FIELD_NAME = 0xf0;
 /** The bot's `work` field of the talk's thread. */
-function work(talk: Talk, done: WorkDone): void {
+function work(talk: Talk, git: WorkGit): void {
   talk.put(
     11,
     BOT,
-    { done },
+    { git },
     {
       inThread: true,
       re: [BOT, FIELD_NAME],
@@ -187,12 +185,12 @@ async function viewed(talk: Talk, root: Ref = talk.prompt) {
   await frames(page);
 }
 
-/** A thread with what `done` says, open in the column. */
-async function threadWith(done: WorkDone | undefined, more: (talk: Talk) => void = () => {}) {
+/** A thread with what `git` says, open in the column. */
+async function threadWith(git: WorkGit | undefined, more: (talk: Talk) => void = () => {}) {
   const talk = new Talk();
   talk.answer("Done.");
   more(talk);
-  if (done) work(talk, done);
+  if (git) work(talk, git);
   await viewed(talk);
   return talk;
 }
@@ -239,7 +237,7 @@ test("every thread's head has the Git icon after Files, and the view of a thread
 });
 
 test("the view shows what the thread did and follows it, and the conversation is as it was after it", async () => {
-  const talk = await threadWith(DONE, (t) => {
+  const talk = await threadWith(GIT, (t) => {
     for (let n = 0; n < 30; n++) t.text(`line ${n}`);
   });
   await page.until(has(DOT));
@@ -273,11 +271,11 @@ test("the view shows what the thread did and follows it, and the conversation is
   ]);
   assert.deepEqual(await texts(`${VIEW} .pd-pill`), ["Checks pending 3/5"]);
 
-  const [shop] = DONE.repositories;
+  const [shop] = GIT.repositories;
   assert.ok(shop);
   await arrives(talk, () =>
     work(talk, {
-      ...DONE,
+      ...GIT,
       repositories: [
         {
           ...shop,
@@ -304,7 +302,7 @@ test("the view shows what the thread did and follows it, and the conversation is
 });
 
 test("Escape goes back wherever the focus is in the panel, also after a click on blank space, and the column stays", async () => {
-  await threadWith(DONE, (t) => t.say("title", "Retry a failed payment"));
+  await threadWith(GIT, (t) => t.say("title", "Retry a failed payment"));
   const back = async (from: string) => {
     await page.press("Escape");
     await page.until(gone(VIEW));
@@ -331,7 +329,7 @@ test("Escape goes back wherever the focus is in the panel, also after a click on
 test("over Files and over an agent the icon shows the view in their place, and Files and the search go back", async () => {
   const line = { task: true, status: "complete", kind: "agent", agent: "Check", run: "s/agent" };
   let launched: Ref | undefined;
-  await threadWith(DONE, (t) => {
+  await threadWith(GIT, (t) => {
     launched = t.line("Check the docs", line);
   });
   assert.ok(launched);
@@ -363,7 +361,7 @@ test("over Files and over an agent the icon shows the view in their place, and F
 });
 
 test("opening the thread on its row and a send go back to the conversation", async () => {
-  const talk = await threadWith(DONE);
+  const talk = await threadWith(GIT);
   await shows();
   await page.click(`${block(talk.prompt)} .pd-summary`);
   await page.until(gone(VIEW));
@@ -392,7 +390,7 @@ test("opening the thread on its row and a send go back to the conversation", asy
 });
 
 test("a task picked in the activity row goes back to the conversation, where its step is", async () => {
-  await threadWith(DONE, (t) => t.line("Run: make test", { task: true, status: "in_progress" }));
+  await threadWith(GIT, (t) => t.line("Run: make test", { task: true, status: "in_progress" }));
   await shows();
   await page.click(`${PANEL} .pd-activity-open`);
   await page.until(`document.querySelector("${PANEL} .pd-tasks").matches(":popover-open")`);
@@ -402,7 +400,7 @@ test("a task picked in the activity row goes back to the conversation, where its
 });
 
 test("while the view shows, a reply is not read", async () => {
-  const talk = await threadWith(DONE);
+  const talk = await threadWith(GIT);
   const SUMMARY = `${block(talk.prompt)} .pd-summary .pd-dot:not([data-waiting])`;
   await shows();
   await arrives(talk, () => {
@@ -417,7 +415,7 @@ test("while the view shows, a reply is not read", async () => {
 });
 
 test("in the column a row of a repository the panel serves opens its card alone, asked with the subfolder", async () => {
-  await threadWith(DONE);
+  await threadWith(GIT);
   await shows();
   await press("#42");
   await page.until(has(CARD));
@@ -478,7 +476,7 @@ test("beside a file the thread has the icon and the view, where a row opens no c
   talk.put(
     11,
     BOT,
-    { done: DONE },
+    { git: GIT },
     {
       thread: prompt,
       re: [BOT, FIELD_NAME],
@@ -502,7 +500,7 @@ test("beside a file the thread has the icon and the view, where a row opens no c
 });
 
 test("a card closed gives the focus back to the row that opened it, so Escape still leaves the view", async () => {
-  await threadWith(DONE);
+  await threadWith(GIT);
   await shows();
   const back = async (words: string) => {
     await page.until(gone(CARD));
@@ -525,12 +523,12 @@ test("a card closed gives the focus back to the row that opened it, so Escape st
 });
 
 test("a merged request's pill is purple and reads at least 4.5 to 1 in both themes", async () => {
-  const [shop] = DONE.repositories;
+  const [shop] = GIT.repositories;
   assert.ok(shop);
   const items = shop.items.map((item) =>
     item.kind === "change" ? { ...item, state: "merged" } : item,
   );
-  await threadWith({ ...DONE, repositories: [{ ...shop, items }] });
+  await threadWith({ ...GIT, repositories: [{ ...shop, items }] });
   await shows();
   const pill = `${VIEW} .pd-pill`;
   for (const theme of THEMES) {
@@ -549,12 +547,12 @@ test("in a narrow column the pills go under a title, which stays readable", asyn
   t.after(async () => {
     await page.resize(1440, 900);
   });
-  const [shop] = DONE.repositories;
+  const [shop] = GIT.repositories;
   assert.ok(shop);
   const items = shop.items.map((item) =>
     item.kind === "change" ? { ...item, review: "CHANGES_REQUESTED" } : item,
   );
-  await threadWith({ ...DONE, repositories: [{ ...shop, items }] });
+  await threadWith({ ...GIT, repositories: [{ ...shop, items }] });
   await shows();
   const drawn = await page.eval<{ title: number; inside: boolean }>(`(() => {
     const row = ${row("#42")};

@@ -83,6 +83,7 @@
   /* The words stay at 4.5:1 at the low point of their pulse, on both themes' ground. */
   --pulse-floor: 0.9;
 
+  anchor-name: --pd-activity;
   padding-inline: var(--space-margin);
 }
 
@@ -156,8 +157,20 @@
   }
 }
 
-/* Over what opens it, or under it and to its left where there is no room. */
-.pd-activity .pd-tasks {
-  position-anchor: --pd-tasks;
-  position-area: block-start span-inline-end;
+/*
+ * The list stands over the whole row, within its column (the iPhone's is a sheet, in the phone's rules). It starts at the count, or
+ * further left where it would pass the row's right margin, and scrolls where the room over the row is less than it needs. Every `100%`
+ * here is of the area over the row, which is as wide as the row.
+ */
+.pd-activity[data-steps] .pd-tasks {
+  --pd-tasks-width: min(320px, 100% - 24px);
+
+  position-anchor: --pd-activity;
+  position-area: block-start center;
+  position-try-fallbacks: none;
+  justify-self: start;
+  left: min(anchor(--pd-tasks left), 100% - var(--space-margin) - var(--pd-tasks-width));
+  width: var(--pd-tasks-width);
+  max-height: min(320px, 100% - 2px);
+  margin: 0 0 2px;
 }

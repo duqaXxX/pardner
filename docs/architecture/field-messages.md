@@ -28,7 +28,7 @@ with the same `readField`. The vectors are `test/protocol/vectors/field.json` an
 |---|---|---|---|
 | `title` | The thread's bot | `{"title": "…"}` | With the `say` `title` text (`titleThread`), and alone by `publishTitle` |
 | `settings` | The thread's bot | `{"settings": {…}}`, the object a turn-end message carries, with `runs`, the agent's name for the mode in force, where it has one | Beside each message that carries `settings`, and alone after each mode the agent reports (`ThreadChat.settingsChanged`), when they differ from the last this process queued for the thread, the first time after a start, and [again after a `work` field](#a-threads-field-messages) |
-| `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}, "done": {…}}`, each key optional; [`done`](#what-a-thread-did) is what the thread did on git | Beside a work's end that has a session line or a cost, and when `done` changes; a forced end writes none |
+| `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}, "git": {…}}`, each key optional; [`git`](#what-a-thread-did) is what the thread did on git | Beside a work's end that has a session line or a cost, and when `git` changes; a forced end writes none |
 | `note` | An app device of any person in the channel | `{"note": "…"}`, up to 500 code points, empty for no note | When the person leaves the changed field, or at `Cmd+Enter` or `Keep mine`, through `channels:send` (`writeNote`, `app/link/writers.ts`) |
 | `state` | An app device of any person in the channel | `{"state": "active"}`, `"verify"`, `"publish"` or `"done"`, padded with spaces to 32 bytes so the four seal to one length | When the person picks a value from `Status`, in the right click menu of the thread's block, of its row of the sessions board or of its opening message, or in the thread's `…` menu, through `channels:send` (`writeState`, `app/link/writers.ts`) |
 
@@ -67,11 +67,11 @@ off. No message changes a state, and the bot neither writes nor reads it.
 
 The `work` field is written whole, so the relay chat keeps the last value it queued for each
 thread, and reads the newest `work` field of its own back as it reads the settings. After the run's
-first rest it writes when the `done` the core hands it differs, with the session line and cost
-written last. A work's end with neither writes the field only when `done` changed. Nothing is written
+first rest it writes when the `git` the core hands it differs, with the session line and cost
+written last. A work's end with neither writes the field only when `git` changed. Nothing is written
 before the first rest, since the newest field may be unread. A thread that existed before the start
 and has no field read back gets one at its next work's end. A thread opened in this run gets one as
-soon as `done` holds something, before its first turn ends.
+soon as `git` holds something, before its first turn ends.
 
 The bot reads its own settings field messages back for one thing, the plan mode of an earlier run.
 At the run's first rest the inbound tells the core each thread whose newest settings field says
@@ -81,8 +81,8 @@ newest `settings` of the bot's texts.
 
 ## What a thread did
 
-The `done` key of the `work` field holds what the thread did on git and on a code host. `readDone`
-(`src/protocol/work-done.ts`) reads it by the rule of every field: an unknown key is skipped at any
+The `git` key of the `work` field holds what the thread did on git and on a code host. `readWorkGit`
+(`src/protocol/work-git.ts`) reads it by the rule of every field: an unknown key is skipped at any
 depth, and a known one that does not read refuses the whole value, session line and cost included.
 
 | Key | What it holds |

@@ -395,6 +395,43 @@ test("the list names each task, oldest first, with the time it has run, over the
   assert.deepEqual(await problems(page), []);
 });
 
+test("the open list stands over the whole row, inside its column, whatever the width", async () => {
+  for (const width of [320, 399, 400, 640]) {
+    await longStep(width);
+    await openList();
+    const [list, box] = [await rect(page, LIST), await rect(page, ".pd-activity-box")];
+    assert.ok(list.bottom <= box.top, `over the row, not over its name or Stop, at ${width}`);
+    assert.equal(list.width, Math.min(320, width - 24), `its width at ${width}`);
+    assert.ok(list.left >= box.left, `not past the column's left edge at ${width}`);
+    assert.ok(list.right <= box.right - 20, `not past the row's margin at ${width}`);
+  }
+  assert.deepEqual(await problems(page), []);
+});
+
+test("where the column has the room the open list starts at its count", async () => {
+  const { talk } = twoTasks();
+  await show(page, talk, { panel: 640 });
+  await openList();
+  const [list, button] = [await rect(page, LIST), await rect(page, OPENER)];
+  assert.equal(list.left, button.left);
+});
+
+test("a list too long for what is over the row scrolls there, and does not turn under it", async () => {
+  const talk = new Talk();
+  for (let i = 0; i < 12; i++) talk.line("Agent", agent(`task ${i}`));
+  await show(page, talk, { panel: 320 });
+  await page.resize(1400, 320);
+  await frames(page);
+  await openList();
+  const [list, box] = [await rect(page, LIST), await rect(page, ".pd-activity-box")];
+  assert.ok(box.top < 320, "the row has less over it than the list's most");
+  assert.ok(list.top >= 0 && list.bottom <= box.top, `${list.top} to ${list.bottom}, ${box.top}`);
+  assert.equal(
+    await page.eval(`((l) => l.scrollHeight > l.clientHeight)(document.querySelector("${LIST}"))`),
+    true,
+  );
+});
+
 test("a typed agent is listed by its type, with the task it was given under it", async () => {
   const talk = new Talk();
   talk.line("Agent", agent("look at the tests", { agentType: "critical-reviewer" }));

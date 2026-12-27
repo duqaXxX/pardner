@@ -13,7 +13,7 @@ The functions of this page:
 
 ## The Electron app shows a thread's commits, pull requests and issues in its Git view
 
-- Test suite: `test/desktop/panels/git.test.ts`, `test/desktop/panels/git.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/core/work/done.test.ts`, `test/chat/relay/fields-out.test.ts`, `test/chat/relay/inbound-work.test.ts`
+- Test suite: `test/desktop/panels/git.test.ts`, `test/desktop/panels/git.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/core/work/thread-git.test.ts`, `test/chat/relay/fields-out.test.ts`, `test/chat/relay/inbound-work.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: not run yet: in a thread, ask the bot to commit, push and open a pull request; watch the icon's dot and words follow; press the icon, open a commit's and the pull request's card, and go back with Esc; look at the view in the light and the dark theme

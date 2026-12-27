@@ -402,16 +402,16 @@ const did = (commits: number) => ({ commits, items: 0, issues: 0, repositories: 
 test("the work slot says what the thread did, and a slot that changes that alone moves no mode mark", () => {
   const talk = new Session();
   const usage = { at: 5, cost: 1 };
-  field(talk, "work", { session: "Opus", usage, done: did(1) });
+  field(talk, "work", { session: "Opus", usage, git: did(1) });
   field(talk, "settings", { settings: settingsOf("opus", "plan") });
-  assert.deepEqual(talk.thread.done, did(1));
+  assert.deepEqual(talk.thread.git, did(1));
   assert.equal(talk.thread.settingsBehind, undefined);
-  field(talk, "work", { session: "Opus", usage, done: did(2) });
-  assert.deepEqual(talk.thread.done, did(2));
+  field(talk, "work", { session: "Opus", usage, git: did(2) });
+  assert.deepEqual(talk.thread.git, did(2));
   assert.equal(talk.thread.settingsBehind, undefined, "the line and the cost are those held");
   for (const changed of [
-    { session: "Opus", usage: { at: 6, cost: 1 }, done: did(2) },
-    { session: "Opus · ctx 3%", usage: { at: 6, cost: 1 }, done: did(2) },
+    { session: "Opus", usage: { at: 6, cost: 1 }, git: did(2) },
+    { session: "Opus · ctx 3%", usage: { at: 6, cost: 1 }, git: did(2) },
   ]) {
     field(talk, "work", changed);
     assert.equal(talk.thread.settingsBehind, true);
@@ -420,14 +420,14 @@ test("the work slot says what the thread did, and a slot that changes that alone
   }
   // The newest work slot is the whole of it: one with none takes it back.
   field(talk, "work", { session: "Opus · ctx 3%" });
-  assert.equal(talk.thread.done, undefined);
+  assert.equal(talk.thread.git, undefined);
 });
 
 test("a work slot with neither line nor cost says what the thread did and leaves the line to the ordinary messages", () => {
   const talk = new Session();
   turnEnd(talk, "Opus", { settings: settingsOf("opus", "plan"), usage: { at: 5, cost: 1 } });
-  field(talk, "work", { done: did(1) });
-  assert.deepEqual(talk.thread.done, did(1));
+  field(talk, "work", { git: did(1) });
+  assert.deepEqual(talk.thread.git, did(1));
   assert.equal(talk.thread.session, "Opus");
   assert.deepEqual(talk.thread.costUsage, { at: 5, cost: 1 });
   assert.equal(talk.thread.settingsBehind, undefined);
@@ -435,10 +435,19 @@ test("a work slot with neither line nor cost says what the thread did and leaves
   assert.equal(talk.thread.session, "Sonnet");
 });
 
+test("a work slot with the old key `done` gives its line and cost, and nothing of what the thread did", () => {
+  const talk = new Session();
+  const usage = { at: 5, cost: 1 };
+  field(talk, "work", { session: "Opus", usage, done: did(1) });
+  assert.deepEqual([talk.thread.session, talk.thread.costUsage], ["Opus", usage]);
+  assert.equal(talk.thread.git, undefined);
+  assert.equal("done" in talk.thread, false);
+});
+
 test("what a thread did is its own bot's to say", () => {
   const talk = new Session();
-  field(talk, "work", { session: "Opus", done: did(1) }, ALICE, "app");
-  assert.equal(talk.thread.done, undefined);
+  field(talk, "work", { session: "Opus", git: did(1) }, ALICE, "app");
+  assert.equal(talk.thread.git, undefined);
 });
 
 // MARK: what a field message never is

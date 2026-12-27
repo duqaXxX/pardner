@@ -1034,7 +1034,7 @@ test("it pages its own thread, without waiting to hold it, once and again after 
 test("its Git view asks to open an item's page, has a commit as text, and keeps a reply unread while it shows", async () => {
   const talk = new Talk();
   talk.answer("Done.");
-  const done = {
+  const git = {
     commits: 1,
     items: 1,
     issues: 1,
@@ -1059,7 +1059,7 @@ test("its Git view asks to open an item's page, has a commit as text, and keeps 
   talk.put(
     11,
     BOT,
-    { done },
+    { git },
     {
       inThread: true,
       re: [BOT, 0xf0],

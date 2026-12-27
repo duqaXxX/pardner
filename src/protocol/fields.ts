@@ -13,7 +13,7 @@ import type { MessageHeader, Reference } from "./messages.ts";
 import type { Draft } from "./outbox.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, ok, type Result } from "./result.ts";
-import { readDone, type WorkDone } from "./work-done.ts";
+import { readWorkGit, type WorkGit } from "./work-git.ts";
 
 /** The slots, in the order of the byte their name is hashed with. */
 export const FIELD_SLOTS = ["title", "settings", "work", "note", "state"] as const;
@@ -49,7 +49,7 @@ export type FieldValue =
       slot: "work";
       session?: string | undefined;
       usage?: { at: number; cost: number } | undefined;
-      done?: WorkDone | undefined;
+      git?: WorkGit | undefined;
     }
   /** 0 to 500 characters; empty for no note. */
   | { slot: "note"; note: string }
@@ -134,14 +134,14 @@ export function readField(slot: FieldSlot, content: string): Result<FieldValue> 
     case "work": {
       const { session } = json;
       const usage = json.usage === undefined ? undefined : readCost(json.usage);
-      const done = json.done === undefined ? undefined : (readDone(json.done) ?? null);
-      if ((session !== undefined && typeof session !== "string") || usage === null || done === null)
+      const git = json.git === undefined ? undefined : (readWorkGit(json.git) ?? null);
+      if ((session !== undefined && typeof session !== "string") || usage === null || git === null)
         return fail("bad-input");
       return ok({
         slot,
         ...(session !== undefined && { session }),
         ...(usage !== undefined && { usage }),
-        ...(done !== undefined && { done }),
+        ...(git !== undefined && { git }),
       });
     }
     case "note": {
@@ -184,7 +184,7 @@ function contentOf(v: FieldValue): string {
         ...(v.session !== undefined && { session: v.session }),
         ...(v.usage !== undefined && { usage: { at: v.usage.at, cost: v.usage.cost } }),
         // Its known keys alone; one that does not read is written as it is, and refused by `fieldDraft`.
-        ...(v.done !== undefined && { done: readDone(v.done) ?? v.done }),
+        ...(v.git !== undefined && { git: readWorkGit(v.git) ?? v.git }),
       });
     case "note":
       return JSON.stringify({ note: v.note });

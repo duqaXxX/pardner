@@ -3,7 +3,7 @@
  * both read, the two cards opened from them, one at a time, and the view's tab and issues' filter. One for a pairing, outside the React
  * tree. The lists are the channel's: the open thread is no part of their place.
  */
-import type { DoneCommit, DoneRepository } from "../../../../src/protocol/work-done.ts";
+import type { GitCommit, GitRepository } from "../../../../src/protocol/work-git.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { dated } from "../../shared/reading/naming.ts";
 import { heldValue } from "../../shared/store.ts";
@@ -11,11 +11,11 @@ import { type Exchange, type Panel, type PanelPlace, samePlace } from "../exchan
 import { type CommitCard, createCommitCard } from "./commit.ts";
 import { createItemCard, type ItemCard } from "./item.ts";
 import {
-  doneRepository,
   type GithubCommit,
   type GithubItem,
   type GithubList,
   type GithubTab,
+  gitListRepository,
   hostBeforeAnswer,
   hostOf,
   type IssueFilter,
@@ -64,8 +64,8 @@ export interface GithubModel {
   openCommit(commit: GithubCommit, list: GithubList, place: PanelPlace): void;
   openItem(item: GithubItem, list: GithubList, place: PanelPlace, filter?: IssueFilter): void;
   /** The same for a commit and an item a thread's Git view names, which opens alone: no list stands around it. */
-  openLoneCommit(commit: DoneCommit, repository: DoneRepository, place: PanelPlace): void;
-  openLoneItem(item: GithubItem, repository: DoneRepository, place: PanelPlace): void;
+  openLoneCommit(commit: GitCommit, repository: GitRepository, place: PanelPlace): void;
+  openLoneItem(item: GithubItem, repository: GitRepository, place: PanelPlace): void;
   /** The view's `Refresh`: its channel's lists are asked again, and the items held besides the one shown may be old. */
   refresh(): void;
   /**
@@ -161,11 +161,11 @@ export function createGithubModel(
       // The thread's field names no author.
       const date = new Date(dated(time)).toISOString();
       const entry = { sha, author: "", date, subject: subject ?? "" };
-      commit.openAlone(entry, doneRepository(repository), place);
+      commit.openAlone(entry, gitListRepository(repository), place);
     },
     openLoneItem(entry, repository, place) {
       commit.close();
-      item.openAlone(entry, doneRepository(repository), place);
+      item.openAlone(entry, gitListRepository(repository), place);
     },
     refresh() {
       item.panelRefreshed();

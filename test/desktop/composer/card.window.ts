@@ -267,7 +267,7 @@ test("the entries of `+` call what they were given; the emoji panel is the host'
   assert.deepEqual(await page.eval(`globalThis.__tools`), ["attach", "expand"]);
 });
 
-test("`+` opens its menu over itself from the keyboard: the arrows, Home and End move, Escape closes and gives the focus back", async () => {
+test("`+` opens its menu over the card from the keyboard: the arrows, Home and End move, Escape closes and gives the focus back", async () => {
   await show({ expand: true });
   const names = () => texts(`${MENU} [role="menuitem"]`);
   const at = () => page.eval<string>(`document.activeElement.getAttribute("aria-label")`);
@@ -296,7 +296,7 @@ test("`+` opens its menu over itself from the keyboard: the arrows, Home and End
     `[${literal(MENU)}, ${literal(tool("Add"))}].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom }; })`,
   );
   assert.ok((menu?.bottom ?? 0) <= (button?.top ?? 0), "over its button");
-  assert.ok(Math.abs((menu?.left ?? 0) - (button?.left ?? 99)) < 2, "from its left side");
+  assert.ok(Math.abs((menu?.left ?? 0) - (button?.left ?? 99)) < 2, "at its left side");
   await page.press("Escape");
   await page.until(`!(${MENU_OPEN})`);
   assert.equal(await at(), "Add");
@@ -923,6 +923,66 @@ test("an open `+` menu closes when the composer stops taking text", async () => 
   await frames(page);
   assert.equal(await page.eval(MENU_OPEN), false);
   assert.deepEqual(await problems(), []);
+});
+
+/** Opens `+`'s menu and returns its box, the card's and the screen's height. */
+async function menuPlace() {
+  await openAdd();
+  return page.eval<
+    Record<"menu" | "card", { left: number; right: number; top: number; bottom: number }> & {
+      screen: number;
+    }
+  >(`(() => {
+    const box = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+    return { menu: box("${MENU}"), card: box("${CARD}"), screen: innerHeight };
+  })()`);
+}
+
+/** The menu stands over the card, covering none of it, 8 px in from its left side, whole on the screen. */
+async function overCard(at: string) {
+  const { menu, card } = await menuPlace();
+  assert.ok(menu.bottom <= card.top, `${at}: the menu ends at ${menu.bottom}, over ${card.top}`);
+  assert.ok(menu.top >= 0, `${at}: whole`);
+  assert.equal(menu.left - card.left, 8, `${at}: at the card's left side`);
+  await page.press("Escape");
+  await page.until(`!(${MENU_OPEN})`);
+}
+
+test("`+` opens its menu above a grown composer, so that it covers nothing typed", async () => {
+  for (const width of [640, 320]) {
+    await showReal({ thread: true, width, expand: true });
+    await page.click(FIELD);
+    await page.type("and then many more words ".repeat(8));
+    await page.until(`document.querySelector(".pd-composer-tools[data-grown]") !== null`);
+    await frames(page);
+    await overCard(`grown at ${width}`);
+  }
+});
+
+test("`+` opens its menu above the ticked chips", async () => {
+  const talk = await show({ thread: true, width: 320 });
+  await page.emit("composer:changed", {
+    place: { channel: talk.channel.id, thread: keyOf(talk.prompt) },
+    state: {
+      ...DRAFT,
+      refs: { source: { bot: BOT_ID, folder: "/w" }, items: [{ is: "path", path: "/w/a.ts" }] },
+    },
+  });
+  await page.until(`document.querySelector(".pd-ref-chip") !== null`);
+  await frames(page);
+  await overCard("with a chip");
+});
+
+test("where there is no room above the card `+`'s menu opens under it, whole on the screen", async () => {
+  await show({ width: 320 });
+  // As a composer high on its page: nothing over the card.
+  await page.eval(`void (document.querySelector("main > div").style.flex = "none")`);
+  await frames(page);
+  const { menu, card, screen } = await menuPlace();
+  assert.ok(card.top < 100, `the card is high, at ${card.top}`);
+  assert.ok(menu.top >= card.bottom, `the menu starts at ${menu.top}, under ${card.bottom}`);
+  assert.ok(menu.bottom <= screen, "whole");
+  assert.equal(menu.left - card.left, 8);
 });
 
 test("a long guess is one line with its key after it, and the empty card stays one line", async () => {

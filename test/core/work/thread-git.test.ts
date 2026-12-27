@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { SessionEvent } from "../../../src/agent/seam.ts";
-import type { DoneItem, ThreadDone } from "../../../src/chat/seam.ts";
+import type { GitItem, ThreadGit } from "../../../src/chat/seam.ts";
 import type { ItemState, ItemWrite, Place } from "../../../src/code-host/seam.ts";
 import {
   ITEMS_KEPT,
@@ -65,12 +65,12 @@ async function wrote(
   await world.ran(thread, "plain-cli do it", repo);
 }
 
-const last = (world: World, thread = A): ThreadDone => {
-  const done = world.told.get(thread.thread);
-  assert.ok(done, "nothing told");
-  return done;
+const last = (world: World, thread = A): ThreadGit => {
+  const git = world.told.get(thread.thread);
+  assert.ok(git, "nothing told");
+  return git;
 };
-const items = (world: World, thread = A): DoneItem[] =>
+const items = (world: World, thread = A): GitItem[] =>
   last(world, thread).repositories.flatMap((repository) => repository.items);
 
 test(
@@ -411,10 +411,10 @@ test("the newest 30 commits and 30 items are told, with the counts of all", LIMI
   const { world, repo } = bound();
   world.state.setRegisters([[CHANNEL, A.thread, register(repo, 40, 35)]]);
   await world.recorder.settled();
-  const done = last(world);
+  const git = last(world);
   // All recorded less the one no branch holds; all the items recorded; the issues among those kept.
-  assert.deepEqual([done.commits, done.items, done.issues], [59, 39, 3]);
-  const [repository] = done.repositories;
+  assert.deepEqual([git.commits, git.items, git.issues], [59, 39, 3]);
+  const [repository] = git.repositories;
   assert.equal(repository?.commits.length, 30);
   assert.equal(repository?.commits[0]?.time, (BASE + 39) * 1000);
   assert.equal(repository?.commits.at(-1)?.time, (BASE + 10) * 1000);

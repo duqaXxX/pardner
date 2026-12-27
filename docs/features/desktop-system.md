@@ -134,7 +134,7 @@ The panel shows a spinner in place of its numbers meanwhile.
 
 ## The Electron app notifies the end of a thread's checks
 
-- Test suite: `test/desktop/menu-panel/checks.test.ts`, `test/desktop/menu-panel/notifier.test.ts`, `test/desktop/window/notifications.window.ts`, `test/desktop/settings/general.window.ts`, `test/core/work/done.test.ts`
+- Test suite: `test/desktop/menu-panel/checks.test.ts`, `test/desktop/menu-panel/notifier.test.ts`, `test/desktop/window/notifications.window.ts`, `test/desktop/settings/general.window.ts`, `test/core/work/thread-git.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: not run yet: in a thread, ask the bot to push to a pull request and to end its turn without waiting for the checks; after `Work done`, a second notification comes when the checks end, and a press on it opens the thread

@@ -5,13 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checksDot, gitAccount, gitView } from "../../../app/pages/panels/git/content.ts";
-import type {
-  DoneCommit,
-  DoneItem,
-  DoneRepository,
-  WorkDone,
-} from "../../../src/protocol/work-done.ts";
-import { GITHUB as HUB, pull, repository as shared } from "../done-items.ts";
+import type { GitCommit, GitItem, GitRepository } from "../../../src/protocol/work-git.ts";
+import { GITHUB as HUB, pull, repository as shared, threadGit } from "../git-items.ts";
 
 const LAB = { name: "GitLab", change: "merge request", sign: "!" };
 const REGION = { locale: "en-GB", timeZone: "UTC" };
@@ -25,7 +20,7 @@ const checks = (failing: number, pending: number, passed = 1) => ({
   all: failing + pending + passed,
 });
 
-const issue = (number: number, more: Partial<DoneItem> = {}): DoneItem => ({
+const issue = (number: number, more: Partial<GitItem> = {}): GitItem => ({
   kind: "issue",
   number,
   did: ["commented"],
@@ -34,7 +29,7 @@ const issue = (number: number, more: Partial<DoneItem> = {}): DoneItem => ({
   url: `https://github.com/example/shop/issues/${number}`,
   ...more,
 });
-const commit = (sha: string, clock: string, more: Partial<DoneCommit> = {}): DoneCommit => ({
+const commit = (sha: string, clock: string, more: Partial<GitCommit> = {}): GitCommit => ({
   sha: sha.padEnd(40, "0"),
   subject: `Commit ${sha}`,
   branch: "fix/retry",
@@ -42,21 +37,10 @@ const commit = (sha: string, clock: string, more: Partial<DoneCommit> = {}): Don
   ...more,
 });
 
-const repository = (more: Partial<DoneRepository> = {}): DoneRepository =>
+const repository = (more: Partial<GitRepository> = {}): GitRepository =>
   shared({ panel: true, ...more });
 
-/** What was done, the counts taken from the repositories unless given. */
-function done(repositories: readonly DoneRepository[], counts: Partial<WorkDone> = {}): WorkDone {
-  const items = repositories.flatMap((one) => one.items);
-  return {
-    commits: repositories.reduce((sum, one) => sum + one.commits.length, 0),
-    items: items.length,
-    issues: items.filter((one) => one.kind === "issue").length,
-    repositories,
-    ...counts,
-  };
-}
-const withItems = (...items: DoneItem[]) => done([repository({ items })]);
+const withItems = (...items: GitItem[]) => threadGit([repository({ items })]);
 
 // MARK: the dot
 
@@ -77,7 +61,7 @@ test("the dot speaks of the checks of the thread's own open change requests: fai
 
 test("there is no dot with nothing recorded, no own open change request or no checks", () => {
   assert.equal(checksDot(undefined), undefined);
-  assert.equal(checksDot(done([])), undefined);
+  assert.equal(checksDot(threadGit([])), undefined);
   assert.equal(checksDot(withItems(pull(1))), undefined, "no checks");
   const { own: _own, ...theirs } = pull(1, { checks: checks(1, 0) });
   assert.equal(checksDot(withItems(theirs)), undefined, "only commented or reviewed");
@@ -89,24 +73,24 @@ test("there is no dot with nothing recorded, no own open change request or no ch
 
 test("the account says nothing is recorded where nothing is", () => {
   assert.equal(gitAccount(undefined), "Git: nothing recorded");
-  assert.equal(gitAccount(done([])), "Git: nothing recorded");
+  assert.equal(gitAccount(threadGit([])), "Git: nothing recorded");
 });
 
 test("the account says the commits, and that they are not pushed only where every one is listed and none is", () => {
   const commits = [commit("a1", "14:00"), commit("b2", "14:05")];
-  assert.equal(gitAccount(done([repository({ commits })])), "Git: 2 commits, not pushed");
+  assert.equal(gitAccount(threadGit([repository({ commits })])), "Git: 2 commits, not pushed");
   assert.equal(
-    gitAccount(done([repository({ commits: [commit("a1", "14:00", { pushed: true })] })])),
+    gitAccount(threadGit([repository({ commits: [commit("a1", "14:00", { pushed: true })] })])),
     "Git: 1 commit",
   );
   assert.equal(
     gitAccount(
-      done([repository({ commits: [...commits, commit("c3", "14:09", { pushed: true })] })]),
+      threadGit([repository({ commits: [...commits, commit("c3", "14:09", { pushed: true })] })]),
     ),
     "Git: 3 commits",
   );
   assert.equal(
-    gitAccount(done([repository({ commits })], { commits: 45 })),
+    gitAccount(threadGit([repository({ commits })], { commits: 45 })),
     "Git: 45 commits",
     "the older ones are not listed, so nothing is said of them",
   );
@@ -114,7 +98,7 @@ test("the account says the commits, and that they are not pushed only where ever
 
 test("the account names each change request with where it stands, and counts the issues", () => {
   const commits = [commit("a1", "14:00", { pushed: true })];
-  const of = (...items: DoneItem[]) => gitAccount(done([repository({ commits, items })]));
+  const of = (...items: GitItem[]) => gitAccount(threadGit([repository({ commits, items })]));
   assert.equal(
     of(pull(42, { checks: checks(0, 2) }), issue(31), issue(57)),
     "Git: 1 commit · pull request #42 checks running · 2 issues",
@@ -143,14 +127,14 @@ test("over three change requests are counted, with the state the dot shows", () 
   assert.equal(gitAccount(withItems(...four)), "Git: 4 pull requests, checks running");
   assert.equal(gitAccount(withItems(...[1, 2, 3, 4].map((n) => pull(n)))), "Git: 4 pull requests");
   assert.equal(
-    gitAccount(done([repository({ items: [pull(1)] })], { items: 36, issues: 30 })),
+    gitAccount(threadGit([repository({ items: [pull(1)] })], { items: 36, issues: 30 })),
     "Git: 6 pull requests · 30 issues",
     "those not listed are counted",
   );
 });
 
 test("the account and the rows take the host's words and sign", () => {
-  const lab = done([repository({ host: LAB, items: [pull(7, { checks: checks(0, 1) })] })]);
+  const lab = threadGit([repository({ host: LAB, items: [pull(7, { checks: checks(0, 1) })] })]);
   assert.equal(gitAccount(lab), "Git: merge request !7 checks running");
   const [section] = gitView(lab, false, NOW, REGION).sections;
   assert.equal(section?.changes?.heading, "Merge requests");
@@ -161,12 +145,12 @@ test("the account and the rows take the host's words and sign", () => {
 
 test("a thread with nothing recorded has no section", () => {
   assert.deepEqual(gitView(undefined, true, NOW, REGION), { sections: [], left: [] });
-  assert.deepEqual(gitView(done([]), true, NOW, REGION), { sections: [], left: [] });
+  assert.deepEqual(gitView(threadGit([]), true, NOW, REGION), { sections: [], left: [] });
 });
 
 test("the view lists change requests, issues and the commits by branch with pushed or not", () => {
   const view = gitView(
-    done([
+    threadGit([
       repository({
         items: [issue(31), pull(42)],
         commits: [
@@ -219,7 +203,7 @@ test("the view lists change requests, issues and the commits by branch with push
 
 test("repositories are named where the thread touched more than one", () => {
   const view = gitView(
-    done([
+    threadGit([
       repository({ commits: [commit("a1", "14:00")] }),
       repository({ name: "example/warehouse", items: [issue(8)] }),
     ]),
@@ -236,9 +220,9 @@ test("repositories are named where the thread touched more than one", () => {
 });
 
 test("a repository whose host is not read says since when", () => {
-  const stale = (one: DoneRepository["stale"]) =>
-    gitView(done([repository({ stale: one, items: [issue(1)] })]), true, NOW, REGION).sections[0]
-      ?.stale;
+  const stale = (one: GitRepository["stale"]) =>
+    gitView(threadGit([repository({ stale: one, items: [issue(1)] })]), true, NOW, REGION)
+      .sections[0]?.stale;
   assert.equal(
     stale({ at: at("14:02") }),
     "GitHub cannot be read: the states below are as last read, 14:02.",
@@ -248,14 +232,14 @@ test("a repository whose host is not read says since when", () => {
 
 test("what the field does not list is counted in a sentence", () => {
   const shop = repository({ commits: [commit("a1", "14:00")], items: [pull(1), issue(2)] });
-  assert.deepEqual(gitView(done([shop], { commits: 45, items: 40 }), true, NOW, REGION).left, [
+  assert.deepEqual(gitView(threadGit([shop], { commits: 45, items: 40 }), true, NOW, REGION).left, [
     "The newest 1 of 45 commits are listed.",
     "The newest 2 of 40 pull requests and issues are listed.",
   ]);
 });
 
 test("a change request says its checks, its review and whether it is merged", () => {
-  const pills = (more: Partial<DoneItem>) =>
+  const pills = (more: Partial<GitItem>) =>
     gitView(withItems(pull(1, more)), true, NOW, REGION).sections[0]?.changes?.rows[0]?.pills.map(
       ({ text, tone }) => [text, tone],
     );
@@ -292,7 +276,7 @@ test("an issue says what the thread did to it, and where it stands when that say
 
 test("a title, a subject and a branch show their hidden code points", () => {
   const view = gitView(
-    done([
+    threadGit([
       repository({
         items: [issue(1, { title: "a‮b" })],
         commits: [commit("a1", "14:00", { subject: "c‮d", branch: "e‮f" })],
@@ -315,7 +299,7 @@ test("a title, a subject and a branch show their hidden code points", () => {
 
 test("in the column an item and a commit of a repository the panel serves open their card", () => {
   const shop = repository({ items: [issue(1)], commits: [commit("a1", "14:00")] });
-  const [section] = gitView(done([shop]), true, NOW, REGION).sections;
+  const [section] = gitView(threadGit([shop]), true, NOW, REGION).sections;
   assert.deepEqual(section?.issues?.rows[0]?.opens, { is: "card" });
   assert.deepEqual(section?.commits[0]?.rows[0]?.opens, { is: "card" });
 });
@@ -329,17 +313,17 @@ test("elsewhere an item opens its page and a commit is text", () => {
     [true, other],
     [false, other],
   ] as const) {
-    const [section] = gitView(done([one]), cards, NOW, REGION).sections;
+    const [section] = gitView(threadGit([one]), cards, NOW, REGION).sections;
     assert.deepEqual(section?.issues?.rows[0]?.opens, page);
     assert.equal(section?.commits[0]?.rows[0]?.opens, undefined);
   }
 });
 
 test("an item with no address a link may open has the page of its repository and number, on github.com alone", () => {
-  const opens = (url: string | undefined, more: Partial<DoneRepository>, one = issue(1)) => {
+  const opens = (url: string | undefined, more: Partial<GitRepository>, one = issue(1)) => {
     const { url: _url, ...bare } = one;
     const item = url === undefined ? bare : { ...bare, url };
-    const drawn = gitView(done([repository({ ...more, items: [item] })]), false, NOW, REGION);
+    const drawn = gitView(threadGit([repository({ ...more, items: [item] })]), false, NOW, REGION);
     const [section] = drawn.sections;
     return (section?.issues ?? section?.changes)?.rows[0]?.opens;
   };
@@ -356,8 +340,8 @@ test("an item with no address a link may open has the page of its repository and
 
 test("two repositories of one name are told apart by their hosts", () => {
   const items = [issue(1)];
-  const names = (...repositories: DoneRepository[]) =>
-    gitView(done(repositories), true, NOW, REGION).sections.map(({ name }) => name);
+  const names = (...repositories: GitRepository[]) =>
+    gitView(threadGit(repositories), true, NOW, REGION).sections.map(({ name }) => name);
   assert.deepEqual(
     names(
       repository({ domain: "github.com", items }),
@@ -384,9 +368,9 @@ test("two repositories of one name are told apart by their hosts", () => {
 test("a host's words that a bot sends are written with their hidden code points marked, in the account and in the view", () => {
   const host = { name: "Fo\u202Erge", change: "merge\u202E request", sign: "\u202E!" };
   const marked = "merge[U+202E] request";
-  const some = done([repository({ host, items: [pull(5, { own: undefined })] })]);
+  const some = threadGit([repository({ host, items: [pull(5, { own: undefined })] })]);
   assert.equal(gitAccount(some), `Git: ${marked} [U+202E]!5`);
-  const many = done([
+  const many = threadGit([
     repository({ host, items: [1, 2, 3, 4].map((n) => pull(n, { own: undefined })) }),
   ]);
   assert.equal(gitAccount(many), `Git: 4 ${marked}s`);

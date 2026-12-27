@@ -9,7 +9,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { after } from "node:test";
 import type { AgentBackend, Repository } from "../../../src/agent/seam.ts";
-import type { ChatProvider, ThreadDone, ThreadRef } from "../../../src/chat/seam.ts";
+import type { ChatProvider, ThreadGit, ThreadRef } from "../../../src/chat/seam.ts";
 import { StateStore } from "../../../src/core/state.ts";
 import { makesCommit } from "../../../src/core/work/git.ts";
 import { ThreadMarks } from "../../../src/core/work/marks.ts";
@@ -84,8 +84,8 @@ export class World {
   /** Every check of a channel's repository the recorder asked for. */
   readonly checked: [channel: string, check: boolean][] = [];
   /** Every word of what a thread did, in order, and the last of each thread by its id. */
-  readonly tells: { ref: ThreadRef; done: ThreadDone; opened: boolean }[] = [];
-  readonly told = new Map<string, ThreadDone>();
+  readonly tells: { ref: ThreadRef; git: ThreadGit; opened: boolean }[] = [];
+  readonly told = new Map<string, ThreadGit>();
   /** Folders the agent does not trust, with all they hold. */
   readonly untrusted = new Set<string>();
   /** The chat of the next recorder, for a test that brings its own; else one that keeps what it is told in `tells`. */
@@ -167,9 +167,9 @@ export class World {
           },
           threadWork: {
             told: (ref: ThreadRef) => this.told.get(ref.thread),
-            tell: async (ref: ThreadRef, done: ThreadDone, opened: boolean) => {
-              this.tells.push({ ref, done, opened });
-              this.told.set(ref.thread, done);
+            tell: async (ref: ThreadRef, threadGit: ThreadGit, opened: boolean) => {
+              this.tells.push({ ref, git: threadGit, opened });
+              this.told.set(ref.thread, threadGit);
             },
           },
         } as unknown as ChatProvider),

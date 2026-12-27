@@ -8,10 +8,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentBackend } from "../../agent/seam.ts";
 import type {
   ChatProvider,
-  DoneCommit,
-  DoneItem,
-  DoneRepository,
-  ThreadDone,
+  GitCommit,
+  GitItem,
+  GitRepository,
+  ThreadGit,
   ThreadRef,
 } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
@@ -45,7 +45,7 @@ const ITEMS_TOLD = 30;
 /** The most code points of a subject, a title or a branch told. */
 const TEXT_LIMIT = 200;
 
-export interface DoneDeps {
+export interface GitTellerDeps {
   readonly state: StateStore;
   readonly hosts: readonly CodeHost[];
   readonly chat: ChatProvider;
@@ -78,8 +78,8 @@ interface Walk {
   unread?: true;
 }
 
-export class DoneTeller {
-  readonly #deps: DoneDeps;
+export class GitTeller {
+  readonly #deps: GitTellerDeps;
   /** The threads still to be told, by key: one asked twice before its turn is composed once. */
   readonly #waiting = new Map<string, Waiting>();
   /** By channel, the walk of the folder it was then bound to; a failed one is dropped once all are told. */
@@ -92,7 +92,7 @@ export class DoneTeller {
   readonly #subjects = new Map<string, string>();
   #stopped = false;
 
-  constructor(deps: DoneDeps) {
+  constructor(deps: GitTellerDeps) {
     this.#deps = deps;
   }
 
@@ -151,21 +151,21 @@ export class DoneTeller {
     const register = entry.register ?? EMPTY_REGISTER;
     // A thread with nothing recorded and nothing told has no word to take back.
     if (register.repositories.length === 0 && before === undefined) return;
-    const done = await this.#compose(thread, register, before, titles);
+    const threadGit = await this.#compose(thread, register, before, titles);
     // Deleted while it was composed.
     if (state.thread(thread.channel, thread.thread) === null || this.#stopped) return;
     // What was told changed meanwhile, as when the chat's read-back ends: composed again over it.
     if (!isDeepStrictEqual(sink.told(thread), before)) return this.tell([thread], { titles });
-    await sink.tell(thread, done, state.openedThisRun(thread.channel, thread.thread));
+    await sink.tell(thread, threadGit, state.openedThisRun(thread.channel, thread.thread));
   }
 
   /** `register` as it is told: the newest commits and items over all its repositories, and the counts of all. */
   async #compose(
     thread: ThreadRef,
     register: Register,
-    before: ThreadDone | undefined,
+    before: ThreadGit | undefined,
     titles: boolean,
-  ): Promise<ThreadDone> {
+  ): Promise<ThreadGit> {
     const { repositories } = register;
     const visible = shownCommits(repositories, (place) => this.#deps.reads.keyOf(place));
     // Each set holds the newest first, the one recorded later first of two of one time.
@@ -181,7 +181,7 @@ export class DoneTeller {
       repositories.length > 0
         ? await this.#served(thread.channel)
         : { repositories: [], keeps: false };
-    const told: DoneRepository[] = [];
+    const told: GitRepository[] = [];
     for (const repository of repositories) {
       const kept = new Set(repository.commits);
       const worked = new Set(repository.items);
@@ -220,8 +220,8 @@ export class DoneTeller {
     name: string,
     { folder, place, commits, stale }: RepositoryWork,
     { repositories, keeps }: Serving,
-    earlier: readonly DoneRepository[],
-  ): Omit<DoneRepository, "commits" | "items"> {
+    earlier: readonly GitRepository[],
+  ): Omit<GitRepository, "commits" | "items"> {
     const { reads } = this.#deps;
     const words = place === null ? undefined : reads.hostOf(place)?.words;
     // An item is asked by number, so of the same repository whichever its clone; a commit is read
@@ -285,8 +285,8 @@ export class DoneTeller {
   async #commits(
     folder: string | null,
     commits: readonly RecordedCommit[],
-    earlier: readonly DoneRepository[],
-  ): Promise<DoneCommit[]> {
+    earlier: readonly GitRepository[],
+  ): Promise<GitCommit[]> {
     await this.#readSubjects(folder, commits);
     const told = new Map(
       earlier.flatMap((each) => each.commits).map((commit) => [commit.sha, commit.subject]),
@@ -328,8 +328,8 @@ export class DoneTeller {
     items: readonly RecordedItem[],
     register: Register,
     visible: ReadonlySet<RecordedCommit>,
-    earlier: readonly DoneRepository[],
-  ): { items: DoneItem[]; untitled: number[] } {
+    earlier: readonly GitRepository[],
+  ): { items: GitItem[]; untitled: number[] } {
     // A register holds items only where it has a place.
     if (place === null) return { items: [], untitled: [] };
     const { reads } = this.#deps;

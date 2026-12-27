@@ -32,7 +32,7 @@ const REACHED: readonly string[] = [
   "src/protocol/labels.ts",
   "src/protocol/name-rule.ts",
   "src/protocol/result.ts",
-  "src/protocol/work-done.ts",
+  "src/protocol/work-git.ts",
 ];
 /** The one package, and the one file of the model that may import it. */
 const PACKAGE = { name: "react", file: "use-reading.ts" };

@@ -7,7 +7,7 @@
  */
 import type { WorkState } from "../../../../src/protocol/fields.ts";
 import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
-import type { WorkDone } from "../../../../src/protocol/work-done.ts";
+import type { WorkGit } from "../../../../src/protocol/work-git.ts";
 import { type Hex, parseObject, type Ref, refKey } from "./ids.ts";
 import {
   type FileInfo,
@@ -177,7 +177,7 @@ export interface Thread {
    */
   readonly settingsBehind?: true;
   /** What the thread did on git and on a code host, from the bot's `work` slot (code host design 5.4); absent when it says none. */
-  readonly done?: WorkDone;
+  readonly git?: WorkGit;
   /** The bot's slots that hold a readable field message (thread fields design 7). */
   readonly fieldPlaces?: FieldPlaces;
   /** The newest readable note of an app device; absent when none was read. */
@@ -711,12 +711,12 @@ export class ThreadDraft {
         this.#set("settings", threadSettings(value.settings));
         break;
       case "work": {
-        this.#set("done", value.done);
+        this.#set("git", value.git);
         // -0 reads as 0, as a turn-end's cost does: never `$-0.00`.
         const usage = value.usage && { at: value.usage.at, cost: value.usage.cost || 0 };
         // A slot that changes what the thread did alone keeps its place: the settings would read as behind (code host design 5.4).
         // With neither line nor cost it says nothing of either.
-        if (value.done !== undefined && this.#keepsLine(value.session, usage)) return;
+        if (value.git !== undefined && this.#keepsLine(value.session, usage)) return;
         this.#set("session", value.session);
         this.#set("costUsage", usage);
         break;

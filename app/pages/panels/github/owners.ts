@@ -1,8 +1,8 @@
 /**
- * The threads that worked on what the repository view lists (code host design 6.2): read from the `done` of the threads this window
+ * The threads that worked on what the repository view lists (code host design 6.2): read from the `git` of the threads this window
  * holds, by repository, kind and number, a commit by its hash. Nothing is asked of a bot.
  */
-import type { DoneRepository } from "../../../../src/protocol/work-done.ts";
+import type { GitRepository } from "../../../../src/protocol/work-git.ts";
 import { unhostedName } from "../../../../src/remote-url.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
@@ -11,8 +11,8 @@ import type { Hex } from "../../shared/reading/ids.ts";
 import { sessionName } from "../../shared/reading/naming.ts";
 import {
   cardKey,
-  doneRepository,
   type GithubItem,
+  gitListRepository,
   hostOf,
   type ListHost,
   type ListRepository,
@@ -36,14 +36,14 @@ export const ownerKey = (
 ): string => (item.is === "commit" ? `commit/${item.sha}` : cardKey(item));
 
 /**
- * Whether a thread's `done` repository is the listed one: its name in any case, as GitHub reads it, under the host a card of it takes
- * (`doneRepository`). A list of no host names its repository with the host of its `origin`, which `done` says apart. Its subfolder is
+ * Whether a repository of a thread's `git` is the listed one: its name in any case, as GitHub reads it, under the host a card of it takes
+ * (`gitListRepository`). A list of no host names its repository with the host of its `origin`, which `git` says apart. Its subfolder is
  * each bot's own and says nothing of it.
  */
-function isOfList(done: DoneRepository, name: string, host: ListHost | null): boolean {
+function isOfList(told: GitRepository, name: string, host: ListHost | null): boolean {
   if (host === null)
-    return done.domain !== undefined && sameRepository(unhostedName(done.domain, done.name), name);
-  return sameRepository(done.name, name) && hostOf(doneRepository(done))?.name === host.name;
+    return told.domain !== undefined && sameRepository(unhostedName(told.domain, told.name), name);
+  return sameRepository(told.name, name) && hostOf(gitListRepository(told))?.name === host.name;
 }
 
 /** The threads of `channels`, of every bot of them, that worked on the items of the repository `list` is of. */
@@ -61,7 +61,7 @@ export function threadOwners(
     )
     .sort((one, other) => byLastReply(one.thread, other.thread));
   for (const { channel, thread } of threads) {
-    const mine = thread.done?.repositories.filter((done) => isOfList(done, repository, host));
+    const mine = thread.git?.repositories.filter((told) => isOfList(told, repository, host));
     if (!mine?.length) continue;
     const owner = { channel, thread: thread.key, title: sessionName(thread) };
     const keys = mine.flatMap(({ items, commits }) => [

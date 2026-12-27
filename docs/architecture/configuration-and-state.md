@@ -395,7 +395,7 @@ thread's recorded commits is under it.
 
 ### What the chat is told
 
-`work/done.ts` composes a thread's [`done`](field-messages.md#what-a-thread-did) and hands it to
+`work/thread-git.ts` composes a thread's [`git`](field-messages.md#what-a-thread-did) and hands it to
 `ChatProvider.threadWork`, where the chat has one. It composes after a change of the register, after
 a host's answer about one of the thread's items, after a command that changes a repository's
 remotes, at each turn's end, and once after a start for every thread.

@@ -1,7 +1,7 @@
 /**
  * The composer's `+` and its menu, drawn by the page: what the card's row has no room for on its one line. The menu is the platform's
- * popover over the button, so that a press outside and Escape close it and give the focus back; the arrows, Home and End move in it, and
- * an entry that is off stays reachable and says why. It closes when its button goes off.
+ * popover, placed by the card's stylesheet: a press outside and Escape close it and give the focus back. The arrows, Home and End
+ * move in it, and an entry that is off stays reachable and says why. It closes when its button goes off.
  */
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { MenuItem } from "../../shared/components/menu-item.tsx";

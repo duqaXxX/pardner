@@ -1,6 +1,6 @@
 /** A deck whose bot also writes a thread's `work` field, with the pull requests of what the thread did. Synthetic content. */
-import type { DoneItem, DoneRepository } from "../../../src/protocol/work-done.ts";
-import { pull as change, repository as shared } from "../done-items.ts";
+import type { GitItem, GitRepository } from "../../../src/protocol/work-git.ts";
+import { pull as change, repository as shared } from "../git-items.ts";
 import { at, BOT, Deck, ONE, type Ref } from "../requests/deck.ts";
 
 /** How a request's checks stand: none yet, pending, one failed with others pending, ended with two failed, or passed. */
@@ -18,8 +18,8 @@ export const pull = (
   number: number,
   head: string | undefined,
   standing: Standing,
-  more: Partial<DoneItem> = {},
-): DoneItem =>
+  more: Partial<GitItem> = {},
+): GitItem =>
   change(number, {
     ...(head !== undefined && { head }),
     ...(standing !== "none" && { checks: CHECKS[standing] }),
@@ -30,16 +30,16 @@ export const pull = (
 export const endedAt = (
   standing: "failed" | "passed",
   seconds: number,
-): Pick<DoneItem, "checks"> => ({ checks: { ...CHECKS[standing], endedAt: at(seconds) } });
+): Pick<GitItem, "checks"> => ({ checks: { ...CHECKS[standing], endedAt: at(seconds) } });
 
-export const repository = (items: DoneItem[], name?: string): DoneRepository =>
+export const repository = (items: GitItem[], name?: string): GitRepository =>
   shared({ ...(name !== undefined && { name }), domain: "example.com", items });
 
 export class ChecksDeck extends Deck {
   /** The bot's `work` field of the thread `root`, as it writes what the thread did. */
-  work(root: Ref, seconds: number, repositories: DoneRepository[], channel = ONE): void {
+  work(root: Ref, seconds: number, repositories: GitRepository[], channel = ONE): void {
     const items = repositories.reduce((count, each) => count + each.items.length, 0);
-    this.send(11, channel, BOT, { done: { commits: 0, items, issues: 0, repositories } }, seconds, {
+    this.send(11, channel, BOT, { git: { commits: 0, items, issues: 0, repositories } }, seconds, {
       thread: root,
       re: [BOT, 0xf0],
       field: { slot: "work", senderKind: "bot" },

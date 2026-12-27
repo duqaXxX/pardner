@@ -4,7 +4,7 @@
  */
 
 import { type ReplyHost, readReplyHost } from "../../../../src/protocol/reply-host.ts";
-import type { DoneItem, DoneRepository } from "../../../../src/protocol/work-done.ts";
+import type { GitItem, GitRepository } from "../../../../src/protocol/work-git.ts";
 import { isRecord } from "../../../../src/values.ts";
 import { MAX_MENU, type MenuItem } from "../../../host-interface.ts";
 import { flag, int, list as listOf, maybe, type Of, type Shape, text } from "../../../shape.ts";
@@ -116,8 +116,8 @@ export interface GithubItem {
   readonly number: number;
 }
 
-/** `item` of a thread's `done` as a card is asked to open it. */
-export const panelItem = ({ kind, number }: DoneItem): GithubItem => ({
+/** `item` of a thread's `git` as a card is asked to open it. */
+export const panelItem = ({ kind, number }: GitItem): GithubItem => ({
   is: kind === "change" ? "pull" : "issue",
   number,
 });
@@ -196,15 +196,15 @@ export const hostOf = ({ host }: Pick<GithubList, "host">): ListHost | null =>
 /** What a card reads of a list besides its items: the repository's name and its host. */
 export type ListRepository = Pick<GithubList, "host" | "repository">;
 
-/** Whether a repository of a thread's `done` is one of github.com. */
-export const onGithub = ({ domain }: Pick<DoneRepository, "domain">): boolean =>
+/** Whether a repository of a thread's `git` is one of github.com. */
+export const onGithub = ({ domain }: Pick<GitRepository, "domain">): boolean =>
   domain === "github.com";
 
 /**
- * A repository of a thread's `done` as a card reads a list's: one that is not github.com's never reads as GitHub, so that no address on
+ * A repository of a thread's `git` as a card reads a list's: one that is not github.com's never reads as GitHub, so that no address on
  * github.com is built for it.
  */
-export function doneRepository(repository: DoneRepository): ListRepository {
+export function gitListRepository(repository: GitRepository): ListRepository {
   const { name, host } = repository;
   if (onGithub(repository)) return { repository: name };
   const words = host && !isGithub(host) ? host : undefined;

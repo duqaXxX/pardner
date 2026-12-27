@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
-import type { ThreadDone, ThreadRef, ThreadWorkSink } from "../../../src/chat/seam.ts";
+import type { ThreadGit, ThreadRef, ThreadWorkSink } from "../../../src/chat/seam.ts";
 import { botStateSource } from "../../../src/core/bot-state.ts";
 import { git } from "../../support/git-layouts.ts";
 import { OWNER } from "../../support/memory-chat.ts";
@@ -256,11 +256,11 @@ async function hosted(t: Parameters<typeof MessagesWorld.make>[0]) {
   const agent = trusting();
   const made = await world(t, agent);
   git(made.folder, "remote", "add", "origin", PLAIN_REMOTE);
-  const told = new Map<string, ThreadDone>();
+  const told = new Map<string, ThreadGit>();
   (made.provider as { threadWork?: ThreadWorkSink }).threadWork = {
     told: (ref) => told.get(ref.thread),
-    tell: async (ref, done) => {
-      told.set(ref.thread, done);
+    tell: async (ref, threadGit) => {
+      told.set(ref.thread, threadGit);
     },
   };
   agent.next(
