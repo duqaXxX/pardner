@@ -3,7 +3,7 @@
 Back to [Features](../features.md).
 
 The card under the conversation and under the thread in the Electron app (`app/pages/composer/`): the field you
-type in, the tools under it, the bot list, the files of the message, the messages on their way and `Stop`.
+type in and its buttons, the bot list, the files of the message, the messages on their way and `Stop`.
 
 What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The composer at the Files panel's foot is described in
@@ -29,13 +29,16 @@ The functions of this page:
 
 ### Details
 
-- The field is two lines high at rest, grows to eight and then scrolls. A long text with no break wraps, so no
-  horizontal scroll bar appears.
+- An empty composer is one line: `+`, the field, `Formatting`, `@`, `Commands`, `Session settings` in a session's
+  thread, and `Send`. In a thread `@` is plain text, so its button is off there. A text that needs a second line takes
+  the card's width, with the buttons under it, and stays so until the field is empty. The field grows to eight lines and
+  then scrolls. A long text with no break wraps, so no horizontal scroll bar appears.
 - The card is drawn dimmed, and the field takes no text, until the draft is read from the main process. It is also
   dimmed while the device list or the thread is being read and when the thread's bot was removed from your devices; a
   line above the card says which.
 - The empty field says `Message #channel`, with `, or type @ to hand a task to a bot` while no bot is named and you
-  have one, `Reply to <bot>` in a session's thread, or `Reply in the thread` while the thread's bot is not known.
+  have one, `Reply to <bot>` in a session's thread, or `Reply in the thread` while the thread's bot is not known. The
+  words stay on one line and are cut at the field's end where there is no room for them.
 - Return sends. Shift-Return makes a new line. A held Return sends once. While an input method holds uncommitted
   text, Return belongs to the input method and `Send` is off.
 - Tab in a field with no bot list and no guess leaves the field for the next control and types no tab.
@@ -43,9 +46,12 @@ The functions of this page:
   them); the bot's label at the start of the field has no light dot; a file you paste or drop that is named exactly
   `image` followed by an extension is taken for a picture from the clipboard and renamed `image-N` with the extension
   of the picture it ends up as; a screen reader does not announce the bot list or its current bot.
-- The tools under the field are `Formatting`, `Attach a file`, `Emoji`, which puts the caret in the field and opens
-  the system's emoji panel, and, in a channel, `Mention a bot`. Recording a video or an audio message and the list of
-  commands are drawn off, each saying that it is not available yet.
+- `+` opens a menu: `Attach a file`, `Emoji`, which puts the caret in the field and opens the system's emoji panel,
+  `Record a video`, `Record an audio message` and, under a line, `Write in a window`. The arrows, Home and End move
+  through it, Escape closes it, and so does the composer when it stops taking text. Recording and the list of
+  `Commands` are not available yet: their entries and button
+  are drawn like the others, and each says so in its tooltip. A button that cannot be used keeps its colour and gives
+  the reason the same way, such as `@` in a thread. Pointing at `Send` shows `Return to send`.
 - A picture is not in the text, so a refusal of a picture that comes during an input method's composition touches
   nothing of what you composed.
 - The draft is limited by its length as typed: a paste or a drop is refused when the text and the pasted text together
@@ -71,7 +77,7 @@ The functions of this page:
 
 ### Details
 
-- `Write in a window` in the tools' row, and Control-G in the field, open the place's composer in a window of its own,
+- `Write in a window` in the `+` menu, and Control-G in the field, open the place's composer in a window of its own,
   60% of the main window's width and height, over its centre (over the centre of a thread's own window when asked
   from one). A place has one window: asking again raises it.
 - The window holds the same draft as the small composer, with its files and its tools. Return makes a new line and
@@ -196,7 +202,7 @@ The functions of this page:
 ### Details
 
 - In the empty field of a session's thread, the bot's guess at your next prompt shows in the placeholder's place, in
-  italic, with a `Tab` key cap, on up to two lines.
+  italic, on one line that is cut at the field's end, followed by `⇥ Tab`.
 - Tab, or the right arrow, puts the guess in the field as typed text; Return then sends it. A guess that begins with
   `/` or `!` is sent as a word of the daemon or as a shell command.
 - No guess shows while a message of yours in the thread is still on its way, when the guess has a character with
@@ -233,14 +239,14 @@ The functions of this page:
 
 ### Details
 
-- `Attach a file` opens the system's panel for several files. The pictures are a row of thumbnails above the field,
+- `Attach a file`, in the `+` menu, opens the system's panel for several files. The pictures are a row of thumbnails above the field,
   48 points high, in the order they were added. Each has its number (its place among the pictures, from 1), and a
   `Remove` button; the others follow in the same row as chips with the file's name and a `Remove` button. A picture
   shows a plain tile with its number, after the images held, from the moment it is dropped or pasted (for one picked with
   `Attach a file`, once the app has read the picked files), and the thumbnail takes its place when the picture is ready. One that has no thumbnail keeps its number on a plain
   tile. A picture over the limits is written again as a JPEG, and one the page cannot read (a TIFF or a HEIC, for one) is sent as a file.
 - A paste or a drop of files does the same, for a picture as for any other file. A file dropped on the card, on the field
-  or anywhere else on the composer's card (its padding, below a short draft, the files and tools rows), lands in the row
+  or anywhere else on the composer's card (its padding and its rows of files and buttons), lands in the row
   and leaves the text and the caret as they were. Text dropped off the field
   is not taken, and a composer that cannot take text takes no file either. A copied picture with no name is named
   `image-N.png`, and a pasted PDF `Pasted.pdf`. Two files of one name are renamed when the message is sent.
@@ -256,7 +262,7 @@ The functions of this page:
 
 ## The Electron app's composer shows what stops a message and where its send stands
 
-- Test suite: `test/desktop/composer/card.window.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/composer/rows.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/pipe.test.ts`
+- Test suite: `test/desktop/composer/card.window.ts`, `test/desktop/composer/card-controller.test.ts`, `test/desktop/versions.test.ts`, `test/desktop/composer/rows.test.ts`, `test/desktop/composer/send.test.ts`, `test/desktop/composer/pipe.test.ts`, `test/desktop/composer/shell.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -266,8 +272,11 @@ The functions of this page:
 - `Send` is on when Return would send something: text with a character that is not a blank, or a file, in a composer
   that is ready, with no file being read and no input method composing. A text that starts with `/` or `!` with no
   bot to take it is refused with a notice that says how to send it as text.
-- A message on its way is a row above the card with the text as the thread reads it, its files by name and
-  `Sending…`, with the share sent while a file uploads. A failed send says `Not sent.` with its reason and
+- A message on its way is a row at the end of its list, drawn as the arrived message is: your name and picture (`You`
+  and a letter while the app knows neither), the time you pressed `Send`, the text as the thread reads it and its files by
+  name. Under it, `Sending…` is the only difference, with the share sent while a file uploads. After a message of your
+  own it stands under that head, where the arrived message would. A row the app rebuilds after a restart has no time and
+  a head of its own. A failed send says `Not sent.` with its reason and
   `Dismiss`; one the relay refused says `Not delivered.`, also one the relay answers as deleted when the app cannot
   see the deletion's link to it. The text and the label of a failed message come back into an empty field, and never
   over what you typed meanwhile.

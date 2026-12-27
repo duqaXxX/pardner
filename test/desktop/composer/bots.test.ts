@@ -21,6 +21,7 @@ import {
   listKey,
   matches,
   mention,
+  mentionOff,
   move,
   moved,
   pick,
@@ -592,6 +593,22 @@ test("the mention button types an @ at the caret, with a space before it where a
   );
   assert.equal(canMention(text(""), noBot), false);
   assert.equal(startMention(text(""), noBot), undefined);
+});
+
+test("a mention button that is off says why; it says nothing while it is on or while the composer takes no text", () => {
+  const env = envOf(where());
+  const typing: Typing = { ...START, text: "hello", at: at("hello", 5) };
+  const thread = envOf(where(conversation(), threadPlace(MINE)));
+  assert.equal(mentionOff(typing, env), undefined);
+  assert.equal(mentionOff(typing, thread), "In a thread, @ is plain text");
+  assert.equal(mentionOff(typing, { ...thread, ready: false }), "In a thread, @ is plain text");
+  assert.equal(mentionOff(typing, { ...env, ready: false }), "");
+  assert.equal(
+    mentionOff({ ...typing, label: id(MINI) }, { ...env, panel: true }),
+    "This message goes to the bot of this list",
+  );
+  assert.equal(mentionOff(typing, { ...env, bots: [] }), "No bot to mention in this channel");
+  assert.equal(mentionOff({ ...typing, at: null }, env), "@ mentions no bot where the caret is");
 });
 
 test("a mention cuts the name and the space and nothing after them", () => {

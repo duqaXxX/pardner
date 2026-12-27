@@ -37,6 +37,7 @@ const STATE: BotChannelState = {
   state: "usable",
   defaults: { model: "default", effort: "default", mode: "normal" },
   working: [],
+  steps: [],
   github: false,
   repository: false,
 };
@@ -293,6 +294,60 @@ test(
         "no later decision asked for a check",
       );
     } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a channel's state carries the steps of its threads, and a step that ends while its item is queued leaves the store too",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const { o, source } = fakeSource();
+    let open: () => void = () => {};
+    let gate: Promise<void> | null = null;
+    let held = 0;
+    const b = botOn(r, {
+      botState: true,
+      stateClock: time.clock,
+      submit: (real) => async (k, s, g) => {
+        const d = decodeMessage(s);
+        if (gate && d.ok && d.value.header.kind === KIND_STATE) {
+          held += 1;
+          await gate;
+        }
+        return real(k, s, g);
+      },
+    });
+    try {
+      const talk = hex(r.talk.channel);
+      o.channels.set(talk, STATE);
+      b.botState?.source(source);
+      b.connection.start();
+      await b.until(async () => (await states(r)).length === 1);
+      gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const at = 1_700_000_000_000;
+      o.channels.set(talk, { ...STATE, steps: [{ thread: ROOT, path: "/work/docs/a.txt", at }] });
+      b.botState?.channelChanged(talk, false);
+      await b.until(() => held > 0);
+      o.channels.set(talk, STATE);
+      b.botState?.channelChanged(talk, false);
+      await caughtUp(r, b);
+      gate = null;
+      open();
+      await b.until(async () => (await states(r)).length === 3);
+      assert.deepEqual(
+        (await states(r)).map((item) => item.body.steps),
+        [undefined, [{ sender: SENDER, name: NAME, path: "/work/docs/a.txt", at }], undefined],
+      );
+      assert.equal(time.waiting(), 0, "no write was held");
+    } finally {
+      open();
       await b.stop();
       await r.stop();
     }

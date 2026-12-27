@@ -15,8 +15,9 @@ const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /**
  * The newest run of each check, as `gh pr checks` keeps them (cli/cli `pkg/cmd/pr/checks/aggregate.go`,
  * `eliminateDuplicates`, trunk 9171e63e, 2026-12-03): a status context by its `context`, a check run
- * by its name and workflow; the latest `startedAt` wins, a run with none is the oldest, and of equal
- * starts the first in the list stays. The rollup carries no event, which gh's key also holds.
+ * by its name, workflow and event; the latest `startedAt` wins, a run with none is the oldest, and of
+ * equal starts the first in the list stays. `gh --json statusCheckRollup`, which the lists and the
+ * cards read, carries no event: there a run is kept by its name and workflow.
  */
 export function newestRuns(rollup: readonly unknown[]): Record<string, unknown>[] {
   const started = (check: Record<string, unknown>) => Date.parse(text(check.startedAt)) || 0;
@@ -24,8 +25,8 @@ export function newestRuns(rollup: readonly unknown[]): Record<string, unknown>[
   const kept: Record<string, unknown>[] = [];
   for (const check of rollup.map(object).sort((a, b) => started(b) - started(a))) {
     const context = text(check.context);
-    const key =
-      context === "" ? `run:${text(check.name)}/${text(check.workflowName)}` : `status:${context}`;
+    const run = `run:${text(check.name)}/${text(check.workflowName)}/${text(check.event)}`;
+    const key = context === "" ? run : `status:${context}`;
     if (seen.has(key)) continue;
     seen.add(key);
     kept.push(check);
@@ -47,10 +48,30 @@ export function checkStateOf(check: Record<string, unknown>): Check["state"] {
   return raw === "SKIPPED" ? "skipped" : raw === "NEUTRAL" ? "neutral" : "pass";
 }
 
-/** A pull request's checks from gh's `statusCheckRollup`, counted over the newest run of each. */
-export function countChecks(rollup: unknown): Checks {
-  const states = (Array.isArray(rollup) ? newestRuns(rollup) : []).map(checkStateOf);
+/** The newest run of each check of a rollup, and their count. */
+function tally(rollup: unknown): { runs: Record<string, unknown>[]; checks: Checks } {
+  const runs = Array.isArray(rollup) ? newestRuns(rollup) : [];
+  const states = runs.map(checkStateOf);
   const failing = states.filter((state) => state === "fail").length;
   const pending = states.filter((state) => state === "pending").length;
-  return { failing, pending, passed: states.length - failing - pending, all: states.length };
+  const passed = states.length - failing - pending;
+  return { runs, checks: { failing, pending, passed, all: states.length } };
+}
+
+/** A pull request's checks from gh's `statusCheckRollup`, counted over the newest run of each. */
+export function countChecks(rollup: unknown): Checks {
+  return tally(rollup).checks;
+}
+
+/**
+ * `countChecks`, with `endedAt`: when the newest of those checks ended, in milliseconds, from the
+ * `completedAt` of each. Absent with no check, while one is pending, and when one says no time, or
+ * one before 1970, which the protocol's count refuses as a negative value.
+ */
+export function checksWithEnd(rollup: unknown): Checks {
+  const { runs, checks } = tally(rollup);
+  if (checks.all === 0 || checks.pending > 0) return checks;
+  const ends = runs.map((run) => Date.parse(text(run.completedAt)));
+  // NaN, of a time that is missing or does not parse, is not 0 or more.
+  return ends.every((end) => end >= 0) ? { ...checks, endedAt: Math.max(...ends) } : checks;
 }

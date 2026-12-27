@@ -67,11 +67,11 @@ export function drive(
   // A process that ends with a command unanswered fails it, with what the process said.
   let over: Error | undefined;
   let last = 0;
-  const send = <T>(op: string, args?: unknown) =>
+  const send = <T>(op: string, args?: unknown, limitS?: number) =>
     new Promise<T>((resolve, reject) => {
       if (over !== undefined) return reject(over);
       pending.set(++last, { resolve: resolve as (value: unknown) => void, reject });
-      child.stdin?.write(`${encode({ id: last, op, args })}\n`);
+      child.stdin?.write(`${encode({ id: last, op, args, limitS })}\n`);
     });
   const take = (title: string) =>
     limited(clock, CAPTURE_S, "capture", () => send<undefined>("capture", title)).then(

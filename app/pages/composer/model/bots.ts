@@ -376,9 +376,22 @@ export function backspaceAtStart(state: Typing, env: Env): { removed: boolean; s
   return { removed: true, state: { ...state, label: undefined } };
 }
 
-/** The mention button is on in a channel's composer that is ready, with a bot to choose and a caret to type at; with a bot named too, whose label a second mention replaces. */
+/**
+ * Why the mention button is off, as its tooltip; none while it is on: in a channel's composer that is ready, with a bot to choose and a
+ * caret to type at, with a bot named too, whose label a second mention replaces. Empty while the composer takes no text, which the
+ * line over the card already explains.
+ */
+export function mentionOff(state: Typing, env: Env): string | undefined {
+  if (env.thread) return "In a thread, @ is plain text";
+  if (!env.ready) return "";
+  if (!mentions(state, env)) return "This message goes to the bot of this list";
+  if (env.bots.length === 0) return "No bot to mention in this channel";
+  if (state.at === null) return "@ mentions no bot where the caret is";
+  return undefined;
+}
+
 export const canMention = (state: Typing, env: Env): boolean =>
-  mentions(state, env) && env.ready && env.bots.length > 0 && state.at !== null;
+  mentionOff(state, env) === undefined;
 
 /** The mention button types an `@` at the caret, a space before it when the character before the caret is no white space; none where the button does nothing. */
 export function startMention(state: Typing, env: Env): string | undefined {

@@ -418,6 +418,80 @@ test("the composer's row holds the iPhone's tools and no other: attach and forma
   await clean();
 });
 
+test("the iPhone's composer is the field, then its toolbar, each button with the title and state it had before the desktop's one line", async () => {
+  /** What the top screen's composer draws to type in or press, in document order. */
+  const drawn = () =>
+    page.eval<string[]>(
+      `[...document.querySelectorAll("main:not([inert]) .pd-composer-body :is(button, [role=button], [contenteditable])")].filter((e) => !e.closest("[popover]")).map((e) => e.matches("[contenteditable]") ? "field" : [e.getAttribute("aria-label"), e.title, e.disabled ? "disabled" : e.getAttribute("aria-disabled") === "true" ? "off" : "on", e.closest('[role="toolbar"]')?.getAttribute("aria-label")].join(" | "))`,
+    );
+  const tool = (label: string, title = label, state = "on") =>
+    `${label} | ${title} | ${state} | Message tools`;
+  await open();
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await until("main:not([inert]) .pd-composer [contenteditable]");
+  const channel = (mention: string) => [
+    "field",
+    tool("Attach a file"),
+    tool("Formatting", "Show formatting"),
+    tool("Mention a bot", "Mention a bot", mention),
+    tool("Send", "Send", "disabled"),
+  ];
+  assert.deepEqual(await drawn(), channel("on"));
+  // With no bot to mention `@` is off with no words of its own: an iPhone has no pointer to read them with.
+  const list = phoneDevices();
+  await page.emit("link:devices", { ...list, rows: list.rows.filter((row) => row.kind !== "bot") });
+  await until('main:not([inert]) .pd-tool[aria-label="Mention a bot"]:disabled');
+  assert.deepEqual(await drawn(), channel("disabled"));
+  await clean();
+});
+
+test("the iPhone's empty field takes two lines: its words wrap, the guess shows two with its key after it, and the bot's label is not cut", async () => {
+  await open();
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await until("main:not([inert]) .pd-composer [contenteditable]");
+  const drawn = () =>
+    page.eval<Record<string, string | string[]>>(`(() => {
+      const field = document.querySelector("main:not([inert]) .pd-composer .pd-field");
+      const before = getComputedStyle(field, "::before");
+      const label = getComputedStyle(field.parentElement.querySelector(".pd-label"));
+      return {
+        least: getComputedStyle(field).minHeight,
+        words: [before.display, before.float, before.whiteSpace, before.textOverflow],
+        room: [before.height, before.marginBottom],
+        after: getComputedStyle(field, "::after").content,
+        label: [label.maxWidth, label.textOverflow, label.overflow],
+      };
+    })()`);
+  const label = ["none", "clip", "visible"];
+  assert.deepEqual(await drawn(), {
+    least: "40px",
+    words: ["block", "left", "normal", "clip"],
+    room: ["0px", "0px"],
+    after: "none",
+    label,
+  });
+  // The guess is the field's to set: the attribute is what draws it.
+  await page.eval(
+    `document.querySelector("main:not([inert]) .pd-composer .pd-field").setAttribute("data-suggestion", "run the tests")`,
+  );
+  assert.deepEqual(await drawn(), {
+    least: "40px",
+    words: ["block", "none", "normal", "clip"],
+    room: ["40px", "-40px"],
+    after: "none",
+    label,
+  });
+  assert.equal(
+    await page.eval(
+      `getComputedStyle(document.querySelector("main:not([inert]) .pd-composer .pd-field"), "::before").content`,
+    ),
+    '"run the tests\u00a0\u00a0⇥ Tab"',
+  );
+  await clean();
+});
+
 test("a new thread's message opens the settings screen, and leaving it says so", async () => {
   await open();
   await tap(".phone-section[aria-expanded]");
@@ -845,6 +919,8 @@ test("in a channel a message of the person's own is drawn as on the desktop, on 
     assert.notEqual(drawn.head, "", `${selector}: the name`);
     assert.equal(drawn.words - drawn.list, 48, `${selector}: the words stand beside the mark`);
   }
+  // The iPhone's row has no band: the composer's sheet pads it.
+  assert.equal(await page.style("main:not([inert]) .pd-pending", "padding"), "8px 16px");
   // A thread's summary stands under the words, as on the desktop.
   const [summary, words] = await page.eval<[number, number]>(
     `[".pd-summary", ".pd-msg-column"].map((s) => document.querySelector('main:not([inert]) .pd-block[data-message="${RESTING}"] ' + s).getBoundingClientRect().left)`,

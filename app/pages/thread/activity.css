@@ -21,7 +21,7 @@
   anchor-name: --pd-tasks;
 }
 
-/* A third of its opacity and back, 2.4 s a round (`Pulse`). */
+/* Down to its floor of opacity and back, 2.4 s a round (`Pulse`): a third where a row sets none. */
 .pd-activity-words {
   flex: none;
   color: var(--color-muted);
@@ -31,7 +31,7 @@
 
 @keyframes pd-pulse {
   to {
-    opacity: 0.35;
+    opacity: var(--pulse-floor, 0.35);
   }
 }
 
@@ -72,7 +72,91 @@
   background: currentColor;
 }
 
-/* Over the words that open it, or under them and to their left where there is no room. */
+/* The desktop's row (#618): the step and its time beside the name, the tasks' count, and Stop at the right. It is one line where the
+   row has the room, two below 400 px (at the end of these rules). */
+.pd-activity-box {
+  flex: none;
+  container-type: inline-size;
+}
+
+.pd-activity[data-steps] {
+  /* The words stay at 4.5:1 at the low point of their pulse, on both themes' ground. */
+  --pulse-floor: 0.9;
+
+  padding-inline: var(--space-margin);
+}
+
+/*
+ * The step takes what the rest of the line leaves, down to nothing; only then is the name cut. A long name takes a third of the row at
+ * most.
+ */
+.pd-activity[data-steps] > .pd-activity-name {
+  flex: 0 1 auto;
+  max-width: 34%;
+}
+
+/* On one line its parts are the row's own. */
+.pd-activity-doing {
+  display: contents;
+}
+
+.pd-activity[data-steps] .pd-activity-words {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+}
+
+/* The separators stand a space from their neighbours, not the row's gap. */
+.pd-activity-time,
+.pd-activity-dot {
+  flex: none;
+  margin-left: calc(var(--space-gap) / -2);
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pd-activity-dot {
+  margin-right: calc(var(--space-gap) / -2);
+}
+
+.pd-activity[data-steps] .pd-activity-open {
+  color: var(--color-brand-text);
+  white-space: nowrap;
+}
+
+.pd-activity[data-steps] .pd-activity-stop {
+  margin-left: auto;
+}
+
+/* Where the row is narrow it has two lines: the bot and Stop, then, under the name, the step, its time and the tasks. */
+@container (width < 400px) {
+  .pd-activity[data-steps] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .pd-activity[data-steps] > .pd-activity-name {
+    max-width: 100%;
+    justify-self: start;
+  }
+
+  .pd-activity-doing {
+    display: flex;
+    grid-row: 2;
+    grid-column: 2 / -1;
+    align-items: center;
+    gap: var(--space-gap);
+    min-width: 0;
+  }
+
+  .pd-activity[data-steps] .pd-activity-stop {
+    grid-row: 1;
+    grid-column: 3;
+  }
+}
+
+/* Over what opens it, or under it and to its left where there is no room. */
 .pd-activity .pd-tasks {
   position-anchor: --pd-tasks;
   position-area: block-start span-inline-end;

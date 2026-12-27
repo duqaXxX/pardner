@@ -612,11 +612,13 @@
                   "title": "Retry a failed payment",
                   "url": "https://example.com/octo-org/hello/pull/42",
                   "own": true,
+                  "head": "ffffffffffffffffffffffffffffffffffffffff",
                   "checks": {
                     "failing": 0,
-                    "pending": 2,
-                    "passed": 3,
-                    "all": 5
+                    "pending": 0,
+                    "passed": 5,
+                    "all": 5,
+                    "endedAt": 1765000000000
                   },
                   "review": "REVIEW_REQUIRED",
                   "approvals": 0
@@ -676,11 +678,13 @@
                   "title": "Retry a failed payment",
                   "url": "https://example.com/octo-org/hello/pull/42",
                   "own": true,
+                  "head": "ffffffffffffffffffffffffffffffffffffffff",
                   "checks": {
                     "failing": 0,
-                    "pending": 2,
-                    "passed": 3,
-                    "all": 5
+                    "pending": 0,
+                    "passed": 5,
+                    "all": 5,
+                    "endedAt": 1765000000000
                   },
                   "review": "REVIEW_REQUIRED",
                   "approvals": 0
@@ -699,6 +703,39 @@
           ]
         }
       }
+    },
+    {
+      "name": "an end of a request's checks that is no count leaves the whole item unread",
+      "slot": "work",
+      "content": {
+        "done": {
+          "commits": 0,
+          "items": 1,
+          "issues": 0,
+          "repositories": [
+            {
+              "name": "scratch",
+              "commits": [],
+              "items": [
+                {
+                  "kind": "change",
+                  "number": 1,
+                  "did": [],
+                  "state": "open",
+                  "checks": {
+                    "failing": 0,
+                    "pending": 0,
+                    "passed": 1,
+                    "all": 1,
+                    "endedAt": "2025-12-06T05:46:40Z"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "read": null
     },
     {
       "name": "what the thread did with the least said of each part",
@@ -809,6 +846,7 @@
                   "title": "Retry a failed payment",
                   "url": "https://example.com/octo-org/hello/pull/42",
                   "own": true,
+                  "head": "ffffffffffffffffffffffffffffffffffffffff",
                   "checks": {
                     "failing": 0,
                     "pending": 2,
@@ -875,6 +913,7 @@
                   "title": "Retry a failed payment",
                   "url": "https://example.com/octo-org/hello/pull/42",
                   "own": true,
+                  "head": "ffffffffffffffffffffffffffffffffffffffff",
                   "checks": {
                     "failing": 0,
                     "pending": 2,
@@ -1642,6 +1681,35 @@
                     "closed"
                   ],
                   "state": "closed"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "read": null
+    },
+    {
+      "name": "a head commit that is no text",
+      "slot": "work",
+      "content": {
+        "done": {
+          "commits": 0,
+          "items": 1,
+          "issues": 0,
+          "repositories": [
+            {
+              "name": "scratch",
+              "commits": [],
+              "items": [
+                {
+                  "kind": "change",
+                  "number": 42,
+                  "did": [
+                    "opened"
+                  ],
+                  "state": "open",
+                  "head": 1
                 }
               ]
             }

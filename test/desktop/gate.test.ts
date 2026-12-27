@@ -71,6 +71,7 @@ test("an id names its channel and thread, and a request's its request", () => {
   assert.equal(id, `${CHANNEL}/${THREAD}/${REQUEST}`);
   assert.deepEqual(readNoteId(id), { place, request: REQUEST });
   assert.deepEqual(readNoteId(`done/${CHANNEL}/${THREAD}/0f0f`), { place });
+  assert.deepEqual(readNoteId(`checks/${CHANNEL}/${THREAD}/0f0f`), { place });
 });
 
 test("an id that is no notification's names nothing", () => {

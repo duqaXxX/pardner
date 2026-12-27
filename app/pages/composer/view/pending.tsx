@@ -1,91 +1,119 @@
 /**
  * The messages on their way, drawn in the list's own `pending` slot at the end of the conversation or of the
- * thread: the person's mark and `You`, the text as the thread reads it, the files by name, and the status. The text is the owner's own; the
- * bot's name and the failure lines reach the page as text nodes. `Dismiss` closes a failed or refused row.
+ * thread: each as the arrived message is drawn, with the person's name and picture and the time of the press (`You` while no name is
+ * known), the text as the thread reads it, the files by name, and the status; the iPhone app's says `You` alone. The text is the owner's
+ * own; the names and the failure lines reach the page as text nodes. `Dismiss` closes a failed or refused row.
  */
-import { useEffect, useMemo } from "react";
-import { Avatar } from "../../shared/avatar.tsx";
+import { useContext, useEffect, useMemo } from "react";
 import { Close } from "../../shared/icons.tsx";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
+import { thisDevice } from "../../shared/presence.ts";
 import { senderName } from "../../shared/reading/naming.ts";
+import { personIcon, personName } from "../../shared/reading/reading.ts";
+import { HeadAbove } from "../../shared/rows/above.ts";
+import { type Head, joins } from "../../shared/rows/grouping.ts";
+import { Block } from "../../shared/rows/message.tsx";
 import { heldNames, pendingRows, type Row, statusWords } from "../model/rows.ts";
 import type { Controller } from "./controller.ts";
 import { type Stores, useComposer, useWorld } from "./hooks.ts";
-import "../../shared/rows/message.css";
 import "./composer.css";
+
+/** Who sent the rows, as their heads say it. */
+interface Sender {
+  readonly name: string;
+  readonly pictures?: readonly Uint8Array[];
+}
+const YOU: Sender = { name: "You" };
 
 function PendingRow({
   row,
   thread,
+  band,
+  sender,
+  time,
+  joined,
   mention,
   onDismiss,
 }: {
   row: Row;
   thread: boolean;
+  /** It is spaced as the desktop's conversation spaces a message (`conversation.css`). */
+  band: boolean;
+  sender: Sender;
+  time: number | undefined;
+  joined: boolean;
   mention: string | undefined;
   onDismiss(): void;
 }) {
   const words = statusWords(row.status);
   const failed = row.status.is === "not-sent" || row.status.is === "not-delivered";
   return (
-    <div className="pd-pending" data-status={row.status.is} data-thread={thread || undefined}>
-      <div className={thread ? "pd-msg pd-msg-thread" : "pd-msg"}>
-        <div className="pd-msg-mark">
-          <Avatar name="You" size={thread ? 32 : 36} />
-        </div>
-        <div className="pd-msg-column">
-          <div className="pd-msg-head">
-            <bdi className="pd-msg-name">You</bdi>
-          </div>
-          {(row.text !== "" || mention !== undefined) && (
-            <div className="pd-msg-body">
-              <Markdown
-                text={row.text}
-                lead={
-                  mention === undefined ? undefined : <span className="pd-mention">{mention}</span>
-                }
-              />
-            </div>
-          )}
-          {row.files.map((file, at) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: two files may share a name, and the list never changes under a row
-            <div key={at} className="pd-pending-file">
-              <bdi>{shown(file.name)}</bdi>
-            </div>
-          ))}
-          {words !== undefined && (
-            <p className="pd-pending-line" data-bad={failed || undefined}>
-              {words}
-            </p>
-          )}
-          {row.status.is === "not-sent" && row.status.line !== "" && (
-            <p className="pd-pending-line" data-bad>
-              {row.status.line}
-            </p>
-          )}
-          {row.status.is === "sending" && row.status.percent !== undefined && (
-            // The words above say the share; the bar adds nothing for a screen reader.
-            <progress
-              className="pd-pending-progress"
-              max={100}
-              value={row.status.percent}
-              aria-hidden="true"
+    <div
+      className="pd-pending"
+      data-status={row.status.is}
+      data-thread={thread || undefined}
+      data-joins={joined || undefined}
+      data-band={band || undefined}
+    >
+      <Block
+        name={sender.name}
+        markName={sender.name}
+        pictures={sender.pictures}
+        bot={false}
+        time={time}
+        joins={joined}
+        thread={thread}
+        aside={
+          row.dismiss !== undefined && (
+            <button
+              type="button"
+              className="pd-pending-dismiss"
+              aria-label="Dismiss"
+              title="Dismiss"
+              onClick={onDismiss}
+            >
+              <Close />
+            </button>
+          )
+        }
+      >
+        {(row.text !== "" || mention !== undefined) && (
+          <div className="pd-msg-body">
+            <Markdown
+              text={row.text}
+              lead={
+                mention === undefined ? undefined : <span className="pd-mention">{mention}</span>
+              }
             />
-          )}
-        </div>
-        {row.dismiss !== undefined && (
-          <button
-            type="button"
-            className="pd-pending-dismiss"
-            aria-label="Dismiss"
-            title="Dismiss"
-            onClick={onDismiss}
-          >
-            <Close />
-          </button>
+          </div>
         )}
-      </div>
+        {row.files.map((file, at) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: two files may share a name, and the list never changes under a row
+          <div key={at} className="pd-pending-file">
+            <bdi>{shown(file.name)}</bdi>
+          </div>
+        ))}
+        {words !== undefined && (
+          <p className="pd-pending-line" data-bad={failed || undefined}>
+            {words}
+          </p>
+        )}
+        {row.status.is === "not-sent" && row.status.line !== "" && (
+          <p className="pd-pending-line" data-bad>
+            {row.status.line}
+          </p>
+        )}
+        {row.status.is === "sending" && row.status.percent !== undefined && (
+          // The words above say the share; the bar adds nothing for a screen reader.
+          <progress
+            className="pd-pending-progress"
+            max={100}
+            value={row.status.percent}
+            aria-hidden="true"
+          />
+        )}
+      </Block>
     </div>
   );
 }
@@ -95,12 +123,16 @@ export function PendingRows({
   controller,
   stores,
   thread,
+  phone = false,
 }: {
   controller: Controller;
   stores: Stores;
   thread: boolean;
+  /** The iPhone app's rows. */
+  phone?: boolean;
 }) {
   const state = useComposer(controller);
+  const headAbove = useContext(HeadAbove);
   const world = useWorld(stores);
   const { place } = controller;
   const { reading, channels } = world;
@@ -139,13 +171,33 @@ export function PendingRows({
         .map((entry) => entry.id),
     );
   }, [controller, rows, state.entries]);
-  return rows.map((row) => (
-    <PendingRow
-      key={row.id}
-      row={row}
-      thread={thread}
-      mention={row.to === undefined ? undefined : `@${shownInProse(senderName(row.to, reading))}`}
-      onDismiss={() => row.dismiss && controller.dismiss(row.dismiss)}
-    />
-  ));
+  const icon = personIcon(reading.names);
+  const sender = phone
+    ? YOU
+    : { name: personName(reading.names) ?? YOU.name, ...(icon && { pictures: [icon] }) };
+  const mac = phone ? undefined : thisDevice(world.devices);
+  let above = phone ? undefined : headAbove;
+  return rows.map((row) => {
+    const time = phone ? undefined : row.at;
+    const head: Head | undefined =
+      mac === undefined || time === undefined ? undefined : { author: mac, time };
+    // A failed or refused message never arrives.
+    const arrives = row.status.is === "sending" || row.status.is === "sent";
+    const joined = arrives && head !== undefined && joins(above, head);
+    // What follows stands under this head only where it would under the arrived message: outside a thread a prompt opens one of its own.
+    above = arrives && (place.thread !== undefined || row.to === undefined) ? head : undefined;
+    return (
+      <PendingRow
+        key={row.id}
+        row={row}
+        thread={thread}
+        band={!thread && !phone}
+        sender={sender}
+        time={time}
+        joined={joined}
+        mention={row.to === undefined ? undefined : `@${shownInProse(senderName(row.to, reading))}`}
+        onDismiss={() => row.dismiss && controller.dismiss(row.dismiss)}
+      />
+    );
+  });
 }

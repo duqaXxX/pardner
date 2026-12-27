@@ -505,7 +505,7 @@ test("Notifications has the Updates kind, off with the whole", async () => {
   const all = await choices(page);
   assert.deepEqual(
     all.map(([label]) => label),
-    ["Notifications", "Waiting for you", "Work done", "Updates"],
+    ["Notifications", "Waiting for you", "Work done", "Checks done", "Updates"],
   );
 });
 

@@ -710,21 +710,67 @@ button.phone-place-line {
   font-size: 16px;
 }
 
-/* The words of an empty field are longer than the line: they wrap. */
+/* The iPhone's empty field takes two lines, where the desktop's takes one (`composer/field/chips.css`, which these stand over): its
+   words are longer than the line and wrap, and the bot's label is never cut. */
+.phone-composer .pd-field {
+  min-height: 40px;
+}
+
+.phone-composer .pd-label {
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: inherit;
+}
+
+/* A float of no height, after the label's, takes no room from the first line. */
 .phone-composer .pd-field.blank::before {
+  float: left;
+  height: 0;
+  margin-bottom: 0;
+  overflow: visible;
+  line-height: inherit;
+  text-overflow: clip;
   white-space: normal;
 }
 
-.phone-composer .pd-composer-tools {
-  padding-block: 2px 6px;
+.phone-composer .pd-field.blank[data-suggestion] {
+  position: static;
+  anchor-scope: none;
+}
+
+/*
+ * The bot's guess wraps within the field and shows two lines at most, with its key after it. It is a block with a context of its own
+ * (`overflow`), not a float: beside the label's float a block takes the width left, where a float, as wide as the field allows, would
+ * drop below the label. Its height and its negative bottom margin are both two lines, so that the box takes no room whatever its text:
+ * the first line of the field stays where it is.
+ */
+.phone-composer .pd-field.blank[data-suggestion]::before {
+  content: attr(data-suggestion) "\00a0\00a0" var(--pd-take-key);
+  float: none;
+  width: auto;
+  max-width: 100%;
+  height: 40px;
+  margin-bottom: -40px;
+  line-height: 20px;
+  overflow: hidden;
+  anchor-name: none;
+}
+
+.phone-composer .pd-field.blank[data-suggestion]::after {
+  content: none;
+}
+
+/* No rule between the field and the buttons. */
+.phone-composer .pd-composer-tools[data-grown]::before {
   border-top: 0;
 }
 
-/* The settings at the row's start, Send at its end. */
-.phone-composer .pd-composer-end {
-  flex: 1;
-  margin-left: 0;
-  padding-left: 0;
+/* The buttons are one toolbar across the row, attach first and Send at its end. */
+.phone-composer .pd-composer-tools[data-grown] > .pd-composer-end {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  margin: 2px var(--space-gap) 6px;
 }
 
 .phone-composer .pd-tool {
@@ -768,11 +814,6 @@ button.phone-place-line {
   content: "";
   position: absolute;
   inset: -12px;
-}
-
-/* The hint names a key of a keyboard. */
-.phone-composer .pd-composer-hint {
-  display: none;
 }
 
 .phone-composer .pd-send {

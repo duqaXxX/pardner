@@ -130,6 +130,7 @@ import { quoted } from "./quote.ts";
 import { NO_TASK, ReportWait } from "./report-wait.ts";
 import { type RestartHeld, RestartMarks } from "./restart-marks.ts";
 import { RewindMemory } from "./rewind-memory.ts";
+import { type RunningStep, RunningSteps } from "./running-step.ts";
 import { shareFile } from "./share.ts";
 import { TaskBook } from "./task-book.ts";
 import { Cancelled, cancellable, Event, live, Mutex, Task } from "./tasks.ts";
@@ -431,6 +432,7 @@ export class ThreadSession {
     this.title = new ThreadTitle(deps, channelId, threadId, directory, options.stopped);
     this.names = texts.namesOf(deps.agent, deps.chat);
     this.previews = new Previews(deps.agent.tools);
+    this.steps = new RunningSteps(this.previews, () => this.now());
     this.thread = deps.chat.thread({ channel: channelId, thread: threadId });
     this.recorder = options.recorder;
     const place: Place = {
@@ -736,11 +738,25 @@ export class ThreadSession {
   // The `workingAside` the chat was last told of: the channel's state is poked when it changes.
   private workingAsideTold = false;
 
-  /** Tells the chat that this channel's state may have changed, when whether the thread works aside is another word than the last told. */
+  private readonly steps: RunningSteps;
+  // The `runningStep` the chat was last told of, poked the same way.
+  private runningStepTold: RunningStep | null = null;
+
+  /** The file a write call of the thread is on, and since when (`RunningSteps`); null for none. */
+  get runningStep(): RunningStep | null {
+    return this.closedFlag ? null : this.steps.current;
+  }
+
+  /**
+   * Tells the chat that this channel's state may have changed, when whether the thread works aside, or the step it runs, is
+   * another than the last told.
+   */
   private stateChanged(): void {
     const working = this.workingAside;
-    if (working === this.workingAsideTold) return;
+    const step = this.runningStep;
+    if (working === this.workingAsideTold && step === this.runningStepTold) return;
     this.workingAsideTold = working;
+    this.runningStepTold = step;
     this.deps.chat.botState?.channelChanged(this.channelId, false);
   }
 
@@ -3055,6 +3071,7 @@ export class ThreadSession {
       return;
     }
     this.recorder.note(this.ref, event, this.workingDirectory ?? this.resolved);
+    if (this.steps.note(event)) this.stateChanged();
     // The families are plain steps and every wait is made here: an `await` of an async step, or of
     // an answer given at once, would hold what follows one microtask longer, long enough for a
     // `/stop` or a prompt to get in.
@@ -4404,6 +4421,7 @@ export class ThreadSession {
     this.stopAtBoundary = false;
     this.interrupting = false; // whatever it was waiting on, this ends it
     this.compacting = false; // the process that was compacting is gone
+    this.steps.clear(); // no call of the turn runs any more
     this.agentState = null; // and it will never say that it rests
     this.showThreadStatus();
     // The replies still waiting for a task of theirs, when no turn is active: a process lost

@@ -10,7 +10,7 @@ import { capture } from "./capture.ts";
 import { limited } from "./wait.ts";
 import { decode, encode, REPLY } from "./wire.ts";
 
-/** The longest a command takes from its start; the longest wait of one is 90 s. */
+/** The longest a command takes from its start, one with no limit of its own; the longest wait of one is 90 s. */
 const COMMAND_S = 120;
 
 export type Commands = Record<string, (args: never) => unknown>;
@@ -23,14 +23,14 @@ export async function answer(
   commands: Commands,
   app: { getAllWebContents(): WebContents[] },
   {
-    limitS = COMMAND_S,
     clock = systemClock,
     input = process.stdin as Readable,
     output = process.stdout as Writable,
-  }: { limitS?: number; clock?: Clock; input?: Readable; output?: Writable } = {},
+  }: { clock?: Clock; input?: Readable; output?: Writable } = {},
 ): Promise<void> {
   const reply = (message: object) => output.write(`${REPLY}${encode(message)}\n`);
-  const read = (line: string) => decode(line) as { id: number; op: string; args: never };
+  const read = (line: string) =>
+    decode(line) as { id: number; op: string; args: never; limitS?: number };
   const lines = createInterface({ input });
   // Outside the queue: the command the queue waits for may be the one that hangs.
   lines.on("line", (line) => {
@@ -39,7 +39,7 @@ export async function answer(
       void capture(args, app.getAllWebContents(), clock).then(() => reply({ id }));
   });
   for await (const line of lines) {
-    const { id, op, args } = read(line);
+    const { id, op, args, limitS = COMMAND_S } = read(line);
     if (op === "capture") continue;
     if (op === "close") {
       reply({ id });

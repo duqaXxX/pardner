@@ -43,6 +43,7 @@ export function Writing({ phone, channel, thread }: PlaceOf) {
         stores={stores}
         place={place}
         tools={thread === undefined ? CHANNEL_TOOLS : THREAD_TOOLS}
+        phone
       />
     </div>
   );
@@ -58,7 +59,7 @@ interface PlaceOf {
 export function Sending({ phone, channel, thread }: PlaceOf) {
   const stores = useMemo(() => ({ reading: phone.reading, link: phone.link }), [phone]);
   const place = { channel, ...(thread !== undefined && { thread }) };
-  return <PlacePending composers={phone.composers} stores={stores} place={place} />;
+  return <PlacePending composers={phone.composers} stores={stores} place={place} phone />;
 }
 
 /** A channel: its conversation with the composer, under a bar with its status filter and settings. */

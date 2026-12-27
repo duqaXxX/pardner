@@ -1710,6 +1710,620 @@
    "error": "RangeError"
   },
   {
+   "name": "a state with a step",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a state with steps and a flag",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000001\"}],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}],\"unbound\":true}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000001\"}],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}],\"unbound\":true}"
+  },
+  {
+   "name": "steps in another order are written sorted",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a thread named twice keeps its last step",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/a\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "an empty list of steps is none",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a step with a key it does not know",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000,\"later\":1}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with the longest path",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step at 0",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":0}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":0}]}"
+  },
+  {
+   "name": "a step that is a number is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[7,{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with a bad sender is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"xyz\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with a long name is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"0000000000000000000000000000000100\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with no path is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with an empty path is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with a newline in its path is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/a\\nb\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with a path of 1,025 code points is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with no time is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with a time as text is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":\"1\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with a negative time is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":-1},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step with a fraction of a time is dropped",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\",\"path\":\"/work/docs/notes.txt\",\"at\":1.5},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "steps as an object are none",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":{}}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "steps as text are none",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":\"steps\"}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "steps as null are none",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":null}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a state with 70 steps keeps the first 64 of the sorted list",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [],
+    "steps": [
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000045",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000044",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000043",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000042",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000041",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000040",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003f",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003e",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003d",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003c",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003b",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000003a",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000039",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000038",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000037",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000036",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000035",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000034",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000033",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000032",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000031",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000030",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002f",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002e",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002d",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002c",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002b",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000002a",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000029",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000028",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000027",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000026",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000025",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000024",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000023",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000022",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000021",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000020",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001f",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001e",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001d",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001c",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001b",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000001a",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000019",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000018",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000017",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000016",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000015",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000014",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000013",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000012",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000011",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000010",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000f",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000e",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000d",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000c",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000b",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "000000000000000000000000000000000000000000000000000000000000000a",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000009",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000008",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000007",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000006",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000005",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000004",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000003",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000002",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000000",
+      "name": "00000000000000000000000000000000",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     }
+    ]
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000003\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000004\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000005\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000006\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000007\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000008\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000009\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000a\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000b\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000c\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000d\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000e\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000000f\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000010\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000011\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000012\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000013\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000014\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000015\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000016\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000017\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000018\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000019\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001a\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001b\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001c\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001d\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001e\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000001f\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000020\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000021\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000022\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000023\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000024\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000025\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000026\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000027\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000028\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000029\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002a\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002b\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002c\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002d\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002e\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000002f\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000030\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000031\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000032\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000033\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000034\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000035\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000036\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000037\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000038\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000039\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003a\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003b\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003c\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003d\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003e\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000},{\"sender\":\"000000000000000000000000000000000000000000000000000000000000003f\",\"name\":\"00000000000000000000000000000000\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a step that does not read is never written",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [],
+    "steps": [
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+      "name": "00000000000000000000000000000001",
+      "path": "",
+      "at": 1700000000000
+     },
+     {
+      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
+      "name": "00000000000000000000000000000002",
+      "path": "/work/docs/notes.txt",
+      "at": 1700000000000
+     }
+    ]
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"steps\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\",\"path\":\"/work/docs/notes.txt\",\"at\":1700000000000}]}"
+  },
+  {
+   "name": "a state with no step writes no list",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [],
+    "steps": []
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
    "name": "no roots",
    "op": "state-working",
    "inputs": [],

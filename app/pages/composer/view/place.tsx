@@ -26,7 +26,12 @@ export function PlaceComposer({
   place,
   inWindow = false,
   tools,
-}: PlaceProps & { inWindow?: boolean; tools?: ReadonlySet<ComposerTool> | undefined }) {
+  phone = false,
+}: PlaceProps & {
+  inWindow?: boolean;
+  tools?: ReadonlySet<ComposerTool> | undefined;
+  phone?: boolean;
+}) {
   const controller = composers.of(place);
   const field = composers.part(place);
   const open = composers.expand && (() => composers.expand?.(place));
@@ -41,15 +46,26 @@ export function PlaceComposer({
       field={field}
       inWindow={inWindow}
       tools={tools}
+      phone={phone}
       {...(!inWindow && open && { expand: open })}
     />
   );
 }
 
-export function PlacePending({ composers, stores, place }: PlaceProps) {
+export function PlacePending({
+  composers,
+  stores,
+  place,
+  phone = false,
+}: PlaceProps & { phone?: boolean }) {
   const controller = composers.of(place);
   useEffect(() => void controller.load(), [controller]);
   return (
-    <PendingRows controller={controller} stores={stores} thread={place.thread !== undefined} />
+    <PendingRows
+      controller={controller}
+      stores={stores}
+      thread={place.thread !== undefined}
+      phone={phone}
+    />
   );
 }

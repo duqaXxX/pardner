@@ -292,8 +292,11 @@ export const OFFLINE_STATE = "Bot offline";
 export function activityWords(state: SessionState, tasks: number): string | undefined {
   if (state !== "running") return statePill(state);
   if (tasks === 0) return "Working…";
-  return `Working · ${tasks === 1 ? "1 task running" : `${tasks} tasks running`}`;
+  return `Working · ${taskCount(tasks)} running`;
 }
+
+/** How many tasks, in words. */
+export const taskCount = (tasks: number): string => (tasks === 1 ? "1 task" : `${tasks} tasks`);
 
 /** What a task is called in the lists: a typed agent's type with the task it was given, else that task or the line's title alone, as prose. */
 export function taskWords({ agent, agentType, title }: LineFields): {

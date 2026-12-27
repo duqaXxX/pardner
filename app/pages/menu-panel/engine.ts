@@ -92,7 +92,12 @@ function tellIcon(host: HostOf<"menu-panel">, reading: ReadingStore, link: Panel
 
 /** The notification switches as the main process says them, all off until it has: nothing is shown that the owner may have turned off. */
 function notifyPrefs(host: HostOf<"menu-panel">): () => NotifyPrefs {
-  let set: NotifyPrefs = { notifications: false, notifyWaiting: false, notifyDone: false };
+  let set: NotifyPrefs = {
+    notifications: false,
+    notifyWaiting: false,
+    notifyDone: false,
+    notifyChecks: false,
+  };
   hearPrefs(host, (next) => {
     set = next;
   });

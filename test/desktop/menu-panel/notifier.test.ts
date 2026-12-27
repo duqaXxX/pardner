@@ -29,7 +29,7 @@ import {
   BOT,
   BOT_ID,
   bash,
-  Deck,
+  type Deck,
   keyOf,
   ONE,
   ONE_ID,
@@ -38,6 +38,7 @@ import {
   shell,
   TWO,
 } from "../requests/deck.ts";
+import { ChecksDeck, pull, repository } from "./checks-deck.ts";
 
 type Note = ArgOf<"notify:show">;
 
@@ -82,7 +83,7 @@ function rig(list: DevicesState = devices) {
   const reading = startReading(link.host, { messages: true });
   link.devices(list);
 
-  const deck = new Deck();
+  const deck = new ChecksDeck();
   let fed = 0;
 
   let gate: Events["link:gate"] | undefined = "paired";
@@ -114,7 +115,12 @@ function rig(list: DevicesState = devices) {
     link: linkStore,
   });
 
-  const prefs: NotifyPrefs = { notifications: true, notifyWaiting: true, notifyDone: true };
+  const prefs: NotifyPrefs = {
+    notifications: true,
+    notifyWaiting: true,
+    notifyDone: true,
+    notifyChecks: true,
+  };
 
   /** What the main process was asked to show and to remove, and what is on screen after both. */
   const added: Note[] = [];
@@ -204,6 +210,18 @@ function rig(list: DevicesState = devices) {
     await ticks();
   }
 
+  /** The link lets go of every message of ONE, as of a thread marked `Done`. */
+  async function drop(): Promise<void> {
+    const messages = reading.snapshot().reading.channels.get(ONE_ID)?.messages ?? [];
+    const gone = messages.map(({ sender, name }) => ({
+      device: Buffer.from(sender, "hex"),
+      name: Buffer.from(name, "hex"),
+    }));
+    const value = { channel: Buffer.from(ONE_ID, "hex"), gone };
+    await taken(link, reading, { is: "dropped", value } as never);
+    await ticks();
+  }
+
   const id = (request: Ref, root: Ref, channel = ONE) =>
     `${hexOf(channel, 32)}/${keyOf(root)}/${keyOf(request)}`;
 
@@ -234,6 +252,7 @@ function rig(list: DevicesState = devices) {
     prefs,
     feed,
     again,
+    drop,
     id,
     waiting,
     ids: () => added.map((note) => note.id),
@@ -245,6 +264,8 @@ function rig(list: DevicesState = devices) {
     /** `loaded` alone: the open threads are still to come. */
     loadedAlone: () => tell("loaded"),
     reset: () => tell("reset"),
+    /** Every open thread is on screen, after `loadedAlone`. */
+    states: () => tell("states"),
     unreached: () => tell("unreached"),
     async gate(next: Events["link:gate"]) {
       gate = next;
@@ -1047,4 +1068,165 @@ test("a thread still on its way at `loaded` keeps its notification, and is judge
   assert.deepEqual(r.removed, [], "its thread may still come");
   await r.again(r.deck.views);
   assert.deepEqual(r.added, [], "and it is no news when it does");
+});
+
+// MARK: the end of the checks
+
+/** A session that ended its turn with a pull request whose checks run; `end` writes them as they ended. */
+async function watching(r: Rig) {
+  const root = r.deck.ended("publish", ONE, 700, 705);
+  r.deck.work(root, 710, [repository([pull(42, "a1", "pending")])]);
+  await r.feed();
+  // The turn's own `Work done` is not what these look at.
+  r.added.length = 0;
+  const end = async (standing: "pending" | "passed" | "failed", seconds = 800, head = "a1") => {
+    r.deck.work(root, seconds, [repository([pull(42, head, standing)])]);
+    await r.feed();
+  };
+  return { root, end };
+}
+
+test("the end of the checks is told with the number and the outcome, and a press opens the thread", async () => {
+  const r = await open();
+  const { root, end } = await watching(r);
+  assert.equal(r.added.length, 0);
+  await end("passed");
+  const [note] = r.added;
+  assert.equal(r.added.length, 1);
+  assert.equal(note?.body, "Pull request #42 checks passed");
+  assert.equal(note?.title, "publish");
+  assert.match(note?.subtitle ?? "", / \u00b7 #/);
+  assert.equal(note?.group, `${ONE_ID}/${keyOf(root)}`);
+  assert.equal(note?.buttons, undefined);
+  assert.match(note?.id ?? "", /^checks\//);
+  r.notifier.press(note?.id ?? "", "first");
+  assert.deepEqual(r.mains, [{ channel: ONE_ID, thread: keyOf(root) }]);
+  assert.deepEqual(r.sent, [], "a press answers nothing");
+});
+
+test("failed checks are told with how many failed", async () => {
+  const r = await open();
+  const { end } = await watching(r);
+  await end("failed");
+  assert.deepEqual(
+    r.added.map((note) => note.body),
+    ["Pull request #42, 2 checks failed"],
+  );
+});
+
+test("the host's words in a notice show what they hide", async () => {
+  const r = await open();
+  const root = r.deck.ended("publish", ONE, 700, 705);
+  const of = (standing: "pending" | "passed") => ({
+    ...repository([pull(42, "a1", standing)]),
+    host: { name: "GitHub", change: "pull\u202erequest", sign: "#" },
+  });
+  r.deck.work(root, 710, [of("pending")]);
+  await r.feed();
+  r.added.length = 0;
+  r.deck.work(root, 720, [of("passed")]);
+  await r.feed();
+  assert.equal(r.added[0]?.body, "Pull[U+202E]request #42 checks passed");
+});
+
+test("Checks done off tells nothing, and nothing is left to tell when it comes back", async () => {
+  const r = await open();
+  const { end } = await watching(r);
+  r.prefs.notifyChecks = false;
+  await end("passed");
+  r.prefs.notifyChecks = true;
+  await end("passed", 810);
+  assert.deepEqual(r.added, []);
+  await end("passed", 820, "b2");
+  assert.deepEqual(r.added, [], "a head never seen pending");
+});
+
+test("with Notifications off no end of checks is told, and each other switch leaves it", async () => {
+  const off = await open();
+  const first = await watching(off);
+  off.prefs.notifications = false;
+  await first.end("passed");
+  assert.deepEqual(off.added, []);
+  const on = await open();
+  const second = await watching(on);
+  on.prefs.notifyDone = false;
+  on.prefs.notifyWaiting = false;
+  await second.end("passed");
+  assert.equal(on.added.length, 1);
+});
+
+test("checks that end after a reset are told: the app saw them pending", async () => {
+  const r = await open();
+  const { root } = await watching(r);
+  await r.reset();
+  r.deck.work(root, 800, [repository([pull(42, "a1", "passed")])]);
+  assert.equal(r.added.length, 0, "nothing while the gate is shut");
+  await r.again(r.deck.views);
+  await r.load();
+  assert.deepEqual(
+    r.added.map((note) => note.group),
+    [`${ONE_ID}/${keyOf(root)}`],
+  );
+});
+
+test("checks that end while the threads are still to come after a reset are told", async () => {
+  const r = await open();
+  const { root } = await watching(r);
+  await r.reset();
+  await r.loadedAlone();
+  r.deck.work(root, 800, [repository([pull(42, "a1", "passed")])]);
+  await r.again(r.deck.views);
+  await r.states();
+  assert.equal(r.added.length, 1);
+});
+
+test("checks that ended while their thread was let go are not told when it is opened", async () => {
+  const r = await open();
+  const { root } = await watching(r);
+  await r.drop();
+  r.deck.work(root, 800, [repository([pull(42, "a1", "passed")])]);
+  await r.again(r.deck.views);
+  assert.deepEqual(r.added, []);
+});
+
+test("checks that ended while a thread was not in the start set are not told when it is opened", async () => {
+  const r = await open();
+  const { root } = await watching(r);
+  await r.reset();
+  await r.load();
+  r.deck.work(root, 800, [repository([pull(42, "a1", "passed")])]);
+  await r.again(r.deck.views);
+  assert.deepEqual(r.added, []);
+});
+
+test("a head told before its thread was let go is not told again", async () => {
+  const r = await open();
+  const { end } = await watching(r);
+  await end("passed");
+  await r.drop();
+  await r.again(r.deck.views);
+  await end("pending", 810);
+  await end("passed", 820);
+  assert.equal(r.added.length, 1);
+});
+
+test("checks that end outside the paired screen are not told, then or after", async () => {
+  const r = await open();
+  const { end } = await watching(r);
+  await r.gate("not-ready");
+  await end("passed");
+  await r.gate("paired");
+  await end("passed", 810);
+  assert.deepEqual(r.added, []);
+});
+
+test("an app started after the checks ended tells none", async () => {
+  const r = rig();
+  const root = r.deck.ended("publish", ONE, 700, 705);
+  r.deck.work(root, 710, [repository([pull(42, "a1", "passed")])]);
+  await r.feed();
+  await r.load();
+  r.deck.work(root, 800, [repository([pull(42, "a1", "passed")])]);
+  await r.feed();
+  assert.deepEqual(r.added, []);
 });

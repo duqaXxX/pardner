@@ -18,8 +18,10 @@ import {
   isRunLine,
   lineState,
   newestPrompt,
+  type PromptStatus,
   type Thread,
   threadState,
+  type WorkLine,
   whyStopped,
 } from "../../shared/reading/thread.ts";
 import * as lines from "../../shared/rows/line.ts";
@@ -146,7 +148,7 @@ export const isBold = (row: Row): boolean => !isAtRest(row.group) || row.unread;
 const BREAK = /\r\n|[\n\r\u2028\u2029]/g;
 
 /** `text` as the row's one line: each line break written as `↵`, so that a second line cannot hide behind the first, then marked and cut. */
-const oneLine = (text: string): string => shownLine(text.replace(BREAK, " \u21b5 "));
+export const oneLine = (text: string): string => shownLine(text.replace(BREAK, " \u21b5 "));
 
 /** The chip of a waiting session by what its request asks. */
 export function chipOf(owner: OwnerRequest | undefined): Chip {
@@ -231,9 +233,16 @@ export function requestDetail(
   return first && { text: `\u201c${shownLine(first.text)}\u201d`, monospaced: false };
 }
 
+/** The newest line that runs, among those `among` takes. */
+export const runningLine = (
+  thread: Thread,
+  among: (line: WorkLine) => boolean = () => true,
+): WorkLine | undefined =>
+  openLines(thread).findLast((open) => among(open) && lineState(thread, open).is === "running");
+
 /** What the newest running call does, as the thread's own line draws it; none while no call runs: the turn is the bot thinking. */
 export function runningDetail(thread: Thread, folder: string | undefined): Detail | undefined {
-  const line = openLines(thread).findLast((open) => lineState(thread, open).is === "running");
+  const line = runningLine(thread);
   if (!line) return undefined;
   const form = lines.lineForm(line.fields);
   const { verb, subject } = lines.shownTitle(line.fields, form, folder);
@@ -278,6 +287,43 @@ function stoppedDetail(thread: Thread, prompt: Message | undefined): Detail | un
   return text ? { text, monospaced: false } : undefined;
 }
 
+/** The starts held for the prompts `among` takes. */
+const startsOf = (
+  thread: Thread,
+  among: (key: string, status: PromptStatus) => boolean,
+): number[] =>
+  [...thread.prompts].flatMap(([key, status]) =>
+    among(key, status) ? (thread.started.get(key) ?? []) : [],
+  );
+
+/** The oldest of `starts`, which holds one at least. */
+const oldest = (starts: readonly number[]): number => starts.reduce((a, b) => Math.min(a, b));
+
+/** When the newest scheduled run's line was written, if the thread has one. */
+const newestRun = (thread: Thread): number | undefined =>
+  thread.items.findLast(
+    (item): item is Message => item.item === "message" && isRunLine(thread, item),
+  )?.time;
+
+/** The start of a count from `first`: a scheduled run's line newer than it starts the count again. */
+const sinceRun = (thread: Thread, first: number): number =>
+  Math.max(first, newestRun(thread) ?? first);
+
+/**
+ * When the turn that runs began, for the desktop's status row: the oldest start among the prompts that run, so that a prompt waiting
+ * behind it does not restart the count and one whose turn ended, its task still running, does not stretch it; a newer scheduled run
+ * starts it again, as below. A scheduled run has no prompt: while none runs, its line is the start when it is newer than every
+ * prompt's start, answered or cut, else there is none.
+ */
+export function runningTurnStart(thread: Thread): number | undefined {
+  const running = startsOf(thread, (_, status) => status === "running");
+  if (running.length > 0) return sinceRun(thread, oldest(running));
+  const run = newestRun(thread);
+  return run !== undefined && [...thread.started.values()].every((start) => run > start)
+    ? run
+    : undefined;
+}
+
 /**
  * When the work a running row shows began: the oldest start among the prompts whose turn runs and the prompts an open call names, so a
  * call after the turn's end, a word typed meanwhile or a prompt sent meanwhile never restarts it; a scheduled run's line newer than
@@ -289,19 +335,15 @@ function turnStart(thread: Thread): number | undefined {
     return state.is === "running" ? [{ line, since: state.since }] : [];
   });
   const named = new Set(calls.flatMap(({ line }) => (line.prompt ? [refKey(line.prompt)] : [])));
-  const turns = [...thread.prompts].flatMap(([key, status]) =>
-    status === "running" || named.has(key) ? (thread.started.get(key) ?? []) : [],
-  );
+  const turns = startsOf(thread, (key, status) => status === "running" || named.has(key));
   // A call that names no prompt, or one whose start is not held, counts from its own start.
   const own = calls.flatMap(({ line, since }) =>
     line.prompt && thread.started.has(refKey(line.prompt)) ? [] : (since ?? []),
   );
   const starts = [...turns, ...own];
   if (starts.length === 0) return undefined;
-  const first = starts.reduce((a, b) => Math.min(a, b));
-  if (turns.length === 0) return first;
-  const run = thread.items.findLast((item) => item.item === "message" && isRunLine(thread, item));
-  return run?.item === "message" && run.time > first ? run.time : first;
+  const first = oldest(starts);
+  return turns.length === 0 ? first : sinceRun(thread, first);
 }
 
 function read(thread: Thread, folder: string | undefined): Session | undefined {

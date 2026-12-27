@@ -237,6 +237,23 @@ test("a field message takes none of a page's places and leaves nothing older to 
   );
 });
 
+test("a channel's state takes none of a page's places and leaves nothing older to ask: the start set brings the newest [running step design 4.2]", () => {
+  const t = new Heads();
+  const state = (name: number) => t.bot(8, name);
+  state(1);
+  for (let i = 0; i < PAGE; i++) {
+    t.add({ kind: 1, name: 10 + i });
+    state(120 + i);
+  }
+  const page = pageOf(t.list, t.list.length, none, none);
+  assert.deepEqual(
+    page.positions,
+    positions(t.list.filter((s) => s.h.kind === 1)),
+    "the 100 ordinary messages, no state",
+  );
+  assert.equal(page.done, true, "a state alone below the floor is nothing to ask");
+});
+
 // Advisory vvg6, F5: the relay and the checker do not refuse two messages of one sender with one name, so every function that keys by
 // sender and name must read such a list without throwing.
 test("two messages of one sender and name make no thread's bot undefined: the root is the one with a `to` and no thread, whichever comes first [advisory vvg6 F5]", () => {
@@ -320,7 +337,8 @@ test("every function of the file reads a list in which two messages of one sende
   const page = pageOf(t.list, t.list.length, none, none);
   assert.deepEqual(
     page.positions,
-    t.list.map((s) => s.position),
+    [first, second, member].map((s) => s.position),
+    "a channel's states are no message of a page",
   );
   const thread = pageOf(t.list, t.list.length, none, none, root);
   assert.deepEqual(

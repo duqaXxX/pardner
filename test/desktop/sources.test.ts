@@ -715,6 +715,10 @@ export const svgOutsideIcons: Rule = (path, source) =>
 
 /** The rules that still write a shared declaration, as `<stylesheet under app/pages> <selector>: <which>`. */
 const STILL_WRITTEN = [
+  // The field's own label and its generated words: a pseudo-element takes no class, and the label is the iPhone's too, which takes the
+  // cut off again (`phone.css`, #618).
+  "composer/field/chips.css .pd-field.blank::before: cut",
+  "composer/field/chips.css .pd-label: cut",
   "panels/files/files.css .pd-files-field input: reset",
   "panels/github/card-frame.css .pd-github-card-line > *: cut",
   "phone/phone.css .phone-screen .pd-card[data-quiet]: reset",

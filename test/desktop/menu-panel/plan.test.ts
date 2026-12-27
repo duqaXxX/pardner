@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { NOTHING_SEEN } from "../../../app/pages/menu-panel/model/checks.ts";
 import {
   type Change,
   changes,
@@ -62,6 +63,8 @@ function told(
     raised: new Set((known.raised ?? []).map(keyOf)),
     again: new Set((known.again ?? []).map(keyOf)),
     held: new Map(),
+    checks: NOTHING_SEEN,
+    stated: true,
   }).changes;
 }
 
@@ -73,7 +76,7 @@ function passes(deck: Deck): () => Change[] {
     const seen = seenOf(old);
     const heads = headsOf(old);
     const known = { seen, heads, raised: new Set<string>(), again: new Set<string>(), held };
-    const found = changes(old, deck.reading, known);
+    const found = changes(old, deck.reading, { ...known, checks: NOTHING_SEEN, stated: true });
     old = deck.reading;
     held = found.held;
     return found.changes;
@@ -1062,6 +1065,8 @@ test("a thread that cannot be read leaves the others of the pass told", () => {
     raised: new Set<string>(),
     again: new Set<string>(),
     held: new Map(),
+    checks: NOTHING_SEEN,
+    stated: true,
   };
   assert.deepEqual(changes(old, now, known).failed, {
     error: new Error("a thread that cannot be read"),

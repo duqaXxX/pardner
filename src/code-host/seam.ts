@@ -82,6 +82,11 @@ export interface Checks {
   readonly pending: number;
   readonly passed: number;
   readonly all: number;
+  /**
+   * When the newest of them ended, in milliseconds: present only when none is pending and every
+   * finished check says its time. `states` alone says it.
+   */
+  readonly endedAt?: number;
 }
 
 export interface Label {

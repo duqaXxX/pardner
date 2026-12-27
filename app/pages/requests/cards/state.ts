@@ -6,10 +6,10 @@
 import { KIND_PROMPT, KIND_REPLY } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, ChannelsState, Device, DevicesState, Sent } from "../../../host-interface.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
-import { isActiveBot } from "../../shared/presence.ts";
+import { isActiveBot, thisDevice } from "../../shared/presence.ts";
 import { boundFolder } from "../../shared/reading/channel.ts";
 import { answersOf, ownerRequest } from "../../shared/reading/derived.ts";
-import { type Hex, parseObject, refOfKey } from "../../shared/reading/ids.ts";
+import { parseObject, refOfKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import { requestWords } from "../../shared/reading/naming.ts";
 import type { OwnerRequest } from "../../shared/reading/owner-request.ts";
@@ -65,9 +65,6 @@ export function replyOf({ reading, request }: CardWorld, answer: Answer): ReplyM
     answer,
   };
 }
-
-const thisDevice = (devices: DevicesState | undefined): Hex | undefined =>
-  devices?.rows.find((row) => row.isThisMac)?.id;
 
 /** The replies to `request` the outbox lists and those the relay refused. */
 function repliesOf({ request, channels }: CardWorld) {

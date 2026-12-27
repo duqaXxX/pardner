@@ -29,6 +29,7 @@ import {
   type WorkLine,
 } from "../shared/reading/thread.ts";
 import { useReadingState } from "../shared/reading/use-reading.ts";
+import { HeadAbove } from "../shared/rows/above.ts";
 import type { Found } from "../shared/rows/found.ts";
 import { isSystemEvent } from "../shared/rows/grouping.ts";
 import { callKey, callKeys, type Reply, stepHides } from "../shared/rows/line.ts";
@@ -258,7 +259,7 @@ function Replies({
             {drawn(row)}
           </Fragment>
         ))}
-        {pending}
+        <HeadAbove value={rows.at(-1)?.head}>{pending}</HeadAbove>
       </div>
     </Scroller>
   );

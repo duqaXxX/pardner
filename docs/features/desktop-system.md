@@ -14,6 +14,7 @@ The functions of this page:
 - [The Electron app's menu bar item shows whether a session waits or runs](#the-electron-apps-menu-bar-item-shows-whether-a-session-waits-or-runs)
 - [The Electron app's menu bar panel lists the sessions that wait and run](#the-electron-apps-menu-bar-panel-lists-the-sessions-that-wait-and-run)
 - [The Electron app notifies a request that waits and work that has ended](#the-electron-app-notifies-a-request-that-waits-and-work-that-has-ended)
+- [The Electron app notifies the end of a thread's checks](#the-electron-app-notifies-the-end-of-a-threads-checks)
 - [The Electron app notifies a newer version once for each new one](#the-electron-app-notifies-a-newer-version-once-for-each-new-one)
 - [The Electron app has an application menu of its own](#the-electron-app-has-an-application-menu-of-its-own)
 - [The Electron app's windows open on the main window's screen](#the-electron-apps-windows-open-on-the-main-windows-screen)
@@ -125,11 +126,49 @@ The panel shows a spinner in place of its numbers meanwhile.
   is unlocked and the link is connected. At any other time it opens the thread and sends nothing. The app knows the Mac
   is unlocked after an unlock, or after a click or a key in one of its windows.
 - An answer that is not sent or not delivered, and a reply the bot refuses, raise the notification again.
-- `Notifications`, `Waiting for you`, `Work done` and `Updates` in [Settings](desktop-settings.md), Notifications, say what is
-  notified. With `Notifications` on, macOS is asked for the permission when the app starts; with it off, at the first
-  notification after you turn it on.
+- `Notifications`, `Waiting for you`, `Work done`, `Checks done` and `Updates` in [Settings](desktop-settings.md),
+  Notifications, say what is notified. With `Notifications` on, macOS is asked for the permission when the app starts;
+  with it off, at the first notification after you turn it on.
 - A request's notification that an app which crashed left behind is taken up at the start with `Notifications` on, and
   else at the first notification, so that unpairing removes it.
+
+## The Electron app notifies the end of a thread's checks
+
+- Test suite: `test/desktop/menu-panel/checks.test.ts`, `test/desktop/menu-panel/notifier.test.ts`, `test/desktop/window/notifications.window.ts`, `test/desktop/settings/general.window.ts`, `test/core/work/done.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet: in a thread, ask the bot to push to a pull request and to end its turn without waiting for the checks; after `Work done`, a second notification comes when the checks end, and a press on it opens the thread
+
+### Details
+
+- The pull requests are the thread's own, those it opened or that hold one of its commits, as its
+  [Git view](desktop-thread-git.md) lists them. One it only commented on or reviewed notifies nothing.
+- A pull request closed without a merge notifies nothing. A merged one is still notified: under auto-merge the merge
+  comes as its checks pass.
+- The notification has the session's title, the bot and the channel, and `Pull request #42 checks passed` or
+  `Pull request #42, 2 checks failed`, in the code host's own word and sign. A press opens the thread.
+- It comes when the checks are there and none is pending, on a head commit the app had seen with checks pending or with
+  none yet, or had seen passed and now reads as failed. A check that fails while others still run notifies nothing
+  before the end.
+- One head of a pull request is notified of each outcome at most once, also when two threads hold it or its checks are
+  run again. A new push makes a new head, which is notified again.
+- A head whose checks had passed, whether that was notified or not, and are then read as failed is notified as
+  failed, unless one of the two cases below holds, or the failure ended before the pass that was notified, which
+  a second thread holding the head can read late. After a failure has been notified the head says nothing more, also
+  when its checks are run again and pass.
+- Checks that end while the thread is running are left to the session: nothing comes then, nor when the thread stops.
+  A session counts as running also while the bot works on the thread in the background.
+- Checks that ended no later than the bot's newest answer or message in the thread are left to the session too. The
+  bot says when the checks of a head ended, and the app compares that time with the time of the thread's last answer.
+  Its own messages of the same kind count, such as the answer to `/status` or `/help` and the resume line. With a bot
+  that does not say the time, this does not apply.
+- For two hours after a push, an open, a reopen or a ready-for-review made in the thread, the bot reads GitHub once a
+  minute while checks are pending, and after that every ten minutes. A session that waited for them has usually
+  answered by the next read: only `Work done` comes then.
+- What the app has seen is kept in memory. Checks that ended while the app was closed are not notified. Nor are those
+  that ended while the app did not hold the thread, such as one marked `Done` and let go: opening it later notifies
+  nothing for them.
+- The iPhone app gives no such notification. `Checks done` in Settings, Notifications, turns it off.
 
 ## The Electron app notifies a newer version once for each new one
 

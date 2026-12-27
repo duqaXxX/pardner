@@ -55,8 +55,8 @@ const REFUSED_NOTICES = {
   channelCommand:
     "Mention a bot to send it a command. To send people text that starts with / or !, begin it with a space.",
   threadCommand: "Commands go to a bot: use a session's thread.",
-  noPanelBot: "This panel has no bot to send to.",
-  panelBotGone: "The panel's bot is not one of your active bots.",
+  noPanelBot: "There is no bot to send to from this list.",
+  panelBotGone: "The bot of this list is not one of your active bots.",
   commandWithItems: "A command takes no ticked items. Untick them to send it.",
   bindInThread: "/bind works in the channel, not inside a thread.",
   bindFromSidebar: "Open Channel Settings from the sidebar to choose a folder.",

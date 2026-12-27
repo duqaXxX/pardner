@@ -100,6 +100,15 @@ export function shownTitle(
   return { verb: shownInProse(verb), subject: mark(subject) };
 }
 
+/** A head's title as one string, `Verb(subject)`, where it is not drawn part by part. */
+export const headText = ({
+  verb,
+  subject,
+}: {
+  readonly verb: string;
+  readonly subject?: string;
+}) => (subject === undefined ? verb : `${verb}(${subject})`);
+
 /**
  * A preview's summary without the ` to <path>` its title already shows (`Wrote 12 lines to src/a.ts` under `Write(src/a.ts)`): the
  * terminal writes the path once. The summary's own words when it ends in no such path or would be left empty.
@@ -156,9 +165,7 @@ export const agentDetails = (fields: LineFields, form: LineForm): string | undef
 
 /** What a head's tooltip says, so that what is cut is not lost: its title (`path`, a file's, when the head links to it), then its words. */
 export function tooltip(fields: LineFields, form: LineForm, path?: string): string {
-  const { verb, subject } = shownTitle(fields, form, undefined);
-  const title =
-    path !== undefined ? shown(path) : subject === undefined ? verb : `${verb}(${subject})`;
+  const title = path !== undefined ? shown(path) : headText(shownTitle(fields, form, undefined));
   const words = rowWords(fields, form);
   return words === undefined ? title : `${title}\n${words}`;
 }

@@ -24,8 +24,9 @@ recordings is either translated (`translate.TRANSLATED_KINDS`) or named as not r
 run time a kind in neither gives no event. The `Translator` keeps, for one session, what the core
 must not need to know about the stream: which messages a `message_start` announced, since Claude
 Code sends a streamed text again whole in the message's own record and a text reaches the core once;
-the ids of the prompts the daemon sent, so only a prompt of its own is `prompt_taken`; and whether a
-compaction is under way. A turn's `result` clears the first and the third, so a stream an interrupt
+the ids of the prompts the daemon sent, so only a prompt of its own is `prompt_taken`; whether a
+compaction is under way; and the input of a file's call while the model writes it, which comes in
+pieces (`written-path.ts`). A turn's `result` clears all but the prompts' ids, so a stream an interrupt
 left unfinished does not hide the next turn's text.
 
 | Event | Made from | What the owner sees |
@@ -33,6 +34,7 @@ left unfinished does not hide the next turn's text.
 | `text_delta` | a top-level `stream_event` of type `content_block_delta` carrying a `text_delta`; a subagent's gives none | the text, as it is written |
 | none | a top-level text block in an `assistant` record whose message id a `message_start` announced | nothing more: the same text already arrived as deltas |
 | `text` | the same in a top-level `assistant` record whose message id no `message_start` announced; a subagent's gives none | the text, where it arrives, a paragraph apart from text before it (note 1) |
+| `call_preparing` | a top-level `content_block_start` of a `tool_use` block of a tool in `writes`, then its `input_json_delta`s, once the string of its path is whole; a subagent's gives none | nothing in the reply. For a call whose line a reply holds, the app's row reads `Writing <file>` |
 | `call_started` with no parent call | a `tool_use` or `server_tool_use` block | a new tool line, in progress, titled `Name: first string argument`, or with its description for a command (`Previews.described`), as the terminal titles its line. [More](#call_started-with-no-parent-call) |
 | the same with `parentCallId` set, from the record's `parent_tool_use_id` (a subagent, or a skill run in a forked context) | the same blocks | the parent's line counts the subagent's calls and holds its latest ones; for a subagent in the background the line only counts them, its steps are not shown while it works (note 2) |
 | `call_ended` for a line | a `tool_result` or `advisor_tool_result` block; `images` are the base64 image blocks of the result's `content` list with an `image/` media type; `model` is `resolvedModel` of the Agent call's `tool_use_result`; `background` is set when its `tool_use_result` has a `backgroundTaskId`; `cut` when Claude Code cut the result's text | the line completes, or shows an error with the output's first line when `isError` (a failed command's line: its first and last lines that hold text); a line whose task already ended as stopped keeps `Stopped` |

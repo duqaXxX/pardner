@@ -52,7 +52,7 @@ export async function* entriesOf(file: string): AsyncGenerator<unknown> {
 }
 
 /** The record a line holds; undefined when it is no JSON. */
-function parsed(line: string): unknown {
+export function parsed(line: string): unknown {
   try {
     return JSON.parse(line);
   } catch {

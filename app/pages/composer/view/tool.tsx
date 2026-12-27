@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * One icon button of the composer: on with `onClick`; off for no reason the person can act on with an empty `off` (the
+ * One button of the composer's row, an icon unless a class of its own draws it otherwise: on with `onClick`; off for no reason the person can act on with an empty `off` (the
  * composer cannot take it: disabled, the arrow); or off with a reason, a tool that is not there yet, which says why as its title and
  * stays focusable. A press takes no focus from the field, so that the caret and the selection stay where they were.
  */
@@ -12,6 +12,8 @@ export function Tool({
   chosen,
   popoverTarget,
   anchored,
+  menu,
+  className = "pd-tool",
   onClick,
   children,
 }: {
@@ -23,6 +25,9 @@ export function Tool({
   popoverTarget?: string;
   /** Names the button as the anchor of its popover. */
   anchored?: boolean;
+  /** Its popover is a menu. */
+  menu?: boolean;
+  className?: string;
   onClick?: (() => void) | undefined;
   children: ReactNode;
 }) {
@@ -30,11 +35,12 @@ export function Tool({
   return (
     <button
       type="button"
-      className="pd-tool"
+      className={className}
       data-chosen={chosen || undefined}
       data-anchor={anchored || undefined}
       aria-label={label}
       aria-pressed={chosen}
+      aria-haspopup={menu ? "menu" : undefined}
       title={reason ?? title ?? label}
       disabled={off === ""}
       aria-disabled={reason !== undefined || undefined}

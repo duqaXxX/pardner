@@ -14,6 +14,7 @@ export default async function ({ router, window }: Running) {
     notifications: true,
     notifyWaiting: true,
     notifyDone: false,
+    notifyChecks: true,
     notifyUpdates: true,
     columns: {},
   };

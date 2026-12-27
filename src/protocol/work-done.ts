@@ -53,7 +53,18 @@ export interface DoneItem {
   readonly url?: string | undefined;
   /** A change request the thread opened, or that holds one of its commits. */
   readonly own?: true | undefined;
-  readonly checks?: { failing: number; pending: number; passed: number; all: number } | undefined;
+  /** A change request's head commit, as the host last said: the app tells each outcome of its checks at most once. */
+  readonly head?: string | undefined;
+  /** `endedAt` (milliseconds): when the newest of them ended, as the host says; absent while one runs or a time is not said. */
+  readonly checks?:
+    | {
+        failing: number;
+        pending: number;
+        passed: number;
+        all: number;
+        endedAt?: number | undefined;
+      }
+    | undefined;
   readonly review?: string | undefined;
   readonly approvals?: number | undefined;
 }
@@ -106,6 +117,7 @@ const checksOf = (v: unknown): NonNullable<DoneItem["checks"]> => {
     pending: count(c.pending),
     passed: count(c.passed),
     all: count(c.all),
+    ...optional(c, "endedAt", count),
   };
 };
 
@@ -119,6 +131,7 @@ const itemOf = (v: unknown): DoneItem => {
     ...optional(i, "title", text),
     ...optional(i, "url", text),
     ...flag(i, "own"),
+    ...optional(i, "head", text),
     ...optional(i, "checks", checksOf),
     ...optional(i, "review", text),
     ...optional(i, "approvals", count),

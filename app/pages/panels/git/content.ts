@@ -40,22 +40,32 @@ const DOT_WORDS: Readonly<Record<ChecksDot, string>> = {
 const itemsOf = (done: WorkDone | undefined): DoneItem[] =>
   done?.repositories.flatMap((repository) => repository.items) ?? [];
 
-/** A change request whose checks are the thread's to wait for: open, and opened by it or holding its commits. */
-const watched = ({ kind, own, state, checks }: DoneItem) =>
-  kind === "change" && own === true && state === "open" ? checks : undefined;
+/** A change request of the thread's own: opened by it, or holding its commits. */
+export const isOwnChange = ({ kind, own }: DoneItem): boolean => kind === "change" && own === true;
+
+/** The checks the thread waits for: those of its own open change requests. */
+const watched = (item: DoneItem) =>
+  isOwnChange(item) && item.state === "open" ? item.checks : undefined;
+
+/** Whether checks came to a failure. */
+export const checksFailed = ({ failing }: { readonly failing: number }): boolean => failing > 0;
 
 /** The dot of the icon: a failed check, else a pending one, else passed ones; none with no checks of the thread's own open requests. */
 export function checksDot(done: WorkDone | undefined): ChecksDot | undefined {
   const checks = itemsOf(done).flatMap((item) => watched(item) ?? []);
-  if (checks.some((each) => each.failing > 0)) return "bad";
+  if (checks.some(checksFailed)) return "bad";
   if (checks.some((each) => each.pending > 0)) return "running";
   return checks.length > 0 ? "ok" : undefined;
 }
 
+/** What ended checks came to, after the number of their change request: here and in the notice of their end. */
+export const checksOutcome = (checks: { readonly failing: number }): string =>
+  checksFailed(checks) ? `, ${counted(checks.failing, "check")} failed` : ` ${DOT_WORDS.ok}`;
+
 /**
  * A host's words as the app draws them, and those of no host: an item always has one unless its host left the bot.
  */
-const words = (repository: DoneRepository | undefined) =>
+export const hostWords = (repository: DoneRepository | undefined) =>
   shownWords(repository?.host ?? NO_HOST_WORDS);
 
 /** Where one change request stands, after its number. */
@@ -63,8 +73,9 @@ function standing(item: DoneItem): string {
   if (item.state === "merged" || item.state === "closed") return ` ${item.state}`;
   const checks = watched(item);
   if (!checks) return "";
-  if (checks.failing > 0) return `, ${counted(checks.failing, "check")} failed`;
-  return checks.pending > 0 ? ` ${DOT_WORDS.running}` : ` ${DOT_WORDS.ok}`;
+  return checks.failing === 0 && checks.pending > 0
+    ? ` ${DOT_WORDS.running}`
+    : checksOutcome(checks);
 }
 
 /** The most change requests the account names one by one. */
@@ -76,7 +87,7 @@ function changeParts(done: WorkDone): string[] {
   const listed = done.repositories.flatMap((repository) =>
     repository.items
       .filter((item) => item.kind === "change")
-      .map((item) => ({ item, host: words(repository) })),
+      .map((item) => ({ item, host: hostWords(repository) })),
   );
   if (total <= NAMED && listed.length === total) {
     return listed.map(
@@ -84,7 +95,7 @@ function changeParts(done: WorkDone): string[] {
     );
   }
   const dot = checksDot(done);
-  const many = counted(total, words(done.repositories.find((one) => one.host)).change);
+  const many = counted(total, hostWords(done.repositories.find((one) => one.host)).change);
   return [dot ? `${many}, ${DOT_WORDS[dot]}` : many];
 }
 
@@ -190,7 +201,7 @@ function itemOpens(repository: DoneRepository, item: DoneItem, cards: boolean): 
 }
 
 function itemRows(repository: DoneRepository, kind: string, cards: boolean): readonly ItemRow[] {
-  const { sign } = words(repository);
+  const { sign } = hostWords(repository);
   return repository.items
     .filter((item) => item.kind === kind)
     .map((item) => ({
@@ -238,13 +249,13 @@ function staleWords(
   const { at } = repository.stale;
   const read =
     at === undefined ? "the last ones read" : `as last read, ${endedWords(at, now, region)}`;
-  return `${words(repository).name} cannot be read: the states below are ${read}.`;
+  return `${hostWords(repository).name} cannot be read: the states below are ${read}.`;
 }
 
 function leftWords(done: WorkDone): string[] {
   const commits = done.repositories.reduce((sum, one) => sum + one.commits.length, 0);
   const items = itemsOf(done).length;
-  const host = words(done.repositories.find((one) => one.host));
+  const host = hostWords(done.repositories.find((one) => one.host));
   const left: string[] = [];
   if (done.commits > commits)
     left.push(`The newest ${commits} of ${done.commits} commits are listed.`);
@@ -276,7 +287,7 @@ export function gitView(
         : name,
     );
   const sections = touched.map((repository) => {
-    const host = words(repository);
+    const host = hostWords(repository);
     return {
       repository,
       name: touched.length > 1 ? named(repository) : undefined,

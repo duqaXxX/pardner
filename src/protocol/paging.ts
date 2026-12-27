@@ -168,10 +168,15 @@ export interface Page {
   done: boolean;
 }
 
+/** Whether a stub takes a place in a page: a field comes with its thread and a channel's newest state with the start set. */
+export const inPages = (s: Stub, isField: (s: Stub) => boolean): boolean =>
+  !isField(s) && s.h.kind !== KIND_STATE;
+
 /**
  * The page of a channel, or of the thread rooted at `root`: the newest `count` messages below `floor` that `held` does not hold, as
  * positions, ascending. The link asks each with the whole of its thread (whole-threads design 4). A field message (`isField`) takes none
- * of the `count` places and leaves nothing older to ask: it comes with its thread (thread fields design 6 point 6).
+ * of the `count` places and leaves nothing older to ask: it comes with its thread (thread fields design 6 point 6). A channel's state
+ * neither: the start set brings each bot's newest, and an older one says nothing that holds.
  */
 export function pageOf(
   heads: readonly Stub[],
@@ -187,7 +192,7 @@ export function pageOf(
       s.position < floor &&
       !held(s.position) &&
       (!members || members.has(s.position)) &&
-      !isField(s),
+      inPages(s, isField),
   );
   const positions = below.slice(-count).map((s) => s.position);
   // A thread's page brings the whole thread: nothing of it is left to ask.

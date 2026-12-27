@@ -14,11 +14,8 @@ import { runScenario } from "./run.ts";
 const FIXTURES = { appInfo: { version: "x", computerName: "Mac", userName: "Ana" } };
 
 /** A page of the sample, closed by `t.after`: the evidence is taken before it. */
-async function open(
-  t: Parameters<typeof openApp>[0],
-  options: { commandMs?: number } = {},
-): ReturnType<typeof openPage> {
-  const page = await openPage({ pages: testPages(), ...options });
+async function open(t: Parameters<typeof openApp>[0]): ReturnType<typeof openPage> {
+  const page = await openPage({ pages: testPages() });
   t.after(() => page.close());
   await page.load("sample.html", FIXTURES);
   return page;
@@ -33,18 +30,23 @@ test('a: b/c "quoted" page test', async (t) => {
   assert.equal(await page.text("h1"), "never", "the page case's own error");
 });
 
+// The short limit is on the command that hangs alone: the start and the load before it take what a busy Mac needs.
 test("an eval that never answers", async (t) => {
-  const page = await open(t, { commandMs: 10_000 });
-  await page.eval("new Promise(() => {})");
+  const page = await open(t);
+  await page.eval("new Promise(() => {})", 10_000);
 });
 
 test("a page whose thread is taken", async (t) => {
-  const page = await open(t, { commandMs: 10_000 });
-  // Taken for longer than the limit and the capture's steps together, then free again for `close`.
+  const page = await open(t);
+  // `capturePage` answers for a taken thread only from a frame already drawn, and `load` waits for none. The screenshot
+  // is of the whole view: a clipped one resizes it, and may leave the new size with no frame.
+  await page.cdp("Page.captureScreenshot");
+  // The command that takes the thread is the one that fails, so the thread is taken before any capture reads the page. For
+  // longer than its limit and the capture's steps together, then free again for `close`.
   await page.eval(
-    "(setTimeout(() => { const end = Date.now() + 30_000; while (Date.now() < end); }, 0), 1)",
+    "(() => { const end = Date.now() + 30_000; while (Date.now() < end); })()",
+    10_000,
   );
-  await page.eval("1");
 });
 
 test("a link test", async (t) => {

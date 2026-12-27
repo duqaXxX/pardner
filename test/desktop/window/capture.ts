@@ -51,7 +51,10 @@ async function screenshot(page: WebContents, clock: Clock): Promise<Buffer> {
   }
 }
 
-/** The page's image: `capturePage`, which answers also when the page's thread is taken, else once through DevTools. */
+/**
+ * The page's image: `capturePage`, which answers also when the page's thread is taken, once a frame of the view's size is drawn,
+ * else once through DevTools.
+ */
 async function image(page: WebContents, clock: Clock): Promise<Buffer> {
   try {
     if (noImage.has(page.id)) throw new Error("not asked again after it gave no image");

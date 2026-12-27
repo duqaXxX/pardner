@@ -123,7 +123,12 @@ function chain(w: World) {
         link,
       }),
       link,
-      prefs: () => ({ notifications: true, notifyWaiting: true, notifyDone: true }),
+      prefs: () => ({
+        notifications: true,
+        notifyWaiting: true,
+        notifyDone: true,
+        notifyChecks: true,
+      }),
     });
     const page = {
       id: pages.length + 1,

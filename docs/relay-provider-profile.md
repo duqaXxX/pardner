@@ -112,7 +112,16 @@ channel's state, into each channel the bot is bound in, and into one whose folde
 own turn says (a background task that lives, a task that ended and waits for the turn that reports it, or a turn it started itself), at most 64. A channel whose folder was removed carries `unbound: true`, written only then and after `working`, with the last folder and its check; a JSON boolean is the only value a reader takes (`1` and `0` refuse the item), and a reader that does not know the field shows the bot as bound. A state may also carry `repository: true`, a JSON boolean written only when true and after `github`, read by the same rule: the folder is in a repository that no code host serves, so the app's channel shows its commits, while `github` stays false for an older reader. The core gives the writers a
 source through the optional `ChatProvider.botState` (`BotStateSource`: `usage`, `channels`, and
 `channel`, which hands a channel's state over in the step that read its stored folder) and tells
-them when a bind, an `/unbind`, a defaults word, a usage read or a thread's work may have changed something.
+them when a bind, an `/unbind`, a defaults word, a usage read, a thread's work or the file a thread writes may have changed
+something.
+
+A state can also carry `steps`, written only when not empty and after `working`: the file each thread writes now, at most 64
+entries of `sender` and `name` (the thread's root), `path` (at most 1,024 code points) and `at` (the bot's time in ms). The
+reader drops an entry that does not read and the writer never encodes one, so it never refuses the state. The bot names a
+file from the moment Claude has written its path, for a tool that writes files and whose line a reply holds until the call
+ends (`RunningSteps` in `src/core/sessions/running-step.ts`), and drops it when the call ends, the turn ends or the session
+goes. Each file written or edited adds two states to the channel, a few hundred bytes each, which the relay keeps as the
+others. A step that starts and ends while a state waits in the outbox is never sent.
 
 A writer decides at each rest and at each such word. It writes when what it would write differs from
 the newest item of its kind in the place (the space, or the channel) and from the newest of this

@@ -10,6 +10,7 @@ export const TURN_EVENTS: ReadonlySet<SessionEventType> = new Set([
   "text_started",
   "text_delta",
   "text",
+  "call_preparing",
   "call_started",
   "call_ended",
   "agent_error",

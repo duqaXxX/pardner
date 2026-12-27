@@ -1,9 +1,20 @@
 /**
- * The composer's card: the notice, the formatting row, the attachments, a panel's ticked items, the field's
- * place, a rule and the button row, under the line that says why the composer takes no text and the bot list. React renders the card around an empty host element and never
- * writes its children: the field's own code does, through the place's `FieldPart` (plan 12.6), which also answers the tools that need the field.
+ * The composer's card: the notice, the formatting row, the attachments, a panel's ticked items, then `+`, the field's place and the other
+ * buttons, under the line that says why the composer takes no text and the bot list. While the text fits one line they are one row; a text
+ * that needs more takes the card's width, with a rule and the buttons under it, until the field is empty. The document reads in the order
+ * the card is drawn: `+` stands before the field on the one line and after it under it, and the iPhone app's card is the field, then its
+ * toolbar. React renders the card around an empty host element and never writes its children: the field's own code does, through the
+ * place's `FieldPart` (plan 12.6), which also answers the tools that need the field.
  */
-import { type ReactNode, type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { isPicture, referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { Button } from "../../shared/components/button.tsx";
@@ -25,10 +36,11 @@ import {
 } from "../../shared/icons.tsx";
 import { shown } from "../../shared/markdown/marks.ts";
 import { availabilityOf, disabledLine } from "../model/availability.ts";
-import { canMention, envOf, isPicking, matches } from "../model/bots.ts";
+import { envOf, isPicking, matches, mentionOff } from "../model/bots.ts";
 import { UNSENT_NOTICE } from "../model/notice.ts";
 import { canSend } from "../model/send.ts";
 import { heldLine, sendHint } from "../model/window.ts";
+import { type AddEntry, AddMenu } from "./add-menu.tsx";
 import { BotList } from "./bot-list.tsx";
 import { type Controller, draftOf, typingOf } from "./controller.ts";
 import type { FieldPart } from "./field-part.ts";
@@ -62,6 +74,52 @@ export interface ComposerProps {
   inWindow?: boolean;
   /** The tools of the row that are drawn; all when absent. */
   tools?: ReadonlySet<ComposerTool> | undefined;
+  /** The iPhone app's card: its field always stands over the buttons, and `+` attaches a file at once. */
+  phone?: boolean;
+}
+
+/** The height of the field's place over which it holds more than the one line of the row (its line of 22 px and 3 px of padding each side). */
+const ONE_LINE = 36;
+
+/**
+ * Whether the field has outgrown the one line it shares with the buttons: from the first time its place is taller, until the draft is
+ * empty. A field with no text is one line, its words or its guess cut (`chips.css`). Told apart by `of`, the place's controller, since
+ * one card draws one place after another.
+ */
+function useOutgrown(
+  host: RefObject<HTMLDivElement | null>,
+  of: object,
+  empty: boolean,
+  always: boolean,
+): boolean {
+  const [outgrown, setOutgrown] = useState<object>();
+  useEffect(() => {
+    const element = host.current;
+    if (always || !element) return;
+    const watch = new ResizeObserver(() => {
+      if (element.getBoundingClientRect().height > ONE_LINE) setOutgrown(of);
+    });
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [host, of, always]);
+  useEffect(() => {
+    if (empty) setOutgrown(undefined);
+  }, [empty]);
+  return always || (outgrown === of && !empty);
+}
+
+/**
+ * Moves `+` to where the card's shape draws it: before the field on the one line, after it under it. `moveBefore` keeps its focus and its
+ * open menu, which a node React moves or mounts anew loses, and the field, which has the caret, never moves. The iPhone app's card has
+ * no `+`, and its WebKit no `moveBefore`.
+ */
+function useAddPlace(row: RefObject<HTMLDivElement | null>, grown: boolean): void {
+  useLayoutEffect(() => {
+    const part = (name: string) => row.current?.querySelector(`:scope > .${name}`);
+    const add = part("pd-add-anchor");
+    const next = part(grown ? "pd-composer-end" : "pd-composer-field");
+    if (add && next) row.current?.moveBefore(add, next);
+  }, [row, grown]);
 }
 
 const NOT_YET = {
@@ -248,6 +306,7 @@ export function Composer({
   expand,
   inWindow = false,
   tools,
+  phone = false,
 }: ComposerProps) {
   const draws = (tool: ComposerTool) => tools?.has(tool) ?? true;
   const state = useComposer(controller);
@@ -300,8 +359,58 @@ export function Composer({
   }, [controller]);
   const host = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  // A thread's `@` is plain text, so only a channel's composer opens the bot list.
+  const off = mentionOff(typing, env);
+  // The iPhone has no pointer to ask a reason with: there an `@` that is off in a channel is plain disabled.
+  const noMention = phone && !thread && off !== undefined ? "" : off;
+  const sendsNew = controller.sendsNew && state.refs !== undefined;
+  // `Send in a new thread` takes a row of its own width, which the one line has not.
+  const grown = useOutgrown(host, controller, state.text === "", phone || inWindow || sendsNew);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  useAddPlace(toolsRef, grown);
+  const openWindow = ready && expand ? () => expand() : undefined;
+  const entries: AddEntry[] = [
+    ...(draws("attach")
+      ? [{ label: "Attach a file", icon: <Doc />, onSelect: () => field.attach() }]
+      : []),
+    ...(draws("emoji")
+      ? [
+          {
+            label: "Emoji",
+            icon: <Emoji />,
+            onSelect: () => {
+              // The palette types into the field, which takes the keyboard first.
+              field.focus();
+              void controller.emoji();
+            },
+          },
+        ]
+      : []),
+    ...(draws("video") ? [{ label: "Record a video", icon: <Video />, off: NOT_YET.video }] : []),
+    ...(draws("audio")
+      ? [{ label: "Record an audio message", icon: <Mic />, off: NOT_YET.audio }]
+      : []),
+    // The window's own field has nothing to open.
+    ...(!inWindow && draws("window") && openWindow
+      ? [
+          {
+            label: "Write in a window",
+            icon: <Expand />,
+            keys: "⌃G",
+            rule: true,
+            onSelect: openWindow,
+          },
+        ]
+      : []),
+  ];
+  // The iPhone's `+` attaches a file at once and is the first of its toolbar; the desktop's opens a menu.
+  const add = !phone && <AddMenu off={ready ? undefined : ""} entries={entries} />;
   return (
-    <div className="pd-composer" data-window={inWindow || undefined}>
+    <div
+      className="pd-composer"
+      data-window={inWindow || undefined}
+      data-phone={phone || undefined}
+    >
       {isPicking(typing, env) && (
         <BotList
           choices={matches(typing, env)}
@@ -342,79 +451,43 @@ export function Composer({
           )}
           <Attachments controller={controller} field={field} />
           <ReferenceChips controller={controller} />
-          <FieldHost part={field} host={host} zone={cardRef} onBlur={controller.flush} />
-          <div className="pd-composer-tools" role="toolbar" aria-label="Message tools">
-            {draws("attach") && (
-              <Tool
-                label="Attach a file"
-                off={ready ? undefined : ""}
-                onClick={() => field.attach()}
-              >
-                <Plus />
-              </Tool>
-            )}
-            {draws("formatting") && (
-              <Tool
-                label="Formatting"
-                title={state.formatting ? "Hide formatting" : "Show formatting"}
-                chosen={state.formatting}
-                onClick={() => controller.toggleFormatting()}
-              >
-                <Format />
-              </Tool>
-            )}
-            {draws("emoji") && (
-              <Tool
-                label="Emoji"
-                off={ready ? undefined : ""}
-                onClick={() => {
-                  // The palette types into the field, which takes the keyboard first.
-                  field.focus();
-                  void controller.emoji();
-                }}
-              >
-                <Emoji />
-              </Tool>
-            )}
-            {/* A thread's `@` is plain text, so only a channel's composer opens the bot list. */}
-            {draws("mention") && (
-              <Tool
-                label="Mention a bot"
-                off={
-                  thread ? "In a thread, @ is plain text" : canMention(typing, env) ? undefined : ""
-                }
-                onClick={() => field.mention()}
-              >
-                <At />
-              </Tool>
-            )}
-            {draws("video") && (
-              <Tool label="Record a video" off={NOT_YET.video}>
-                <Video />
-              </Tool>
-            )}
-            {draws("audio") && (
-              <Tool label="Record an audio message" off={NOT_YET.audio}>
-                <Mic />
-              </Tool>
-            )}
-            {draws("commands") && (
-              // biome-ignore lint/a11y/useSemanticElements lint/a11y/useFocusableInteractive: a button that cannot be pressed yet is no button the keyboard reaches; its word is for the eye and its reason for the pointer
-              <span
-                className="pd-commands"
-                title={NOT_YET.commands}
-                aria-label="Commands"
-                aria-disabled="true"
-                role="button"
-              >
-                <span aria-hidden="true">/</span>
-                <span className="pd-commands-word">Commands</span>
-              </span>
-            )}
-            {/* The right of the row stays together: where the row has not the room it wraps as a whole, Send at its right. */}
-            <div className="pd-composer-end">
+          <div ref={toolsRef} className="pd-composer-tools" data-grown={grown || undefined}>
+            {/* React keeps one order and never moves these: `useAddPlace` moves `+` alone. */}
+            {add}
+            <FieldHost part={field} host={host} zone={cardRef} onBlur={controller.flush} />
+            <div className="pd-composer-end" role="toolbar" aria-label="Message tools">
+              {phone && draws("attach") && (
+                <Tool
+                  label="Attach a file"
+                  off={ready ? undefined : ""}
+                  onClick={() => field.attach()}
+                >
+                  <Plus />
+                </Tool>
+              )}
+              {draws("formatting") && (
+                <Tool
+                  label="Formatting"
+                  title={state.formatting ? "Hide formatting" : "Show formatting"}
+                  chosen={state.formatting}
+                  onClick={() => controller.toggleFormatting()}
+                >
+                  <Format />
+                </Tool>
+              )}
+              {draws("mention") && (
+                <Tool label="Mention a bot" off={noMention} onClick={() => field.mention()}>
+                  <At />
+                </Tool>
+              )}
+              {draws("commands") && (
+                <Tool label="Commands" className="pd-commands" off={NOT_YET.commands}>
+                  <span aria-hidden="true">/</span>
+                  <span className="pd-commands-word">Commands</span>
+                </Tool>
+              )}
               {/* The mockup's `Send in a new thread`: only with ticked items, which name the bot of the new one. */}
-              {controller.sendsNew && state.refs !== undefined && (
+              {sendsNew && (
                 <Button
                   disabled={!sendOn}
                   onMouseDown={(event) => event.preventDefault()}
@@ -426,22 +499,13 @@ export function Composer({
               {thread && draws("settings") && (
                 <SessionSettings where={where} controller={controller} />
               )}
-              <span className="pd-composer-hint">{sendHint(inWindow)}</span>
-              {/* The window's own field has nothing to open. */}
-              {!inWindow && draws("window") && (
-                <Tool
-                  label="Write in a window (⌃G)"
-                  off={ready && expand ? undefined : ""}
-                  onClick={expand && (() => expand())}
-                >
-                  <Expand />
-                </Tool>
-              )}
+              {inWindow && <span className="pd-composer-hint">{sendHint(true)}</span>}
               <button
                 type="button"
                 className="pd-send"
                 aria-label="Send"
-                title="Send"
+                // The key that sends, where there is one: on the iPhone Return makes a line.
+                title={phone ? "Send" : sendHint(inWindow)}
                 disabled={!sendOn}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void controller.send()}

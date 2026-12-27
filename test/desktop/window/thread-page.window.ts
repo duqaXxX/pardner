@@ -1073,7 +1073,10 @@ test("its Git view asks to open an item's page, has a commit as text, and keeps 
   assert.equal(await count(page, ".pd-git button.pd-git-row"), 1, "the commit is text");
   await page.click(".pd-git button.pd-git-row");
   await page.until(has("dialog[open]"));
-  assert.ok((await read("dialog[open]")).includes("https://github.com/example/shop/issues/31"));
+  assert.equal(
+    await read("dialog[open] .pd-link-question-address"),
+    "https://github.com/example/shop/issues/31",
+  );
   await page.press("Escape");
   await page.until(gone("dialog[open]"));
   assert.equal(await count(page, ".pd-git"), 1);
@@ -1117,13 +1120,14 @@ test("its composer shows every tool at rest, and keeps them when the focus goes 
   await open(talk);
   const shown = () =>
     page.eval<boolean[]>(
-      `[...document.querySelectorAll(".pd-composer-card .pd-composer-tools > :not(.pd-composer-end)")].map((e) => e.checkVisibility())`,
+      `[...document.querySelectorAll(".pd-composer-card .pd-composer-tools button")].filter((b) => !b.closest("[popover]")).map((b) => b.checkVisibility())`,
     );
-  assert.deepEqual(await shown(), Array(7).fill(true), "never focused");
+  // `+`, formatting, mention, commands, the session settings and Send (#618, decision 13).
+  assert.deepEqual(await shown(), Array(6).fill(true), "never focused");
   await page.click(".pd-composer-card .pd-field");
   await page.eval("document.activeElement.blur()");
   await frames(page);
-  assert.deepEqual(await shown(), Array(7).fill(true), "the focus left the composer");
+  assert.deepEqual(await shown(), Array(6).fill(true), "the focus left the composer");
 });
 
 test("the activity row's Stop stops the thread's session", async () => {

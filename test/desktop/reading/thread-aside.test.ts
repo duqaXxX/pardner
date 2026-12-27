@@ -1,6 +1,7 @@
 /**
  * A thread is running while its own bot's newest state of the channel (kind 8) names it as worked on aside, with no prompt of the owner open:
- * a background task between two lines, or a turn the session started itself. Over synthetic channels built message by message.
+ * a background task between two lines, or a turn the session started itself. The same state names the file a thread writes. Over synthetic
+ * channels built message by message.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -96,6 +97,40 @@ test("a state that does not read changes nothing", () => {
   deck.send(8, ONE, BOT, { working: [] }, 20);
   deck.send(8, ONE, BOT, undefined, 21);
   assert.equal(stateOf(deck, root), "running");
+});
+
+const writing = { path: "/work/docs/a.md", at: 1_000 };
+
+test("the file a bot's state says a thread writes is the thread's step, until a later state says none", () => {
+  const deck = new Deck();
+  const root = deck.ended("watch", ONE, 0, 5);
+  deck.working([root], ONE, 10, BOT, [{ root, ...writing }]);
+  assert.deepEqual(deck.thread(root, ONE).step, writing);
+  const held = deck.thread(root, ONE);
+  deck.working([root], ONE, 20, BOT, [{ root, ...writing }]);
+  assert.equal(deck.thread(root, ONE), held, "the same step again changes no thread");
+  deck.working([root], ONE, 30);
+  assert.equal(deck.thread(root, ONE).step, undefined);
+});
+
+test("a step is taken from the thread's own bot alone, and a removed bot's names none", () => {
+  const { deck, mine } = twoBots();
+  deck.working([], ONE, 20, OTHER, [{ root: mine, ...writing }]);
+  assert.equal(deck.thread(mine, ONE).step, undefined);
+  deck.working([], ONE, 30, BOT, [{ root: mine, ...writing }]);
+  deck.working([], ONE, 40, OTHER);
+  assert.deepEqual(deck.thread(mine, ONE).step, writing);
+  const bots = new Set([hexOf(BOT, 32), hexOf(OTHER, 32)]);
+  deck.reading = setOwn(deck.reading, new Set([hexOf(ALICE, 32)]), bots, new Set([hexOf(BOT, 32)]));
+  assert.equal(deck.thread(mine, ONE).step, undefined);
+});
+
+test("a step a state named before the thread's root was held is the thread's once the root comes", () => {
+  const deck = new Deck();
+  const root: Ref = [ALICE, 0x77];
+  deck.working([], ONE, 0, BOT, [{ root, ...writing }]);
+  deck.send(2, ONE, ALICE, { text: "watch" }, 2, { to: BOT, name: 0x77 });
+  assert.deepEqual(deck.thread(root, ONE).step, writing);
 });
 
 test("a bot cannot mark another bot's thread", () => {

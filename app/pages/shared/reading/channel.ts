@@ -17,6 +17,7 @@ import {
   type Bind,
   changesSettings,
   type FileInfo,
+  type FileStep,
   hidesAnswer,
   isBind,
   type Message,
@@ -100,6 +101,8 @@ export interface Channel {
   readonly repository: ReadonlyMap<Hex, boolean>;
   /** The threads each bot works on beyond a prompt's own turn, by key, from the bot's newest state alone. */
   readonly working: ReadonlyMap<Hex, ReadonlySet<string>>;
+  /** The file each thread's session writes, by bot and thread key, from the bot's newest state alone. */
+  readonly steps: ReadonlyMap<Hex, ReadonlyMap<string, FileStep>>;
 }
 
 const NO_MAP: ReadonlyMap<unknown, unknown> = new Map();
@@ -135,6 +138,7 @@ export const newChannel = (id: Hex): Channel => ({
   github: noMap(),
   repository: noMap(),
   working: noMap(),
+  steps: noMap(),
 });
 
 const SENT: OpenAnswer = { is: "sent" };
@@ -209,11 +213,12 @@ export class ChannelDraft {
     return draft;
   }
 
-  /** Keeps the thread `key` true to what its own bot says it works on aside: another bot's state says nothing of it. */
-  #aside(key: string): void {
+  /** Keeps the thread `key` true to what its own bot's state says of it, work aside and the file it writes: another bot's says nothing of it. */
+  #ofState(key: string): void {
     const thread = this.#thread(key);
     const bot = thread?.bot;
     thread?.setAside(bot !== undefined && this.#d.now.working.get(bot)?.has(key) === true);
+    thread?.setStep(bot === undefined ? undefined : this.#d.now.steps.get(bot)?.get(key));
   }
 
   /** Whether a thread of the channel opened with a prompt to `bot`: only a bot of the channel takes back a text of its own. */
@@ -268,7 +273,7 @@ export class ChannelDraft {
         if (m.thread !== undefined) return m.thread;
         this.#ensure(m.key).setRoot(m, ctx);
         // A state of the bot can name the thread before its root is held.
-        this.#aside(m.key);
+        this.#ofState(m.key);
         this.#d.push("timeline", m.position);
         return m.key;
       case "start":
@@ -328,9 +333,14 @@ export class ChannelDraft {
         // Only the threads this state or the one before it names can change.
         const before = d.now.working.get(m.sender) ?? noSet<string>();
         // A removed bot writes no state that would end what its last one names.
-        const working = ctx.goneBots.has(m.sender) ? noSet<string>() : state.working;
+        const gone = ctx.goneBots.has(m.sender);
+        const working = gone ? noSet<string>() : state.working;
         d.put("working", m.sender, working);
-        for (const key of new Set([...before, ...working])) this.#aside(key);
+        const written = d.now.steps.get(m.sender) ?? noMap<string, FileStep>();
+        const steps = gone ? noMap<string, FileStep>() : state.steps;
+        d.put("steps", m.sender, steps);
+        for (const key of new Set([...before, ...working, ...written.keys(), ...steps.keys()]))
+          this.#ofState(key);
       }
       return;
     }

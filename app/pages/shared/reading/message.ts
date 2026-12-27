@@ -2,6 +2,8 @@
  * A message as the screens read it (app data design, 4.1 and 6): the link's view, with its body read once by kind (relay chat module design,
  * 3.7 and 3.8). What the body does not say is `unreadable`, never a throw: the text comes from another device and is checked here as data.
  */
+
+import type { ThreadStep } from "../../../../src/protocol/bot-state.ts";
 import {
   BIND_STATES,
   type BindState,
@@ -370,9 +372,12 @@ function readBind(value: unknown): Bind | undefined {
   };
 }
 
+/** The file a thread's session writes, and since when (the bot's clock). */
+export type FileStep = Readonly<Pick<ThreadStep, "path" | "at">>;
+
 /**
  * A channel's setup and defaults as its bot's kind 8 says them (paged-history design 4.8), read by the protocol's codec (`readState`):
- * a known field that does not read leaves the whole item unread.
+ * a known field that does not read leaves the whole item unread, `steps` apart, whose entries that do not read are left out.
  */
 export interface ChannelState {
   /** The folder and its state; `applied` is no part of a state. */
@@ -380,6 +385,8 @@ export interface ChannelState {
   readonly defaults: SessionChoice;
   /** The threads the bot works on beyond a prompt's own turn, by their key. */
   readonly working: ReadonlySet<string>;
+  /** The threads whose session writes a file now, by their key. */
+  readonly steps: ReadonlyMap<string, FileStep>;
   /** The bot removed the channel's folder (`/unbind`): `bind.folder` is the last one it had, and the bot is not set up here until a `/bind`. */
   readonly unbound: boolean;
   /** The bot found a GitHub remote for the folder, or for a repository in a direct subfolder of a folder in none: the GitHub view shows only then. A bot that does not write the field says no. */
@@ -391,11 +398,14 @@ export interface ChannelState {
 function readChannelState(content: string): ChannelState | undefined {
   const read = readState(content);
   if (!read.ok) return undefined;
-  const { folder, state, defaults, working, unbound, github, repository } = read.value;
+  const { folder, state, defaults, working, steps, unbound, github, repository } = read.value;
   return {
     bind: { folder, state },
     defaults,
     working: new Set(working.map(({ sender, name }) => refKey({ device: sender, name }))),
+    steps: new Map(
+      steps?.map(({ sender, name, path, at }) => [refKey({ device: sender, name }), { path, at }]),
+    ),
     unbound: unbound === true,
     github: github === true,
     repository: repository === true,

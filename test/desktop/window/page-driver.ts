@@ -18,6 +18,7 @@
  *   await page.history("undo");                // Edit > Undo on the page's native history (`webContents.undo`)
  *   await page.until("document.querySelector('h1')?.textContent === 'Fake'");   // inputs are asynchronous
  *   await page.eval<string>("document.title"); // an expression in the page (not statements); its value must be cloneable
+ *   await page.eval("…", 10_000);              // with a limit of its own, in place of the loop's 120 s
  *   await page.text("h1"); await page.style("#send", "color"); // the DOM, and a computed style
  *   await page.calls();                        // what the page asked of `window.host`, in order
  *   await page.close();                        // ends the process; throws if it did not end cleanly
@@ -92,7 +93,8 @@ export interface Page {
   calls(): Promise<Call[]>;
   /** What the driver's window is set to: its own tests read it. */
   settings(): Promise<{ throttling: boolean; windows: number }>;
-  eval<T = unknown>(expression: string): Promise<T>;
+  /** `limitMs` bounds this command alone, in place of the loop's 120 s. */
+  eval<T = unknown>(expression: string, limitMs?: number): Promise<T>;
   /** Polls `expression` in the page until it is truthy; throws with the expression when `ms` pass. */
   until(expression: string, ms?: number): Promise<void>;
   text(selector: string): Promise<string>;
@@ -150,31 +152,21 @@ export interface Page {
 
 /** Starts the driver's process and its window; `pages` is the built folder the scheme serves. */
 export async function openPage(
-  options: {
-    pages?: string;
-    answerMs?: number;
-    /** How long any command may take, in place of the loop's 120 s: the driver's own tests shorten it. */
-    commandMs?: number;
-    binary?: string;
-    switches?: string[];
-  } = {},
+  options: { pages?: string; answerMs?: number; binary?: string; switches?: string[] } = {},
 ): Promise<Page> {
   const run = startScenario({
     name: "page-driver",
     options: { pages: options.pages },
     // `answerMs`: how long a command waits for the page to answer it.
-    params: {
-      preload: fakePreload(),
-      answerMs: options.answerMs ?? 60_000,
-      commandMs: options.commandMs,
-    },
+    params: { preload: fakePreload(), answerMs: options.answerMs ?? 60_000 },
     interactive: true,
     binary: options.binary,
     switches: options.switches,
     limitMs: 600_000, // the whole run, which holds every case of a file
   });
   const { send, ended } = drive(run, "driver");
-  const evaluate = <T>(expression: string) => send<T>("eval", expression);
+  const evaluate = <T>(expression: string, limitMs?: number) =>
+    send<T>("eval", expression, limitMs === undefined ? undefined : limitMs / 1000);
   const first = (selector: string) => `document.querySelector(${literal(selector)})`;
 
   return {

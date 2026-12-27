@@ -264,6 +264,16 @@ export class Previews {
     return kind === "read" ? "failure" : "all";
   }
 
+  /** Whether a call of `name` writes a file and a reply holds it until it ends: no line says it while it runs. */
+  holdsWrite(name: string): boolean {
+    return this.holds(name) && this.kindOf(name) === "write";
+  }
+
+  /** The file a call writes, when its tool is one that writes one; null otherwise. */
+  written(name: string, input: Readonly<Record<string, unknown>>): string | null {
+    return inputText(this.#tools.writes, name, input);
+  }
+
   /** The path a call names, when its tool is one that names a file; null otherwise. */
   file(name: string, input: Readonly<Record<string, unknown>>): string | null {
     return inputText(this.#tools.files, name, input);

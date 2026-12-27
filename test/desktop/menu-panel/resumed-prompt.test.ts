@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { NOTHING_SEEN } from "../../../app/pages/menu-panel/model/checks.ts";
 import { changes, type Held, newest } from "../../../app/pages/menu-panel/model/plan.ts";
 import { BOT, Deck, ONE, type Ref } from "../requests/deck.ts";
 
@@ -16,7 +17,12 @@ function passes(deck: Deck): () => string[] {
       [...old.channels].map(([id, c]) => [id, c.messages.at(-1)?.position ?? 0]),
     );
     const known = { seen: newest(old), heads, raised: new Set<string>(), again: new Set<string>() };
-    const found = changes(old, deck.reading, { ...known, held });
+    const found = changes(old, deck.reading, {
+      ...known,
+      held,
+      checks: NOTHING_SEEN,
+      stated: true,
+    });
     old = deck.reading;
     held = found.held;
     return found.changes.flatMap((c) =>

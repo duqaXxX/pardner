@@ -14,6 +14,10 @@ export interface BotsPresence extends Presence {
   readonly activeBots: ReadonlySet<Hex>;
 }
 
+/** This Mac's own device; none until the list says it. */
+export const thisDevice = (devices: DevicesState | undefined): Hex | undefined =>
+  devices?.rows.find((row) => row.isThisMac)?.id;
+
 /** The person's active bots, in the device list's order: none before the list is read. */
 export const activeBots = (devices: DevicesState | undefined): readonly DeviceRow[] =>
   devices?.rows.filter((row) => row.kind === "bot" && row.active) ?? [];

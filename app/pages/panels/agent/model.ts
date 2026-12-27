@@ -6,6 +6,7 @@
  * comes and asks nothing until it is back.
  */
 import type { LinkStore } from "../../composer/view/hooks.ts";
+import { thisDevice } from "../../shared/presence.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { joined, listenerSet } from "../../shared/store.ts";
 import type { Exchange, PanelWords } from "../exchange/exchange.ts";
@@ -116,7 +117,7 @@ export function createAgentModel({
       served === true &&
       run !== undefined &&
       // The request is written by this device, whose row the link may not have told yet.
-      link.get().devices?.rows.some((row) => row.isThisMac)
+      thisDevice(link.get().devices) !== undefined
     )
       ask(run);
 

@@ -150,9 +150,13 @@ The sections of this page:
 | `SDKAssistantMessage.message.content[].content.source` | `type` | key | translate.ts: resultImages | measured | none |
 | `SDKPartialAssistantMessage.event` | `content_block` | key | translate.ts: contentBlockStart | measured | none |
 | `SDKPartialAssistantMessage.event` | `delta` | key | translate.ts: contentBlockDelta | measured | none |
+| `SDKPartialAssistantMessage.event` | `index` | key | translate.ts: contentBlockStart, contentBlockDelta | measured | none |
 | `SDKPartialAssistantMessage.event` | `message` | key | translate.ts: messageStart | measured | none |
 | `SDKPartialAssistantMessage.event` | `type` | key | translate.ts: kindOf | measured | none |
-| `SDKPartialAssistantMessage.event.content_block` | `type` | key | translate.ts: contentBlockStart | measured | none |
+| `SDKPartialAssistantMessage.event.content_block` | `id` | key | translate.ts: preparingOf | measured | none |
+| `SDKPartialAssistantMessage.event.content_block` | `name` | key | translate.ts: preparingOf | measured | none |
+| `SDKPartialAssistantMessage.event.content_block` | `type` | key | translate.ts: contentBlockStart, preparingOf | measured | none |
+| `SDKPartialAssistantMessage.event.delta` | `partial_json` | key | translate.ts: contentBlockDelta | measured | none |
 | `SDKPartialAssistantMessage.event.delta` | `text` | key | translate.ts: contentBlockDelta | measured | none |
 | `SDKPartialAssistantMessage.event.delta` | `type` | key | translate.ts: contentBlockDelta | measured | none |
 | `SDKPartialAssistantMessage.event.message` | `id` | key | translate.ts: messageStart | measured | P20 |
@@ -191,6 +195,8 @@ The sections of this page:
 | `SDKModelRefusalFallbackMessage.subtype` | `"model_refusal_fallback"` | value | translate.ts: HANDLERS | package | none |
 | `SDKModelRefusalNoFallbackMessage.subtype` | `"model_refusal_no_fallback"` | value | translate.ts: HANDLERS | package | none |
 | `SDKPartialAssistantMessage.event.content_block.type` | `"text"` | value | translate.ts: contentBlockStart | measured | none |
+| `SDKPartialAssistantMessage.event.content_block.type` | `"tool_use"` | value | translate.ts: preparingOf | measured | none |
+| `SDKPartialAssistantMessage.event.delta.type` | `"input_json_delta"` | value | translate.ts: contentBlockDelta | measured | none |
 | `SDKPartialAssistantMessage.event.delta.type` | `"text_delta"` | value | translate.ts: contentBlockDelta | measured | none |
 | `SDKPartialAssistantMessage.event.type` | `"content_block_delta"` | value | translate.ts: HANDLERS | measured | none |
 | `SDKPartialAssistantMessage.event.type` | `"content_block_start"` | value | translate.ts: HANDLERS | measured | none |

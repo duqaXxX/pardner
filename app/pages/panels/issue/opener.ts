@@ -6,6 +6,7 @@
  */
 import type { HostApi } from "../../../host-interface.ts";
 import type { LinkStore } from "../../composer/view/hooks.ts";
+import { thisDevice } from "../../shared/presence.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { joined } from "../../shared/store.ts";
 import { type PanelPlace, samePlace } from "../exchange/exchange.ts";
@@ -45,7 +46,7 @@ export function issueOpener({
   let stopped = false;
 
   function look(): void {
-    const mac = link.get().devices?.rows.find((row) => row.isThisMac)?.id;
+    const mac = thisDevice(link.get().devices);
     if (mac === undefined) return;
     for (const channel of reading.snapshot().reading.channels.values()) {
       for (const [key, { prompt, answer }] of channel.panels) {

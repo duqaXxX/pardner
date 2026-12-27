@@ -82,8 +82,9 @@ sections or to this row.
 
 ### Details
 
-`Notifications`, `Waiting for you`, `Work done` and `Updates` are each `Yes` or `No`, `Yes` by default, stored on this Mac.
-The last three are off while `Notifications` is `No`. `Updates` says whether the [notification of a newer version](desktop-system.md#the-electron-app-notifies-a-newer-version-once-for-each-new-one) is shown. They say which
+`Notifications`, `Waiting for you`, `Work done`, `Checks done` and `Updates` are each `Yes` or `No`, `Yes` by default,
+stored on this Mac. `Checks done` says whether the [end of a thread's checks](desktop-system.md#the-electron-app-notifies-the-end-of-a-threads-checks) is notified.
+The last four are off while `Notifications` is `No`. `Updates` says whether the [notification of a newer version](desktop-system.md#the-electron-app-notifies-a-newer-version-once-for-each-new-one) is shown. They say which
 [notifications](desktop-system.md#the-electron-app-notifies-a-request-that-waits-and-work-that-has-ended) are
 shown. When macOS refused the last one, a line under `Notifications` says
 `macOS does not allow notifications from Pardner: System Settings, Notifications.`; the pane reads this when it shows

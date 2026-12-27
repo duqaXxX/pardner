@@ -150,6 +150,7 @@ test("the channels are the bound ones; a channel's state is its folder, the bind
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
+    steps: [],
     github: false,
     repository: false,
   });
@@ -182,6 +183,7 @@ test("a channel whose folder was removed is still told: the last folder, its che
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
+    steps: [],
     github: false,
     repository: false,
   });
@@ -681,6 +683,7 @@ test("a channel's folder in a trusted repository whose origin is on GitHub tells
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
+    steps: [],
     github: true,
     repository: false,
   });

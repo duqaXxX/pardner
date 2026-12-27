@@ -28,11 +28,11 @@ function rule(selector: string, css = CSS): Record<string, string> {
   return found;
 }
 
-test("the formatting row wraps where its tools do not fit, as the tool row under it does, and keeps its rule underneath", () => {
+test("the formatting row wraps where its tools do not fit, as the buttons under it do, and keeps its rule underneath", () => {
   const row = rule(".pd-formatting");
   assert.equal(row["flex-wrap"], "wrap");
   assert.match(row["border-bottom"] ?? "", /^1px solid/);
-  assert.equal(rule(".pd-composer-tools")["flex-wrap"], "wrap", "the row it follows");
+  assert.equal(rule(".pd-composer-end")["flex-wrap"], "wrap", "the buttons it follows");
 });
 
 test("the formatting row scopes its anchor names, so that with two cards on the page a menu opens under its own button", () => {
@@ -48,6 +48,13 @@ test("the link popover flips to the other side where it would pass the window's 
   assert.match(pop["position-try-fallbacks"] ?? "", /\bflip-inline\b/);
   assert.equal(rule(".pd-settings")["position-try-fallbacks"], undefined, "the base's sides");
   assert.match(rule(":where([popover])", BASE)["position-try-fallbacks"] ?? "", /\bflip-inline\b/);
+});
+
+test("only the iPhone's composer dims a button that cannot be used; the desktop's keeps its contrast", () => {
+  assert.equal(rule(".pd-composer[data-phone] .pd-tool:disabled").opacity, "0.45");
+  assert.equal(rule('.pd-composer[data-phone] .pd-tool[aria-disabled="true"]').opacity, "0.45");
+  assert.equal(rule(".pd-tool:disabled").opacity, undefined);
+  assert.equal(rule(".pd-commands").opacity, undefined);
 });
 
 test("a long bot name breaks inside the list, and a long list scrolls", () => {

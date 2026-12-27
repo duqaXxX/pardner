@@ -153,6 +153,18 @@ export class Session {
     this.put(4, BOT, { markdown }, { re: [BOT, name], inThread: true });
   }
 
+  /** The channel's state as the bot writes it (kind 8), naming `step` as the file the thread writes. */
+  channelState(step?: { path: string; at: number }, aside = false): void {
+    const [sender, name] = this.prompt;
+    this.put(8, BOT, {
+      folder: "/work",
+      state: "usable",
+      defaults: { model: "opus", effort: "high", mode: "normal" },
+      working: aside ? [{ sender: hexOf(sender, 32), name: hexOf(name, 16) }] : [],
+      ...(step && { steps: [{ sender: hexOf(sender, 32), name: hexOf(name, 16), ...step }] }),
+    });
+  }
+
   /** A scheduled run's line, as the bot writes it. */
   run(at = 1_763_999_940_000): void {
     this.put(1, BOT, { say: "run", at, markdown: "Running scheduled task" }, { inThread: true });

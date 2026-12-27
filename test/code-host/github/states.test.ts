@@ -2,13 +2,13 @@
  * `states`, `changesOf` and `commitsHeld` of the GitHub module, over a fake `gh`. The answers in
  * `test/fixtures/github/` have the shape GitHub gave on 2026-12-27 (gh 2.107.0), every name, number
  * and text replaced: data beside errors and exit 1 when some item is not there. The pages of checks
- * and of commits, and `oid`, `baseRefName` and `endCursor` in the fixture, are written to GitHub's
- * published schema (docs.github.com/public/fpt/schema.docs.graphql, read 2026-12-27).
+ * and of commits, and `oid`, `baseRefName`, `endCursor`, `completedAt` and `event` in the fixture, are
+ * written to GitHub's published schema (docs.github.com/public/fpt/schema.docs.graphql, read 2026-12-27).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { systemClock } from "../../../src/clock.ts";
 import { githubHost } from "../../../src/code-host/github/module.ts";
 import type { HostRun, ItemRef, Place } from "../../../src/code-host/seam.ts";
@@ -129,7 +129,13 @@ test("states leaves out what GitHub does not know and keeps the others", async (
         state: "merged",
         head: "a".repeat(40),
         base: "main",
-        checks: { failing: 0, pending: 0, passed: 2, all: 2 },
+        checks: {
+          failing: 0,
+          pending: 0,
+          passed: 2,
+          all: 2,
+          endedAt: Date.parse("2026-12-23T17:17:33Z"),
+        },
         reviewDecision: "APPROVED",
         approvals: 1,
       },
@@ -234,39 +240,39 @@ test("a state leaves out what GitHub does not say, and no checks count as none",
   });
 });
 
-/** One page of the checks of a change request at `oid`; `after` when there are more, from that cursor. */
-const checksPage = (names: readonly string[], after?: string, oid = "b".repeat(40)) => ({
-  nodes: [
-    {
-      commit: {
-        oid,
-        statusCheckRollup: {
-          contexts: {
-            nodes: names.map((name) => ({
-              __typename: "CheckRun",
-              name,
-              status: "COMPLETED",
-              conclusion: "SUCCESS",
-              startedAt: "2026-12-23T17:00:00Z",
-            })),
-            pageInfo: { hasNextPage: after !== undefined, endCursor: after ?? null },
-          },
-        },
-      },
-    },
-  ],
+const checkRun = (name: string, completedAt?: string | null, more: object = {}) => ({
+  __typename: "CheckRun",
+  name,
+  status: "COMPLETED",
+  conclusion: "SUCCESS",
+  startedAt: "2026-12-23T17:00:00Z",
+  completedAt,
+  ...more,
 });
+const statusContext = (context: string, createdAt?: string, state = "SUCCESS") => ({
+  __typename: "StatusContext",
+  context,
+  state,
+  createdAt,
+});
+/** One page of the checks of a change request at `oid`; `after` when there are more, from that cursor. */
+const checksPage = (nodes: readonly object[], after?: string, oid = "b".repeat(40)) => {
+  const pageInfo = { hasNextPage: after !== undefined, endCursor: after ?? null };
+  return { nodes: [{ commit: { oid, statusCheckRollup: { contexts: { nodes, pageInfo } } } }] };
+};
 /** The answer to a second page of checks of change request 14. */
 const secondPage = (commits: unknown, errors?: unknown): string =>
   JSON.stringify({ data: { r0: { c14: { commits } } }, ...(errors ? { errors } : {}) });
-const HUNDRED = Array.from({ length: 100 }, (_, at) => `check ${at}`);
+const hundred = (completedAt?: string) =>
+  Array.from({ length: 100 }, (_, at) => checkRun(`check ${at}`, completedAt));
+const HUNDRED = hundred();
 
 test("checks past the first hundred are read with a second page", async (t) => {
   const gh = fakeGh(t, {
     "api graphql": {
       stdout: oneChange({ commits: checksPage(HUNDRED, "cur=1") }),
       // A check run again stands on both pages, and counts once.
-      next: [{ stdout: secondPage(checksPage(["check 0", "check 100"])) }],
+      next: [{ stdout: secondPage(checksPage([checkRun("check 0"), checkRun("check 100")])) }],
     },
   });
   const found = await host.states([change(14)], run());
@@ -293,8 +299,8 @@ test("one second page is asked for all the change requests that need it", async 
         {
           stdout: JSON.stringify({
             data: {
-              r0: { c14: { commits: checksPage(["a", "b"]) } },
-              r1: { c14: { commits: checksPage(["a"]) } },
+              r0: { c14: { commits: checksPage([checkRun("a"), checkRun("b")]) } },
+              r1: { c14: { commits: checksPage([checkRun("a")]) } },
             },
           }),
         },
@@ -314,6 +320,121 @@ test("one second page is asked for all the change requests that need it", async 
   assert.equal(gh.calls().length, 2);
 });
 
+test("the end of checks past the first hundred counts the second page", async (t) => {
+  const first = oneChange({ commits: checksPage(hundred("2026-12-23T17:05:00Z"), "x") });
+  const gh = fakeGh(t);
+  for (const [completedAt, endedAt] of [
+    ["2026-12-23T18:00:00Z", Date.parse("2026-12-23T18:00:00Z")],
+    ["2026-12-23T17:01:00Z", Date.parse("2026-12-23T17:05:00Z")],
+    [undefined, undefined],
+  ] as const) {
+    const stdout = secondPage(checksPage([checkRun("last", completedAt)]));
+    gh.behave({ "api graphql": { stdout: first, next: [{ stdout }] } });
+    const found = await host.states([change(14)], run());
+    assert.ok("ok" in found);
+    assert.equal(found.ok[0]?.checks?.all, 101);
+    assert.equal(found.ok[0]?.checks?.endedAt, endedAt, completedAt);
+  }
+  // Both pages ask for the time.
+  for (const { args } of gh.calls()) {
+    assert.match(fieldsOf(args).query ?? "", /on CheckRun\{[^{]*completedAt/);
+    assert.match(fieldsOf(args).query ?? "", /workflowRun\{event workflow\{name\}\}/);
+  }
+});
+
+/** The checks read of change request 14 when its head has `nodes`. */
+async function checksRead(t: TestContext, nodes: readonly object[]) {
+  fakeGh(t, { "api graphql": { stdout: oneChange({ commits: checksPage(nodes) }) } });
+  const found = await host.states([change(14)], run());
+  assert.ok("ok" in found);
+  const checks = found.ok[0]?.checks;
+  assert.ok(checks);
+  return checks;
+}
+
+const AT_FIVE = "2026-12-23T17:05:00Z";
+const AT_SIX = "2026-12-23T18:00:00Z";
+
+for (const [why, nodes, newest] of [
+  ["a check run ends last", [checkRun("a", AT_SIX), statusContext("s", AT_FIVE)], AT_SIX],
+  ["a status context ends last", [checkRun("a", AT_FIVE), statusContext("s", AT_SIX)], AT_SIX],
+  [
+    "a failed and a skipped run end too",
+    [
+      checkRun("a", AT_FIVE, { conclusion: "FAILURE" }),
+      checkRun("b", AT_SIX, { conclusion: "SKIPPED" }),
+    ],
+    AT_SIX,
+  ],
+  [
+    "a run that was run again says nothing",
+    [
+      checkRun("a", AT_SIX, { startedAt: "2026-12-23T16:00:00Z" }),
+      checkRun("a", AT_FIVE),
+      checkRun("b", null, { startedAt: "2026-12-23T16:00:00Z" }),
+      checkRun("b", AT_FIVE),
+    ],
+    AT_FIVE,
+  ],
+] as const) {
+  test(`the end of a head's checks is the newest of their times: ${why}`, async (t) => {
+    assert.equal((await checksRead(t, nodes)).endedAt, Date.parse(newest));
+  });
+}
+
+for (const [why, nodes] of [
+  ["a run is pending", [checkRun("a", AT_FIVE), checkRun("b", null, { status: "IN_PROGRESS" })]],
+  ["a status is pending", [checkRun("a", AT_FIVE), statusContext("s", AT_SIX, "PENDING")]],
+  ["a run has a null time", [checkRun("a", AT_FIVE), checkRun("b", null)]],
+  ["a run has no time", [checkRun("a", AT_FIVE), checkRun("b")]],
+  ["a status has no time", [checkRun("a", AT_FIVE), statusContext("s")]],
+  ["a time does not parse", [checkRun("a", AT_FIVE), checkRun("b", "soon")]],
+  ["a time is before 1970", [checkRun("a", AT_FIVE), checkRun("b", "0001-01-01T00:00:00Z")]],
+  ["there are no checks", []],
+] as const) {
+  test(`the end of a head's checks is left out when ${why}`, async (t) => {
+    const checks = await checksRead(t, nodes);
+    assert.equal(checks.all, nodes.length);
+    assert.equal("endedAt" in checks, false);
+  });
+}
+
+/** A check run of the workflow `CI`, started by `event`. */
+const ranOn = (event: string, more: object = {}) =>
+  checkRun("build", AT_FIVE, {
+    checkSuite: { workflowRun: { event, workflow: { name: "CI" } } },
+    ...more,
+  });
+const PUSH_FAILED = ranOn("push", { conclusion: "FAILURE", startedAt: "2026-12-23T16:00:00Z" });
+
+test("a workflow's runs of two events are two checks, as gh keeps them", async (t) => {
+  const passed = await checksRead(t, [PUSH_FAILED, ranOn("pull_request")]);
+  assert.deepEqual(passed, {
+    failing: 1,
+    pending: 0,
+    passed: 1,
+    all: 2,
+    endedAt: Date.parse(AT_FIVE),
+  });
+});
+
+test("a pending run of one event is not hidden by a later one of another", async (t) => {
+  const running = ranOn("push", { status: "IN_PROGRESS", startedAt: "2026-12-23T16:00:00Z" });
+  const checks = await checksRead(t, [running, ranOn("pull_request")]);
+  assert.deepEqual(checks, { failing: 0, pending: 1, passed: 1, all: 2 });
+});
+
+test("a run of the same event again is one check", async (t) => {
+  const checks = await checksRead(t, [PUSH_FAILED, ranOn("push")]);
+  assert.deepEqual(checks, {
+    failing: 0,
+    pending: 0,
+    passed: 1,
+    all: 1,
+    endedAt: Date.parse(AT_FIVE),
+  });
+});
+
 test("checks not all read leave the counts out, not wrong", async (t) => {
   const gh = fakeGh(t);
   const first = oneChange({ commits: checksPage(HUNDRED, "x") });
@@ -325,7 +446,7 @@ test("checks not all read leave the counts out, not wrong", async (t) => {
     [
       "a push between the two pages",
       first,
-      { stdout: secondPage(checksPage(["a"], undefined, "c".repeat(40))) },
+      { stdout: secondPage(checksPage([checkRun("a")], undefined, "c".repeat(40))) },
     ],
     ["no cursor", oneChange({ commits: checksPage(HUNDRED, "") }), { stdout: first }],
   ] as const) {

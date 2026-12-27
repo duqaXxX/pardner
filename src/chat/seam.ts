@@ -231,11 +231,15 @@ export interface DoneItem {
   readonly url?: string;
   /** A change request the thread opened, or that holds one of its commits. */
   readonly own?: true;
+  /** A change request's head commit, as the host last said. */
+  readonly head?: string;
   readonly checks?: {
     readonly failing: number;
     readonly pending: number;
     readonly passed: number;
     readonly all: number;
+    /** When the newest of them ended, in milliseconds; absent while one runs or the host says no time. */
+    readonly endedAt?: number;
   };
   readonly review?: string;
   readonly approvals?: number;
@@ -1064,6 +1068,12 @@ export interface BotUsage {
   readonly cost?: number | undefined;
 }
 
+/** The file a thread writes now, and since when: when the call was prepared or, for one that was not, started (milliseconds since the epoch). */
+export interface WrittenFile {
+  readonly path: string;
+  readonly at: number;
+}
+
 /** One channel with a record (bound, or with its folder removed) as the bot tells its app. */
 export interface BotChannelState {
   /** The folder as stored; the last one when `unbound`. */
@@ -1086,6 +1096,11 @@ export interface BotChannelState {
   readonly defaults: ChannelDefaults;
   /** The threads (`ThreadRef.thread`) the agent works in beyond a prompt's own turn: a background task lives, a turn it started itself runs, or a task's end waits for the turn that reports it. */
   readonly working: readonly string[];
+  /**
+   * The threads that write a file now: `thread` (`ThreadRef.thread`), the file and since when, in milliseconds since the epoch.
+   * For a call no line of the reply says until it ends.
+   */
+  readonly steps: readonly (WrittenFile & { readonly thread: string })[];
 }
 
 /** What the core gives a chat that tells its app the bot's state. */

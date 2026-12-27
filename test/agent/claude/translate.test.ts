@@ -2236,3 +2236,123 @@ test("a call before any init is worded by the name as written", () => {
   );
   assert.equal(event?.verb, "claude_ai_Example_Docs - batch (MCP)");
 });
+
+// A call being prepared: the file a call writes, as the model writes its input (`edit-write.jsonl`, Claude Code 2.1.286).
+
+test("a call that writes a file is told while its input is written, as soon as the path is whole", () => {
+  const told = perRecord("edit-write").flatMap((group, index) =>
+    of(group, "call_preparing").map((event) => ({ index, ...event })),
+  );
+  const call = (index: number, callId: string, toolName: string, file: string) => ({
+    index,
+    type: "call_preparing",
+    callId,
+    toolName,
+    path: `${PROJECT}/${file}`,
+  });
+  // Each at the delta that closes the path's string, before the call's own record (51, 133, 171 and 209). The Read between
+  // them writes no file.
+  assert.deepEqual(told, [
+    call(36, "toolu_01LNsPBgUNiNWFnk216PQs6q", "Write", "new.txt"),
+    call(123, "toolu_01UGwcwQUu5z8LDz4ucFDRL4", "Edit", "notes.txt"),
+    call(162, "toolu_01G23oPQ4Pz1p1Srsji7xLzs", "Edit", "notes.txt"),
+    call(201, "toolu_01TQ1b4tnjwrCYfjLJguyfGF", "Write", "notes.txt"),
+  ]);
+});
+
+/**
+ * The events of a call of `edit-write.jsonl`'s first block (record 27) under the tool `name`, its input streamed as `chunks`
+ * in deltas of the recorded shape (record 28). `parent` is the call of a subagent's stream.
+ */
+function prepared(
+  chunks: readonly string[],
+  name = "Write",
+  parent: string | null = null,
+): SessionEvent[] {
+  const translator = new Translator();
+  const start = record("edit-write", 27);
+  const delta = record("edit-write", 28);
+  const inner = start.event as JsonObject;
+  const piece = delta.event as JsonObject;
+  return [
+    {
+      ...start,
+      parent_tool_use_id: parent,
+      event: { ...inner, content_block: { ...(inner.content_block as JsonObject), name } },
+    },
+    ...chunks.map((partial_json) => ({
+      ...delta,
+      parent_tool_use_id: parent,
+      event: { ...piece, delta: { type: "input_json_delta", partial_json } },
+    })),
+  ].flatMap((one) => translator.translate(one));
+}
+
+const pathsOf = (all: readonly SessionEvent[]) => of(all, "call_preparing").map((e) => e.path);
+
+test("the path is read past the finished values of other keys, however the input is cut, once", () => {
+  const input = JSON.stringify({
+    replace_all: false,
+    count: -1.5e3,
+    none: null,
+    note: 'a "quoted" word, a } and a ]',
+    nested: { list: ["]", { "}": "{" }] },
+    file_path: '/tmp/My Notes/caf\u00e9 "1".txt',
+    content: "x",
+  });
+  const wanted = ['/tmp/My Notes/caf\u00e9 "1".txt'];
+  assert.deepEqual(pathsOf(prepared([input])), wanted, "whole");
+  assert.deepEqual(pathsOf(prepared([...input])), wanted, "a character a delta");
+  // An escape cut in two, as `\u00e9` written by its code.
+  assert.deepEqual(pathsOf(prepared(['{"file_path":"/a/\\', "u00", 'e9.txt"', "}"])), [
+    "/a/\u00e9.txt",
+  ]);
+  assert.deepEqual(pathsOf(prepared(['{ "file_path" : "/a" ', ', "content": "b" }', ""])), ["/a"]);
+});
+
+test("a NotebookEdit's path is its notebook's, and a tool that writes no file is not told", () => {
+  assert.deepEqual(pathsOf(prepared(['{"notebook_path":"/a.ipynb"}'], "NotebookEdit")), [
+    "/a.ipynb",
+  ]);
+  for (const name of ["Read", "Bash", "Agent", "mcp__files__write"])
+    assert.deepEqual(prepared(['{"file_path":"/a.txt"}'], name), [], name);
+});
+
+test("an input with no path as text, or with a value longer than a path before it, tells nothing", () => {
+  const long = "x".repeat(5_000);
+  const cases: Record<string, readonly string[]> = {
+    "a long text first": [JSON.stringify({ content: long, file_path: "/a" })],
+    "a long text first, piece by piece": ['{"content":"', long, '","file_path":"/a"}'],
+    "a long list first": [JSON.stringify({ edits: [long], file_path: "/a" })],
+    "a long path": [JSON.stringify({ file_path: `/${long}` })],
+    "an empty path": ['{"file_path":""}'],
+    "a blank path": ['{"file_path":"  "}'],
+    "a path that is no text": ['{"file_path":7}'],
+    "no path": ['{"content":"a"}'],
+    "no object": ['["/a"]'],
+    "a broken escape": ['{"file_path":"\\x"}'],
+  };
+  for (const [name, chunks] of Object.entries(cases)) assert.deepEqual(prepared(chunks), [], name);
+  // The longest path a system takes is read.
+  const path = `/${"x".repeat(4_000)}`;
+  assert.deepEqual(pathsOf(prepared([JSON.stringify({ file_path: path })])), [path]);
+});
+
+test("a subagent's stream prepares no call of the session's", () => {
+  assert.deepEqual(prepared(['{"file_path":"/a"}'], "Write", "toolu_parent"), []);
+});
+
+test("a turn cut mid-input tells no call, and nothing of its input joins the next message", () => {
+  // The Write of `new.txt` cut before the delta that closes its path (record 36).
+  const cut = (...after: readonly number[]) => {
+    const translator = new Translator();
+    return [3, 27, 28, 29, 30, 31, 32, 33, 34, 35, ...after].flatMap((index) =>
+      of(translator.translate(record("edit-write", index)), "call_preparing"),
+    );
+  };
+  assert.deepEqual(cut(), []);
+  assert.deepEqual(cut(36).length, 1, "the same records, not cut");
+  assert.deepEqual(cut(57, 36), [], "another message started");
+  assert.deepEqual(cut(230, 36), [], "the turn ended");
+  assert.deepEqual(cut(66, 36), [], "another block started");
+});

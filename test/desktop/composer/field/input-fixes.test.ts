@@ -362,31 +362,25 @@ test("a drop is a copy where the source allows it, else a move, else nothing", (
 
 // ---- row 7: the suggestion wraps within the field, two lines at most
 
-test("the suggestion's rule wraps, holds two lines of 20 pixels, and is a block beside the label's float, not a float of its own", () => {
+test("the iPhone's suggestion rule wraps, holds two lines of 20 pixels, and is beside the label's float, not a float of its own", () => {
   const css = readFileSync(
-    join(
-      import.meta.dirname,
-      "..",
-      "..",
-      "..",
-      "..",
-      "app",
-      "pages",
-      "composer",
-      "field",
-      "chips.css",
-    ),
+    join(import.meta.dirname, "..", "..", "..", "..", "app", "pages", "phone", "phone.css"),
     "utf8",
   );
-  const rule = /\.pd-field\.blank\[data-suggestion\]::before\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  const declared = (of: string) =>
+    new RegExp(`\\.phone-composer \\.pd-field\\.blank${of}::before\\s*\\{([^}]*)\\}`).exec(
+      css,
+    )?.[1] ?? "";
+  const rule = declared("\\[data-suggestion\\]");
   assert.ok(rule.length > 0, "the suggestion's rule exists");
-  assert.match(rule, /white-space:\s*normal/);
+  // The empty field's rule makes its words wrap, the guess among them.
+  assert.match(declared(""), /white-space:\s*normal/);
   assert.doesNotMatch(rule, /nowrap/);
   assert.match(rule, /max-width:\s*100%/);
   assert.match(rule, /(^|[\s;{])height:\s*40px/);
   assert.doesNotMatch(rule, /height:\s*auto/);
   assert.match(rule, /overflow:\s*hidden/);
   // A float is as wide as the field allows, so beside the label it would drop below it; a block with its own context takes the room left.
+  // The block is the field's own rule (`chips.css`).
   assert.match(rule, /float:\s*none/);
-  assert.match(rule, /display:\s*block/);
 });

@@ -30,15 +30,18 @@
   display: none;
 }
 
-/* The band reaches 8 above and below the message, and its margin takes that room back, so that it moves nothing. */
-.pd-block {
+/* The band reaches 8 above and below the message, and its margin takes that room back, so that it moves nothing. The desktop's rows
+   on their way are spaced by it too, so that nothing moves when they arrive. */
+.pd-block,
+.pd-pending[data-band] {
   min-width: 0;
   margin: calc(-1 * var(--space-gap)) 0;
   padding: var(--space-gap) var(--space-margin);
 }
 
 /* A joined message stands 4 under the one above, which is as far as its band reaches. */
-.pd-block[data-joins] {
+.pd-block[data-joins],
+.pd-pending[data-band][data-joins] {
   margin-top: calc(-1 * var(--space-message-gap));
   padding-top: var(--space-group-gap);
 }

@@ -143,8 +143,14 @@ export class Deck {
     this.send(1, channel, BOT, { say: "task", task }, seconds, { re: root, thread: root });
   }
 
-  /** The channel's state as `bot` writes it (kind 8), naming `roots` as the threads it works on aside. */
-  working(roots: readonly Ref[], channel: number, seconds: number, bot = BOT): Ref {
+  /** The channel's state as `bot` writes it (kind 8), naming `roots` as the threads it works on aside and `steps` as the files they write. */
+  working(
+    roots: readonly Ref[],
+    channel: number,
+    seconds: number,
+    bot = BOT,
+    steps: readonly { root: Ref; path: string; at: number }[] = [],
+  ): Ref {
     return this.send(
       8,
       channel,
@@ -157,6 +163,14 @@ export class Deck {
           sender: hexOf(sender, 32),
           name: hexOf(name, 16),
         })),
+        ...(steps.length > 0 && {
+          steps: steps.map(({ root: [sender, name], path, at }) => ({
+            sender: hexOf(sender, 32),
+            name: hexOf(name, 16),
+            path,
+            at,
+          })),
+        }),
       },
       seconds,
     );

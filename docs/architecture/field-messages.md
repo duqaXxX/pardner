@@ -53,7 +53,8 @@ or whose read or write fails, is tried again at the next start.
 
 The app's link (`AppLink`, with the rules of `src/protocol/paging.ts`) tells a field message by its
 header, opened or not. A field message is a message of its thread: whatever asks or keeps the thread
-asks or keeps it, and it takes none of a page's 100 places.
+asks or keeps it, and it takes none of a page's 100 places. A channel's state (kind 8) takes none either: the
+start set brings each bot's newest.
 
 The link tags each field message it hands to the page with its slot and the kind of its sender's
 device. The page's reading (`ThreadDraft.takeField`) takes the three bot slots from the thread's
@@ -99,7 +100,10 @@ depth, and a known one that does not read refuses the whole value, session line 
 | `stale` | Present while the host refuses reads, with `at`, the time of the last one that gave the repository's items, when known |
 | `commits` | Each with `sha`, `time`, `subject`, `branch`, `pushed: true` and `change`, the number of its change request |
 | `items` | Each with `kind` (`change` or `issue`), `number`, `did`, `state` (`open`, `closed` or `merged`), `title` and `url` |
-| `items`, a change request's also | `own: true` for one the thread opened or that holds one of its commits, `checks` (`failing`, `pending`, `passed`, `all`), `review`, `approvals` |
+| `items`, a change request's also | `own: true` for one the thread opened or that holds one of its commits, `head` (its head commit, which the app uses to [notify the end of its checks](../features/desktop-system.md#the-electron-app-notifies-the-end-of-a-threads-checks) once for each outcome), `checks` (`failing`, `pending`, `passed`, `all`, `endedAt`), `review`, `approvals` |
+
+`endedAt` of `checks` is when the newest of the head's checks ended. It is absent while one is pending, or
+when a time is not said.
 
 Times are in milliseconds. `did`, `state` and `review` are read as text, so that a later bot can add
 a word to them. The desktop app draws the value in the thread's

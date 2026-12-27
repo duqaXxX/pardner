@@ -15,7 +15,7 @@ import { png } from "../../support/png.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { BOT, keyOf } from "../rows/session.ts";
-import { enter } from "../window/components.ts";
+import { computed, enter } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { GALLERY_HOSTILE } from "../window/pages/gallery-texts.ts";
 import { testPages } from "../window/pages.ts";
@@ -68,6 +68,24 @@ interface Look {
 const CARD = ".pd-composer-card";
 const SEND = '[aria-label="Send"]';
 const tool = (label: string) => `.pd-composer-tools [aria-label="${label}"]`;
+/** The buttons of the row, in order, without the entries of `+`'s menu or the popovers'. */
+const rowButtons = () =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll(".pd-composer-tools [aria-label]")].filter((e) => !e.closest("[popover]") && !e.closest(".pd-composer-field") && !e.matches('[role="toolbar"], [popover]')).map((e) => e.getAttribute("aria-label"))`,
+  );
+const MENU = ".pd-add-menu";
+const MENU_OPEN = `document.querySelector("${MENU}")?.matches(":popover-open") === true`;
+/** Opens `+`'s menu by a click and waits for its first entry to have the keyboard. */
+async function openAdd() {
+  await page.click(tool("Add"));
+  await page.until(`${MENU_OPEN} && document.activeElement?.closest("${MENU}") !== null`);
+}
+/** A press of `+`'s menu entry named `label`. */
+async function choose(label: string) {
+  await openAdd();
+  await page.click(`${MENU} [aria-label="${label}"]`);
+  await page.until(`!(${MENU_OPEN})`);
+}
 const exists = (selector: string) =>
   page.eval<boolean>(`document.querySelector(${literal(selector)}) !== null`);
 const disabled = (selector: string) =>
@@ -160,67 +178,62 @@ test("the card is drawn around a field's host that React leaves alone, and the s
   assert.deepEqual(await problems(), []);
 });
 
-test("the tools are 28 by 28, the send button 38 by 30, and each says what it is", async () => {
+test("the tools are 28 by 28, the send button 38 by 30, and each says what it is; the key that sends is Send's tooltip", async () => {
   await show({ thread: true, expand: true });
   const size = (selector: string) =>
     page.eval<number[]>(
       `((r) => [Math.round(r.width), Math.round(r.height)])(document.querySelector(${literal(selector)}).getBoundingClientRect())`,
     );
-  for (const label of ["Attach a file", "Formatting", "Emoji", "Mention a bot", "Session settings"])
+  for (const label of ["Add", "Formatting", "Mention a bot", "Session settings"])
     assert.deepEqual(await size(tool(label)), [28, 28], label);
   assert.deepEqual(await size(SEND), [38, 30]);
-  assert.deepEqual(
-    await page.eval(
-      `[...document.querySelectorAll(".pd-composer-tools [aria-label]")].map((e) => e.getAttribute("aria-label"))`,
-    ),
-    [
-      "Attach a file",
-      "Formatting",
-      "Emoji",
-      "Mention a bot",
-      "Record a video",
-      "Record an audio message",
-      "Commands",
-      "Session settings",
-      "Write in a window (⌃G)",
-      "Send",
-    ],
-  );
-  assert.equal(await page.text(".pd-composer-hint"), "Return to send");
+  assert.deepEqual(await rowButtons(), [
+    "Add",
+    "Formatting",
+    "Mention a bot",
+    "Commands",
+    "Session settings",
+    "Send",
+  ]);
+  assert.equal(await exists(".pd-composer-hint"), false);
+  assert.equal(await page.eval(`document.querySelector(${literal(SEND)}).title`), "Return to send");
 });
 
-test("the card shows every tool at rest, in a thread and in a channel", async () => {
+test("the card shows every button at rest, in a thread and in a channel", async () => {
   for (const thread of [true, false]) {
     await show({ thread });
     assert.equal(await page.eval(`document.activeElement === document.body`), true, "no focus");
     assert.deepEqual(
       await page.eval(
-        `[...document.querySelectorAll(".pd-composer-tools > :not(.pd-composer-end)")].map((e) => getComputedStyle(e).display === "none")`,
+        `[...document.querySelectorAll(".pd-composer-tools button")].filter((e) => !e.closest("[popover]")).map((e) => e.getBoundingClientRect().width > 0)`,
       ),
-      Array(7).fill(false),
+      Array(thread ? 6 : 5).fill(true),
       `thread ${thread}`,
     );
   }
 });
 
 test("an enabled tool shows the pointing hand and a disabled one the arrow, a tool not there yet says why", async () => {
-  await show();
-  assert.equal(await page.style(tool("Attach a file"), "cursor"), "pointer");
-  assert.equal(await page.style(tool("Emoji"), "cursor"), "pointer");
+  await show({ expand: true });
+  assert.equal(await page.style(tool("Add"), "cursor"), "pointer");
   assert.equal(await page.style(tool("Formatting"), "cursor"), "pointer");
-  assert.equal(await page.style(tool("Record a video"), "cursor"), "default");
-  assert.equal(
-    await page.eval(`document.querySelector(${literal(tool("Record a video"))}).title`),
-    "Video messages are not available yet",
-  );
-  assert.equal(
-    await page.eval(`document.querySelector(${literal(tool("Record an audio message"))}).title`),
-    "Audio messages are not available yet",
-  );
+  await openAdd();
+  for (const label of ["Attach a file", "Emoji", "Write in a window (⌃G)"])
+    assert.equal(await page.style(`${MENU} [aria-label="${label}"]`, "cursor"), "pointer", label);
+  for (const [label, why] of [
+    ["Record a video", "Video messages are not available yet"],
+    ["Record an audio message", "Audio messages are not available yet"],
+  ] as const) {
+    const entry = `${MENU} [aria-label="${label}"]`;
+    assert.equal(await page.style(entry, "cursor"), "default", label);
+    assert.equal(await page.eval(`document.querySelector(${literal(entry)}).title`), why);
+  }
+  await page.press("Escape");
   assert.equal(
     await page.eval(`document.querySelector('.pd-commands').title`),
     "The list of commands is not available yet",
   );
+  assert.equal(await page.style(".pd-commands", "cursor"), "default");
   assert.equal(await page.style(SEND, "cursor"), "default", "Send is off with nothing to send");
   await edit("hello");
   await page.until(`document.querySelector(${literal(SEND)}).disabled === false`);
@@ -239,14 +252,60 @@ test("a thread's @ is plain text: the mention tool says so", async () => {
   assert.deepEqual(await page.eval(`globalThis.__tools`), ["mention"]);
 });
 
-test("a tool of the field's part and the expand button call what they were given; the emoji panel is the host's", async () => {
+test("the entries of `+` call what they were given; the emoji panel is the host's; a tool not there yet does nothing", async () => {
   await show({ expand: true });
-  await page.click(tool("Attach a file"));
+  await choose("Attach a file");
   await page.click(tool("Formatting"));
-  await page.click(tool("Write in a window (⌃G)"));
+  await choose("Write in a window (⌃G)");
   assert.deepEqual(await page.eval(`globalThis.__tools`), ["attach", "expand"]);
-  await page.click(tool("Emoji"));
+  await choose("Emoji");
   await called("showEmoji");
+  await openAdd();
+  await page.click(`${MENU} [aria-label="Record a video"]`);
+  await frames(page);
+  assert.equal(await page.eval(MENU_OPEN), true, "an entry that is off leaves the menu open");
+  assert.deepEqual(await page.eval(`globalThis.__tools`), ["attach", "expand"]);
+});
+
+test("`+` opens its menu over itself from the keyboard: the arrows, Home and End move, Escape closes and gives the focus back", async () => {
+  await show({ expand: true });
+  const names = () => texts(`${MENU} [role="menuitem"]`);
+  const at = () => page.eval<string>(`document.activeElement.getAttribute("aria-label")`);
+  await page.eval(`document.querySelector(${literal(tool("Add"))}).focus()`);
+  await enter(page);
+  await page.until(`${MENU_OPEN} && document.activeElement?.closest("${MENU}") !== null`);
+  assert.deepEqual(await names(), [
+    "Attach a file",
+    "Emoji",
+    "Record a video",
+    "Record an audio message",
+    "Write in a window⌃G",
+  ]);
+  assert.equal(await at(), "Attach a file");
+  await page.press("Down");
+  assert.equal(await at(), "Emoji");
+  await page.press("End");
+  assert.equal(await at(), "Write in a window (⌃G)");
+  await page.press("Down");
+  assert.equal(await at(), "Attach a file", "it goes round");
+  await page.press("Up");
+  assert.equal(await at(), "Write in a window (⌃G)");
+  await page.press("Home");
+  assert.equal(await at(), "Attach a file");
+  const [menu, button] = await page.eval<{ left: number; bottom: number; top: number }[]>(
+    `[${literal(MENU)}, ${literal(tool("Add"))}].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom }; })`,
+  );
+  assert.ok((menu?.bottom ?? 0) <= (button?.top ?? 0), "over its button");
+  assert.ok(Math.abs((menu?.left ?? 0) - (button?.left ?? 99)) < 2, "from its left side");
+  await page.press("Escape");
+  await page.until(`!(${MENU_OPEN})`);
+  assert.equal(await at(), "Add");
+  assert.equal((await calls(page, "showEmoji")).length, 0);
+  // Return on an entry chooses it.
+  await enter(page);
+  await page.until(`${MENU_OPEN} && document.activeElement?.closest("${MENU}") !== null`);
+  await enter(page);
+  await page.until(`globalThis.__tools.includes("attach")`);
 });
 
 // MARK: send
@@ -343,9 +402,7 @@ test("a composer that is not ready says why, is dimmed, and offers nothing but i
   await show({ unread: true, expand: true });
   assert.equal(await page.text(".pd-composer-line"), "Reading your devices…");
   assert.equal(await page.style(".pd-composer-body", "opacity"), "0.5");
-  assert.equal(await disabled(tool("Attach a file")), true);
-  assert.equal(await disabled(tool("Emoji")), true);
-  assert.equal(await disabled(tool("Write in a window (⌃G)")), true);
+  assert.equal(await disabled(tool("Add")), true, "its menu cannot open");
   await edit("hello");
   await frames(page);
   assert.equal(await disabled(SEND), true);
@@ -640,30 +697,284 @@ test("a hostile text and a hostile line stay text: no element, no script, no pic
   assert.deepEqual(await problems(), []);
 });
 
-// MARK: the row of tools gives up its hint, then its word, and never a button
+// MARK: the row of tools gives up a word, and never a button
 
-test("the hint goes first, then the Commands button's word; the row never overflows and the buttons stay", async () => {
+test("where the row is narrow the Commands button gives up its word; the row never overflows and the buttons stay", async () => {
   const fits = () =>
     page.eval<boolean>(
       `((row) => row.scrollWidth <= row.clientWidth)(document.querySelector(".pd-composer-tools"))`,
     );
-  for (const [width, hint, word] of [
-    [760, "block", "inline"],
-    [560, "none", "inline"],
-    [460, "none", "none"],
-    [420, "none", "none"],
-    [320, "none", "none"],
+  for (const [width, word] of [
+    [760, true],
+    [560, true],
+    [460, false],
+    [420, false],
+    [320, false],
   ] as const) {
     await show({ thread: true, width, expand: true });
-    assert.equal(await page.style(".pd-composer-hint", "display"), hint, `hint at ${width}`);
-    assert.notEqual(
-      (await page.style(".pd-commands-word", "display")) === "none",
-      word === "inline",
+    assert.equal(
+      (await page.style(".pd-commands-word", "display")) !== "none",
+      word,
       `word at ${width}`,
     );
     assert.equal(await fits(), true, `no overflow at ${width}`);
     assert.equal(await exists(SEND), true);
   }
+});
+
+// MARK: one line while empty, grown with the text (issue 618, decision 13)
+
+/** The boxes of the card and of what stands in its row. */
+const boxes = () =>
+  page.eval<
+    Record<
+      "card" | "add" | "field" | "end" | "send",
+      { left: number; right: number; top: number; bottom: number; width: number; height: number }
+    >
+  >(`(() => {
+    const box = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+    return { card: box(".pd-composer-card"), add: box(${literal(tool("Add"))}), field: box(".pd-composer-field"), end: box(".pd-composer-end"), send: box(${literal(SEND)}) };
+  })()`);
+const grown = () => exists(".pd-composer-tools[data-grown]");
+
+test("empty, the card is one line: `+`, the field, then the buttons, from the widest column to 320", async () => {
+  for (const [thread, width] of [
+    [true, 760],
+    [true, 320],
+    [false, 760],
+    [false, 420],
+  ] as const) {
+    await showReal({ thread, width, expand: true });
+    const { card, add, field, end, send } = await boxes();
+    const at = `${thread ? "thread" : "channel"} at ${width}`;
+    assert.equal(Math.round(card.height), 44, at);
+    assert.equal(await grown(), false, at);
+    assert.ok(add.right <= field.left && field.right <= end.left, `${at}: side by side`);
+    assert.ok(field.width >= 60, `${at}: the field has ${field.width} px`);
+    assert.ok(send.right <= card.right - 1, `${at}: Send is in the card`);
+    for (const one of [add, field, send])
+      assert.ok(one.top >= card.top && one.bottom <= card.bottom, `${at}: one row`);
+  }
+});
+
+test("a text that needs a second line takes the card's width with the buttons under it, until the field is empty", async () => {
+  await showReal({ thread: true, width: 640 });
+  await page.click(FIELD);
+  await page.type("short");
+  await frames(page);
+  assert.equal(await grown(), false, "one line that fits stays on one line");
+  await page.type(" and then many more words".repeat(8));
+  await page.until(`document.querySelector(".pd-composer-tools[data-grown]") !== null`);
+  const wide = await boxes();
+  assert.ok(wide.field.width >= wide.card.width - 3, "the text has the card's width");
+  assert.ok(wide.add.top >= wide.field.bottom, "`+` is under it");
+  assert.ok(wide.end.top >= wide.field.bottom);
+  assert.ok(wide.card.right - wide.send.right <= 12, "Send at the right");
+  assert.equal(await page.eval(`document.activeElement.classList.contains("pd-field")`), true);
+  // A text that would fit again keeps the layout: it does not jump back under the typing.
+  // `Cmd+A` is the app menu's on macOS, which a sent key does not reach.
+  const selectAll = () => page.eval(`document.execCommand("selectAll")`);
+  await selectAll();
+  await page.type("ok");
+  await frames(page);
+  await frames(page);
+  assert.equal(await grown(), true);
+  await selectAll();
+  await page.press("Backspace");
+  await page.until(`document.querySelector(".pd-composer-tools[data-grown]") === null`);
+  assert.equal(Math.round((await boxes()).card.height), 44);
+  // A new line of its own grows it too.
+  await page.type("a");
+  // A new line is the `char` of the key, which `press` does not send.
+  await page.keys(
+    (["keyDown", "char", "keyUp"] as const).map((type) => ({
+      type,
+      keyCode: "Enter",
+      modifiers: ["shift"],
+    })),
+  );
+  await page.type("b");
+  await page.until(`document.querySelector(".pd-composer-tools[data-grown]") !== null`);
+  assert.deepEqual(await problems(), []);
+});
+
+/** What a screen reader meets of the card's row, in its order: `+` and the field. */
+async function read(): Promise<string[]> {
+  type Node = {
+    nodeId: string;
+    parentId?: string;
+    childIds?: string[];
+    ignored: boolean;
+    role?: { value: string };
+    name?: { value: string };
+  };
+  const { nodes } = await page.cdp<{ nodes: Node[] }>("Accessibility.getFullAXTree");
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  const met: string[] = [];
+  const walk = (node: Node | undefined) => {
+    if (!node) return;
+    if (!node.ignored && node.role?.value === "button" && node.name?.value === "Add") met.push("+");
+    if (!node.ignored && node.role?.value === "textbox") met.push("field");
+    for (const id of node.childIds ?? []) walk(byId.get(id));
+  };
+  walk(nodes.find((node) => node.parentId === undefined));
+  return met;
+}
+
+test("what reads the card and what Tab walks follow the drawing: `+` before the field on one line, after it under it", async () => {
+  await showReal({ thread: true, width: 640 });
+  const inField = () => page.eval(`document.activeElement.classList.contains("pd-field")`);
+  const label = () => page.eval(`document.activeElement.getAttribute("aria-label")`);
+  assert.deepEqual(await read(), ["+", "field"]);
+  await page.click(FIELD);
+  await page.press("Tab", ["shift"]);
+  assert.equal(await label(), "Add");
+  await page.press("Tab");
+  assert.equal(await inField(), true);
+  await page.type("and then many more words ".repeat(8));
+  await page.until(`document.querySelector(".pd-composer-tools[data-grown]") !== null`);
+  assert.deepEqual(await read(), ["field", "+"]);
+  assert.equal(await inField(), true);
+  await page.press("Tab");
+  assert.equal(await label(), "Add");
+  await page.press("Tab", ["shift"]);
+  assert.equal(await inField(), true);
+  await page.eval(`document.execCommand("selectAll")`);
+  await page.press("Backspace");
+  await page.until(`document.querySelector(".pd-composer-tools[data-grown]") === null`);
+  assert.deepEqual(await read(), ["+", "field"]);
+  assert.equal(await inField(), true, "the field was not moved");
+});
+
+test("an open `+` menu and a focused `+` stay as they are when the card changes between one line and grown", async () => {
+  await showReal({ thread: true, width: 760 });
+  // As a window made narrower or wider.
+  const width = (px: number) => page.eval(`document.querySelector("main").style.width = "${px}px"`);
+  const toGrown = () =>
+    page.until(`document.querySelector(".pd-composer-tools[data-grown]") !== null`);
+  const toOneLine = () =>
+    page.until(`document.querySelector(".pd-composer-tools[data-grown]") === null`);
+  const kept = () => page.eval<boolean>("document.activeElement === globalThis.__kept");
+  await page.click(FIELD);
+  await page.type("words that one line of a wide column holds");
+  await frames(page);
+  assert.equal(await grown(), false);
+
+  await openAdd();
+  await page.eval("void (globalThis.__kept = document.activeElement)");
+  await width(320);
+  await toGrown();
+  await frames(page);
+  assert.equal(await page.eval(MENU_OPEN), true, "the menu stayed open as the card grew");
+  assert.equal(await kept(), true, "and its entry kept the focus");
+  // The draft emptied gives the one line again.
+  await page.eval(`__edit("")`);
+  await toOneLine();
+  await frames(page);
+  assert.equal(await page.eval(MENU_OPEN), true, "the menu stayed open as the card shrank");
+  assert.equal(await kept(), true);
+  await page.press("Escape");
+  await page.until(`!(${MENU_OPEN})`);
+
+  await width(760);
+  await frames(page);
+  await page.eval(`__edit("words")`);
+  await page.eval(`(globalThis.__kept = document.querySelector(${literal(tool("Add"))})).focus()`);
+  await width(320);
+  await toGrown();
+  await frames(page);
+  assert.equal(await kept(), true, "`+` kept the focus as the card grew");
+  await page.eval(`__edit("")`);
+  await toOneLine();
+  await frames(page);
+  assert.equal(await kept(), true, "and as it shrank");
+  assert.deepEqual(await problems(), []);
+});
+
+test("a new line in an empty field takes the card's width, and taking it back gives the one line again", async () => {
+  await showReal({ thread: true, width: 640 });
+  await page.click(FIELD);
+  await page.keys(
+    (["keyDown", "char", "keyUp"] as const).map((type) => ({
+      type,
+      keyCode: "Enter",
+      modifiers: ["shift"],
+    })),
+  );
+  await page.until(`document.querySelectorAll(${literal(`${FIELD} > *`)}).length >= 2`);
+  await frames(page);
+  await frames(page);
+  assert.equal(await grown(), true, "the field has two lines");
+  await page.press("Backspace");
+  await page.until(`document.querySelector(".pd-composer-tools[data-grown]") === null`);
+  assert.equal(Math.round((await boxes()).card.height), 44);
+});
+
+test("an open `+` menu closes when the composer stops taking text", async () => {
+  const talk = await show({ thread: true, expand: true });
+  assert.ok(talk);
+  await openAdd();
+  const list = devices();
+  await page.emit("link:devices", {
+    ...list,
+    rows: list.rows.map((row) => (row.kind === "bot" ? { ...row, active: false } : row)),
+  });
+  await page.until(`document.querySelector(${literal(tool("Add"))}).disabled`);
+  await frames(page);
+  assert.equal(await page.eval(MENU_OPEN), false);
+  assert.deepEqual(await problems(), []);
+});
+
+test("a long guess is one line with its key after it, and the empty card stays one line", async () => {
+  const talk = new Talk();
+  talk.answer();
+  const next = "Open the pull request and wait for its checks before you tell me anything at all";
+  talk.put(1, BOT, { thread: keyOf(talk.prompt), say: "next", next }, { thread: talk.prompt });
+  await showReal({ thread: true, width: 420, talk });
+  await page.until(`document.querySelector(${literal(FIELD)}).hasAttribute("data-suggestion")`);
+  await frames(page);
+  assert.equal(Math.round((await boxes()).card.height), 44);
+  const guess = await page.eval<{ cut: string; space: string; height: string; key: string }>(
+    `((field) => { const before = getComputedStyle(field, "::before"); const after = getComputedStyle(field, "::after"); return { cut: before.textOverflow, space: before.whiteSpace, height: before.height, key: after.content }; })(document.querySelector(${literal(FIELD)}))`,
+  );
+  assert.deepEqual(guess, { cut: "ellipsis", space: "nowrap", height: "22px", key: '"⇥ Tab"' });
+  // The empty field never counted as outgrown: the first character stays on the one line.
+  await page.click(FIELD);
+  await page.type("a");
+  await frames(page);
+  assert.equal(await grown(), false);
+});
+
+// MARK: contrast (#618, decision 16)
+
+test("in the light theme a button that cannot be used keeps its contrast, the letters are in the text colour and no grey text is bold", async () => {
+  await show({ thread: true });
+  await page.eval(`void (document.documentElement.dataset.theme = "light")`);
+  // `@` is plain text in a thread, and the commands are not there yet.
+  for (const label of ["Mention a bot", "Commands"]) {
+    assert.equal(await page.style(tool(label), "opacity"), "1", label);
+    assert.equal(
+      await page.eval(`document.querySelector(${literal(tool(label))}).ariaDisabled`),
+      "true",
+    );
+    assert.notEqual(await page.eval(`document.querySelector(${literal(tool(label))}).title`), "");
+  }
+  const text = await computed(page, "color", "var(--color-text)");
+  const muted = await computed(page, "color", "var(--color-muted)");
+  assert.equal(await page.style(tool("Formatting"), "color"), text);
+  await page.click(tool("Formatting"));
+  await page.until(`document.querySelector(".pd-formatting") !== null`);
+  const letters = await page.eval<string[]>(
+    `[...document.querySelectorAll(".pd-formatting .pd-tool:has(> span)")].map((e) => getComputedStyle(e).color)`,
+  );
+  assert.ok(letters.length >= 4);
+  assert.deepEqual(new Set(letters), new Set([text]));
+  await page.click(tool("Session settings"));
+  await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
+  const bold = await page.eval<string[]>(
+    `[...document.querySelectorAll(".pd-composer *")].filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && getComputedStyle(el).color === ${literal(muted)} && Number(getComputedStyle(el).fontWeight) >= 600).map((el) => el.textContent)`,
+  );
+  assert.deepEqual(bold, []);
 });
 
 // MARK: fix round 1
@@ -703,8 +1014,10 @@ test("the field's tools are called with no argument, and the formatting tool, th
   const read = (attribute: string) =>
     page.eval(`document.querySelector(${literal(formatting)}).getAttribute(${literal(attribute)})`);
   assert.deepEqual([await read("title"), await read("aria-pressed")], ["Show formatting", "false"]);
-  for (const label of ["Attach a file", "Formatting", "Mention a bot", "Write in a window (⌃G)"])
-    await page.click(tool(label));
+  await choose("Attach a file");
+  await page.click(formatting);
+  await page.click(tool("Mention a bot"));
+  await choose("Write in a window (⌃G)");
   assert.deepEqual(await page.eval(`globalThis.__tools`), ["attach", "mention", "expand"]);
   assert.deepEqual(await page.eval(`globalThis.__toolArgs`), [0, 0, 0]);
   assert.deepEqual(
@@ -777,30 +1090,18 @@ test("a pending row's file name is drawn as the code's names are: a direction co
   assert.match(name ?? "", /202E/);
 });
 
-test("at the thread panel's least width the tool row wraps onto a second line with Send at its right, and nothing leaves the card", async () => {
-  const geometry = () =>
-    page.eval<{
-      outside: string[];
-      attach: { top: number };
-      send: { top: number; right: number };
-      row: { right: number };
-    }>(`(() => {
-      const box = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, right: r.right, left: r.left }; };
-      const card = box(".pd-composer-card");
-      const outside = [...document.querySelectorAll(".pd-composer-tools button, .pd-commands")]
-        .filter((e) => !e.closest(".pd-settings"))
+test("at the thread panel's least width nothing leaves the card", async () => {
+  await show({ thread: true, width: 320, expand: true });
+  assert.deepEqual(
+    await page.eval(`(() => {
+      const card = document.querySelector(".pd-composer-card").getBoundingClientRect();
+      return [...document.querySelectorAll(".pd-composer-tools button")]
+        .filter((e) => !e.closest("[popover]"))
         .filter((e) => e.getBoundingClientRect().right > card.right - 1 || e.getBoundingClientRect().left < card.left)
         .map((e) => e.getAttribute("aria-label"));
-      return { outside, attach: box('.pd-composer-tools [aria-label="Attach a file"]'), send: box(${literal(SEND)}), row: box(".pd-composer-tools") };
-    })()`);
-  await show({ thread: true, width: 320, expand: true });
-  const narrow = await geometry();
-  assert.deepEqual(narrow.outside, [], "no button is outside the card");
-  assert.ok(narrow.send.top > narrow.attach.top + 20, "Send is on a second line");
-  assert.ok(narrow.row.right - narrow.send.right <= 12, "and at the row's right");
-  await show({ thread: true, width: 760, expand: true });
-  const wide = await geometry();
-  assert.ok(Math.abs(wide.send.top - wide.attach.top) < 4, "one line where the row has the room");
+    })()`),
+    [],
+  );
 });
 
 test("a long draft grows the field's host to its maximum and scrolls inside it, and the list keeps its room", async () => {
@@ -1054,7 +1355,7 @@ test("the tools are off while the composer is not ready, and the field takes no 
     await page.eval(`document.querySelector(${literal(FIELD)}).isContentEditable`),
     false,
   );
-  assert.equal(await disabled(tool("Attach a file")), true);
+  assert.equal(await disabled(tool("Add")), true);
 });
 
 // MARK: a file dropped on the card (#553)
@@ -1081,7 +1382,7 @@ async function dragOnto(point: { x: number; y: number }, data: object, drop = tr
   return page.eval<{ type: string; prevented: boolean }[]>("__heard");
 }
 
-test("a picture dragged from Finder onto the card lands in the row above the field wherever on the card it is dropped: the padding, below a short draft, the tools row", async () => {
+test("a picture dragged from Finder onto the card lands in the row above the field wherever on the card it is dropped: the field's padding, under the draft, the buttons' row", async () => {
   const folder = mkdtempSync(join(tmpdir(), "pardner-test-drop-"));
   try {
     const path = join(folder, "shot.png");
@@ -1093,8 +1394,8 @@ test("a picture dragged from Finder onto the card lands in the row above the fie
       // The one place the field's own drop reaches: the control that shows the dragged file is a real one.
       "the field's text": await pointOn(FIELD, 10, 8),
       "the host's padding": await pointOn(".pd-composer-field", 3, 3),
-      "below a short draft": await pointOn(".pd-composer-field", 40, -8),
-      "the tools row": await pointOn(".pd-composer-tools", -120, 3),
+      "the card's padding under a short draft": await pointOn(".pd-composer-tools", 120, -3),
+      "the buttons' row": await pointOn(".pd-composer-tools", -120, 3),
     };
     for (const [name, point] of Object.entries(spots))
       assert.equal(

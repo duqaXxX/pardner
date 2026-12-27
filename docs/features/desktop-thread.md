@@ -8,7 +8,8 @@ window of a failed hook's words (`app/pages/reply/`), and the view of an agent (
 What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The cards that answer a request are described in
 [requests](desktop-requests.md). The composer under the thread is described in [the composer](desktop-composer.md). A file opens in
-the viewer, described in [files](desktop-files.md).
+the viewer, described in [files](desktop-files.md). The row at the column's foot that says what the session does is described in
+[the thread column's activity row](desktop-thread-activity.md).
 
 The functions of this page:
 
@@ -22,7 +23,6 @@ The functions of this page:
 - [The Electron app's thread column shows notices, scheduled runs and requests](#the-electron-apps-thread-column-shows-notices-scheduled-runs-and-requests)
 - [The Electron app's thread column stays at its end](#the-electron-apps-thread-column-stays-at-its-end)
 - [The Electron app's thread column copies and deletes from its context menus](#the-electron-apps-thread-column-copies-and-deletes-from-its-context-menus)
-- [The Electron app's thread column says what the session does, with its running tasks](#the-electron-apps-thread-column-says-what-the-session-does-with-its-running-tasks)
 - [The Electron app shows a hook that failed under the call or the agent it ran for](#the-electron-app-shows-a-hook-that-failed-under-the-call-or-the-agent-it-ran-for)
 - [The Electron app shows all a failed hook printed in a window of its own](#the-electron-app-shows-all-a-failed-hook-printed-in-a-window-of-its-own)
 - [The Electron app shows an agent's transcript in the thread's place](#the-electron-app-shows-an-agents-transcript-in-the-threads-place)
@@ -321,38 +321,6 @@ The functions of this page:
 - A call, a fold, a preview and a request offer `Delete…` of their exchange alone.
 - A scheduled run's line, a count of messages that cannot be read, a day word and the count of replies have no
   menu.
-
-## The Electron app's thread column says what the session does, with its running tasks
-
-- Test suite: `test/desktop/thread/activity.window.ts`, `test/desktop/thread/panel.window.ts`, `test/desktop/reading/naming.test.ts`, `test/desktop/reading/thread-aside.test.ts`
-- Probe: n/a: the app does not use the SDK
-- Rests on:
-- By hand: none
-
-### Details
-
-- While the session runs or waits, a row at the foot shows the bot's picture and name, then `Working…`,
-  `Working · 1 task running`, `Working · N tasks running` or `Waiting for you`, and a `Stop` button that sends
-  `/stop` to the session's bot (see [the composer](desktop-composer.md)).
-- A session runs while a prompt of the thread runs, while a line of its work is open, and while its bot's newest state
-  of the channel names the thread as one it works on beyond a prompt's own turn (a background task that lives, a task
-  that ended and waits for the turn that reports it, a turn the agent started itself). The last does not count while the
-  newest prompt to that bot waits for the bot to take it. None of the three counts once the session's bot is removed in
-  Devices; a request it left open keeps the thread `Waiting for you`. The same state is the one of the thread's summary,
-  its row on the [sessions board](desktop-requests.md) and the menu bar icon.
-- While a session runs and the relay says its bot is not connected, the row at the foot says `Bot offline`, with no task
-  list and no `Stop`; the summary says `Bot offline` in a grey pill. Nothing changes while the app does not know who is
-  connected, and a session that waits for you keeps its words.
-- A `Work done` notification comes at the answer of a prompt that is work
-  ([which prompts are not](desktop-system.md)), except when a background task outlives that turn: then it
-  comes once, at the message the bot writes to close the work after the turn that reports the task. If the bot never
-  writes that message, no notification comes for that work, also when the report is in the thread. None comes either if
-  the work is stopped (with `Stop`, or with `/stop` typed in the thread or at the top of the channel) or the bot is
-  removed in Devices meanwhile, or if the app restarts or reconnects from scratch while it waits. A new prompt the bot
-  takes meanwhile gets the notification of its own turn instead.
-- With tasks, a click on those words lists each open task with its name and `Running · 12s`, counted each second.
-  An agent shows its type, or `Agent`, over its task. A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
-  list alone.
 
 ## The Electron app shows a hook that failed under the call or the agent it ran for
 

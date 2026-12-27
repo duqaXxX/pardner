@@ -14,6 +14,7 @@ const CHANNEL = "ab".repeat(32);
 const THREAD = "cd".repeat(48);
 const id = (n: number) => `${CHANNEL}/${THREAD}/${n.toString(16).padStart(2, "0").repeat(48)}`;
 const DONE = `done/${CHANNEL}/${THREAD}/0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f`;
+const CHECKS = `checks/${CHANNEL}/${THREAD}/0e0e0e0e-0e0e-0e0e-0e0e-0e0e0e0e0e0e`;
 /** One turn of the main process's loop, and of the page's. */
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -181,14 +182,16 @@ export default async function (running: Running, params: { adopted: string }) {
     };
   };
 
-  // A press on the body, in any lock state, of a request's notification and of a `Work done`.
+  // A press on the body, in any lock state, of a request's notification, of a `Work done` and of checks that ended.
   await show(id(30), { buttons: "permission" });
   await show(DONE);
+  await show(CHECKS);
   await turn();
   const clicked = object(id(30));
   const body = await press(() => clicked.emit("click", {}));
   const bodyClosed = { closed: clicked.closed, kept: (await delivered()).includes(id(30)) };
   const done = await press(() => object(DONE).emit("click", {}));
+  const checks = await press(() => object(CHECKS).emit("click", {}));
 
   /** A button of a notification shown for the purpose, with the link as `light` says. */
   let next = 40;
@@ -255,6 +258,7 @@ export default async function (running: Running, params: { adopted: string }) {
     body,
     bodyClosed,
     done,
+    checks,
     presses: { unknown, scripted, keyed, locked, moved, clickedIn, unlocked, offline },
     types: [keyType, mouseType],
     old,

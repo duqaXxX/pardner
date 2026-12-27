@@ -260,10 +260,10 @@ test("the label check comes before the command check", () => {
 
 test("the panel's composer sends to the bot it was addressed to, never text to the channel's people", () => {
   const panel = { channel: CHANNEL_ID, panel: true };
-  assert.equal(refused(context(panel), draft("go")), "This panel has no bot to send to.");
+  assert.equal(refused(context(panel), draft("go")), "There is no bot to send to from this list.");
   assert.equal(
     refused(context(panel, { addressed: id(4) }), draft("go")),
-    "The panel's bot is not one of your active bots.",
+    "The bot of this list is not one of your active bots.",
   );
   const made = sent(context(panel, { addressed: id(STUDIO) }), draft("go", { label: id(MINI) }));
   assert.equal(made.kind, 2);

@@ -26,6 +26,7 @@ test("with no file the settings are the Swift app's defaults, and a read writes 
     notifications: true,
     notifyWaiting: true,
     notifyDone: true,
+    notifyChecks: true,
     notifyUpdates: true,
     columns: {},
   });
@@ -56,6 +57,7 @@ test("a file of a released app, which kept `askBeside`, keeps every other value 
     notifications: false,
     notifyWaiting: false,
     notifyDone: false,
+    notifyChecks: false,
     notifyUpdates: false,
     updateNotified: "1.2.3",
     columns: { sidebar: 240, panel: 360 },
@@ -72,6 +74,18 @@ test("a file of a released app, which kept `askBeside`, keeps every other value 
     await prefs.set({ notifyDone: true });
     assert.deepEqual(stored(folder), { ...kept, notifyDone: true }, String(askBeside));
   }
+});
+
+test("Checks done is on for a file written before it, and Off is kept by a new start", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  mkdirSync(folder, { recursive: true });
+  const { notifyChecks: _, ...earlier } = DEFAULT_PREFS;
+  writeFileSync(file, JSON.stringify({ ...earlier, notifyDone: false }));
+  const prefs = createPrefs(file);
+  assert.deepEqual(await prefs.get(), { ...DEFAULT_PREFS, notifyDone: false });
+  await prefs.set({ notifyChecks: false });
+  assert.equal((await createPrefs(file).get()).notifyChecks, false);
 });
 
 test("a file that holds the removed `githubPanel` setting, on or off, keeps every other value and is written without it", async () => {

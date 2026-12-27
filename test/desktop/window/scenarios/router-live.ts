@@ -44,6 +44,7 @@ export default async function (running: Running) {
     notifications: true,
     notifyWaiting: true,
     notifyDone: false,
+    notifyChecks: true,
     notifyUpdates: true,
     columns: {},
   };

@@ -796,6 +796,7 @@ export function createController(deps: ControllerDeps): Controller {
           phase: "failed",
           line,
           control: true,
+          at: Date.now(),
         };
         put({ local: [...state.get().local, failed] });
         // The words after one that was not queued stay: each counts on the one before it.

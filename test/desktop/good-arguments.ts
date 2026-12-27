@@ -195,6 +195,7 @@ export const GOOD: Record<string, unknown[]> = {
       notifications: true,
       notifyWaiting: true,
       notifyDone: false,
+      notifyChecks: true,
       notifyUpdates: true,
       columns: { sidebar: 240, panel: 360 },
       lastChannel: ID,

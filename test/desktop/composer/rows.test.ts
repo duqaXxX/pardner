@@ -61,6 +61,22 @@ test("one row for each send, in place, whatever the answers", () => {
   );
 });
 
+test("a row carries the time its entry was sent at; one built from the outbox alone has none", () => {
+  const rows = pendingRows(
+    world({
+      entries: [entry(1, "calling", "now", { at: 1_700_000_000_000 })],
+      outbox: [item(0xc1, "waiting", markdown("from before a restart"))],
+    }),
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.text, row.at]),
+    [
+      ["from before a restart", undefined],
+      ["now", 1_700_000_000_000],
+    ],
+  );
+});
+
 test("a queued entry is a row until the reading holds it, a failed one says why", () => {
   const queued = entry(1, "queued", "ok", { name: E1 });
   const failed = entry(2, "failed", "down", {

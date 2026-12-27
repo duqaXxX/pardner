@@ -11,8 +11,8 @@ import type {
   DoneRepository,
   WorkDone,
 } from "../../../src/protocol/work-done.ts";
+import { GITHUB as HUB, pull, repository as shared } from "../done-items.ts";
 
-const HUB = { name: "GitHub", change: "pull request", sign: "#" };
 const LAB = { name: "GitLab", change: "merge request", sign: "!" };
 const REGION = { locale: "en-GB", timeZone: "UTC" };
 const NOW = Date.parse("2026-12-27T18:00:00Z");
@@ -25,16 +25,6 @@ const checks = (failing: number, pending: number, passed = 1) => ({
   all: failing + pending + passed,
 });
 
-const pull = (number: number, more: Partial<DoneItem> = {}): DoneItem => ({
-  kind: "change",
-  number,
-  did: ["opened"],
-  state: "open",
-  title: `Request ${number}`,
-  url: `https://github.com/example/shop/pull/${number}`,
-  own: true,
-  ...more,
-});
 const issue = (number: number, more: Partial<DoneItem> = {}): DoneItem => ({
   kind: "issue",
   number,
@@ -52,14 +42,8 @@ const commit = (sha: string, clock: string, more: Partial<DoneCommit> = {}): Don
   ...more,
 });
 
-const repository = (more: Partial<DoneRepository> = {}): DoneRepository => ({
-  name: "example/shop",
-  host: HUB,
-  panel: true,
-  commits: [],
-  items: [],
-  ...more,
-});
+const repository = (more: Partial<DoneRepository> = {}): DoneRepository =>
+  shared({ panel: true, ...more });
 
 /** What was done, the counts taken from the repositories unless given. */
 function done(repositories: readonly DoneRepository[], counts: Partial<WorkDone> = {}): WorkDone {

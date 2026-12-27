@@ -27,6 +27,7 @@ The functions of this page:
 - A dot on the icon speaks of the checks of the thread's own open pull requests, those it opened or that hold one of
   its commits: red when one failed, else yellow while one is pending, else green. With none, or no checks, there is no
   dot. A pull request the thread only commented on or reviewed is in the view alone.
+- The app also [notifies the end of those checks](desktop-system.md#the-electron-app-notifies-the-end-of-a-threads-checks).
 - A press shows the view in the conversation's place, under the same head, with the composer and the activity row under
   it. The view changes while the session works. A thread with nothing recorded reads
   `Nothing is recorded for this thread yet.`

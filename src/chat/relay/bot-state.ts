@@ -376,6 +376,7 @@ function stateContent(state: BotChannelState): string | undefined {
     state: state.state,
     defaults,
     working: state.working.map(rootOf),
+    steps: state.steps.map(({ thread, path, at }) => ({ ...rootOf(thread), path, at })),
     ...(state.unbound && { unbound: true }),
     ...(state.github && { github: true }),
     ...(state.repository && { repository: true }),

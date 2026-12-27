@@ -363,6 +363,7 @@ export class DoneTeller {
         ...(title !== undefined && { title }),
         ...(known?.url !== undefined && { url: known.url }),
         ...(own(item) && { own: true as const }),
+        ...(known?.head !== undefined && { head: known.head }),
         ...(known?.checks !== undefined && known.checks.all > 0 && { checks: known.checks }),
         ...(!!known?.review && { review: known.review }),
         ...(known?.approvals !== undefined && { approvals: known.approvals }),
