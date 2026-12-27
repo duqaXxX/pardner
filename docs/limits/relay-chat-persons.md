@@ -18,7 +18,7 @@ notifications are the Electron app's alone, so the rows about them are too.
 | The last keystrokes before a click on another person's notification | Not a terminal feature | They can be lost: the composer saves its text a moment after it is typed | none |
 | The app ends abruptly after a switch | Not a terminal feature | The thread windows that had just opened again are not offered at the next start | none |
 | Another person's notification while a recovery key is on screen to be written down | Not a terminal feature | The app comes forward on the key and does not switch. The request stays in its thread | none |
-| An older version of the app after this one | Not a terminal feature | It shows the first person alone and leaves the others as they are. A pairing made there over a first person whose removal did not end is removed by this version | none |
+| Going back to an older version of the app | Not a terminal feature | Not supported: [Going back to an older version](../setup/updating.md#going-back-to-an-older-version) | none |
 | A new version of a bot of a person not in use | Not a terminal feature | It is shown when you next switch to them, and the notice comes once for each person | none |
 | A stolen Mac or iPhone | Not a terminal feature | It holds every person of the app. Each has to remove it from another device of theirs | none |
 | A press on the notification of a person not paired yet | Not a terminal feature | The window opens on the thread at once. Their saved thread windows can cover it until the Mac is paired | none |

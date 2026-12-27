@@ -370,6 +370,10 @@ begins while the line is up, `r` sends nothing and says that an update is under 
 
 ### Going back to an older version
 
+Going back to an older version of the app is not supported. An older app may not read what a newer one saved: it can
+ask to pair again, or put its settings back to their defaults. Do not press `Pair again` there: install the newer
+version again. Settings the older app saved over do not come back with it.
+
 The bot's store changed after 0.23.0: `store.json` in the instance's directory is of version 2, with three files beside it
 ([Reference](reference.md#the-config-directory-and-statejson)). A newer bot turns a store of 0.23.0 into the new one at
 its first start and loses nothing.
