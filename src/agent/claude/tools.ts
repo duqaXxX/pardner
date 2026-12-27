@@ -89,6 +89,14 @@ export const TOOLS: ToolVocabulary = Object.freeze({
   // A command's running line reads its description (`Sleeping 20 seconds then printing
   // marker`), with the command itself under it.
   described: Object.freeze({ Bash: "description" }),
+  // What a permission shows of a call, whatever the tool: Bash's and Monitor's `command`, then a path (Read, Edit, Write,
+  // NotebookEdit), by the input types of the SDK's `sdk-tools.d.ts` (0.3.356). A quiet key changes nothing of what runs or is touched,
+  // for the tools `commanded` and `files` name with the entry's `key` alone (`Previews.subject`).
+  subjects: Object.freeze<ToolVocabulary["subjects"]>([
+    { key: "command", is: "command", quiet: ["description", "timeout"] },
+    { key: "file_path", is: "file", quiet: ["offset", "limit"] },
+    { key: "notebook_path", is: "file", quiet: [] },
+  ]),
   // The input key that names a file; the transcript records it absolute (measured on SDK 0.3.330,
   // 2026-11-24). NotebookEdit is deferred, so a ToolSearch call precedes it.
   files: Object.freeze({

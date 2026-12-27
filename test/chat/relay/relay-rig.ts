@@ -11,6 +11,7 @@ import { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
 import { ProfileWriter } from "../../../src/chat/relay/profile.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
+import { Pushes, type PushOptions } from "../../../src/chat/relay/push.ts";
 import { identityOf, Store } from "../../../src/chat/relay/store.ts";
 import type { ChatInbound, Gone, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
@@ -43,6 +44,7 @@ import {
   addBody,
   epochEntry,
   fill,
+  type Keyed,
   keyed,
   memberEntry,
   person,
@@ -88,10 +90,13 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
   const log: LoggedEntry[] = [];
   const everyKey: Bytes[] = []; // the key of every epoch of every channel, for `body`
   let relayIncarnation: Bytes = new Uint8Array(16);
-  const as = async <T>(use: (link: Awaited<ReturnType<typeof dial>>) => Promise<T>) => {
+  const as = async <T>(
+    use: (link: Awaited<ReturnType<typeof dial>>) => Promise<T>,
+    by: Keyed = alice.first,
+  ) => {
     const link = await dial(platform, target.port, target.relay, PATIENCE_MS);
     link.enrol(target.secret as Bytes, alice.genesis);
-    const served = await link.proveActive(alice.id, alice.first.id, alice.first.sign);
+    const served = await link.proveActive(alice.id, by.id, by.sign);
     assert.equal(served.type, "served");
     relayIncarnation = (served as unknown as { incarnation: Bytes }).incarnation;
     try {
@@ -172,19 +177,21 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     /**
      * A message of alice's in the channel's first epoch. A caller names its thread as the body's `thread`, the
      * root's sender and name in hex, as it did before the header held it (paged-history design 4.7): the rig
-     * writes it in the header, where the bot reads it, and leaves the body without it.
+     * writes it in the header, where the bot reads it, and leaves the body without it. `from` writes it as
+     * another device of hers, or under the channel's `epoch`th key.
      */
     const send = async (
       header: Partial<MessageHeader>,
       content: object,
       files: { bytes: Bytes; type: string; name: string }[] = [],
+      from: { by?: Keyed; epoch?: number } = {},
     ): Promise<{ name: string; blobs: Bytes[] }> => {
       const { thread: named, ...rest } = content as { thread?: string };
       if (named !== undefined) {
         header = { thread: referenceOf(named) as Reference, ...header };
         content = rest;
       }
-      const epoch = epochs[0] as LoggedEpoch;
+      const [epoch, by] = [epochs[from.epoch ?? 0] as LoggedEpoch, from.by ?? alice.first];
       // Each file is sealed and put to the relay first, as an app does (SD 5.12), and the body lists them sorted by blob.
       const sealed = files
         .map((f) => ({
@@ -200,12 +207,12 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
       }
       const signed = sealMessage(
         platform,
-        keys[0] as Bytes,
+        keys[from.epoch ?? 0] as Bytes,
         {
           channel,
           counter: ++sent,
           epoch: epoch.id,
-          sender: alice.first.id,
+          sender: by.id,
           run: fill(4, 16),
           incarnation: fill(5, 16),
           time: 1_700_000_000_000,
@@ -224,8 +231,8 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
           content: JSON.stringify(content),
         },
       );
-      const e = signedBy(alice.first, signed);
-      assert.equal(((await as((link) => link.submit(4, e))) as { code: number }).code, 0);
+      const e = signedBy(by, signed);
+      assert.equal(((await as((link) => link.submit(4, e), by)) as { code: number }).code, 0);
       const decoded = decodeMessage(signed);
       assert.ok(decoded.ok);
       return { name: hex(decoded.value.header.name), blobs: decoded.value.header.blobs };
@@ -259,6 +266,8 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     alice,
     botId: deviceId(platform, bot.value.device.signing, bot.value.device.receiving),
     send: talk.send,
+    /** The person's space of a rig that has one: what a device writes about itself and its settings. */
+    home,
     epoch: first.epoch,
     /** The relay's incarnation, as a device proving itself is told it. */
     async incarnation(): Promise<Bytes> {
@@ -333,6 +342,10 @@ export function botOn(
     clock?: Clock;
     /** What the fake core answers to an answer: false for a request it no longer waits on. */
     taken?: boolean;
+    /** What the fake core does with an answer before it says whether it took it. */
+    answered?: () => Promise<void>;
+    /** What the fake core does when told to stop a thread. */
+    stopped?: () => Promise<void>;
     /** The fake core's `message` rejects after it took the prompt, as a `Cancelled` of a stop does. */
     rejects?: boolean;
     /** The configured name and icon of a bot that writes its profile; absent, it writes none. */
@@ -345,6 +358,8 @@ export function botOn(
     stateClock?: Clock;
     /** The profile's first decision waits for the folder scan (session settings design 3.8). */
     scansFolders?: boolean;
+    /** The bot rings its owner's phones: what stands for `Connection.ring`, and the folder of a channel. */
+    pushes?: Pick<PushOptions, "ring" | "folder">;
     /** The folder of another bot of alice's (`addBot`); the rig's own by default. */
     dir?: string;
     /** The inbound knows whose bot it is, as the module's does: what a check of a channel's members reads. */
@@ -374,6 +389,7 @@ export function botOn(
       inbound.take(out);
       profile?.take(out);
       botState?.take(out);
+      pushes?.take(out);
       // Set once every part was told of the rest: what each decides at it is decided.
       if (out.do === "rest") restedOn = connection.reading.kept.head?.head.n ?? restedOn;
     },
@@ -440,6 +456,18 @@ export function botOn(
           log: (l) => lines.push(l),
         })
       : undefined;
+  const pushes =
+    over.pushes &&
+    new Pushes({
+      platform: held,
+      self,
+      reading: connection.reading,
+      outbox,
+      ...over.pushes,
+      settled: (name) => inbound.settled(name),
+      waits: (name) => inbound.waits(name),
+      log: (l) => lines.push(l),
+    });
   const messages: InboundMessage[] = [];
   const gone: Gone[] = [];
   const answers: [string, OwnerAnswer][] = [];
@@ -452,8 +480,15 @@ export function botOn(
       gone.push(g);
       await over.deleted?.(g);
     },
-    answer: async (_ref: unknown, id: string, a: OwnerAnswer) =>
-      !!answers.push([id, a]) && (over.taken ?? true),
+    answer: async (_ref: unknown, id: string, a: OwnerAnswer) => {
+      answers.push([id, a]);
+      await over.answered?.();
+      return over.taken ?? true;
+    },
+    stop: async () => {
+      await over.stopped?.();
+      return false;
+    },
   };
   inbound.start(target as unknown as ChatInbound);
   const until = async (done: () => boolean | Promise<boolean>) => {
@@ -475,6 +510,7 @@ export function botOn(
     profile,
     /** The writers of the bot's usage and its channels' state, when `botState` was asked for. */
     botState,
+    pushes,
     store,
     inbound,
     messages,
@@ -491,6 +527,7 @@ export function botOn(
     async stop() {
       profile?.stop();
       botState?.stop();
+      pushes?.stop();
       await connection.stop();
       held.erase();
     },
@@ -535,7 +572,8 @@ export const incarnation = (b: ReturnType<typeof botOn>) =>
   (b.outs.find((o) => o.do === "incarnation") as { incarnation: Bytes }).incarnation;
 
 type Rig = Awaited<ReturnType<typeof rig>>;
-type Bot = ReturnType<typeof botOn>;
+/** What a barrier reads of a bot, whatever else its test keeps on it. */
+type Bot = Pick<ReturnType<typeof botOn>, "connection" | "until" | "restedOn" | "store">;
 
 /** A blob no relay holds: the answer to a get of it comes after the relay took all sent before it. */
 const NO_BLOB = fill(7, 32);
@@ -561,6 +599,34 @@ export const settled = (r: Rig, ...bots: Bot[]) =>
   restedOnAll(r, bots, () =>
     bots.every((b) => [...b.store.saved.outboxes.values()].every((items) => items.length === 0)),
   );
+
+/**
+ * Holds, until `release`, the end of every write of the store that records a decision of the reader's:
+ * a hand-on waits behind such a write. The write itself lands, and the reading, whose writes record no
+ * decision, goes on, so a test reads a deletion while the hand-on waits, however long that takes.
+ */
+export function heldDecisions(b: Pick<ReturnType<typeof botOn>, "store">) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let count = 0;
+  const change = b.store.change.bind(b.store);
+  b.store.change = (edit) => {
+    let decides = false;
+    const written = change((saved, lists) =>
+      edit(saved, {
+        append: (kept) => lists.append(kept),
+        decide: (changes) => {
+          decides ||= changes.size > 0;
+          lists.decide(changes);
+        },
+      }),
+    );
+    if (!decides) return written;
+    count++;
+    return Promise.all([written, released]).then(() => {});
+  };
+  return { release, count: () => count };
+}
 
 /** The chat provider over the bot `b` of the rig `r`, on the bot's own clock. */
 export const provider = (r: Awaited<ReturnType<typeof rig>>, b: ReturnType<typeof botOn>) =>

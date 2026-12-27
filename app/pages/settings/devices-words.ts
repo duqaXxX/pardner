@@ -3,8 +3,8 @@
  * label and the name of a pairing string are another device's text: they stay values, apart from the
  * app's words, for a page to draw in quotes with their hidden code points written as numbers.
  */
+import { shown } from "../../../src/notification/marks.ts";
 import type { DeviceRow, DevicesState, Results } from "../../host-interface.ts";
-import { shown } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { isLabel, namedBot } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";

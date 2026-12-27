@@ -9,6 +9,7 @@ import type { Socket } from "node:net";
 import { join } from "node:path";
 import { electronBinary } from "../../../desktop/build/electron-binary.ts";
 import type { Options } from "../../../desktop/main/app.ts";
+import { alive } from "../../support/processes.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 const HERE = import.meta.dirname;
@@ -82,11 +83,7 @@ function guard(child: ChildProcess, group: number): void {
   // With nothing left in the group, the guard goes before the group's number can be another's. A member
   // that holds none of the pipes outlives `close`, and the guard stays for it.
   child.once("close", () => {
-    try {
-      process.kill(-group, 0);
-    } catch {
-      watcher.kill("SIGKILL");
-    }
+    if (!alive(-group)) watcher.kill("SIGKILL");
   });
 }
 

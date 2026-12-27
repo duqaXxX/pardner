@@ -44,10 +44,16 @@ export const viewKey = (view: View): string =>
     view.is === "form" ? `${view.form.is}/${view.form.channel}/${view.form.bot}` : "",
   ].join("/");
 
-/** `nav` with `view` on top. The main half follows one form at a time, so a form replaces a form. */
+/**
+ * `nav` with `view` on top. The main half follows one form at a time, so a form replaces a form. A thread already in the stack is
+ * returned to: its composer has one field, which a second screen of it would take from the first.
+ */
 export function pushed(nav: Nav, view: View): Nav {
   const top = nav.stack.at(-1);
   if (!nav.paired || (top && viewKey(top) === viewKey(view))) return nav;
+  const held =
+    view.is === "thread" ? nav.stack.findIndex((one) => viewKey(one) === viewKey(view)) : -1;
+  if (held >= 0) return { ...nav, stack: nav.stack.slice(0, held + 1) };
   const under = view.is === "form" && top?.is === "form" ? nav.stack.slice(0, -1) : nav.stack;
   return { ...nav, stack: [...under, view] };
 }

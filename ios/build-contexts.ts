@@ -1,7 +1,9 @@
 /**
- * The two scripts of the phone's JavaScriptCore contexts (iPhone app design, M1), one classic script
- * each, written into `ios/out/contexts/` or the folder given (a relative one from the current
- * folder): `link.js` (`app/link/`) and `main.js` (`app/main/`). Run it, or call `buildContexts`.
+ * The three scripts of the phone's JavaScriptCore contexts (iPhone app design, M1; push design 7),
+ * one classic script each, written into `ios/out/contexts/` or the folder given (a relative one from
+ * the current folder): `link.js` (`app/link/`), `main.js` (`app/main/`) and `push/push.js`
+ * (`app/push/`), the notification extension's, in a folder of its own since its target copies that
+ * folder alone. Run it, or call `buildContexts`.
  */
 import { join, resolve } from "node:path";
 import { build } from "vite";
@@ -10,6 +12,11 @@ const ROOT = join(import.meta.dirname, "..");
 const SCRIPTS = [
   { file: "link.js", entry: join("app", "link", "phone-script.ts"), global: "PardnerLink" },
   { file: "main.js", entry: join("app", "main", "phone-script.ts"), global: "PardnerMain" },
+  {
+    file: join("push", "push.js"),
+    entry: join("app", "push", "phone-script.ts"),
+    global: "PardnerPush",
+  },
 ];
 
 /** What Vite writes for: the app's iOS floor. */

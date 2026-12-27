@@ -224,9 +224,9 @@ test("a notification's ids have the Swift app's form, with a lowercase uuid, so 
   }
   for (const bad of ["", channel, NOTICE, DONE])
     assert.equal(show.is({ ...notice, group: bad }), false, JSON.stringify(bad));
-  for (const buttons of ["permission", "shell", "hold", undefined])
-    assert.equal(show.is({ ...notice, buttons }), true, buttons);
-  assert.equal(show.is({ ...notice, buttons: "question" }), false);
+  // A notification has no buttons, so a page cannot ask for one.
+  for (const buttons of ["permission", "shell", "hold"])
+    assert.equal(show.is({ ...notice, buttons }), false, buttons);
 });
 
 test("the panel's messages have limits: one past each is refused, and the limit itself is not", () => {
@@ -500,6 +500,9 @@ test("link:sync is a request to the link with no argument, sent by every kind th
   assert.equal(senderMayCall("issue", null, "link:sync", undefined), false);
 });
 
+/** The link's requests that no page has: the phone's main process asks them (iPhone push design 6 and 11.1). */
+const MAIN_ONLY = ["push:register", "push:leave", "push:read"];
+
 test("the tables agree: every name a window lists exists, and nothing is left unsendable or unheard", () => {
   const kinds = Object.keys(WINDOWS) as WindowKind[];
   const requests = new Set(Object.keys(REQUESTS));
@@ -512,9 +515,10 @@ test("the tables agree: every name a window lists exists, and nothing is left un
     for (const event of hears) assert.ok(events.has(event), `${kind}: ${event}`);
   }
   for (const channel of requests) {
-    assert.ok(
+    assert.equal(
       kinds.some((kind) => (WINDOWS[kind].may as readonly string[]).includes(channel)),
-      `${channel} is sent by no kind`,
+      !MAIN_ONLY.includes(channel),
+      `${channel}: sent by a kind of window, unless the main process alone asks it`,
     );
   }
   for (const event of events) {
@@ -1541,15 +1545,44 @@ test("`askBeside` is no setting of this Mac (#682), and the Settings window send
     assert.equal(arrange.is({ act }), false, inspect(act));
   const acts = (GOOD["sections:arrange"] ?? []) as { act: { is: string } }[];
   assert.ok(acts.some(({ act }) => act.is === "ask-beside"));
+  assert.ok(acts.some(({ act }) => act.is === "notify"));
   for (const argument of acts) {
     const { is } = argument.act;
     assert.equal(
       senderMayCall("settings", null, "sections:arrange", argument),
-      is === "ask-beside",
+      is === "ask-beside" || is === "notify",
       `settings ${is}`,
     );
     assert.equal(senderMayCall("main", null, "sections:arrange", argument), true, `main ${is}`);
+    // Only the Mac writes the notification toggles (push design 6): the phone's page sends no act.
+    assert.equal(senderMayCall("phone", null, "sections:arrange", argument), false, `phone ${is}`);
+    assert.equal(
+      senderMayCall("menu-panel", null, "sections:arrange", argument),
+      is === "notify",
+      `menu panel ${is}`,
+    );
   }
+});
+
+test("a change of the notification toggles names them as booleans, and nothing else", () => {
+  const arrange = REQUESTS["sections:arrange"].arg;
+  assert.equal(arrange.is({ act: { is: "notify", on: false, waiting: true, done: false } }), true);
+  assert.equal(arrange.is({ act: { is: "notify", done: false } }), true);
+  assert.equal(arrange.is({ act: { is: "notify", done: false, onlyAbsent: true } }), true);
+  // A toggle the shape did not know would take the whole held-off act with it, `done` included.
+  const mixed = { is: "notify", done: false, checks: false, onlyAbsent: true };
+  assert.equal(arrange.is({ act: mixed }), true);
+  for (const act of [
+    { is: "notify", on: "no" },
+    { is: "notify", checks: "no" },
+    { is: "notify", done: null },
+    { is: "notify", updates: false },
+    { is: "notify", done: false, onlyAbsent: "yes" },
+  ])
+    assert.equal(arrange.is({ act }), false, inspect(act));
+  const state = { face: "idle", waiting: 0, canCreate: true };
+  assert.equal(REQUESTS["panel:state"].arg.is({ ...state, notifications: false }), true);
+  assert.equal(REQUESTS["panel:state"].arg.is({ ...state, notifications: "no" }), false);
 });
 
 test("the devices kept on a recovery's list are as many as the list showed: the protocol bounds no device count", () => {

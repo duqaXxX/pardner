@@ -46,7 +46,9 @@ export type RepairState = Pick<
  * kind are always withdrawn: the owner's message was never sent for them, and a line saying an
  * answer stopped would be false. A root left working or waiting gets the error status, only where
  * the chat has `rootStatus`; one the chat did not show keeps its word for the next start beside the error one as `ended`, which is
- * what a list of the sessions reads first. `ThreadChat.withdraw` and `endReply` answer whether
+ * what a list of the sessions reads first. Work the crash cut that way, and that no restart takes
+ * up, is told ended (`ThreadChat.workEnded`, with no duration).
+ * `ThreadChat.withdraw` and `endReply` answer whether
  * the chat did it; `rewrite` rejects when it did not. A failed `state.json` write is logged and
  * swallowed, never left to break startup. The card of the question before a restart is withdrawn
  * too (`StateStore.restartCard`): its thread may have no entry to list it in.
@@ -64,6 +66,12 @@ export async function repair(chat: ChatProvider, state: RepairState): Promise<vo
           safe(() => state.replaceOpenReply(channelId, threadId, messageId, null));
         } else left(channelId, threadId, "a reply");
       }
+      // A reply, a turn's own request, or a status with no request at all: work ran. Holds and shell
+      // confirmations alone tell nothing: whether a background task ran behind one is not stored.
+      const worked =
+        hadReply ||
+        thread.requests.length === 0 ||
+        thread.requests.some((id) => asksInTurn(thread.requestKinds[id]));
       // One stopped line per thread: the first request rewritten says it, the others go.
       let lined = hadReply;
       for (const messageId of thread.requests) {
@@ -92,6 +100,11 @@ export async function repair(chat: ChatProvider, state: RepairState): Promise<vo
         // whoever lists the sessions, that this one does not run.
         safe(() => state.setStatusPending(channelId, threadId, shown ? null : status, ended));
         if (!shown) left(channelId, threadId, "the status");
+        // The crash ended work nobody was told of. A restart's mark takes it up at this start,
+        // and its end is told then.
+        else if (worked && ended !== null && endsWork(told, ended) && thread.restart === null) {
+          await chatThread.workEnded?.(null);
+        }
       }
     } catch (error) {
       logger.error(

@@ -73,8 +73,8 @@ The functions of this page:
 - An answer that could not be sent says `Not sent.` with the reason, one the relay refused says `Not delivered.`,
   and one the bot refused shows the bot's words. The buttons come back.
 - An ended permission is one row: the tool, the command or file it asked for, drawn left to right in the order of its
-  characters with `↵` where the command has a line feed, and `Allowed` or `Denied`. Another
-  ended card keeps its heading with what was answered, `Withdrawn`, `Answered` or the words the bot wrote over it.
+  characters with `↵` where the command has a line feed or the file's path a line break, and `Allowed` or `Denied`.
+  Another ended card keeps its heading with what was answered, `Withdrawn`, `Answered` or the words the bot wrote over it.
 - The card of a held message leaves the thread once the bot has taken `Send anyway`. After `Don’t send` it stays with
   `Not sent`.
 - Picks, `Other` text and `Show all` stay while the window is open, also with the thread
@@ -200,12 +200,17 @@ The functions of this page:
 - `Allow` and `Deny` (`Run` and `Don’t run`) are on the row of every permission and shell command. They share the
   thread card's answer: one press, on the row, in the popover or in the panel, sends one answer and disables the
   others. A question, a held message and the other requests have no button on their row.
+- The bot says which input of a permission is its command or file, by what the agent declares for any tool: for
+  Claude Code `command`, else `file_path`, else `notebook_path`, so a notebook edit shows its file. A request written
+  by an older bot names none, and the app shows its `command` or `file_path`.
 - A row says what of a permission it does not show: `+1 more: run_in_background` names up to three fields of the
   input, on the tool's line, and the command or file has a line of its own under it, `+1 more: plan` stands for a plan, and `then bypass` comes first of what is left out when approving
   the plan turns bypass on. With no command and no file, the tool's name comes first and what is left out after it. A field's name
-  writes every character beyond printable ASCII as `[U+XXXX]`, a line feed as `↵`, and is cut at 40. A command's `description` and `timeout`,
-  and a file's `offset` and `limit`, are not counted. `Allow` stays on the row, and the card that the detail opens has
-  the whole request.
+  writes every character beyond printable ASCII as `[U+XXXX]`, a line feed as `↵`, and is cut at 40. The `description` and
+  `timeout` of Claude Code's `Bash`, and the `offset` and `limit` of its file tools, are not counted; on any other tool,
+  an MCP server's among them, they are. The row of a bot that is not updated leaves out,
+  on any tool, the `description` and `timeout` beside a `command`, and the `offset` and `limit` beside a `file_path`. `Allow` stays on the row, and the card that the detail opens has the whole
+  request.
 - When the rows in `Waiting for you` change (one leaves, one arrives, or a row's request becomes another), `Allow` and
   `Deny` on every row are off for half a second, and the second press of a double click answers nothing, so that a
   press does not answer a request that just moved under the pointer. A card opened in a row of the menu bar panel does

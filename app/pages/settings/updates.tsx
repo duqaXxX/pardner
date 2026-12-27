@@ -3,6 +3,7 @@
  * reason it is off, the line of an update that runs, the relays a bot lists, and of the relay this Mac talks to its version and why
  * the app cannot work with it. What is offered, and when, is `updates/view.ts`'s; what cannot work together, `updates/together.ts`'s.
  */
+import { shownInProse } from "../../../src/notification/marks.ts";
 import {
   moreWords,
   notSentWords,
@@ -19,7 +20,6 @@ import {
 import type { BotVersion } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
 import { WithCommand } from "../shared/components/with-command.tsx";
-import { shownInProse } from "../shared/markdown/marks.ts";
 import { botName, byName, channelName, shownBot } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { linkWarning } from "../updates/together.ts";

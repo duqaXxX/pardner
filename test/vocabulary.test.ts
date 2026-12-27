@@ -87,11 +87,17 @@ const RELAY = "relay";
 
 // The files that start the relay's program, which runs as a process of its own (relay design 2.1),
 // name it to do so, and may say `relay` alone: the command's words (`cli.ts`), the child process
-// with the relay's folder (`host/relay-child.ts`) and the relay's LaunchAgent
-// (`host/service/relay.ts`). Each is listed by its path; the core, the seams, `daemon.ts`, which
+// with the relay's folder (`host/relay-child.ts`), the relay's LaunchAgent
+// (`host/service/relay.ts`) and the question whether a folder holds one
+// (`platform-node/relay-folder.ts`). Each is listed by its path; the core, the seams, `daemon.ts`, which
 // dispatches through `cli.ts`, and `updates-host.ts`, which reaches the relay's jobs as neutral
 // `CopyJobs`, are never on this list.
-const RELAY_STARTERS = ["cli.ts", "host/relay-child.ts", "host/service/relay.ts"];
+const RELAY_STARTERS = [
+  "cli.ts",
+  "host/relay-child.ts",
+  "host/service/relay.ts",
+  "platform-node/relay-folder.ts",
+];
 
 // The only names of a code host left outside its module (code host design 4.4): the panel's two
 // requests and types in the chat seam, the two panel words of a message and the flag of a channel's
@@ -1008,6 +1014,7 @@ export function agentLiterals(words: AgentWords, offered: readonly string[] = []
     ...(words.login === null ? [] : [words.login]),
     ...(words.logout === null ? [] : [words.logout]),
     ...Object.keys(words.notOffered),
+    ...words.upkeep,
     ...(words.goalClear === null ? [] : [words.goalClear]),
     ...(words.model === null ? [] : [words.model]),
     ...(words.effort === null ? [] : [words.effort]),
@@ -1065,6 +1072,7 @@ test("the strings of an agent's AgentWords are found in the core and the chat", 
     advisor: null,
     commandPrefix: "/",
     notOffered: { rewind: null, memory: null },
+    upkeep: [],
   } as unknown as AgentWords;
   assert.deepEqual(agentLiterals(words).toSorted(), [
     "/clear",

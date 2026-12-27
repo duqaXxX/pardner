@@ -1,10 +1,10 @@
 import { createContext, type ReactNode, type SyntheticEvent, useContext, useState } from "react";
 import { createPortal } from "react-dom";
+import { shown } from "../../../../src/notification/marks.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { Dialog } from "../components/dialog.tsx";
 import { openAddress } from "./host.ts";
 import { hostOf } from "./links.ts";
-import { shown } from "./marks.ts";
 import "./link-question.css";
 
 const Ask = createContext<(address: string) => void>(() => {});

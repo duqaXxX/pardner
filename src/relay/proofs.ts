@@ -12,6 +12,7 @@ import type { Frame } from "../protocol/frames.ts";
 import { deviceId } from "../protocol/ids.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { checkProof, type Expect } from "../protocol/proofs.ts";
+import type { Apns } from "./apns.ts";
 import type { Blobs } from "./blobs.ts";
 import { changed, writeMark } from "./directory.ts";
 import { giveBack } from "./giveback.ts";
@@ -40,6 +41,8 @@ export interface Serving {
 }
 
 export interface ProofsDeps {
+  /** Where a bot's `ring` goes (push design 7). */
+  push: Pick<Apns, "send">;
   platform: Platform;
   relayPublic: Bytes;
   limits: Limits;
@@ -87,6 +90,8 @@ export class Proofs {
       ? new Requests({
           serving: deps.serving,
           presence: this.#presence as Presence,
+          limits: deps.limits,
+          push: deps.push,
           version: deps.version,
           minApp: deps.minApp,
           silent: () => this.#silent,

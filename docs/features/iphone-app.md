@@ -4,8 +4,11 @@ Back to [Features](../features.md).
 
 The app in `ios/` shows the pages of `app/pages/phone/` in a web view on an iPhone with iOS 26 or
 later. Its requests, forms and pairing screens are the Electron app's own, over the same link to the
-relay. It is not released: `ios/README.md` in the repository says how it is built. What it does
-not do is in [the limits of the iPhone app](../limits/relay-chat-iphone.md).
+relay. Each release puts it on TestFlight for the maintainer's internal testers
+([releasing the app](../releasing-the-app.md#the-iphone-app)); with a relay of your own you build it,
+as `ios/README.md` in the repository says, and can put it on
+[your own TestFlight](../setup/iphone-app.md). What it does not do is in
+[the limits of the iPhone app](../limits/relay-chat-iphone.md).
 
 The tests draw the pages in a Chromium window of 393 by 852 points, run the Swift shell on macOS and
 drive the built app in an iOS simulator against a relay and a bot played by the tests' own agent.
@@ -23,6 +26,7 @@ The functions of this page:
 - [The iPhone app attaches files and formats a message](#the-iphone-app-attaches-files-and-formats-a-message)
 - [The iPhone app keeps your unsent drafts](#the-iphone-app-keeps-your-unsent-drafts)
 - [The iPhone app adds, switches and removes persons](#the-iphone-app-adds-switches-and-removes-persons)
+- [The iPhone app receives notifications](#the-iphone-app-receives-notifications)
 
 ## The iPhone app joins your relay as an added device
 
@@ -226,8 +230,41 @@ go when you close them, attach a file or send.
   sent yet; an iPhone paired with them stays in their list of devices until another of their devices removes it;
   with no other device, only their recovery key brings them back. A removal cut by the app being ended is finished at
   the next launch.
+- A removal first tells the person's bots to stop notifying this iPhone, when the app can reach the relay, and waits
+  until it is sent; the person is removed whatever becomes of it. Their notifications still on screen are taken away.
+  The question before a removal says that notifications reading `Something is waiting` may keep arriving until another
+  of their devices removes this iPhone.
 - A switch loads the pages anew for the person you switch to, so that nothing the page of the person left sends
   can reach them. Drafts are kept for each person.
 - The app keeps each person's name and picture in `who.json` in their folder, left out of the backup, as the
   [Electron app does](desktop-persons.md#the-electron-apps-menu-of-persons-adds-switches-and-removes-them).
 
+## The iPhone app receives notifications
+
+- Test suite: `test/desktop/phone-notifications.test.ts`, `test/desktop/phone-push.test.ts`, `test/desktop/phone-tap.test.ts`, `test/desktop/phone-stale.test.ts`, `test/desktop/link/push.test.ts`, `test/desktop/window/phone.window.ts`, `ios/Tests/SystemTests.swift`, `ios/Tests/NotificationTests.swift`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone
+
+### Details
+
+- Once a person is paired, iOS asks you once to let Pardner notify you.
+- With the permission, each person's bots notify the phone of a request or of work done, when their relay
+  holds an APNs key ([Notifications on the iPhone](../setup/relay.md#notifications-on-the-iphone)).
+- A notification is encrypted on its way and written on the phone: the thread's title, the request's state and
+  detail or `Done`, the bot and the channel. One the phone cannot open, as before its first unlock after a
+  restart, reads `Something is waiting`.
+- It has no buttons. A tap opens its thread, switching to the person it is for. The app first opens the
+  notification's encrypted content itself, that of a `Something is waiting` one too: once you have unlocked a
+  restarted phone, a tap on one that arrived before opens its thread. Content the app cannot open brings the app
+  forward and leaves it where it was.
+- With the app open, the notification of the thread on screen shows nothing and plays no sound; any other shows its
+  banner and plays its sound. A thread with an agent's view open in its place is not on screen, and a tap on its
+  notification returns to the thread.
+- A request's notification is taken away once the app, in use, reads that the request no longer waits, or that its
+  thread or channel is deleted. This is done for the person on screen alone. A thread deleted before the app had loaded
+  that person's screens, at a launch or while another person was on screen, can leave its notification. A request
+  answered elsewhere whose thread was then set to `Done`, with the app ended meanwhile, can keep its notification
+  until you open the thread or clear it. A `Done` notification stays until iOS or you clear it.
+- Unpairing a person, or removing this iPhone from another device, takes away that person's notifications.
+- Turning notifications off in iOS Settings takes the registration back the next time you open the app.

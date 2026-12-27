@@ -9,13 +9,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigError } from "../../core/port.ts";
-import { RenamedOnly } from "../../platform-js/key-files.ts";
-import { writeFileAtomic } from "../../platform-node/key-file.ts";
+import { writeWhole } from "../../platform-node/key-file.ts";
 import { WriteAtFailed } from "../../platform-node/write-at.ts";
 import type { AppPersist, StoredHead } from "../../protocol/app-link-types.ts";
 import { isStoredHead, storedHead } from "../../protocol/app-store.ts";
 import type { Decision } from "../../protocol/bot-reader.ts";
-import { ascii, bytesEqual, isBytes, isCount, sized } from "../../protocol/bytes.ts";
+import { ascii, bytesEqual, isBytes, isCount, noBytes, sized } from "../../protocol/bytes.ts";
 import type { Fed } from "../../protocol/deleted.ts";
 import { type DeviceKeys, idKey } from "../../protocol/device-log.ts";
 import type { EpochClock } from "../../protocol/epochs.ts";
@@ -231,15 +230,6 @@ function bytesIfThere(path: string, remedy: string): Buffer | undefined {
   }
 }
 
-/** Replaces `path` with `content`, whole. A file renamed whose directory could not be flushed holds it: that is written too. */
-export function writeWhole(path: string, content: string): void {
-  try {
-    writeFileAtomic(path, content);
-  } catch (error) {
-    if (!(error instanceof RenamedOnly)) throw error;
-  }
-}
-
 /** A store that is not JSON, or not what the store writes: it has nothing to keep (an I/O error is not this). */
 class Unparsable extends ConfigError {}
 
@@ -284,7 +274,7 @@ function decode(content: string): Content {
   for (const items of read.outboxes.values())
     for (const item of Array.isArray(items) ? items : [])
       for (const file of Array.isArray(item?.files) ? item.files : [])
-        if (isRecord(file)) file.blob = new Uint8Array(0); // the bytes are a blob file
+        if (isRecord(file)) file.blob = noBytes(); // the bytes are a blob file
   const { version, decided, count, ...saved } = read;
   if (version === 1 && decided instanceof Map) {
     const kept = saved.kept as unknown as FirstKept;

@@ -6,6 +6,9 @@ import { fail, ok, type Result } from "./result.ts";
 
 const MAX_U64 = Number.MAX_SAFE_INTEGER;
 
+/** No bytes. A call, since this file keeps nothing at module level: the app's reading model loads it. */
+export const noBytes = () => new Uint8Array(0);
+
 /** Whether `value` is a `Uint8Array`, without `instanceof` (design 2.3: realms differ). */
 export const isBytes = (value: unknown): value is Bytes =>
   ArrayBuffer.isView(value) &&
@@ -25,10 +28,12 @@ function need(value: unknown, length: number): Bytes {
   return value;
 }
 
-/** A public key's form: 65 bytes starting with 0x04 (the platform refuses a point off the curve). */
+/** Whether `value` has a public key's form: 65 bytes starting with 0x04 (the platform refuses a point off the curve). */
+export const isPublicKey = (value: unknown): value is Bytes => sized(value, 65) && value[0] === 4;
+
 function publicKey(value: unknown): Bytes {
   const bytes = need(value, 65);
-  if (bytes[0] !== 4) throw new RangeError("a public key starts with 0x04");
+  if (!isPublicKey(bytes)) throw new RangeError("a public key starts with 0x04");
   return bytes;
 }
 
@@ -140,6 +145,12 @@ export const fromHex = (hex = ""): Bytes =>
     Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16),
   );
 
+/** The bytes of a value that is lowercase hex, two digits a byte; `undefined` for any other value. */
+export const hexBytes = (value: unknown): Bytes | undefined =>
+  typeof value === "string" && value.length % 2 === 0 && /^[0-9a-f]*$/.test(value)
+    ? fromHex(value)
+    : undefined;
+
 /**
  * The bytes of `text` in UTF-8, counted by hand with none made: the protocol uses no text API of an engine. A lone surrogate counts
  * 3, as the U+FFFD an encoder writes for it.
@@ -156,6 +167,17 @@ export function utf8Length(text: string): number {
     } else length += 3;
   }
   return length;
+}
+
+/** `text`, or its longest start of whole code points that takes `max` bytes of UTF-8 at most. */
+export function utf8Prefix(text: string, max: number): string {
+  let [end, size] = [0, 0];
+  for (const point of text) {
+    size += utf8Length(point);
+    if (size > max) return text.slice(0, end);
+    end += point.length;
+  }
+  return text;
 }
 
 /** Whether two byte strings hold the same bytes. */
@@ -198,7 +220,7 @@ export class Reader {
   /** `PK`: 65 bytes; a first byte other than 4 refuses. */
   pk(): Bytes {
     const key = this.raw(65);
-    if (key[0] !== 4) refuse();
+    if (!isPublicKey(key)) refuse();
     return key;
   }
   sig = (): Bytes => this.raw(64);

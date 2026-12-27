@@ -11,6 +11,7 @@
  */
 import type { DiffHunk, FileChange, Question, StepKind, ToolVocabulary } from "../../agent/seam.ts";
 import type { Preview, TaskUpdate } from "../../chat/seam.ts";
+import { subjectOf, type ToolSubject } from "../../notification/subject.ts";
 import { blank, cutLines, len } from "../../text.ts";
 import { ANSWERED, EDITED_EVERYWHERE, fill, type Names, named } from "../texts.ts";
 import { oneLine, spaced, splitLines, TITLE_LIMIT } from "./words.ts";
@@ -212,6 +213,19 @@ export class Previews {
    */
   launches(name: string): boolean {
     return this.#tools.launchers.includes(name);
+  }
+
+  /**
+   * The input of a call of `name` that its permission request shows (`ToolVocabulary.subjects`); null when the call holds none of
+   * them. Its quiet inputs hold for a tool that `commanded` or `files` name with that key alone: what another tool's `description`
+   * changes is not known.
+   */
+  subject(name: string, input: Readonly<Record<string, unknown>>): ToolSubject | null {
+    const found = subjectOf(this.#tools.subjects, input);
+    if (!found) return null;
+    const { commanded, files } = this.#tools;
+    const own = commanded[name] === found.key || files[name] === found.key;
+    return { ...found, quiet: own ? found.quiet : [] };
   }
 
   /** The terminal's title for a call that runs, where it has one of its own; null for any other. */

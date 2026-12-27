@@ -1,5 +1,5 @@
 /**
- * `pardner relay init` and `serve` run the relay's own entry file as a child process (relay design
+ * `pardner relay init`, `serve` and `push-key` run the relay's own entry file as a child process (relay design
  * 2.1: nothing outside `src/relay/` imports the relay, so the process that serves loads its code
  * alone). The child shares the terminal; this returns its exit code.
  */

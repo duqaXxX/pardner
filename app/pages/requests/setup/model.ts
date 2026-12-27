@@ -2,9 +2,9 @@
  * What the set-up window of a bot in a channel shows and what its button sends (plan P6, section 4,
  * "Set-up run"). Pure: the person's part is a `SetupState`, and the rest is read from the world each time.
  */
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
 import type { DevicesState } from "../../../host-interface.ts";
 import { canBind } from "../../composer/model/setup.ts";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { botLight, type Presence } from "../../shared/presence.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName } from "../../shared/reading/naming.ts";

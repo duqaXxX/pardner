@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { type ArrangeAct, applyAct } from "../../src/protocol/arrangement-act.ts";
 import { KIND_DEVICE_NAME } from "../../src/protocol/kinds.ts";
+import { notifyToggles } from "../../src/protocol/notify-toggles.ts";
 import {
   type Arrangement,
   encodeArrangement,
@@ -481,7 +482,7 @@ const read = (content: string): Arrangement => {
 };
 const run = (shown: string, act: Record<string, unknown>) =>
   applyAct(read(shown), act as unknown as ArrangeAct, held, () => NEWID);
-const layout = (a: Arrangement | "bad-input" | "too-many") => {
+const layout = (a: ReturnType<typeof applyAct>) => {
   assert.ok(typeof a === "object", `an arrangement, not ${a}`);
   return a.sections.map(
     (s) => `${s.id.replace(/^0+/, "") || "0"}<${s.parent?.replace(/^0+/, "") ?? ""}`,
@@ -670,4 +671,112 @@ test("a read arrangement with parents, put through any act the design allows, en
     again.sections.map((s) => s.parent),
     moved.sections.map((s) => s.parent),
   );
+});
+
+// The notification settings every device shares (push design 6): the carried `notify`.
+const acted = (from: string, act: Record<string, unknown>): string => {
+  const made = run(from, act);
+  return typeof made === "string" ? made : encodeArrangement(made);
+};
+const notified = (notify: unknown) => JSON.stringify({ base: null, sections: [], notify });
+
+test("notify: a toggle is read only when it is a boolean; anything else leaves it absent, which is on", () => {
+  assert.deepEqual(notifyToggles(read(empty).carried.notify), {});
+  assert.deepEqual(
+    notifyToggles(
+      read(notified({ on: false, waiting: true, done: false, checks: false, later: 1 })).carried
+        .notify,
+    ),
+    {
+      on: false,
+      waiting: true,
+      done: false,
+      checks: false,
+    },
+  );
+  for (const odd of [null, 0, "no", [], [false], {}, { on: 0, waiting: "false", done: null }])
+    assert.deepEqual(notifyToggles(read(notified(odd)).carried.notify), {}, JSON.stringify(odd));
+});
+
+test("notify: the act writes the toggles it names and keeps the others, what a later version added included", () => {
+  const panels = "c".repeat(64);
+  const from = `{"base":null,"sections":[],"panels":"${panels}","notify":{"done":false,"later":1}}`;
+  const made = acted(from, { type: "notify", waiting: false });
+  assert.equal(
+    made,
+    `{"base":null,"sections":[],"panels":"${panels}","notify":{"done":false,"later":1,"waiting":false}}`,
+  );
+  assert.equal(
+    acted(made, { type: "notify", on: false, done: true }),
+    `{"base":null,"sections":[],"panels":"${panels}","notify":{"done":true,"later":1,"waiting":false,"on":false}}`,
+  );
+  assert.equal(acted(empty, { type: "notify", on: false }), notified({ on: false }));
+  assert.equal(acted(notified(7), { type: "notify", done: false }), notified({ done: false }));
+  assert.equal(
+    acted(notified({ done: false }), { type: "notify", checks: false }),
+    notified({ done: false, checks: false }),
+  );
+  // An act on anything else leaves the field as it found it.
+  assert.equal(
+    acted(notified({ done: false }), { type: "ask-beside", ask: false }),
+    `{"base":null,"sections":[],"notify":{"done":false},"askBeside":false}`,
+  );
+});
+
+test("notify: an act that names no toggle, or one that is no boolean, is refused", () => {
+  for (const act of [
+    { type: "notify" },
+    { type: "notify", later: true },
+    { type: "notify", on: "false" },
+    { type: "notify", on: false, done: 0 },
+    { type: "notify", checks: "no" },
+    { type: "notify", waiting: null },
+    { type: "notify", onlyAbsent: true },
+    { type: "notify", done: false, onlyAbsent: 1 },
+  ])
+    assert.equal(acted(empty, act), "bad-input", JSON.stringify(act));
+});
+
+test("notify: an act for the absent alone fills what the arrangement holds no boolean for, and is nothing when it holds each", () => {
+  const own = { type: "notify", on: false, done: false, onlyAbsent: true };
+  assert.equal(acted(empty, own), notified({ on: false, done: false }));
+  assert.equal(
+    acted(notified({ done: true, later: 1 }), own),
+    notified({ done: true, later: 1, on: false }),
+  );
+  assert.equal(acted(notified({ done: "no" }), own), notified({ done: false, on: false }));
+  assert.equal(acted(notified({ done: true, on: true }), own), "nothing");
+});
+
+test("notify: the field counts inside the carried bound", () => {
+  // `{"x":"<filler>"}` of 8,192 bytes: the bound, with no room for `notify`.
+  const full = JSON.stringify({ base: null, sections: [], x: "a".repeat(8184) });
+  assert.equal(acted(full, { type: "notify", on: false }), "too-many");
+});
+
+test("a bot rings for what the standing arrangement does not turn off, and for nothing while one waits for its key", () => {
+  const holding = (notify?: unknown) => {
+    const names = new Names();
+    if (notify !== undefined) names.take(1, msg(1), notified(notify));
+    return names;
+  };
+  const rings = (names: Names) => [names.rings(SPACE, "waiting"), names.rings(SPACE, "done")];
+  assert.deepEqual(rings(holding()), [true, true], "no arrangement");
+  assert.deepEqual(rings(holding({})), [true, true]);
+  assert.deepEqual(rings(holding({ on: false })), [false, false]);
+  assert.deepEqual(rings(holding({ on: false, waiting: true, done: true })), [false, false]);
+  assert.deepEqual(rings(holding({ on: true, waiting: false })), [false, true]);
+  assert.deepEqual(rings(holding({ done: false })), [true, false]);
+  // `Checks done` is the Mac's alone to notify: it silences nothing a bot rings for.
+  assert.deepEqual(rings(holding({ checks: false })), [true, true]);
+  assert.deepEqual(rings(holding({ done: "false" })), [true, true]);
+  // A newer one whose key has not arrived: what it holds is unknown.
+  const names = holding({ done: false });
+  names.see(2, msg(2));
+  assert.deepEqual(rings(names), [false, false]);
+  // One that did not open under a held key takes no part and is waited for by nobody.
+  names.take(2, msg(2), undefined);
+  assert.deepEqual(rings(names), [true, false]);
+  // Another space's arrangement says nothing here.
+  assert.equal(holding({ on: false }).rings(fill(0x22), "done"), true);
 });

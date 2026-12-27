@@ -8,8 +8,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { hostOf, isKept } from "../../../app/pages/shared/markdown/links.ts";
-import { shown } from "../../../app/pages/shared/markdown/marks.ts";
 import { parse } from "../../../app/pages/shared/markdown/parse.ts";
+import { shown } from "../../../src/notification/marks.ts";
 import { fixtureTexts } from "./fixture-texts.ts";
 
 const FOLDER = join(import.meta.dirname, "../../../app/pages/shared/markdown");

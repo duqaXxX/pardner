@@ -16,6 +16,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { shown } from "../../../src/notification/marks.ts";
 import { MAX_NOTE } from "../../../src/protocol/fields.ts";
 import type { ChannelsState, HostApi, Sent } from "../../host-interface.ts";
 import { createField, type Field } from "../composer/field/field.ts";
@@ -24,7 +25,6 @@ import type { FieldView } from "../composer/view/field-part.ts";
 import { FormattingRow } from "../composer/view/formatting-row.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { KindMark } from "../shared/icons.tsx";
-import { shown } from "../shared/markdown/marks.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import {

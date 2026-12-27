@@ -222,6 +222,12 @@ test("an ended command is written as it was on the card that was answered", () =
   );
 });
 
+test("an ended permission shows where each line of its file's name starts", () => {
+  const card = session({ ...permission, input: { file_path: "a\n/etc/x" } });
+  card.verdict(card.reply(), "");
+  assert.equal(card.state.is === "ended" && card.state.permission?.subject, "a \u21b5 /etc/x");
+});
+
 test("an ended permission writes its file from the channel's bound folder", () => {
   const card = session({
     ...permission,

@@ -9,6 +9,7 @@
  */
 import type { Clock } from "../clock.ts";
 import type { ModuleSetup, ModuleWords } from "../module-setup.ts";
+import type { ToolSubject } from "../notification/subject.ts";
 
 /**
  * The agent refused to resume the session a start named (its transcript is gone): the turn that
@@ -356,6 +357,12 @@ export interface AgentWords {
    */
   readonly notOffered: Readonly<Record<string, string | null>>;
   /**
+   * The agent's commands, without the slash, that report on the session or compact it, their
+   * other names included: the owner asked for no work of them, so their end is not told him
+   * (`ThreadChat.workEnded`). Empty when it has none.
+   */
+  readonly upkeep: readonly string[];
+  /**
    * The agent's command, without the slash and with its argument, that drops the session's
    * goal (`goals`); null when it has none. The daemon names it under a stop that leaves a goal
    * set.
@@ -414,6 +421,11 @@ export interface ToolVocabulary {
   readonly launchers: readonly string[];
   /** The tools whose running call is titled by one input, by its key: a command's description. */
   readonly described: Readonly<Record<string, string>>;
+  /**
+   * The inputs a permission's line and notification show, for a call of any tool: the first of these the input holds as text
+   * (`subjectOf`). Their quiet keys apply to the tools `commanded` or `files` name with that key.
+   */
+  readonly subjects: readonly ToolSubject[];
   /** The tools whose call names a file, by the input key that holds its path. */
   readonly files: Readonly<Record<string, string>>;
   /** The tools whose call writes a file, by the input key that holds its path (a read is not one). */
@@ -452,6 +464,7 @@ export const NO_TOOL_WORDS: ToolVocabulary = Object.freeze({
   askers: Object.freeze([]),
   launchers: Object.freeze([]),
   described: Object.freeze({}),
+  subjects: Object.freeze([]),
   files: Object.freeze({}),
   writes: Object.freeze({}),
   commanded: Object.freeze({}),

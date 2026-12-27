@@ -81,6 +81,9 @@ export const DOWN: { readonly [C in LinkChannel]: Results[C] | typeof REFUSED } 
   "devices:confirm-add": { refused: { is: "not-ready" } },
   "devices:confirm-removal": { refused: "not-ready" },
   "devices:handoff": null,
+  "push:register": undefined,
+  "push:leave": "left",
+  "push:read": [],
   "bots:set-note": "not-ready",
   "bots:set-card": "not-ready",
   "bots:card-settled": "not-ready",
@@ -128,6 +131,8 @@ export function createLinkClient(deps: {
    * M10), and its cold start and `pairing:retry` pass through `starting`.
    */
   startingKeeps?: boolean;
+  /** A process was forked in place of one that ended, and has its `init`: what a link is told once goes to it again. */
+  forkedAgain?(): void;
   router: Pick<Router, "deliver" | "deliverTo"> & {
     publishPhase(phase: Phase, restart?: boolean): void;
   };
@@ -183,6 +188,7 @@ export function createLinkClient(deps: {
     // An `error` nothing listens to is thrown in the main process; the `exit` that follows it is what counts.
     next.on("error", () => {});
     next.postMessage({ is: "init", ...deps.init });
+    if (returning) deps.forkedAgain?.();
   }
 
   function hear(from: LinkProcess, message: unknown): void {

@@ -112,6 +112,7 @@ test("a request over the frame is refused before anything is recorded or written
 
 test("the body drops the core's request id and the agent's call id", async () => {
   const { queued, chat } = setup();
+  const subject = { key: "file_path", is: "file", quiet: ["offset", "limit"] } as const;
   await chat.ask(
     "h",
     {
@@ -122,6 +123,7 @@ test("the body drops the core's request id and the agent's call id", async () =>
       title: null,
       description: null,
       plan: null,
+      subject,
     },
     "t",
   );
@@ -130,10 +132,13 @@ test("the body drops the core's request id and the agent's call id", async () =>
     "description",
     "input",
     "plan",
+    "subject",
     "title",
     "toolName",
     "type",
   ]);
+  // A device shows the input it names (`ToolVocabulary.subjects`): a body without it is read as an older bot's.
+  assert.deepEqual(body.request.subject, subject);
 });
 
 test("keepAnswers writes a kind 11 that says answered, and ends the request", async () => {

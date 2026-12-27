@@ -13,7 +13,7 @@ import {
   removedFolder,
   setupNotice,
 } from "../../../app/pages/composer/model/setup.ts";
-import { shownInProse } from "../../../app/pages/shared/markdown/marks.ts";
+import { shownInProse } from "../../../src/notification/marks.ts";
 import { CHANNEL_ID, conversation, devices, id, MINI, STUDIO } from "./rig.ts";
 import { withBound, withProfile } from "./world.ts";
 

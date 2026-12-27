@@ -93,7 +93,8 @@ export function agentLogPath(kind: AgentKind, home: string, instance: string | n
   return join(home, "Library", "Logs", "pardner", kind.log(instance));
 }
 
-function xml(text: string): string {
+/** `text` as it goes between two tags of a property list. */
+export function xml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 

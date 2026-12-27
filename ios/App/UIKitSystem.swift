@@ -1,6 +1,7 @@
 import UIKit
+import UserNotifications
 
-/// The phone's pasteboard, browser, share sheet and scanner (`PhoneSystem`). The general pasteboard
+/// The phone's pasteboard, browser, share sheet, scanner and notifications (`PhoneSystem`). The general pasteboard
 /// is what Universal Clipboard carries to the Mac, and the sheet's AirDrop where it does not (design M8).
 struct UIKitSystem: PhoneSystem {
     @MainActor func write(_ text: String) -> Bool {
@@ -25,6 +26,34 @@ struct UIKitSystem: PhoneSystem {
             }
             presenter.present(sheet, animated: true)
         }
+    }
+
+    @MainActor func notificationPermission() async -> NotificationPermission {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .notDetermined: .notAsked
+        case .denied: .refused
+        default: .allowed
+        }
+    }
+
+    @MainActor func requestNotifications() async {
+        guard UIApplication.shared.applicationState == .active else { return }
+        // A failure leaves the permission as it was, which is read next.
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
+    @MainActor func registerForRemoteNotifications() {
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    @MainActor func deliveredNotifications() async -> [DeliveredNotification] {
+        await UNUserNotificationCenter.current().deliveredNotifications().compactMap {
+            DeliveredNotification(identifier: $0.request.identifier, userInfo: $0.request.content.userInfo)
+        }
+    }
+
+    @MainActor func removeDeliveredNotifications(_ identifiers: [String]) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     @MainActor func scanCode() async -> Scan {

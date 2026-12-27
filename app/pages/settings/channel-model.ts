@@ -3,9 +3,9 @@
  * new threads start with and whether `Change…` is on, read from the bots' states and their answers to `/bind`. The window asks the bot
  * nothing. Pure.
  */
+import { shown, shownInProse } from "../../../src/notification/marks.ts";
 import { canBind, needsSetup } from "../composer/model/setup.ts";
 import type { SetupWorld } from "../requests/setup/model.ts";
-import { shown, shownInProse } from "../shared/markdown/marks.ts";
 import { activeBots, isActiveBot } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { Bind } from "../shared/reading/message.ts";

@@ -1,18 +1,15 @@
 /**
- * The gate on a notification's buttons (P10 design 4.5 and 4.6, D5): they answer from the notification only on a Mac
- * known to be unlocked, with the link connected. At any other time a button opens the app.
+ * The Mac's lock as the app has heard it (P10 design 4.6), for the menu bar item's arc, which stands still on a locked
+ * Mac.
  */
-import type { Events } from "../../../app/host-interface.ts";
 
 /** What is known of the Mac's lock. At the start nothing is: no call of Electron's reads it in time (design 4.6). */
 export type Lock = "unknown" | "locked" | "unlocked";
 
-export const mayAnswer = (lock: Lock, light: Events["link:light"] | undefined): boolean =>
-  lock === "unlocked" && light === "connected";
-
 /**
- * The types of a page's input that take an unlocked Mac: a button of the mouse and a key. Electron tells what macOS or
- * the main process sends to a page, and a DOM event that a script makes never reaches it.
+ * The types of a page's input that take an unlocked Mac, so that the arc turns again where no unlock was heard: a button
+ * of the mouse and a key. Electron tells what macOS or the main process sends to a page, and a DOM event that a script
+ * makes never reaches it.
  */
 const SIGNS: ReadonlySet<string> = new Set(["mouseDown", "rawKeyDown", "keyDown"]);
 

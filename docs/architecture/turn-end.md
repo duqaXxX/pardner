@@ -5,6 +5,7 @@ Back to [Architecture](../architecture.md).
 The sections of this page:
 
 - [Turn-end message](#turn-end-message)
+- [The mark of a work's end](#the-mark-of-a-works-end)
 
 ## Turn-end message
 
@@ -164,3 +165,36 @@ with the start (measured: "Version on init"), so a process started by `/status` 
 `started, version shown after the first turn`. When the directory is missing, unreadable or not
 trusted, the status ends with the message a prompt would get there; when the process fails to start
 for another reason, it ends with the error line a prompt would get.
+
+## The mark of a work's end
+
+`ThreadChat.workEnded` tells the chat once that the thread's work has ended, for a chat that tells the
+owner of it (the member is optional). The session calls it when `ThreadSession.sessionEnded` holds, as for
+the turn-end message, and the work held a prompt of the owner's not told yet (`ThreadSession.endOwed`,
+read by `tellWorkEnded`). `durationMs` runs from the start of the work, null when that is not known.
+
+A prompt makes the work owed when it is queued, or when its turn starts. These never do: a word of the
+daemon's, a command in `AgentWords.upkeep`, the model, effort and advisor commands, a `!command` the owner
+declines, a run the agent starts by itself (a scheduled one included) and the turn a stop cut. A restart's
+resume prompt counts from its turn alone, so one that is refused or dropped leaves the work cut.
+
+A work that ends on an error is told: a lost process, a session that cannot be resumed, and a prompt that
+failed before it could be queued (`ThreadSession.promptFailed`, after the error line, and after the prompt's
+answer where a message of the owner's stands for the prompt). An error that came while a question about a
+message not yet sent was open is told when the question is declined, by the owner or by a stopping daemon,
+and a prompt that failed during a run of the agent's own when the run ends. A work the owner ends is told
+nothing, also with such a question open: `/stop` and the stop of a task, the deletion of the thread or of the held
+message, the forgetting of its channel, the move to the terminal and ending the session with its process. So
+is work a restart takes up again, and a resumed turn whose login had expired.
+
+The crash repair tells it too, with no duration, for work the crash cut that no restart takes up: a thread
+with a reply left open, or with a working or waiting root that has no open request or has one raised inside
+a turn among them. A thread whose open requests all ask about a message not yet sent (the same-folder
+question, the terminal's, a `!command` confirmation) is told nothing, also when a background task ran behind
+them, since `state.json` does not record running tasks.
+
+The chat is told one turn of the event loop after the turn's end (`ThreadSession.endWork`), so each
+prompt's `handled` comes first: the relay chat's answer is queued before the mark, which an app that reads
+no mark takes for a turn-end message. The relay chat writes it as a `turn-end` with no line
+([the relay chat](../relay-provider.md)) and rings the owner's phones for it
+([pushes](../relay-provider.md#pushes-to-the-owners-phones)).

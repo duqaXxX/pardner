@@ -81,7 +81,8 @@ const NAMES: Record<WindowKind, number> = {
   main: 83,
   // `composer:tick`: its composer unticks the items the main window ticked into the thread's draft.
   thread: 46,
-  phone: 51,
+  // `window:showing-thread`, `notify:delivered`, `notify:remove` and `notify:open`: its notifications (iPhone push design 10).
+  phone: 55,
   settings: 31,
   composer: 26,
   form: 22,

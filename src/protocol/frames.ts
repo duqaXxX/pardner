@@ -1,4 +1,4 @@
-import { concat, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
+import { ascii, concat, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
 import { readTombstone, type Tombstone, writeTombstone } from "./deletion.ts";
 import { type HistorySeal, readHistorySeal, writeHistorySeal } from "./epochs.ts";
 import { ITEM } from "./kinds.ts";
@@ -13,14 +13,24 @@ import {
   writeHead,
   writeProof,
 } from "./proofs.ts";
+import {
+  isPushEnvelope,
+  isPushToken,
+  isPushTopic,
+  PUSH_ENVIRONMENTS,
+  type PushEnvironment,
+} from "./push.ts";
 import { fail, ok, type Result } from "./result.ts";
+
+/** What a `result` says to a `ring` beside accepted (push design 5): Apple no longer knows the token, the push was not sent, or the relay holds no APNs key. */
+export const RING_CODE = { dead: 13, failed: 14, off: 15 } as const;
 
 /** The codes of a field that names one of a few (design 6.7); a retired one is left out and never reused. */
 const ALLOWED = {
   kind: [ITEM.device, ITEM.member, ITEM.epoch, ITEM.message, ITEM.deletion],
   itemKind: Object.values(ITEM), // and a tombstone: the relay's alone, so only an `item` holds it
   reason: [1, 2, 3, 5, 6],
-  code: [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12],
+  code: [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12, RING_CODE.dead, RING_CODE.failed, RING_CODE.off],
 } as const;
 const codesOf = (type: string): readonly number[] | undefined =>
   Object.hasOwn(ALLOWED, type) ? (ALLOWED as Record<string, readonly number[]>)[type] : undefined;
@@ -28,7 +38,8 @@ const codesOf = (type: string): readonly number[] | undefined =>
 /**
  * Every frame of design 6.7 by name: its code, then its fields after the type byte as `name:type`.
  * `name[]` opens a list, whose row is the fields after it; `ids` is a set of 32-byte ids, ascending, none twice;
- * `version` is a `var` of ASCII that `readableVersion` reads, as text; an empty string is a frame with no field.
+ * `version` is a `var` of ASCII that `readableVersion` reads, as text; `token`, `environment`, `topic` and `envelope` are a push's
+ * (`BOUNDED` holds their forms); an empty string is a frame with no field.
  */
 const SPEC = {
   hello: [0x40, "relayNonce:b32"],
@@ -62,6 +73,11 @@ const SPEC = {
   about: [0x11, ""],
   "about-is": [0x4d, "version:version"],
   "min-app-is": [0x4e, "version:version"],
+  // 0x12 is the frame `invite` of several persons. `expiry`: when Apple drops an undelivered push, in milliseconds since 1970.
+  ring: [
+    0x13,
+    "request:u32 token:token environment:environment topic:topic collapse:b32 expiry:u64 envelope:envelope",
+  ],
 } as const;
 type Name = keyof typeof SPEC;
 
@@ -72,6 +88,10 @@ type Values = Record<"u32" | "u64", number> & {
     head: RelayHead;
     ids: Bytes[];
     version: string;
+    token: Bytes;
+    environment: PushEnvironment;
+    topic: string;
+    envelope: Bytes;
   } & {
     [K in ProofKind as `proof-${K}`]: Extract<Proof, { kind: K }>;
   };
@@ -100,11 +120,55 @@ export type Frame =
 type Field = readonly [name: string, type: string | readonly Field[]];
 type Row = Record<string, unknown>;
 const atomOf = (type: string) => (codesOf(type) ? "u8" : type) as Atom;
+
+/** A `var` of ASCII as text: a length over `max` refuses before any text is built; a byte past 0x7f is no character of either grammar read here. */
+function readText(r: Reader, max: number, reads: (text: unknown) => text is string): string {
+  const bytes = r.var();
+  if (bytes.length > max) refuse();
+  const text = String.fromCharCode(...bytes);
+  return reads(text) ? text : refuse();
+}
+/** A `var` that `holds` takes. */
+function readHeld(r: Reader, holds: (bytes: Bytes) => boolean): Bytes {
+  const bytes = r.var();
+  return holds(bytes) ? bytes : refuse();
+}
+/** `v`, which `holds` takes; any other value throws. */
+function held<T>(v: unknown, holds: (x: unknown) => x is T, what: string): T {
+  if (!holds(v)) throw new RangeError(`not ${what} of the protocol`);
+  return v;
+}
+/** The fields that hold their own form: how each is written and read. */
+const BOUNDED: Record<string, [(w: Writer, v: unknown) => void, (r: Reader) => unknown]> = {
+  // 1 to 64 characters of the grammar of `src/semver.ts`, as `readableVersion` holds it.
+  version: [
+    (w, v) => void w.var(ascii(held(v, readableVersion, "a version"))),
+    (r) => readText(r, 64, readableVersion),
+  ],
+  token: [(w, v) => void w.var(held(v, isPushToken, "a token")), (r) => readHeld(r, isPushToken)],
+  topic: [
+    (w, v) => void w.var(ascii(held(v, isPushTopic, "a topic"))),
+    (r) => readText(r, 255, isPushTopic),
+  ],
+  // One byte: the service's place in `PUSH_ENVIRONMENTS`, from 1.
+  environment: [
+    (w, v) => {
+      const code = (PUSH_ENVIRONMENTS as readonly unknown[]).indexOf(v) + 1;
+      if (code === 0) throw new RangeError("not an environment of the protocol");
+      w.u8(code);
+    },
+    (r) => PUSH_ENVIRONMENTS[r.u8() - 1] ?? refuse(),
+  ],
+  envelope: [
+    (w, v) => void w.var(held(v, isPushEnvelope, "an envelope")),
+    (r) => readHeld(r, isPushEnvelope),
+  ],
+};
 const ATOMS = ["u8", "u32", "u64", "b16", "b32", "var", "sig", "seal", "head"];
 const known = (type: string) =>
   ATOMS.includes(type) ||
   type === "ids" ||
-  type === "version" ||
+  Object.hasOwn(BOUNDED, type) ||
   Object.hasOwn(ALLOWED, type) ||
   /^proof-(active|recovery|upload)$/.test(type);
 const parse = (tokens: string[]): Field[] => {
@@ -153,21 +217,6 @@ const crosses = (name: string, proven: boolean) =>
 const limit = (proven: boolean) => (proven ? 1_048_576 : 4096); // after a proof: a proposal
 type Atom = "u8" | "u32" | "u64" | "b16" | "b32" | "var" | "sig";
 
-/** A `version` field's bytes: `var` of the ASCII text, which `readableVersion` holds to 1 to 64 characters of the grammar of `src/semver.ts`. */
-function writeVersion(w: Writer, v: unknown): void {
-  if (!readableVersion(v)) throw new RangeError("not a version of the protocol");
-  w.var(Uint8Array.from(v, (c) => c.charCodeAt(0)));
-}
-
-/** A `version` field: a length over 64 refuses before any text is built; a byte past 0x7f is no character of the grammar, so `readableVersion` refuses it. */
-function readVersion(r: Reader): string {
-  const bytes = r.var();
-  if (bytes.length > 64) refuse();
-  const text = String.fromCharCode(...bytes);
-  if (!readableVersion(text)) refuse();
-  return text;
-}
-
 const putAll = (w: Writer, fields: readonly Field[], row: Row): Writer => {
   for (const [name, type] of fields) {
     const v = row[name];
@@ -181,7 +230,7 @@ const putAll = (w: Writer, fields: readonly Field[], row: Row): Writer => {
         (id) => id,
         (x, id) => x.b32(id),
       );
-    else if (type === "version") writeVersion(w, v);
+    else if (Object.hasOwn(BOUNDED, type)) BOUNDED[type]?.[0](w, v);
     else if (type === "head") writeHead(w, v as RelayHead);
     else if (type.startsWith("proof-")) {
       if ((v as Proof).kind !== type.slice(6)) throw new RangeError("a proof of another kind");
@@ -201,7 +250,7 @@ function takeAll(r: Reader, fields: readonly Field[]): Row {
         (x) => x.b32(),
         (id) => id,
       );
-    else if (type === "version") row[name] = readVersion(r);
+    else if (Object.hasOwn(BOUNDED, type)) row[name] = BOUNDED[type]?.[1](r);
     else if (type === "head") row[name] = readHead(r);
     else if (type.startsWith("proof-")) row[name] = readProof(r, type.slice(6) as ProofKind);
     else {

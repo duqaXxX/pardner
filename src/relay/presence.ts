@@ -82,9 +82,12 @@ export class Presence {
     if (d?.kind === "bot") this.#changed(d.person, false);
   }
 
-  /** Whether `id` proved as an app on a connection that is served now: what `about` asks (relay version design 4, A1). */
-  isApp(id: Bytes): boolean {
-    return this.#devices.get(idKey(id))?.kind === "app";
+  /**
+   * What `id` proved as on a connection that is served now, undefined with none: what `watch`, `about`
+   * (relay version design 4, A1) and `ring` (push design 7) ask.
+   */
+  kindOf(id: Bytes): "app" | "bot" | undefined {
+    return this.#devices.get(idKey(id))?.kind;
   }
 
   /**
@@ -92,10 +95,9 @@ export class Presence {
    * the connection for (7.2); `gone` says whether the device is removed in memory.
    */
   watch(conn: Conn, out: Outbox, gone: () => boolean): Watching | undefined {
-    const key = idKey(conn.device);
-    if (this.#devices.get(key)?.kind !== "app") return undefined;
+    if (this.kindOf(conn.device) !== "app") return undefined;
     const w: Watcher = {
-      key,
+      key: idKey(conn.device),
       person: idKey(conn.person),
       out,
       gone,

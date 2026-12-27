@@ -6,7 +6,7 @@
  * last frame and answers one log request and one submit, so nothing waits on the person here.
  * Sans-I/O like `Upload`: frames in with the time, frames to send or the outcome out.
  */
-import { bytesEqual, sized } from "./bytes.ts";
+import { bytesEqual, noBytes, sized } from "./bytes.ts";
 import { buildReset } from "./device-builders.ts";
 import {
   activeDevices,
@@ -70,7 +70,7 @@ const SUBMIT = 2;
 export class Recovery {
   #o: RecoveryConnection;
   #phase: "dial" | "hello" | "log" | "submit" = "dial";
-  #binding: Bytes = new Uint8Array();
+  #binding: Bytes = noBytes();
   #deadline: number;
   #log: LoggedEntry[] = [];
 

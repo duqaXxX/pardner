@@ -15,11 +15,11 @@ import {
   parseUpdateKeys,
   type ReleaseDeps,
   releaseApp,
-  windowRecheck,
 } from "../../../desktop/build/release-app.ts";
-import type { Run } from "../../../desktop/build/release-tools.ts";
+import { type Run, windowRecheck } from "../../../desktop/build/release-tools.ts";
 import { MAX_SIZE, openManifest } from "../../../desktop/main/app-manifest.ts";
 import { RELEASE_IDENTIFIER } from "../../../desktop/main/app-updater.ts";
+import { answer, started } from "../../support/release-calls.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 const PASSPHRASE = ["scratch", "passphrase", "of", "the", "test"].join("-");
@@ -65,7 +65,7 @@ interface World {
 const world = (over: Partial<World> = {}): World => ({
   version: "0.19.0",
   onMain: 0,
-  runs: [{ status: "completed", conclusion: "success" }],
+  runs: [{ databaseId: 41, status: "completed", conclusion: "success" }],
   appRuns: [{ databaseId: 4242, status: "completed", conclusion: "success" }],
   releases: [],
   pkg: { version: "0.19.0", pardner: { requires: { app: { bot: "0.18.0", relay: "0.17.0" } } } },
@@ -94,29 +94,25 @@ async function release(w: World, tag = `v${w.version}`) {
   const logs: string[] = [];
   const folders: string[] = [];
   let rechecks = 0;
-  const reply = (stdout = "", code = 0) => ({
-    code,
-    stdout,
-    stderr: code === 0 ? "" : "fake failure",
-  });
   const run: Run = (file, args) => {
     const line = [file, ...args].join(" ");
     calls.push(line);
     argvs.push([file, ...args]);
-    if (w.failing.some((start) => line.startsWith(start))) return reply("", 1);
-    if (line.startsWith("git rev-parse")) return reply(`${SHA}\n`);
-    if (line.startsWith("git fetch")) return reply();
-    if (line.startsWith("git merge-base")) return reply("", w.onMain);
+    if (w.failing.some((start) => line.startsWith(start))) return answer("", 1);
+    if (line.startsWith("git rev-parse")) return answer(`${SHA}\n`);
+    if (line.startsWith("git fetch")) return answer();
+    if (line.startsWith("git merge-base")) return answer("", w.onMain);
     if (line.startsWith("gh run list"))
-      return reply(
+      return answer(
         JSON.stringify(line.includes("--workflow release-app.yml") ? w.appRuns : w.runs),
       );
-    if (line.startsWith("gh release list")) return reply(JSON.stringify(w.releases));
-    if (line === `git show ${tag}:package.json`) return reply(JSON.stringify(w.pkg));
-    if (line === `git show ${tag}:desktop/main/update-keys.ts`) return reply(keysSource(w.tagKeys));
+    if (line.startsWith("gh release list")) return answer(JSON.stringify(w.releases));
+    if (line === `git show ${tag}:package.json`) return answer(JSON.stringify(w.pkg));
+    if (line === `git show ${tag}:desktop/main/update-keys.ts`)
+      return answer(keysSource(w.tagKeys));
     const previous = w.releases.map((r) => (r as { tagName: string }).tagName);
     if (line.startsWith("git show ") && previous.some((p) => line.startsWith(`git show ${p}:`)))
-      return w.previous === null ? reply("", 128) : reply(keysSource(w.previous));
+      return w.previous === null ? answer("", 128) : answer(keysSource(w.previous));
     if (line.startsWith("gh run download")) {
       const folder = args[args.indexOf("--dir") + 1] as string;
       folders.push(folder);
@@ -126,23 +122,23 @@ async function release(w: World, tag = `v${w.version}`) {
         writeFileSync(file, "");
         truncateSync(file, w.zipBytes);
       }
-      return reply();
+      return answer();
     }
     if (line.startsWith("/usr/bin/ditto")) {
       const dest = args.at(-1) as string;
       folders.push(dest);
       for (const entry of w.entries) mkdirSync(join(dest, entry), { recursive: true });
-      return reply();
+      return answer();
     }
     if (line.startsWith("/usr/bin/plutil"))
-      return reply(`${args[1] === "CFBundleIdentifier" ? w.identifier : w.bundleVersion}\n`);
-    if (line.startsWith("/usr/bin/security")) return reply(`${w.passphrase}\n`);
+      return answer(`${args[1] === "CFBundleIdentifier" ? w.identifier : w.bundleVersion}\n`);
+    if (line.startsWith("/usr/bin/security")) return answer(`${w.passphrase}\n`);
     if (line.startsWith("gh release upload")) {
       for (const path of args.filter((arg) => arg.startsWith("/")))
         files.set(path.split("/").at(-1) as string, readFileSync(path));
-      return reply();
+      return answer();
     }
-    return reply();
+    return answer();
   };
   const deps: ReleaseDeps = {
     run,
@@ -175,7 +171,6 @@ async function release(w: World, tag = `v${w.version}`) {
 
 const writes = (calls: string[]) =>
   calls.filter((call) => /^gh release (create|upload|edit|delete)/.test(call));
-const started = (calls: string[], what: string) => calls.some((call) => call.startsWith(what));
 /** What a refusal before the zip is trusted must not have run. */
 const TRUSTED = ["gh run download", "gh attestation", "/usr/bin/ditto", "/usr/bin/security"];
 
@@ -349,9 +344,10 @@ test("a tag that does not exist, and one that is not on main, refuse", async () 
 });
 
 test("a Release run that is not a success, or none, refuses", async () => {
-  const ok = { status: "completed", conclusion: "success" };
+  const ok = { databaseId: 41, status: "completed", conclusion: "success" };
   const cases: unknown[] = [
     [],
+    [ok, { ...ok, databaseId: 43 }],
     [{ status: "completed", conclusion: "failure" }],
     [{ status: "in_progress", conclusion: "" }],
     [{ status: "completed", conclusion: "cancelled" }],

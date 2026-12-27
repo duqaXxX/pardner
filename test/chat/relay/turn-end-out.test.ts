@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
-import { RelayProvider } from "../../../src/chat/relay/provider.ts";
+import { type Link, RelayProvider } from "../../../src/chat/relay/provider.ts";
+import type { PushSink } from "../../../src/chat/relay/push.ts";
 import { type Owner, turnEndContent } from "../../../src/chat/relay/turn-end.ts";
 import {
   ChatError,
@@ -211,7 +212,12 @@ const owner = (members: LoggedMember[] | undefined): Owner => ({
 
 /** A reply over an outbox that records its drafts; `answers` says what each queue gives, in turn. */
 function setup(
-  options: { owner?: Owner; answers?: Array<boolean | Error>; holds?: () => boolean } = {},
+  options: {
+    owner?: Owner;
+    answers?: Array<boolean | Error>;
+    holds?: () => boolean;
+    link?: Link;
+  } = {},
 ) {
   const queued: Draft[] = [];
   const answers = [...(options.answers ?? [])];
@@ -237,7 +243,7 @@ function setup(
     inbound,
     platform,
     inertOrder(self),
-    undefined,
+    options.link,
     undefined,
     undefined,
     options.owner,
@@ -373,4 +379,55 @@ test("the bot writes turn-end and never the older word turn-end message", async 
 test("a cost is dated by the work's end, whatever the limits were read at", () => {
   const cost = fields({ sessionCost: 1.84, weekLimit: { percent: 41, resetsAt: null } });
   assert.deepEqual(turnEndContent(cost, NOW, true).usage, { at: 1_763_999_820_000, cost: 1.84 });
+});
+
+test("a work that has ended is one text with no line and the work's length, in the thread", async () => {
+  const w = setup({ owner: owner(shared) });
+  await w.provider.thread(ref).workEnded?.(252_000);
+  const [draft] = w.texts();
+  assert.equal(w.queued.length, 1, "nothing but the mark: no field of the panel moves");
+  assert.equal(draft?.re, undefined);
+  assert.deepEqual(w.body(draft), vector("turn-end that says a work is done"));
+  assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
+});
+
+test("a work whose start is not known is marked done with no length", async () => {
+  const w = setup();
+  await w.provider.thread(ref).workEnded?.(null);
+  assert.deepEqual(
+    w.body(w.texts()[0]),
+    vector("turn-end that says a work is done, its start unknown"),
+  );
+});
+
+test("the mark of a work's end lands after the text the reply still holds", async () => {
+  const w = setup();
+  await w.reply.text("held words");
+  await w.provider.thread(ref).workEnded?.(1);
+  assert.deepEqual(
+    w.queued.map((d) => d.kind),
+    [4, 1],
+  );
+  assert.equal(w.body(w.queued[0]).markdown, "held words");
+});
+
+test("a mark the outbox refuses or fails to store never rejects", async () => {
+  for (const answer of [false, new Error("disk")]) {
+    const w = setup({ answers: [answer] });
+    await w.provider.thread(ref).workEnded?.(1);
+    assert.equal(w.texts().length, 1);
+  }
+});
+
+test("the phones are told of a mark once it is queued, with its name, and of no mark that was not", async () => {
+  for (const queuedMark of [true, false]) {
+    const told: unknown[] = [];
+    const pushes: PushSink = {
+      request: () => assert.fail("a mark is no request"),
+      done: (at, name, durationMs) => told.push([at, name, durationMs]),
+    };
+    const w = setup({ answers: [queuedMark], link: { pushes } as unknown as Link });
+    await w.provider.thread(ref).workEnded?.(252_000);
+    assert.deepEqual(told, queuedMark ? [[ref, w.queued[0]?.name, 252_000]] : []);
+  }
 });

@@ -22,11 +22,17 @@ import {
 } from "../../src/relay/directory.ts";
 import { fileHeader, Journal } from "../../src/relay/journal.ts";
 import { tempDirSync } from "../support/temp.ts";
-import { fakeSeam, item, makeRelayDir, openAppending, platform, tick, track } from "./support.ts";
+import {
+  DARWIN,
+  fakeSeam,
+  item,
+  makeRelayDir,
+  openAppending,
+  platform,
+  tick,
+  track,
+} from "./support.ts";
 
-const DARWIN = {
-  skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
-};
 const DIRECTORY = new URL("../../src/relay/directory.ts", import.meta.url).href;
 
 test("a path that is missing, empty, or holds only dot names is none", () => {

@@ -16,7 +16,9 @@ import {
 import { Latest, type LatestOptions } from "./latest.ts";
 import type { MessageHeader } from "./messages.ts";
 import { folderText, hidden, text } from "./name-rule.ts";
+import { type NotifyEvent, notifyToggles } from "./notify-toggles.ts";
 import type { Bytes, Platform } from "./platform.ts";
+import { type PushRegistration, pushRegistrationJson, readPushRegistration } from "./push.ts";
 import { fail, ok, type Result } from "./result.ts";
 
 /** One model of the agent's list (session settings design 3.5): what the agent's `setModel` takes, its name, and the effort levels it takes. */
@@ -448,11 +450,20 @@ export function checkPersonName(_platform: Platform, name: string): boolean {
   return nameFits(KIND_PERSON_NAME, name);
 }
 
-/** The content of a name message of `kind` (14 or 16); a name `readName` would refuse throws. */
-export function encodeName(kind: number, name: string): string {
+/** The push registration a kind 16's content holds (push design 5): `undefined` for none and for one that does not read, the name standing either way. */
+export function readPush(content: string): PushRegistration | undefined {
+  return readPushRegistration(jsonObject(content)?.push);
+}
+
+/**
+ * The content of a name message of `kind` (14 or 16); a name `readName` would refuse throws. A kind 16
+ * holds the device's push registration beside the name, so that a rename keeps it (push design 5).
+ */
+export function encodeName(kind: number, name: string, push?: PushRegistration): string {
   if (kind === KIND_PERSON_NAME || !nameFits(kind, name))
     throw new RangeError("a name readName refuses");
-  return JSON.stringify({ name });
+  if (push && kind !== KIND_DEVICE_NAME) throw new RangeError("only a device registers for push");
+  return JSON.stringify({ name, ...(push && { push: pushRegistrationJson(push) }) });
 }
 
 const MAX_ARRANGEMENT = 131_072; // bytes of content; above the sum of the limits below, so what is within them encodes
@@ -703,6 +714,8 @@ interface Copy {
   /** The place of the first copy opened (kinds 15 and 17: the first copy only, opened or not under a held key), and its name when it reads and carries no file. */
   opened?: number;
   shown?: string | undefined;
+  /** The push registration of a kind 16 copy that reads. */
+  push?: PushRegistration | undefined;
   /** The arrangement of a kind 17 copy that opened, reads and carries no file. */
   arrangement?: Arrangement | undefined;
   /** The profile of a kind 15 copy that opened, reads and carries no file. */
@@ -723,6 +736,10 @@ export interface Walk<T> {
 }
 export type ArrangementWalk = Walk<Arrangement>;
 export type PersonWalk = Walk<PersonProfile>;
+
+/** Whether a message of a walk waits for its key: what stands may then not be the newest. */
+export const waitsForKey = (steps: readonly WalkStep[]): boolean =>
+  steps.some((s) => s.status === "passed");
 
 /**
  * Which name a device shows (names design 3, the model's `channelNameOf`, `personNameOf` and
@@ -786,6 +803,20 @@ export class Names {
     const read =
       h.blobs.length === 0 && content !== undefined ? readName(h.kind, content) : undefined;
     copy.shown = read?.ok ? read.value : undefined;
+    copy.push = read?.ok && h.kind === KIND_DEVICE_NAME ? readPush(content as string) : undefined;
+  }
+
+  /**
+   * A name message opened under a key the device holds. A body that does not open takes no part, and only a walk's (kinds 15
+   * and 17) is taken so, to be waited for no longer (design 3.1); a name's is not taken.
+   */
+  takeOpened(
+    position: number,
+    h: NameHeader & Pick<MessageHeader, "blobs">,
+    body: Result<{ content: string }>,
+  ): void {
+    if (body.ok) this.take(position, h, body.value.content);
+    else if (isWalkKind(h.kind)) this.take(position, h, undefined);
   }
 
   /**
@@ -793,6 +824,17 @@ export class Names {
    */
   arrangement(space: Bytes): ArrangementWalk {
     return this.#walk(KIND_ARRANGEMENT, space, (c) => c.arrangement);
+  }
+
+  /**
+   * Whether a bot rings its owner's phones for `what` (push design 6): the arrangement of `space` does not turn it off, and none
+   * waits for its key. Whether the reading has reached rest is the caller's to know.
+   */
+  rings(space: Bytes, what: NotifyEvent): boolean {
+    const { steps, standing } = this.arrangement(space);
+    if (waitsForKey(steps)) return false;
+    const notify = notifyToggles(standing?.value.carried.notify);
+    return notify.on !== false && notify[what] !== false;
   }
 
   /** Which profile stands in `space` (person profile design 3.2, the model's `personWalk`): the walk of `arrangement`, over kind 15. */
@@ -828,17 +870,18 @@ export class Names {
     return standing ? { steps, standing } : { steps };
   }
 
-  #latest(of: (c: Copy) => boolean): string | undefined {
-    let at = -1;
-    let shown: string | undefined;
+  // The copy at the latest place among those that read as a name.
+  #latest(of: (c: Copy) => boolean): Copy | undefined {
+    let latest: Copy | undefined;
     for (const c of this.#copies.values())
-      if (c.shown !== undefined && c.first > at && of(c)) [at, shown] = [c.first, c.shown];
-    return shown;
+      if (c.shown !== undefined && c.first > (latest?.first ?? -1) && of(c)) latest = c;
+    return latest;
   }
 
   /** The name of a conversation channel. */
   channel(channel: Bytes): string | undefined {
-    return this.#latest((c) => c.kind === KIND_CHANNEL_NAME && bytesEqual(c.channel, channel));
+    return this.#latest((c) => c.kind === KIND_CHANNEL_NAME && bytesEqual(c.channel, channel))
+      ?.shown;
   }
 
   /** The person's profile, the one that stands in `space`, or `undefined`. */
@@ -846,12 +889,27 @@ export class Names {
     return this.profile(space).standing?.value;
   }
 
-  /** The name of `device`, from `space` alone and sent by that device itself. */
-  device(space: Bytes, device: Bytes): string | undefined {
+  // The latest name message of `device`, from `space` alone and sent by that device itself.
+  #deviceCopy(space: Bytes, device: Bytes): Copy | undefined {
     return this.#latest(
       (c) =>
         c.kind === KIND_DEVICE_NAME && bytesEqual(c.channel, space) && bytesEqual(c.sender, device),
     );
+  }
+
+  /** The name of `device`, from `space` alone and sent by that device itself. */
+  device(space: Bytes, device: Bytes): string | undefined {
+    return this.#deviceCopy(space, device)?.shown;
+  }
+
+  /** The push registration of `device`: what its latest name message in `space` holds, or none (push design 5). */
+  push(space: Bytes, device: Bytes): PushRegistration | undefined {
+    return this.#deviceCopy(space, device)?.push;
+  }
+
+  /** The place of the message `push` reads: of two registrations of one token, the later place was written last (iPhone push design 11.3). */
+  pushedAt(space: Bytes, device: Bytes): number | undefined {
+    return this.#deviceCopy(space, device)?.first;
   }
 
   /** Whether the sequence holds a kind 15 in `space` whose message name is not `name`: the person named themselves since (names design 4.2). */

@@ -42,10 +42,12 @@ import {
   pushed,
   sent,
   type View,
+  viewKey,
   wanted,
 } from "./nav.ts";
 import { phoneHost } from "./phone-host.ts";
 import { pickFiles } from "./pick.ts";
+import { followStale } from "./stale.ts";
 
 /** The phone's stores, its composers and its screens, over `pageHost`, the host of the page. */
 export function startPhone(pageHost: HostOf<"phone">) {
@@ -193,6 +195,37 @@ export function startPhone(pageHost: HostOf<"phone">) {
     openSent.screen(composing(nav.get())?.channel);
     ask();
   });
+  /** The thread screens that show an agent in their thread's place, each with what returns to the thread. */
+  const covered = new Map<string, () => void>();
+  // The thread on screen, said at each move: iOS shows no notification of it (iPhone push design 10). The first word of a
+  // page is also where the thread of a tapped notification is given to it (design 9).
+  const sayShowing = () => {
+    const { paired, stack } = nav.get();
+    if (!paired) return;
+    const top = stack.at(-1);
+    const thread =
+      top?.is === "thread" && !covered.has(viewKey(top))
+        ? { channel: top.channel, thread: top.root }
+        : undefined;
+    void host.showingThread({ ...(thread && { thread }) }).catch(() => {});
+  };
+  nav.subscribe(sayShowing);
+  // The thread of a tapped notification comes up over whatever stands.
+  host.onNotificationOpen(({ channel, thread }) => {
+    if (!nav.get().paired) return;
+    // Under a modal dialog the new screen would answer no touch: each is closed, as by its own Escape.
+    for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog[open]"))
+      dialog.close();
+    const view: View = { is: "thread", channel: channel as Hex, root: thread };
+    // Its screen may stand already, with an agent in the thread's place.
+    covered.get(viewKey(view))?.();
+    go((now) => pushed(now, view));
+  });
+  // The notifications of requests that no longer wait, judged at each change and at each return to the app (design 10).
+  const returned = followStale(host, reading);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") returned();
+  });
   filters.subscribe(ask);
   void host.sync().catch(() => {});
 
@@ -217,6 +250,19 @@ export function startPhone(pageHost: HostOf<"phone">) {
     composers,
     files,
     open: (view: View) => go((now) => pushed(now, view)),
+    /**
+     * `view`, a thread's screen, shows an agent in the thread's place, which `leave` takes away. What this gives back says
+     * it shows the thread again, or is gone.
+     */
+    cover(view: View, leave: () => void): () => void {
+      const key = viewKey(view);
+      covered.set(key, leave);
+      sayShowing();
+      return () => {
+        covered.delete(key);
+        sayShowing();
+      };
+    },
     back: () => go(popped),
     filters,
     /** The owner does something else on the channel's screen: the thread of a send no longer comes up over it. */

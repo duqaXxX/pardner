@@ -4,12 +4,12 @@
  * it is text. Titles, names, labels and addresses are GitHub's text.
  */
 import type { ReactNode } from "react";
+import { showHidden, shown } from "../../../../src/notification/marks.ts";
 import { numberMark, referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { Pill } from "../../shared/components/pill.tsx";
 import { Tooltip } from "../../shared/components/tooltip.tsx";
 import { Link } from "../../shared/markdown/inline.tsx";
-import { showHidden, shown } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { address, type GithubCommit, type GithubPill, type ListHost, shortSha } from "./list.ts";
 import type { Owner } from "./owners.ts";

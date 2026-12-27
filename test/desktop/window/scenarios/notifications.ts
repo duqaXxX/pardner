@@ -1,10 +1,9 @@
 /**
- * The notifications and their buttons (P10 design 4.4 to 4.6) in the running app, with the maker replaced by
- * `notification.ts`'s: the panel's page asks for them as the product's does, the events macOS would send are emitted on
- * the fake objects, and the lock is moved by the events the main process hears. The run's history holds one delivered
- * request and one id that is no notification's, and answers when the scenario says.
+ * The notifications (P10 design 4.4 and 4.5) in the running app, with the maker replaced by `notification.ts`'s: the
+ * panel's page asks for them as the product's does, and the events macOS would send are emitted on the fake objects. The
+ * run's history holds one delivered request and one id that is no notification's, and answers when the scenario says.
  */
-import { app, BrowserWindow, powerMonitor } from "electron";
+import { app, BrowserWindow } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { pairWindows } from "../app-windows.ts";
 import { type FakeNotification, fake, log, made } from "../notification.ts";
@@ -19,7 +18,7 @@ const CHECKS = `checks/${CHANNEL}/${THREAD}/0e0e0e0e-0e0e-0e0e-0e0e-0e0e0e0e0e0e
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 
 export default async function (running: Running, params: { adopted: string }) {
-  const { windows, router } = running;
+  const { windows } = running;
   const panel = windows.panel();
   await waitFor("the panel's load", () => !panel.webContents.isLoading());
   const page = <T>(window: BrowserWindow, script: string) =>
@@ -43,7 +42,6 @@ export default async function (running: Running, params: { adopted: string }) {
     panel,
     "window.delivered = null; host.deliveredNotifications().then((ids) => { delivered = ids; }); 0",
   );
-  await page(panel, "window.pressed = []; host.onNotificationPress((p) => pressed.push(p)); 0");
   await new Promise((resolve) => setTimeout(resolve, 300));
   const held = await page(panel, "window.delivered");
   fake.release();
@@ -77,11 +75,9 @@ export default async function (running: Running, params: { adopted: string }) {
   const access = () => page<string>(settings, "host.notificationAccess()");
   const asked: string[] = [await access()];
 
-  // What the maker is given, for each kind of buttons and for none.
-  const kinds = ["permission", "shell", "hold", undefined] as const;
-  for (const [at, buttons] of kinds.entries())
-    await show(id(at + 1), buttons === undefined ? {} : { buttons });
-  const given = kinds.map((_, at) => object(id(at + 1)).options);
+  // What the maker is given.
+  await show(id(1));
+  const given = object(id(1)).options;
   await waitFor("the shows", async () => (await access()) === "allowed");
   asked.push(await access());
 
@@ -166,24 +162,16 @@ export default async function (running: Running, params: { adopted: string }) {
   await remove(id(25), id(26));
   const plain = { log: since(from), number: object(id(25)).number };
 
-  /** What the panel's page was told, and what came to the front, for one event of a notification. */
+  /** What came to the front for one event of a notification. */
   const press = async (act: () => void) => {
-    const [presses, targets, focus] = [
-      await page<unknown[]>(panel, "pressed.length"),
-      opened.length,
-      activated,
-    ];
+    const [targets, focus] = [opened.length, activated];
     act();
     await new Promise((resolve) => setTimeout(resolve, 300));
-    return {
-      pressed: await page(panel, `pressed.slice(${presses})`),
-      opened: opened.slice(targets),
-      activated: activated - focus,
-    };
+    return { opened: opened.slice(targets), activated: activated - focus };
   };
 
-  // A press on the body, in any lock state, of a request's notification, of a `Work done` and of checks that ended.
-  await show(id(30), { buttons: "permission" });
+  // A press on a request's notification, on a `Work done` and on checks that ended.
+  await show(id(30));
   await show(DONE);
   await show(CHECKS);
   await turn();
@@ -193,55 +181,9 @@ export default async function (running: Running, params: { adopted: string }) {
   const done = await press(() => object(DONE).emit("click", {}));
   const checks = await press(() => object(CHECKS).emit("click", {}));
 
-  /** A button of a notification shown for the purpose, with the link as `light` says. */
-  let next = 40;
-  const button = async (actionIndex: number, light: "connected" | "reconnecting" = "connected") => {
-    const which = id(next++);
-    await show(which, { buttons: "permission" });
-    await turn();
-    const one = object(which);
-    const result = await press(() => {
-      router.deliver("link:light", light);
-      one.emit("action", { actionIndex }, actionIndex, -1);
-    });
-    return { ...result, closed: one.closed };
-  };
-  /** A real input event of the main page, waited for. */
-  const input = async (event: Electron.MouseInputEvent | Electron.KeyboardInputEvent) => {
-    const contents = running.window.webContents;
-    const heard = new Promise<string>((resolve) =>
-      contents.once("input-event", (_event, sent) => resolve(sent.type)),
-    );
-    contents.sendInputEvent(event);
-    return heard;
-  };
-
-  const unknown = await button(0);
-  // A DOM event a script makes is not the owner's hand.
-  await page(
-    running.window,
-    "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })); document.body.click(); 0",
-  );
-  const scripted = await button(0);
-  const keyType = await input({ type: "keyDown", keyCode: "Shift" });
-  const keyed = await button(0);
-  powerMonitor.emit("lock-screen");
-  const locked = await button(0);
-  await input({ type: "mouseMove", x: 1, y: 1 });
-  const moved = await button(0);
-  const mouseType = await input({ type: "mouseDown", x: 1, y: 1, button: "left", clickCount: 1 });
-  const clickedIn = await button(1);
-  powerMonitor.emit("lock-screen");
-  powerMonitor.emit("unlock-screen");
-  const unlocked = await button(0);
-  const offline = await button(0, "reconnecting");
-
-  // What the history held: a press finds its object, and a removal takes it away.
+  // What the history held: a press finds its object.
   const adopted = object(params.adopted);
-  const old = await press(() => {
-    router.deliver("link:light", "connected");
-    adopted.emit("action", { actionIndex: 1 }, 1, -1);
-  });
+  const old = await press(() => adopted.emit("click", {}));
   const other = { adopted: made.filter((one) => one.id === "not-ours").map((one) => one.closed) };
 
   return {
@@ -259,10 +201,8 @@ export default async function (running: Running, params: { adopted: string }) {
     bodyClosed,
     done,
     checks,
-    presses: { unknown, scripted, keyed, locked, moved, clickedIn, unlocked, offline },
-    types: [keyType, mouseType],
     old,
     other,
-    ids: { first: id(40), channel: CHANNEL, thread: THREAD, done: DONE, params: params.adopted },
+    ids: { channel: CHANNEL, thread: THREAD },
   };
 }

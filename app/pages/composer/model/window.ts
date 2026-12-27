@@ -3,8 +3,9 @@
  * the content a window is opened with and the place it names, its title, the words of the stub the small composer shows while the window has the
  * draft, of the key that sends, and of a first mention held for its bot's set-up. Pure: the views draw these words as text.
  */
+
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import type { Content } from "../../../host-interface.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import { channelName, shownBot } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { Place } from "./place.ts";

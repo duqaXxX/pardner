@@ -248,6 +248,35 @@ test("exit 36 says the session cannot reach the Keychain and what to do, without
   );
 });
 
+test("another secret goes into the item it names, and the messages name it, not the passphrase", () => {
+  const named = { item: "pardner-other-item", what: "other secret" };
+  const seen: string[] = [];
+  storeInKeychain(
+    "c2VjcmV0",
+    (_file, _args, input) => {
+      seen.push(input);
+      return 0;
+    },
+    named,
+  );
+  assert.deepEqual(seen, [
+    "add-generic-password -a pardner-release -s pardner-other-item -w c2VjcmV0 -U\n",
+  ]);
+  for (const [secret, code] of [
+    ["has a space", 0],
+    ["c2VjcmV0", 36],
+    ["c2VjcmV0", 45],
+  ] as const)
+    assert.throws(
+      () => storeInKeychain(secret, () => code, named),
+      (error: Error) =>
+        !/passphrase/.test(error.message) &&
+        !error.message.includes(secret) &&
+        (code === 45 || /pardner-other-item/.test(error.message)) &&
+        (code === 45 || /other secret/.test(error.message)),
+    );
+});
+
 test("the public line of a key made earlier is the one it printed, and a wrong passphrase gives none", () => {
   const made = makeSigningKey(tempDirSync("pardner-test-key-"), "shown", PASSPHRASE);
   const pem = readFileSync(made.path, "utf8");

@@ -18,6 +18,12 @@ import { createMainHalf } from "./main-half.ts";
 import { formHandlers, personsHandlers, systemHandlers } from "./page-handlers.ts";
 import { createPersons } from "./persons.ts";
 import { createPersonsMenu, removeAsked } from "./persons-menu.ts";
+import {
+  MAIN,
+  type Notified,
+  phoneNotifications,
+  type Registration,
+} from "./phone-notifications.ts";
 import { createPhoneScreens, type PhoneScreens } from "./phone-screens.ts";
 import { createPrefsStore, type FileStore, personsPrefs, storingPrefs } from "./prefs-store.ts";
 import { Refusal, type Router, routeAmong } from "./router.ts";
@@ -121,8 +127,9 @@ function phoneHalf(
   /** The persons' menu, and what their page asks of the set. */
   menu: ReturnType<typeof createPersonsMenu>,
   asks: Omit<Parameters<typeof personsHandlers>[0], "tell">,
+  notifications: ReturnType<typeof phoneNotifications<Notified>>,
 ) {
-  const { set, deviceName, version, build, scans } = host.info;
+  const { set, deviceName, version, build, scans, pushFolder } = host.info;
   // The drafts' file and the screens are made with the main half, which they then reach.
   let flows: Flows;
   const file = createDraftsFile({
@@ -154,6 +161,7 @@ function phoneHalf(
     );
   Object.assign(
     main,
+    notifications.handlers(() => notified),
     composerHandlers(drafts, setups, starts),
     formHandlers({ windows, setups, isSetup: (from) => windows.isSetup(from.id) }),
     personsHandlers({ ...asks, tell: (who) => menu.tell(name, who) }),
@@ -181,7 +189,39 @@ function phoneHalf(
   );
   // Read before the link says anything, so that a phase that ends the pairing finds the drafts to drop (M7, M10).
   file.open();
-  return {
+  /** The person is being removed: their link is given no registration. */
+  let leaving = false;
+  const register = (value: Registration): void => {
+    // A link that does not take it is given it again when it is forked again.
+    if (half.forked() && !leaving)
+      void Promise.resolve(link.pushRegister(MAIN, value)).catch(() => {});
+  };
+  let onForked = () => {};
+  const linked = new Promise<void>((resolve) => {
+    onForked = resolve;
+  });
+  const notified: Notified = {
+    name,
+    folder,
+    router,
+    register,
+    read: (envelopes) => linked.then(() => link.pushRead(MAIN, { envelopes })),
+  };
+  /** Takes the registration back, or gives it back: the link drops what it is told once it has stopped. */
+  const leave = async (is: boolean): Promise<void> => {
+    leaving = is;
+    if (half.forked()) await Promise.resolve(link.pushLeave(MAIN, { leaving: is })).catch(() => {});
+  };
+  // One object with `notified`: the notifications know a person's half by it.
+  return Object.assign(notified, {
+    async leave() {
+      await leave(true);
+      return () => {
+        void leave(false);
+        // After it, in this order: the link takes a registration again (design 6).
+        notifications.forked(name);
+      };
+    },
     /**
      * For a removal (persons design, P8, step 2). The set switches away first, so their screens have ended with their view.
      */
@@ -201,8 +241,8 @@ function phoneHalf(
     screens: windows,
     file,
     phased,
-    fork: () =>
-      forkLink({
+    fork: () => {
+      const client = forkLink({
         monotonic: () => host.monotonic(),
         timer: (ms, fire) => host.timer(ms, fire),
         fork: textLink((events) => host.forkLink(events)),
@@ -211,11 +251,20 @@ function phoneHalf(
           data: folder,
           set,
           ...(deviceName !== "" && { ownName: deviceName.slice(0, 256) }),
+          ...(pushFolder !== undefined && { pushFolder }),
         },
         startingKeeps: true,
-        told: (phase) => menu.phase(name, phase),
-      }),
-  };
+        forkedAgain: () => notifications.forked(name),
+        told: (phase) => {
+          menu.phase(name, phase);
+          notifications.phase(notified, phase);
+        },
+      });
+      onForked();
+      notifications.forked(name);
+      return client;
+    },
+  });
 }
 
 /** Wires a main half for each person, listens to the page and forks the links; call it once. */
@@ -236,12 +285,18 @@ export function startPhoneMain(host: MainHost) {
         persons.current().router.deliver("persons:not-removed", label),
       ),
   };
+  const notifications: ReturnType<typeof phoneNotifications<Notified>> = phoneNotifications(
+    host,
+    () => persons,
+  );
   const persons = createPersons({
     disk: host.disk,
     data,
+    pushFolder: host.info.pushFolder,
     forgetFirst: () => common.forgetOwn(),
+    unnotify: (name) => notifications.unnotify(name),
     changed: () => menu.changed(),
-    half: (name, folder) => phoneHalf(host, settingsOf, name, folder, menu, asks),
+    half: (name, folder) => phoneHalf(host, settingsOf, name, folder, menu, asks, notifications),
     // The new view is the person's in use when it is opened, so they are taken first. What the one left had on screen ends
     // with the old view, as at a reload.
     async swap(_, __, take) {
@@ -253,6 +308,10 @@ export function startPhoneMain(host: MainHost) {
   );
   persons.start();
   menu.changed();
+  host.onNotifications(notifications.told);
+  host.onTap((envelope) => void notifications.tapped(envelope).catch(() => {}));
+  host.onPresent(notifications.presented);
+  void notifications.sweep();
   host.onReturn(() => persons.networkUp());
   host.onReadable(() => {
     for (const { file } of persons.all()) file.readable();

@@ -3,7 +3,7 @@
  * 3.2, 3.4): the device, its proof of possession and its name as hex text, and the short form the
  * person compares on both screens. Written once for the bot and the app.
  */
-import { decode, fromHex, type Reader, toHex, Writer } from "./bytes.ts";
+import { decode, hexBytes, type Reader, toHex, Writer } from "./bytes.ts";
 import {
   type DeviceKeys,
   encodeDevicePossession,
@@ -19,7 +19,6 @@ import { fail, ok, type Result } from "./result.ts";
 const MAX_NAME_BYTES = 64;
 /** The device (kind byte and two keys) and the proof, before the name. */
 const FIXED_BYTES = 1 + 65 + 65 + 64;
-const HEX = /^(?:[0-9a-f]{2})+$/i;
 
 /**
  * Whether `name` may travel: 1 to 64 bytes of UTF-8 (a lone surrogate is not), with no hidden
@@ -57,10 +56,12 @@ function parse(
   | { ok: false; error: PairingRefusal } {
   const trimmed = text.trim();
   // Refused by its length before any work: a pasted text of megabytes is not scanned.
-  if (trimmed.length > 2 * (FIXED_BYTES + MAX_NAME_BYTES) || !HEX.test(trimmed)) {
+  if (trimmed.length > 2 * (FIXED_BYTES + MAX_NAME_BYTES)) {
     return { ok: false, error: "not-a-string" };
   }
-  const bytes = fromHex(trimmed);
+  // In either case of the letters.
+  const bytes = hexBytes(trimmed.toLowerCase());
+  if (!bytes) return { ok: false, error: "not-a-string" };
   const head = decode(bytes, (r: Reader) => ({
     device: readDevice(r),
     proof: r.sig(),

@@ -1,11 +1,8 @@
 /** A call's path and title as drawn. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  previewParts,
-  relativePath,
-  titleParts,
-} from "../../../app/pages/shared/rows/tool-title.ts";
+import { previewParts, titleParts } from "../../../app/pages/shared/rows/tool-title.ts";
+import { relativePath } from "../../../src/text.ts";
 
 const FOLDER = "/srv/example/project";
 

@@ -19,10 +19,10 @@ import {
   withChoice,
 } from "../../../app/pages/requests/cards/entry.ts";
 import { cardState } from "../../../app/pages/requests/cards/state.ts";
-import { LIMIT, THEN_BYPASS } from "../../../app/pages/requests/cards/text.ts";
 import { ownerRequest } from "../../../app/pages/shared/reading/derived.ts";
 import { emptyReading } from "../../../app/pages/shared/reading/reading.ts";
 import * as texts from "../../../src/core/texts.ts";
+import { LIMIT } from "../../../src/notification/marks.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { BOT_ID, bash, CHANNEL_ID, devices, permission, REQUEST, ROOT, session } from "./rig.ts";
 
@@ -290,6 +290,20 @@ test("testACommandsPermissionShowsTheCommandAndAnyOtherKeepsItsInput", () => {
   assert.equal(session(bash({ command: ["ls"] })).body.is, "input", "a command that is no text");
 });
 
+test("the card draws as a command the input the bot named as one", () => {
+  const ask = (subject: object | null, input: object) =>
+    session({ type: "permission", toolName: "run", input, subject });
+  const named = ask({ key: "line", is: "command", quiet: [] }, { line: "ls", command: "no" });
+  const { body } = named;
+  assert.ok(body.is === "command");
+  assert.equal(body.command, "ls");
+  assert.equal(body.rest?.text, '{\n  "command" : "no"\n}');
+  assert.equal(cardHeading(named.request, false), "Allow this command?");
+  // None named, or a file: the input is drawn whole.
+  for (const subject of [null, { key: "command", is: "file", quiet: [] }])
+    assert.equal(ask(subject, { command: "ls" }).body.is, "input");
+});
+
 test("testAnEmptyCommandIsNoCommand", () => {
   const card = session(bash({ command: "" }));
   assert.equal(card.body.is, "input");
@@ -297,7 +311,6 @@ test("testAnEmptyCommandIsNoCommand", () => {
 });
 
 test("a command's card keeps the bot's title when it says bypass follows", () => {
-  assert.equal(THEN_BYPASS, texts.PLAN_THEN_BYPASS, "the words are the bot's");
   const title = `Allow Bash?${texts.PLAN_THEN_BYPASS}`;
   assert.equal(cardHeading(session(bash({ command: "ls" }), title).request, false), title);
 });

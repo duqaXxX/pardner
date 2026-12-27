@@ -12,9 +12,11 @@ import type { FieldSlot } from "./fields.ts";
 import type { Effect, Link, LinkOptions } from "./link.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
 import type { Reference } from "./messages.ts";
+import type { NotifyToggles } from "./notify-toggles.ts";
 import type { Run } from "./outbox.ts";
 import type { Bytes } from "./platform.ts";
 import type { Profile } from "./profile.ts";
+import type { PushRegistration } from "./push.ts";
 import type { Out, Stub } from "./reading.ts";
 import type { Records } from "./records.ts";
 import type { PlatformError } from "./result.ts";
@@ -129,6 +131,20 @@ export interface DeviceView {
   short: string;
 }
 
+/** What this device's push registration and the iPhone's entry are made from (iPhone push design 5.2, 6). */
+export interface PushState {
+  /** The registration of this device, as read back. */
+  registration: PushRegistration | undefined;
+  /** The name entry not read back yet that has decided its registration, by its message name. */
+  pending: { name: Bytes; registration: PushRegistration | undefined } | undefined;
+  /** The relay refused a name on this connection: none goes out until the next. */
+  refused: boolean;
+  /** The active bots of the person's device log: the key that signs their pushes, their device's name and their profile. */
+  bots: { id: Bytes; signing: Bytes; device: string | undefined; profile: Profile | undefined }[];
+  /** The conversation channels, each with its name where one is read. */
+  channels: { id: Bytes; name: string | undefined }[];
+}
+
 /** Why `addDevice` or `removeDevice` built nothing: the log is not at rest, the proof is not for this person, the log names the device already, or the builder's own refusal. */
 export type DeviceActError = "busy" | "proof" | "named" | PlatformError;
 export type DeviceAct = { ok: true; value: SignedEntry } | { ok: false; error: DeviceActError };
@@ -138,9 +154,13 @@ export type CreateError = "not-ready" | "busy" | PlatformError;
 /** Why `send` queued nothing: the draft is refused (6.4's table, files, a length), the channel is not one the reading holds or is being created (a spare of the space is none), it is faulted, or the store failed. */
 export type SendError = "bad-input" | "not-member" | "fault" | "not-ready";
 
-/** What `arrange` answers: `not-ready` while the device is not current (sections design 3.1), `bad-input` for an act it refuses, `too-many` when the result passes a limit (64 sections, 1,024 channels), `queued` with the entry's message name and the effects of storing it. */
+/** What `arrange` answers: `not-ready` while the device is not current (sections design 3.1), `bad-input` for an act it refuses, `too-many` when the result passes a limit (64 sections, 1,024 channels), `nothing` when an act that fills only what is absent finds nothing to fill, `queued` with the entry's message name and the effects of storing it. */
 export type ArrangeAnswer =
-  "not-ready" | "bad-input" | "too-many" | { answer: "queued"; name: Bytes; effects: AppEffect[] };
+  | "not-ready"
+  | "bad-input"
+  | "too-many"
+  | "nothing"
+  | { answer: "queued"; name: Bytes; effects: AppEffect[] };
 
 /** A section as a screen draws it: ids in lowercase hex, its channels in order (the ones the device does not hold are the screen's to leave out, sections design 4), and the section it sits in, `null` for top level (nested sections design 2). */
 export interface SectionShown {
@@ -150,11 +170,12 @@ export interface SectionShown {
   parent: string | null;
 }
 
-/** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `askBeside` (#682, true until one is read), `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
+/** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `askBeside` (#682, true until one is read), `notify` (push design 6, absent while it holds no toggle), `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
 export interface ArrangementShown {
   sections: SectionShown[] | null;
   panels: string | null;
   askBeside: boolean;
+  notify?: NotifyToggles;
   current: boolean;
   behind: boolean;
   notApplied: boolean;
@@ -206,6 +227,8 @@ export type AppEffect =
   | { do: "channel-refused"; channel: Bytes; code: number }
   | { do: "channel-fault"; channel: Bytes }
   | { do: "channel-fault-dropped"; channel: Bytes }
+  /** The relay's answer to a name message of this device, or that none will come: what `push:leave` waits on (iPhone push design 11.1). */
+  | { do: "device-name-answered"; name: Bytes; code: number | "unanswered" }
   /** The channels whose stubs this link could not analyse (a header that makes the analysis throw): the whole list, told when it differs from the last one, and empty once a start finds none. Memory only; a send there is not refused. */
   | { do: "channels-unreadable"; channels: Bytes[] }
   | { do: "creating"; channel: Bytes | null; name?: string }

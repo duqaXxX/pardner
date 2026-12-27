@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import type { Socket } from "node:net";
 import type { ShellRun } from "../agent/seam.ts";
 import type { Clock } from "../clock.ts";
+import { signalGroup } from "../process-group.ts";
 import { onNewLine } from "../text.ts";
 import { fenced } from "./reply/words.ts";
 import * as texts from "./texts.ts";
@@ -112,22 +113,14 @@ export function runShell(command: string, options: ShellOptions): Promise<ShellR
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });
-    const kill = (how: NodeJS.Signals): void => {
-      if (child.pid === undefined) return;
-      try {
-        process.kill(-child.pid, how);
-      } catch {
-        // The group has ended already.
-      }
-    };
     let exited = false;
     const end = (why: "timedOut" | "stopped"): void => {
       // Once Bash has exited the command has run: only its output is still on its way.
       if (ending !== null || exited) return;
       ending = why;
-      kill("SIGTERM");
+      signalGroup(child, "SIGTERM");
       clock.sleep(KILL_GRACE_SECONDS, timer.signal).then(
-        () => kill("SIGKILL"),
+        () => signalGroup(child, "SIGKILL"),
         () => {},
       );
     };

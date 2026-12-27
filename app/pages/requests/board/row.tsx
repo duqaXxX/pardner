@@ -22,6 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { type Chip, detailWords } from "../../../../src/notification/request-detail.ts";
 import type { Stopper } from "../../composer/view/composers.ts";
 import { StopButton } from "../../composer/view/stop-button.tsx";
 import { Arc } from "../../shared/components/arc.tsx";
@@ -34,7 +35,7 @@ import { DetailWords } from "./detail.tsx";
 import { Peeked, usePeek } from "./peek.tsx";
 import "./row.css";
 import { RowBot } from "./heading.tsx";
-import { type Chip, detailWords, isAtRest, isPill, type Row, workOf } from "./rows.ts";
+import { isAtRest, isPill, type Row, workOf } from "./rows.ts";
 import { useTimeWords } from "./sessions.ts";
 
 /** What the page names of a row: the channel's `#name`, the bot's name and the sections the channel sits in. */

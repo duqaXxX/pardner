@@ -3,7 +3,7 @@
  * what each picker offers and shows. A pick sends through `control.ts`; the pickers show the
  * value the bot reported, never the one just sent.
  */
-import { shownInProse } from "../../shared/markdown/marks.ts";
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import {
   effortOptions,
   modeHelp,

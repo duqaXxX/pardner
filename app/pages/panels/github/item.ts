@@ -4,10 +4,11 @@
  * open: the copy of the list it was opened from, the place in it, the items read and the wait before a pending check is asked again.
  * No DOM. Titles, names, labels, bodies and addresses are GitHub's text, as another device gives it.
  */
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
+import { elapsed } from "../../../../src/text.ts";
 import { flag, list as listOf, maybe, type Of, type Shape } from "../../../shape.ts";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { MOST_CHARACTERS } from "../../shared/markdown/tree.ts";
-import { dateTime, elapsed, type Region } from "../../shared/reading/naming.ts";
+import { dateTime, type Region } from "../../shared/reading/naming.ts";
 import { listenerSet } from "../../shared/store.ts";
 import type { Exchange, PanelPlace } from "../exchange/exchange.ts";
 import { type CardNote, createCardReader, requestWords } from "./card-reader.ts";

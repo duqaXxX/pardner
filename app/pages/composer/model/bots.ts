@@ -4,7 +4,7 @@
  * text. The label is the bot's id kept apart from the text; the `@name` leaves the text where it stood. Pure: the state in, the state out. In a
  * thread `@` is plain text and no list exists.
  */
-import { shownInProse, startsWithAlone } from "../../shared/markdown/marks.ts";
+import { shownInProse, startsWithAlone } from "../../../../src/notification/marks.ts";
 import { activeBots } from "../../shared/presence.ts";
 import { orderedBots } from "../../shared/reading/naming.ts";
 import { ATOM, type Caret, type Pos } from "../field/model.ts";

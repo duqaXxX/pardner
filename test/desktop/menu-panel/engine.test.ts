@@ -3,16 +3,28 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Prefs } from "../../../app/host-interface.ts";
+import { DEFAULT_PREFS } from "../../../app/main/prefs-store.ts";
 import { startPanel } from "../../../app/pages/menu-panel/engine.ts";
 import { until } from "../../support/settle.ts";
+import { tick } from "../../support/tick.ts";
 import { BOT_ID, bash, Deck, ONE } from "../requests/deck.ts";
-import { arrived, devices } from "../window/shell.ts";
+import { arrangement, arrived, devices } from "../window/shell.ts";
+import { ChecksDeck, pull, repository } from "./checks-deck.ts";
 
-/** A host that keeps the listeners of its `on...` events, and what each `panelState` and `tellPerson` told; it answers every request with nothing. */
-function host() {
+const PREFS: Prefs = DEFAULT_PREFS;
+
+/**
+ * A host that keeps the listeners of its `on...` events, and of each `panelState`, `tellPerson`, `arrange` and
+ * `showNotification` what was asked. It answers `prefs` with `own`, or never when `own` is null, and every other request with
+ * nothing.
+ */
+function host(own: Partial<Prefs> | null = {}) {
   const heard = new Map<string, (value: unknown) => void>();
-  const states: { face: string; waiting: number }[] = [];
+  const states: { face: string; waiting: number; notifications?: boolean }[] = [];
   const persons: { name?: string; picture?: Uint8Array }[] = [];
+  const acts: unknown[] = [];
+  const notes: { title: string }[] = [];
   const stand = new Proxy(
     {},
     {
@@ -23,7 +35,11 @@ function host() {
               return () => {};
             }
           : (argument: unknown) => {
+              if (name === "prefs")
+                return own ? Promise.resolve({ ...PREFS, ...own }) : new Promise(() => {});
               if (name === "panelState") states.push(argument as (typeof states)[number]);
+              if (name === "arrange") acts.push(argument);
+              if (name === "showNotification") notes.push(argument as (typeof notes)[number]);
               if (name === "tellPerson") persons.push(argument as (typeof persons)[number]);
               return Promise.resolve(undefined);
             },
@@ -32,6 +48,8 @@ function host() {
   return {
     host: stand as never,
     states,
+    acts,
+    notes,
     persons,
     tell: (name: string, value: unknown) => heard.get(name)?.(value),
   };
@@ -87,6 +105,137 @@ test("the icon works while a session's bot is there, runs while it is queued or 
   deliver();
   await becomes("a request wins over work", "waiting");
   assert.equal(states.at(-1)?.waiting, 1);
+});
+
+// Push design 6: the toggles every device shares, which this Mac writes while it holds one off and follows otherwise.
+test("the panel writes what this Mac holds off and the shared field does not, once it is current, and never what it holds on", async () => {
+  const { host: stand, acts, tell } = host({ notifyDone: false });
+  startPanel(stand);
+  await tick();
+  tell("onReading", arrangement([], { current: false }));
+  assert.deepEqual(acts, [], "nothing can be written before the reading is at rest");
+  tell("onReading", arrangement([]));
+  assert.deepEqual(acts, [{ act: { is: "notify", done: false, onlyAbsent: true } }]);
+  tell("onReading", arrived);
+  assert.equal(acts.length, 1, "asked once for one reading of the field");
+  tell("onReading", arrangement([], { notify: { done: false } }));
+  assert.equal(acts.length, 1, "read back");
+  tell("onReading", arrangement([], { notify: { done: true } }));
+  assert.equal(acts.length, 1, "another Mac turned it on: left as it is");
+  tell("onPrefs", { ...PREFS, notifyDone: false, notifications: false });
+  assert.deepEqual(acts.at(-1), { act: { is: "notify", on: false, onlyAbsent: true } });
+  // One toggle of the two is read back: the other, which the field still lacks, is written again.
+  tell("onReading", arrangement([], { notify: { on: false } }));
+  assert.deepEqual(acts.at(-1), { act: { is: "notify", done: false, onlyAbsent: true } });
+  // A change lost to another device's edit: the field lacks it, so it is written again.
+  tell("onReading", arrangement([], { notApplied: true }));
+  assert.deepEqual(acts.at(-1), {
+    act: { is: "notify", on: false, done: false, onlyAbsent: true },
+  });
+});
+
+test("the panel writes nothing while every toggle is on, nor before the settings of this Mac are heard", async () => {
+  for (const own of [{}, null]) {
+    const { host: stand, acts, states, tell } = host(own);
+    startPanel(stand);
+    await tick();
+    tell("onGate", "paired");
+    tell("onReading", arrangement([]));
+    assert.deepEqual(acts, [], JSON.stringify(own));
+    assert.equal(states.at(-1)?.notifications, own ? true : undefined, "unknown is not said");
+  }
+});
+
+test("the panel raises by the shared field over this Mac's own settings, by its own while a tree waits for its key, and tells the master switch", async () => {
+  const { host: stand, notes, states, tell } = host({ notifyWaiting: false });
+  const panel = startPanel(stand);
+  await tick();
+  tell("onGate", "paired");
+  tell("onReading", { is: "loaded", value: { heads: new Map(), passed: new Map() } });
+  const deck = new Deck();
+  let told = 0;
+  let asked = 0;
+  /** A new request, delivered; whether a notification was asked for it. */
+  const raises = async () => {
+    const before = notes.length;
+    deck.waiting(`fix the build ${asked}`, bash("ls"), ONE, 2 + 3 * asked, 5 + 3 * asked);
+    asked++;
+    const event = { is: "delivered", views: deck.views.slice(told) };
+    told = deck.views.length;
+    // A delivery of prompts is folded once their answers' names are made.
+    const folded = new Promise<void>((resolve) => {
+      const stop = panel.reading.onValue((heard) => {
+        if (heard !== (event as unknown)) return;
+        stop();
+        resolve();
+      });
+    });
+    tell("onReading", event);
+    await folded;
+    return notes.length > before;
+  };
+  assert.equal(await raises(), false, "nothing is read: its own settings");
+  tell("onReading", arrangement([], { notify: { waiting: true } }));
+  assert.equal(await raises(), true, "turned on from another Mac");
+  tell("onReading", arrangement([], { notify: { waiting: true }, current: false, behind: true }));
+  assert.equal(await raises(), false, "one waits for its key: its own settings");
+  tell("onReading", arrangement([], { notify: { waiting: true }, current: false }));
+  assert.equal(await raises(), true, "a catch-up after a reconnection keeps the last read");
+  assert.equal(states.at(-1)?.notifications, true);
+  tell("onReading", arrangement([], { notify: { on: false, waiting: true } }));
+  assert.equal(await raises(), false, "the shared master switch");
+  assert.equal(states.at(-1)?.notifications, false);
+});
+
+// The Mac alone notifies the end of checks, by a switch every device shares.
+test("the panel tells the end of checks by the shared Checks done, under the shared Notifications switch", async () => {
+  const { host: stand, acts, notes, tell } = host();
+  const panel = startPanel(stand);
+  await tick();
+  tell("onGate", "paired");
+  tell("onReading", { is: "loaded", value: { heads: new Map(), passed: new Map() } });
+  const deck = new ChecksDeck();
+  let told = 0;
+  const deliver = async () => {
+    const event = { is: "delivered", views: deck.views.slice(told) };
+    told = deck.views.length;
+    const folded = new Promise<void>((resolve) => {
+      const stop = panel.reading.onValue((heard) => {
+        if (heard !== (event as unknown)) return;
+        stop();
+        resolve();
+      });
+    });
+    tell("onReading", event);
+    await folded;
+  };
+  const root = deck.ended("publish", ONE, 0, 5);
+  let seconds = 10;
+  /** A new head whose checks run and then pass; whether a notification was asked for it. */
+  const ends = async (head: string) => {
+    const before = notes.length;
+    for (const standing of ["pending", "passed"] as const) {
+      deck.work(root, ++seconds, [repository([pull(42, head, standing)])]);
+      await deliver();
+    }
+    return notes.length > before;
+  };
+  assert.equal(await ends("a1"), true);
+  tell("onReading", arrangement([], { notify: { checks: false } }));
+  assert.equal(await ends("b2"), false, "turned off from another Mac");
+  tell("onPrefs", { ...PREFS, notifyChecks: false });
+  tell("onReading", arrangement([], { notify: { checks: true } }));
+  assert.equal(await ends("b3"), true, "the shared toggle over this Mac's own");
+  tell("onReading", arrangement([]));
+  assert.equal(await ends("b4"), false, "this Mac's own while the field holds none");
+  assert.deepEqual(acts.at(-1), { act: { is: "notify", checks: false, onlyAbsent: true } });
+  tell("onPrefs", PREFS);
+  assert.equal(await ends("c3"), true);
+  tell("onReading", arrangement([], { notify: { on: false } }));
+  assert.equal(await ends("d4"), false, "the shared master switch");
+  tell("onPrefs", { ...PREFS, notifications: false });
+  tell("onReading", arrangement([], { notify: { on: true } }));
+  assert.equal(await ends("e5"), true, "turned on from another Mac");
 });
 
 test("the panel tells the person's name and picture when they change while paired, and again after a pairing that ended", () => {

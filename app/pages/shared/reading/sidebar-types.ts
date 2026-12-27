@@ -3,6 +3,7 @@
  * contract file `test/desktop/reading/sidebar-contract.ts` both sides run. `Names`, `Arrangement` and `Section` are declared here and
  * `reading.ts` imports them, so that this file compiles alone.
  */
+import type { NotifyToggles } from "../../../../src/protocol/notify-toggles.ts";
 import type { Hex } from "./ids.ts";
 
 /** The names the link shows (names design 3), by the id each names: a channel's, the person's and a device's. A bot is named by its profile. */
@@ -22,11 +23,12 @@ export interface Section {
   readonly parent?: string;
 }
 
-/** What the arrangement effect tells (sections design 4.1): the tree, the Panels channel, the person's `askBeside` (#682), and the flags of the lines of 3.1 and 3.2. */
+/** What the arrangement effect tells (sections design 4.1): the tree, the Panels channel, the person's `askBeside` (#682) and notification toggles (push design 6), and the flags of the lines of 3.1 and 3.2. */
 export interface Arrangement {
   readonly sections?: readonly Section[];
   readonly panels?: Hex;
   readonly askBeside: boolean;
+  readonly notify?: NotifyToggles;
   readonly current: boolean;
   readonly behind: boolean;
   readonly notApplied: boolean;

@@ -17,8 +17,10 @@ import {
   frameLength,
   GET_MAX,
   namesOf,
+  RING_CODE,
 } from "../../src/protocol/frames.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { PUSH_ENVELOPE_MAX } from "../../src/protocol/push.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
 import { BUFFERS_NOT_COUNTED, skipOnElectronNode } from "../support/electron-node.ts";
 
@@ -216,6 +218,32 @@ const TYPES: [string, number, Frame, Bytes][] = [
   ],
   ["watch", 0x10, { type: "watch" }, new Uint8Array()],
   ["present", 0x4c, { type: "present", bots: [fill(3), fill(5)] }, cat(u(2, 4), fill(3), fill(5))],
+  [
+    "ring",
+    0x13,
+    {
+      type: "ring",
+      request: 9,
+      token: fill(0xab),
+      environment: "production",
+      topic: "com.example.phone",
+      collapse: fill(5),
+      expiry: 1_800_000_000_000,
+      envelope: fill(6, 40),
+    },
+    cat(
+      u(9, 4),
+      u(32, 4),
+      fill(0xab),
+      Uint8Array.of(2),
+      u(17, 4),
+      ascii("com.example.phone"),
+      fill(5),
+      u(1_800_000_000_000, 8),
+      u(40, 4),
+      fill(6, 40),
+    ),
+  ],
   ["about", 0x11, { type: "about" }, new Uint8Array()],
   ["about-is", 0x4d, { type: "about-is", version: "0.17.0" }, cat(u(6, 4), ascii("0.17.0"))],
   ["min-app-is", 0x4e, { type: "min-app-is", version: "0.23.0" }, cat(u(6, 4), ascii("0.23.0"))],
@@ -433,6 +461,86 @@ test("a min-app-is holds the oldest app as an about-is holds the relay's version
   assert.throws(() => encodeFrame({ type: "min-app-is", version: "0.23.0" }, false), RangeError);
 });
 
+const ring = {
+  type: "ring",
+  request: 9,
+  token: fill(0xab),
+  environment: "sandbox",
+  topic: "com.example.phone",
+  collapse: fill(5),
+  expiry: 7,
+  envelope: fill(6, 40),
+} as const;
+
+test("a ring's token, topic and envelope are held to their bounds, and its environment is one of two (push design 5, crypto 3)", () => {
+  const body = (
+    over: { token?: Bytes; environment?: number; topic?: string; envelope?: Bytes } = {},
+  ) => {
+    const { token = fill(1), environment = 1, topic = "a.b", envelope = fill(6, 4) } = over;
+    return framed(
+      0x13,
+      cat(
+        u(9, 4),
+        u(token.length, 4),
+        token,
+        Uint8Array.of(environment),
+        u(topic.length, 4),
+        ascii(topic),
+        fill(5),
+        u(7, 8),
+        u(envelope.length, 4),
+        envelope,
+      ),
+    );
+  };
+  const read = (bytes: Bytes) => decodeFrame(bytes, true, "relay").ok;
+  for (const [what, over] of [
+    ["the smallest of each", { token: fill(1, 1), topic: "a", envelope: fill(1, 1) }],
+    [
+      "the largest of each",
+      { token: fill(1, 256), topic: "a".repeat(255), envelope: fill(1, PUSH_ENVELOPE_MAX) },
+    ],
+  ] as const)
+    assert.equal(read(body(over)), true, what);
+  for (const [what, over] of [
+    ["an empty token", { token: new Uint8Array() }],
+    ["a token of 257 bytes", { token: fill(1, 257) }],
+    ["environment 0", { environment: 0 }],
+    ["environment 3", { environment: 3 }],
+    ["an empty topic", { topic: "" }],
+    ["a topic of 256 bytes", { topic: "a".repeat(256) }],
+    ["a topic with a slash", { topic: "a/b" }],
+    ["a topic with a byte past 0x7f", { topic: "a\u00e9" }],
+    ["an empty envelope", { envelope: new Uint8Array() }],
+    ["an envelope past the largest", { envelope: fill(1, PUSH_ENVELOPE_MAX + 1) }],
+  ] as const)
+    assert.equal(read(body(over)), false, what);
+  for (const [what, over] of [
+    ["an empty token", { token: new Uint8Array() }],
+    ["a token of 257 bytes", { token: fill(1, 257) }],
+    ["no such environment", { environment: "test" }],
+    ["a topic with a space", { topic: "a b" }],
+    ["an envelope past the largest", { envelope: fill(1, PUSH_ENVELOPE_MAX + 1) }],
+    ["a collapse id of 16 bytes", { collapse: fill(5, 16) }],
+  ] as const)
+    assert.throws(
+      () => encodeFrame({ ...ring, ...over } as unknown as Frame, true),
+      RangeError,
+      what,
+    );
+  assert.equal(decodeFrame(encodeFrame(ring, true), true, "device").ok, false, "read by a device");
+  assert.throws(() => encodeFrame(ring, false), RangeError);
+});
+
+test("a result says dead, failed or off to a ring (push design 5)", () => {
+  assert.deepEqual(RING_CODE, { dead: 13, failed: 14, off: 15 });
+  for (const code of Object.values(RING_CODE)) {
+    const bytes = framed(0x44, cat(u(9, 4), Uint8Array.of(code)));
+    assert.deepEqual(encodeFrame({ type: "result", request: 9, code }, true), bytes);
+    assert.equal(readFrame(bytes, true).ok, true, String(code));
+  }
+});
+
 test("the type 0x0b stays unused and 0x09 retired", () => {
   for (const code of [0x0b, 0x09])
     assert.equal(readFrame(framed(code, fill(1, 8)), true, "relay").ok, false);
@@ -508,13 +616,13 @@ test("a retired or unknown code is refused: refused 4, results 6 and 10, and typ
     assert.equal(readFrame(framed(0x48, Uint8Array.of(reason)), true).ok, false);
   for (const reason of [1, 2, 3, 5, 6])
     assert.equal(readFrame(framed(0x48, Uint8Array.of(reason)), true).ok, true);
-  for (const code of [6, 10, 13, 255])
+  for (const code of [6, 10, 16, 255])
     assert.equal(
       readFrame(framed(0x44, cat(u(1, 4), Uint8Array.of(code))), true).ok,
       false,
       `result ${code}`,
     );
-  for (const code of [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12])
+  for (const code of [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15])
     assert.equal(
       readFrame(framed(0x44, cat(u(1, 4), Uint8Array.of(code))), true).ok,
       true,
@@ -709,7 +817,7 @@ test("deletion design 4: a result of code 12 is deleted", () => {
   const bytes = framed(0x44, cat(u(9, 4), Uint8Array.of(12)));
   assert.deepEqual(encodeFrame(frame, true), bytes);
   assert.deepEqual(readFrame(bytes, true), { ok: true, value: frame });
-  assert.equal(readFrame(framed(0x44, cat(u(9, 4), Uint8Array.of(13))), true).ok, false);
+  assert.equal(readFrame(framed(0x44, cat(u(9, 4), Uint8Array.of(16))), true).ok, false);
 });
 
 // Every piece of a file goes through these two, and each copy more is memory that waits for a collection (#735).

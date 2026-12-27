@@ -12,8 +12,7 @@ import {
   type OpenPanel,
   type Side,
 } from "../panels/column/side.ts";
-import { placeKey } from "../requests/board/read-marks.ts";
-import type { Hex } from "../shared/reading/ids.ts";
+import { type Hex, placeKey } from "../shared/reading/ids.ts";
 import type { createOpenSent } from "./open-sent.ts";
 import type { MainSearch } from "./search/main.ts";
 import { placeOf, sameScope } from "./search/scope.ts";

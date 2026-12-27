@@ -3,10 +3,10 @@
  * screen, and a few past each end, are in the page: every row is `PITCH` high, which gives each its place with no measuring.
  */
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { shown } from "../../../../src/notification/marks.ts";
 import { Pill } from "../../shared/components/pill.tsx";
 import { byteSize } from "../../shared/files/rules.ts";
 import { File, Folder, TreeFold } from "../../shared/icons.tsx";
-import { shown } from "../../shared/markdown/marks.ts";
 import { Cut } from "../../shared/rows/call.tsx";
 import type { TreeRow } from "./list.ts";
 

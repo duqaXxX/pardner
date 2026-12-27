@@ -4,10 +4,10 @@
  * `process-transport.test.ts`). The requests of test 1 are in `process-requests.test.ts`.
  */
 import assert from "node:assert/strict";
-import { createServer as netServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { dial, NoConnection } from "../support/scripted-device/link.ts";
+import { freePort } from "../support/tcp.ts";
 import { tempDirSync } from "../support/temp.ts";
 import {
   DARWIN,
@@ -65,10 +65,7 @@ test(
   "waiting: serve on a missing directory listens on nothing and says it waits; init brings it to serving within the check's second (9.2 #2)",
   DARWIN,
   async () => {
-    const probe = netServer();
-    await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", () => resolve()));
-    const port = (probe.address() as { port: number }).port;
-    await new Promise((resolve) => probe.close(resolve));
+    const port = await freePort();
     const dir = join(tempDirSync("pardner-test-relay-"), "relay");
     const served = watch(run(["serve", "--dir", dir, "--listen", `127.0.0.1:${port}`]));
     try {

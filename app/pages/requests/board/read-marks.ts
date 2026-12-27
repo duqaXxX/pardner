@@ -4,15 +4,12 @@
  * main process merges the writes (`app/main/prefs-store.ts`), and `prefs:changed` brings a window what the others marked.
  */
 import { type HostApi, MAX_MARKS, type Prefs } from "../../../host-interface.ts";
-import type { Hex } from "../../shared/reading/ids.ts";
+import { type Hex, placeKey } from "../../shared/reading/ids.ts";
 import type { Thread } from "../../shared/reading/thread.ts";
 import { heldValue } from "../../shared/store.ts";
 
 /** How long a mark is kept before the newest one. */
 const KEEP = 30 * 86_400_000;
-
-/** A thread of a channel, as the settings, a row's identity and the drawn thread name it. */
-export const placeKey = (channel: Hex, thread: string): string => `${channel}/${thread}`;
 
 type Read = NonNullable<Prefs["read"]>;
 

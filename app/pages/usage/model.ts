@@ -3,8 +3,8 @@
  * is online, through the exchange, and the usage a bot answers is kept in memory until its kind 18 is as new. The exchange gives a request
  * no timeout, so a request also ends here: when its bot turns offline before it answered, or on a timer.
  */
+import { shownInProse } from "../../../src/notification/marks.ts";
 import { BOT_WORDS, type Exchange, isWaiting, type Panel } from "../panels/exchange/exchange.ts";
-import { shownInProse } from "../shared/markdown/marks.ts";
 import { botLight, type Presence } from "../shared/presence.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { readSessionUsage, type SessionUsage } from "../shared/reading/session-text.ts";

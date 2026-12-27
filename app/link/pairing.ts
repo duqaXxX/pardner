@@ -58,7 +58,7 @@ import {
   type Submitted,
 } from "./connection.ts";
 import { NO_DEVICES } from "./devices-state.ts";
-import type { LinkHost } from "./host.ts";
+import type { Codec, LinkHost } from "./host.ts";
 import type { Hub } from "./hub.ts";
 import { PairingFault, type PairingState } from "./pairing-store.ts";
 import { ProtocolFault, reason, sentence } from "./problem.ts";
@@ -91,6 +91,10 @@ export interface LinkEnvironment {
   readonly set: "release" | "dev";
   /** This Mac's name, as the join form shows it. */
   readonly ownName?: string | undefined;
+  /** `<app group>/<app>/push`, which the iPhone alone has: its notification extension reads what the link writes there. */
+  readonly pushFolder?: string | undefined;
+  /** What writes `entry.json` there, the iPhone's alone as the folder is. */
+  readonly codec?: Codec | undefined;
   readonly hub: Hub;
   /** Opens the stores under `data`; throws what a store or the addon throws, and then holds nothing. */
   openStores(): Stores;

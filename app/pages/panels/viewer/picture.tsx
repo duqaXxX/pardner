@@ -3,7 +3,7 @@
  * larger; a pinch zooms. The engine's `createImageBitmap` is the check of the bytes, as in the thread's file store.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { shown } from "../../shared/markdown/marks.ts";
+import { shown } from "../../../../src/notification/marks.ts";
 
 export const clampZoom = (scale: number) => Math.min(8, Math.max(0.1, scale));
 

@@ -146,6 +146,8 @@ export function createMainHalf<W extends MainWindows>(
     setups,
     starts,
     forkLink,
+    /** Whether the link was forked: before, its table answers nothing. */
+    forked: (): boolean => forked !== undefined,
     phased,
     end,
   };

@@ -1,7 +1,7 @@
 /** The words of the composer's notices that no request answers: a text refused whole (#307), and files that were not sent. */
+import { exceedsLimit, STACK_LIMIT } from "../../../../src/notification/marks.ts";
 import { TOO_LONG } from "../../../composer-rules.ts";
 import { MAX_DRAFT } from "../../../host-interface.ts";
-import { exceedsLimit, STACK_LIMIT } from "../../shared/markdown/marks.ts";
 
 /** Said where main tells the draft lost files (`DraftState.unsent`). */
 export const UNSENT_NOTICE = "The attachments were not sent. Add them again.";

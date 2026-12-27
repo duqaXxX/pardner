@@ -129,9 +129,10 @@ test("a thread older than what the main window read is reached from its own wind
   const own = await opening("old thread one");
   const detached = await opening("old thread two");
   const panel = await opening("old thread three");
-  // More than a launch reads: the board's page of the channel and the page its column asks when it is shown.
+  // More than a launch reads: the board's page of the channel and the page its column asks when it is shown, and two more
+  // the app may ask by itself (another `loaded` of its window, the older-messages row in sight).
   // Each named here: the rig's own names come round after some 150 messages.
-  for (let n = 0; n < 3 * PAGE; n++)
+  for (let n = 0; n < 4 * PAGE; n++)
     await talk.send({ kind: 1, name: randomBytes(16) }, { markdown: `newer ${n}` });
   // Not `Done`: the column opens it below, after an untick of `Done` has let go of every thread set so.
   const recent = await opening("a recent thread", false);

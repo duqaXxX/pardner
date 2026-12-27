@@ -6,7 +6,7 @@
  * prompt the bot started or one of the person's own.
  */
 import type { WorkState } from "../../../../src/protocol/fields.ts";
-import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
+import { KIND_PROMPT, threadBot } from "../../../../src/protocol/kinds.ts";
 import type { WorkGit } from "../../../../src/protocol/work-git.ts";
 import { type Hex, parseObject, type Ref, refKey } from "./ids.ts";
 import {
@@ -361,7 +361,7 @@ export class ThreadDraft {
 
   /** The opening message of the thread, which the channel places before it reads it. */
   setRoot(root: Message, ctx: FoldContext): void {
-    const bot = root.kind === KIND_PROMPT ? root.to : undefined;
+    const bot = threadBot(root);
     this.#set("root", root);
     this.#set("bot", bot);
     // A removal reads every channel again, so this is the one place it is set.
@@ -659,6 +659,8 @@ export class ThreadDraft {
         if (fromBot && m.files.length > 0) this.#map("images").set(m.sender + body.line, m.files);
         return;
       case "text":
+        // The mark of a work's end is no message of the thread, whoever wrote it: no row, no reply, no time.
+        if (workDone(m)) return;
         if (fromBot && m.sessionText && !this.#sessionText(m, m.sessionText)) return;
         if (!(fromBot && m.sessionText) && m.thread !== undefined) {
           this.#items().push(m);
@@ -913,20 +915,13 @@ export function newestPrompt(thread: Thread, bot?: Hex): Message | undefined {
 
 /**
  * The state the thread's own messages make, without what its bot says it works on aside: waiting for the owner while a request is open;
- * running while a prompt runs or a line is open; idle otherwise. What `Work done` is told from. A prompt `counts` refuses is left out,
- * with the lines that name it.
+ * running while a prompt runs or a line is open; idle otherwise.
  */
-export function turnState(
-  thread: Thread,
-  counts: (prompt: string) => boolean = () => true,
-): SessionState {
+export function turnState(thread: Thread): SessionState {
   if ([...thread.requests.values()].some((r) => r.is === "open")) return "waiting";
   if (
-    [...thread.prompts].some(([key, status]) => status === "running" && counts(key)) ||
-    [...thread.lineIndex.values()].some((at) => {
-      const line = isOpen(thread, at);
-      return line !== undefined && (!line.prompt || counts(refKey(line.prompt)));
-    })
+    [...thread.prompts.values()].includes("running") ||
+    [...thread.lineIndex.values()].some((at) => isOpen(thread, at) !== undefined)
   )
     return "running";
   return "idle";
@@ -966,6 +961,13 @@ export function awaitsBot(thread: Thread, prompt: Ref): boolean {
 /** Whether `m` is a work's end of the session's bot: the line under a reply, which is no reply itself. */
 export const isTurnEnd = (thread: Thread, m: Message): boolean =>
   m.sessionText?.is === "turn-end" && thread.bot !== undefined && m.sender === thread.bot;
+
+/**
+ * What `m` says of the work it marks as ended, or undefined when it is no such mark; whose it is,
+ * the caller checks (`isTurnEnd`).
+ */
+export const workDone = (m: Message) =>
+  m.sessionText?.is === "turn-end" ? m.sessionText.done : undefined;
 
 /** Whether `m` is a scheduled run's line of the session's bot: one line of its own, which is no reply. */
 export const isRunLine = (thread: Thread, m: Message): boolean =>

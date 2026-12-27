@@ -58,6 +58,15 @@ test("surrounding whitespace is trimmed and nothing else", () => {
   assert.ok(!decodePairingString(platform, `${text.slice(0, 10)} ${text.slice(10)}`).ok);
 });
 
+test("a string retyped in uppercase reads the same", () => {
+  const m = made();
+  const text = encodePairingString(platform, m.device, m.proof, "Mac");
+  assert.deepEqual(
+    decodePairingString(platform, text.toUpperCase()),
+    decodePairingString(platform, text),
+  );
+});
+
 test("a string that is not hex, or has an odd length, or is empty, is refused", () => {
   const m = made();
   const text = encodePairingString(platform, m.device, m.proof, "Mac");

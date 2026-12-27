@@ -437,8 +437,10 @@ test("ci.yml runs on main for the commit that sets the version, where release.ym
     /\non:\n {2}push:\n {4}branches: \[main\]\n(?: {4}#.*\n)* {4}paths: \[package\.json\]\n {2}pull_request:\n/,
   );
   const release = readFileSync(join(DIR, "release.yml"), "utf8");
-  assert.match(release, /require\("\.\/package\.json"\)\.version/);
-  assert.match(release, /actions\/workflows\/ci\.yml\/runs\?head_sha=\$SHA&event=push&branch=main/);
+  assert.match(release, /^ {8}run: bash \.github\/scripts\/check-release-tag\.sh$/m);
+  const checks = readFileSync(join(DIR, "..", "scripts", "check-release-tag.sh"), "utf8");
+  assert.match(checks, /require\("\.\/package\.json"\)\.version/);
+  assert.match(checks, /actions\/workflows\/ci\.yml\/runs\?head_sha=\$SHA&event=push&branch=main/);
 });
 
 /** The jobs of a workflow as `id` -> the text of the job, read from the lines two spaces in under `jobs:`. */

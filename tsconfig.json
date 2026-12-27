@@ -24,6 +24,7 @@
     "app/*.ts",
     "app/link",
     "app/main",
+    "app/push",
     "desktop/build",
     "desktop/link-node",
     "desktop/main",

@@ -137,6 +137,9 @@ export const WORDS: AgentWords = Object.freeze({
   terminalContinue: continueWith(""),
   trust: trustWith(""),
   notOffered: NOT_OFFERED,
+  // `cost` and `stats` are other names of `usage` (commands reference,
+  // code.claude.com/docs/en/commands).
+  upkeep: ["context", "usage", "cost", "stats", "compact"],
   goalClear: GOAL_CLEAR,
   model: "model",
   effort: "effort",

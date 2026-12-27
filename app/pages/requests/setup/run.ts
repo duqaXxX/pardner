@@ -6,9 +6,9 @@
  * and it puts it back itself when the window closes halfway.
  */
 
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import type { Device, HostApi, Sent } from "../../../host-interface.ts";
 import { closeWindow } from "../../shared/host.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import {

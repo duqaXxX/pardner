@@ -1,12 +1,14 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 import VisionKit
 import WebKit
 
 @main
 struct PardnerApp: App {
     @Environment(\.scenePhase) private var phase
-    @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    private var model: AppModel { delegate.model }
 
     var body: some Scene {
         WindowGroup {
@@ -18,7 +20,8 @@ struct PardnerApp: App {
                 Color(Pages.ground, bundle: .main).ignoresSafeArea()
             }
         }
-            .onChange(of: phase) { _, phase in model.entered(phase) }
+            // `initial`: the phase the app launches in is entered too.
+            .onChange(of: phase, initial: true) { _, phase in model.entered(phase) }
     }
 }
 
@@ -39,6 +42,52 @@ private struct Pages: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+/// What iOS tells the app alone (push design 4).
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// Made at launch, so that the shell starts with the app.
+    private(set) lazy var model = AppModel()
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Set here: a later assignment may miss a notification that opened the app (Apple).
+        UNUserNotificationCenter.current().delegate = self
+        _ = model
+        return true
+    }
+
+    // A failed registration changes nothing: an older one stays, and the next `.active` asks again.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        model.registered(deviceToken: token)
+    }
+
+    // With the app open, the notification of the thread on screen is silent and any other shows (push design 10). Both
+    // methods below answer iOS on the main actor, where their `async` forms would answer it off the main thread (SE-0338),
+    // and take what they need off iOS's objects before they get there.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        let thread = notification.request.content.threadIdentifier
+        Task { @MainActor in completionHandler(await presentation(thread: thread)) }
+    }
+
+    // A tap (push design 9). No category is declared, so iOS reports no other action.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        let request = response.notification.request
+        let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            ? DeliveredNotification(identifier: request.identifier, userInfo: request.content.userInfo) : nil
+        Task { @MainActor in
+            if let tapped { model.tapped(envelope: tapped.envelope) }
+            completionHandler()
+        }
+    }
+
+    /// The thread identifier of the fixed text is empty: it names no thread.
+    private func presentation(thread: String) async -> UNNotificationPresentationOptions {
+        if !thread.isEmpty, await model.shows(thread: thread) { return [] }
+        return [.banner, .list, .sound]
+    }
 }
 
 /// The app's one shell and page view, and what `UIApplication` tells them.
@@ -93,14 +142,29 @@ final class AppModel {
         let data = support.appendingPathComponent("Pardner", isDirectory: true)
         guard (try? FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)) != nil else { throw .dataFolder }
         let bundle = { (key: String) in Bundle.main.object(forInfoDictionaryKey: key) as? String }
-        let info = AppInfo(
+        var info = AppInfo(
             data: data.path, set: Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true ? "dev" : "release",
             version: bundle("CFBundleShortVersionString") ?? "", build: bundle("CFBundleVersion"),
             // The model, "iPhone": the name the owner gave is not read (design M8).
             deviceName: AppInfo.name(UIDevice.current.model), scans: DataScannerViewController.isSupported)
         var seams = ShellSeams()
         seams.system = UIKitSystem()
+        let app = Bundle.main.bundleIdentifier ?? ""
+        info.push = AppGroup.pushFolder(app: app).map { PushInfo(folder: $0.path, topic: app) }
         return Shell(info: info, scripts: scripts, seams: seams)
+    }
+
+    func tapped(envelope: Data) {
+        shell?.tapped(envelope: envelope)
+    }
+
+    func shows(thread: String) async -> Bool {
+        await shell?.shows(thread: thread) ?? false
+    }
+
+    func registered(deviceToken: Data) {
+        guard let shell else { return }
+        Task { await shell.registered(deviceToken: deviceToken) }
     }
 
     func entered(_ phase: ScenePhase) {
@@ -108,6 +172,7 @@ final class AppModel {
         if phase == .active {
             shell.readable()
             pages?.page.appBecameActive()
+            Task { await shell.readNotifications() }
         }
         let mine: AppLife.Phase = phase == .active ? .active : phase == .background ? .background : .inactive
         if life.entered(mine) { shell.returned() }

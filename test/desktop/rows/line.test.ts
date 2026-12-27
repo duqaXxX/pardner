@@ -4,7 +4,6 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { elapsed } from "../../../app/pages/shared/reading/naming.ts";
 import { lineState, type WorkLine } from "../../../app/pages/shared/reading/thread.ts";
 import {
   agentDetails,
@@ -37,6 +36,7 @@ import {
   tooltip,
   underHead,
 } from "../../../app/pages/shared/rows/line.ts";
+import { elapsed } from "../../../src/text.ts";
 import { Session, START } from "./session.ts";
 
 /** The line a session holds after the bot writes it with `fields`. */

@@ -1,29 +1,11 @@
 /**
- * When a notification's button answers from the notification itself (P10 design 4.5 and 4.6), and the channel and thread a
- * notification's id names, which the main process opens at a press (design 4.2).
+ * What the app has heard of the Mac's lock, which stills the menu bar item's arc, and the channel and thread a notification's
+ * id names, which the main process opens at a press (P10 design 4.2).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Events } from "../../app/host-interface.ts";
-import { readNoteId, requestNoteId } from "../../app/note-id.ts";
-import { createLock, type Lock, mayAnswer } from "../../desktop/main/os/gate.ts";
-
-const LIGHTS: (Events["link:light"] | undefined)[] = [
-  undefined,
-  "connected",
-  "reconnecting",
-  "unreached",
-  "other-key",
-  "ended",
-];
-const LOCKS: Lock[] = ["unknown", "locked", "unlocked"];
-
-test("a button answers only on a Mac known to be unlocked, with the link connected", () => {
-  const allowed = LOCKS.flatMap((lock) =>
-    LIGHTS.filter((light) => mayAnswer(lock, light)).map((light) => [lock, light]),
-  );
-  assert.deepEqual(allowed, [["unlocked", "connected"]]);
-});
+import { createLock, type Lock } from "../../desktop/main/os/gate.ts";
+import { readNoteId, requestNoteId } from "../../src/notification/note-id.ts";
 
 test("the lock is not known at start, and a lock or an unlock says it", () => {
   const lock = createLock();

@@ -6,16 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { alive } from "../../support/processes.ts";
 import { finish, launch } from "./run.ts";
-
-const alive = (group: number) => {
-  try {
-    process.kill(-group, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 test("a character of several bytes that arrives in two chunks is read whole", async () => {
   // The euro sign is three bytes; the child writes it in two writes with a pause between them.
@@ -67,18 +59,18 @@ for (const [what, run, closed] of [
     let group = 0;
     // The whole of the test process's group, as `timeout` signals it.
     const end = () => {
-      if (parent.pid !== undefined && alive(parent.pid)) process.kill(-parent.pid, "SIGTERM");
+      if (parent.pid !== undefined && alive(-parent.pid)) process.kill(-parent.pid, "SIGTERM");
     };
     t.after(() => {
       end();
-      if (group !== 0 && alive(group)) process.kill(-group, "SIGKILL");
+      if (group !== 0 && alive(-group)) process.kill(-group, "SIGKILL");
     });
     const [line] = await once(parent.stdout, "data", { signal: AbortSignal.timeout(60_000) });
     group = Number(String(line));
-    assert.ok(alive(group), "the run is up");
+    assert.ok(alive(-group), "the run is up");
     end();
-    for (const until = Date.now() + 60_000; alive(group) && Date.now() < until; ) await delay(20);
-    assert.equal(alive(group), false, "the run's group is still there 60 s after its test");
+    for (const until = Date.now() + 60_000; alive(-group) && Date.now() < until; ) await delay(20);
+    assert.equal(alive(-group), false, "the run's group is still there 60 s after its test");
   });
 }
 

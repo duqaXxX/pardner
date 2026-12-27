@@ -5,7 +5,7 @@
  * in queue order below whatever is read meanwhile; another sender's count when they are read.
  */
 
-import { bytesEqual, jsonObject } from "../../protocol/bytes.ts";
+import { bytesEqual, isRecord, jsonObject } from "../../protocol/bytes.ts";
 import { KIND_PROMPT, KIND_TEXT } from "../../protocol/kinds.ts";
 import { type Message, openMessage } from "../../protocol/messages.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
@@ -148,10 +148,12 @@ export class Order {
       : h.kind === KIND_PROMPT
         ? toHex(h.sender) + name
         : undefined;
+    // The mark of a work's end (a turn-end with `done`) draws no row.
     const counted =
       h.kind === KIND_PROMPT
         ? body.open !== true
-        : body.say === undefined || DRAWN.has(body.say as string);
+        : body.say === undefined ||
+          (DRAWN.has(body.say as string) && !(body.say === "turn-end" && isRecord(body.done)));
     const key = `${toHex(h.channel)}/${thread}`;
     const tail = counted && thread !== undefined ? this.#tails.get(key) : undefined;
     // A pending tail stays: it lands below this row.
@@ -177,6 +179,12 @@ export class Order {
   }
 }
 
+/** `message` opened under the key its header names; `undefined` while the reading holds none. */
+export function openByHeader(platform: Platform, reading: Pick<Reading, "key">, message: Message) {
+  const key = reading.key(message.header.channel, message.header.epoch);
+  return key && openMessage(platform, key, message);
+}
+
 /** The tracker of a bot whose reading, outbox and platform are these. */
 export function relayOrder(
   platform: Platform,
@@ -187,8 +195,7 @@ export function relayOrder(
   return new Order({
     self,
     open: (message) => {
-      const key = reading.key(message.header.channel, message.header.epoch);
-      const opened = key && openMessage(platform, key, message);
+      const opened = openByHeader(platform, reading, message);
       return opened?.ok ? opened.value.content : undefined;
     },
     dropped: (name) => outbox.dropped(name),

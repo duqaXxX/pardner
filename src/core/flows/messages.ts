@@ -18,6 +18,7 @@ import {
   COMMAND_PREFIX,
   type Command,
   commandPool,
+  commandWord,
   hostOnly,
   isPrefixAlone,
   notOfferedAnswer,
@@ -73,9 +74,9 @@ type Outgoing =
       readonly beside?: true;
     };
 
-/** The first word of a passthrough, as typed: the text up to its first space. */
+/** The first word of a passthrough, as typed. */
 function firstWord(command: Passthrough): string {
-  return command.text.split(" ", 1)[0] ?? "";
+  return commandWord(command.text);
 }
 
 /**
@@ -110,6 +111,8 @@ export function messages(
   const turns = new WeakMap<Ticket, Turn>();
   // Each message's ticket, for `handled`.
   const ticketOf = new WeakMap<InboundMessage, Ticket | null>();
+  // The prompts that failed before a session could queue them, to be told as ended work.
+  const unqueued = new WeakMap<Ticket, () => void>();
   // The tickets of restart prompts: a stop of one says nothing was "not sent" of the owner's.
   const ofRestart = new WeakMap<Ticket, Resumption>();
 
@@ -270,6 +273,8 @@ export function messages(
     await talk.replyOnFailure(ref, () =>
       submitToSession(message, session, null, { inThread: true, typed: prompt }, ticket),
     );
+    // No `message` of the owner's ends it. A restart's prompt that fails leaves its work cut.
+    if (restart === undefined) unqueued.get(ticket)?.();
   }
 
   /**
@@ -361,9 +366,9 @@ export function messages(
     // one catch at the end tells `Not sent.`, forgets the start this prompt made and, in the
     // finally, puts back the mark a Continue, Send here or Run left. `askOwner` tells it
     // itself when it refuses to open, and answers null: that return is the same exit.
+    // What `submit` is given, built once: a session that could not queue it is told the same.
+    let prompt: PromptContent = outgoing.kind === "shell" ? `!${outgoing.command.command}` : "";
     try {
-      // A `!command`'s text is built at the submit below: only a message has content to read.
-      let prompt: PromptContent = "";
       if (message !== null) {
         const read = await message.message.content();
         if (read === null) return;
@@ -372,6 +377,10 @@ export function messages(
       // What a word the agent does not offer is sent as: the content, which can hold more than
       // the text (what a chat read from the message's other parts), and is kept for a retry.
       const content = prompt;
+      const prefixed = command === null ? content : `${agent.words.commandPrefix}${command.text}`;
+      // A failed start says whether this was work from `prompt`, and `content` holds a command as
+      // typed, not behind the agent's prefix. The session's list corrects it below.
+      prompt = prefixed;
       if (talk.stopped) return;
       // Before the restart refusal: a stopped message says `Not sent.`, never the refusal.
       ticket.signal.throwIfAborted();
@@ -510,7 +519,7 @@ export function messages(
               return;
             const known = new Set(session.commands.map((offered) => offered.name));
             asCommand = known.has(firstWord(command));
-            prompt = asCommand ? `${agent.words.commandPrefix}${command.text}` : content;
+            prompt = asCommand ? prefixed : content;
           }
           // (sync) Checked last, with no await before the submit: a stop can start while the
           // files are read. The daemon's words still work meanwhile (`/stop` shortens the
@@ -527,7 +536,7 @@ export function messages(
             const typed = outgoing.command.command;
             turns.set(
               ticket,
-              await session.submit(`!${typed}`, typed, ticket.signal, null, null, outgoing.id),
+              await session.submit(prompt, typed, ticket.signal, null, null, outgoing.id),
             );
           } else {
             // The title is what the owner typed, as the chat's plain text, for a prompt alone: a
@@ -575,6 +584,10 @@ export function messages(
       // under it) is the forget's own: nothing is told in a thread that goes.
       if (forgotten()) return;
       failed = true;
+      if (!submitted) {
+        const at = session;
+        unqueued.set(ticket, () => at.promptFailed(prompt));
+      }
       throw error;
     } finally {
       // `submitted` alone, not a fixed set of error types: `ensureConnected` can also reject
@@ -922,6 +935,9 @@ export function messages(
         );
       } finally {
         handled(message);
+        // After the error line and the prompt's answer: the end of its work comes last.
+        const ticket = ticketOf.get(message) ?? null;
+        if (ticket !== null) unqueued.get(ticket)?.();
       }
     },
     suggestionPicked: next.picked,

@@ -4,12 +4,13 @@
  * restart. The profile writer puts the card held in the bot's profile.
  */
 import { join } from "node:path";
+import { writeWhole } from "../../platform-node/key-file.ts";
 import { jsonObject } from "../../protocol/bytes.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 import { type Profile, type ProfileCard, readableIcon, readCard } from "../../protocol/profile.ts";
 import { isRecord } from "../../values.ts";
 import { toHex } from "./hex.ts";
-import { type Identity, readIfThere, writeWhole } from "./store.ts";
+import { type Identity, readIfThere } from "./store.ts";
 
 /** What the bot holds: the card's two texts, and the picture's own bytes. */
 export interface Card {

@@ -7,7 +7,7 @@
  */
 import { join } from "node:path";
 import { fill, texts } from "../../core/port.ts";
-import { bytesEqual, jsonObject } from "../../protocol/bytes.ts";
+import { bytesEqual, jsonObject, noBytes } from "../../protocol/bytes.ts";
 import { buildDeletion, type Held } from "../../protocol/deletion.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { buildEpoch, type HistorySeal, tickEpoch } from "../../protocol/epochs.ts";
@@ -53,7 +53,6 @@ import type { Appending, Store } from "./store.ts";
 const DELETED = 12; // the relay's result for a message or a deletion a deletion covers
 const BUILT = "relay: a message could not be built, nothing is sent until the next read";
 const MISSING = 7; // the relay's result for a message that names a blob it lacks
-const EMPTY = new Uint8Array(0); // the `blob` of a file in the outbox: its bytes are a blob file
 
 /** What `queueFile` says: the message is in the outbox, or why the file did not get there (design G 3.5). */
 export type FileSent = "queued" | "too-large" | "refused" | "not-queued";
@@ -329,7 +328,8 @@ export class Outbox {
       return "queued";
     }
     const accepted = item.files.reduce((it, f) => putAccepted(it, f.id), item);
-    const held = { ...accepted, files: accepted.files.map((f) => ({ ...f, blob: EMPTY })) };
+    // The `blob` of a file in the outbox is empty: its bytes are a blob file.
+    const held = { ...accepted, files: accepted.files.map((f) => ({ ...f, blob: noBytes() })) };
     try {
       await store.change((s, lists) => {
         s.outboxes.set(key, append(s.outboxes.get(key) ?? [], held));

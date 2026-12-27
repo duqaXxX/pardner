@@ -7,6 +7,7 @@
 import {
   bytesEqual,
   decode,
+  noBytes,
   type Reader,
   readRef,
   refuse,
@@ -269,7 +270,7 @@ interface Found {
  */
 export class ClosureIndex {
   #rows = 0;
-  #names = new Uint8Array(0);
+  #names = noBytes();
   #numbers = new Uint32Array(0);
   #devices: Bytes[] = [];
   #places = new Map<string, number>(); // by `idKey` of a device: one more than its place in `#devices`

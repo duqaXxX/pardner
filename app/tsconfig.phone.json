@@ -4,5 +4,5 @@
     "lib": ["es2023"],
     "types": []
   },
-  "include": ["link", "main"]
+  "include": ["link", "main", "push"]
 }

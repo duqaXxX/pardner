@@ -234,6 +234,12 @@ export class BotReader {
     }; // it acts when it reads this back
   }
 
+  /** Whether a reply to the bot's request `request` is read and not yet handed on or refused: its start is not read back. */
+  replying(request: Reference): boolean {
+    const key = refKey(request);
+    return [...this.#pending.values()].some(({ answers }) => answers && refKey(answers) === key);
+  }
+
   /**
    * The log removed `devices` (a `remove`, or a `reset` that drops them), read at its place in the sequence. Returns the devices not removed before, which
    * the caller stops the work of once (a pass read again from 0 says the removal again), and a notice for each prompt of theirs the bot has read and not

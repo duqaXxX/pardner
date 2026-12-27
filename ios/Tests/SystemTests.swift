@@ -38,6 +38,165 @@ final class SystemTests: XCTestCase {
         @MainActor func scanCode() async -> Scan {
             scans.removeFirst()
         }
+
+        /// What iOS says of the notifications, and what was asked of it for them. A request is on screen until the test
+        /// answers it.
+        @MainActor var permission = NotificationPermission.notAsked
+        let asked = Recorder<String>()
+        @MainActor private var requests: [CheckedContinuation<Void, Never>] = []
+
+        @MainActor func notificationPermission() async -> NotificationPermission { permission }
+
+        @MainActor func requestNotifications() async {
+            asked.append("request")
+            await withCheckedContinuation { requests.append($0) }
+        }
+
+        @MainActor func answerRequest(_ answer: NotificationPermission) {
+            permission = answer
+            for request in requests { request.resume() }
+            requests = []
+        }
+
+        @MainActor func registerForRemoteNotifications() { asked.append("register") }
+
+        /// What iOS still shows, and each removal asked of it.
+        @MainActor var delivered: [DeliveredNotification] = []
+        let removed = Recorder<[String]>()
+
+        @MainActor func deliveredNotifications() async -> [DeliveredNotification] { delivered }
+
+        @MainActor func removeDeliveredNotifications(_ identifiers: [String]) { removed.append(identifiers) }
+    }
+
+    private static let notified = """
+    var told = [];
+    mainHost.onNotifications((n) => told.push(n.token ? { ...n, token: hex(n.token) } : n));
+    """
+    private static let app = ["environment": "sandbox", "topic": "io.example.app"]
+
+    @MainActor
+    func testTheMainContextHearsWhatIOSSaysOfTheNotificationsAndAsksItsRequest() async throws {
+        let system = Fake()
+        let harness = try Harness(system: system, push: PushInfo(folder: "/group/io.example.app/push", topic: "io.example.app"))
+        let main = harness.context(.main)
+        main.run(Self.notified)
+        XCTAssertEqual(main.string("mainHost.info.pushFolder"), "/group/io.example.app/push")
+        let told = { (at: Int) in main.value("told[\(at)]") as? [String: String] }
+        let heard = { (count: Int) in try await eventually("\(count) told") { main.int("told.length") >= count } }
+
+        await harness.shell.readNotifications()
+        try await heard(1)
+        XCTAssertEqual(told(0), ["is": "not-asked"])
+        XCTAssertEqual(system.asked.all, [], "iOS is not asked before the main context says so")
+
+        main.run("mainHost.system.askNotifications(); mainHost.system.askNotifications()")
+        try await eventually("the request") { system.asked.all == ["request"] }
+        await harness.shell.askNotifications()
+        XCTAssertEqual(system.asked.all, ["request"], "one request at a time")
+        system.answerRequest(.allowed)
+        try await heard(2)
+        XCTAssertEqual(told(1), Self.app.merging(["is": "allowed"]) { a, _ in a })
+        XCTAssertEqual(system.asked.all, ["request", "register"])
+
+        await harness.shell.registered(deviceToken: Data([1, 0xfe]))
+        try await heard(3)
+        XCTAssertEqual(told(2), Self.app.merging(["is": "allowed", "token": "01fe"]) { a, _ in a })
+        XCTAssertEqual(system.asked.all, ["request", "register"], "a token that came is not asked again")
+
+        system.permission = .refused
+        await harness.shell.readNotifications()
+        try await heard(4)
+        XCTAssertEqual(told(3), ["is": "refused"])
+        XCTAssertEqual(system.asked.all, ["request", "register"])
+    }
+
+    /// The app was not active, so iOS showed nothing. Told at once, the main context would ask again, and so on without
+    /// end: the next `.active` tells it.
+    @MainActor
+    func testARequestIOSDidNotAnswerIsToldAtTheNextActive() async throws {
+        let system = Fake()
+        let harness = try Harness(system: system, push: PushInfo(folder: "/group/io.example.app/push", topic: "io.example.app"))
+        let main = harness.context(.main)
+        main.run(Self.notified)
+        let request = Task { await harness.shell.askNotifications() }
+        try await eventually("the request") { system.asked.all == ["request"] }
+        system.answerRequest(.notAsked)
+        await request.value
+        // Behind whatever was submitted before it.
+        XCTAssertEqual(main.int("told.length"), 0)
+        await harness.shell.readNotifications()
+        try await eventually("the next active tells it") { main.int("told.length") == 1 }
+    }
+
+    /// Design 4, `no-group`: nothing is asked, registered or told.
+    @MainActor
+    func testWithNoAppGroupNothingIsAskedOfIOS() async throws {
+        let system = Fake()
+        system.permission = .allowed
+        let harness = try Harness(system: system)
+        let main = harness.context(.main)
+        main.run(Self.notified)
+        XCTAssertTrue(main.bool("mainHost.info.pushFolder === undefined"))
+        await harness.shell.readNotifications()
+        await harness.shell.askNotifications()
+        await harness.shell.registered(deviceToken: Data([1]))
+        XCTAssertEqual(main.int("told.length"), 0)
+        XCTAssertEqual(system.asked.all, [])
+    }
+
+    /// Only a notification that carries an envelope is one the main context can tell apart (push design 10).
+    func testADeliveredNotificationIsReadByItsEnvelopeAlone() {
+        let read = { (userInfo: [AnyHashable: Any]) in DeliveredNotification(identifier: "one", userInfo: userInfo) }
+        XCTAssertEqual(read(["envelope": "AQL+", "aps": [:] as [String: Any]]), DeliveredNotification(identifier: "one", envelope: Data([1, 2, 0xfe])))
+        XCTAssertNil(read([:]))
+        XCTAssertNil(read(["envelope": 7]))
+        XCTAssertNil(read(["envelope": "not base64!"]))
+    }
+
+    @MainActor
+    func testTheShownNotificationsReachTheMainContextAndItsRemovalReachesTheSystem() async throws {
+        let system = Fake()
+        system.delivered = [
+            DeliveredNotification(identifier: "one", envelope: Data([1, 2])),
+            DeliveredNotification(identifier: "two \u{2603}", envelope: Data()),
+        ]
+        let main = try Harness(system: system).context(.main)
+        main.run("var shown; mainHost.system.delivered((all) => { shown = all.map((n) => n.identifier + ' ' + hex(n.envelope)); });")
+        XCTAssertTrue(main.bool("shown === undefined"), "no answer comes during the call")
+        try await eventually("the answer") { main.bool("shown !== undefined") }
+        XCTAssertEqual(main.strings("shown"), ["one 0102", "two \u{2603} "])
+        main.run("mainHost.system.removeDelivered(['one', 'two \\u2603']); mainHost.system.removeDelivered([])")
+        try await eventually("the removals") { system.removed.all.count == 2 }
+        XCTAssertEqual(Set(system.removed.all), [["one", "two \u{2603}"], []])
+        XCTAssertEqual(main.string("thrown(() => mainHost.system.removeDelivered(['one', 2]))"), "Error")
+    }
+
+    func testATapOnANotificationReachesTheMainContextWithItsEnvelope() throws {
+        let harness = try Harness()
+        let main = harness.context(.main)
+        main.run("mainHost.onTap((envelope) => events.push(hex(envelope)))")
+        harness.shell.tapped(envelope: Data([3, 0xff]))
+        main.until("events.length === 1")
+        XCTAssertEqual(main.strings("events"), ["03ff"])
+    }
+
+    /// iOS shows nothing of a notification whose thread the main context says is on screen.
+    @MainActor
+    func testTheMainContextSaysWhetherTheThreadOfANotificationIsOnScreen() async throws {
+        let harness = try Harness()
+        let main = harness.context(.main)
+        var shown = await harness.shell.shows(thread: "a/b/c")
+        XCTAssertFalse(shown, "no listener yet")
+        main.run("mainHost.onPresent((thread) => { events.push(thread); return thread === 'a/b/c'; })")
+        shown = await harness.shell.shows(thread: "a/b/c")
+        XCTAssertTrue(shown)
+        shown = await harness.shell.shows(thread: "a/b/d")
+        XCTAssertFalse(shown)
+        XCTAssertEqual(main.strings("events"), ["a/b/c", "a/b/d"])
+        main.end()
+        shown = await harness.shell.shows(thread: "a/b/c")
+        XCTAssertFalse(shown, "an ended context says nothing")
     }
 
     private func context(_ system: Fake) throws -> TestContext {

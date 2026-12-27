@@ -3,8 +3,8 @@
  * (`⚡ bypass permissions on · Sonnet · effort low · main (+0,-0) · ctx 7% · 457.4k tokens · demo`), read here by its parts, in the order it wrote them,
  * so that the row draws the model, the branch, the context and the tokens each in its own way; a part it does not know is `plain`.
  */
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
 import { trimEnds } from "../../../../src/text.ts";
-import { shown, shownInProse } from "../markdown/marks.ts";
 import {
   DEFAULT_WORD,
   defaultSwitches,

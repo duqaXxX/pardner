@@ -1,7 +1,7 @@
 /** What a panel and the viewer show of a bot's refusal: its sentence, another device's text. */
+import { exceedsCharacters, shownInProse } from "../../../../src/notification/marks.ts";
 import { Runs } from "../../shared/markdown/inline.tsx";
 import { inlines } from "../../shared/markdown/inline-parser.ts";
-import { exceedsCharacters, shownInProse } from "../../shared/markdown/marks.ts";
 import { type Inline, MOST_CHARACTERS } from "../../shared/markdown/tree.ts";
 
 /** `words` as inline Markdown with its links removed; over the Markdown view's bound, as written. */

@@ -700,6 +700,10 @@ class MemoryThread implements ThreadChat {
     await this.#post(markdown, "reference");
   }
 
+  async workEnded(durationMs: number | null): Promise<void> {
+    this.#room.record(this.#ref, "workEnded", [durationMs]);
+  }
+
   async link(): Promise<string | null> {
     return null;
   }

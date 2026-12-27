@@ -5,6 +5,7 @@
  * row has no step and no time, and its words open the list.
  */
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { elapsed } from "../../../src/text.ts";
 import type { Stopper } from "../composer/view/composers.ts";
 import { StopButton } from "../composer/view/stop-button.tsx";
 import { runningTurnStart } from "../requests/board/rows.ts";
@@ -18,7 +19,6 @@ import {
   activityWords,
   bareSenderName,
   botPictures,
-  elapsed,
   OFFLINE_STATE,
   runningWords,
   senderName,

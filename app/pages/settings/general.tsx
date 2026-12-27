@@ -7,10 +7,9 @@ import { useSyncExternalStore } from "react";
 import { useReadOnFocus } from "../shared/read-on-focus.ts";
 import { useReadingValue } from "../shared/reading/use-reading.ts";
 import { arrangementLine } from "../shared/sentences.ts";
-import { actQueue } from "../sidebar/model/acts.ts";
 import { host } from "./host.ts";
-import { ChoiceRow, Pane, YesNoRow } from "./pane.tsx";
-import { reading, storePref, usePrefs } from "./source.ts";
+import { ChoiceRow, Notes, Pane, YesNoRow } from "./pane.tsx";
+import { arrangementActs, reading, storePref, usePrefs } from "./source.ts";
 
 const APPEARANCES = [
   ["System", "System"],
@@ -33,11 +32,7 @@ function useLoginItem() {
   return [status, set] as const;
 }
 
-// The acts and the line of a refusal, held outside the component as the Profile pane's model is: the line lives through a change of pane.
-const acts = actQueue({
-  arrange: (argument) => host.arrange(argument),
-  current: () => reading.snapshot().reading.arrangement.current,
-});
+const acts = arrangementActs();
 
 /** Whether to ask before writing beside a thread at work: off until the arrangement is current, its lines under the row. */
 function AskBeside() {
@@ -54,8 +49,7 @@ function AskBeside() {
         disabled={!current}
         onChoose={(ask) => acts.make({ is: "ask-beside", ask })}
       />
-      {line !== undefined && <p className="pd-settings-note">{line}</p>}
-      {problem !== undefined && <p className="pd-settings-problem">{problem}</p>}
+      <Notes line={line} problem={problem} />
     </>
   );
 }

@@ -14,11 +14,8 @@ import { dial } from "../support/scripted-device/link.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { relayChild as run } from "./child.ts";
 import { listeningOn } from "./process-support.ts";
-import { platform } from "./support.ts";
+import { DARWIN, platform } from "./support.ts";
 
-const DARWIN = {
-  skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
-};
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Makes a relay directory with `init` and serves it; resolves once the log names the port. */

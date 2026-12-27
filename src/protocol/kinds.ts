@@ -10,6 +10,9 @@ export const KIND_PROMPT = 2;
 /** Whether a message with this header is a prompt that begins a thread. */
 export const beginsThread = (h: { kind: number; thread?: unknown }): boolean =>
   h.kind === KIND_PROMPT && !h.thread;
+/** The session's bot of the thread `root` opens: the one its opening prompt mentions, from which alone the thread takes a title. */
+export const threadBot = <Id>(root: { kind: number; to?: Id | undefined }): Id | undefined =>
+  root.kind === KIND_PROMPT ? root.to : undefined;
 /** The kind of a bot's start (6.4): a start belongs to the run that wrote it. */
 export const KIND_START = 3;
 /** A part of an answer that is not whole yet. */

@@ -4,7 +4,7 @@
  * The bot, the relay and the desktop app run it over Node's (`src/platform-node/`); it uses no API
  * of Node or of a browser, so that a phone runs it over CryptoKit.
  */
-import { bytesEqual, fromHex, toHex } from "../protocol/bytes.ts";
+import { bytesEqual, fromHex, isPublicKey, noBytes, toHex } from "../protocol/bytes.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { fail, ok, type Result } from "../protocol/result.ts";
 import { createHpke, type Hpke } from "./hpke.ts";
@@ -67,7 +67,6 @@ function guarded(platform: ComposedPlatform): ComposedPlatform {
   }
   return platform;
 }
-const isPoint = (key: Uint8Array) => key.length === 65 && key[0] === 4;
 /** The refusals of `hpkeOpen` on a key the store holds, in the order of the key file's: no key, a malformed `enc`, a point off the curve, then the open, with the key read for it alone. */
 function openInStore(
   primitives: Primitives,
@@ -80,7 +79,7 @@ function openInStore(
   sealed: Bytes,
 ): Result<Bytes> {
   if (!store.has(name, "receive")) return fail("no-such-key");
-  if (!isPoint(enc)) return fail("bad-input");
+  if (!isPublicKey(enc)) return fail("bad-input");
   if (!primitives.p256OnCurve(enc)) return fail("open-failed"); // read from the point alone: a damaged blob is not asked
   const recipient = store.publicKey(name);
   if (!recipient.ok) return recipient;
@@ -203,7 +202,7 @@ export function createPlatform(
       }
     },
     verify(publicKey, message, signature) {
-      if (!isPoint(publicKey) || signature.length !== 64) return false;
+      if (!isPublicKey(publicKey) || signature.length !== 64) return false;
       try {
         return primitives.p256Verify(publicKey, message, signature);
       } catch {
@@ -211,7 +210,7 @@ export function createPlatform(
       }
     },
     hpkeSeal(recipient, info, aad, plaintext) {
-      if (!isPoint(recipient)) return fail("bad-input");
+      if (!isPublicKey(recipient)) return fail("bad-input");
       try {
         const { enc, sealed } = hpke.seal(recipient, info, aad, plaintext);
         return ok({ enc: plain(enc), sealed: plain(sealed) });
@@ -254,7 +253,7 @@ export function createPlatform(
         return openInStore(primitives, hpke, keyStore, name, enc, info, aad, sealed);
       const key = held(name, "receive");
       if (!key) return fail("no-such-key");
-      if (!isPoint(enc)) return fail("bad-input");
+      if (!isPublicKey(enc)) return fail("bad-input");
       try {
         return ok(hpke.open(key, enc, info, aad, sealed));
       } catch {
@@ -333,7 +332,7 @@ export function createPlatform(
       // One input for both halves would give one scalar for ECDSA and for HPKE (RFC 9180, 9.2.3).
       if (bytesEqual(signInfo, receiveInfo)) return fail("bad-input");
       if (has(name) || taken(name)) return fail("key-exists"); // before the person types a secret
-      const secret = person ? person.enter() : new Uint8Array(0);
+      const secret = person ? person.enter() : noBytes();
       try {
         if (secret.length !== 32) return fail("bad-input");
         const [signing, receiving] = derive(secret, signInfo, receiveInfo);

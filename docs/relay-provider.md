@@ -39,6 +39,8 @@ prompt, goes out as texts of the thread (kind 1, "say"), also split at 64 KiB. `
 
 `showTurnEnd` writes a work's end as one text of its own (kind 1, no `re`, `say` `turn-end`), after whatever the reply still holds and never as part of its answer: its content has the work's length in `markdown`, the session's line in `session` (mode, model, advisor, effort, branch and changes, context, tokens and the folder's last two names, each left out when not known, written by the core's turn-end message formatter), the thread's `settings` (left out when [newer ones were already queued](architecture/field-messages.md#a-threads-field-messages)) and, in a channel whose only member is the owner and for an account the agent reported with no plan, `usage` with `at`, the work's end, and `cost`, the session's estimated cost in US dollars; `usage` is absent otherwise, and never carries the 5-hour and weekly limits, which the app reads from the bot's usage (kind 18). A channel the module has not read yet, or one with a second member, gets no `usage`; no email, plan or account is written, and the cost is also in the `work` field message and the bot's usage (kind 18), and in no `/status` line. The reply keeps the first turn-end message drawn on it: a second call answers true and writes nothing, a lost reply answers false, and a queue that refuses lets the next offer write it. `settings` is `{model, effort, mode, bypass}` (`ThreadSession.settings`) and, while an advisor is set, `advisor`, a text holding the advisor's model name: `model` and `effort` are the values the session uses, `default` or the list's own, `mode` is `normal`, `plan` or `bypass` as in force, and `bypass` is the stored switch that `mode` hides while plan runs. `ThreadChat.tell` writes the same object, in its first piece only, beside the line that answers `/model`, `/effort`, `/bypass-permissions` or `/plan` in a thread (kind 1, `say` `tell`); a refusal carries none, and a line built after [newer settings were queued](architecture/field-messages.md#a-threads-field-messages) carries those. The app takes it only from a bot's line addressed to its thread. The same lines carry `answers`, an optional field in the first piece too: the id of the owner's message that held the word (the sender's 64 hex digits and then the name's), written for a confirmation, a refusal, a line that says nothing took effect and, alike, the failure line of any word whose handler threw (`wordReport`: a shell command and `/stop` too, not only the settings words) while a session holds the thread; a failure told in the channel names the prompt with `re` and carries none. The app hides the line that confirms a word it sent (the line names that word and its `settings` show the word in force) and draws every other: a refusal, a line that reports another value, a line with no `answers` or no `settings`. A line told for anything else, and one of a bot older than the field, has none. A word typed in a thread that holds no session (`/bypass-permissions` and `/plan` before the thread has one, or a word the agent does not offer) is answered by a text in the channel, not in the thread: it names no word, and carries `re` only when the word was a top-level prompt, so the app draws it as a line of the bot. Vectors in `test/protocol/content-vectors/thread-settings-content.json` and `thread-answers-content.json`. `titleThread` writes the session's title as one text (`say` `title`, `markdown` the title) and a [field message](architecture/field-messages.md#a-threads-field-messages), and keeps the last title written per thread in memory, so the same words are not written again after an idle close; it never calls `keep`, since the root keeps the owner's words. `scheduledRun` (declared as `scheduledRunLine`, and the relay declares no `loopCard`) writes one text (kind 1, no `re`, `say` `run`) with `at`, the run's start in epoch milliseconds, and `markdown` `Running scheduled task`, which an app that does not know `run` draws as it is; the app writes the line with the time in its own zone. `suggestNext` (declared as `nextPromptHint`) writes one text (kind 1, no `re`, `say` `next`) with `next`, the agent's guess at the owner's next prompt cut to 2,000 characters, and no `markdown`: the app reads it for the thread's composer and draws no row. Both write after what the thread's open replies still hold; a refused queue is logged by name and never rejects. The content shapes are in `test/protocol/content-vectors/session-text-content.json`. The app reads the word `footer` for this message too, which a bot of an earlier release wrote.
 
+`workEnded` writes that the thread's work has ended as one text of its own (kind 1, no `re`, `say` `turn-end`), with `markdown` empty and `done`, an object holding `durationMs` when the core knows how long the work took. It goes after whatever the thread's open replies hold, is no row of the thread's order, and moves no field. The app draws nothing for it and counts it as no reply; the Mac raises `Work done` from it. A queue that refuses or fails is logged and the mark is lost. A bot of an earlier release writes none, so an app that reads the mark raises no `Work done` for it.
+
 `image` on a reply (declared as `lineImages`) hands the images a call's result held to the chat, once, after the call's line has its end. For a line the reply wrote, it writes one text (kind 1, no `re`, `say` `image`) with `line`, the hex name of the line's text, and the images as its files, named `image-<n>.<ext>` (`png`, `jpeg`, `gif`, `webp`, else `img`) and each at most `fileLimit`; a larger image is dropped and logged by its size, and so are the images of a call whose line was not written. In the reply's queue it only seals the text and keeps the sealed item aside (`Outbox.queueFile`); the blob files, the puts and the append run beside the queue and nothing waits for them, so a put the relay does not answer holds no later line, `settle` or request. The text is no part of the reply's names: a refused put is logged by the call's id and the image is dropped. An image text whose blob file is gone at a start, or whose put the relay refuses after the append, is dropped whole and logged, where any other message with a file goes without it and says so. The shape is in `test/protocol/content-vectors/session-text-content.json`.
 
 A tool call is a line, written for as long as the reply lives: `task` and `finish` write whatever the
@@ -181,6 +183,44 @@ answer but `accepted`.
 ## The bot's profile, usage and channel states
 
 What the bot writes about itself and each channel is in [Profile and state](relay-provider-profile.md).
+
+## Pushes to the owner's phones
+
+`Pushes` (`push.ts`) rings the owner's phones for each request the chat writes (`ask`, whatever its type) and for
+each mark of a work's end (`workEnded`), once the relay holds the message (`Outbox.landed`), so that the app a tap
+opens finds it. It reads what it needs from the sequence and keeps it in memory, so a restart reads it again.
+
+- A phone is an active device of the owner whose latest name message in the person's space holds a `push` field. A
+  name message without the field, and a removal, end it. A name message or an arrangement the bot cannot open is
+  kept and opened once a history seal brings its key.
+- One token is rung once. A phone paired again is a new device with the token of the old one, so among the active
+  devices that registered one token the bot rings the one whose registration was written last.
+- As the app, `Pushes` takes nothing from a device removed before the message's place in the sequence. What a device
+  wrote while it was active keeps its place, so a later arrangement still builds over it.
+- `Names.rings` reads the shared toggles: nothing rings while `Notifications` or the event's row is off, or while an
+  arrangement waits for its key.
+- The words are `src/notification/`'s. The title is the app's. In a thread whose opening prompt mentions this bot it
+  is the latest `title` field the bot wrote, or, while none was read, its latest text with `say` `title`. With no
+  title, an emptied one included, and in a thread a text opened, it is the first non-blank line of what opened the
+  thread: a prompt to this bot or a text, as last rewritten. A thread another bot's prompt opened has none here, so
+  its push has no title. A thread whose opening message the bot cannot open when it reads it (no key of its epoch
+  yet, as for a bot added after it was written) has no such line, so its push has a title only if the bot gave it
+  one. A deletion of a thread or of its channel drops what headed it.
+- A file's path is written from the channel's stored folder, and a held message names the thread at work.
+- Each phone gets its own envelope, sealed to its push key and signed by the bot (`sealPush`), in a `ring` frame
+  with the SHA-256 of the notification's id as collapse id and an expiry of 24 hours. A request's id is the one the
+  Mac gives it. Each work's end has an id of its own, which is not the Mac's.
+
+A push waits for the reading to be at rest, so that what the owner changed while the bot was away is read first. A
+request is then rung only if it still waits, judged once the inbound side has handled all it has taken
+(`Inbound.settled`, a reply whose start is not yet read back included): not once the bot withdrew it, marked it
+answered, read a deletion that covers it or had the core take its reply. A reply the bot refuses (one it cannot read,
+one the core throws on, one of a removed device) leaves the request waiting, and it is rung. A
+`ring` the link could not send is asked again at the next rest, and the toggles and the registration are read again
+then. A sent one is never sent again. `off` (the relay holds no APNs key) is logged once a run, `failed` and a
+connection that ended before the answer each time, with no token or envelope in the line. `dead` leaves that
+registration alone until the phone writes to the bot again, any message: its app ran, so it has asked iOS for its
+token. After a restart the bot tries it once more. Stopping the provider drops what still waits.
 
 ## A start that cannot dial
 

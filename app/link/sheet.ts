@@ -5,6 +5,7 @@
  * is asked first and handed over after.
  */
 import type { RecoveryPerson } from "../../src/platform-js/platform.ts";
+import { noBytes } from "../../src/protocol/bytes.ts";
 import { readRecoveryKey } from "../recovery-text.ts";
 
 /**
@@ -49,7 +50,7 @@ export function createAsks() {
     },
     // The platform zeroes what it is handed; with nothing typed it finds no secret and refuses.
     enter() {
-      const key = typed ?? new Uint8Array(0);
+      const key = typed ?? noBytes();
       typed = undefined;
       return key;
     },

@@ -1,6 +1,8 @@
 # The iPhone app
 
-The app is not released: it is built from this repository. It is for iOS 26 and later and takes no
+Each release reaches the maintainer's internal testers through TestFlight
+([how](../docs/releasing-the-app.md#the-iphone-app)); there is no App Store release, and with a relay
+of your own you build the app from this repository. It is for iOS 26 and later and takes no
 third-party package. What it does is in [the features](../docs/features/iphone-app.md), and what it
 does not do in [the limits](../docs/limits/relay-chat-iphone.md).
 
@@ -8,7 +10,8 @@ does not do in [the limits](../docs/limits/relay-chat-iphone.md).
 |---|---|
 | `App/` | The app's entry and what it takes from UIKit: its life cycle, the pasteboard, the browser, the share sheet and the QR code scanner |
 | `Shell/` | The two JavaScript contexts, their thread, and what they ask of the phone (`linkHost`, `mainHost`) over CryptoKit, POSIX files and Network.framework. The locked web view of the pages (`PageView`), the `app://phone/` scheme it loads them from (`PageScheme`) and the bridge between the page and the main context (`PageBridge`) |
-| `built/` | What `build-resources.ts` writes for the app to bundle; git keeps its `.gitignore` alone |
+| `Notifications/` | The notification service extension `PardnerNotifications`, which the app embeds |
+| `built/` | What `build-resources.ts` writes for the app and the extension to bundle; git keeps its `.gitignore` files alone |
 | `Tests/`, `test-support/` | The Swift tests and the Node scripts they run |
 | `UITests/` | The XCUITest that drives the app in a simulator |
 
@@ -32,17 +35,30 @@ ios/build.sh -destination 'generic/platform=iOS Simulator'
 ```
 
 `build.sh` builds the shared code into `built/` and then the app, with the version of
-`package.json`; its arguments go to `xcodebuild`. It takes the `node` in your `PATH`, which has to
+`package.json`; its arguments go to `xcodebuild`, and `archive` as the first one makes an archive
+in place of a build. It takes the `node` in your `PATH`, which has to
 be the project's (`.node-version`). An app built from Xcode alone bundles what `built/` last held,
 and shows an empty screen while that is nothing. The unified log then says why in one fixed word, under the
 category `main`.
 
 ### On an iPhone
 
-Run `node ios/build-resources.ts`, open `ios/Pardner.xcodeproj` in Xcode, choose your team under
-the `Pardner` target's Signing & Capabilities, select your iPhone and run. Xcode writes the team
-into the project file: do not commit it. A free Apple developer account signs an app that opens for
-7 days. An app run from Xcode carries the version `0.0.0`: `ios/build.sh` alone passes the one of `package.json`.
+You build and sign with your own Apple account. Run `node ios/build-resources.ts` and open
+`ios/Pardner.xcodeproj` in Xcode. In the project's Build Settings, under User-Defined, give
+`PARDNER_APP_ID` a bundle identifier of your own and `PARDNER_APP_GROUP` an App Group of your own
+(the committed ones belong to the maintainer's team). The extension's identifier is the app's with
+`.notifications` after it. Under Signing & Capabilities, choose your team for the `Pardner` and
+`PardnerNotifications` targets. Then select your iPhone and run. Xcode writes these into the project
+file: do not commit them. An app run from Xcode carries the version `0.0.0`: `ios/build.sh` alone
+passes the one of `package.json`.
+
+A free Apple developer account signs an app that opens for 7 days. Developers report that such an
+account cannot sign the push entitlement, which has not been tried here. In that case, remove the
+`Push Notifications` and `App Groups` capabilities of `Pardner` and delete the
+`PardnerNotifications` target: the app works without notifications.
+
+With a paid account you can put your build on your own TestFlight:
+[the guide](../docs/setup/iphone-app.md) covers Apple's portal, the signing and the upload.
 
 ## Pairing
 
@@ -51,6 +67,30 @@ text of the code goes to the page and from there to the link, which reads it wit
 typed fields (`app/join-code.ts`). The button shows only where
 `DataScannerViewController.isSupported` is true. It is false in the simulator, which has no camera,
 so the three values are entered by hand there.
+
+## Notifications
+
+The app asks iOS to show alerts and play sounds once a person is paired. At each launch and return it
+reads the permission again and gives each person's link the device token, or takes the registration
+back when notifications are refused. A build with no App Group asks nothing and registers nothing.
+`PardnerNotifications` is the part that reads a notification: iOS runs it on a push before showing it. It takes the encrypted envelope
+alone from what the relay sent, reads two files of the App Group and writes a new notification:
+
+```
+<App Group>/<app's bundle identifier>/push/<device id>/push.receive   the phone's push key
+<App Group>/<app's bundle identifier>/push/<device id>/entry.json     the bots' keys and names, the channels' names
+```
+
+`app/push/` opens the envelope and composes the text in JavaScriptCore, built as `push.js`, over the
+contexts' Swift primitives. The notification holds the thread's title, the request's state, the bot
+and the channel, the detail and the thread it groups under. When the envelope does
+not open, a file is missing or cannot be read (as before the first unlock after a restart), or iOS
+ends the time, it reads `Pardner`, `Something is waiting`. The extension writes nothing, connects to
+nothing and logs nothing.
+
+The App Group's name is the build setting `PARDNER_APP_GROUP`, which the entitlements of the app and
+of the extension list and both `Info.plist` files hold. The app's entitlements also hold
+`aps-environment`: `development` in Debug, `production` in Release.
 
 ## Attaching files
 

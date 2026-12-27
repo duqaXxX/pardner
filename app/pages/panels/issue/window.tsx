@@ -12,11 +12,11 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { Field } from "../../form/field.tsx";
 import { FormWindow } from "../../form/form-window.tsx";
 import { LinkQuestion, useAskToOpen } from "../../shared/markdown/link-question.tsx";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { shownBot } from "../../shared/reading/naming.ts";
 import { personName } from "../../shared/reading/reading.ts";

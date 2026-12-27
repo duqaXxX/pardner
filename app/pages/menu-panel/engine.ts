@@ -1,18 +1,21 @@
 /**
  * The menu panel page's stores (P10 design 4.1): the reading with no paging, what the link says, the answers, the notifier and Stop. The
  * page lives as long as the app, shown or hidden, and tells the main process what the menu bar item shows, which notifications to
- * show and the person's name and picture from here, with no React effect: a hidden window draws no frame to wait for.
+ * show and the person's name and picture from here, with no React effect: a hidden window draws no frame to wait for. It also
+ * writes, for every device, what this Mac holds off (push design 6).
  */
 import type { ArgOf, Events, HostOf } from "../../host-interface.ts";
 import { canCommand, stop as stopWord } from "../composer/model/control.ts";
 import type { Stopper } from "../composer/view/composers.ts";
 import { tellPerson } from "../persons/tell.ts";
 import { createAnswers } from "../requests/cards/store.ts";
+import { followedNotify, heldOffAct, type NotifyPrefs } from "../shared/notify.ts";
 import { hearPrefs } from "../shared/prefs.ts";
 import { botsPresence } from "../shared/presence.ts";
+import type { Arrangement } from "../shared/reading/sidebar-types.ts";
 import { isComing, type ReadingStore, startReading } from "../shared/reading/store.ts";
 import { held, joined } from "../shared/store.ts";
-import { type NotifyPrefs, startNotifier } from "./model/notifier.ts";
+import { startNotifier } from "./model/notifier.ts";
 import { panelBoard, panelIcon } from "./model/panel.ts";
 
 /** What the link says that the panel reads, each absent until it was told. */
@@ -66,7 +69,12 @@ function dropAtUnpairing(link: PanelLink, drop: () => void): void {
 }
 
 /** Tells the menu bar item its face, its count and whether a channel can be made, at each change, from the first the gate is known. */
-function tellIcon(host: HostOf<"menu-panel">, reading: ReadingStore, link: PanelLink): void {
+function tellIcon(
+  host: HostOf<"menu-panel">,
+  reading: ReadingStore,
+  link: PanelLink,
+  switches: Switches,
+): void {
   let told: string | undefined;
   // What the icon last said of the sessions, the face before any connection at first.
   let last: Pick<ArgOf<"panel:state">, "face" | "waiting"> = { face: "offline", waiting: 0 };
@@ -80,6 +88,7 @@ function tellIcon(host: HostOf<"menu-panel">, reading: ReadingStore, link: Panel
     const state: ArgOf<"panel:state"> = {
       ...last,
       canCreate: gate === "paired" && (devices?.rows.length ?? 0) > 0,
+      ...(switches.own() && { notifications: switches.followed().notifications }),
     };
     const key = JSON.stringify(state);
     if (key === told) return;
@@ -88,20 +97,62 @@ function tellIcon(host: HostOf<"menu-panel">, reading: ReadingStore, link: Panel
   };
   reading.subscribe(tell);
   link.subscribe(tell);
+  switches.subscribe(tell);
 }
 
-/** The notification switches as the main process says them, all off until it has: nothing is shown that the owner may have turned off. */
-function notifyPrefs(host: HostOf<"menu-panel">): () => NotifyPrefs {
-  let set: NotifyPrefs = {
+/**
+ * The notification switches: this Mac's own, as the main process says them, and the ones it goes by, the shared ones over its own.
+ * All off until the own ones are heard: nothing is shown that the owner may have turned off.
+ */
+function notifySwitches(host: HostOf<"menu-panel">, reading: ReadingStore) {
+  const { get, put, subscribe } = held<{ own?: NotifyPrefs }>({});
+  hearPrefs(host, ({ notifications, notifyWaiting, notifyDone, notifyChecks }) => {
+    const had = get().own;
+    // Other settings change often: the same switches keep their object, and nobody is told.
+    if (
+      had &&
+      had.notifications === notifications &&
+      had.notifyWaiting === notifyWaiting &&
+      had.notifyDone === notifyDone &&
+      had.notifyChecks === notifyChecks
+    )
+      return;
+    put({ own: { notifications, notifyWaiting, notifyDone, notifyChecks } });
+  });
+  const none = {
     notifications: false,
     notifyWaiting: false,
     notifyDone: false,
     notifyChecks: false,
   };
-  hearPrefs(host, (next) => {
-    set = next;
-  });
-  return () => set;
+  return {
+    own: () => get().own,
+    followed: (): NotifyPrefs => {
+      const { own } = get();
+      return own ? followedNotify(own, reading.snapshot().reading.arrangement) : none;
+    },
+    subscribe,
+  };
+}
+
+type Switches = ReturnType<typeof notifySwitches>;
+
+/**
+ * Writes for every device what this Mac holds off and the arrangement does not hold, until it reads it back (push design 6): asked
+ * at each change of the switches or of the arrangement, so that a change lost to another device's edit is made again.
+ */
+function writeHeldOff(host: HostOf<"menu-panel">, reading: ReadingStore, switches: Switches): void {
+  let asked: { own: NotifyPrefs; arrangement: Arrangement } | undefined;
+  const write = () => {
+    const own = switches.own();
+    const { arrangement } = reading.snapshot().reading;
+    if (!own || (asked?.own === own && asked.arrangement === arrangement)) return;
+    asked = { own, arrangement };
+    const act = heldOffAct(own, arrangement);
+    if (act) void host.arrange({ act }).catch(() => {});
+  };
+  reading.subscribe(write);
+  switches.subscribe(write);
 }
 
 /**
@@ -112,10 +163,11 @@ export function startPanel(host: HostOf<"menu-panel">) {
   const reading = startReading(host, { messages: true });
   const link = panelLink(host);
   const answers = createAnswers({ host, reading, link });
-  const notifier = startNotifier({ host, reading, answers, link, prefs: notifyPrefs(host) });
-  host.onNotificationPress(({ id, button }) => notifier.press(id, button));
+  const switches = notifySwitches(host, reading);
+  startNotifier({ host, reading, link, prefs: switches.followed });
   dropAtUnpairing(link, answers.drop);
-  tellIcon(host, reading, link);
+  tellIcon(host, reading, link, switches);
+  writeHeldOff(host, reading, switches);
   tellPerson(host, reading, link, () => link.get().gate === "paired");
   void host.sync().catch(() => {});
   return { host, reading, link, answers, stop: panelStop(host, reading, link) };

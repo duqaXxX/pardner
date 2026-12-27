@@ -1,9 +1,11 @@
 /**
- * A request of the bot's as the cards read it (requests design 2.1): the core's `OwnerRequest` without its ids, decoded once from the kind 9
- * body's JSON. A request this device cannot read, or of a type it does not know, decodes to `undefined` and gets no controls.
+ * A request of the bot's as the cards and the notifications read it (requests design 2.1): the core's `OwnerRequest` without its ids,
+ * decoded once from the kind 9 body's JSON. A request this device cannot read, or of a type it does not know, decodes to `undefined` and
+ * gets no controls.
  */
-import { type Hex, isRecord, parseObject, readHex, refOfKey } from "./ids.ts";
-import type { Message } from "./message.ts";
+import { isRecord, parseObject } from "../values.ts";
+import { type Hex, readHex, refOfKey } from "./ids.ts";
+import { subjectOf, type ToolSubject } from "./subject.ts";
 
 /** The thread of the session at work that a hold names (`other`): its channel and its root, as the app keys a thread. */
 export interface BusyThread {
@@ -33,6 +35,8 @@ export type OwnerRequest =
       readonly input: string;
       readonly title?: string;
       readonly description?: string;
+      /** The input that is shown; null when the request names none. */
+      readonly subject: ToolSubject | null;
       /** The plan a plan approval asks for, drawn in place of the input. */
       readonly plan?: string;
     }
@@ -46,6 +50,31 @@ export type OwnerRequest =
       readonly running?: string;
       readonly command?: string;
     };
+
+/**
+ * What a bot from before it named the subject leaves to its reader: the two inputs read then. Only for a request with no `subject`
+ * field; any newer bot writes one, null when it names none.
+ */
+const OLDER = [
+  { key: "command", is: "command", quiet: ["description", "timeout"] },
+  { key: "file_path", is: "file", quiet: ["offset", "limit"] },
+] as const;
+
+/** The `subject` field as written; nothing for a null or for any other shape, which names no input. */
+function readSubject(value: unknown): ToolSubject | undefined {
+  if (!isRecord(value)) return undefined;
+  const { key, is, quiet } = value;
+  if (typeof key !== "string" || (is !== "file" && is !== "command")) return undefined;
+  if (!Array.isArray(quiet) || !quiet.every((name) => typeof name === "string")) return undefined;
+  return { key, is, quiet };
+}
+
+/** The input a permission shows: the one the bot named, when the input holds it as text. */
+function shownSubject(field: unknown, input: Record<string, unknown>): ToolSubject | null {
+  if (field === undefined) return subjectOf(OLDER, input);
+  const named = readSubject(field);
+  return named ? subjectOf([named], input) : null;
+}
 
 const optional = <K extends string>(key: K, value: unknown) =>
   (typeof value === "string" ? { [key]: value } : {}) as { [P in K]?: string };
@@ -171,6 +200,7 @@ function decode(
         is: "permission",
         toolName: r.toolName,
         input,
+        subject: shownSubject(r.subject, r.input),
         ...optional("title", r.title),
         ...optional("description", r.description),
         ...optional("plan", r.plan),
@@ -229,7 +259,8 @@ function decode(
   }
 }
 
-/** The request a kind 9 message carries, once decoded. */
-export function ownerRequestOf(message: Message): OwnerRequest | undefined {
-  return message.body.is === "request" ? readOwnerRequest(message.body.json) : undefined;
-}
+const AT_WORK = "Another session is working in this folder";
+
+/** What a held message waits on: the session at work in the same folder, by its title as drawn when the device knows it. */
+export const heldWords = (title: string | undefined): string =>
+  title ? `${AT_WORK}: ${title}` : `${AT_WORK}.`;

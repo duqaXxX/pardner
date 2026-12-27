@@ -12,7 +12,14 @@ import { bytesEqual } from "./bytes.ts";
 import type { Deleted } from "./deleted.ts";
 import { checkDeletion } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
-import { ITEM, isNameKind, KIND_ARRANGEMENT, KIND_CHANNEL_NAME, KIND_PROFILE } from "./kinds.ts";
+import {
+  ITEM,
+  isNameKind,
+  KIND_ARRANGEMENT,
+  KIND_CHANNEL_NAME,
+  KIND_DEVICE_NAME,
+  KIND_PROFILE,
+} from "./kinds.ts";
 import type { Effect, Link } from "./link.ts";
 import { botOnly, decodeMessage, messageChecker } from "./messages.ts";
 import {
@@ -183,6 +190,11 @@ export class Sender {
       if (all || (this.#link.putWritten(p.request) ?? 0) > 0) this.#outbox.touch(p.channel);
   }
 
+  /** Whether an item of `channel`, or the put of its file, is submitted and not answered. */
+  busy(channel: Bytes): boolean {
+    return this.#flying.has(idKey(channel));
+  }
+
   /** How an item of the outbox of key `k` is drawn: `sent` once the relay gave it result 0, else `waiting`, with the bar of its files. */
   state(k: string, item: OutboxItem): Pick<OutboxView, "state" | "size" | "sent"> {
     const done = this.#accepted.get(k);
@@ -283,6 +295,8 @@ export class Sender {
     if (this.#flying.get(k) !== request) return; // sent under an earlier incarnation: nothing waits for it
     this.#flying.delete(k);
     this.#putting.delete(k);
+    if (item.kind === KIND_DEVICE_NAME)
+      this.#note({ do: "device-name-answered", name: item.name, code });
     const held = this.#held(channel, item);
     if (!held) return; // read back meanwhile
     if (code === "unanswered") {

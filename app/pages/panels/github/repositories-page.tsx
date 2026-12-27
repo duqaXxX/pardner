@@ -4,6 +4,7 @@
  * and cards are the channel view's (`content.tsx`, `panel.tsx`); what it asks and keeps is `repositories.ts`'s.
  */
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { shown } from "../../../../src/notification/marks.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { panelTarget } from "../../composer/model/targets.ts";
 import { windowTitle } from "../../composer/model/window.ts";
@@ -13,7 +14,6 @@ import { PanelComposer, useHeldDrafts, useViewFoot } from "../../composer/view/p
 import { OverviewHeader } from "../../shared/components/overview-header.tsx";
 import { GitPanel } from "../../shared/icons.tsx";
 import { LinkQuestion } from "../../shared/markdown/link-question.tsx";
-import { shown } from "../../shared/markdown/marks.ts";
 import { type BotsPresence, isAway } from "../../shared/presence.ts";
 import { boundFolder } from "../../shared/reading/channel.ts";
 import type { Hex } from "../../shared/reading/ids.ts";

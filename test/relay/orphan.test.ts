@@ -2,21 +2,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
+import { alive } from "../support/processes.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { MAIN, relayChild } from "./child.ts";
+import { DARWIN } from "./support.ts";
 
-const DARWIN = {
-  skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
-};
 const CHILD = new URL("./child.ts", import.meta.url).href;
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 test(
   "a relay a test spawned ends when its test process is killed (no child left behind a timeout)",

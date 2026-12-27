@@ -7,6 +7,28 @@ enum Scan: Equatable, Sendable {
     case cancelled, denied, unavailable
 }
 
+/// What iOS says of the app's notifications.
+enum NotificationPermission: Sendable {
+    case notAsked, refused, allowed
+}
+
+/// A notification iOS shows that carries an envelope, which the extension or the relay's push left on it (push design 7).
+struct DeliveredNotification: Sendable, Equatable {
+    /// iOS's own, the one a removal takes.
+    let identifier: String
+    let envelope: Data
+
+    init(identifier: String, envelope: Data) {
+        self.identifier = identifier
+        self.envelope = envelope
+    }
+
+    init?(identifier: String, userInfo: [AnyHashable: Any]) {
+        guard let envelope = PushEnvelope(userInfo: userInfo)?.data else { return nil }
+        self.init(identifier: identifier, envelope: envelope)
+    }
+}
+
 /// What the phone's handlers ask of the system (`MainHost.system`): the app gives UIKit's, a test
 /// its own.
 protocol PhoneSystem: Sendable {
@@ -18,6 +40,14 @@ protocol PhoneSystem: Sendable {
     @MainActor func share(_ text: String) async
     /// Shows the camera's QR code scanner; returns once it is closed, the camera stopped.
     @MainActor func scanCode() async -> Scan
+    @MainActor func notificationPermission() async -> NotificationPermission
+    /// Shows iOS's request for alerts and sounds; returns once it is answered, at once where the app is not active.
+    @MainActor func requestNotifications() async
+    /// Asks iOS for this run's device token, which the app's delegate is given.
+    @MainActor func registerForRemoteNotifications()
+    /// The notifications of this app iOS still shows that carry an envelope.
+    @MainActor func deliveredNotifications() async -> [DeliveredNotification]
+    @MainActor func removeDeliveredNotifications(_ identifiers: [String])
 }
 
 /// Every ask fails, and a share sheet is closed at once: what a shell has until its app gives it a system.
@@ -26,6 +56,11 @@ struct NoSystem: PhoneSystem {
     @MainActor func open(_ url: URL) async -> Bool { false }
     @MainActor func share(_ text: String) async {}
     @MainActor func scanCode() async -> Scan { .unavailable }
+    @MainActor func notificationPermission() async -> NotificationPermission { .notAsked }
+    @MainActor func requestNotifications() async {}
+    @MainActor func registerForRemoteNotifications() {}
+    @MainActor func deliveredNotifications() async -> [DeliveredNotification] { [] }
+    @MainActor func removeDeliveredNotifications(_ identifiers: [String]) {}
 }
 
 enum Links {

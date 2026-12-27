@@ -1,10 +1,11 @@
 /**
- * The relay's two commands (design 2.2). `serve` takes the lock, starts, listens for TLS, and waits
- * for a signal.
+ * The relay's commands (design 2.2). `init` makes the folder, `push-key` stores an APNs key in it
+ * (push design 7), and `serve` takes the lock, starts, listens for TLS, and waits for a signal.
  */
 import { writeSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { createNodePlatform } from "../platform-node/platform.ts";
+import { APNS_ORIGINS, Apns } from "./apns.ts";
 import { makeCertificate } from "./certificate.ts";
 import { HeldElsewhere, relayPublicKey } from "./directory.ts";
 import { ExclusionFailed, type Exec, nodeExec } from "./exclusion.ts";
@@ -13,6 +14,7 @@ import { InitFailed, init } from "./init.ts";
 import { FIGURES, Limits } from "./limits.ts";
 import { createLog, errorFields } from "./log.ts";
 import { Proofs } from "./proofs.ts";
+import { type GivenPushKey, PushKeyRefused, storePushKey } from "./push-keys.ts";
 import { nodeSeam, type Seam, StorageFailed } from "./round.ts";
 import { createServer } from "./server.ts";
 import { start } from "./start.ts";
@@ -34,29 +36,64 @@ export interface MainDeps {
   release: () => RelayRelease;
   /** The limits' figures: a replay that reconnects often raises them (scripted device design 5.4). */
   figures: typeof FIGURES;
+  /** Where the pushes go: Apple's services. */
+  pushOrigins: typeof APNS_ORIGINS;
 }
 
-const USAGE = "usage: init --dir <directory> | serve --dir <directory> --listen <host>:<port>";
+const USAGE =
+  "usage: init --dir <directory> | serve --dir <directory> --listen <host>:<port> | push-key --dir <directory> --environment <sandbox|production> --key <file> --key-id <id> --team-id <id> --topic <bundle id>";
 const WAIT_MS = 1000;
 const EXPIRE_MS = 60 * 60 * 1000;
 const TALLY_MS = 60_000;
+/** `push-key`'s flags, each required; what each may hold is `storePushKey`'s to say. */
+const PUSH_FLAGS = ["environment", "key", "key-id", "team-id", "topic"];
 
-function parse(argv: string[]): { command: string; dir?: string; listen?: string } | string {
+type Parsed =
+  | { command: "init"; dir: string }
+  | { command: "serve"; dir: string; listen: string }
+  | { command: "push-key"; dir: string; given: GivenPushKey };
+
+function parse(argv: string[]): Parsed | string {
   const [command = "", ...rest] = argv;
+  // `push-key`'s flags reach here as the owner typed them after `pardner relay push-key`, so what is wrong is named.
+  const typed = command === "push-key";
   const flags: Record<string, string> = {};
   for (let i = 0; i < rest.length; i += 2) {
-    const name = rest[i];
+    const name = /^--(.+)$/.exec(rest[i] ?? "")?.[1] ?? "";
     const value = rest[i + 1];
-    if ((name !== "--dir" && name !== "--listen") || value === undefined) return USAGE;
-    flags[name.slice(2)] = value;
+    if (!["dir", "listen", ...PUSH_FLAGS].includes(name)) {
+      return typed ? `unknown argument ${JSON.stringify(rest[i])}` : USAGE;
+    }
+    if (value === undefined) return typed ? `--${name} needs a value` : USAGE;
+    // Also keeps a second `--dir` from replacing the instance's.
+    if (typed && name in flags) return `--${name} is given twice`;
+    flags[name] = value;
   }
-  const { dir, listen } = flags;
-  if (command !== "init" && command !== "serve") return USAGE;
+  const { dir, listen, ...push } = flags;
+  if (command !== "init" && command !== "serve" && command !== "push-key") return USAGE;
   if (dir === undefined || !isAbsolute(dir)) return "--dir is required and absolute";
+  if (command === "push-key") {
+    if (listen !== undefined) return "push-key takes no --listen";
+    const missing = PUSH_FLAGS.find((name) => push[name] === undefined);
+    if (missing !== undefined) return `push-key needs --${missing}`;
+    const { environment, key, topic } = push as Record<string, string>;
+    return {
+      command,
+      dir: resolve(dir),
+      given: {
+        environment: environment as string,
+        keyFile: key as string,
+        keyId: push["key-id"] as string,
+        teamId: push["team-id"] as string,
+        topic: topic as string,
+      },
+    };
+  }
+  if (Object.keys(push).length > 0) return USAGE;
   if (command === "init") return listen === undefined ? { command, dir: resolve(dir) } : USAGE;
   const port = /^.+:(\d{1,5})$/.exec(listen ?? "")?.[1];
   if (port === undefined || Number(port) > 65535) return "--listen is required, as <host>:<port>";
-  return { command, dir: resolve(dir), listen };
+  return { command, dir: resolve(dir), listen: listen as string };
 }
 
 /** Runs the command in `argv` and returns the exit code (design 2.4). */
@@ -78,6 +115,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
     tallyMs: TALLY_MS,
     figures: FIGURES,
     release: relayRelease,
+    pushOrigins: APNS_ORIGINS,
     ...given,
   };
   const log = createLog(deps.err);
@@ -86,7 +124,18 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
     log.error(parsed);
     return 1;
   }
-  const { dir } = parsed as { dir: string };
+  const { dir } = parsed;
+  if (parsed.command === "push-key") {
+    try {
+      deps.out(`${storePushKey(dir, parsed.given)}\n`);
+      return 0;
+    } catch (error) {
+      log.error(
+        error instanceof PushKeyRefused ? error.message : `push-key failed (${errorFields(error)})`,
+      );
+      return 1;
+    }
+  }
   if (parsed.command === "init") {
     try {
       await init(dir, { exec: deps.exec, out: deps.out });
@@ -110,6 +159,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
   let server: ReturnType<typeof createServer> | undefined;
   let expiry: NodeJS.Timeout | undefined;
   let tally: NodeJS.Timeout | undefined;
+  let push: Apns | undefined;
   // Once, before the loop that starts the relay: what the code that runs declares, also when the copy on disk is replaced later.
   const { version, minApp } = deps.release();
   try {
@@ -136,12 +186,15 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
           const limits = new Limits(deps.seam.now, deps.figures);
           // Counts only, once a minute and only when not zero: no address, no id (design 7).
           tally = setInterval(() => {
-            const { refused, dropped } = limits.take();
+            const { refused, dropped, rings } = limits.take();
             if (refused + dropped > 0) {
               log.info(`limits: ${refused} proofs refused, ${dropped} connections dropped`);
             }
+            if (rings > 0) log.info(`limits: ${rings} rings over the rate, not sent`);
           }, deps.tallyMs);
+          push = new Apns({ dir, log, now: deps.seam.now, origins: deps.pushOrigins });
           const proofs = new Proofs({
+            push,
             platform,
             relayPublic: relayPublicKey(started.key),
             limits,
@@ -180,7 +233,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
           log.error(`the relay key cannot serve (${errorFields(error)})`);
           return 1;
         }
-        const [, host = "", port = ""] = /^\[?(.+?)\]?:(\d+)$/.exec(parsed.listen ?? "") ?? [];
+        const [, host = "", port = ""] = /^\[?(.+?)\]?:(\d+)$/.exec(parsed.listen) ?? [];
         try {
           log.info(`listening on port ${await server.listen(host, Number(port))}`);
         } catch (error) {
@@ -199,6 +252,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
     }
   } finally {
     await server?.close();
+    push?.close();
     clearInterval(alive);
     clearInterval(expiry);
     clearInterval(tally);

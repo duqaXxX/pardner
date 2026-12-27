@@ -65,6 +65,18 @@ test("each act on the sections takes the link's word, with null for last, none a
       { is: "ask-beside", ask: false },
       { type: "ask-beside", ask: false },
     ],
+    [
+      { is: "notify", on: false, done: true },
+      { type: "notify", on: false, done: true },
+    ],
+    [
+      { is: "notify", waiting: false, onlyAbsent: true },
+      { type: "notify", waiting: false, onlyAbsent: true },
+    ],
+    [
+      { is: "notify", done: false, checks: false, onlyAbsent: true },
+      { type: "notify", done: false, checks: false, onlyAbsent: true },
+    ],
   ];
   for (const [act, expected] of cases) {
     assert.ok(REQUESTS["sections:arrange"].arg.is({ act }), "not an act of the contract");

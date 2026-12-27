@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { cutAt } from "../../../src/core/reply/words.ts";
+import { shownInProse } from "../../../src/notification/marks.ts";
 import { PlaceComposer } from "../composer/view/place.tsx";
 import type { Agents } from "../panels/agent/view.tsx";
 import { createExchange } from "../panels/exchange/exchange.ts";
@@ -22,7 +23,6 @@ import { createViewer } from "../panels/viewer/model.ts";
 import type { RevealTarget } from "../shared/column/reveal.ts";
 import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions } from "../shared/deletion/deletions.ts";
-import { shownInProse } from "../shared/markdown/marks.ts";
 import type { History } from "../shared/reading/history.ts";
 import { type Hex, refOfKey } from "../shared/reading/ids.ts";
 import { channelName, shownBot, shownTitle } from "../shared/reading/naming.ts";

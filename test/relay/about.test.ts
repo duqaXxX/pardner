@@ -226,6 +226,7 @@ test("A4 about: a relay that failed closed proves no connection, so it answers n
     log: { info: () => {}, warning: () => {}, error: () => {} },
     version: VERSION,
     minApp: MIN_APP,
+    push: { send: async () => 0 },
     serving: null,
   });
   const session = proofs.session(peer);

@@ -2,8 +2,8 @@
  * Strings the way Python's `str` treats them, where JavaScript's `String` differs: what counts
  * as whitespace, and the order of two strings, and the quoting of a word for a shell. The texts the daemon cuts and sorts come out as
  * Python cut and sorted them, and the goldens hold those results. Beside them, what the daemon and the app's screens write one way:
- * a number's decimals, a size, the time to a reset, the order of two names, and the trim and the cut of a text. Any layer imports
- * this, a page too.
+ * a number's decimals, a size, the time to a reset or since a start, a path from a folder, the order of two names, and the trim and the
+ * cut of a text. Any layer imports this, a page too.
  */
 
 // What Python's `str.split()`, `str.strip()` and `\s` take for whitespace (`str.isspace`), as
@@ -295,6 +295,33 @@ export function cutLines(
   );
   return `${prefix(first, units)}…${tail}`;
 }
+
+/** The time a line has run, as the terminal counts it: `12s`, `1m 05s`, `1h 02m`. */
+export function elapsed(milliseconds: number): string {
+  const s = Math.max(0, Math.trunc(milliseconds / 1000));
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.trunc(s / 60)}m ${two(s % 60)}s`;
+  return `${Math.trunc(s / 3600)}h ${two(Math.trunc((s % 3600) / 60))}m`;
+}
+
+/** `path` from the channel's bound `folder` when it lies inside it (the folder itself is `.`); any other path, or no bind known (the root of the disk is none), as written. */
+export function relativePath(path: string, folder: string | undefined): string {
+  // By hand: a regex that cuts the last slashes of a long run backtracks quadratically.
+  let end = folder?.length ?? 0;
+  while (end > 0 && folder?.[end - 1] === "/") end--;
+  const base = folder?.slice(0, end);
+  // The slash after the folder is part of the test: `/a/bc` is not inside `/a/b`.
+  if (!base || !(path === base || path.startsWith(`${base}/`))) return path;
+  return path.slice(base.length).replace(/^\/+/, "") || ".";
+}
+
+/**
+ * A thread's title when its session has none: the first line of its opening message that holds more than blanks, else empty. A CRLF
+ * breaks no line.
+ */
+export const openingLine = (text: string): string =>
+  text.split(/(?<!\r)\n/).find((line) => line.trim() !== "") ?? "";
 
 /**
  * Fills a template's `{name}` fields: every template keeps its `{name}` fields as written,

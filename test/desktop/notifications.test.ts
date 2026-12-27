@@ -1,12 +1,12 @@
 /**
- * What the window tests of the notifications do not reach: a history that holds what is not the app's own, or an id shown
- * while it was read, and a press that names no button. The maker is the fake one.
+ * What the window tests of the notifications do not reach: a history that holds what is not the app's own, an id shown
+ * while it was read, and two persons over one maker. The maker is the fake one.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { requestNoteId } from "../../app/note-id.ts";
 import { createNotifications } from "../../desktop/main/os/notifications.ts";
 import { UPDATES_NOTICE } from "../../desktop/main/versions.ts";
+import { requestNoteId } from "../../src/notification/note-id.ts";
 import { fake, fakeNotifications, log, made } from "./window/notification.ts";
 
 const ID = requestNoteId({ channel: "ab".repeat(32), thread: "cd".repeat(48) }, "ef".repeat(48));
@@ -14,25 +14,22 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** The notifications of an app of `persons`, seen as the first person sees them. */
 function module(
-  options: Omit<Parameters<typeof createNotifications>[0], "listed" | "open" | "press"> &
-    Partial<Pick<Parameters<typeof createNotifications>[0], "open" | "press">>,
+  options: Omit<Parameters<typeof createNotifications>[0], "listed" | "open"> &
+    Partial<Pick<Parameters<typeof createNotifications>[0], "open">>,
   persons = ["1"],
 ) {
   const made = createNotifications({
     listed: (person) => persons.includes(person),
     open: () => {},
-    press: () => {},
     ...options,
   });
   return { ...made.view("1", () => undefined), view: made.view };
 }
 
 test("the history leaves what is not ours and closes the double of an id shown meanwhile", async () => {
-  const pressed: unknown[] = [];
   const notifications = module({
     maker: fakeNotifications({ history: ["another-app", ID], held: true }),
     enabled: Promise.resolve(true),
-    press: (...press) => pressed.push(press),
   });
   await turn();
   notifications.show({ id: ID, group: "g", title: "t", subtitle: "s", body: "b" });
@@ -47,10 +44,6 @@ test("the history leaves what is not ours and closes the double of an id shown m
       [ID, true],
     ],
   );
-
-  shown?.emit("action", { actionIndex: 2 });
-  await turn();
-  assert.deepEqual(pressed, [], "no button has that index");
 });
 
 test("with the switch off at start the history is read at the first show, once", async () => {
@@ -76,6 +69,24 @@ test("with the switch off at start the history is read at the first show, once",
   assert.deepEqual(await notifications.delivered(), [ID]);
 });
 
+test("with the switch off at start the history is read once the shared one is learnt on, once", async () => {
+  const OLD = requestNoteId({ channel: "ab".repeat(32), thread: "cd".repeat(48) }, "02".repeat(48));
+  const notifications = module(
+    { maker: fakeNotifications({ history: [OLD, `2:${OLD}`] }), enabled: Promise.resolve(false) },
+    ["1", "2"],
+  );
+  const second = notifications.view("2", () => undefined);
+  log.length = 0;
+  second.enable();
+  notifications.enable();
+  // One person's switch reads for every person, and each is told their own.
+  assert.deepEqual(await notifications.delivered(), [OLD]);
+  assert.deepEqual(await second.delivered(), [OLD]);
+  assert.deepEqual(log, ["history"]);
+  notifications.remove([OLD]);
+  assert.equal(log[1], `remove ${OLD}`, "what was taken up is removed at an unpairing");
+});
+
 test("a history refused at the first show leaves the app's own delivered", async () => {
   const notifications = module({
     maker: fakeNotifications({ fails: true }),
@@ -97,7 +108,7 @@ test("the notification of an update that a crashed run left is adopted, and show
   assert.deepEqual(await notifications.delivered(), [UPDATES_NOTICE]);
 });
 
-/** The notifications of two persons over one maker, and what their presses asked. */
+/** The notifications of two persons over one maker, and what their presses asked to open. */
 function two(seed: Parameters<typeof fakeNotifications>[0] = {}) {
   const asked: unknown[][] = [];
   const names: (string | undefined)[] = [undefined, undefined];
@@ -106,7 +117,6 @@ function two(seed: Parameters<typeof fakeNotifications>[0] = {}) {
     enabled: Promise.resolve(true),
     listed: (person) => person === "1" || person === "2",
     open: (person, id) => asked.push(["open", person, id]),
-    press: (person, id, button) => asked.push(["press", person, id, button]),
   });
   const from = made.length;
   return {
@@ -146,13 +156,22 @@ test("a press says whose notification it was, under the name their page gave it"
   r.first.show(NOTE);
   r.second.show(NOTE);
   const [mine, theirs] = r.objects();
-  theirs?.emit("action", { actionIndex: 0 });
+  theirs?.emit("click");
   mine?.emit("click");
   await turn();
   assert.deepEqual(r.asked, [
-    ["press", "2", ID, "first"],
+    ["open", "2", ID],
     ["open", "1", ID],
   ]);
+});
+
+// The released app's notifications had buttons; one can be left on screen by a run that crashed.
+test("a button of a notification an earlier run posted does nothing", async () => {
+  const r = two({ history: [ID] });
+  await r.first.delivered();
+  made.findLast((one) => one.id === ID)?.emit("action", { actionIndex: 0 });
+  await turn();
+  assert.deepEqual(r.asked, []);
 });
 
 test("what an earlier run left is each person's own, and what is no one's of the app is taken away", async () => {
@@ -228,7 +247,6 @@ test("with the notifications off since the start, a removal still takes away wha
     enabled: Promise.resolve(false),
     listed: () => true,
     open: () => {},
-    press: () => {},
   });
   await off.removeAll("2");
   assert.deepEqual(

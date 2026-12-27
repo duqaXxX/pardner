@@ -1,3 +1,5 @@
-# What ios/build-resources.ts writes for the app to bundle; this file alone is kept.
+# What ios/build-resources.ts writes for the app and the extension to bundle; the .gitignore files
+# alone are kept, so that a build of the project alone finds both folders.
 *
 !.gitignore
+!push/

@@ -9,7 +9,9 @@ import type { HostApi, PersonRow } from "../../app/host-interface.ts";
 import { installHost } from "../../app/pages/phone/host.ts";
 import {
   MemoryDisk,
+  PUSH_FOLDER,
   phoneShell,
+  pushedTo,
   shellPost,
   switched,
   twoOnPhone,
@@ -102,6 +104,16 @@ test("the person's name and picture are kept while they are paired, out of the b
   // A tell of a page that is not paired keeps nothing.
   await phone.request("persons:tell", { name: "Sam" });
   assert.equal(disk.files.has("/data/who.json"), false);
+});
+
+test("a removal deletes the person's folder of the push folder the shell gave", async () => {
+  const device = "b2".repeat(32);
+  const pushFolder = "/group/io.example.app/push";
+  const marker = JSON.stringify({ version: 1, device });
+  const { phone, disk } = await twoOnPhone("1", { "persons/2/push.json": marker }, { pushFolder });
+  disk.files.set(`${pushFolder}/${device}/push.receive`, new Uint8Array(1));
+  assert.equal((await phone.request("persons:remove", { person: "2" })).is, "ok");
+  assert.deepEqual(filesUnder(disk, pushFolder), []);
 });
 
 test("a removal kills the person's link and waits one turn of the timer before it deletes their files", async () => {
@@ -283,4 +295,141 @@ test("a phase that ends the pairing during a removal that then fails keeps the r
   assert.equal((await removed).is, "refused");
   const rows = phone.heard("persons:changed").at(-1) as PersonRow[];
   assert.equal(rows.find((row) => row.person === "2")?.name, "Test");
+});
+
+const DEVICES = { one: "a1".repeat(32), two: "b2".repeat(32) };
+const marker = (device: string) => JSON.stringify({ version: 1, device });
+const MARKERS = { "push.json": marker(DEVICES.one), "persons/2/push.json": marker(DEVICES.two) };
+
+/** Two persons with their devices, each with a notification on screen; the link takes the registration back. */
+async function registered() {
+  const two = await twoOnPhone("1", MARKERS, { pushFolder: PUSH_FOLDER });
+  two.phone.answers.set("push:leave", "taken");
+  two.phone.shownByIOS.push(
+    { identifier: "one", envelope: pushedTo(DEVICES.one) },
+    { identifier: "two", envelope: pushedTo(DEVICES.two) },
+  );
+  return two;
+}
+
+/** What a link was asked of the registration, in order. */
+const registrations = (link: Phone["links"][number]) =>
+  link.posted.flatMap((m) =>
+    m.is === "call" && (m.channel === "push:leave" || m.channel === "push:register")
+      ? [[m.channel, m.argument] as const]
+      : [],
+  );
+const LEAVE = ["push:leave", { leaving: true }] as const;
+
+test("a removal takes the registration back before it is written down, and takes their notifications away", async () => {
+  const { phone, disk, inUse, other } = await registered();
+  const write = disk.writeAtomic;
+  let before: unknown;
+  disk.writeAtomic = (path, bytes, options) => {
+    if (new TextDecoder().decode(bytes).includes('"removing":["2"]'))
+      before = registrations(other).slice();
+    return write(path, bytes, options);
+  };
+  assert.equal((await phone.request("persons:remove", { person: "2" })).is, "ok");
+  assert.deepEqual(before, [LEAVE]);
+  assert.deepEqual(registrations(other), [LEAVE]);
+  assert.deepEqual(registrations(inUse), [], "the others keep theirs");
+  assert.deepEqual(phone.removedByIOS, ["two"]);
+  assert.equal(disk.files.has("/data/persons/2/push.json"), false);
+});
+
+test("a removal waits for the link to say what became of the registration", async () => {
+  const { phone, disk, other } = await registered();
+  phone.unanswered.add("push:leave");
+  const removed = phone.request("persons:remove", { person: "2" });
+  for (let turn = 0; turn < 50; turn++) await tick();
+  const kept = () => disk.json("/data/person.json") as { persons: string[]; removing: string[] };
+  assert.deepEqual(
+    [kept().persons, kept().removing],
+    [["1", "2"], []],
+    "nothing is written down yet",
+  );
+  assert.equal(other.killed, false);
+  const call = other.posted.find((m) => m.is === "call" && m.channel === "push:leave");
+  assert.ok(call?.is === "call");
+  other.say({ is: "result", id: call.id, value: "left" });
+  assert.equal((await removed).is, "ok");
+  assert.equal(other.killed, true);
+});
+
+for (const [what, unable] of [
+  ["cannot send it", (phone: Phone) => phone.answers.set("push:leave", "left")],
+  [
+    "faults",
+    (phone: Phone) => {
+      phone.unanswered.add("push:leave");
+      const [, other] = phone.links;
+      const post = phone.main.persons;
+      assert.ok(other && post);
+      const timer = setInterval(() => {
+        const call = other.posted.find((m) => m.is === "call" && m.channel === "push:leave");
+        if (call?.is !== "call") return;
+        clearInterval(timer);
+        other.say({ is: "fault", id: call.id, why: "failed" });
+      }, 1);
+    },
+  ],
+  ["is not running", (phone: Phone) => phone.links[1]?.exit()],
+] as const) {
+  test(`a person is removed also when their link ${what}`, async () => {
+    const { phone, disk } = await registered();
+    unable(phone);
+    assert.deepEqual(await phone.request("persons:remove", { person: "2" }), {
+      is: "ok",
+      value: undefined,
+    });
+    assert.deepEqual(filesUnder(disk, "/data/persons/2"), []);
+    assert.deepEqual(listedOn(disk).removing, []);
+  });
+}
+
+test("a removal that cannot be written down gives the link its registration back", async () => {
+  const { phone, disk, other } = await registered();
+  const app = { environment: "sandbox", topic: "io.example.app.dev" } as const;
+  const token = new Uint8Array(32).fill(5);
+  phone.notified({ is: "allowed", token, ...app });
+  disk.broken.add("/data/person.json");
+  assert.equal((await phone.request("persons:remove", { person: "2" })).is, "refused");
+  const given = ["push:register", { registration: { token, ...app } }] as const;
+  assert.deepEqual(registrations(other), [given, LEAVE, ["push:leave", { leaving: false }], given]);
+  assert.deepEqual(phone.removedByIOS, [], "they are still there");
+  // And what iOS says from now on reaches their link again.
+  phone.notified({ is: "refused" });
+  assert.deepEqual(registrations(other).at(-1), ["push:register", { registration: undefined }]);
+});
+
+test("a registration iOS tells while a person is leaving is not given to their link", async () => {
+  const { phone, inUse, other } = await registered();
+  phone.unanswered.add("push:leave");
+  const removed = phone.request("persons:remove", { person: "2" });
+  for (let turn = 0; turn < 50; turn++) await tick();
+  phone.notified({ is: "refused" });
+  assert.deepEqual(registrations(other), [LEAVE]);
+  assert.equal(registrations(inUse).length, 1);
+  const call = other.posted.find((m) => m.is === "call" && m.channel === "push:leave");
+  assert.ok(call?.is === "call");
+  other.say({ is: "result", id: call.id, value: "taken" });
+  await removed;
+});
+
+test("a removal left unfinished takes their notifications away at the next start", async () => {
+  const disk = new MemoryDisk();
+  disk.files.set("/data/keys/a", new Uint8Array());
+  const text = (value: string) => new TextEncoder().encode(value);
+  disk.files.set("/data/push.json", text(marker(DEVICES.one)));
+  disk.files.set("/data/persons/2/push.json", text(marker(DEVICES.two)));
+  disk.files.set(
+    "/data/person.json",
+    text(JSON.stringify({ version: 1, current: "1", persons: ["1", "2"], removing: ["2"] })),
+  );
+  const phone = phoneShell(disk, { pushFolder: PUSH_FOLDER });
+  phone.shownByIOS.push({ identifier: "two", envelope: pushedTo(DEVICES.two) });
+  await until("the removal is finished", () => listedOn(disk).removing.length === 0);
+  assert.ok(phone.removedByIOS.includes("two"));
+  assert.equal(disk.files.has("/data/persons/2/push.json"), false);
 });

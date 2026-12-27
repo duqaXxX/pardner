@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { encodeHead, encodeProof, type RelayHead } from "../../src/protocol/proofs.ts";
+import { Apns } from "../../src/relay/apns.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
 import { relaySigner } from "../../src/relay/directory.ts";
 import { FIGURES, Limits } from "../../src/relay/limits.ts";
@@ -25,6 +26,10 @@ type Rig = Awaited<ReturnType<typeof rig>>;
 export const settle = async () => {
   for (let i = 0; i < 4; i++) await tick();
 };
+
+/** The `result` frames a connection was sent. */
+export const results = (d: Device) =>
+  d.sent.filter((f): f is Extract<Frame, { type: "result" }> => f.type === "result");
 
 /** The files of the relay of `r`, opened as a start opens them: what `erase.ts` and the sessions work on. */
 export async function filesOf(r: Rig, given?: Blobs) {
@@ -42,6 +47,14 @@ export async function filesOf(r: Rig, given?: Blobs) {
   return { seq, journal, seals, blobs, rounds: r.s.rounds, dir, lock };
 }
 
+/** A sender with no key to find unless a test stores one, and nowhere outside this machine to reach. */
+export const noPush = (r: Pick<Rig, "dir" | "s">) =>
+  new Apns({
+    dir: r.dir,
+    log: r.s.log,
+    origins: { sandbox: "http://127.0.0.1:1", production: "http://127.0.0.1:1" },
+  });
+
 /** The relay of `r` as `serve` builds it, without a socket; `version` and `minApp` are what its start read (null: nothing readable, or none declared). */
 export async function relayOver<R extends Rig>(
   r: R,
@@ -49,6 +62,7 @@ export async function relayOver<R extends Rig>(
   given?: Blobs,
   version: string | null = "0.17.0",
   minApp: string | null = null,
+  push: Pick<Apns, "send"> = noPush(r),
 ) {
   const files = await filesOf(r, given);
   const { seals, blobs } = files;
@@ -60,6 +74,7 @@ export async function relayOver<R extends Rig>(
     log: r.s.log,
     version,
     minApp,
+    push,
     serving: { ...files, seam: r.s.seam, incarnation: fill(7, 16) },
   });
   const signHead = relaySigner(createNodePlatform(), readFileSync(join(r.dir, "key.pem")));

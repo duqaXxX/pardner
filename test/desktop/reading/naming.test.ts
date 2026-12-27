@@ -26,7 +26,6 @@ import {
   day,
   dayLabels,
   dividerWords,
-  elapsed,
   endedWords,
   initial,
   isLabel,
@@ -67,6 +66,7 @@ import {
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { newThread, type Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { senderOf } from "../../../app/pages/shared/rows/sender.ts";
+import { elapsed } from "../../../src/text.ts";
 import { lcg } from "../../support/lcg.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import { CHANNEL, filled, hexOf, messageView, type ViewOptions } from "./fixtures.ts";

@@ -19,12 +19,12 @@ A module is a directory of the source that implements one seam and exports one e
 registry. The agent module (`src/agent/claude/`) implements the agent seam; the chat module
 (under `src/chat/`) implements the chat seam; the GitHub module (`src/code-host/github/`)
 implements the code host contract. The source is three layers, the code hosts and a registry, wired by
-`daemon.run` (`src/main.ts` loads it). Thirteen files sit above them and any layer imports them: `src/clock.ts`, `src/log.ts`,
+`daemon.run` (`src/main.ts` loads it). Fourteen files sit above them and any layer imports them: `src/clock.ts`, `src/log.ts`,
 `src/relay-address.ts` (the relay's address as a person types it, and as it is written back),
 `src/text.ts` (Python's whitespace and its order of strings, where JavaScript's differ, a number's
-decimals, a file's size, the time to a reset, the order of two names, a template's `{name}` fields and a Markdown code block),
+decimals, a file's size, the time to a reset or since a start, a path from a folder, the order of two names, a template's `{name}` fields and a Markdown code block),
 `src/waiting.ts` (a wait with a time limit on the injected clock), `src/remote-url.ts` (the host and the path of a git remote's URL), `src/shell-commands.ts` (the simple commands of a shell command line, their words, which of them a shell of their own runs, and the programs they run with the variables the line gives them and the program each runs in place of after a `||`),
-`src/values.ts` (reading a parsed value or a caught error by what it is, a list put in words, and a change request's checks in words), `src/serial.ts` (a queue that runs tasks one at a time), `src/private-folder.ts` (whether a folder is its owner's alone), `src/sibling.ts` (the module beside another, run from `src/` or `dist/`), `src/semver.ts` (whether a text is a version and which of two is newer) and `src/version.ts` (the
+`src/values.ts` (reading a JSON text, a parsed value or a caught error by what it is, a list put in words, and a change request's checks in words), `src/serial.ts` (a queue that runs tasks one at a time), `src/process-group.ts` (a signal to a whole process group), `src/private-folder.ts` (whether a folder is its owner's alone), `src/sibling.ts` (the module beside another, run from `src/` or `dist/`), `src/semver.ts` (whether a text is a version and which of two is newer) and `src/version.ts` (the
 version that runs, `version.installedVersion`, and the address of a section of its setup guide on
 GitHub, `version.setupGuide`, which the texts that send the owner to the guide use). Beside the layers,
 `src/host/` holds what concerns the machine pardner is installed on: none of the layers imports it
@@ -34,6 +34,12 @@ chat and the Electron app's link both use: it imports `node:crypto`, `node:tls` 
 The protocol's platform, which the bot, the relay and the app use for keys and cryptography, is in two directories. `src/platform-js/`
 composes it from a host's primitives (`primitives.ts`): HPKE, the choice between the key store and the keys held in memory for each
 name, and the recovery path. It imports its own files and `src/protocol/` alone and uses no API of Node or of a browser. `src/platform-node/` gives it the primitives of `node:crypto` and the key file on `node:fs`.
+`src/notification/` is what a device composes of a request: its body read, what its row shows of it, the text of
+a notification, what a device calls it, and which delivered ones are stale. It imports its own files, `src/text.ts`
+and `src/values.ts` alone, and uses no API of Node or of a browser, since an iPhone notification extension runs it in
+JavaScriptCore. The app and the relay chat
+import it, the core and the two seams take from it the shape of a tool's subject
+(`subject.ts`), and the core's texts the words that say bypass follows a plan.
 `test/imports.test.ts`
 reads the imports of every source file and fails on one the table does not allow. The rules are
 written by layer, so that they hold for a module that is not there yet: the core imports no
@@ -52,7 +58,7 @@ The scan reads a specifier written as a string or a plain template, and fails on
 | `src/code-host/` | the code host contract (`src/code-host/seam.ts`) and the GitHub module (`src/code-host/github/`): the runs of `gh` and the reading of what they print | the files above the layers and `src/module-setup.ts`; none of the layers. The core and the chat seam import the contract alone |
 | `src/registry.ts` | the agents the daemon can run, by name, its one chat and its code hosts | the modules: the one file outside them that names them |
 | `src/host/` | the machine pardner is installed on: the program a service starts, the service behind `host/service/seam.ServiceManager`, the commands it runs, npm, the terminal `pardner setup` asks on, and the relay's program and LaunchAgent [More](#srchost) | Node's built-ins, `src/log.ts`, `src/semver.ts` and `src/version.ts`; none of the layers |
-| `src/cli.ts` | the command line: no argument runs the daemon; `--version`, `--help`, `service install\|uninstall\|status\|restart\|stop\|start\|list`, `update [--check] [--yes]`, `setup [--instance <name>]` and `relay init\|serve` and `relay service install\|uninstall\|list` answer and end; any other argument is refused with status 2 | the host layer (`host/prompter` among it), `src/version.ts`, `src/values.ts`, `src/sibling.ts`, and `instance`, `lock`, `state`, `updates` and `wizard` from the core |
+| `src/cli.ts` | the command line: no argument runs the daemon; `--version`, `--help`, `service install\|uninstall\|status\|restart\|stop\|start\|list`, `update [--check] [--yes]`, `setup [--instance <name>]` and `relay init\|serve\|push-key` and `relay service install\|uninstall\|list` answer and end; any other argument is refused with status 2 (after `relay push-key`, by the relay, with status 1) | the host layer (`host/prompter` among it), `src/version.ts`, `src/values.ts`, `src/sibling.ts`, `src/platform-node/relay-folder.ts`, and `instance`, `lock`, `state`, `updates` and `wizard` from the core |
 | `src/module-setup.ts` | the types of what `pardner setup` asks for a module (`ModuleSetup`, `SetupQuestion`, `Check`) and of a module's own words (`ModuleWords`), which the seams use | imports nothing; `src/agent/seam.ts`, `src/agent/claude/module.ts` and `words.ts`, `src/code-host/seam.ts`, the chat module, `src/core/port.ts` and `src/core/wizard.ts` import it |
 | `src/updates-host.ts` | the daemon's adapter from the host layer (npm, the service manager, the update lock) to the questions the core asks of the machine (`core/port/updates.UpdatesHost`) | the host layer, the core's port and lock; one of the entry files, since it imports both sides |
 | `src/main.ts` | the entry the package's `bin` and the LaunchAgent name: it has no static import, checks the Node against `node-version.MINIMUM_NODE`, prints a refusal and ends with status 1 on an older one, else loads `src/daemon.ts` | `src/node-version.ts`, `src/log.ts`, `src/daemon.ts` (dynamic imports) |
@@ -217,11 +223,11 @@ on `AgentBackend`: `start`, `listSessions` and `datedSessions` (with `sessionLis
 
 ### declarations
 
-`AgentBackend.name` and `AgentBackend.words`, which the texts take, and `AgentBackend.tools`, the `ToolVocabulary` of the tools the terminal shows in words or a preview of its own (also on the `AgentEntry`, readable without a back end; `NO_TOOL_WORDS` for an agent with none), which `Previews` of `src/core/reply/previews.ts` draws and every other tool shows generically (its `files` names the input key of each tool that names a file), with the names of the commands the core treats on its own (`AgentWords.newSession`, `AgentWords.login`, `AgentWords.logout`: an agent with none leaves a list empty or a name null, and the core refuses and answers nothing for it); `AgentBackend.capabilities`, what the back end supports (`capabilities.CAPABILITIES` for Claude), listed under "Modules"
+`AgentBackend.name` and `AgentBackend.words`, which the texts take, and `AgentBackend.tools`, the `ToolVocabulary` of the tools the terminal shows in words or a preview of its own (also on the `AgentEntry`, readable without a back end; `NO_TOOL_WORDS` for an agent with none), which `Previews` of `src/core/reply/previews.ts` draws and every other tool shows generically (its `files` names the input key of each tool that names a file, and its `subjects` the inputs a permission of any tool shows, in the order tried), with the names of the commands the core treats on its own (`AgentWords.newSession`, `AgentWords.login`, `AgentWords.logout`: an agent with none leaves a list empty or a name null, and the core refuses and answers nothing for it); `AgentBackend.capabilities`, what the back end supports (`capabilities.CAPABILITIES` for Claude), listed under "Modules"
 
 ### a thread
 
-`ThreadChat`, one per thread from `ChatProvider.thread`: `openReply`, the root's status (`showStatus`, `clearStatus`, `settleStatus`), the activity line under the last message (`showActivity`, which takes an `Activity` and leaves its words to the provider, `activityRefused`, `written`), the list of what still runs (`showRunning`, optional), the loop card of scheduled runs (`showLoop`, `endLoop`), the daemon's own lines (`notice`, `withdrawableNotice`, which resolves with the message's id or null and is for the one line the session takes back, `tell`, `say`, `rewrite`, `acknowledge`, `link`), the settings alone after a mode the agent reported (`settingsChanged`, optional), a request put to the owner (`ask`, `withdraw`, `keepAnswers`), a list with a control per row (`offer`, with `threadLists`) and a shared file (`share`, with `fileUpload`; `unshare`, which deletes it, is optional under `fileUpload`), a reply a stop left open (`endReply`) and `close`
+`ThreadChat`, one per thread from `ChatProvider.thread`: `openReply`, the root's status (`showStatus`, `clearStatus`, `settleStatus`), the activity line under the last message (`showActivity`, which takes an `Activity` and leaves its words to the provider, `activityRefused`, `written`), the list of what still runs (`showRunning`, optional), the loop card of scheduled runs (`showLoop`, `endLoop`), the daemon's own lines (`notice`, `withdrawableNotice`, which resolves with the message's id or null and is for the one line the session takes back, `tell`, `say`, `rewrite`, `acknowledge`, `link`), the settings alone after a mode the agent reported (`settingsChanged`, optional), the end of the thread's work, told once (`workEnded`, optional: [the mark of a work's end](turn-end.md#the-mark-of-a-works-end)), a request put to the owner (`ask`, `withdraw`, `keepAnswers`), a list with a control per row (`offer`, with `threadLists`) and a shared file (`share`, with `fileUpload`; `unshare`, which deletes it, is optional under `fileUpload`), a reply a stop left open (`endReply`) and `close`
 
 ### a channel
 
@@ -265,9 +271,11 @@ person through `createPersons` (`app/main/persons.ts`), and each half is made by
 (`app/main/main-half.ts`), which also ends it for a removal: each app gives what else writes for the person, what it
 still shows of them and when the link has ended. The first person's files are in the data folder itself, every other
 person's in `persons/<n>/` under it, and `person.json` in the data folder says who is in use, names every person and
-the removals not finished. Each folder can hold `who.json`, the name and picture the persons' menu shows. A removal
-writes the person's name in `person.json` first, ends their half and their link, takes their notifications away and then
-deletes their files. A start finishes a removal that was cut before it forks any link. The Mac starts every link at
+the removals not finished. Each folder can hold `who.json`, the name and picture the persons' menu shows. On the
+iPhone it can also hold `push.json`, which names the device's folder in the App Group: there the link keeps the key a
+notification is sealed to and the names it shows (`entry.json`), written by the link alone (`app/link/push.ts`). A removal
+(on the iPhone, after its link takes push back) writes the person's name in `person.json`, then ends their half and their link, takes their notifications away and then
+deletes their folder of the App Group, where `push.json` names one, and their files. A start finishes a removal that was cut before it forks any link. The Mac starts every link at
 once; the iPhone, whose links share one thread with the main context, starts the person in use first. The desktop's
 main process builds no `MainHost`: it gives `createMainHalf` its windows, the clock and timers of
 `desktop/link-node/time.ts` and the process it forks.
@@ -280,8 +288,7 @@ that person; a thread that a press asked for then comes in front of them. With t
 leave it, and the thread the main window then shows stays in front. Each person's menu bar panel is made at start, or when
 the person is added, and stays loaded, hidden, so that its page goes on reading and notifying. The menu bar item, the app menu and
 the secure keyboard entry follow the person in use alone. With two persons or more a notification
-says whose it is, and a press on it switches to that person; a button that answers from the
-notification goes through that person's link, with no switch.
+says whose it is, and a press on it switches to that person.
 
 A switch of person on the iPhone is the `swap` in `app/main/phone.ts`. The phone has one page, and each web view of it belongs
 to the person in use when it is opened, so a switch makes another web view (`page.renew()` of `MainHost`). The old view and
@@ -300,8 +307,9 @@ state in a store of `store.ts`. It takes its icons from `icons.tsx`, a button's 
 ring from `base.css`, and a sentence that another screen says too from `sentences.ts`.
 `test/desktop/sources.test.ts` refuses a second copy of these but the sentences.
 
-`node ios/build-contexts.ts` builds the two scripts of the iPhone app, which is in development, as
-`link.js` and `main.js` in `ios/out/contexts/` (git-ignored). Each reads its host from a global,
-`linkHost` or `mainHost`. `test/desktop/link/contexts.test.ts` runs both in contexts with no Node
-global against a stand-in host and a real relay, and `test/desktop/link/host-contract.test.ts` holds
-the rules on the Mac's implementation.
+`node ios/build-contexts.ts` builds the three scripts of the iPhone app, which is in development, as
+`link.js`, `main.js` and `push/push.js` in `ios/out/contexts/` (git-ignored). Each reads its host
+from a global, `linkHost`, `mainHost` or `pushHost`. `test/desktop/link/contexts.test.ts` runs the
+first two in contexts with no Node global against a stand-in host and a real relay, and
+`test/desktop/link/host-contract.test.ts` holds the rules on the Mac's implementation. `push.js` is
+the notification extension's (`ios/README.md`, `Notifications`).

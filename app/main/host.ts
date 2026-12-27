@@ -3,8 +3,29 @@
  * `../link/host.ts`. The Mac's main process does not implement it: it keeps its Electron code and
  * gives the shared files what their `deps` ask.
  */
+import type { PushEnvironment } from "../../src/protocol/push.ts";
 import type { Scanned } from "../host-interface.ts";
 import type { Disk, LinkHost } from "../link/host.ts";
+
+/**
+ * What iOS says of the app's notifications (iPhone push design 4). `allowed` has no `token` until iOS gave this run one;
+ * `environment` and `topic` say where the bots send to.
+ */
+export type AppNotifications =
+  | { readonly is: "not-asked" }
+  | { readonly is: "refused" }
+  | {
+      readonly is: "allowed";
+      readonly token?: Uint8Array;
+      readonly environment: PushEnvironment;
+      readonly topic: string;
+    };
+
+/** A notification iOS still shows: iOS's identifier for it, and the envelope its push carried. */
+export interface Delivered {
+  readonly identifier: string;
+  readonly envelope: Uint8Array;
+}
 
 export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
   readonly info: {
@@ -15,6 +36,8 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     readonly build?: string;
     /** `ownName` of the link's `init`. */
     readonly deviceName: string;
+    /** `pushFolder` of the link's `init`: `<app group>/<app>/push`; none without the group. */
+    readonly pushFolder?: string;
     /** The camera can scan a QR code (`qr:scan`). */
     readonly scans?: boolean;
   };
@@ -39,7 +62,25 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     share(text: string, done: () => void): void;
     /** Shows the camera's QR code scanner; `done` once it closed, with the text of the code it read. */
     scanCode(done: (scanned: Scanned) => void): void;
+    /** iOS's request for alerts and sounds, while it has not been answered; `onNotifications` says the answer. */
+    askNotifications(): void;
+    /** The notifications iOS still shows that carry an envelope (iPhone push design 10). */
+    delivered(done: (shown: readonly Delivered[]) => void): void;
+    /** Takes them away, by iOS's identifiers. */
+    removeDelivered(identifiers: readonly string[]): void;
   };
+  /** A tap on a notification: the envelope it carried (design 9). */
+  onTap(listener: (envelope: Uint8Array) => void): void;
+  /**
+   * iOS is about to show a notification while the app is on screen: whether `thread`, its thread identifier, is the one
+   * the app shows, so that nothing is shown (design 10).
+   */
+  onPresent(listener: (thread: string) => boolean): void;
+  /**
+   * What iOS says, at each `.active` of the app and once a token came. Never told without the app group, which the
+   * notification extension reads through (`info.pushFolder`).
+   */
+  onNotifications(listener: (told: AppNotifications) => void): void;
   /** The app is `.active` again after `.background` (design M7). */
   onReturn(listener: () => void): void;
   /** Protected data is readable, or the app became `.active` (design M10). */

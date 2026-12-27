@@ -189,6 +189,40 @@ test("nothing is notified with no newer version, with Notifications off, or with
   }
 });
 
+test("the master switch the menu panel tells, which every device shares, gates the Updates notification over this Mac's own", async () => {
+  const off = harness();
+  off.versions.master(false);
+  off.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  const on = harness({ notifications: false });
+  on.versions.master(true);
+  on.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  const kind = harness({ notifyUpdates: false });
+  kind.versions.master(true);
+  kind.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  await off.settle();
+  assert.deepEqual(
+    [off.notes.length, on.notes.length, kind.notes.length],
+    [0, 1, 0],
+    "`Updates` stays this Mac's own",
+  );
+});
+
+test("a state judged with the switch off is not the launch's turn: the shared switch learnt on later has the notice", async () => {
+  const h = harness({ notifications: false });
+  // The menu panel tells this Mac's own switch until it has read the shared one.
+  h.versions.master(false);
+  h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));
+  await h.settle();
+  assert.equal(h.notes.length, 0, "control: off so far");
+  h.versions.master(true);
+  await h.settle();
+  assert.equal(h.notes.length, 1, "with no new state from the main window");
+  h.versions.master(true);
+  h.versions.tell(state(bot(BOT, { newer: "0.19.0" })));
+  await h.settle();
+  assert.equal(h.notes.length, 1, "one a launch");
+});
+
 test("two states told at once notify once", async () => {
   const h = harness();
   h.versions.tell(state(bot(BOT, { newer: "0.18.0" })));

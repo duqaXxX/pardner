@@ -5,6 +5,7 @@
  * data and functions: no DOM, no Electron, no Node, only the contract's shapes.
  */
 
+import { showHidden } from "../src/notification/marks.ts";
 import { SEAL_OVERHEAD } from "../src/protocol/files.ts";
 import { PY_SPACE, prefix } from "../src/text.ts";
 import {
@@ -17,7 +18,6 @@ import {
   type TickedItem,
   type TickedSource,
 } from "./host-interface.ts";
-import { showHidden } from "./pages/shared/markdown/marks.ts";
 import { capital, cutSha, LINE_END } from "./pages/shared/text.ts";
 
 const MIB = 1024 * 1024;
@@ -82,10 +82,6 @@ const WORDS = (
 const BARE_ONLY: ReadonlySet<string> = new Set(
   "guide status stop memory skills terminal".split(" "),
 );
-// The agent's commands that report on the session or compact it (`cost` and `stats` are its other names for `usage`): the owner asked
-// for no work of it, so their end is no news.
-const UPKEEP = "context usage cost stats compact".split(" ");
-const NO_WORK: ReadonlySet<string> = new Set([...WORDS, ...UPKEEP]);
 const WORD_AND_REST = new RegExp(`^[${PY_SPACE}]*/([^${PY_SPACE}]+)[${PY_SPACE}]*([\\s\\S]*)$`);
 
 /** Whether `text` is one of `words`, typed as the bot reads a word; some words are one only with nothing after them. */
@@ -94,15 +90,6 @@ function isWordOf(words: ReadonlySet<string>, text: string): boolean {
   if (word === undefined) return false;
   const name = word.toLowerCase();
   return words.has(name) && (rest === "" || !BARE_ONLY.has(name));
-}
-
-/**
- * Whether a thread's prompt ends no work worth a notification: a word the bot answers itself, or one of the agent's upkeep commands. Any
- * other command of the agent's own (a skill) does, and so does a `!command`, whose output the agent answers. With files the bot reads
- * any text literally.
- */
-export function endsNoWork(text: string, files: boolean): boolean {
-  return !files && isWordOf(NO_WORK, text);
 }
 
 const OWN: ReadonlySet<string> = new Set(WORDS);

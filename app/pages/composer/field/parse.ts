@@ -6,10 +6,10 @@
  * Pure: no DOM.
  */
 
+import { exceedsCharacters } from "../../../../src/notification/marks.ts";
 import { parseBlocks } from "../../shared/markdown/block-parser.ts";
 import type { Block as Read } from "../../shared/markdown/blocks.ts";
 import { htmlInlines, inlines } from "../../shared/markdown/inline-parser.ts";
-import { exceedsCharacters } from "../../shared/markdown/marks.ts";
 import { MOST_CHARACTERS } from "../../shared/markdown/tree.ts";
 import {
   type Block,

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { gitEnv } from "../support/git-layouts.ts";
+import { alive } from "../support/processes.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 const RUNNER = join(import.meta.dirname, "..", "..", ".github", "scripts", "run-tests.mjs");
@@ -209,15 +210,6 @@ test("keeps running", async () => {
   }
 });
 `;
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 test("no test process outlives a run stopped by a signal, and the temp folder stays gone", async (t) => {
   if (process.platform === "win32") return t.skip("no POSIX signals");

@@ -7,7 +7,7 @@
  *
  * | Direction | Message | Rule |
  * |---|---|---|
- * | main to link | `init { data, set, ownName? }` | first and once; the link answers `ready` |
+ * | main to link | `init { data, set, ownName?, pushFolder? }` | first and once; the link answers `ready`; `pushFolder` is the iPhone's alone |
  * | main to link | `call { id, channel, window, argument }` | an argument the router passed; one `result` or `fault` per `id` |
  * | main to link | `network-up`, `stop` | `stop` is answered `stopped` |
  * | link to main | `result { id, value }`, `fault { id, why }` | `why` is a short word, never the argument |
@@ -61,6 +61,7 @@ const toLink = union(
     data: folder,
     set: word("release", "dev"),
     ownName: maybe(text(256, 1)),
+    pushFolder: maybe(folder),
   }),
   object({ is: word("call"), id, channel: linkChannel, window, argument: anything }),
   object({ is: word("network-up") }),

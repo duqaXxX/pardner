@@ -68,6 +68,9 @@ const PHONE: Fixtures = {
   join: {},
   floor: null,
   page: { is: "ended" },
+  showingThread: undefined,
+  deliveredNotifications: [],
+  removeNotifications: undefined,
 };
 
 const until = (selector: string) =>
@@ -926,6 +929,122 @@ test("in a channel a message of the person's own is drawn as on the desktop, on 
     `[".pd-summary", ".pd-msg-column"].map((s) => document.querySelector('main:not([inert]) .pd-block[data-message="${RESTING}"] ' + s).getBoundingClientRect().left)`,
   );
   assert.equal(summary, words);
+  await clean();
+});
+
+// The notifications (iPhone push design 9 and 10): the thread a tap opens, and the word of the one on screen.
+
+/** What the page said last of the thread on its screen, once it has said so `count` times. */
+const saidShowing = async (count: number) => (await asked("showingThread", count)).at(-1);
+const tappedOn = (channel: Hex, thread: string) => page.emit("notify:open", { channel, thread });
+
+test("the page says which thread is on its screen at each move", async () => {
+  await open();
+  assert.deepEqual(await saidShowing(1), {}, "paired, with the list");
+  await tap(".phone-tile");
+  assert.deepEqual(await saidShowing(2), {});
+  await tap(`[data-thread="${WAITING}"]`);
+  await on("thread");
+  assert.deepEqual(await saidShowing(3), { thread: { channel: RATES, thread: WAITING } });
+  await tap('[aria-label="Back"]');
+  await on("sessions");
+  assert.deepEqual(await saidShowing(4), {}, "the thread was left");
+  await clean();
+});
+
+test("a tapped notification's thread comes up over what is on screen, and Back leaves it", async () => {
+  await open();
+  await tappedOn(RATES, WAITING);
+  await on("thread");
+  assert.deepEqual((await calls(page, "showingThread")).at(-1), {
+    thread: { channel: RATES, thread: WAITING },
+  });
+  await tap('[aria-label="Back"]');
+  await on("list");
+  await clean();
+});
+
+test("a tapped notification's thread already under the screen is returned to, not drawn a second time", async () => {
+  await open();
+  await tappedOn(RATES, WAITING);
+  await on("thread");
+  await tappedOn(NOTES, RUNNING);
+  await until('main[data-screen="thread"]:nth-of-type(3)');
+  await tappedOn(RATES, WAITING);
+  await frames(page);
+  // A thread's composer has one field, which the screen drawn last takes: a screen under it would be left with a dead one.
+  assert.equal(
+    await page.eval(`document.querySelectorAll('main[data-screen="thread"]').length`),
+    1,
+  );
+  assert.deepEqual((await calls(page, "showingThread")).at(-1), {
+    thread: { channel: RATES, thread: WAITING },
+  });
+  await tap('[aria-label="Back"]');
+  await on("list");
+  await clean();
+});
+
+test("a tapped notification's thread closes a sheet on screen, which would hold every touch", async () => {
+  await sending();
+  await tap(".pd-answered .pd-call-hook");
+  await until(".phone-sheet[open]");
+  await tappedOn(RATES, WAITING);
+  await on("thread");
+  await gone(".phone-sheet");
+  await tap('[aria-label="Back"]');
+  await on("channel");
+  await clean();
+});
+
+test("a tapped notification opens a thread the reading does not hold yet, which fills as it arrives", async () => {
+  await open();
+  await tappedOn(NOTES, hexOf(2, 32) + hexOf(0x77, 16));
+  await on("thread");
+  assert.ok(!(await shown()).includes("plan the beds"));
+  await page.emit("link:reading", readBack(NOTES));
+  await page.until(
+    `document.querySelector("main:not([inert])").innerText.includes("plan the beds")`,
+  );
+  await on("thread");
+  await clean();
+});
+
+test("a tapped notification changes nothing on a pairing screen, whose own sheet stays", async () => {
+  await open(PERSONS);
+  await page.emit("link:phase", { is: "removed" });
+  await told([
+    { person: "1", name: "Sam" },
+    { person: "2", current: true, mark: "removed" },
+  ]);
+  await until(".pd-gate .phone-me");
+  await page.click(".phone-me");
+  await until("dialog[open] .phone-person");
+  await tappedOn(RATES, WAITING);
+  await frames(page);
+  assert.deepEqual(
+    await page.eval(`[
+      document.querySelector('[data-screen="thread"]') === null,
+      document.querySelectorAll("dialog[open]").length,
+    ]`),
+    [true, 1],
+  );
+  await clean();
+});
+
+test("a return to the app judges the notifications shown, and leaving it does not", async () => {
+  await open();
+  const reads = (await asked("deliveredNotifications")).length;
+  const turn = (state: string) =>
+    page.eval(`(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "${state}" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    })()`);
+  await turn("hidden");
+  await frames(page);
+  assert.equal((await calls(page, "deliveredNotifications")).length, reads);
+  await turn("visible");
+  await asked("deliveredNotifications", reads + 1);
   await clean();
 });
 
@@ -2417,6 +2536,48 @@ test("an agent of an agent opens over it, Back returns one level at a time, and 
   await clean();
 });
 
+/** Waits for what the page said last of the thread on its screen to be `thread`, undefined for none. */
+const saysShowing = (thread?: { channel: Hex; thread: string }) =>
+  waitFor(
+    `the page to say ${thread ? thread.thread : "no thread"} is on its screen`,
+    async () =>
+      JSON.stringify((await calls(page, "showingThread")).at(-1)) ===
+      JSON.stringify(thread ? { thread } : {}),
+    10_000,
+  );
+
+test("with an agent over a thread the page says no thread is on its screen, and that thread's tapped notification returns to it", async () => {
+  const launchedOne = { channel: GENERAL as Hex, thread: LAUNCHED };
+  await launchedThread();
+  await saysShowing(launchedOne);
+  await openAgent();
+  await saysShowing();
+  await tap(AGENT_BACK);
+  await saysShowing(launchedOne);
+  await openAgent();
+  await saysShowing();
+  await tappedOn(GENERAL as Hex, LAUNCHED);
+  await gone(AGENT_VIEW);
+  await on("thread");
+  await until(COMPOSER);
+  await saysShowing(launchedOne);
+
+  // The same under another thread's screen: the agent's view is still there, and then is not.
+  await openAgent();
+  await tappedOn(NOTES, RUNNING);
+  await saysShowing({ channel: NOTES, thread: RUNNING });
+  await tap('[aria-label="Back"]');
+  await until(AGENT_VIEW);
+  await saysShowing();
+  await tappedOn(NOTES, RUNNING);
+  await saysShowing({ channel: NOTES, thread: RUNNING });
+  await tappedOn(GENERAL as Hex, LAUNCHED);
+  await saysShowing(launchedOne);
+  await until(COMPOSER);
+  assert.equal(await count(page, AGENT_VIEW), 0);
+  await clean();
+});
+
 test("a reply that arrives while an agent shows stays unread: a dot on Back, and read once back", async () => {
   await launchedThread();
   await asked("setPrefs");
@@ -2633,7 +2794,7 @@ test("Remove from this iPhone… asks first, and only Remove removes", async () 
     buttons: ["Remove", "Cancel"],
     text: [
       "Test's keys and messages on this iPhone are deleted, with what was not sent yet.",
-      "If this iPhone was paired, it stays in Test's list of devices until you remove it from another one, and if Test has no other device, only the recovery key brings them back.",
+      "If this iPhone was paired, it stays in Test's list of devices until you remove it from another one, and if Test has no other device, only the recovery key brings them back. Notifications that read \u201cSomething is waiting\u201d may keep arriving until then.",
     ],
   });
   await page.click("dialog[open] .phone-removal button:last-of-type");

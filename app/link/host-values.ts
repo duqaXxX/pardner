@@ -53,6 +53,10 @@ export function arrangeAct(act: ArgOf<"sections:arrange">["act"]): ArrangeAct {
       return { type: "panels", channel: act.channel };
     case "ask-beside":
       return { type: "ask-beside", ask: act.ask };
+    case "notify": {
+      const { is: _, ...fields } = act;
+      return { type: "notify", ...fields };
+    }
   }
 }
 

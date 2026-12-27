@@ -177,7 +177,7 @@ export function createMainHandlers(deps: {
   /** The notifications the menu panel's page asks for, its person's own. */
   notifications: PersonNotifications;
   /** The versions the main window read, told to Settings. */
-  versions: Pick<VersionsStore, "tell" | "act">;
+  versions: Pick<VersionsStore, "tell" | "act" | "master">;
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
   // `shareText` and `scanCode` are the iPhone's: the router answers them on no window of the Mac.
@@ -341,6 +341,8 @@ export function createMainHandlers(deps: {
     setLoginItem: (_from, { on }) => system.setLoginItem(on),
     notificationAccess: () => notifications.access(),
     panelState: (_from, state) => {
+      if (state.notifications !== undefined) deps.versions.master(state.notifications);
+      if (state.notifications) notifications.enable();
       menuBar.state(state);
       appMenu.canCreate(state.canCreate);
     },

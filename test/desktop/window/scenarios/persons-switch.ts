@@ -8,7 +8,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, Menu, powerMonitor } from "electron";
+import { app, BrowserWindow, Menu } from "electron";
 import type { Running } from "../../../../desktop/main/app.ts";
 import { appWindows } from "../app-windows.ts";
 import { fake, made } from "../notification.ts";
@@ -17,7 +17,6 @@ import { waitFor } from "../wait.ts";
 
 const CHANNEL = "ab".repeat(32);
 const thread = (n: number) => n.toString(16).padStart(2, "0").repeat(48);
-const request = `${CHANNEL}/${thread(1)}/${"ef".repeat(48)}`;
 const BOUNDS = { x: 40, y: 60, width: 700, height: 600 };
 const done = `done/${CHANNEL}/${thread(1)}/0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f`;
 
@@ -365,21 +364,6 @@ export default async function (running: Running, params: { run: "first" | "secon
     }),
   );
 
-  // A button of theirs is answered through their link, with no switch.
-  powerMonitor.emit("unlock-screen");
-  say(two, "link:light", "connected");
-  await show(two, request);
-  const delivered: unknown[] = [];
-  const deliver = two.router.deliver;
-  two.router.deliver = (event, payload) => {
-    if (event === "notify:press") delivered.push([event, payload]);
-    else deliver(event, payload);
-  };
-  object(`2:${request}`)?.emit("action", { actionIndex: 0 });
-  await waitFor("the press at their link", () => delivered.length > 0);
-  two.router.deliver = deliver;
-  const answered = { current: current(), delivered };
-
   // A press on the body switches to them: the first's windows go, their thread windows kept, and no question is put. It ends on
   // screen, also with the main window minimised, and on the pressed thread, saved as a tab that was not the one shown.
   const minimized: string[] = [];
@@ -485,5 +469,5 @@ export default async function (running: Running, params: { run: "first" | "secon
   const handed = { pressed, asked: minimized.slice(pressed.length) };
   // The quit comes between a switch and a return.
   await waitFor("their thread windows", () => detached(two).length === 2);
-  return { typing, atSheet, before, quiet, answered, there, after, back, handed };
+  return { typing, atSheet, before, quiet, there, after, back, handed };
 }

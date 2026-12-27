@@ -2,8 +2,8 @@
  * What a card of the repository view says where the bot's answer is not there yet: a commit's card and an item's. A bot's name and its
  * sentence are another device's text.
  */
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import { Button } from "../../shared/components/button.tsx";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import { waitingWords } from "../exchange/exchange.ts";
 import type { CardNote as Standing } from "./card-reader.ts";
 

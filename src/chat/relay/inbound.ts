@@ -283,6 +283,8 @@ export class Inbound {
   #inOrder = serial(); // what reaches the core one step after another: deletions, hand-ons, lost plan modes
   #wait: Wait | undefined; // the message whose blob is fetched: the Outs behind it wait in `#behind`, taken in the Reading's order once it is read
   #behind: Out[] = [];
+  #released: (() => void)[] = []; // what `settled` left to be woken by the next Out taken
+  readonly #taking = new Map<string, Promise<unknown>>(); // by the request answered: its replies from their start read back to the end of `#answer`; none rejects
   #latest = new Map<string, Reference>(); // the latest prompt handed on in each channel's thread, for a request to name
   #channels = new Map<string, Bytes>(); // the channel of each prompt or reply read, for the notices of `caughtUp`
   #replies = new Map<string, { name: Bytes; text: string }>(); // by prompt: its answer's name and the text of its replies
@@ -384,6 +386,40 @@ export class Inbound {
     return this.#answered.has(refKey(prompt));
   }
 
+  /** Whether the bot's request `name` still waits for an answer. */
+  waits(name: Bytes): boolean {
+    return this.waiting.has(refKey({ device: this.#o.self, name }));
+  }
+
+  /**
+   * Resolves once all taken so far that may end the request `name` is handled: the Outs behind a message that waits for a
+   * blob, a reply to it whose start is not read back or that is on its way to the core, and the queue of the hand-ons and
+   * deletions. Nothing here waits on the caller's work, or on a reply to another request.
+   */
+  async settled(name: Bytes): Promise<void> {
+    const request = { device: this.#o.self, name };
+    const key = refKey(request);
+    // Another reply to it may be read during any wait: all is looked at again after each.
+    for (;;) {
+      while (this.#wait || this.#reader.replying(request))
+        await new Promise<void>((resolve) => this.#released.push(resolve));
+      await this.#inOrder(async () => {});
+      const inHand = this.#taking.get(key);
+      if (inHand) await inHand;
+      else if (!this.#wait && !this.#reader.replying(request)) return;
+    }
+  }
+
+  /** Keeps `step`, a reply to the request `key`, among what `settled` waits for until it ends. */
+  #track(key: string, step: Promise<unknown>): void {
+    const logged = step.catch(() => this.#o.log("relay: a reply was not handed on"));
+    const all = Promise.all([this.#taking.get(key), logged]);
+    this.#taking.set(key, all);
+    void all.then(() => {
+      if (this.#taking.get(key) === all) this.#taking.delete(key);
+    });
+  }
+
   /** The request `name` waits on no more: it is withdrawn, rewritten or answered. */
   end(name: Bytes): void {
     const key = refKey({ device: this.#o.self, name });
@@ -407,6 +443,12 @@ export class Inbound {
       this.#release();
     }
     this.#take(out);
+    this.#wake();
+  }
+
+  /** Wakes what `settled` left waiting: an Out was taken, which may have handed a reply on or refused it. */
+  #wake(): void {
+    for (const resolve of this.#released.splice(0)) resolve();
   }
 
   #take(out: Out): void {
@@ -485,9 +527,17 @@ export class Inbound {
     const run = step.run;
     // Stored before it is handed on: a crash after the hand-on is then read as a cut, never run again (5.8, condition 5).
     // A write that fails hands nothing on: the prompt is said cut after a restart (SD 5.8).
-    this.#inOrder(() =>
-      this.#persist().then(() => this.#handOn(run, h.channel), this.#stored),
+    let answered: Promise<void> | undefined; // what a reply still does beside the queue
+    const handed = this.#inOrder(() =>
+      this.#persist().then(() => {
+        answered = this.#handOn(run, h.channel);
+      }, this.#stored),
     ).catch(() => this.#o.log("relay: a hand-on failed"));
+    if (run.answers)
+      this.#track(
+        refKey(run.answers),
+        handed.then(() => answered),
+      );
   }
 
   /** Fetches the one blob `wait` lacks; its end reads the message again unless a changed incarnation dropped the wait. */
@@ -519,6 +569,7 @@ export class Inbound {
     if (this.#wait) return;
     this.#o.outbox.holdStarts = false;
     this.#o.outbox.pump();
+    this.#wake();
   }
 
   /**
@@ -917,8 +968,11 @@ export class Inbound {
     return this.#o.outbox.covers(channel, { sender: device, name }, run.thread ?? run.ref);
   }
 
-  /** Starts the hand-on and returns at once: the queue keeps the order of the calls, and a turn never holds the reading (C7). */
-  #handOn(run: Prompt, channel: Bytes): void {
+  /**
+   * Starts the hand-on and returns at once: the queue keeps the order of the calls, and a turn never holds the reading (C7).
+   * Answers what goes on after it, for the caller to follow and never to await in the queue.
+   */
+  #handOn(run: Prompt, channel: Bytes): Promise<void> | undefined {
     // The sender's removal was read since the hand-on was queued, or while it waited for a close: judged again at the last
     // moment before the agent gets it (SD 5.8 condition 3). Said not read, never run.
     const refused = this.#reader.refuse(run);
@@ -936,15 +990,9 @@ export class Inbound {
     // The core closes the thread's session for a deletion: this waits for that, then runs again (the thread's other messages, and other threads, do not).
     const closing =
       thread === undefined ? undefined : this.#closing.get(`${toHex(channel)}/${thread}`);
-    if (closing) {
-      void closing.then(() => this.#handOn(run, channel));
-      return;
-    }
+    if (closing) return closing.then(() => this.#handOn(run, channel));
     const held = run.files.splice(0); // `run` outlives its turn: the bytes go to the prompt, or are saved, and leave memory (D2)
-    if (run.answers) {
-      void this.#answer(run, run.answers, body, channel);
-      return;
-    }
+    if (run.answers) return this.#answer(run, run.answers, body, channel);
     const turn: Turn = {
       channel,
       thread: thread ?? id,
@@ -1361,14 +1409,17 @@ export class Inbound {
     else if (!answer) said = "The bot could not read this answer.";
     else if (!target) said = "The bot could not take this answer.";
     else {
-      try {
-        // False: the core no longer waits on it, and it tells the owner itself (seam).
-        if (!(await target.answer(request.ref, request.requestId, answer, null)))
-          said = "The bot is no longer waiting for this answer.";
-        this.end(answers.name);
-      } catch {
-        said = "The bot could not take this answer.";
-      }
+      const taken = async () => {
+        try {
+          // False: the core no longer waits on it, and it tells the owner itself (seam).
+          if (!(await target.answer(request.ref, request.requestId, answer, null)))
+            said = "The bot is no longer waiting for this answer.";
+          this.end(answers.name);
+        } catch {
+          said = "The bot could not take this answer.";
+        }
+      };
+      await taken();
     }
     if (said) this.#o.log("relay: a reply was not handed on");
     await this.#finish(run, channel, thread, said);

@@ -332,14 +332,39 @@ test("a rate key an address renews moves behind the others, so an older one expi
   assert.equal(l.tracked, 2, "701 is past its window and dropped; 700 and 702 stay");
 });
 
+test("an IPv6 address is counted after its window too, under its /64 and its /56 (4.4)", () => {
+  const { clock, limits: l } = limits();
+  assert.ok(l.admit(v6(1)));
+  clock.now += FIGURES.rate.windowMs + 1;
+  for (let i = 0; i < FIGURES.rate.fine; i++) assert.ok(l.admit(v6(1)), String(i));
+  assert.equal(l.admit(v6(1)), false);
+});
+
 test("section 7: the counts of refused proofs and of dropped connections are taken once and start again, with no address in them", () => {
   const limits = new Limits(() => 0, { ...FIGURES, rate: { ...FIGURES.rate, fine: 2 } });
-  assert.deepEqual(limits.take(), { refused: 0, dropped: 0 });
+  assert.deepEqual(limits.take(), { refused: 0, dropped: 0, rings: 0 });
   limits.refusedProof();
   assert.equal(limits.admit("127.0.0.2"), true);
   assert.equal(limits.admit("127.0.0.2"), true);
   assert.equal(limits.admit("127.0.0.2"), false, "past the rate of an address");
   limits.drop();
-  assert.deepEqual(limits.take(), { refused: 1, dropped: 2 });
-  assert.deepEqual(limits.take(), { refused: 0, dropped: 0 });
+  assert.deepEqual(limits.take(), { refused: 1, dropped: 2, rings: 0 });
+  assert.deepEqual(limits.take(), { refused: 0, dropped: 0, rings: 0 });
+});
+
+test("push design 7: 30 rings in any minute for each bot device, over it refused and counted; a device past its window is forgotten", () => {
+  const { clock, limits: l } = limits();
+  assert.equal(l.ring("a"), true);
+  clock.now += 30_000;
+  for (let i = 1; i < 30; i++) assert.equal(l.ring("a"), true, `ring ${i + 1}`);
+  assert.equal(l.ring("a"), false);
+  assert.equal(l.ring("b"), true, "each device its own");
+  // The minute slides: the first ring leaves it, and one more fits, no more.
+  clock.now += 30_000;
+  assert.equal(l.ring("a"), true);
+  assert.equal(l.ring("a"), false);
+  assert.deepEqual(l.take(), { refused: 0, dropped: 0, rings: 2 });
+  clock.now += 60_001;
+  assert.equal(l.ring("c"), true);
+  assert.equal(l.tracked, 1, "only the device that rang within the minute is kept");
 });

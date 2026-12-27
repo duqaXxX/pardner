@@ -4,10 +4,10 @@
  * deleted once read. One object for a window, made beside its reading and outside the React tree, so a hidden or closed panel leaks no
  * request. What is read is held in memory alone: a page that reloads asks again.
  */
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import { KIND_ANSWER } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, HostApi, Results } from "../../../host-interface.ts";
 import type { LinkStore } from "../../composer/view/hooks.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import { thisDevice } from "../../shared/presence.ts";
 import { isAnswerKind } from "../../shared/reading/channel.ts";
 import { type Hex, type Ref, refKey } from "../../shared/reading/ids.ts";

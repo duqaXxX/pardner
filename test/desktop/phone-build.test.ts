@@ -6,7 +6,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -19,16 +18,31 @@ import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { inflateSync } from "node:zlib";
 import { EVENT_METHODS, REQUESTS, WINDOWS } from "../../app/host-interface.ts";
+import { SecureEnclaveKeyStore } from "../../app/link/key-store.ts";
+import { ENTRY_FILE, PUSH_KEY } from "../../app/link/path.ts";
 import { contentPolicy } from "../../app/main/content-policy.ts";
+import {
+  IOS_APP_GROUP,
+  IOS_IDENTIFIER,
+  IOS_SIGNED,
+  iosEntitlements,
+} from "../../desktop/build/release-ios.ts";
+import { buildContexts } from "../../ios/build-contexts.ts";
 import { buildResources } from "../../ios/build-resources.ts";
+import { FALLBACK_ALERT } from "../../src/relay/apns.ts";
+import { testHost } from "../support/link-host.ts";
+import { bareContext } from "../support/phone-contexts.ts";
+import { standIn } from "../support/stand-ins.ts";
 import { tempDirSync } from "../support/temp.ts";
 
-test("the build writes the two context scripts, the page's script, the pages and their policy", async () => {
+test("the build writes the three scripts, the page's script, the pages and their policy", async () => {
   const out = tempDirSync("pardner-test-phone-build-");
   await buildResources(out);
   const read = (path: string) => readFileSync(join(out, path), "utf8");
 
-  for (const script of ["main.js", "link.js"]) assert.ok(read(script).length > 1000, script);
+  // The extension's is in a folder of its own, which its target copies alone.
+  for (const script of ["main.js", "link.js", join("push", "push.js")])
+    assert.ok(read(script).length > 1000, script);
   assert.equal(read("policy.txt"), contentPolicy("full"));
 
   // A second build replaces the pages: no file of the build before stays in the app.
@@ -134,6 +148,99 @@ test("the app has its icons: 1024 px, the default one with no alpha, the dark on
   assert.equal(project.split("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;").length - 1, 2);
 });
 
+test("the extension's script loads with no global of Node's or of a browser's", async () => {
+  const out = tempDirSync("pardner-test-phone-push-");
+  await buildContexts(out);
+  const { run } = bareContext();
+  run(readFileSync(join(out, "push", "push.js"), "utf8"));
+  assert.deepEqual(JSON.parse(run("JSON.stringify(Object.keys(PardnerPush).sort())") as string), [
+    "device",
+    "notification",
+  ]);
+});
+
+test("the extension repeats the relay's fallback alert and the names of its two files as TypeScript writes them", () => {
+  const swift = readFileSync(
+    join(import.meta.dirname, "..", "..", "ios", "Notifications", "NotificationService.swift"),
+    "utf8",
+  );
+  assert.ok(swift.includes(`content.title = "${FALLBACK_ALERT.title}"\n`));
+  assert.ok(swift.includes(`content.body = "${FALLBACK_ALERT.body}"\n`));
+  // The key's file as the link's key store names it.
+  const folder = join(tempDirSync("pardner-test-phone-key-"), "device");
+  const keys = new SecureEnclaveKeyStore(testHost(), folder);
+  assert.ok(keys.make(PUSH_KEY, "receive").ok);
+  keys.close();
+  const files = readdirSync(folder);
+  assert.equal(files.length, 1);
+  for (const name of [...files, ENTRY_FILE])
+    assert.ok(swift.includes(`appendingPathComponent("${name}")`), name);
+});
+
+test("git keeps the folder of the extension's script, which a build of the project alone copies", () => {
+  const root = join(import.meta.dirname, "..", "..");
+  const ignored = (path: string) => {
+    try {
+      execFileSync("git", ["check-ignore", "-q", path], { cwd: root, timeout: 30_000 });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  assert.equal(ignored("ios/built/push/.gitignore"), false);
+  assert.equal(ignored("ios/built/push/push.js"), true);
+  assert.equal(ignored("ios/built/push.js"), true);
+  assert.ok(existsSync(join(root, "ios", "built", "push", ".gitignore")));
+});
+
+test("the app and its extension take their identifier and their group each from one build setting, with the entitlements of each", () => {
+  const read = (path: string) =>
+    readFileSync(join(import.meta.dirname, "..", "..", "ios", path), "utf8").replace(/\t/g, "");
+  const project = read("Pardner.xcodeproj/project.pbxproj");
+  const settings = (name: string) =>
+    [...project.matchAll(new RegExp(`^${name} = (.*);$`, "gm"))].map((match) => match[1]);
+  // Debug, then Release. A value passed to `xcodebuild` reaches every target, so no identifier of the
+  // app's or the extension's is written on its own: the extension's is derived.
+  // Release's values are the ones the release script signs and checks.
+  assert.deepEqual(settings("PARDNER_APP_ID"), [
+    "io.github.duqaxxx.pardner.ios.dev",
+    IOS_IDENTIFIER,
+  ]);
+  assert.deepEqual(
+    settings("PRODUCT_BUNDLE_IDENTIFIER").filter((id) => !id?.endsWith("tests")),
+    ['"$(PARDNER_APP_ID)"', '"$(PARDNER_APP_ID)"'].concat(
+      Array(2).fill('"$(PARDNER_APP_ID).notifications"'),
+    ),
+  );
+  assert.deepEqual(settings("PARDNER_APP_GROUP"), Array(2).fill(IOS_APP_GROUP));
+  assert.deepEqual(settings("APS_ENVIRONMENT"), ["development", "production"]);
+  // Without it an archive holds the extension on its own too, and cannot be exported.
+  assert.deepEqual(settings("SKIP_INSTALL"), ["YES", "YES"]);
+
+  const group =
+    "<key>com.apple.security.application-groups</key>\n<array>\n<string>$(PARDNER_APP_GROUP)</string>\n</array>";
+  const entitled = (path: string) => [...read(path).matchAll(/<key>(.*)<\/key>/g)].map((m) => m[1]);
+  // What the release script signs with and what it then expects of the IPA name the same entitlements.
+  for (const { entitlements, claims } of IOS_SIGNED) {
+    const path = entitlements.replace("ios/", "");
+    assert.deepEqual(entitled(path), Object.keys(claims), entitlements);
+    const filled = iosEntitlements(read(path));
+    for (const value of Object.values(claims).flat() as (string | boolean)[]) {
+      const written = typeof value === "boolean" ? `<${value}/>` : `<string>${value}</string>`;
+      assert.ok(filled.includes(written), `${entitlements}: ${value}`);
+    }
+    assert.ok(!filled.includes("$("), entitlements);
+  }
+  assert.ok(read("Pardner.entitlements").includes("<string>$(APS_ENVIRONMENT)</string>"));
+  for (const path of ["Pardner.entitlements", "Notifications/PardnerNotifications.entitlements"])
+    assert.ok(read(path).includes(group), path);
+  for (const path of ["Info.plist", "Notifications/Info.plist"])
+    assert.ok(
+      read(path).includes("<key>PardnerAppGroup</key>\n<string>$(PARDNER_APP_GROUP)</string>"),
+      path,
+    );
+});
+
 test("the ground of the launch and of the web view is the pages' `--color-bg`, light and dark", () => {
   const root = join(import.meta.dirname, "..", "..");
   const read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -159,17 +266,13 @@ test("build.sh runs xcodebuild from the caller's folder, whatever CDPATH says", 
   const root = realpathSync(join(import.meta.dirname, "..", ".."));
   // `node` and `xcodebuild` are stand-ins: the first answers a version, the second says what it was given.
   const bin = tempDirSync("pardner-test-build-sh-bin-");
-  const stand = (name: string, body: string) => {
-    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
-    chmodSync(join(bin, name), 0o755);
-  };
   // The build tool writes each source's path relative to its folder: from another one, the builder's home.
-  stand("node", 'if [ "$1" = -p ]; then echo 9.9.9; else echo "node in $(pwd -P)"; fi');
-  stand("xcodebuild", 'pwd -P; printf "%s\\n" "$@"');
+  standIn(bin, "node", 'if [ "$1" = -p ]; then echo 9.9.9; else echo "node in $(pwd -P)"; fi');
+  standIn(bin, "xcodebuild", 'pwd -P; printf "%s\\n" "$@"');
   const decoy = tempDirSync("pardner-test-build-sh-decoy-");
   mkdirSync(join(decoy, "ios"));
-  const run = (from: string, script: string) =>
-    execFileSync("/bin/sh", [script, "-derivedDataPath", "dd"], {
+  const run = (from: string, script: string, given = ["-derivedDataPath", "dd"]) =>
+    execFileSync("/bin/sh", [script, ...given], {
       cwd: from,
       env: { PATH: `${bin}:/usr/bin:/bin`, CDPATH: decoy },
       encoding: "utf8",
@@ -187,5 +290,27 @@ test("build.sh runs xcodebuild from the caller's folder, whatever CDPATH says", 
     const project = args[args.indexOf("-project") + 1] as string;
     assert.equal(resolve(cwd as string, project), join(root, "ios", "Pardner.xcodeproj"));
     assert.deepEqual(args.slice(-3), ["MARKETING_VERSION=9.9.9", "-derivedDataPath", "dd"]);
+    assert.equal(args[0], "build");
   }
+  // `archive` as the first argument is the action xcodebuild gets, in place of `build`.
+  const [, , ...args] = run(root, join("ios", "build.sh"), ["archive", "-archivePath", "a b"]);
+  assert.equal(args[0], "archive");
+  assert.ok(!args.includes("build"));
+  assert.deepEqual(args.slice(-3), ["MARKETING_VERSION=9.9.9", "-archivePath", "a b"]);
+});
+
+test("the app answers the export-compliance question and declares the file timestamps it reads", () => {
+  const read = (path: string) => readFileSync(join(import.meta.dirname, "..", "..", path), "utf8");
+  assert.match(read("ios/Info.plist"), /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/);
+  const privacy = read("ios/App/PrivacyInfo.xcprivacy").replace(/\s+/g, "");
+  assert.ok(
+    privacy.includes(
+      "<key>NSPrivacyAccessedAPITypes</key><array><dict>" +
+        "<key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string>" +
+        "<key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array>" +
+        "</dict></array>",
+    ),
+  );
+  // Why the category is declared: the shell reads files' metadata.
+  assert.match(read("ios/Shell/Disk.swift"), /\bstat\(/);
 });

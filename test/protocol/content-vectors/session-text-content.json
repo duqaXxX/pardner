@@ -1,7 +1,7 @@
 {
   "structure": "session-text-content",
-  "version": 8,
-  "source": "steps D2, D3 and E1 designs (#73): D2 sections 3.1 and 3.2, D3 sections 3.2 and 3.3, E1 sections 3.1 and 3.2, E2 section 3.1, 2026-11-24; synthetic values. `content` is the JSON of a kind 1 message the session's bot writes; `reads` is what the app takes from it: for `say` `turn-end`, the word the bot writes for a work's end since version 7 (2026-12-14), and for `say` `footer`, the word an older bot wrote for the same message and which reads the same (the `footer` cases are reader cases: the bot writes none; `kind` `turn-end` is what the app's reader calls either word since version 8, where an earlier version said `footer`), the line under the reply (`duration`, null when `markdown` is empty), the session's line for the panel's header (`session`, null when absent or not a string) and the account's values (`usage`: `at`, the work's end, and `cost`, the session's estimated cost in US dollars, which the bot writes only for an account with no plan and a channel of the owner's alone; a `turn-end` carries no window since version 7, while the reader still takes `session` and `week`, which an older bot's `footer` writes, and `windows` of `usageLines` come from the account's usage of kind 18; null when absent or not of this shape); for `say` `title` the thread's name (`title`, null when empty). `usageLines` are the account's line, under a thread's composer (`place` `composer`) and in Settings, Bots (`place` `bots`), or null for no line: `profileRead` whether the bot's profile has been read, `plan` its plan, `windows` the bot's newest `usage` that carries a window, `cost` the thread's own newest `usage` that carries a cost (composer only), `apiSeen` whether any `usage` of that bot carried a cost, `now` epoch milliseconds; `<until>` is the core's `formatUntil` of `resetsAt - now`, a reset already passed leaves out its `↻`; for `say` `run` the epoch milliseconds of a scheduled run's start (`at`, a number: a `run` without one is drawn as an ordinary text) and for `say` `next` the bot's guess at the owner's next prompt (`next`, a non-empty string: the text has no `markdown`) and for `say` `image` the hex name of the line the image files belong to (`line`, a string: an image text without one is drawn as an unreadable row; it is an item of no thread, and its files, which the vector does not hold, are kept under the line); `kind` `none` is a text the app takes no session text from",
+  "version": 9,
+  "source": "steps D2, D3 and E1 designs (#73): D2 sections 3.1 and 3.2, D3 sections 3.2 and 3.3, E1 sections 3.1 and 3.2, E2 section 3.1, 2026-11-24; synthetic values. `content` is the JSON of a kind 1 message the session's bot writes; `reads` is what the app takes from it: for `say` `turn-end`, the word the bot writes for a work's end since version 7 (2026-12-14), and for `say` `footer`, the word an older bot wrote for the same message and which reads the same (the `footer` cases are reader cases: the bot writes none; `kind` `turn-end` is what the app's reader calls either word since version 8, where an earlier version said `footer`; since version 9 a `turn-end` with an empty `markdown` may carry `done`, an object with the work's `durationMs` when known, which the bot writes once when a work has ended: no line is drawn for it, and `done` is null when absent or not an object), the line under the reply (`duration`, null when `markdown` is empty), the session's line for the panel's header (`session`, null when absent or not a string) and the account's values (`usage`: `at`, the work's end, and `cost`, the session's estimated cost in US dollars, which the bot writes only for an account with no plan and a channel of the owner's alone; a `turn-end` carries no window since version 7, while the reader still takes `session` and `week`, which an older bot's `footer` writes, and `windows` of `usageLines` come from the account's usage of kind 18; null when absent or not of this shape); for `say` `title` the thread's name (`title`, null when empty). `usageLines` are the account's line, under a thread's composer (`place` `composer`) and in Settings, Bots (`place` `bots`), or null for no line: `profileRead` whether the bot's profile has been read, `plan` its plan, `windows` the bot's newest `usage` that carries a window, `cost` the thread's own newest `usage` that carries a cost (composer only), `apiSeen` whether any `usage` of that bot carried a cost, `now` epoch milliseconds; `<until>` is the core's `formatUntil` of `resetsAt - now`, a reset already passed leaves out its `↻`; for `say` `run` the epoch milliseconds of a scheduled run's start (`at`, a number: a `run` without one is drawn as an ordinary text) and for `say` `next` the bot's guess at the owner's next prompt (`next`, a non-empty string: the text has no `markdown`) and for `say` `image` the hex name of the line the image files belong to (`line`, a string: an image text without one is drawn as an unreadable row; it is an item of no thread, and its files, which the vector does not hold, are kept under the line); `kind` `none` is a text the app takes no session text from",
   "texts": [
     {
       "name": "work end with every part",
@@ -269,6 +269,72 @@
         "duration": "5s",
         "session": null,
         "usage": null
+      }
+    },
+    {
+      "name": "turn-end that says a work is done",
+      "content": {
+        "say": "turn-end",
+        "markdown": "",
+        "done": {
+          "durationMs": 252000
+        }
+      },
+      "reads": {
+        "kind": "turn-end",
+        "duration": null,
+        "session": null,
+        "usage": null,
+        "done": {
+          "durationMs": 252000
+        }
+      }
+    },
+    {
+      "name": "turn-end that says a work is done, its start unknown",
+      "content": {
+        "say": "turn-end",
+        "markdown": "",
+        "done": {}
+      },
+      "reads": {
+        "kind": "turn-end",
+        "duration": null,
+        "session": null,
+        "usage": null,
+        "done": {}
+      }
+    },
+    {
+      "name": "turn-end that says a work is done, with a length that is not a number",
+      "content": {
+        "say": "turn-end",
+        "markdown": "",
+        "done": {
+          "durationMs": "252000"
+        }
+      },
+      "reads": {
+        "kind": "turn-end",
+        "duration": null,
+        "session": null,
+        "usage": null,
+        "done": {}
+      }
+    },
+    {
+      "name": "turn-end whose done is not an object",
+      "content": {
+        "say": "turn-end",
+        "markdown": "",
+        "done": true
+      },
+      "reads": {
+        "kind": "turn-end",
+        "duration": null,
+        "session": null,
+        "usage": null,
+        "done": null
       }
     },
     {

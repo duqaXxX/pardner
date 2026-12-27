@@ -27,6 +27,10 @@ export interface PendingName {
   content: string;
   /** The first app's name asked at setup, dropped once the person has named themselves since (4.2). */
   setup: boolean;
+  /** A kind 16 set by a rename, whose push registration is not decided yet: the write puts in the one read back (push design 5). Without it, what `content` holds stands, none included. */
+  pushUndecided?: boolean | undefined;
+  /** A kind 17 the app wrote by itself, which the person never made: losing it raises no line (push design 6). */
+  unseen?: boolean | undefined;
 }
 
 /** The app outbox as the store keeps it: entry 0 of the channel being created, entry 0 of the person's space while it is made (a slot of its own, so it never blocks a new channel), each channel's items with their built bytes, and the faulted channels. */
@@ -119,7 +123,7 @@ function cleanDeletion(raw: Record<string, unknown>, channel: Bytes): OutboxItem
 /** The pending name a stored value holds, or `undefined` when it is not one; a kind 17 (sections design 3) or a kind 15 (person profile design 3) is kept when its content reads, so a name-only kind 15 stored before the profile is dropped (2.3). */
 function cleanName(raw: unknown): PendingName | undefined {
   if (!isRecord(raw)) return undefined;
-  const { kind, channel, name, content, setup } = raw;
+  const { kind, channel, name, content, setup, pushUndecided, unseen } = raw;
   const named = kind === KIND_CHANNEL_NAME;
   const arranged = kind === KIND_ARRANGEMENT;
   const ok =
@@ -141,6 +145,8 @@ function cleanName(raw: unknown): PendingName | undefined {
         name: name as Bytes,
         content,
         setup,
+        ...(kind === KIND_DEVICE_NAME && pushUndecided === true && { pushUndecided }),
+        ...(arranged && unseen === true && { unseen }),
       }
     : undefined;
 }
@@ -336,18 +342,20 @@ export class Outbox {
     this.#changed.set(idKey(channel), channel);
   }
 
-  /** A message of this device read back leaves its outbox (SD 5.6), by name; true when a pending name left with it. */
-  readBack(h: MessageHeader): boolean {
+  /** A message of this device read back leaves its outbox (SD 5.6), by name; the pending name that left with it, if one did. */
+  readBack(h: MessageHeader): PendingName | undefined {
     const held = this.#boxes.items(h.channel);
     const rest = readBack([...held], this.#self, h);
     if (rest.length !== held.length) this.put(h.channel, rest);
     // Cleared only by a message of this device under the pending message name, never by the name's value (names design 4.4).
     const names = this.#boxes.names;
-    if (!bytesEqual(h.sender, this.#self) || !names.some((n) => bytesEqual(n.name, h.name)))
-      return false;
+    const cleared = bytesEqual(h.sender, this.#self)
+      ? names.find((n) => bytesEqual(n.name, h.name))
+      : undefined;
+    if (!cleared) return undefined;
     this.#boxes.names = names.filter((n) => !bytesEqual(n.name, h.name));
     this.#dirty = true;
-    return true;
+    return cleared;
   }
 
   /**

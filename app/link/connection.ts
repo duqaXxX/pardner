@@ -22,6 +22,8 @@ import {
   type DeviceActError,
   type PageAnswer,
   type ProfileAnswer,
+  type PushRegistration,
+  type PushState,
   type SearchAnswer,
   type SearchCandidate,
   type SearchFilters,
@@ -51,7 +53,8 @@ export interface RelayEndpoint {
   pin: Bytes;
 }
 
-type Performed = "dial" | "send" | "close" | "wake" | "deliver" | "persist" | "write";
+type Performed =
+  "dial" | "send" | "close" | "wake" | "deliver" | "persist" | "write" | "device-name-answered";
 
 /**
  * What the connection tells its owner, in order: each dial and how it went, a run of the link's
@@ -173,6 +176,8 @@ export class RelayConnection {
   #pending = new Map<number, (code: number | "unanswered" | "ended") => void>();
   #fetches = new Map<number, Get>();
   #firstWrite: boolean | undefined; // whether the first outbox write of the call in hand was stored
+  /** The name that takes the push registration back, while the relay has not answered it. */
+  #withdrawal: { name?: Bytes; readonly done: (taken: boolean) => void } | undefined; // `name`: the message that takes it back, once queued
   #failed = false; // a call threw since this drain began
   #disarm: (() => void) | undefined; // set while the timer is armed
   #unwatch: (() => void) | undefined;
@@ -335,6 +340,56 @@ export class RelayConnection {
   /** Sets a name the person typed: kind 14 names the channel `target`, 16 this device; the person's is `setProfile`'s. */
   setName(kind: number, target: Bytes | undefined, text: string): Promise<Queued<SendError>> {
     return this.#queued((now) => this.#link.setName(kind, target, text, now));
+  }
+
+  /** What the link reads of the iPhone's notifications (`AppLink.pushState`): none until it is at rest. */
+  pushState(): Promise<PushState | undefined> {
+    return this.#call<PushState | undefined>(undefined, (answer) => answer(this.#link.pushState()));
+  }
+
+  /** Sets this device's push registration, or takes it back with `undefined` (kind 16, with the name it has). */
+  setPush(push: PushRegistration | undefined): Promise<Queued<SendError>> {
+    return this.#queued((now) => this.#link.setPush(push, now));
+  }
+
+  /**
+   * Takes the push registration back for a person being removed (iPhone push design 11.1): `true` once the relay accepted
+   * the name that holds none. While connected it waits for its turn: the reading to reach rest, a message of the space in
+   * flight to be answered. `false` as soon as the name cannot go on this connection (not connected, no key, a name refused,
+   * the space stuck or owing an epoch, nothing to take back), the connection drops or the relay answers otherwise. It has
+   * no time limit of its own: the link's patience bounds what it waits for.
+   */
+  withdrawPush(): Promise<boolean> {
+    return this.#call<boolean>(false, (answer) => {
+      this.#withdrawal = { done: answer }; // judged after this event, as after each one
+    });
+  }
+
+  /** The withdrawal in hand after an event: its name queued once the link says what it holds, given up once nothing moves. */
+  #withdraw(): void {
+    const withdrawal = this.#withdrawal;
+    if (!withdrawal) return;
+    // Nothing on its way, so no answer of the relay will come for it.
+    if (!this.#queueWithdrawal(withdrawal) || !this.#link.spaceMoving()) this.#withdrawn(false);
+  }
+
+  /** The name that takes the registration back, queued once: `false` when there is none to take back or it cannot be queued. */
+  #queueWithdrawal(withdrawal: { name?: Bytes }): boolean {
+    const state = withdrawal.name ? undefined : this.#link.pushState();
+    if (!state) return true; // queued already, or not told yet what the relay holds
+    // A pending name counts even when it holds none: its answer may have come already, or the registration before it
+    // was never read back. So the withdrawal always sends its own name, and waits for that one.
+    if (state.refused || (!state.pending && !state.registration)) return false;
+    const made = this.#link.setPush(undefined, this.#time());
+    if (typeof made === "string" || !this.#saved(made.effects)) return false;
+    withdrawal.name = made.name;
+    return true;
+  }
+
+  #withdrawn(taken: boolean): void {
+    const withdrawal = this.#withdrawal;
+    this.#withdrawal = undefined;
+    withdrawal?.done(taken);
   }
 
   /** Queues the person's change to their profile: its name, its icon or both. */
@@ -518,7 +573,9 @@ export class RelayConnection {
       if (!task) break;
       try {
         task.run();
+        if (!this.#final) this.#withdraw();
       } catch (error) {
+        this.#withdrawn(false); // the event threw: the connection is dropped, or ends
         if (error instanceof Fault) this.#fault(error.message);
         else this.#threw(this.#conn);
       }
@@ -552,6 +609,7 @@ export class RelayConnection {
     this.#sockets.clear();
     for (const answer of this.#pending.values()) answer("ended");
     this.#pending.clear();
+    this.#withdrawn(false);
     for (const get of this.#fetches.values()) get.answer({ is: "ended" });
     this.#fetches.clear();
     // Closed before the claim is given back, so no claim lands on a store about to close; the
@@ -637,6 +695,10 @@ export class RelayConnection {
         break;
       case "write":
         this.#written(fx.outbox);
+        break;
+      case "device-name-answered":
+        if (this.#withdrawal?.name && bytesEqual(this.#withdrawal.name, fx.name))
+          this.#withdrawn(fx.code === 0);
         break;
       case "blob": {
         const get = this.#fetches.get(fx.request);

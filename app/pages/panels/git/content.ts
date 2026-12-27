@@ -3,6 +3,8 @@
  * account in words and the view's groups of rows, with what a press on a row opens. No DOM. Titles, subjects, branches and names are
  * git's and the code host's text, as another device gives it.
  */
+
+import { showHidden, shown, shownInProse } from "../../../../src/notification/marks.ts";
 import type {
   GitCommit,
   GitItem,
@@ -12,7 +14,6 @@ import type {
 import { unhostedName } from "../../../../src/remote-url.ts";
 import { checksWords } from "../../../../src/values.ts";
 import { numberMark } from "../../../composer-rules.ts";
-import { showHidden, shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { endedWords, type Region } from "../../shared/reading/naming.ts";
 import { itemAddress } from "../github/item.ts";
 import {

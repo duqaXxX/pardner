@@ -2,7 +2,7 @@
  * What an empty field says: the placeholder of the place, and the bot's guess at
  * the next prompt in a session's thread. Pure: the words are text for the field's attributes, never markup.
  */
-import { shownInProse } from "../../shared/markdown/marks.ts";
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import { channelName, shownBot } from "../../shared/reading/naming.ts";
 import { availabilityOf, sessionBot } from "../model/availability.ts";
 import { botChoices } from "../model/bots.ts";

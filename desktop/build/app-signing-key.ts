@@ -18,6 +18,7 @@ import { createInterface } from "node:readline/promises";
 import { errorCode } from "../../src/values.ts";
 import { keyIdOf } from "../main/app-manifest.ts";
 import { promptHidden } from "./passphrase.ts";
+import type { Run } from "./release-tools.ts";
 
 export const DEFAULT_FOLDER = join(homedir(), ".config", "pardner-release");
 /** The Keychain item that holds the passphrase of the signing key. */
@@ -93,33 +94,57 @@ export type RunWithInput = (file: string, args: readonly string[], input: string
 // stored, since a passphrase quoted wrongly would be stored as another one.
 // `security -i` exits with the low byte of the inner command's status: -25308, errSecInteractionNotAllowed, is 36 (`security error -25308`, 2026-12-13).
 const INTERACTION_NOT_ALLOWED = 36;
-// The command that stores the passphrase by hand: it asks for the value, which stays out of the command line.
-const BY_HAND = `\`security add-generic-password -a pardner-release -s ${KEYCHAIN_ITEM} -U -w\` (it asks for the value, which stays out of the command line)`;
+/** The Keychain item a secret of the release goes into, and the word the messages call the secret. */
+export interface KeychainSecret {
+  readonly item: string;
+  readonly what: string;
+  /** For a secret its script encodes: what to do instead of typing it by hand, which would keep a value nothing reads. */
+  readonly again?: string;
+}
+const PASSPHRASE: KeychainSecret = { item: KEYCHAIN_ITEM, what: "passphrase" };
+// The command that stores a secret by hand: it asks for the value, which stays out of the command line.
+const byHand = (item: string) =>
+  `\`security add-generic-password -a pardner-release -s ${item} -U -w\` (it asks for the value, which stays out of the command line)`;
 const KEYCHAIN_SAFE = /^[A-Za-z0-9._~+/=:@%^,-]+$/;
 
 /**
- * Stores `passphrase` in the Keychain item `KEYCHAIN_ITEM`, replacing a value there, through `security -i` with the command on
- * stdin. Throws, never naming the passphrase, for one with a character `security -i` could read differently, or when `security` fails.
+ * Stores `secret` in a Keychain item (by default the passphrase's), replacing a value there, through `security -i` with the
+ * command on stdin. Throws, never naming the secret, for one with a character `security -i` could read differently, or when
+ * `security` fails.
  */
 export function storeInKeychain(
-  passphrase: string,
+  secret: string,
   run: RunWithInput = (file, args, input) =>
     spawnSync(file, args, { input, stdio: ["pipe", "ignore", "ignore"] }).status ?? 1,
+  { item, what, again }: KeychainSecret = PASSPHRASE,
 ): void {
-  if (!KEYCHAIN_SAFE.test(passphrase))
+  if (!KEYCHAIN_SAFE.test(secret))
     throw new Error(
-      `the passphrase has a character the Keychain command cannot carry safely: store it by hand, with ${BY_HAND}`,
+      `the ${what} has a character the Keychain command cannot carry safely: ${again ?? `store it by hand, with ${byHand(item)}`}`,
     );
   const code = run(
     "/usr/bin/security",
     ["-i"],
-    `add-generic-password -a pardner-release -s ${KEYCHAIN_ITEM} -w ${passphrase} -U\n`,
+    `add-generic-password -a pardner-release -s ${item} -w ${secret} -U\n`,
   );
   if (code === INTERACTION_NOT_ALLOWED)
     throw new Error(
-      `security could not store the Keychain item (exit ${code}: errSecInteractionNotAllowed): this session cannot show or unlock the Keychain, as an SSH session cannot; unlock it with \`security unlock-keychain\` or run this in Terminal on the Mac's own screen, then store the passphrase by hand, with ${BY_HAND}`,
+      `security could not store the Keychain item (exit ${code}: errSecInteractionNotAllowed): this session cannot show or unlock the Keychain, as an SSH session cannot; unlock it with \`security unlock-keychain\` or run this in Terminal on the Mac's own screen, then ${again ?? `store the ${what} by hand, with ${byHand(item)}`}`,
     );
   if (code !== 0) throw new Error(`security could not store the Keychain item (exit ${code})`);
+}
+
+/**
+ * Reads a Keychain item: `security`'s exit code, and the value without the newline it is printed with. The caller puts the
+ * value in no argument, log line or message.
+ */
+export function readKeychain(
+  run: Run,
+  root: string,
+  item: string,
+): { code: number; value: string } {
+  const read = run("/usr/bin/security", ["find-generic-password", "-s", item, "-w"], root);
+  return { code: read.code, value: read.stdout.replace(/\n$/, "") };
 }
 
 if (import.meta.main) {

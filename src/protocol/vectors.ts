@@ -88,6 +88,7 @@ import {
   readName,
   readPersonProfile,
   readProfile,
+  readPush,
 } from "./profile.ts";
 import {
   checkHead,
@@ -101,6 +102,15 @@ import {
   type ProofKind,
   runningHash,
 } from "./proofs.ts";
+import {
+  decodePushNote,
+  encodePushNote,
+  fitPushNote,
+  openPush,
+  type PushRegistration,
+  pushRegistrationJson,
+  readPushRegistration,
+} from "./push.ts";
 import { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
 import { readReplyHost } from "./reply-host.ts";
 import type { Result } from "./result.ts";
@@ -544,11 +554,12 @@ const epochOf = (j: EpochJson): EpochEntry => ({
 });
 
 /** What `open` gives when the private key `sk` is imported under a name, which is dropped after it. */
-function opening(
+function opening<T>(
   p: Platform,
   importKey: ImportKey | undefined,
   sk: string | undefined,
-  open: (name: string) => Result<Bytes>,
+  open: (name: string) => Result<T>,
+  render: (value: T) => string,
 ): string {
   if (!importKey || sk === undefined)
     throw new TypeError("a seal needs its private key and an import function");
@@ -556,7 +567,7 @@ function opening(
     throw new TypeError("the private key does not import");
   try {
     const opened = open("vector.receive");
-    return opened.ok ? toHex(opened.value) : `error:${opened.error}`;
+    return opened.ok ? render(opened.value) : `error:${opened.error}`;
   } finally {
     p.deleteKey("vector.receive");
   }
@@ -598,8 +609,12 @@ function epochEntry(
   if (written !== c.bytes || toHex(encodeEpochEntry(verdict.value.entry)) !== c.bytes)
     return "differs";
   for (const o of c.opens ?? []) {
-    const got = opening(p, importKey, o.sk, (name) =>
-      openEpochSeal(p, name, verdict.value, fromHex(o.recipient)),
+    const got = opening(
+      p,
+      importKey,
+      o.sk,
+      (name) => openEpochSeal(p, name, verdict.value, fromHex(o.recipient)),
+      toHex,
     );
     if (got !== (o.fails === undefined ? o.k : `error:${o.fails}`))
       return `the seal of ${o.recipient} opens otherwise`; // never `got`: it may be a key
@@ -622,8 +637,12 @@ function historySeal(
   if (!verdict.ok)
     return verdict.rule === "decode" ? "error:decode" : `error:check:${verdict.rule}`;
   if (toHex(encodeHistorySeal(verdict.value)) !== c.bytes) return "differs";
-  return opening(p, importKey, c.sk, (name) =>
-    openHistorySeal(p, name, devices, fromHex(c.bytes), fromHex(c.signature), logged),
+  return opening(
+    p,
+    importKey,
+    c.sk,
+    (name) => openHistorySeal(p, name, devices, fromHex(c.bytes), fromHex(c.signature), logged),
+    toHex,
   );
 }
 
@@ -860,10 +879,13 @@ function messageCase(p: Platform, file: VectorFile, c: Case): string {
   }
 }
 
-/** A proof, head or frame as a vector writes it: bytes in hex, so every string but a `kind`, a `type`, a `scope` or a `version` is bytes. */
+/** A proof, head or frame as a vector writes it: bytes in hex, so every string but a `kind`, a `type`, a `scope`, a `version`, an `environment` or a `topic` is bytes. */
 const fromJson = (value: unknown): unknown =>
   JSON.parse(JSON.stringify(value), (k, v) =>
-    typeof v === "string" && !["kind", "type", "scope", "version"].includes(k) ? fromHex(v) : v,
+    typeof v === "string" &&
+    !["kind", "type", "scope", "version", "environment", "topic"].includes(k)
+      ? fromHex(v)
+      : v,
   );
 const toJson = (value: unknown): string =>
   JSON.stringify(value, (_k, v) => (isBytes(v) ? toHex(v) : v));
@@ -1031,6 +1053,73 @@ function nameCase(c: Case): string {
   }
 }
 
+/** The `inputs` of a `push.json` draft: ids in hex, its texts as they are. */
+interface DraftJson {
+  channel: string;
+  thread: { device: string; name: string };
+  request?: string;
+  title: string;
+  chip: string;
+  body: string;
+}
+
+const registrationJson = (r: PushRegistration | undefined): string =>
+  r ? JSON.stringify(pushRegistrationJson(r)) : "none";
+
+/**
+ * A `push.json` case: `push-read` reads the registration of the name message `c.text` and writes it, or "none"; `push-encode`
+ * writes the name `c.text` of kind `c.kind` with the registration of `c.inputs` and the key `c.public`; `push-shown` hands `c.values` to a `Names` (as
+ * `name-shown` does) and writes the registration of "<space>:<device>"; `push-note` reads a note's plaintext and writes it back;
+ * `push-fit` writes the plaintext of the note fitted to the draft `c.inputs`; `push-envelope` opens an envelope with the phone's
+ * private key, its id `c.id` and the bot it knows (id `c.input`, signing key `c.public`).
+ */
+function pushCase(p: Platform, c: Case, importKey: ImportKey | undefined): string {
+  switch (c.op) {
+    case "push-read":
+      return registrationJson(readPush(c.text ?? ""));
+    case "push-encode": {
+      // `readPushRegistration` reads the hex; a value it would not read goes to the writer as it is, to be refused there.
+      const registration = c.inputs && { ...c.inputs, key: c.public };
+      const push =
+        readPushRegistration(registration) ??
+        (registration as unknown as PushRegistration | undefined);
+      return encodeName(c.kind ?? 0, c.text ?? "", push);
+    }
+    case "push-shown": {
+      const [space, device] = (c.text ?? "").split(":");
+      return registrationJson(namesFrom(c).push(fromHex(space), fromHex(device)));
+    }
+    case "push-note":
+      return structure(
+        c,
+        (b) => decodePushNote(p, b),
+        (note) => encodePushNote(p, note),
+        (note) => toJson(note),
+      );
+    case "push-fit": {
+      const j = c.inputs as unknown as DraftJson;
+      const draft = {
+        ...j,
+        channel: fromHex(j.channel),
+        thread: { device: fromHex(j.thread.device), name: fromHex(j.thread.name) },
+        request: maybe(j.request),
+      };
+      return toHex(encodePushNote(p, fitPushNote(p, draft)));
+    }
+    default:
+      return opening(
+        p,
+        importKey,
+        c.sk,
+        (name) => {
+          const bot = { id: given(c.input), signing: given(c.public) };
+          return openPush(p, name, given(c.id), bot, given(c.bytes));
+        },
+        toJson,
+      );
+  }
+}
+
 /**
  * An `arrangement.json` case: `arrangement-read` reads `c.text` and writes it back; `arrangement-encode` writes `c.inputs`;
  * `arrangement-shown` hands `c.values` (as `name-shown` does) to a `Names` and walks the space `c.text`: the outcome of each
@@ -1163,6 +1252,13 @@ function outcome(
     case "person-encode":
     case "person-shown":
       return personCase(c);
+    case "push-read":
+    case "push-encode":
+    case "push-shown":
+    case "push-note":
+    case "push-fit":
+    case "push-envelope":
+      return pushCase(p, c, importKey);
     case "blob-open": {
       const opened = openBlob(p, given(c.id), key, input);
       return opened.ok ? toHex(opened.value) : `error:${opened.error}`;
@@ -1352,6 +1448,7 @@ const STRUCTURES = [
   "deletion",
   "person",
   "field",
+  "push",
   "reply-host",
 ];
 

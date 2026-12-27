@@ -2,6 +2,11 @@
 
 Back to [Setup](../setup.md).
 
+The sections of this page:
+
+- [A relay on this Mac](#a-relay-on-this-mac)
+- [Notifications on the iPhone](#notifications-on-the-iphone)
+
 ## A relay on this Mac
 
 Skip this part when someone else runs your relay: you need only its three values (Part 1). A relay
@@ -106,3 +111,48 @@ not trust: the pane's state says `Not connected` (or `Other relay key`), and Cha
 The person id (`RELAY_OWNER`) comes from a device, not from the relay. No device can pair until the
 app does: [Installing the app](installing-the-app.md) installs it from a release, or it is built from
 source ([CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-app)).
+
+## Notifications on the iPhone
+
+A relay can send an iPhone's notifications through Apple's push service (APNs). The bot asks it to
+for each phone that registered, which the iPhone app does once you allow its notifications.
+
+It needs an iPhone app built with your own Apple Developer account and your own bundle identifier,
+and an APNs authentication key of that account (a `.p8` file, made on developer.apple.com under
+Keys). An app built by somebody else gets no notification from your relay. Apple has two services,
+each with its own key: `sandbox` for an app run from Xcode, `production` for a release or
+TestFlight build.
+
+Store the key of each environment you use:
+
+```bash
+pardner relay push-key --environment production --key <the key's file> \
+  --key-id <key id> --team-id <team id> --topic <bundle identifier>
+```
+
+The key id and the team id are the 10 characters Apple shows for the key and for the account, and
+the topic is the app's bundle identifier. Add `--instance <name>` for a named relay. The command
+prints `the production APNs key is stored for <bundle identifier>` and keeps a copy in the relay's
+folder, `apns-production.json` or `apns-sandbox.json`, with mode `0600`. The folder is already out
+of Time Machine backups. The relay reads the copy at each notification, so a running relay needs no
+restart, and it does not read your file again. Apple lets a key be downloaded once: keep the file
+where you keep secrets, or delete it and make a new key when you need one.
+
+Running the command again for an environment replaces its key. To stop sending, delete both of
+that environment's files from the relay's folder: `apns-<environment>.json`, and
+`apns-<environment>.json.tmp`, which is there only when a `push-key` was stopped midway and holds
+the key too.
+
+With a key stored, the relay connects out to `api.sandbox.push.apple.com` or
+`api.push.apple.com` on port 443; without one it makes no connection of its own and answers a bot
+that no key is configured. It takes 30 notifications a minute from each bot and sends each once:
+one that fails is not sent again. A call to Apple is given up after 10 seconds. The alert Apple
+receives is fixed (`Pardner`, `Something is waiting`) around content encrypted for the phone, which
+neither the relay nor Apple can read. The relay keeps nothing about a phone. It does learn which
+bot sent a notification to which device token, when and of what size, and Apple learns the token,
+the time and the size.
+
+The relay's log has one line per notification, with the outcome and Apple's reason:
+`push production: ok`, `dead (410 Unregistered)` when Apple no longer knows the phone's token,
+`failed (403 InvalidProviderToken)` or another refusal of Apple's, `failed (timeout)`, or
+`off (no key)`. Notifications past the 30 a minute are counted in one line a minute.

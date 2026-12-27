@@ -1,7 +1,8 @@
 /** The step a thread's session runs now, as the desktop's status row says it (#618, decision 15). */
-import { oneLine, runningLine, runningTurnStart } from "../requests/board/rows.ts";
+import { shown } from "../../../src/notification/marks.ts";
+import { oneLine } from "../../../src/notification/request-detail.ts";
+import { runningLine, runningTurnStart } from "../requests/board/rows.ts";
 import { lastPart } from "../shared/files/rules.ts";
-import { shown } from "../shared/markdown/marks.ts";
 import type { LineFields } from "../shared/reading/message.ts";
 import type { Thread } from "../shared/reading/thread.ts";
 import { headText, lineForm, shownTitle } from "../shared/rows/line.ts";

@@ -46,9 +46,9 @@ export interface Session {
 }
 
 /** TCP keepalive of a proven socket: the first probe after 30 s of silence, then every 10 s, three unanswered close it (Node 26.5.1 `socket.setKeepAlive`, four arguments). */
-const KEEPALIVE_IDLE_MS = 30_000;
-const KEEPALIVE_INTERVAL_MS = 10_000;
-const KEEPALIVE_COUNT = 3;
+export const KEEPALIVE_IDLE_MS = 30_000;
+export const KEEPALIVE_INTERVAL_MS = 10_000;
+export const KEEPALIVE_COUNT = 3;
 
 /** Node's types ask for a context; an empty one is none in TLS 1.3 (RFC 8446, 7.5). */
 const NO_CONTEXT = Buffer.alloc(0);

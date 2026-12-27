@@ -2,7 +2,7 @@
  * What the owner chose on a card and how its answer is going, the entry the answer store keeps by channel and request; and the rules of the
  * choices (a question's). All pure: each change makes a new value.
  */
-import type { RequestQuestion } from "../../shared/reading/owner-request.ts";
+import type { RequestQuestion } from "../../../../src/notification/owner-request.ts";
 import { trimmed } from "./text.ts";
 
 /** The picked labels of one question and what was typed as another answer. */

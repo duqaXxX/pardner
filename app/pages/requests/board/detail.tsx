@@ -4,7 +4,7 @@
  * page as React children.
  */
 import { type CSSProperties, Fragment } from "react";
-import { type Detail, detailParts } from "./rows.ts";
+import { type Detail, detailParts } from "../../../../src/notification/request-detail.ts";
 
 /** The parts of `detail` in the order they are read. */
 export function DetailWords({ detail, block }: { detail: Detail; block: string }) {

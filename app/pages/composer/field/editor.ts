@@ -4,8 +4,8 @@
  * plain functions the events use (which key the card is asked about, which clipboard part wins, where a drop lands). The page's
  * events and the DOM are `input.ts`; this file is tested in Node with a fake event source.
  */
+import { exceedsLimit, showHidden } from "../../../../src/notification/marks.ts";
 import { chorded } from "../../shared/chorded.ts";
-import { exceedsLimit, showHidden } from "../../shared/markdown/marks.ts";
 import {
   ATOM,
   type Caret,

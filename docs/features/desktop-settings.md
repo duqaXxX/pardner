@@ -10,7 +10,7 @@ The functions of this page:
 
 - [The Electron app's Settings window lists its seven panes at the left](#the-electron-apps-settings-window-lists-its-seven-panes-at-the-left)
 - [The Electron app's General pane sets how the app looks, whether it starts at login and whether it asks before a send](#the-electron-apps-general-pane-sets-how-the-app-looks-whether-it-starts-at-login-and-whether-it-asks-before-a-send)
-- [The Electron app's Notifications pane keeps which notifications this Mac wants](#the-electron-apps-notifications-pane-keeps-which-notifications-this-mac-wants)
+- [The Electron app's Notifications pane holds your choices for all your devices](#the-electron-apps-notifications-pane-holds-your-choices-for-all-your-devices)
 - [The Electron app's Relay pane shows the relay, changes its address and offers to pair again](#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again)
 - [The Electron app's Profile pane keeps your picture, your name and your id](#the-electron-apps-profile-pane-keeps-your-picture-your-name-and-your-id)
 - [The Electron app's Edit bot form sets a bot's picture, name and description, which the bot stores](#the-electron-apps-edit-bot-form-sets-a-bots-picture-name-and-description-which-the-bot-stores)
@@ -73,20 +73,39 @@ the row. A change that lost to one made at the same time on another device leave
 `A change was not applied: another device changed your sections or settings first.`, until your next change to the
 sections or to this row.
 
-## The Electron app's Notifications pane keeps which notifications this Mac wants
+## The Electron app's Notifications pane holds your choices for all your devices
 
-- Test suite: `test/desktop/settings/general.window.ts`, `test/desktop/settings/about.window.ts`, `test/desktop/prefs.test.ts`
+- Test suite: `test/desktop/settings/general.window.ts`, `test/desktop/settings/about.window.ts`, `test/desktop/prefs.test.ts`, `test/desktop/menu-panel/engine.test.ts`, `test/desktop/versions.test.ts`, `test/protocol/arrangement.test.ts`, `test/protocol/app-link.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
 
 ### Details
 
-`Notifications`, `Waiting for you`, `Work done`, `Checks done` and `Updates` are each `Yes` or `No`, `Yes` by default,
-stored on this Mac. `Checks done` says whether the [end of a thread's checks](desktop-system.md#the-electron-app-notifies-the-end-of-a-threads-checks) is notified.
-The last four are off while `Notifications` is `No`. `Updates` says whether the [notification of a newer version](desktop-system.md#the-electron-app-notifies-a-newer-version-once-for-each-new-one) is shown. They say which
-[notifications](desktop-system.md#the-electron-app-notifies-a-request-that-waits-and-work-that-has-ended) are
-shown. When macOS refused the last one, a line under `Notifications` says
+`Notifications`, `Waiting for you`, `Work done`, `Checks done` and `Updates` are each `Yes` or `No`, `Yes` by default.
+The last four are off while `Notifications` is `No`. `Updates` says whether the
+[notification of a newer version](desktop-system.md#the-electron-app-notifies-a-newer-version-once-for-each-new-one) is shown,
+on this Mac alone. The other four say which notifications are shown, of
+[a request and of work done](desktop-system.md#the-electron-app-notifies-a-request-that-waits-and-work-that-has-ended) and of
+[the end of a thread's checks](desktop-system.md#the-electron-app-notifies-the-end-of-a-threads-checks), and they are the same
+on all your devices: `All but Updates apply to all your devices.` stands under the title.
+To silence one device alone, use the notification settings of macOS or iOS.
+
+Like the [question before a send](#the-electron-apps-general-pane-sets-how-the-app-looks-whether-it-starts-at-login-and-whether-it-asks-before-a-send), the four choices
+are kept with your sidebar's sections, which the relay carries to your devices, and the Mac app is the one place that
+changes them. They take no press while this Mac is not paired, not connected or has not read your settings on the
+connection, and the pane says `Reading your settings…`, or
+`Your settings from your other devices are still being read.` under its rows. A change that lost to one made at the
+same time on another device says so there, as on General.
+
+This Mac keeps its own copy of each choice too. It goes by the shared choice it last read, and by its own copy where
+none was ever made or while a newer one from another device cannot be read yet. A choice you had turned off before the
+choices were shared stays off: once it has read your settings, a Mac writes `No` for each one it holds off and nobody
+has chosen for all devices yet. It never writes a `Yes` you did not choose. That write is not a change of yours, so it
+neither shows nor clears the line about a change that was not applied. If you turned a choice on from one Mac, the
+others follow it. A Mac with an older app keeps what a newer one wrote and goes by its own settings alone.
+
+When macOS refused the last notification, a line under `Notifications` says
 `macOS does not allow notifications from Pardner: System Settings, Notifications.`; the pane reads this when it shows
 and when its window takes the focus again, so no line shows before a first notification was tried.
 

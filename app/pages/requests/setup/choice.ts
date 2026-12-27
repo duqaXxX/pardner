@@ -2,7 +2,7 @@
  * What the set-up window and the message window read and decide alike: the bot the window is for, what the pickers draw and what a
  * pick makes of the choice. Pure.
  */
-import { shownInProse } from "../../shared/markdown/marks.ts";
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import { activeBot } from "../../shared/presence.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { botName, shownBot } from "../../shared/reading/naming.ts";

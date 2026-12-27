@@ -126,6 +126,25 @@ export default async function (running: Running) {
       },
     ),
   };
+  // A key of the owner in a page of the app ends a lock whose end macOS did not announce; one a script makes does not.
+  await turned();
+  powerMonitor.emit("lock-screen");
+  // The keys the main process hears of the page, which alone reach the lock: a script's DOM event is none of them.
+  const typed: string[] = [];
+  const released = new Promise<void>((resolve) => {
+    running.window.webContents.on("input-event", (_event, { type }) => {
+      if (/key|char/i.test(type)) typed.push(type);
+      if (type === "keyUp") resolve();
+    });
+  });
+  await page(
+    running.window,
+    "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })); 0",
+  );
+  for (const type of ["keyDown", "keyUp"] as const)
+    running.window.webContents.sendInputEvent({ type, keyCode: "Shift" });
+  await released;
+  const keys = [...typed];
   await turned();
   await tell("waiting", 3);
 
@@ -329,6 +348,7 @@ export default async function (running: Running) {
     dark,
     unsaid,
     turns,
+    keys,
     system,
     lightAgain,
     toggles,

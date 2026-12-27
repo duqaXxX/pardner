@@ -84,6 +84,7 @@ import type {
 } from "../../chat/seam.ts";
 import { blank, strip } from "../../text.ts";
 import { errorName } from "../../values.ts";
+import { commandWord, settingWord } from "../commands.ts";
 import type { Pending } from "../hold.ts";
 import { versionedName } from "../models.ts";
 import { resolvePath } from "../paths.ts";
@@ -201,12 +202,16 @@ export class ThreadSession {
   // A prompt that could not start wrote no work, and is never named here.
   private turnEndOwedTo: Reply | null = null;
   // When the work now going began, on the `now` clock: the owner's prompt, or the first turn the
-  // agent opened by itself. The turn-end message of the session's end takes it (`takeWork`). Memory only.
+  // agent opened by itself. The session's end takes it (`takeWork`). Memory only.
   private workStartedAt: number | null = null;
-  // The work a turn-end message was read with and has not yet landed under its reply. The sink keeps the
-  // first line it is given, but an abort during the read leaves it none: the forced end that
-  // follows reads the turn-end message again and must say the same duration and end time.
+  // The work the session's end took, while no turn-end message of it has landed under its reply.
+  // The sink keeps the first line it is given, but an abort during the read leaves it none: the
+  // forced end that follows reads the turn-end message again and must say the same duration and
+  // end time.
   private workOwed: TurnEndFields["work"] = null;
+  // A prompt of the owner's is in the work now going and its end is not told yet
+  // (`ThreadChat.workEnded`). The owner ending the work takes it back.
+  private endOwed = false;
   private client: AgentSession | null = null;
   private reader: Task | null = null;
   private worker: Task | null = null;
@@ -619,6 +624,15 @@ export class ThreadSession {
     );
   }
 
+  /** The prompt asks no work of the agent: an upkeep command of its, or one that sets the session. */
+  private endsNoWork(prompt: Turn["prompt"]): boolean {
+    if (!this.isCommand(prompt)) return false;
+    const { words } = this.deps.agent;
+    const typed = commandWord(strip(prompt as string).slice(words.commandPrefix.length));
+    const word = typed.toLowerCase();
+    return words.upkeep.includes(word) || settingWord(word, words) !== null;
+  }
+
   /** Whether the chat shows a status on the thread's root (`rootStatus`). */
   private get reacts(): boolean {
     return this.deps.chat.capabilities.rootStatus;
@@ -985,11 +999,13 @@ export class ThreadSession {
    * Undo `holdStart`. `continued`: Continue was chosen, so the status is left alone (the
    * `submit()` right after this returns reacts ⏳ on its own); otherwise (Cancel, `/stop`, a
    * drain) the root reflects the session's live state now, not a snapshot from when the hold
-   * started (a report turn during the hold can have changed it in the meantime).
+   * started (a report turn during the hold can have changed it in the meantime). `gone`: the held
+   * message or its thread was deleted, the owner's act, so no end of work is told him.
    */
-  async holdEnd(options: { readonly continued: boolean }): Promise<void> {
+  async holdEnd(options: { readonly continued: boolean; readonly gone?: boolean }): Promise<void> {
     this.requests.release();
     this.idleTimerCheck();
+    if (options.gone) this.endOwed = false;
     if (!options.continued) await this.reactAfterHold();
   }
 
@@ -1009,8 +1025,11 @@ export class ThreadSession {
       return;
     }
     // A status he was told of already, or one that ends with his own click: he is not told.
-    if (this.errorStanding) this.react("error", { byOwner: true });
-    else if (this.idle) await this.reactDoneIfIdle(undefined, { byOwner: true });
+    if (this.errorStanding) {
+      this.react("error", { byOwner: true });
+      // An error that came under the hold could not end the work, and nothing else looks again.
+      this.tellWorkEnded();
+    } else if (this.idle) await this.reactDoneIfIdle(undefined, { byOwner: true });
     else this.reactWaitingOrWorking();
   }
 
@@ -1101,6 +1120,43 @@ export class ThreadSession {
       for (const turn of turns) turn.end();
       this.showThreadStatus();
     }
+    // With nothing else running, no other end follows.
+    if (options.error) this.tellWorkEnded();
+  }
+
+  /**
+   * A prompt that failed before it could be queued (the agent did not start): its work ends on
+   * the error line the thread got. `prompt` is what would have been sent.
+   */
+  promptFailed(prompt: PromptContent): void {
+    // A prompt that asks no work owes no end of its own; one owed before it may still be told.
+    if (!this.endsNoWork(prompt)) this.endOwed = true;
+    this.tellWorkEnded();
+  }
+
+  /**
+   * Tells the chat the work has ended, once, when the session has nothing left to run, and takes
+   * the work then, told or not: the next one is timed from its own start.
+   */
+  private tellWorkEnded(): void {
+    if (!this.sessionEnded()) return;
+    // `endWork` reads the start before `takeWork` clears it.
+    if (this.endOwed) void this.endWork();
+    this.takeWork();
+  }
+
+  /**
+   * Told in the check phase after this one: a turn's `done` wakes its waiters there (`Event.set`,
+   * queued first), so the chat has each prompt's `handled` before it is told the work ended. An app
+   * that reads no mark takes the turn-end message that follows the answer for that end.
+   */
+  private endWork(): Promise<void> {
+    this.endOwed = false;
+    const started = this.workStartedAt;
+    const durationMs = started === null ? null : Math.max(0, this.now() - started);
+    return new Promise((resolve) => {
+      setImmediate(() => resolve(this.thread.workEnded?.(durationMs)));
+    });
   }
 
   /** End note: the agent took `count` prompts into the turn, and the reply answers them. */
@@ -1149,6 +1205,9 @@ export class ThreadSession {
     if (this.closedFlag) throw new SessionClosed();
     this.workStartedAt ??= this.now();
     this.submitted = true;
+    // A restart's prompt counts from its turn (`startTurn`): one that never runs leaves the work
+    // cut, and ends none.
+    if (own?.restart === undefined && !this.endsNoWork(prompt)) this.endOwed = true;
     // (sync) from here to the end: the prompt is queued in the same step it arrived in, ahead of
     // whatever the reader had not read yet, and the worker made and the idle timer read with
     // nothing in between.
@@ -1277,6 +1336,7 @@ export class ThreadSession {
         }
       }
       await this.failQueued(texts.named(texts.SESSION_GONE, this.names));
+      this.tellWorkEnded();
       await this.marks.dropMark();
       throw new SessionGone(this.names, { cause: error });
     }
@@ -1887,6 +1947,8 @@ export class ThreadSession {
     // (sync) With no hold open, nothing waits between the call and the lines below.
     const hold = this.deps.holds.cancel(this.channelId, this.threadId);
     const { caught, queued } = this.prompts.catchUnsent();
+    // Stopped work is the owner's act: its end is not told him, here or at a later check.
+    if (hold !== null || caught !== null || queued.length > 0) this.endOwed = false;
     // With a turn in hand the worker names the queued ones with it; with none they are dropped here.
     const dropping = caught === null ? this.dropStopped(queued) : Promise.resolve();
     let stopped: boolean | null;
@@ -1928,6 +1990,7 @@ export class ThreadSession {
     // after an interrupted turn's result (recorded 2026-10-14), and no recording holds what it
     // says after a task stopped with no turn running. Its next word counts again.
     this.agentState = null;
+    this.endOwed = false;
     this.showThreadStatus();
     // Only background tasks, or the report of one, are left. Stopping them one by one makes the
     // agent open a turn of its own to react 1-2 s later and carry on; closing its
@@ -2020,6 +2083,7 @@ export class ThreadSession {
         // The move goes on; the owner is told when the chat takes the line.
       }
     }
+    this.endOwed = false; // the owner ends the work, one a hold kept untold included
     const removal = this.cancelHold();
     if (removal !== null) await removal;
     // Work on its way to the agent is work to cut too: a turn taken or queued, a start in
@@ -2049,6 +2113,7 @@ export class ThreadSession {
     // A turn that started while the idle path waited for the lock is cut too, and said so.
     const cut = this.busy;
     this.agentState = null;
+    this.endOwed = false;
     const requests = this.requests.requestMessages();
     try {
       await this.endProcessThenSettle(requests, { awaitExit: false, tellPlanLoss: true });
@@ -2088,6 +2153,7 @@ export class ThreadSession {
     // Set once the `finally` below has taken the stop's read back: an answer after it would stay
     // and win over a newer one.
     let over = false;
+    this.endOwed = false; // the owner ends the work
     try {
       this.reports.markStopped(tasks);
       // The turn-end message the stop draws names the model and the context. The read starts while the
@@ -2451,6 +2517,9 @@ export class ThreadSession {
     const resumes = !forgotten && !silent && this.marks.goesOn;
     if (resumes) this.cutProcessEnded = new Event();
     this.closedFlag = true;
+    // A deletion, or a stop that closes, is the owner's act; work a restart takes up again has
+    // not ended.
+    if (silent || forgotten || resumes) this.endOwed = false;
     // In the same step: from here a held window looks up the next session's runs, or none, and
     // asks these no more how a run ended.
     this.agentRuns.endAll();
@@ -2542,6 +2611,8 @@ export class ThreadSession {
           await this.thread.showStatus?.("working");
         } else await this.thread.settleStatus?.();
       }
+      // Whatever this close cut is over, a reply that never landed included.
+      if (this.endOwed) await this.endWork();
       // Crash repair: a graceful close is not what repair is for, whatever is
       // still live in the chat when it ends, so this thread's fields end up empty either way.
       // Best-effort: a failed write here must never skip `doneClosing`/`onClosed`.
@@ -3460,7 +3531,10 @@ export class ThreadSession {
     // one that asked for an approval left the root at work, which its end settles.
     const ownerTurn = !active.run || active.taken.length > 0;
     const moved = this.lastStatus === "working" || this.lastStatus === "waiting";
-    return ownerTurn || moved ? this.reactDoneIfIdle(signal) : null;
+    if (ownerTurn || moved) return this.reactDoneIfIdle(signal);
+    // A prompt that failed while the run went on left its end owed, and nothing else looks again.
+    this.tellWorkEnded();
+    return null;
   }
 
   /**
@@ -3618,13 +3692,10 @@ export class ThreadSession {
     signal?: AbortSignal,
     options: { readonly live?: boolean } = {},
   ): Promise<void> {
+    // Whether a turn-end message is drawn or not: the work is over all the same.
+    this.tellWorkEnded();
     const reply = this.turnEndOwedTo;
-    if (reply === null) {
-      // No turn-end message to draw, but the work is over all the same: a stale start must not leak into
-      // the next turn-end message.
-      if (this.sessionEnded()) this.workStartedAt = null;
-      return;
-    }
+    if (reply === null) return;
     if (!this.sessionEnded()) {
       this.meter.keepContext();
       return;
@@ -3880,6 +3951,10 @@ export class ThreadSession {
     const behind: Turn[] = [];
     const replayed = this.announced.some((announced) => this.prompts.sent.includes(announced));
     const turn = run ? null : this.whoseTurn(worded, behind, cutShaped);
+    // A prompt sent behind a stop runs as a turn of its own: its work is told. The turn the stop
+    // cut is not.
+    const cutByStop = this.stopInGap || this.stopAtBoundary;
+    if (turn !== null && !cutByStop && !this.endsNoWork(turn.prompt)) this.endOwed = true;
     // An agent that takes no prompt into a running turn is sent the next one once this turn has
     // ended: `work` waits for it, as it does for a report turn that was expected.
     this.reports.turnStarts(turn === null && !this.deps.agent.capabilities.promptDuringTurn);
@@ -4125,6 +4200,8 @@ export class ThreadSession {
       // A turn that did not end well is no ground to wait for a report under its reply.
       if (result.ending !== "done") this.reports.dropUnfolded();
       this.marks.noteLoggedOut(active, result);
+      // Its mark given back, the work goes on at the next start.
+      if (active.turn?.restart?.loggedOut === true) this.endOwed = false;
       this.interrupting = false; // this turn's own tail, whichever way it ended
       if (released.length > 0) {
         this.noteTaken(released);

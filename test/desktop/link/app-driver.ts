@@ -73,8 +73,8 @@ export function openApp(t: TestContext, userData?: string) {
     notices: () => send<Notices>("notices"),
     /** The text of the menu bar's hidden panel, empty until its page has loaded. */
     panel: () => send<string>("panel"),
-    /** Unlocks the Mac and presses the button `button` of the notification `id`. */
-    press: (id: string, button: number) => send<undefined>("press", { id, button }),
+    /** Presses the notification `id`. */
+    click: (id: string) => send<undefined>("click", { id }),
     /** Kills the link's process; resolves once the app forked the next one. */
     crash: () => send<undefined>("crash"),
     /** What Chromium's resolver answers for `localhost` in this app. */

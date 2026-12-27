@@ -4,6 +4,7 @@
  * own. Sans-I/O like `Link`, which owns the socket and the frames' bytes: this takes the relay's
  * frames with the time and returns the frames to send or how the upload ended.
  */
+import { noBytes } from "./bytes.ts";
 import type { DeviceKeys } from "./device-log.ts";
 import type { Frame } from "./frames.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
@@ -35,7 +36,7 @@ export type Step = { send: Frame[] } | { done: Outcome } | undefined;
 export class Upload {
   #o: UploadOptions;
   #phase: "dial" | "hello" | "wait" = "dial";
-  #binding: Bytes = new Uint8Array();
+  #binding: Bytes = noBytes();
   #deadline: number;
 
   /** An upload dialed at `now`. */

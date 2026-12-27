@@ -33,6 +33,8 @@ const TEXT = {
   "personal-space": "hashed: the nonce of the entry 0 of a person's space",
   "kept-header":
     "hashed: a message header's sender, name, re and thread, kept by a device beside the id it read",
+  push: "signed: a push's envelope, by the bot",
+  "push-seal": "HPKE info: a notification sealed to a phone's push key",
 } as const;
 
 export type LabelName = keyof typeof TEXT;

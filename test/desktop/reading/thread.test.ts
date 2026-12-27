@@ -421,3 +421,48 @@ test("a segment's text is cut at its two edges, without reading it Character by 
   const run = linear((size) => `a${"\n".repeat(size)}b`, shown);
   assert.equal(run.length, 1_000_002);
 });
+
+test("the mark of a work's end draws nothing, counts nothing and moves no time", () => {
+  const draft = new ThreadDraft(started());
+  draft.take(part("words", 3), NONE);
+  draft.take(
+    message({
+      kind: 1,
+      text: { say: "next", next: "a guess" },
+      sender: BOT,
+      name: 50,
+      position: 4,
+      ...inRoot,
+    }),
+    NONE,
+  );
+  const before = draft.thread();
+  const after = new ThreadDraft(before);
+  after.take(
+    message({
+      kind: 1,
+      text: { say: "turn-end", markdown: "", done: { durationMs: 4000 } },
+      sender: BOT,
+      name: 51,
+      position: 5,
+      time: 1_800_000_000_000,
+      ...inRoot,
+    }),
+    NONE,
+  );
+  assert.equal(after.thread(), before, "the thread is the same object");
+  // Another sender's, a second bot's in the thread among them, draws nothing either.
+  const other = new ThreadDraft(before);
+  other.take(
+    message({
+      kind: 1,
+      text: { say: "turn-end", markdown: "", done: {} },
+      sender: ALICE,
+      name: 52,
+      position: 6,
+      ...inRoot,
+    }),
+    NONE,
+  );
+  assert.deepEqual(other.thread().items, before.items);
+});

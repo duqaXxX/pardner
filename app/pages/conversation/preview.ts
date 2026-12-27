@@ -2,7 +2,7 @@
  * The start of a prompt as plain text, for the lines under its session's title: the Markdown's blocks, one a line, their marks gone. A
  * block of prose is one line whatever lines it was typed with, so that the preview wraps by itself; code and a table keep theirs.
  */
-import { shownInProse } from "../shared/markdown/marks.ts";
+import { shownInProse } from "../../../src/notification/marks.ts";
 import { read } from "../shared/markdown/read.ts";
 import { bodyText, type Piece } from "../shared/markdown/tree.ts";
 import { joinedLines, paragraphs } from "../shared/paragraphs.ts";

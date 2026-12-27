@@ -8,17 +8,10 @@ import { existsSync, realpathSync } from "node:fs";
 import { test } from "node:test";
 import { runGh } from "../../../src/code-host/github/gh.ts";
 import { fakeGh, withoutGh } from "../../support/fake-gh.ts";
+import { alive } from "../../support/processes.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 const SECOND = 1000;
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 const until = async (condition: () => boolean, what: string) => {
   const deadline = Date.now() + 10 * SECOND;
   while (!condition()) {

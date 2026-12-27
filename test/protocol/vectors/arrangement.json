@@ -5886,6 +5886,51 @@
    "output": "{\"base\":{\"sender\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"sections\":[{\"id\":\"11111111111111111111111111111111\",\"name\":\"One\",\"channels\":[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}],\"askBeside\":true,\"later\":1}"
   },
   {
+   "name": "notify is read and written back, what it does not know included",
+   "op": "arrangement-read",
+   "text": "{\"base\":null,\"sections\":[],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"notify\":{\"done\":false,\"later\":1}}",
+   "output": "{\"base\":null,\"sections\":[],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"notify\":{\"done\":false,\"later\":1}}"
+  },
+  {
+   "name": "notify is written per toggle, the others and what it does not know stay",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"notify\",\"waiting\":false}",
+   "values": [
+    {
+     "shown": "{\"base\":null,\"sections\":[],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"notify\":{\"done\":false,\"later\":1}}",
+     "held": [],
+     "id": "11111111111111111111111111111111"
+    }
+   ],
+   "output": "{\"base\":null,\"sections\":[],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"notify\":{\"done\":false,\"later\":1,\"waiting\":false}}"
+  },
+  {
+   "name": "notify writes the checks toggle beside the others",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"notify\",\"checks\":false}",
+   "values": [
+    {
+     "shown": "{\"base\":null,\"sections\":[],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"notify\":{\"done\":false,\"later\":1}}",
+     "held": [],
+     "id": "11111111111111111111111111111111"
+    }
+   ],
+   "output": "{\"base\":null,\"sections\":[],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"notify\":{\"done\":false,\"later\":1,\"checks\":false}}"
+  },
+  {
+   "name": "notify with no toggle is refused",
+   "op": "arrangement-act",
+   "text": "{\"type\":\"notify\"}",
+   "values": [
+    {
+     "shown": "{\"base\":null,\"sections\":[],\"panels\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"notify\":{\"done\":false,\"later\":1}}",
+     "held": [],
+     "id": "11111111111111111111111111111111"
+    }
+   ],
+   "output": "error:bad-input"
+  },
+  {
    "name": "a sections act keeps askBeside",
    "op": "arrangement-act",
    "text": "{\"type\":\"section-rename\",\"section\":\"11111111111111111111111111111111\",\"name\":\"Uno\"}",

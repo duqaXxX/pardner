@@ -596,7 +596,7 @@ test("the phone's scripts are type-checked with the language alone, and `typeche
   // No `@types/node` and no DOM: a name the phone lacks does not compile.
   assert.deepEqual(config.compilerOptions.types, []);
   assert.deepEqual(config.compilerOptions.lib, ["es2023"]);
-  assert.deepEqual(config.include, ["link", "main"]);
+  assert.deepEqual(config.include, ["link", "main", "push"]);
   const { scripts } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
     scripts: { typecheck: string };
   };
@@ -623,12 +623,13 @@ test("a source that names a global the types allow and the phone lacks is refuse
     assertRefuses(hostNeutral, "a.ts", source, 0);
 });
 
-test("the link and the main half name no such global", () => {
+test("the link, the main half and the extension's script name no such global", () => {
   assert.deepEqual(refused(hostNeutral, join(APP, "link")), []);
   assert.deepEqual(refused(hostNeutral, join(APP, "main")), []);
+  assert.deepEqual(refused(hostNeutral, join(APP, "push")), []);
 });
 
-test("nor does any file the two scripts of the contexts hold, and they hold no package", () => {
+test("nor does any file the phone's three scripts hold, and they hold no package", () => {
   for (const [half, held] of [
     [
       "link",
@@ -642,6 +643,10 @@ test("nor does any file the two scripts of the contexts hold, and they hold no p
     [
       "main",
       ["app/codec.ts", "app/main/composer-drafts.ts", "app/pages/composer/model/outgoing.ts"],
+    ],
+    [
+      "push",
+      ["app/codec.ts", "app/push/open.ts", "src/protocol/push.ts", "src/notification/notes.ts"],
     ],
   ] as const) {
     const script = closure(join(APP, half, "phone-script.ts"));

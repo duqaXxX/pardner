@@ -1,6 +1,7 @@
 // The sessions board's model (sessions board design 3, 4.2 and 9, thread state design 6): the groups and their order, the chip,
 // the detail and the time of each row, the horizon that cuts the done group, the counts and the header's words, over
 // synthetic channels. The words of a time are `reading/naming.test.ts`'s.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OutboxItem } from "../../../app/host-interface.ts";
@@ -19,22 +20,23 @@ import {
   waitingTotal,
 } from "../../../app/pages/requests/board/board.ts";
 import {
-  type Chip,
-  type Detail,
-  detailParts,
-  detailWords,
   isBold,
   isPill,
   type Row,
   type RowTime,
   timeWords,
 } from "../../../app/pages/requests/board/rows.ts";
-import { LIMIT, shownLine, toolSubject } from "../../../app/pages/requests/cards/text.ts";
-import { codePoints, shown } from "../../../app/pages/shared/markdown/marks.ts";
 import type { BotsPresence } from "../../../app/pages/shared/presence.ts";
 import { listedChannels, waiting } from "../../../app/pages/shared/reading/derived.ts";
 import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import { setOwn, takeArrangement } from "../../../app/pages/shared/reading/reading.ts";
+import { codePoints, LIMIT, shown, shownLine } from "../../../src/notification/marks.ts";
+import {
+  type Chip,
+  type Detail,
+  detailParts,
+  detailWords,
+} from "../../../src/notification/request-detail.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { task } from "../rows/session.ts";
 import {
@@ -554,7 +556,7 @@ test("the chip and the detail of each kind of request", () => {
   assert.equal(chip("edit"), "Needs approval");
   assert.deepEqual(detail("edit"), {
     lead: "Edit",
-    text: toolSubject('{"file_path":"a.md"}', undefined),
+    text: "a.md",
     monospaced: true,
   });
   assert.deepEqual(detail("mcp"), { text: "mcp__x__run", monospaced: false });

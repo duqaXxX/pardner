@@ -1,7 +1,7 @@
 /** Why a message of a card or of the set-up form was not queued. */
 
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import type { Device, Sent } from "../../../host-interface.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import { NOT_CONNECTED } from "../../shared/sentences.ts";
 
 /** The words of a call that threw: the host's own error is not for a person's eyes. */

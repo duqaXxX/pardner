@@ -3,11 +3,11 @@
  * the list of the tab and the read-only note. One template for the three lists, so that the tabs never move.
  */
 
+import { showHidden } from "../../../../src/notification/marks.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { type PanelPick, useTicks } from "../../composer/view/panel-composer.tsx";
 import { Button } from "../../shared/components/button.tsx";
 import { Alert as AlertMark } from "../../shared/icons.tsx";
-import { showHidden } from "../../shared/markdown/marks.ts";
 import { Selector } from "../column/selector.tsx";
 import { Sentence } from "../column/sentence.tsx";
 import type { PanelPlace } from "../exchange/exchange.ts";

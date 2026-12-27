@@ -12,6 +12,7 @@ import { before, test } from "node:test";
 import { promisify } from "node:util";
 import { decode, encode } from "../../../app/codec.ts";
 import type { DevicesState, Phase } from "../../../app/host-interface.ts";
+import type { PushEntry } from "../../../app/push/entry.ts";
 import { buildContexts } from "../../../ios/build-contexts.ts";
 import { pairingString, SIGN } from "../../../src/protocol/index.ts";
 import { makeProof } from "../../protocol/proof.ts";
@@ -82,7 +83,11 @@ test("the build takes a relative folder from where it is run", { timeout: 120_00
     timeout: 90_000,
     killSignal: "SIGKILL",
   });
-  assert.deepEqual(readdirSync(join(cwd, "relative-scripts")).sort(), ["link.js", "main.js"]);
+  assert.deepEqual(readdirSync(join(cwd, "relative-scripts")).sort(), [
+    "link.js",
+    "main.js",
+    "push",
+  ]);
 });
 
 test("the link's script drops a text that is not the codec's", () => {
@@ -204,6 +209,44 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
       assert.deepEqual(readdirSync(join(phone.data, "pairing", "avatars")), []);
     });
 
+    await t.test(
+      "it registers for notifications, names what it knows, and takes it back",
+      async () => {
+        const registration = {
+          token: new Uint8Array(32).fill(5),
+          environment: "sandbox",
+          topic: "io.example.app",
+        };
+        await main.link.pushRegister(sender, own({ registration }));
+        const marked = () => JSON.parse(readFileSync(join(phone.data, "push.json"), "utf8")).device;
+        const folder = join(phone.pushFolder, marked());
+        assert.deepEqual(readdirSync(folder).sort(), ["entry.json", "push.receive"]);
+        // A rest brings the names up to date: here the name the owner gave the bot on this phone.
+        assert.equal(await main.link.setBotNote(sender, own({ bot, name: "Helper" })), "saved");
+        const atRest = rested();
+        await fromMac("for the names");
+        // The names are written at the rest after this message.
+        await wait(
+          () => phone.read("for the names") && rested() > atRest,
+          "the phone is not at rest again",
+        );
+        const names = () => {
+          const entry = decode(readFileSync(join(folder, "entry.json"), "utf8")) as PushEntry;
+          return [...entry.bots.map((one) => one.name), ...entry.channels.map((one) => one.name)];
+        };
+        await until(
+          () => names().includes("Helper") && names().includes("#general"),
+          60,
+          () => `the names are not written: ${JSON.stringify(names())}`,
+        );
+        // Behind a registration on its way, the removal waits its turn.
+        const token = new Uint8Array(32).fill(6);
+        await main.link.pushRegister(sender, own({ registration: { ...registration, token } }));
+        assert.equal(await main.link.pushLeave(sender, own({ leaving: true })), "taken");
+        await main.link.pushLeave(sender, own({ leaving: false }));
+      },
+    );
+
     await t.test("it holds a first mention with the thread's settings and sends it", async () => {
       const place = own({ channel });
       const { generation } = main.drafts.draft(sender, own({ place: { channel } }));
@@ -302,6 +345,8 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
       assert.equal(existsSync(join(phone.data, "pairing", "pairing.json")), false);
       assert.equal(existsSync(join(phone.data, "pairing", "avatars")), false);
       assert.equal(existsSync(join(phone.data, "link", "link.json")), false);
+      assert.equal(existsSync(join(phone.data, "push.json")), false);
+      assert.deepEqual(readdirSync(phone.pushFolder), []);
     });
 
     assert.deepEqual(

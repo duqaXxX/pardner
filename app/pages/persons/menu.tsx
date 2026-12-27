@@ -83,6 +83,9 @@ export const RemovalText = ({ row, device }: { row: PersonRow; device: Device })
         If this {device} was paired, it stays in <bdi>{personLabel(row)}</bdi>'s list of devices
         until you remove it from another one, and if <bdi>{personLabel(row)}</bdi> has no other
         device, only the recovery key brings them back.
+        {/* A removal that could not reach the relay leaves this device registered (iPhone push design 11.1). */}
+        {device === "iPhone" &&
+          " Notifications that read “Something is waiting” may keep arriving until then."}
       </p>
     )}
   </>

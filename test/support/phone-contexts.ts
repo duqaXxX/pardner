@@ -5,6 +5,7 @@
  * the link's context. The interface's rules are kept: nothing calls back inside a call, and an ended
  * context's members refuse.
  */
+import { dirname, join } from "node:path";
 import { createContext, runInContext, Script } from "node:vm";
 import { decode, encode } from "../../app/codec.ts";
 import type {
@@ -308,10 +309,13 @@ export class Phone {
   #exit: (() => void) | undefined;
 
   readonly data: string;
+  /** The push folder of the app group, beside the data folder. */
+  readonly pushFolder: string;
   readonly scripts: Scripts;
 
   constructor(data: string, scripts: Scripts) {
     this.data = data;
+    this.pushFolder = join(dirname(data), "group", "push");
     this.scripts = scripts;
   }
 
@@ -338,6 +342,7 @@ export class Phone {
         set: "dev" as const,
         version: "0.0.0",
         deviceName: "Phone",
+        pushFolder: this.pushFolder,
       }),
       disk: refusing(
         {
@@ -359,7 +364,13 @@ export class Phone {
         checkedLink: () => undefined,
         share: () => {},
         scanCode: () => {},
+        askNotifications: () => {},
+        delivered: () => {},
+        removeDelivered: () => {},
       },
+      onTap: () => {},
+      onPresent: () => {},
+      onNotifications: () => {},
       onReturn: (listener) => void this.#returned.push(listener),
       onReadable: () => {},
     };

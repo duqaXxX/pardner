@@ -3,16 +3,17 @@
  * Everything an agent or a bot wrote comes out marked: a command by the command rule, a tool's name,
  * an input, a plan and a folder by the code rule, other words by the prose one. What an answer carries is as the request wrote it.
  */
+import { shown, shownCommand, shownInProse } from "../../../../src/notification/marks.ts";
+import { indented, type OwnerRequest } from "../../../../src/notification/owner-request.ts";
+import { THEN_BYPASS } from "../../../../src/notification/request-detail.ts";
 import type { ArgOf } from "../../../host-interface.ts";
-import { shown, shownCommand, shownInProse } from "../../shared/markdown/marks.ts";
 import { memo, ownerRequest } from "../../shared/reading/derived.ts";
 import { parseObject } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import { busy } from "../../shared/reading/naming.ts";
-import { indented, type OwnerRequest } from "../../shared/reading/owner-request.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import { type AnswerEntry, questionAnswer, questionChoice } from "./entry.ts";
-import { cutMarked, foldsCommand, THEN_BYPASS } from "./text.ts";
+import { cutMarked, foldsCommand } from "./text.ts";
 
 export type Answer = Extract<ArgOf<"channels:send">["message"], { is: "reply" }>["answer"];
 
@@ -115,13 +116,14 @@ const bounded = (text: Marked, showAll: boolean): Bounded =>
 // The marked texts of a permission, once for each request: marking a megabyte takes a noticeable time, and `showAll` only moves the cut.
 const texts = memo((p: Permission): Texts => {
   const fields = p.plan === undefined ? parseObject(p.input) : undefined;
-  const command = fields?.command;
+  const key = p.subject?.is === "command" ? p.subject.key : undefined;
+  const command = key === undefined ? undefined : fields?.[key];
   if (!fields || typeof command !== "string" || command === "")
     return { input: marked(p.plan ?? p.input) };
   const text = marked(command, shownCommand);
   // `description` leaves the rest only when it is the string the card draws as the request's own.
   const rest = Object.entries(fields).filter(
-    ([key, value]) => key !== "command" && !(key === "description" && value === p.description),
+    ([name, value]) => name !== key && !(name === "description" && value === p.description),
   );
   // Never `undefined` for a non-empty `rest`: it is part of the input, which `readOwnerRequest` wrote under the same limit.
   const more = rest.length > 0 ? indented(Object.fromEntries(rest)) : undefined;

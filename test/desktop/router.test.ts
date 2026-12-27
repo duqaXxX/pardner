@@ -30,12 +30,10 @@ import {
 import { KINDS } from "./fake-host.ts";
 import {
   BOUND,
-  DONE,
   FILE_OPEN,
   FORM,
   GOOD,
   ID,
-  NOTICE,
   OTHER,
   OWN,
   PANEL,
@@ -118,8 +116,9 @@ const HELD = new Set([
   ...["thread composer:tick", "thread prefs:set", "thread window:open", "thread window:show-main"],
   // The phone's page sends these with certain arguments alone (`phone-main.test.ts`).
   ...["phone window:open", "phone channels:send", "phone composer:send"],
-  // The Settings window sends one act on the arrangement alone (`host-interface.test.ts`).
+  // The Settings window and the menu panel send some acts on the arrangement alone (`host-interface.test.ts`).
   "settings sections:arrange",
+  "menu-panel sections:arrange",
 ]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>
@@ -138,7 +137,9 @@ const refused = (promise: Promise<unknown>, pattern: RegExp) => assert.rejects(p
 test("every request of the contract reaches its handler with a good argument, once, and the answer comes back", async () => {
   let tried = 0;
   // `setup:step` is sent by a set-up's window alone, and `start:send` by the message window: both are bound ones (below).
-  for (const channel of CHANNELS.filter((name) => name !== "setup:step" && name !== "start:send")) {
+  // The push requests are the main process's own: no window sends them (iPhone push design 6 and 11.1).
+  const paged = CHANNELS.filter((name) => !name.startsWith("push:"));
+  for (const channel of paged.filter((name) => name !== "setup:step" && name !== "start:send")) {
     const kinds = free(channel);
     assert.ok(kinds.length > 0, `${channel} is sent by some kind with no binding`);
     for (const kind of kinds) {
@@ -757,8 +758,12 @@ for (const channel of ["panel:state", "notify:show", "notify:remove", "notify:de
     assert.equal(h.heard.length, goods(channel).length);
     assert.ok(h.heard.every((entry) => entry.from.kind === "menu-panel"));
     h.heard.length = 0;
+    // The iPhone's page reads and removes what iOS shows of its person too (iPhone push design 10).
+    const phones = channel === "notify:remove" || channel === "notify:delivered";
     const others = [
-      ...KINDS.filter((kind) => kind !== "menu-panel").map((kind) => ({ kind, ...h.open(kind) })),
+      ...KINDS.filter((kind) => kind !== "menu-panel" && !(phones && kind === "phone")).map(
+        (kind) => ({ kind, ...h.open(kind) }),
+      ),
       // The two bound windows have rules of their own.
       { kind: "a bound issue", ...h.open("issue", CONTENT.issue) },
       {
@@ -780,8 +785,6 @@ for (const channel of ["panel:state", "notify:show", "notify:remove", "notify:de
   });
 
 for (const [event, payload, kinds] of [
-  ["notify:press", { id: NOTICE, button: "first" }, ["menu-panel"]],
-  ["notify:press", { id: DONE, button: "second" }, ["menu-panel"]],
   ["window:edit", "undo", ["main", "composer", "thread"]],
   ["window:edit", "redo", ["main", "composer", "thread"]],
   ["window:seen", true, ["thread"]],

@@ -3,9 +3,9 @@
  * when a message waits for the set-up window or for the message window, where the page may ask for it, and the words
  * of the answers. The hold, put back and send of the held message are the main process's (plan 5.6).
  */
+import { shownInProse, startsWithAlone } from "../../../../src/notification/marks.ts";
 import { startsThread } from "../../../composer-rules.ts";
 import type { DevicesState } from "../../../host-interface.ts";
-import { shownInProse, startsWithAlone } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 

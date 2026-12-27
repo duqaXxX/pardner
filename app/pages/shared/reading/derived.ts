@@ -2,10 +2,10 @@
  * What the screens compute from the model, memoised on the object each reads so that a part that renders them gets
  * the same value for the same object (plan 2.3): a function of one object is keyed on it, `channelNames` on the names it reads.
  */
+import { type OwnerRequest, readOwnerRequest } from "../../../../src/notification/owner-request.ts";
 import type { Channel } from "./channel.ts";
 import { type Hex, type Ref, refKey } from "./ids.ts";
 import type { Message } from "./message.ts";
-import { type OwnerRequest, ownerRequestOf } from "./owner-request.ts";
 import type { ReadingState } from "./reading.ts";
 import { hasWindow, type SessionUsage } from "./session-text.ts";
 import type { Thread } from "./thread.ts";
@@ -38,7 +38,7 @@ export const answersOf = memo(raw.answersOf);
 
 /** The request a message makes of the owner, or none, the same value for the same message. */
 export const ownerRequest = memo((message: Message): OwnerRequest | undefined =>
-  ownerRequestOf(message),
+  message.body.is === "request" ? readOwnerRequest(message.body.json) : undefined,
 );
 
 /** The order of sessions: by their last reply, newest first; the key breaks a tie. */

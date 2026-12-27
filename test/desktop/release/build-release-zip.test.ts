@@ -15,6 +15,7 @@ import {
 } from "../../../desktop/build/build-release-zip.ts";
 import type { Run } from "../../../desktop/build/release-tools.ts";
 import { MAX_SIZE } from "../../../desktop/main/app-manifest.ts";
+import { answer } from "../../support/release-calls.ts";
 import { tempDirSync } from "../../support/temp.ts";
 
 const NODE = "/fake/node";
@@ -49,24 +50,19 @@ async function build(w: World, tag = `v${w.version}`) {
   const run: Run = (file, args, cwd) => {
     const line = [file, ...args].join(" ");
     calls.push(`${line} @ ${cwd}`);
-    const reply = (stdout = "", code = 0) => ({
-      code,
-      stdout,
-      stderr: code === 0 ? "" : "fake failure",
-    });
-    if (w.failing.some((start) => line.startsWith(start))) return reply("", 1);
-    if (line.startsWith("git status")) return reply(w.dirty);
+    if (w.failing.some((start) => line.startsWith(start))) return answer("", 1);
+    if (line.startsWith("git status")) return answer(w.dirty);
     if (file === NODE) {
       mkdirSync(join(args[2] as string, "Pardner.app"), { recursive: true });
-      return reply();
+      return answer();
     }
     if (line.startsWith("/usr/bin/ditto")) {
       const zip = args.at(-1) as string;
       writeFileSync(zip, "");
       truncateSync(zip, w.zipBytes);
-      return reply();
+      return answer();
     }
-    return reply();
+    return answer();
   };
   const deps: ZipDeps = { run, root, execPath: NODE, platform: w.platform, arch: w.arch };
   let failure: Error | undefined;
