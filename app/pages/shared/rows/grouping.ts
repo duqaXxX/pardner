@@ -48,20 +48,29 @@ export function opensThread(message: Message, channel: Channel, open: string | u
   return thread !== undefined && !isWord(thread) && thread.key === open;
 }
 
+/** Whether something hangs under `message` in the channel: a typed word's answer, or a thread's summary. */
+const drawsBelow = (channel: Channel) => (message: Message) => {
+  const thread = channel.threads.get(message.key);
+  return thread !== undefined && (isWord(thread) || showsSummary(thread, message.kind));
+};
+
+/** The head that what follows `message`, the channel's last, stands under: none for the open thread's or with something under it. */
+export const headAfter = (
+  channel: Channel,
+  open: string | undefined,
+  message: Message | undefined,
+): Head | undefined =>
+  message === undefined || opensThread(message, channel, open) || drawsBelow(channel)(message)
+    ? undefined
+    : { author: message.sender, time: message.time };
+
 /** The joined messages among `messages`, those the channel's own list draws (the whole timeline when absent), `open` being the key of the open thread. */
 export const channelJoins = (
   channel: Channel,
   open: string | undefined,
   messages = channel.timeline.flatMap((position) => messageAt(channel, position) ?? []),
 ): ReadonlySet<number> =>
-  joined(
-    messages,
-    (message) => {
-      const thread = channel.threads.get(message.key);
-      return thread !== undefined && (isWord(thread) || showsSummary(thread, message.kind));
-    },
-    (message) => opensThread(message, channel, open),
-  );
+  joined(messages, drawsBelow(channel), (message) => opensThread(message, channel, open));
 
 /** Whether `message` is a bot's notice, which a thread draws as a compact system event: the one rule of its grouping and its drawing. */
 export const isSystemEvent = (message: Message, reading: ReadingState): boolean =>

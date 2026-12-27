@@ -28,7 +28,8 @@ import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { isSession } from "../shared/reading/thread.ts";
 import { useReadingState } from "../shared/reading/use-reading.ts";
-import { channelJoins, opensThread } from "../shared/rows/grouping.ts";
+import { HeadAbove } from "../shared/rows/above.ts";
+import { channelJoins, headAfter, opensThread } from "../shared/rows/grouping.ts";
 import { offlineBot } from "../shared/rows/sender.ts";
 import type { StateSources } from "../shared/state/control.tsx";
 import { stateView } from "../shared/state/state.ts";
@@ -185,7 +186,7 @@ function Messages({
       onContextMenu={onContextMenu}
     >
       {rows}
-      {pending}
+      <HeadAbove value={headAfter(channel, open, messages.at(-1))}>{pending}</HeadAbove>
     </Scroller>
   );
 }

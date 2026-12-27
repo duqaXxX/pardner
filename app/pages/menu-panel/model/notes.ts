@@ -1,9 +1,10 @@
 /**
  * What a notification says and what it is named. A request's name is `note-id.ts`'s; each
- * `Work done` is its own. What an agent wrote comes out marked, as on the sessions board.
+ * `Work done` and each end of checks is its own. What an agent wrote comes out marked, as on the sessions board.
  */
 import type { ArgOf } from "../../../host-interface.ts";
 import { readNoteId, requestNoteId } from "../../../note-id.ts";
+import { checksOutcome, hostWords } from "../../panels/git/content.ts";
 import { chipOf, detailWords, requestDetail } from "../../requests/board/rows.ts";
 import { boundFolder } from "../../shared/reading/channel.ts";
 import { ownerRequest } from "../../shared/reading/derived.ts";
@@ -11,6 +12,8 @@ import type { Message } from "../../shared/reading/message.ts";
 import { busy, channelName, elapsed, shownBot, shownTitle } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { Thread } from "../../shared/reading/thread.ts";
+import { capital } from "../../shared/text.ts";
+import type { EndedChecks } from "./checks.ts";
 import type { Place } from "./plan.ts";
 
 export type Note = ArgOf<"notify:show">;
@@ -82,5 +85,23 @@ export function doneNote(
     title,
     subtitle: under,
     body: start === undefined || end === undefined ? "Done" : `Done · ${elapsed(end - start)}`,
+  };
+}
+
+/** Checks that ended: the session's title over the bot and the channel, and the request's number with their outcome. */
+export function checksNote(
+  reading: ReadingState,
+  place: Place,
+  thread: Thread,
+  { repository, item }: EndedChecks,
+): Note {
+  const { change, sign } = hostWords(repository);
+  const { title, under = "" } = heading(reading, place, thread);
+  return {
+    id: `checks/${group(place)}/${crypto.randomUUID()}`,
+    group: group(place),
+    title,
+    subtitle: under,
+    body: `${capital(change)} ${sign}${item.number}${checksOutcome(item.checks)}`,
   };
 }

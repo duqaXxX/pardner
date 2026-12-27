@@ -1,20 +1,20 @@
 /**
- * What a thread did on git and on a code host: the key `done` of its `work` field (code host design of 2026-12-24, 5.4). As every
+ * What a thread did on git and on a code host: the key `git` of its `work` field (code host design of 2026-12-24, 5.4). As every
  * field, a key a reader does not know is skipped, and a known one that does not read refuses the whole item. The words that a later
  * bot may add to (a deed, a state, a review) are read as text.
  */
 
 import { isCount, isRecord } from "./bytes.ts";
 
-export interface WorkDone {
+export interface WorkGit {
   /** How many commits and items the thread has, those not listed included; `issues` is how many of the items are issues. */
   readonly commits: number;
   readonly items: number;
   readonly issues: number;
-  readonly repositories: readonly DoneRepository[];
+  readonly repositories: readonly GitRepository[];
 }
 
-export interface DoneRepository {
+export interface GitRepository {
   readonly name: string;
   /** The host its `origin` names, which tells two repositories of one name apart; absent for one with no place. */
   readonly domain?: string | undefined;
@@ -26,11 +26,11 @@ export interface DoneRepository {
   readonly subfolder?: string | undefined;
   /** The host refuses to be read: its items are as last read, `at` (milliseconds) when the bot knows. */
   readonly stale?: { at?: number | undefined } | undefined;
-  readonly commits: readonly DoneCommit[];
-  readonly items: readonly DoneItem[];
+  readonly commits: readonly GitCommit[];
+  readonly items: readonly GitItem[];
 }
 
-export interface DoneCommit {
+export interface GitCommit {
   readonly sha: string;
   readonly subject?: string | undefined;
   readonly branch?: string | undefined;
@@ -41,7 +41,7 @@ export interface DoneCommit {
   readonly change?: number | undefined;
 }
 
-export interface DoneItem {
+export interface GitItem {
   /** `change` or `issue`. */
   readonly kind: string;
   readonly number: number;
@@ -53,12 +53,23 @@ export interface DoneItem {
   readonly url?: string | undefined;
   /** A change request the thread opened, or that holds one of its commits. */
   readonly own?: true | undefined;
-  readonly checks?: { failing: number; pending: number; passed: number; all: number } | undefined;
+  /** A change request's head commit, as the host last said: the app tells each outcome of its checks at most once. */
+  readonly head?: string | undefined;
+  /** `endedAt` (milliseconds): when the newest of them ended, as the host says; absent while one runs or a time is not said. */
+  readonly checks?:
+    | {
+        failing: number;
+        pending: number;
+        passed: number;
+        all: number;
+        endedAt?: number | undefined;
+      }
+    | undefined;
   readonly review?: string | undefined;
   readonly approvals?: number | undefined;
 }
 
-/** Ends a read at the first known key that does not read: thrown here alone, caught by `readDone`. */
+/** Ends a read at the first known key that does not read: thrown here alone, caught by `readWorkGit`. */
 const unread = (): never => {
   throw new Error("a key that does not read");
 };
@@ -79,15 +90,15 @@ const optional = <K extends string, T>(
 const flag = <K extends string>(from: Record<string, unknown>, key: K): { [key in K]?: true } =>
   from[key] === true ? ({ [key]: true } as { [key in K]: true }) : {};
 
-const hostOf = (v: unknown): NonNullable<DoneRepository["host"]> => {
+const hostOf = (v: unknown): NonNullable<GitRepository["host"]> => {
   const h = record(v);
   return { name: text(h.name), change: text(h.change), sign: text(h.sign) };
 };
 
-const staleOf = (v: unknown): NonNullable<DoneRepository["stale"]> =>
+const staleOf = (v: unknown): NonNullable<GitRepository["stale"]> =>
   optional(record(v), "at", count);
 
-const commitOf = (v: unknown): DoneCommit => {
+const commitOf = (v: unknown): GitCommit => {
   const c = record(v);
   return {
     sha: text(c.sha),
@@ -99,17 +110,18 @@ const commitOf = (v: unknown): DoneCommit => {
   };
 };
 
-const checksOf = (v: unknown): NonNullable<DoneItem["checks"]> => {
+const checksOf = (v: unknown): NonNullable<GitItem["checks"]> => {
   const c = record(v);
   return {
     failing: count(c.failing),
     pending: count(c.pending),
     passed: count(c.passed),
     all: count(c.all),
+    ...optional(c, "endedAt", count),
   };
 };
 
-const itemOf = (v: unknown): DoneItem => {
+const itemOf = (v: unknown): GitItem => {
   const i = record(v);
   return {
     kind: text(i.kind),
@@ -119,13 +131,14 @@ const itemOf = (v: unknown): DoneItem => {
     ...optional(i, "title", text),
     ...optional(i, "url", text),
     ...flag(i, "own"),
+    ...optional(i, "head", text),
     ...optional(i, "checks", checksOf),
     ...optional(i, "review", text),
     ...optional(i, "approvals", count),
   };
 };
 
-const repositoryOf = (v: unknown): DoneRepository => {
+const repositoryOf = (v: unknown): GitRepository => {
   const r = record(v);
   return {
     name: text(r.name),
@@ -139,8 +152,8 @@ const repositoryOf = (v: unknown): DoneRepository => {
   };
 };
 
-/** The value of a `done` key, its known keys alone, or `undefined` when it does not read. */
-export function readDone(v: unknown): WorkDone | undefined {
+/** The value of a `git` key, its known keys alone, or `undefined` when it does not read. */
+export function readWorkGit(v: unknown): WorkGit | undefined {
   try {
     const d = record(v);
     return {

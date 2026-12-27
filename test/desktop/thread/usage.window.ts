@@ -53,7 +53,11 @@ const intervals = () => page.eval<number[]>("__intervals()");
 test("one box for an account, with its plan and a bar for each window", async () => {
   await show(page, new Talk(), { list: twoBots() });
   assert.equal(await count(page, BOX), 0, "no profile read, no box");
-  assert.deepEqual(await intervals(), [], "and no clock");
+  assert.deepEqual(
+    await intervals(),
+    [1000],
+    "the status row of the running turn counts, and no box",
+  );
   await tell(page, profile("mini", ACCOUNT));
   await tell(page, profile("studio", ACCOUNT, 4));
   await tell(page, usage(windows(1, 40, 130)));
@@ -565,7 +569,8 @@ test("a reset counts down by the minute, and the clock stops with the last box",
   await page.until(DONUTS(2));
   await page.click(TOGGLE);
   await page.until(has(".pd-usage-resets"));
-  assert.deepEqual(await intervals(), [60_000]);
+  // The first is the status row's, which counts the running turn's time.
+  assert.deepEqual(await intervals(), [1000, 60_000]);
   await page.eval(`__later(${HOUR}), __tick(60000)`);
   assert.deepEqual(await texts(page, ".pd-usage-resets"), ["Resets in 1h"]);
   await page.eval(`__later(${2 * HOUR}), __tick(60000)`);

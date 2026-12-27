@@ -555,8 +555,8 @@ for (const [pace, held] of [
 
 test("a click on a card that is partly out of view gives it the keyboard and scrolls nothing", async () => {
   await pointed(bash("ls", { description: Array(12).fill("One more line.").join("\n") }));
-  // The card smaller than the list and its end below it: the case a `focus()` scrolls. The composer under the list takes about 125.
-  await page.resize(1200, 730);
+  // The card smaller than the list and its end below it: the case a `focus()` scrolls. The composer under the list takes about 64.
+  await page.resize(1200, 665);
   // The list has followed its end in the smaller window before it is moved back to its start.
   await frames(page);
   const LIST = `document.querySelector(".pd-card").closest(".scroll")`;

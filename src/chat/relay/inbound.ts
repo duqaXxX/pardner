@@ -334,7 +334,7 @@ export class Inbound {
 
   /**
    * The newest `work` field of `ref`'s thread in the last whole read-back, while a changed incarnation is read again:
-   * its `done` is what the thread was last told, and its line and cost are never written again from it. Undefined otherwise.
+   * its `git` is what the thread was last told, and its line and cost are never written again from it. Undefined otherwise.
    */
   workBefore(ref: ThreadRef): WorkField | undefined {
     return this.#worksBefore.get(`${ref.channel}/${ref.thread}`)?.value;

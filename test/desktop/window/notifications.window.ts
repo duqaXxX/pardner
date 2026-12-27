@@ -99,7 +99,7 @@ const idOf = (n: number) =>
 const target = () => ({ kind: "main", channel: got.ids.channel, thread: got.ids.thread });
 
 test("a press on the body activates the app and opens the thread", () => {
-  for (const press of [got.body, got.done])
+  for (const press of [got.body, got.done, got.checks])
     assert.deepEqual(press, { pressed: [], opened: [target()], activated: 1 });
   assert.deepEqual(got.bodyClosed, { closed: true, kept: false });
 });

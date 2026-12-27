@@ -18,6 +18,7 @@ import { Latest } from "./latest.ts";
 import { type MessageHeader, type Reference, senderKind } from "./messages.ts";
 import {
   fallbacks,
+  inPages,
   membersOf,
   newest,
   newestFields,
@@ -70,7 +71,7 @@ export class History {
   #gate = new Gate(this.#gateLink()); // what of the messages held the screens are told, and when (whole-threads design)
   #passed: ReadonlyMap<string, number> = new Map(); // each channel's newest header where the pass ended
   #started = false; // the start's asks are all answered under this incarnation
-  #floors = new Map<string, number>(); // `channel` and `channel thread` -> the floor: every message of it at or above is held, field messages apart (5.2, 5.3)
+  #floors = new Map<string, number>(); // `channel` and `channel thread` -> the floor: every message of it at or above is held, field messages and states apart (5.2, 5.3)
   #start = 0; // the head at the first rest: the floor of a channel no page moved
   #paging = new Set<string>(); // `channel` and `channel thread` with a page in flight
   #pages = 0; // the pages asked: their numbers
@@ -413,14 +414,14 @@ export class History {
         for (const p of this.#guard(channel, [], () => this.#gate.owing(channel, [...positions])))
           positions.add(p);
     // The screens hold what they held once the relay answered it: a channel's floor is where the run of held messages below its head begins (5.2), the head when the newest is not held.
-    // A field stub not asked is no message of a page and does not end the run (thread fields design 6 point 6).
+    // A field stub or a state not asked is no message of a page and does not end the run (thread fields design 6 point 6).
     const floors = new Map<string, number>();
     for (const channel of r.channels()) {
       const floor = this.#guard(channel, this.#start, () => {
         let floor = this.#start;
         for (const s of this.#heads(channel).toReversed()) {
           if (positions.has(s.position)) floor = s.position;
-          else if (!this.#isField(s)) break;
+          else if (inPages(s, (one) => this.#isField(one))) break;
         }
         return floor;
       });
@@ -542,8 +543,7 @@ export class History {
     return heads.filter(
       (s) =>
         !threaded.has(s.position) &&
-        !this.#isField(s) &&
-        s.h.kind !== KIND_STATE &&
+        inPages(s, (one) => this.#isField(one)) &&
         s.h.kind !== KIND_CHANNEL_NAME,
     );
   }

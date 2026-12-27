@@ -94,6 +94,20 @@ test("Command-Return is the key that sends: the hint says so and the window butt
   assert.equal(await exists('[aria-label="Write in a window (⌃G)"]'), false);
 });
 
+test("in the window the card leaves `+`'s menu no room above or under it: it opens over its button, whole", async () => {
+  await opened();
+  await page.click('.pd-composer-tools [aria-label="Add"]');
+  await page.until(`document.querySelector(".pd-add-menu").matches(":popover-open")`);
+  const [menu, add] = await page.eval<
+    { left: number; right: number; top: number; bottom: number }[]
+  >(
+    `[".pd-add-menu", '.pd-composer-tools [aria-label="Add"]'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })`,
+  );
+  assert.ok((menu?.top ?? -1) >= 0, `whole, from ${menu?.top}`);
+  assert.equal(menu?.bottom, (add?.top ?? 0) - 6, "right over its button");
+  assert.equal(menu?.left, add?.left, "from its left side");
+});
+
 test("the title is the channel's, and a thread's is the thread's", async () => {
   await opened();
   assert.match(await page.eval<string>("document.title"), /^Message #/);

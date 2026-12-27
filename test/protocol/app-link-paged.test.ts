@@ -1218,6 +1218,27 @@ test("after a relay restart the floor is where the screens' held messages begin,
   );
 });
 
+test("an older state of the channel, which no batch asks, does not end the run of held messages a floor is found on [running step design 4.2]", () => {
+  const w = world();
+  for (let i = 0; i < 250; i++) {
+    w.say();
+    if (i === 220) w.state(working());
+  }
+  w.state(working());
+  const a = app(w);
+  a.launch();
+  const page = a.link.page(w.s.channel, 1);
+  assert.ok(typeof page === "object");
+  a.serve(page.effects, 1);
+  const floor = a.link.floor(w.s.channel);
+  assert.ok(floor < w.s.wire.items.length - 50);
+  a.drop(2);
+  w.s.wire.incarnation = fill(8, 16);
+  a.serve(a.connect(60_000, 0, a.stubs), 60_000);
+  assert.equal(a.link.loaded, true);
+  assert.equal(a.link.floor(w.s.channel), floor);
+});
+
 test("a message placed while the relay was away is no held message: the floor after a restart stays at the head [row 8]", () => {
   const w = world();
   for (let i = 0; i < 250; i++) w.say();

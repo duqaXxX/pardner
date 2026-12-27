@@ -1026,7 +1026,7 @@ function talkThatWorked() {
     talk.put(
       11,
       BOT,
-      { done: WORKED },
+      { git: WORKED },
       { thread, re: [BOT, name], field: { slot: "work", senderKind: "bot" } },
     );
   field(talk.prompt, 0xf0);

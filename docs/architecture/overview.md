@@ -110,6 +110,7 @@ decides how each is drawn, and checks that it was the owner who acted before it 
 | `TaskBook` | a part of `ThreadSession` (`src/core/sessions/task-book.ts`): the background tasks and subagents of the thread's session, each task's record and starts, each subagent's step, and their runs |
 | `PermissionModes` | a part of `ThreadSession` (`src/core/sessions/permission-modes.ts`): the thread's bypass and plan modes, the words that switch them, the plan a thread's start asks for, the mode the agent runs in, the bypass that waits for a plan's approval, the answer to that approval, and the line owed on a plan that ended with its process |
 | `ReportWait` | a part of `ThreadSession` (`src/core/sessions/report-wait.ts`): the wait for a background task's report, from what each event of a task records and writes, through the replies whose tasks outlived their turn, the end lines not yet said and which tasks still run, to the reply a report renders into, the report turn and when such a reply is closed |
+| `RunningSteps` | a part of `ThreadSession` (`src/core/sessions/running-step.ts`): the file the thread's write call is on while no line says it, which the channel's state tells the app ([Sessions](sessions.md)) |
 | `ClaudeBackend`, `ClaudeSession` | the Claude Code process of a session and everything read from Claude Code's own records |
 | `Translator` | turns the records of the SDK's stream into session events |
 | `TurnRenderer` | turns the session events into a model of one reply |
@@ -212,7 +213,7 @@ on `AgentBackend`: `start`, `listSessions` and `datedSessions` (with `sessionLis
 
 ### events
 
-`SessionEvent`, read in order from `AgentSession.events`: the session's id and version, a message's start and end, text as pieces or whole, a call's start and end, a task's life, a compaction, a change of permission mode, effort or folder, a prompt the agent took, word that the coming turn reports a background task (`report_started`), word that the running turn took a task's notification (`notification_folded`), a message from another of the owner's sessions (`peer_message`), a message a background subagent sent while it ran (`subagent_message`), usage limits gone stale, a turn's end, an error message of the agent's, a lost process. A turn has no start event, and `turn_ended` is an event like the others, never the answer to `send`
+`SessionEvent`, read in order from `AgentSession.events`: the session's id and version, a message's start and end, text as pieces or whole, a call's start and end, a call whose input is still being written (`call_preparing`), a task's life, a compaction, a change of permission mode, effort or folder, a prompt the agent took, word that the coming turn reports a background task (`report_started`), word that the running turn took a task's notification (`notification_folded`), a message from another of the owner's sessions (`peer_message`), a message a background subagent sent while it ran (`subagent_message`), usage limits gone stale, a turn's end, an error message of the agent's, a lost process. A turn has no start event, and `turn_ended` is an event like the others, never the answer to `send`
 
 ### declarations
 

@@ -13,7 +13,7 @@ The functions of this page:
 
 ## The Electron app shows a thread's commits, pull requests and issues in its Git view
 
-- Test suite: `test/desktop/panels/git.test.ts`, `test/desktop/panels/git.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/core/work/done.test.ts`, `test/chat/relay/fields-out.test.ts`, `test/chat/relay/inbound-work.test.ts`
+- Test suite: `test/desktop/panels/git.test.ts`, `test/desktop/panels/git.window.ts`, `test/desktop/window/thread-page.window.ts`, `test/desktop/reading/thread-fields.test.ts`, `test/core/work/thread-git.test.ts`, `test/chat/relay/fields-out.test.ts`, `test/chat/relay/inbound-work.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: not run yet: in a thread, ask the bot to commit, push and open a pull request; watch the icon's dot and words follow; press the icon, open a commit's and the pull request's card, and go back with Esc; look at the view in the light and the dark theme
@@ -27,6 +27,7 @@ The functions of this page:
 - A dot on the icon speaks of the checks of the thread's own open pull requests, those it opened or that hold one of
   its commits: red when one failed, else yellow while one is pending, else green. With none, or no checks, there is no
   dot. A pull request the thread only commented on or reviewed is in the view alone.
+- The app also [notifies the end of those checks](desktop-system.md#the-electron-app-notifies-the-end-of-a-threads-checks).
 - A press shows the view in the conversation's place, under the same head, with the composer and the activity row under
   it. The view changes while the session works. A thread with nothing recorded reads
   `Nothing is recorded for this thread yet.`

@@ -35,10 +35,7 @@ const pressed = ({ x, y }: Point, { clicks = 1, button = "left", shift, control 
   modifiers: [...(shift ? ["shift" as const] : []), ...(control ? ["control" as const] : [])],
 });
 
-export default async function (
-  running: Running,
-  params: { preload: string; answerMs: number; commandMs?: number },
-) {
+export default async function (running: Running, params: { preload: string; answerMs: number }) {
   // What the fake host in the next page is made with: the answers, and the window it stands for.
   let setup: unknown = { fixtures: {}, window: {} };
   ipcMain.on("driver:fixtures", (event) => {
@@ -273,8 +270,7 @@ export default async function (
     },
   };
 
-  const limitS = params.commandMs === undefined ? undefined : params.commandMs / 1000;
-  await answer(commands, webContents, { limitS });
+  await answer(commands, webContents);
   if (contents.debugger.isAttached()) contents.debugger.detach();
   return "closed";
 }

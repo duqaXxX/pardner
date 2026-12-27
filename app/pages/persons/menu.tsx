@@ -21,6 +21,7 @@ import { Avatar } from "../shared/avatar.tsx";
 import { chorded } from "../shared/chorded.ts";
 import { Button } from "../shared/components/button.tsx";
 import { Dialog } from "../shared/components/dialog.tsx";
+import { MenuItem as MenuEntry } from "../shared/components/menu-item.tsx";
 import { menuStep } from "../shared/components/menu-step.ts";
 import { Badge } from "../shared/components/pill.tsx";
 import { Ellipsis, TickCard } from "../shared/icons.tsx";
@@ -262,15 +263,12 @@ export function PersonsMenu({
                 if (offered) void rowMenu(row);
               }}
             >
-              <button
-                type="button"
+              <MenuEntry
                 role="menuitemradio"
                 aria-checked={row.current === true}
                 aria-disabled={leaving || undefined}
                 data-entry
-                tabIndex={-1}
-                className="pd-menu-item pd-persons-person"
-                onMouseEnter={(event) => event.currentTarget.focus()}
+                className="pd-persons-person"
                 onClick={() => pressPerson(row, host, close)}
               >
                 <span className="pd-persons-tick" aria-hidden="true">
@@ -279,7 +277,7 @@ export function PersonsMenu({
                 <PersonMark row={row} />
                 <PersonText row={row} device="Mac" />
                 {row.waiting !== undefined && <Badge count={row.waiting} />}
-              </button>
+              </MenuEntry>
               {offered && (
                 <span className="pd-persons-more">
                   <Button
@@ -299,34 +297,28 @@ export function PersonsMenu({
         })}
         {onProfile && (
           <>
-            <button
-              type="button"
+            <MenuEntry
               role="menuitem"
               data-entry="add"
-              tabIndex={-1}
-              className="pd-menu-item pd-persons-entry"
-              onMouseEnter={(event) => event.currentTarget.focus()}
+              className="pd-persons-entry"
               onClick={() => {
                 close();
                 actions.add();
               }}
             >
               Add person…
-            </button>
-            <button
-              type="button"
+            </MenuEntry>
+            <MenuEntry
               role="menuitem"
               data-entry="profile"
-              tabIndex={-1}
-              className="pd-menu-item pd-persons-entry"
-              onMouseEnter={(event) => event.currentTarget.focus()}
+              className="pd-persons-entry"
               onClick={() => {
                 close();
                 onProfile();
               }}
             >
               Profile…
-            </button>
+            </MenuEntry>
           </>
         )}
       </div>

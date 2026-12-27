@@ -4,7 +4,8 @@
  */
 
 const REQUEST_ID = /^([0-9a-f]{64})\/([0-9a-f]{96})\/([0-9a-f]{96})$/;
-const DONE_ID = /^done\/([0-9a-f]{64})\/([0-9a-f]{96})\//;
+/** A notification of something that ended, `Work done` or a pull request's checks: of its thread, with no request. */
+const ENDED_ID = /^(?:done|checks)\/([0-9a-f]{64})\/([0-9a-f]{96})\//;
 
 export const requestNoteId = (
   place: { readonly channel: string; readonly thread: string },
@@ -15,7 +16,7 @@ export const requestNoteId = (
 export function readNoteId(
   id: string,
 ): { place: { channel: string; thread: string }; request?: string } | undefined {
-  const [, channel, thread, request] = REQUEST_ID.exec(id) ?? DONE_ID.exec(id) ?? [];
+  const [, channel, thread, request] = REQUEST_ID.exec(id) ?? ENDED_ID.exec(id) ?? [];
   if (!channel || !thread) return undefined;
   return { place: { channel, thread }, ...(request && { request }) };
 }

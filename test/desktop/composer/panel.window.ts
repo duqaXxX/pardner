@@ -65,7 +65,7 @@ async function called(method: string, count = 1): Promise<any[]> {
   }
 }
 
-async function show({ open = false } = {}) {
+async function show({ open = false, width = 760 } = {}) {
   const talk = new Talk();
   const asked = talk.prompted("Fix the parser");
   const prompt = { key: keyOf(asked) };
@@ -78,7 +78,7 @@ async function show({ open = false } = {}) {
   await page.eval(
     `showCard(${literal({
       channel,
-      width: 760,
+      width,
       panel: { bot: BOT_ID, folder: "/w", items: ITEMS, ...(open && { thread: prompt.key }) },
     })})`,
   );
@@ -180,6 +180,43 @@ test("the panel draws its own message's row, and the channel's composer does not
   await page.until(`document.querySelector(".pd-panel-composer") === null`);
   await frames(page);
   assert.deepEqual(await texts(".pd-pending"), []);
+});
+
+test("a panel's new thread draws each sending prompt's head, each a thread of its own; its open thread joins them", async () => {
+  const at = Date.now();
+  const entries = (["one", "two"] as const).map((text) => ({
+    id: text,
+    text,
+    label: BOT_ID,
+    phase: "calling" as const,
+    at,
+  }));
+  const heads = () =>
+    page.eval<boolean[]>(
+      `[...document.querySelectorAll(".pd-panel-pending .pd-pending")].map((row) => row.querySelector(".pd-msg-head") !== null)`,
+    );
+  const fresh = await show();
+  await told({ channel: fresh.channel.id, panel: true, bot: BOT_ID }, { entries });
+  await page.until(`document.querySelectorAll(".pd-panel-pending .pd-pending").length === 2`);
+  assert.deepEqual(await heads(), [true, true]);
+  const open = await show({ open: true });
+  await told({ channel: open.channel.id, thread: open.prompt.key }, { entries });
+  await page.until(`document.querySelectorAll(".pd-panel-pending .pd-pending").length === 2`);
+  assert.deepEqual(await heads(), [true, false]);
+});
+
+test("at 320 px `Send in a new thread` stands under the field, and no button leaves the card", async () => {
+  const { channel, prompt } = await show({ open: true, width: 320 });
+  const refs = { source: SOURCE, items: ITEMS.slice(1) };
+  await told({ channel: channel.id, thread: prompt.key }, { refs });
+  const outside = await page.eval<string[]>(
+    `((card) => { const edge = card.getBoundingClientRect(); return [...card.querySelectorAll(".pd-composer-tools button")].filter((b) => !b.closest("[popover]") && (b.getBoundingClientRect().right > edge.right || b.getBoundingClientRect().left < edge.left)).map((b) => b.getAttribute("aria-label") ?? b.textContent); })(document.querySelector(".pd-composer-card"))`,
+  );
+  assert.deepEqual(outside, []);
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-composer-tools").hasAttribute("data-grown")`),
+    true,
+  );
 });
 
 test("a thread's composer with ticked items offers Send in a new thread, which sends the draft there", async () => {

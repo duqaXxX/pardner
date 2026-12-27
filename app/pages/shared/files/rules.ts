@@ -28,7 +28,7 @@ export function avatarType(bytes: Uint8Array, isBot: boolean): string | undefine
 }
 
 /** The last part of a path, as `lastPathComponent` reads it; empty for a path of slashes alone. */
-function lastPart(path: string): string {
+export function lastPart(path: string): string {
   // By hand: a pattern anchored at the end is quadratic on a long run of slashes, and the path is a bot's.
   let end = path.length;
   while (end > 0 && path[end - 1] === "/") end--;

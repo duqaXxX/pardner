@@ -136,7 +136,7 @@ The functions of this page:
 - Test suite: `test/agent/claude/reply/renderer.test.ts`, `test/agent/claude/sessions/compaction.test.ts`
 - Probe: P21
 - Rests on: `SDKCompactBoundaryMessage`
-- By hand: In a thread of the app with a few turns send `/compact`: the reply is one line, `Compacting conversation` with `Running` and its time (about 20 seconds in the recordings), then `Conversation compacted` with the counts beside it; the row above the composer reads `Working…` meanwhile
+- By hand: In a thread of the app with a few turns send `/compact`: the reply is one line, `Compacting conversation` with `Running` and its time (about 20 seconds in the recordings), then `Conversation compacted` with the counts beside it; the row above the composer reads `Compacting conversation` meanwhile (`Working…` in the iPhone app)
 
 ## The relay chat writes a reply's text as it is written: held text goes out as a part every 5 seconds while the prompt has no answer, after a pause of 1 second, and before a call's line, `finish` and the end of the turn; a report turn's text goes out per pause
 

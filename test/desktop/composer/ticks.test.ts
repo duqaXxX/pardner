@@ -967,7 +967,7 @@ test("a panel composer never addressed and with no label sends nothing", async (
   r.type(c, "Review");
   await r.send(c);
   assert.equal(r.calls.length, 0);
-  assert.equal(c.get().notice?.text, "This panel has no bot to send to.");
+  assert.equal(c.get().notice?.text, "There is no bot to send to from this list.");
 });
 
 test("the placeholder asks for a request about the selected items", async () => {

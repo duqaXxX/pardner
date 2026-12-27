@@ -19,7 +19,7 @@ import type {
   Place,
 } from "../seam.ts";
 import { stopsEveryRequest } from "../seam.ts";
-import { countChecks } from "./checks.ts";
+import { checksWithEnd } from "./checks.ts";
 import { list, object, text } from "./read.ts";
 import { answerOf, graphqlIn, type Ran, refused } from "./run.ts";
 import { isItemNumber, partsOf, repositoryKey } from "./target.ts";
@@ -49,7 +49,7 @@ const pageOf = (after?: string): string =>
   `first:${PAGE}${after === undefined ? "" : `,after:$${after}`}`;
 /** A page of the checks of a change request's head commit. */
 const checksField = (after?: string): string =>
-  `commits(last:1){nodes{commit{oid statusCheckRollup{contexts(${pageOf(after)}){nodes{__typename ...on StatusContext{context state createdAt} ...on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}}} ${PAGE_INFO}}}}}}`;
+  `commits(last:1){nodes{commit{oid statusCheckRollup{contexts(${pageOf(after)}){nodes{__typename ...on StatusContext{context state createdAt} ...on CheckRun{name status conclusion startedAt completedAt checkSuite{workflowRun{event workflow{name}}}}} ${PAGE_INFO}}}}}}`;
 const CHANGE_FIELDS = `fragment c on PullRequest{number title url state headRefOid baseRefName reviewDecision latestOpinionatedReviews(${pageOf()}){nodes{state} pageInfo{hasNextPage}} ${checksField()}}`;
 const STATE = new Map<string, ItemState["state"]>([
   ["OPEN", "open"],
@@ -83,20 +83,22 @@ function checksOf(
   const pages = [headOf(node), ...(second === undefined ? [] : [headOf(second)])];
   const [first, last] = [pages[0], pages.at(-1)];
   if (afterOf(object(last?.contexts)) !== null || first?.oid !== last?.oid) return undefined;
-  // The names `countChecks` reads are those of `gh --json statusCheckRollup` (`api/export_pr.go`).
-  return countChecks(
-    pages
-      .flatMap(({ contexts }) => list(contexts.nodes))
-      .map((entry) => {
-        const check = object(entry);
-        const workflow = object(object(object(check.checkSuite).workflowRun).workflow);
-        return {
-          ...check,
-          startedAt: check.startedAt ?? check.createdAt,
-          workflowName: workflow.name,
-        };
-      }),
-  );
+  // The names `checksWithEnd` reads are those of `gh --json statusCheckRollup` (`api/export_pr.go`),
+  // and `event`, which that JSON leaves out.
+  const rollup = pages
+    .flatMap(({ contexts }) => list(contexts.nodes))
+    .map((entry) => {
+      const check = object(entry);
+      const { event, workflow } = object(object(check.checkSuite).workflowRun);
+      return {
+        ...check,
+        startedAt: check.startedAt ?? check.createdAt,
+        completedAt: check.completedAt ?? check.createdAt,
+        workflowName: object(workflow).name,
+        event,
+      };
+    });
+  return checksWithEnd(rollup);
 }
 
 /** How many of the reviews approve; undefined when GitHub gave none of them, or a part alone. */

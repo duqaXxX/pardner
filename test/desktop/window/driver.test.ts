@@ -27,7 +27,7 @@ function evidence(t: TestContext): string {
 }
 
 /** The loop on `commands`, with one page to capture: `send` writes a command's line, `replies` holds what it answered. */
-function loop(commands: Commands, options: { limitS?: number; clock?: FakeClock } = {}) {
+function loop(commands: Commands, options: { clock?: FakeClock } = {}) {
   const [input, output] = [new PassThrough(), new PassThrough()];
   const replies: { id: number; value?: unknown; error?: string }[] = [];
   createInterface({ input: output }).on("line", (line) => {
@@ -48,8 +48,8 @@ function loop(commands: Commands, options: { limitS?: number; clock?: FakeClock 
     { ...options, input, output },
   );
   let last = 0;
-  const send = (op: string, args?: unknown) => {
-    input.write(`${encode({ id: ++last, op, args })}\n`);
+  const send = (op: string, args?: unknown, limitS?: number) => {
+    input.write(`${encode({ id: ++last, op, args, limitS })}\n`);
     return last;
   };
   const replied = async (id: number) => {
@@ -104,11 +104,11 @@ test("a command that has not answered 120 s after its start fails, and the next 
   assert.equal((await app.replied(fast))?.value, 1);
 });
 
-test("capture is answered as its line arrives, while a command hangs, and the command then fails at the limit passed in", async (t) => {
+test("capture is answered as its line arrives, while a command hangs, and the command then fails at the limit it came with", async (t) => {
   const folder = evidence(t);
   const clock = new FakeClock();
-  const app = loop({ hangs: () => new Promise(() => {}) }, { clock, limitS: 3 });
-  const hangs = app.send("hangs");
+  const app = loop({ hangs: () => new Promise(() => {}) }, { clock });
+  const hangs = app.send("hangs", undefined, 3);
   const capture = app.send("capture", "while a command hangs");
   assert.equal((await app.replied(capture))?.error, undefined);
   assert.equal(app.replies.length, 1, "the command still hangs");
@@ -123,6 +123,20 @@ test("capture is answered as its line arrives, while a command hangs, and the co
   await app.replied(app.send("close"));
   await app.done;
   assert.equal(app.replies.length, 3, "capture has one reply");
+});
+
+test("a limit that came with one command bounds no other", async () => {
+  const clock = new FakeClock();
+  const gate = new AsyncEvent();
+  const app = loop({ short: () => 1, slow: () => gate.wait().then(() => "slow") }, { clock });
+  app.send("short", undefined, 3);
+  const slow = app.send("slow");
+  await turn();
+  await clock.advance(119);
+  gate.set();
+  assert.equal((await app.replied(slow))?.value, "slow");
+  await app.replied(app.send("close"));
+  await app.done;
 });
 
 test("the loop ends when stdin closes", async () => {

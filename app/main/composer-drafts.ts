@@ -622,6 +622,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         text: message.text,
         ...(message.is === "prompt" && { label: message.bot }),
         phase: "calling",
+        at: Date.now(),
         ...(elsewhere && { elsewhere }),
       },
       files,

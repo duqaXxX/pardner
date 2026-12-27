@@ -397,7 +397,7 @@ test("a format command of the menu tells the card, as the key does", async () =>
   assert.equal((await seen()).moves, moves + 1);
 });
 
-test("a suggestion wider than the room beside the bot's label wraps there, within the field, and does not drop below the label", async () => {
+test("a suggestion wider than the room beside the bot's label stays there, within the field, and does not drop below the label", async () => {
   await mount({
     label: true,
     placeholder: "Message #general",

@@ -10,6 +10,8 @@
   gap: 6px;
   min-width: 0;
   padding: 0 var(--space-margin) var(--space-margin);
+  /* Two cards are on one page: each `+` menu stands by its own. */
+  anchor-scope: --pd-card;
 }
 
 .pd-composer-line {
@@ -20,6 +22,7 @@
 }
 
 .pd-composer-card {
+  anchor-name: --pd-card;
   min-width: 0;
   border: 1px solid var(--color-composer-line);
   border-radius: var(--radius-container);
@@ -72,31 +75,131 @@
 
 /* The host of the field: the field's own code writes inside it, React never does. It scrolls (`.scroll`) past its maximum. */
 .pd-composer-field {
-  min-height: 58px;
-  /* The field grows from two lines to eight and then scrolls: eight 17 px lines and the padding. */
+  grid-area: field;
+  min-width: 0;
   max-height: 160px;
   padding: 12px 14px;
   /* The host scrolls on both axes (`.scroll`): a long string with no break wraps, and no horizontal bar appears. */
   overflow-wrap: anywhere;
 }
 
+/* `+`, the field and the other buttons: one row while the text fits one line. */
 .pd-composer-tools {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "add field end";
   align-items: center;
-  gap: 2px;
+  column-gap: 2px;
   padding: 6px var(--space-gap);
-  border-top: 1px solid var(--color-line);
   container-type: inline-size;
+  /* Two cards are on one page: each menu and popover opens at its own button. */
+  anchor-scope: --pd-add, --pd-settings;
 }
 
-/* The row's right end: pushed to the right, on the first line or, where the row wraps (the thread panel's least width), on the second. */
+.pd-composer-tools:not([data-grown]) > .pd-composer-field {
+  padding: 3px 6px;
+}
+
+/* Grown: the field takes the card's width, and the buttons go under it and a rule, each at its side. */
+.pd-composer-tools[data-grown] {
+  grid-template-areas:
+    "field field field"
+    "add . end";
+  padding: 0;
+}
+
+.pd-composer-tools[data-grown]::before {
+  content: "";
+  grid-area: 2 / 1 / 3 / -1;
+  align-self: start;
+  border-top: 1px solid var(--color-line);
+}
+
+/* `+`; the iPhone's attach button is the first of the toolbar at the end instead. */
+.pd-composer-tools > .pd-add-anchor {
+  grid-area: add;
+}
+
+.pd-composer-tools[data-grown] > .pd-add-anchor {
+  margin: 6px 0 6px var(--space-gap);
+}
+
+.pd-composer-tools[data-grown] > .pd-composer-end {
+  margin: 6px var(--space-gap) 6px 0;
+}
+
+.pd-add-anchor {
+  display: inline-flex;
+  anchor-name: --pd-add;
+}
+
 .pd-composer-end {
   display: flex;
+  grid-area: end;
+  /* Where `Send in a new thread` leaves no room, as in a narrow panel, the buttons take a second row. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  justify-self: end;
   align-items: center;
   gap: 2px;
+}
+
+/*
+ * The menu of `+` opens over the whole card, at its left side, so that it covers nothing typed or ticked. It goes under the card where
+ * there is no room over it, and over its button where the card leaves room on neither side, as in the composer's own window.
+ */
+.pd-add-menu {
+  position-anchor: --pd-card;
+  position-area: block-start span-inline-end;
+  position-try-fallbacks:
+    flip-block,
+    --pd-add-button;
+  width: 252px;
+  margin-inline-start: var(--space-gap);
+  padding: 4px;
+}
+
+@position-try --pd-add-button {
+  position-anchor: --pd-add;
+  position-area: block-start span-inline-end;
+  margin: 6px 0;
+}
+
+.pd-add-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.pd-add-menu > .pd-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.pd-add-menu > .pd-menu-item[data-rule] {
+  position: relative;
+  margin-top: 9px;
+}
+
+.pd-add-menu > .pd-menu-item[data-rule]::before {
+  content: "";
+  position: absolute;
+  inset: -5px 6px auto;
+  border-top: 1px solid var(--color-line);
+}
+
+.pd-add-menu > .pd-menu-item > svg,
+.pd-add-keys {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.pd-add-keys {
   margin-left: auto;
-  padding-left: var(--space-gap);
+  font-size: 12px;
 }
 
 /* `Send in a new thread`, beside the row's tools (design 6.4). */
@@ -133,9 +236,15 @@
   background: var(--color-hover);
 }
 
-.pd-tool:disabled,
-.pd-tool[aria-disabled="true"] {
+/* A button that cannot be used keeps its contrast and says why in its tooltip (#618); the iPhone has no pointer to ask it with. */
+.pd-composer[data-phone] .pd-tool:disabled,
+.pd-composer[data-phone] .pd-tool[aria-disabled="true"] {
   opacity: 0.45;
+}
+
+/* The letters that are buttons are read as text is: in its colour, never grey and bold. */
+.pd-composer:not([data-phone]) .pd-tool:has(> span) {
+  color: var(--color-text);
 }
 
 .pd-tool:focus-visible,
@@ -156,7 +265,6 @@
   border-radius: var(--radius-control);
   font-size: 13px;
   font-weight: 500;
-  opacity: 0.45;
 }
 
 .pd-commands > span:first-child {
@@ -171,14 +279,8 @@
   white-space: nowrap;
 }
 
-/* Where the row has not the room: the hint goes first, then the Commands button's word; the buttons stay (the widths are the row's
-   own, measured in `composer-card.window.ts`). */
-@container (max-width: 540px) {
-  .pd-composer-hint {
-    display: none;
-  }
-}
-
+/* Where the row has not the room, the Commands button gives up its word; the buttons stay (the widths are the row's own, measured in
+   `card.window.ts`). */
 @container (max-width: 430px) {
   .pd-commands-word {
     display: none;
@@ -236,6 +338,10 @@
   color: var(--color-muted);
   font-size: 13px;
   font-weight: 600;
+}
+
+.pd-composer:not([data-phone]) .pd-settings-pickers > :is(label, span) {
+  font-weight: 500;
 }
 
 .pd-settings-pickers select:disabled,
@@ -296,12 +402,18 @@
   min-width: 0;
 }
 
-.pd-pending:not([data-thread]) {
+/* The iPhone app's rows: the desktop's carry `data-band`, and `conversation.css` pads them as it pads a message. */
+.pd-pending:not([data-thread], [data-band]) {
   padding: var(--space-gap) var(--space-margin);
 }
 
 .pd-pending .pd-msg {
   align-items: flex-start;
+}
+
+/* Under the head above it stands as the arrived message would: in the channel `conversation.css` says it, in a thread a group's gap apart. */
+.pd-thread-rows > .pd-pending[data-joins] {
+  margin-top: var(--space-block-gap);
 }
 
 .pd-pending-line {
@@ -372,7 +484,7 @@
   color: var(--color-muted);
 }
 
-/* The formatting row, above the files and the field, with a rule under it; where the row has not the room it wraps, as the tool row below. */
+/* The formatting row, above the files and the field, with a rule under it; where the row has not the room it wraps, as the buttons below do. */
 .pd-formatting {
   display: flex;
   flex-wrap: wrap;
@@ -642,7 +754,14 @@
   min-height: 0;
 }
 
-.pd-composer[data-window] .pd-composer-field {
+.pd-composer[data-window] .pd-composer-tools {
   flex: 1;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+.pd-composer[data-window] .pd-composer-field {
+  align-self: stretch;
+  min-height: 0;
   max-height: none;
 }

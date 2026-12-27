@@ -8,7 +8,7 @@ import { idOf, toHex } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
-import type { ChatInbound, ThreadDone } from "../../../src/chat/seam.ts";
+import type { ChatInbound, ThreadGit } from "../../../src/chat/seam.ts";
 import type { ItemState, Place } from "../../../src/code-host/seam.ts";
 import { type FieldSlot, fieldName, fieldSlot } from "../../../src/protocol/fields.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
@@ -59,16 +59,16 @@ function provider(inbound: Inbound, self: Uint8Array) {
 test("the newest work field of a thread read back is held whole, and the read-back ends at the first rest", async () => {
   const r = rig();
   assert.equal(r.inbound.workRead(ref), undefined);
-  await wrote(r, "work", { session: "opus", done: did(1) });
-  await wrote(r, "work", { session: "sonnet", usage: { at: 5, cost: 1 }, done: did(2) });
+  await wrote(r, "work", { session: "opus", git: did(1) });
+  await wrote(r, "work", { session: "sonnet", usage: { at: 5, cost: 1 }, git: did(2) });
   // Neither another slot nor one that does not read changes it.
   await wrote(r, "title", { title: "A title" });
-  await wrote(r, "work", { done: { commits: "many" } });
+  await wrote(r, "work", { git: { commits: "many" } });
   assert.deepEqual(r.inbound.workRead(ref), {
     slot: "work",
     session: "sonnet",
     usage: { at: 5, cost: 1 },
-    done: did(2),
+    git: did(2),
   });
   assert.equal(
     r.inbound.workRead({ ...ref, thread: idOf({ ...root, name: fill(7, 16) }) }),
@@ -79,8 +79,8 @@ test("the newest work field of a thread read back is held whole, and the read-ba
   await wait();
   assert.equal(r.inbound.readBack, true);
   // What is read after the first rest is read back too.
-  await wrote(r, "work", { done: did(3) });
-  assert.deepEqual(r.inbound.workRead(ref), { slot: "work", done: did(3) });
+  await wrote(r, "work", { git: did(3) });
+  assert.deepEqual(r.inbound.workRead(ref), { slot: "work", git: did(3) });
 });
 
 test("a changed incarnation drops what was read back, which is whole again at the next first rest", async () => {
@@ -111,27 +111,27 @@ test("a read-back that was never whole stands in for nothing after a changed inc
 test("while a changed incarnation is read again, an older session line is not written as the newest", async () => {
   const r = rig();
   const { chat, works } = provider(r.inbound, r.bot.id);
-  await wrote(r, "work", { session: "old line", done: did(1) });
-  await wrote(r, "work", { session: "new line", done: did(1) });
+  await wrote(r, "work", { session: "old line", git: did(1) });
+  await wrote(r, "work", { session: "new line", git: did(1) });
   r.inbound.take({ do: "rest", first: true });
   await wait();
   // The relay's store went back: everything is read again from the start.
   r.inbound.take({ do: "incarnation", incarnation: fill(5, 16), first: false, changed: true });
-  await wrote(r, "work", { session: "old line", done: did(1) });
+  await wrote(r, "work", { session: "old line", git: did(1) });
   // A host's answer, between the two fields.
   await chat.threadWork.tell(ref, did(2), false);
   assert.deepEqual(works(), []);
-  await wrote(r, "work", { session: "new line", done: did(1) });
+  await wrote(r, "work", { session: "new line", git: did(1) });
   r.inbound.take({ do: "rest", first: true });
   await wait();
-  assert.deepEqual(works(), [{ session: "new line", done: did(2) }]);
+  assert.deepEqual(works(), [{ session: "new line", git: did(2) }]);
 });
 
-/** A provider whose thread was last told `done`, read back whole, and whose relay then restarted. */
-async function rereading(done: ThreadDone) {
+/** A provider whose thread was last told `git`, read back whole, and whose relay then restarted. */
+async function rereading(git: ThreadGit) {
   const r = rig();
   const { chat, works } = provider(r.inbound, r.bot.id);
-  await wrote(r, "work", { session: "new line", done });
+  await wrote(r, "work", { session: "new line", git });
   r.inbound.take({ do: "rest", first: true });
   await wait();
   r.inbound.take({ do: "incarnation", incarnation: fill(5, 16), first: false, changed: true });
@@ -152,15 +152,15 @@ async function rereading(done: ThreadDone) {
 test("a turn ending while a changed incarnation is read again keeps what a thread not told in this run did", async () => {
   const { works, endTurn } = await rereading(did(1));
   assert.equal(await endTurn("/work/app"), true);
-  assert.deepEqual(works(), [{ session: "work/app", done: did(1) }]);
+  assert.deepEqual(works(), [{ session: "work/app", git: did(1) }]);
 });
 
 for (const [what, held, written] of [
-  ["nothing over the same account", { session: "new line", done: did(2) }, []],
+  ["nothing over the same account", { session: "new line", git: did(2) }, []],
   [
     "it over the older account of a store gone back",
-    { session: "old line", done: did(1) },
-    [{ session: "old line", done: did(2) }],
+    { session: "old line", git: did(1) },
+    [{ session: "old line", git: did(2) }],
   ],
 ] as const) {
   test(`a turn with no line and no cost ending meanwhile writes nothing then, and at the first rest ${what}`, async () => {
@@ -186,7 +186,7 @@ const open6: ItemState = {
 };
 
 /** What the thread was told to have done by the run before: more than git and a host that refuses still give. */
-const before: ThreadDone = {
+const before: ThreadGit = {
   commits: 1,
   items: 2,
   issues: 0,
@@ -218,7 +218,7 @@ const before: ThreadDone = {
  * A bot that started again over a real recorder and provider: the thread's register on disk, its field of the run before
  * still to be read back whole, and the core's `caughtUp`, which tells every thread again.
  */
-async function restarted() {
+async function restarted(field: object = { session: "opus", git: before }) {
   const world = new World("files");
   const repo = world.repo("app", { hosted: true });
   world.state.bind(ref.channel, repo);
@@ -274,15 +274,15 @@ async function restarted() {
   r.inbound.start({
     caughtUp: async () => world.recorder.tellAll(),
   } as unknown as ChatInbound);
-  await wrote(r, "work", { session: "opus", done: before });
+  await wrote(r, "work", field);
   /** The read-back ends, and what follows it runs; then what the thread is last told to have done. */
   const rest = async (whileTelling = () => {}) => {
     r.inbound.take({ do: "rest", first: true });
     await wait();
     whileTelling();
     await world.recorder.settled();
-    const done: ThreadDone = works().at(-1)?.done ?? before;
-    const [repository] = done.repositories;
+    const told: ThreadGit = works().at(-1)?.git ?? before;
+    const [repository] = told.repositories;
     return {
       subject: repository?.commits[0]?.subject,
       title: repository?.items.find((item) => item.number === 5)?.title,
@@ -340,6 +340,20 @@ test("after a restart, a telling still composed when the first rest comes does n
   );
 });
 
+// The development bot wrote the key as `done` before it was `git`, which nothing reads: what it holds counts as never told.
+test("after a restart, a thread whose field holds the old key `done` is told again under `git`, beside its line and cost", {
+  timeout: 60_000,
+}, async () => {
+  const usage = { at: 5, cost: 1 };
+  const { works, rest } = await restarted({ session: "opus", usage, done: before });
+  await rest();
+  const written = works().at(-1);
+  assert.deepEqual(
+    [written?.session, written?.usage, written?.git?.items, written && "done" in written],
+    ["opus", usage, 2, false],
+  );
+});
+
 for (const [when, behind] of [
   ["is composed", false],
   ["waits behind another thread's", true],
@@ -373,7 +387,7 @@ for (const [when, behind] of [
     await wait();
     await world.recorder.settled();
     // Everything is read again from the start.
-    await wrote(r, "work", { session: "opus", done: before });
+    await wrote(r, "work", { session: "opus", git: before });
     assert.deepEqual(await rest(), KEPT);
   });
 }

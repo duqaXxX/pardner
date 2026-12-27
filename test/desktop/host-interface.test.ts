@@ -195,7 +195,9 @@ test("a notification's ids have the Swift app's form, with a lowercase uuid, so 
   const show = REQUESTS["notify:show"].arg;
   const remove = REQUESTS["notify:remove"].arg;
   const notice = { id: NOTICE, group: THREAD, title: "", subtitle: "", body: "" };
-  for (const good of [NOTICE, DONE]) assert.equal(show.is({ ...notice, id: good }), true, good);
+  const ended = DONE.replace("done/", "checks/");
+  for (const good of [NOTICE, DONE, ended])
+    assert.equal(show.is({ ...notice, id: good }), true, good);
   const [channel, thread, request] = NOTICE.split("/") as [string, string, string];
   for (const bad of [
     "",
@@ -213,6 +215,9 @@ test("a notification's ids have the Swift app's form, with a lowercase uuid, so 
     `done/${THREAD}/x`,
     `${DONE}0`,
     `done/${THREAD}/ABCDEF01-0000-4000-8000-000000000000`,
+    `checks/${THREAD}`,
+    `${ended}0`,
+    DONE.replace("done/", "ended/"),
   ]) {
     assert.equal(show.is({ ...notice, id: bad }), false, JSON.stringify(bad));
     assert.equal(remove.is({ ids: [NOTICE, bad] }), false, JSON.stringify(bad));

@@ -7,10 +7,11 @@
  */
 import type { WorkState } from "../../../../src/protocol/fields.ts";
 import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
-import type { WorkDone } from "../../../../src/protocol/work-done.ts";
+import type { WorkGit } from "../../../../src/protocol/work-git.ts";
 import { type Hex, parseObject, type Ref, refKey } from "./ids.ts";
 import {
   type FileInfo,
+  type FileStep,
   isClosed,
   type LineFields,
   leavesHint,
@@ -137,6 +138,8 @@ export interface Thread {
   readonly bot?: Hex;
   /** The session's bot names the thread as one it works on beyond a prompt's own turn, in its newest state of the channel. */
   readonly aside?: true;
+  /** The file the session's bot says it writes now, in its newest state of the channel: a call a reply holds draws no line meanwhile. */
+  readonly step?: FileStep;
   /** The session's bot is one of the person's that was removed: it writes no end of what it left running. */
   readonly gone?: true;
   readonly items: readonly Item[];
@@ -156,6 +159,12 @@ export interface Thread {
   readonly reasons: ReadonlyMap<string, Refusal>;
   /** The time of the newest message of the session's bot: the sessions board's order. */
   readonly lastReply?: number;
+  /**
+   * The bot's time of the newest of the session's words the thread shows: a whole answer to a prompt, or a `say` text, which is how a turn
+   * the agent started itself speaks (the bot's own answers to `/status`, `/help` and a resume are written so too). Checks that ended no
+   * later than this are not notified (`checks.ts`).
+   */
+  readonly answeredAt?: number;
   /** The session's title: from the bot's `title` slot when one reads, else from its newest title message. */
   readonly sessionTitle?: string;
   /** The session's line: from the bot's `work` slot when one reads, else from the newest work's end of its bot that has one. */
@@ -168,7 +177,7 @@ export interface Thread {
    */
   readonly settingsBehind?: true;
   /** What the thread did on git and on a code host, from the bot's `work` slot (code host design 5.4); absent when it says none. */
-  readonly done?: WorkDone;
+  readonly git?: WorkGit;
   /** The bot's slots that hold a readable field message (thread fields design 7). */
   readonly fieldPlaces?: FieldPlaces;
   /** The newest readable note of an app device; absent when none was read. */
@@ -364,13 +373,25 @@ export class ThreadDraft {
     this.#set("aside", aside || undefined);
   }
 
+  /** The file the session's bot says it writes, which the channel reads from the bot's state as `aside`. */
+  setStep(step: FileStep | undefined): void {
+    const held = this.#w.step;
+    if (held?.path !== step?.path || held?.at !== step?.at) this.#set("step", step);
+  }
+
   /** A word the app sent in this thread that changes a value: a line of the bot that names it and confirms it is read and not drawn. */
   sentWord(ref: Ref, word: string): void {
     this.#put("sentWords", refKey(ref), word);
   }
 
-  #lastReply(time: number): void {
-    this.#set("lastReply", Math.max(this.#w.lastReply ?? Number.NEGATIVE_INFINITY, time));
+  /** Keeps the newest of the times given for `key`. */
+  #newest(key: "lastReply" | "answeredAt", time: number): void {
+    this.#set(key, Math.max(this.#w[key] ?? Number.NEGATIVE_INFINITY, time));
+  }
+
+  /** `answeredAt` for a text of the session's bot that is drawn, when it is one of the session's words. */
+  #said(m: Message): void {
+    if (m.body.is === "text" && m.body.say === "say") this.#newest("answeredAt", m.time);
   }
 
   /** Whether the newest item, the bot's work's ends and run lines aside, is a message of a person. */
@@ -412,7 +433,8 @@ export class ThreadDraft {
     if (this.#w.settlement === undefined) this.#set("settlement", "no-session");
     this.#items().push(m);
     this.#set("hint", undefined);
-    this.#lastReply(m.time);
+    this.#said(m);
+    this.#newest("lastReply", m.time);
   }
 
   /** The bot rewrote `text`, which this thread opens with or holds as a line: the new text takes its place, and that is no reply. */
@@ -430,7 +452,7 @@ export class ThreadDraft {
     const request = refKey(reply.request);
     if (this.#w.bot === undefined || m.sender !== this.#w.bot || !this.#w.requests.has(request))
       return;
-    this.#lastReply(m.time);
+    this.#newest("lastReply", m.time);
     let reason: string;
     switch (m.body.is) {
       case "answer": {
@@ -571,6 +593,8 @@ export class ThreadDraft {
         if (!fromBot) return;
         if (re !== undefined && this.#w.prompts.has(re)) this.#put("prompts", re, "answered");
         this.#answer(m, body.markdown);
+        // An empty answer draws nothing, and one that says it has no session is the bot's own refusal or word.
+        if (body.markdown !== "" && !m.noSession) this.#newest("answeredAt", m.time);
         break;
       }
       case "request":
@@ -636,7 +660,10 @@ export class ThreadDraft {
         return;
       case "text":
         if (fromBot && m.sessionText && !this.#sessionText(m, m.sessionText)) return;
-        if (!(fromBot && m.sessionText) && m.thread !== undefined) this.#items().push(m);
+        if (!(fromBot && m.sessionText) && m.thread !== undefined) {
+          this.#items().push(m);
+          if (fromBot) this.#said(m);
+        }
         break;
       case "file":
         if (m.thread !== undefined) this.#items().push(m);
@@ -647,7 +674,7 @@ export class ThreadDraft {
       default:
         return;
     }
-    if (fromBot) this.#lastReply(m.time);
+    if (fromBot) this.#newest("lastReply", m.time);
   }
 
   /**
@@ -684,12 +711,12 @@ export class ThreadDraft {
         this.#set("settings", threadSettings(value.settings));
         break;
       case "work": {
-        this.#set("done", value.done);
+        this.#set("git", value.git);
         // -0 reads as 0, as a turn-end's cost does: never `$-0.00`.
         const usage = value.usage && { at: value.usage.at, cost: value.usage.cost || 0 };
         // A slot that changes what the thread did alone keeps its place: the settings would read as behind (code host design 5.4).
         // With neither line nor cost it says nothing of either.
-        if (value.done !== undefined && this.#keepsLine(value.session, usage)) return;
+        if (value.git !== undefined && this.#keepsLine(value.session, usage)) return;
         this.#set("session", value.session);
         this.#set("costUsage", usage);
         break;

@@ -6,10 +6,11 @@
  * and the session need off the SDK's messages, so the core decides from events and never from a
  * wire record.
  *
- * Three things need memory across records, and `Translator` keeps them for one session: which
+ * Four things need memory across records, and `Translator` keeps them for one session: which
  * messages a stream announced, since Claude Code sends a streamed text again whole; which
- * prompts the daemon sent, since a prompt comes back as a user record; and whether a compaction
- * is under way, since the status record that ends one says so only to who knows it started.
+ * prompts the daemon sent, since a prompt comes back as a user record; whether a compaction
+ * is under way, since the status record that ends one says so only to who knows it started; and
+ * the input of a file's call while the model writes it, which comes in pieces.
  */
 
 import { strip } from "../../text.ts";
@@ -29,6 +30,7 @@ import { mcpVerb } from "./mcp.ts";
 import { TOOLS } from "./tools.ts";
 import { ISO_WITH_ZONE } from "./usage-structured.ts";
 import { integer, number, string, strings, type WireRecord, words } from "./wire.ts";
+import { WrittenPath } from "./written-path.ts";
 
 // Each task_type (measured on Claude Code 2.1.280: `local_bash` for a background command,
 // `local_agent` for a subagent). A type not listed is a task of no kind the daemon names.
@@ -70,6 +72,8 @@ interface Memory {
   readonly streamed: Set<string>;
   /** The top-level stream is writing a message. */
   open: boolean;
+  /** The top-level call of a file whose input is being written, until its path is read; `index` is its block's. */
+  preparing: Preparing | null;
   /** A top-level `message_start` carried no id: the ids tell nothing. */
   unnamed: boolean;
   compacting: boolean;
@@ -93,6 +97,14 @@ interface Memory {
   woken: string | null;
   /** The names of the MCP servers the last `init` listed: a call's tool name carries them normalized. */
   servers: string[];
+}
+
+/** A call that writes a file, as `content_block_start` announced it. */
+interface Preparing {
+  readonly index: unknown;
+  readonly callId: string;
+  readonly toolName: string;
+  readonly path: WrittenPath;
 }
 
 // What an effort level looks like.
@@ -128,7 +140,10 @@ function messageStart(memory: Memory, record: WireRecord): SessionEvent[] {
   const event = isRecord(record.event) ? record.event : {};
   const messageId = isRecord(event.message) ? string(event.message.id) : null;
   const parentCallId = parentOf(record);
-  if (parentCallId === null) memory.open = true;
+  if (parentCallId === null) {
+    memory.open = true;
+    memory.preparing = null;
+  }
   if (messageId !== null) memory.streamed.add(messageId);
   else if (parentCallId === null) memory.unnamed = true;
   return [{ type: "message_started", parentCallId }];
@@ -140,20 +155,45 @@ function messageStop(memory: Memory, record: WireRecord): SessionEvent[] {
   return [{ type: "message_ended", parentCallId }];
 }
 
-// A subagent's text never reaches a reply, so no text event carries a parent call.
-function contentBlockStart(_memory: Memory, record: WireRecord): SessionEvent[] {
-  const event = isRecord(record.event) ? record.event : {};
-  if (!isRecord(event.content_block) || event.content_block.type !== "text") return [];
-  if (parentOf(record) !== null) return [];
-  return [{ type: "text_started" }];
+/** The call `block` starts, when its tool writes a file (`ToolVocabulary.writes`); else null. */
+function preparingOf(index: unknown, block: WireRecord): Preparing | null {
+  if (block.type !== "tool_use") return null;
+  const callId = string(block.id);
+  const toolName = string(block.name);
+  if (callId === null || toolName === null || !Object.hasOwn(TOOLS.writes, toolName)) return null;
+  return { index, callId, toolName, path: new WrittenPath(TOOLS.writes[toolName] as string) };
 }
 
-function contentBlockDelta(_memory: Memory, record: WireRecord): SessionEvent[] {
+// A subagent's text never reaches a reply, so no text event carries a parent call. Its calls' inputs are not read
+// as they are written either: the step of a thread is its session's own.
+function contentBlockStart(memory: Memory, record: WireRecord): SessionEvent[] {
   const event = isRecord(record.event) ? record.event : {};
-  if (!isRecord(event.delta) || event.delta.type !== "text_delta") return [];
+  if (parentOf(record) !== null || !isRecord(event.content_block)) return [];
+  memory.preparing = preparingOf(event.index, event.content_block);
+  return event.content_block.type === "text" ? [{ type: "text_started" }] : [];
+}
+
+/** The next piece of the input being prepared: the call, once, as soon as its path is whole. */
+function inputDelta(memory: Memory, index: unknown, piece: string): SessionEvent[] {
+  const preparing = memory.preparing;
+  if (preparing === null || preparing.index !== index) return [];
+  const path = preparing.path.take(piece);
+  if (path === undefined) return [];
+  memory.preparing = null;
+  const { callId, toolName } = preparing;
+  return path === null ? [] : [{ type: "call_preparing", callId, toolName, path }];
+}
+
+function contentBlockDelta(memory: Memory, record: WireRecord): SessionEvent[] {
+  const event = isRecord(record.event) ? record.event : {};
+  if (!isRecord(event.delta) || parentOf(record) !== null) return [];
+  if (event.delta.type === "input_json_delta") {
+    const piece = words(event.delta.partial_json);
+    return piece === null ? [] : inputDelta(memory, event.index, piece);
+  }
+  if (event.delta.type !== "text_delta") return [];
   const text = words(event.delta.text);
-  if (text === null || parentOf(record) !== null) return [];
-  return [{ type: "text_delta", text }];
+  return text === null ? [] : [{ type: "text_delta", text }];
 }
 
 // Messages.
@@ -780,6 +820,7 @@ function result(memory: Memory, record: WireRecord): SessionEvent[] {
   // turn must not read as still inside it.
   memory.streamed.clear();
   memory.open = false;
+  memory.preparing = null;
   memory.unnamed = false;
   memory.compacting = false;
   // Claude Code started the turn itself (a task notification, say) when the origin names
@@ -926,6 +967,7 @@ export class Translator {
     efforts: new Map(),
     streamed: new Set(),
     open: false,
+    preparing: null,
     unnamed: false,
     compacting: false,
     runs: new Map(),

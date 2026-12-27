@@ -1,4 +1,5 @@
 import type { HostApi } from "../../../host-interface.ts";
+import { thisDevice } from "../../shared/presence.ts";
 import { isAnswerKind } from "../../shared/reading/channel.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { type Hex, type Ref, refKey } from "../../shared/reading/ids.ts";
@@ -86,7 +87,7 @@ export function startAgentSweep({ host, reading, link, pages }: SweepDeps): () =
       return;
     }
     const channel = read.arrangement.panels;
-    const mac = devices?.rows.find((row) => row.isThisMac)?.id;
+    const mac = thisDevice(devices);
     if (stopped || running || failedIn === stretch || before === undefined || !channel || !mac)
       return;
     running = true;

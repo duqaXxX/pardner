@@ -449,3 +449,79 @@ test("defaultsOf reads the defaults of a kind 8 and of a prompt by one rule", ()
   // The same rule refuses the kind 8 that holds it.
   assert.ok(!readState(state({ defaults: { model: "m", effort: "e", mode: "x" } })).ok);
 });
+
+// The files the threads write now (`steps`): an entry that does not read is dropped, and never refuses the state.
+
+const step = (n: number, over: Record<string, unknown> = {}) => ({
+  sender: sender(n),
+  name: name(n),
+  path: "/work/docs/notes.txt",
+  at: 1_700_000_000_000,
+  ...over,
+});
+
+test("a state carries the steps its threads run, sorted by root, written after the working roots and only when there is one", () => {
+  const content = encodeState({ ...STATE, steps: [step(2), step(1)] });
+  const read = readState(content);
+  assert.ok(read.ok);
+  assert.deepEqual(read.value.steps, [step(1), step(2)]);
+  assert.equal(encodeState(read.value), content);
+  assert.equal(content, state({ steps: [step(1), step(2)] }));
+  assert.ok(
+    encodeState({ ...STATE, steps: [step(1)], unbound: true }).includes(
+      `"working":[],"steps":[${JSON.stringify(step(1))}],"unbound":true`,
+    ),
+  );
+  for (const none of [{}, { steps: [] }]) {
+    const plain = readState(state(none));
+    assert.ok(plain.ok);
+    assert.equal("steps" in plain.value, false, JSON.stringify(none));
+  }
+  assert.equal(encodeState({ ...STATE, steps: [] }), state(), "an empty list is not written");
+});
+
+test("a step that does not read is dropped by the reader and never encoded, and never refuses the state", () => {
+  const unread: Record<string, unknown> = {
+    "no object": 7,
+    "a bad sender": step(1, { sender: "xyz" }),
+    "a bad name": step(1, { name: "00" }),
+    "no path": step(1, { path: undefined }),
+    "an empty path": step(1, { path: "" }),
+    "a path with a newline": step(1, { path: "/a\nb" }),
+    "a path of 1025 code points": step(1, { path: "a".repeat(1_025) }),
+    "no time": step(1, { at: undefined }),
+    "a time as text": step(1, { at: "1" }),
+    "a negative time": step(1, { at: -1 }),
+    "a fraction of a time": step(1, { at: 1.5 }),
+  };
+  for (const [what, entry] of Object.entries(unread)) {
+    const read = readState(state({ steps: [entry, step(2)] }));
+    assert.ok(read.ok, what);
+    assert.deepEqual(read.value.steps, [step(2)], what);
+    assert.equal(
+      encodeState({ ...STATE, steps: [entry, step(2)] as never }),
+      state({ steps: [step(2)] }),
+      what,
+    );
+  }
+  for (const list of [null, {}, "steps", 1, true]) {
+    const read = readState(state({ steps: list }));
+    assert.ok(read.ok, JSON.stringify(list));
+    assert.equal("steps" in read.value, false, JSON.stringify(list));
+  }
+  assert.ok(readState(state({ steps: [step(1, { path: "a".repeat(1_024), later: 1 })] })).ok);
+  const long = readState(state({ steps: [step(1, { path: "a".repeat(1_024), later: 1 })] }));
+  assert.ok(long.ok);
+  assert.deepEqual(long.value.steps, [step(1, { path: "a".repeat(1_024) })], "the longest path");
+});
+
+test("a state names one step a thread, its last, and no more than the first 64 threads", () => {
+  const read = readState(state({ steps: [step(1), step(1, { path: "/b" })] }));
+  assert.ok(read.ok);
+  assert.deepEqual(read.value.steps, [step(1, { path: "/b" })]);
+  const many = Array.from({ length: 70 }, (_, i) => step(i));
+  const cut = readState(encodeState({ ...STATE, steps: many.reverse() }));
+  assert.ok(cut.ok);
+  assert.equal(cut.value.steps?.length, MAX_WORKING);
+  assert.equal(cut.value.steps?.[0]?.sender, sender(0));
+});

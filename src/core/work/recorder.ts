@@ -14,7 +14,7 @@
  *
  * It records the change requests and issues too (5.2): the writes of a command on a code host,
  * from its text and what it printed, and the requests found for the branches the thread pushed.
- * When the host is asked about them is `reads.ts`; what the chat is told of a register is `done.ts`.
+ * When the host is asked about them is `reads.ts`; what the chat is told of a register is `thread-git.ts`.
  */
 import { basename, isAbsolute } from "node:path";
 import type { AgentBackend, Repository, SessionEvent } from "../../agent/seam.ts";
@@ -34,7 +34,6 @@ import { Semaphore } from "../sessions/tasks.ts";
 import type { StateStore } from "../state.ts";
 import { threadKey } from "../suggestions.ts";
 import { NO_FETCH, RUN_SECONDS, runGit } from "../turn-end.ts";
-import { DoneTeller } from "./done.ts";
 import {
   ANY_BRANCH,
   branchesOf,
@@ -60,6 +59,7 @@ import {
   unplaced,
 } from "./register.ts";
 import { linksOf, pushedBranches, type Request, type Unlisted, unlisted } from "./requests.ts";
+import { GitTeller } from "./thread-git.ts";
 import { COMMIT_COMMANDS, type GitProcess, REPOSITORY_COMMANDS } from "./trace-events.ts";
 
 const logger = getLogger("pardner.core.work");
@@ -174,7 +174,7 @@ export class WorkRecorder {
   /** A stop has given up waiting: nothing is read or written any more. */
   #stopped = false;
   readonly #reads: HostReads;
-  readonly #done: DoneTeller;
+  readonly #teller: GitTeller;
   /** The commands of the calls that have not ended. */
   readonly #calls = new Map<string, { command: string; folder: string }>();
   /** Commands' writes are recorded one after another, in the order the commands ended. */
@@ -195,11 +195,11 @@ export class WorkRecorder {
       now: () => this.#now(),
       folder: deps.stateDir ?? "/",
       reread: (folder) => this.#pass(folder),
-      heard: (threads) => this.#done.tell(threads),
+      heard: (threads) => this.#teller.tell(threads),
       unanswered: () => [...this.#sought.values()].some((sought) => this.#waits(sought)),
       retry: () => this.#retry(),
     });
-    this.#done = new DoneTeller({
+    this.#teller = new GitTeller({
       ...deps,
       reads: this.#reads,
       git: async (folder) => {
@@ -207,7 +207,7 @@ export class WorkRecorder {
         return tree === null ? null : this.#git(tree.here);
       },
     });
-    deps.state.onRegisters((threads) => this.#done.tell(threads));
+    deps.state.onRegisters((threads) => this.#teller.tell(threads));
     deps.state.onThreadsRemoved((threads) => this.#forget(threads));
     if (deps.marks === null) {
       this.#reads.stop();
@@ -242,8 +242,8 @@ export class WorkRecorder {
       this.ran(thread, call.command, event.output ?? "", partly, call.folder);
     } else if (event.type === "turn_ended") {
       // Trust or a remote may have changed with no command seen: looked for again once a turn.
-      this.#done.recheck(thread.channel);
-      this.#done.tell([thread]);
+      this.#teller.recheck(thread.channel);
+      this.#teller.tell([thread]);
       this.#reads.retitle(thread);
       this.#turnEnded(thread);
     }
@@ -285,8 +285,8 @@ export class WorkRecorder {
    */
   repositoriesChanged(channel: string, check = true): void {
     this.#deps.chat.botState?.channelChanged(channel, check);
-    this.#done.recheck(channel);
-    this.#done.tell(
+    this.#teller.recheck(channel);
+    this.#teller.tell(
       this.#deps.state
         .threads()
         .flatMap(([of, thread, { register }]) =>
@@ -305,7 +305,7 @@ export class WorkRecorder {
    */
   tellAll(): void {
     const threads = this.#deps.state.threads();
-    this.#done.tell(
+    this.#teller.tell(
       threads.map(([channel, thread]) => ({ channel, thread })),
       { titles: true },
     );
@@ -323,7 +323,7 @@ export class WorkRecorder {
       await Promise.all(this.#searches);
       await this.#reads.settled();
       // A telling may ask a host for a title, and the answer has the thread told again.
-      await this.#done.settled();
+      await this.#teller.settled();
     } while (this.#readings.size > 0 || this.#searches.size > 0 || this.#reads.busy);
   }
 
@@ -335,10 +335,10 @@ export class WorkRecorder {
   async stop(): Promise<void> {
     this.#reads.stop();
     // Nothing more is told: the next start tells every thread. A telling under way ends its git.
-    this.#done.stop();
+    this.#teller.stop();
     await within(this.#deps.clock, STOP_SECONDS, async () => {
       await this.#read();
-      await this.#done.settled();
+      await this.#teller.settled();
     });
     this.#stopped = true;
     await this.#deps.marks?.close();

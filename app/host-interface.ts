@@ -170,10 +170,12 @@ const folds = record(
   id,
 );
 // A notification's id, so that the main process reads a press's channel and thread off it:
-// `<channel>/<thread key>/<request's key>` for a request that waits, `done/<channel>/<thread key>/<uuid>` for work that ended. The uuid is
-// lowercase, as `crypto.randomUUID()` writes it.
+// `<channel>/<thread key>/<request's key>` for a request that waits, `done/<channel>/<thread key>/<uuid>` for work that ended and
+// `checks/<channel>/<thread key>/<uuid>` for a pull request's checks that did. The uuid is lowercase, as `crypto.randomUUID()` writes it.
 const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-const noticeId = matching(new RegExp(`^(?:${THREAD}/[0-9a-f]{96}|done/${THREAD}/${UUID})$`));
+const noticeId = matching(
+  new RegExp(`^(?:${THREAD}/[0-9a-f]{96}|(?:done|checks)/${THREAD}/${UUID})$`),
+);
 
 // A composer's place (P7 plan 5.5): a channel's, one of its threads' by the thread's key, and a new thread's that a panel writes.
 // `bot` is the one a panel's new thread is for: each has its own draft, so that one bot's text and ticks never reach another.
@@ -819,6 +821,7 @@ export const REQUESTS = {
       notifications: maybe(flag),
       notifyWaiting: maybe(flag),
       notifyDone: maybe(flag),
+      notifyChecks: maybe(flag),
       notifyUpdates: maybe(flag),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       lastChannel: maybe(id),
@@ -964,6 +967,7 @@ export interface Prefs {
   notifications: boolean;
   notifyWaiting: boolean;
   notifyDone: boolean;
+  notifyChecks: boolean;
   notifyUpdates: boolean;
   /** The newer versions the last update notification named, as the main process wrote them: none until one was sent. */
   updateNotified?: string;

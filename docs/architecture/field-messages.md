@@ -28,7 +28,7 @@ with the same `readField`. The vectors are `test/protocol/vectors/field.json` an
 |---|---|---|---|
 | `title` | The thread's bot | `{"title": "…"}` | With the `say` `title` text (`titleThread`), and alone by `publishTitle` |
 | `settings` | The thread's bot | `{"settings": {…}}`, the object a turn-end message carries, with `runs`, the agent's name for the mode in force, where it has one | Beside each message that carries `settings`, and alone after each mode the agent reports (`ThreadChat.settingsChanged`), when they differ from the last this process queued for the thread, the first time after a start, and [again after a `work` field](#a-threads-field-messages) |
-| `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}, "done": {…}}`, each key optional; [`done`](#what-a-thread-did) is what the thread did on git | Beside a work's end that has a session line or a cost, and when `done` changes; a forced end writes none |
+| `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}, "git": {…}}`, each key optional; [`git`](#what-a-thread-did) is what the thread did on git | Beside a work's end that has a session line or a cost, and when `git` changes; a forced end writes none |
 | `note` | An app device of any person in the channel | `{"note": "…"}`, up to 500 code points, empty for no note | When the person leaves the changed field, or at `Cmd+Enter` or `Keep mine`, through `channels:send` (`writeNote`, `app/link/writers.ts`) |
 | `state` | An app device of any person in the channel | `{"state": "active"}`, `"verify"`, `"publish"` or `"done"`, padded with spaces to 32 bytes so the four seal to one length | When the person picks a value from `Status`, in the right click menu of the thread's block, of its row of the sessions board or of its opening message, or in the thread's `…` menu, through `channels:send` (`writeState`, `app/link/writers.ts`) |
 
@@ -53,7 +53,8 @@ or whose read or write fails, is tried again at the next start.
 
 The app's link (`AppLink`, with the rules of `src/protocol/paging.ts`) tells a field message by its
 header, opened or not. A field message is a message of its thread: whatever asks or keeps the thread
-asks or keeps it, and it takes none of a page's 100 places.
+asks or keeps it, and it takes none of a page's 100 places. A channel's state (kind 8) takes none either: the
+start set brings each bot's newest.
 
 The link tags each field message it hands to the page with its slot and the kind of its sender's
 device. The page's reading (`ThreadDraft.takeField`) takes the three bot slots from the thread's
@@ -66,11 +67,11 @@ off. No message changes a state, and the bot neither writes nor reads it.
 
 The `work` field is written whole, so the relay chat keeps the last value it queued for each
 thread, and reads the newest `work` field of its own back as it reads the settings. After the run's
-first rest it writes when the `done` the core hands it differs, with the session line and cost
-written last. A work's end with neither writes the field only when `done` changed. Nothing is written
+first rest it writes when the `git` the core hands it differs, with the session line and cost
+written last. A work's end with neither writes the field only when `git` changed. Nothing is written
 before the first rest, since the newest field may be unread. A thread that existed before the start
 and has no field read back gets one at its next work's end. A thread opened in this run gets one as
-soon as `done` holds something, before its first turn ends.
+soon as `git` holds something, before its first turn ends.
 
 The bot reads its own settings field messages back for one thing, the plan mode of an earlier run.
 At the run's first rest the inbound tells the core each thread whose newest settings field says
@@ -80,8 +81,8 @@ newest `settings` of the bot's texts.
 
 ## What a thread did
 
-The `done` key of the `work` field holds what the thread did on git and on a code host. `readDone`
-(`src/protocol/work-done.ts`) reads it by the rule of every field: an unknown key is skipped at any
+The `git` key of the `work` field holds what the thread did on git and on a code host. `readWorkGit`
+(`src/protocol/work-git.ts`) reads it by the rule of every field: an unknown key is skipped at any
 depth, and a known one that does not read refuses the whole value, session line and cost included.
 
 | Key | What it holds |
@@ -99,7 +100,10 @@ depth, and a known one that does not read refuses the whole value, session line 
 | `stale` | Present while the host refuses reads, with `at`, the time of the last one that gave the repository's items, when known |
 | `commits` | Each with `sha`, `time`, `subject`, `branch`, `pushed: true` and `change`, the number of its change request |
 | `items` | Each with `kind` (`change` or `issue`), `number`, `did`, `state` (`open`, `closed` or `merged`), `title` and `url` |
-| `items`, a change request's also | `own: true` for one the thread opened or that holds one of its commits, `checks` (`failing`, `pending`, `passed`, `all`), `review`, `approvals` |
+| `items`, a change request's also | `own: true` for one the thread opened or that holds one of its commits, `head` (its head commit, which the app uses to [notify the end of its checks](../features/desktop-system.md#the-electron-app-notifies-the-end-of-a-threads-checks) once for each outcome), `checks` (`failing`, `pending`, `passed`, `all`, `endedAt`), `review`, `approvals` |
+
+`endedAt` of `checks` is when the newest of the head's checks ended. It is absent while one is pending, or
+when a time is not said.
 
 Times are in milliseconds. `did`, `state` and `review` are read as text, so that a later bot can add
 a word to them. The desktop app draws the value in the thread's

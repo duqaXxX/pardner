@@ -21,6 +21,7 @@ const prefs: Prefs = {
   notifications: true,
   notifyWaiting: true,
   notifyDone: false,
+  notifyChecks: true,
   notifyUpdates: true,
   columns: {},
 };

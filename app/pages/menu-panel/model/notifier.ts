@@ -14,10 +14,21 @@ import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { callEach } from "../../shared/store.ts";
-import { buttonsOf, doneNote, readNoteId, requestNote, requestNoteId } from "./notes.ts";
+import { NOTHING_SEEN } from "./checks.ts";
+import {
+  buttonsOf,
+  checksNote,
+  doneNote,
+  readNoteId,
+  requestNote,
+  requestNoteId,
+} from "./notes.ts";
 import { type Change, changes, type Held, newest, type Place, threadAt } from "./plan.ts";
 
-export type NotifyPrefs = Pick<Prefs, "notifications" | "notifyWaiting" | "notifyDone">;
+export type NotifyPrefs = Pick<
+  Prefs,
+  "notifications" | "notifyWaiting" | "notifyDone" | "notifyChecks"
+>;
 
 export interface NotifierSources {
   readonly host: Pick<
@@ -67,12 +78,15 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
   let adopted = false;
   // The `Work done`s that wait for the report of a background task: of this connection and this pairing, in memory only.
   let held: Held = new Map();
+  // What was seen of each request's checks, in memory only. A reset keeps it until the open threads are on screen again: what was
+  // seen of one that did not come back is then forgotten.
+  let checks = NOTHING_SEEN;
   let old: ReadingState | undefined;
   let wasPaired = false;
 
   const current = () => reading.snapshot().reading;
   const paired = () => link.get().gate === "paired";
-  const on = (kind: "notifyWaiting" | "notifyDone") => {
+  const on = (kind: Exclude<keyof NotifyPrefs, "notifications">) => {
     const set = prefs();
     return set.notifications && set[kind];
   };
@@ -178,6 +192,11 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
           .catch(() => {});
       return;
     }
+    if (change.is === "checks") {
+      if (on("notifyChecks") && paired())
+        void host.showNotification(checksNote(current(), place, thread, change)).catch(() => {});
+      return;
+    }
     const { key } = change.request;
     settling.delete(key);
     // Nothing is raised, so nothing is left to raise when the setting comes back: its position is recorded.
@@ -236,8 +255,11 @@ export function startNotifier({ host, reading, answers, link, prefs }: NotifierS
       raised: known,
       again: again(),
       held,
+      checks,
+      stated: history.stated,
     });
     held = found.held;
+    checks = found.checks;
     seen = newest(now, seen);
     // One change that fails, or a thread that could not be judged, leaves the others applied; the first error is thrown after them.
     const { failed } = found;

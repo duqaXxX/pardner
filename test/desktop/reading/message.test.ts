@@ -979,6 +979,7 @@ test("a channel's state is read as the codec reads it, and a byte order mark ref
     bind: { folder: "/srv/demo", state: "usable" },
     defaults: { model: "opus", effort: "high", mode: "plan" },
     working: new Set(),
+    steps: new Map(),
     unbound: false,
     github: false,
     repository: false,
@@ -991,6 +992,12 @@ test("a channel's state is read as the codec reads it, and a byte order mark ref
     read({ kind: 8, text: { ...state, working: roots } }).channelState?.working,
     new Set(["a".repeat(64) + "b".repeat(32), "c".repeat(64) + "d".repeat(32)]),
     "each root as the key of its thread",
+  );
+  assert.deepEqual(
+    read({ kind: 8, text: { ...state, steps: [{ ...roots[0], path: "/srv/a.ts", at: 7 }] } })
+      .channelState?.steps,
+    new Map([["a".repeat(64) + "b".repeat(32), { path: "/srv/a.ts", at: 7 }]]),
+    "each step under the key of its thread",
   );
   assert.equal(
     read({ kind: 8, text: { ...state, unbound: true, github: true } }).channelState?.unbound,

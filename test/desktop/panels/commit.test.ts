@@ -25,7 +25,7 @@ import { itemAddress } from "../../../app/pages/panels/github/item.ts";
 import type { GithubCommit, GithubList } from "../../../app/pages/panels/github/list.ts";
 import { createGithubModel } from "../../../app/pages/panels/github/model.ts";
 import { diffLine, gitLine } from "../../../app/pages/shared/rows/diff.ts";
-import type { DoneRepository } from "../../../src/protocol/work-done.ts";
+import type { GitRepository } from "../../../src/protocol/work-git.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PLACE, SHOWN, until } from "./rig.ts";
 
 const bytes = (value: unknown) =>
@@ -283,8 +283,8 @@ const position = ({ card }: Rig) => `${(card.get()?.index ?? -1) + 1} of ${card.
 const folds = ({ card }: Rig, count: number) =>
   Array.from({ length: count }, (_, at) => card.isOpen(at));
 
-/** The repository of a thread's `done` on github.com. */
-const DEMO: DoneRepository = { name: "o/demo", domain: "github.com", commits: [], items: [] };
+/** The repository of a thread's `git` on github.com. */
+const DEMO: GitRepository = { name: "o/demo", domain: "github.com", commits: [], items: [] };
 
 test("a card opened from a thread's Git view builds no github.com address for a repository elsewhere", (t) => {
   const forge = { name: "Forge", change: "merge request", sign: "!" };
@@ -317,15 +317,15 @@ test("a card opened from a thread's Git view builds no github.com address for a 
 
 test("a commit on gitlab.com pressed in a thread's Git view has no address on github.com", (t) => {
   // As the bot tells a repository on no known code host that the channel's view serves.
-  const told: DoneRepository = {
+  const told: GitRepository = {
     name: "alice/demo",
     domain: "gitlab.com",
     panel: true,
     commits: [{ sha: hash(1), time: 0 }],
     items: [],
   };
-  const done = { commits: 1, items: 0, issues: 0, repositories: [told] };
-  const section = gitView(done, true, Date.now()).sections[0];
+  const git = { commits: 1, items: 0, issues: 0, repositories: [told] };
+  const section = gitView(git, true, Date.now()).sections[0];
   const row = section?.commits[0]?.rows[0];
   assert.ok(section && row);
   assert.deepEqual(row.opens, { is: "card" });

@@ -867,6 +867,17 @@ export type SessionEvent =
    * trimmed and never empty. A text reaches the core once: as deltas or whole, never both.
    */
   | { readonly type: "text"; readonly text: string }
+  /**
+   * The agent is still writing the input of a call it has not started: the call, its tool and the file it is on, as soon as the
+   * path is written whole. For a top-level call alone, once at most, before its `call_started`; a message that ends or starts
+   * with no `call_started` of it dropped it. An agent that cannot say it emits none.
+   */
+  | {
+      readonly type: "call_preparing";
+      readonly callId: string;
+      readonly toolName: string;
+      readonly path: string;
+    }
   | {
       readonly type: "call_started";
       readonly callId: string;

@@ -1,8 +1,8 @@
 /**
  * The bot's own state, given to a chat that tells its app (paged-history design 4.8): the usage the
  * daemon holds, and for each bound channel its folder, the bind check's word, what repositories the
- * folder has, its defaults and the threads working beyond a prompt's own turn. The core reads; the
- * chat decides what to write and when (`ChatProvider.botState`).
+ * folder has, its defaults, the threads working beyond a prompt's own turn and the file each thread
+ * writes now. The core reads; the chat decides what to write and when (`ChatProvider.botState`).
  */
 
 import type { AgentBackend } from "../agent/seam.ts";
@@ -160,6 +160,11 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
               .sessionsOf(channel)
               .filter((session) => session.workingAside)
               .map((session) => session.threadId),
+            steps: sessions
+              .sessionsOf(channel)
+              .flatMap(({ threadId, runningStep }) =>
+                runningStep === null ? [] : [{ thread: threadId, ...runningStep }],
+              ),
           });
           return;
         }

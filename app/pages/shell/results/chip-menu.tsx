@@ -6,7 +6,8 @@
  */
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Dot } from "../../shared/components/dot.tsx";
-import { menuStep } from "../../shared/components/menu-step.ts";
+import { MenuItem } from "../../shared/components/menu-item.tsx";
+import { menuEntries, moveInMenu } from "../../shared/components/menu-keys.ts";
 import "../../shared/components/menu.css";
 import "./results.css";
 
@@ -17,10 +18,6 @@ export interface ChipChoice {
   checked: boolean;
   onSelect(): void;
 }
-
-const entriesOf = (menu: HTMLElement | null) => [
-  ...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []),
-];
 
 export function ChipMenu({
   chip,
@@ -58,7 +55,7 @@ export function ChipMenu({
 
   useEffect(() => {
     if (!open) return;
-    const all = entriesOf(root.current);
+    const all = menuEntries(root.current);
     (all.find((entry) => entry.ariaChecked === "true") ?? all[0])?.focus();
     const outside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
@@ -68,13 +65,9 @@ export function ChipMenu({
   }, [open]);
 
   function onKeyDown(event: KeyboardEvent) {
-    const all = entriesOf(root.current);
-    const at = all.indexOf(document.activeElement as HTMLElement);
-    const to = menuStep(event.key, at, all.length);
-    if (to !== undefined) all[to]?.focus();
-    else if (event.key === "Tab")
-      return close(); // the key goes on from the chip
-    else if (event.key !== "Escape") return;
+    const moved = moveInMenu(root.current, event.key);
+    if (!moved && event.key === "Tab") return close(); // the key goes on from the chip
+    if (!moved && event.key !== "Escape") return;
     // Escape is the menu's own: the page's Escape (the panel's close) must not take it as well.
     event.preventDefault();
     event.stopPropagation();
@@ -115,15 +108,11 @@ export function ChipMenu({
             </div>
           )}
           {choices.map((choice) => (
-            // biome-ignore lint/a11y/useAriaPropsSupportedByRole: both roles it can have take `aria-checked`
-            <button
+            <MenuItem
               key={choice.key}
-              type="button"
               role={ticks ? "menuitemcheckbox" : "menuitemradio"}
               aria-checked={choice.checked}
-              tabIndex={-1}
-              className="pd-menu-item pd-results-chip-choice"
-              onMouseEnter={(event) => event.currentTarget.focus()}
+              className="pd-results-chip-choice"
               onClick={() => {
                 close();
                 choice.onSelect();
@@ -133,7 +122,7 @@ export function ChipMenu({
                 {choice.checked ? "✓" : ""}
               </span>
               {choice.label}
-            </button>
+            </MenuItem>
           ))}
         </div>
       )}

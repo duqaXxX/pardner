@@ -212,6 +212,8 @@ export interface Entry {
   /** A thread's composer sent it to a new thread: it is the channel's message, and its own composer draws it only if it failed. */
   readonly elsewhere?: boolean;
   readonly files?: readonly { name: string; type: string }[];
+  /** When it was sent, by this Mac's clock, for its row. It is kept in memory alone and is on no wire. */
+  readonly at?: number;
 }
 
 /** A draft as a failure or a put back changes it: the field's text, the bot label and the files. */

@@ -523,7 +523,7 @@ test("losing the keyboard closes the dropdown, and the keyboard coming back open
   await page.until(`document.querySelector(${literal(DROP)}) !== null`);
 });
 
-test("M5: at the least window height the bar and the header leave the conversation 450 px, the list 321 above a 129 px composer, and nothing scrolls", async () => {
+test("M5: at the least window height the bar and the header leave the conversation 450 px, the list 386 above a 64 px composer, and nothing scrolls", async () => {
   await ready("light", 942, 560);
   await choose(page, A);
   const sizes = await page.eval<Record<string, number>>(`(() => {
@@ -541,8 +541,8 @@ test("M5: at the least window height the bar and the header leave the conversati
     bar: 56,
     header: 54,
     conversation: 450,
-    list: 321,
-    composer: 129,
+    list: 386,
+    composer: 64,
     scrolled: 0,
   });
 });

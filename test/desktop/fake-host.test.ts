@@ -214,6 +214,7 @@ test("an event reaches the listeners of its method until they unsubscribe", () =
     notifications: true,
     notifyWaiting: true,
     notifyDone: false,
+    notifyChecks: true,
     notifyUpdates: true,
     columns: {},
   } as const;

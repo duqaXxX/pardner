@@ -249,6 +249,7 @@ export function ThreadScreen({
       {!shown && (
         <>
           <ThreadActivity
+            phone
             store={phone.reading}
             channel={channel}
             thread={root}

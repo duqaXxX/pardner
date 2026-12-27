@@ -106,6 +106,7 @@ test("a page is held to its window kind: its host has that kind's methods alone"
     notifications: true,
     notifyWaiting: true,
     notifyDone: false,
+    notifyChecks: true,
     notifyUpdates: true,
     columns: {},
   });

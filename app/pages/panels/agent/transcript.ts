@@ -10,6 +10,7 @@ import { isClosed } from "../../shared/reading/message.ts";
 import { dateTime, elapsed, preciseTime, type Region } from "../../shared/reading/naming.ts";
 import { type Item, newThread, type Thread } from "../../shared/reading/thread.ts";
 import {
+  headText,
   lineForm,
   lineMark,
   recordWords,
@@ -208,11 +209,10 @@ function stepMarkdown(item: Extract<Item, { item: "line" }>, folder: string | un
   const record = recordWords(fields);
   if (record !== undefined) return `- ${record}`;
   const form = lineForm(fields);
-  const { verb, subject } = shownTitle(fields, form, folder);
   const words = rowWords(fields, form);
   const mark = lineMark(fields);
   const head = [
-    subject === undefined ? verb : `${verb}(${subject})`,
+    headText(shownTitle(fields, form, folder)),
     words,
     mark === "call" ? undefined : `(${mark})`,
   ];

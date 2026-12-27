@@ -25,21 +25,23 @@ export interface BlockProps {
   bot: boolean;
   /** The description the owner gave this bot: with one, its mark and its name open its card. */
   description?: string | undefined;
-  /** Milliseconds since the epoch. */
-  time: number;
+  /** Milliseconds since the epoch; none where it is not known, and none is written. */
+  time?: number | undefined;
   /** The length of the work this bot's reply ended. */
   duration?: string | undefined;
   /** It stands under the head above, of the same author: no mark, name or time. */
   joins?: boolean | undefined;
   /** As a thread's column draws it: a mark of 32, and `Bot` beside a bot's name. */
   thread?: boolean | undefined;
+  /** What stands after the column, at the block's end. */
+  aside?: ReactNode;
   children: ReactNode;
 }
 
 /** A sender's mark beside a column that starts with its name and time. */
 export function Block(props: BlockProps) {
   const { name, markName, pictures, bot, description, time, duration } = props;
-  const { joins, thread, children } = props;
+  const { joins, thread, aside, children } = props;
   const id = useId();
   const card = joins ? undefined : cardText(bot, description);
   const mark = <Avatar name={markName} pictures={pictures} bot={bot} size={thread ? 32 : 36} />;
@@ -65,14 +67,17 @@ export function Block(props: BlockProps) {
               </button>
             )}
             {thread && bot && <span className="pd-bot-badge">Bot</span>}
-            <span className="pd-msg-time" title={dateTime(time)}>
-              {clock(time)}
-              {duration !== undefined && ` · ${worked(duration)}`}
-            </span>
+            {time !== undefined && (
+              <span className="pd-msg-time" title={dateTime(time)}>
+                {clock(time)}
+                {duration !== undefined && ` · ${worked(duration)}`}
+              </span>
+            )}
           </div>
         )}
         {children}
       </div>
+      {aside}
       {card !== undefined && (
         <WhoCard id={id} name={name} markName={markName} pictures={pictures} description={card} />
       )}

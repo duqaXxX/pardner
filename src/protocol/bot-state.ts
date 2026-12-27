@@ -3,7 +3,8 @@
  * the person's space; and one channel's setup, defaults and threads at work, kind 8, in the channel.
  * The codecs of their contents (which usage a device shows: `usages.ts`). A field a codec does not
  * know is ignored, so that a later version's item still reads; a known field that does not read
- * refuses the whole item (crypto.md 9).
+ * refuses the whole item (crypto.md 9), the steps apart: one is a passing word on a row, so what
+ * of it does not read is left out.
  */
 
 import { isCount, isRecord, jsonObject } from "./bytes.ts";
@@ -90,12 +91,20 @@ export interface WorkingRoot {
   name: string;
 }
 
+/** The file a thread writes now: its root, the file and since when, by the bot's clock in milliseconds since the epoch. */
+export interface ThreadStep extends WorkingRoot {
+  path: string;
+  at: number;
+}
+
 /** A conversation channel as its bot holds it: the folder, whether a session can start there, the defaults, and the roots of the threads working beyond a prompt's own turn. */
 export interface ChannelState {
   folder: string;
   state: BindState;
   defaults: StateDefaults;
   working: WorkingRoot[];
+  /** The files the threads write now, for calls no line says until they end. Written only when not empty; a reader that does not know the field says none. */
+  steps?: ThreadStep[];
   /** The bot removed the channel's folder (`/unbind`): `folder` is the last one. Written only when true; a reader that does not know the field shows the channel as bound. */
   unbound?: boolean;
   /** The channel's folder, or a repository in a direct subfolder of a folder in none, has a GitHub remote, for the app's GitHub view. Written only when true; a reader that does not know the field shows none. */
@@ -178,17 +187,36 @@ const readRoot = (v: unknown): WorkingRoot | undefined =>
       : undefined
     : undefined;
 
-/** The roots of `working` that read, without repeats, in order, the first `MAX_WORKING`: what a bot writes, so that one bad entry never makes the whole state unreadable. */
-export function readableWorking(working: readonly WorkingRoot[]): WorkingRoot[] {
-  const kept = new Map<string, WorkingRoot>();
-  for (const root of working) {
-    const read = readRoot(root);
-    if (read) kept.set(read.sender + read.name, read);
+const readStep = (v: unknown): ThreadStep | undefined => {
+  const root = readRoot(v);
+  if (root === undefined) return undefined;
+  const { path, at } = v as Record<string, unknown>;
+  return folderText(path) && isCount(at) ? { ...root, path, at } : undefined;
+};
+
+/** The entries of `list` that `read`, one a root (the last), in the roots' order, the first `MAX_WORKING`. */
+function byRoot<T extends WorkingRoot>(
+  list: readonly unknown[],
+  read: (v: unknown) => T | undefined,
+): T[] {
+  const kept = new Map<string, T>();
+  for (const entry of list) {
+    const one = read(entry);
+    if (one) kept.set(one.sender + one.name, one);
   }
   return [...kept.values()]
     .sort((a, b) => (a.sender + a.name < b.sender + b.name ? -1 : 1))
     .slice(0, MAX_WORKING);
 }
+
+/** The roots of `working` that read, without repeats, in order, the first `MAX_WORKING`: what a bot writes, so that one bad entry never makes the whole state unreadable. */
+export function readableWorking(working: readonly WorkingRoot[]): WorkingRoot[] {
+  return byRoot(working, readRoot);
+}
+
+/** The steps of a state that read, by the same rule, for the reader and the writer alike; none for what is no list. */
+const readableSteps = (steps: unknown): ThreadStep[] =>
+  Array.isArray(steps) ? byRoot(steps, readStep) : [];
 
 /** A channel's state from a message's content (4.8 item 2), or `bad-input`. */
 export function readState(content: string): Result<ChannelState> {
@@ -204,11 +232,13 @@ export function readState(content: string): Result<ChannelState> {
     if (flag !== undefined && typeof flag !== "boolean") return fail("bad-input");
   const roots = list.map(readRoot);
   if (!roots.every((r) => r !== undefined)) return fail("bad-input");
+  const steps = readableSteps(json.steps);
   return ok({
     folder: json.folder,
     state: word,
     defaults,
     working: readableWorking(roots),
+    ...(steps.length > 0 && { steps }),
     ...(json.unbound === true && { unbound: true }),
     ...(json.github === true && { github: true }),
     ...(json.repository === true && { repository: true }),
@@ -218,6 +248,7 @@ export function readState(content: string): Result<ChannelState> {
 /** The content of a channel's state, its roots sorted so that the same set is one string; one `readState` would refuse throws. */
 export function encodeState(s: ChannelState): string {
   const { folder, state, defaults: d } = s;
+  const steps = readableSteps(s.steps);
   const content = JSON.stringify({
     folder,
     state,
@@ -229,6 +260,7 @@ export function encodeState(s: ChannelState): string {
       ...(d.advisor !== undefined && { advisor: d.advisor }),
     },
     working: readableWorking(s.working).map((r) => ({ sender: r.sender, name: r.name })),
+    ...(steps.length > 0 && { steps }),
     ...(s.unbound === true && { unbound: true }),
     ...(s.github === true && { github: true }),
     ...(s.repository === true && { repository: true }),

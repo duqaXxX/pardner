@@ -268,6 +268,11 @@ closed when the start returns (`ThreadSession.connect`).
   plain turn of an owner's prompt does not count: its messages say it. `/stop` and `/terminal` ask the same
   value to decide whether there is work to end. The chat is told at each change, from
   `ThreadSession.showThreadStatus`.
+- `ThreadSession.runningStep` is the file the thread writes now, which the same `botState` carries: the newest
+  call still open of a tool in `ToolVocabulary.writes` whose line a reply holds, taken from `call_preparing`
+  or else `call_started` (`RunningSteps`, `running-step.ts`, in memory alone). It goes at the call's end, at the
+  turn's end, at the session's end and, for a call that never started, at the next start or end of a top-level
+  message. The chat is told at each change.
 - Each `ThreadSession` also has the thread's activity line (`ThreadChat.showActivity`; for a chat
   that declares `activityLine` only), which the provider draws as the chat's line under the thread's last message, saying what
   `ThreadSession.threadActivity` gives in the chat's own words . `Working…`

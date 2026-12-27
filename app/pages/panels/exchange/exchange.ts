@@ -8,6 +8,7 @@ import { KIND_ANSWER } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, HostApi, Results } from "../../../host-interface.ts";
 import type { LinkStore } from "../../composer/view/hooks.ts";
 import { shownInProse } from "../../shared/markdown/marks.ts";
+import { thisDevice } from "../../shared/presence.ts";
 import { isAnswerKind } from "../../shared/reading/channel.ts";
 import { type Hex, type Ref, refKey } from "../../shared/reading/ids.ts";
 import type { FileInfo } from "../../shared/reading/message.ts";
@@ -354,7 +355,6 @@ export function createExchange({
   let purged = false;
 
   const state = () => reading.snapshot().reading;
-  const thisDevice = () => link.get().devices?.rows.find((row) => row.isThisMac)?.id;
   const refusedByRelay = (channel: Hex, name: string): boolean =>
     link.get().channels?.undelivered[channel]?.some((item) => item.name === name) === true;
   const servedBy = (bot: Hex, word: string) => panelServed(state().profiles, bot, word);
@@ -530,7 +530,7 @@ export function createExchange({
       if (!target) return notSent();
       channel = target.channel;
     }
-    const device = thisDevice();
+    const device = thisDevice(link.get().devices);
     if (device === undefined || (gated && !(await gate.allows(channel)))) return notSent();
     // Replaced while the channel was checked: nothing was queued, so nothing is left to delete.
     if (!mine()) return;

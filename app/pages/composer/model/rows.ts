@@ -29,6 +29,8 @@ export interface Row {
   readonly to?: string;
   readonly files: readonly { name: string; type: string }[];
   readonly status: RowStatus;
+  /** When this window's Mac sent it; none for an item the outbox alone holds, as after a restart. */
+  readonly at?: number;
   /** What `Dismiss` of a failed or refused row asks: the store forgets the entry, the link forgets the refused item. */
   readonly dismiss?: { readonly entry?: string; readonly acknowledge?: string };
 }
@@ -187,6 +189,7 @@ export function pendingRows(world: RowsWorld): Row[] {
       text: entry.text,
       files: entry.files ?? item?.files ?? [],
       ...(entry.label && { to: entry.label }),
+      ...(entry.at !== undefined && { at: entry.at }),
     };
     const notDelivered = (): Row => ({
       ...base,

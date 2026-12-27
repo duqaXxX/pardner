@@ -185,15 +185,15 @@ export interface TaskUpdate {
  * What a thread did on git and on a code host (code host design of 2026-12-24, 5.4): composed by the core from the thread's
  * register, what the hosts last said and git's subjects. The times are in milliseconds.
  */
-export interface ThreadDone {
+export interface ThreadGit {
   /** How many commits and items the thread has, those not listed included; `issues` is how many of the items are issues. */
   readonly commits: number;
   readonly items: number;
   readonly issues: number;
-  readonly repositories: readonly DoneRepository[];
+  readonly repositories: readonly GitRepository[];
 }
 
-export interface DoneRepository {
+export interface GitRepository {
   readonly name: string;
   /** The host its `origin` names, which tells two repositories of one name apart; absent for one with no place. */
   readonly domain?: string;
@@ -205,11 +205,11 @@ export interface DoneRepository {
   readonly subfolder?: string;
   /** The host refuses to be read: its items are as last read, `at` when the daemon knows. */
   readonly stale?: { readonly at?: number };
-  readonly commits: readonly DoneCommit[];
-  readonly items: readonly DoneItem[];
+  readonly commits: readonly GitCommit[];
+  readonly items: readonly GitItem[];
 }
 
-export interface DoneCommit {
+export interface GitCommit {
   readonly sha: string;
   readonly subject?: string;
   readonly branch?: string;
@@ -219,7 +219,7 @@ export interface DoneCommit {
   readonly change?: number;
 }
 
-export interface DoneItem {
+export interface GitItem {
   /** `change` or `issue`. */
   readonly kind: string;
   readonly number: number;
@@ -231,28 +231,32 @@ export interface DoneItem {
   readonly url?: string;
   /** A change request the thread opened, or that holds one of its commits. */
   readonly own?: true;
+  /** A change request's head commit, as the host last said. */
+  readonly head?: string;
   readonly checks?: {
     readonly failing: number;
     readonly pending: number;
     readonly passed: number;
     readonly all: number;
+    /** When the newest of them ended, in milliseconds; absent while one runs or the host says no time. */
+    readonly endedAt?: number;
   };
   readonly review?: string;
   readonly approvals?: number;
 }
 
-/** Where a chat keeps what each thread did (`ThreadDone`), for its app. */
+/** Where a chat keeps what each thread did (`ThreadGit`), for its app. */
 export interface ThreadWorkSink {
   /**
-   * What the thread was last told to have done, by this run or by an earlier one whose word the chat read back; undefined for
+   * What the thread did, as last told by this run or by an earlier one whose word the chat read back; undefined for
    * none.
    */
-  told(ref: ThreadRef): ThreadDone | undefined;
+  told(ref: ThreadRef): ThreadGit | undefined;
   /**
    * What the thread did, as it stands now: written when it differs from what was told. `opened` says that this run opened the
    * thread, so that it has no word of an earlier run. Never rejects.
    */
-  tell(ref: ThreadRef, done: ThreadDone, opened: boolean): Promise<void>;
+  tell(ref: ThreadRef, git: ThreadGit, opened: boolean): Promise<void>;
 }
 
 /** The turn-end message as fields. A provider formats them in its own markup. */
@@ -1064,6 +1068,12 @@ export interface BotUsage {
   readonly cost?: number | undefined;
 }
 
+/** The file a thread writes now, and since when: when the call was prepared or, for one that was not, started (milliseconds since the epoch). */
+export interface WrittenFile {
+  readonly path: string;
+  readonly at: number;
+}
+
 /** One channel with a record (bound, or with its folder removed) as the bot tells its app. */
 export interface BotChannelState {
   /** The folder as stored; the last one when `unbound`. */
@@ -1086,6 +1096,11 @@ export interface BotChannelState {
   readonly defaults: ChannelDefaults;
   /** The threads (`ThreadRef.thread`) the agent works in beyond a prompt's own turn: a background task lives, a turn it started itself runs, or a task's end waits for the turn that reports it. */
   readonly working: readonly string[];
+  /**
+   * The threads that write a file now: `thread` (`ThreadRef.thread`), the file and since when, in milliseconds since the epoch.
+   * For a call no line of the reply says until it ends.
+   */
+  readonly steps: readonly (WrittenFile & { readonly thread: string })[];
 }
 
 /** What the core gives a chat that tells its app the bot's state. */

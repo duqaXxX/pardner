@@ -1,8 +1,10 @@
 /**
  * What the owner is told of between two readings (menu bar item design 4.3): a request that reaches the
- * app live, the end of the work a prompt started, and a request that no longer waits. Pure over two readings. Which messages are news and
+ * app live, the end of the work a prompt started, the end of the checks of a thread's own pull request (`checks.ts`), and a request that no
+ * longer waits. Pure over two readings. Which messages are news and
  * which are the start set or a page of older history is the caller's `seen`, one position for each thread, and its `heads`, one for each
- * channel, for a thread not judged yet (whole-threads design 4); the ends that wait for a report between two readings are its `held`.
+ * channel, for a thread not judged yet (whole-threads design 4); the ends that wait for a report between two readings are its `held`, and
+ * what it has seen of checks is its `checks`.
  */
 import { endsNoWork } from "../../../composer-rules.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
@@ -17,6 +19,7 @@ import {
   type Thread,
   turnState,
 } from "../../shared/reading/thread.ts";
+import { type ChecksSeen, copySeen, type EndedChecks, endedChecks, forgetGone } from "./checks.ts";
 
 /** A thread of a channel, by the channel's id and the thread's key. */
 export interface Place {
@@ -29,6 +32,8 @@ export type Change =
   | { readonly is: "waiting"; readonly place: Place; readonly request: Message }
   /** The work the prompt started has ended: the prompt, answered. */
   | { readonly is: "done"; readonly place: Place; readonly prompt: Message }
+  /** The checks of a pull request of the thread's own have ended. */
+  | ({ readonly is: "checks"; readonly place: Place } & EndedChecks)
   /** A request raised before that no longer waits (answered, withdrawn, rewritten, or gone with its thread), by its key. */
   | { readonly is: "gone"; readonly request: string };
 
@@ -222,20 +227,17 @@ function latest({ messages, threadOf }: Channel): ReadonlyMap<string, number> {
   return found;
 }
 
-const position = (change: Change): number =>
-  change.is === "waiting"
-    ? change.request.position
-    : change.is === "done"
-      ? change.prompt.position
-      : 0;
+const position = (change: Extract<Change, { is: "waiting" | "done" }>): number =>
+  change.is === "waiting" ? change.request.position : change.prompt.position;
 
 /**
  * What changed between `old` and `now` that the owner is told of, or no longer. A message is news above its thread's position in `seen`,
  * or, for a thread with none, above its channel's in `heads`. `raised` are
  * the requests whose notification may be on screen; `again` are requests that waited before and wait again (the bot refused a reply, an
  * answer from a notification was not sent), raised whatever their position. `held` is what the call before returned; a hold of a thread
- * that is gone, unlisted or a removed bot's is not returned again. A thread that cannot be judged tells nothing and the others are
- * still told; the first error caught is returned as `failed`, for the caller to throw once it applied the changes.
+ * that is gone, unlisted or a removed bot's is not returned again. `checks` is what the call before returned too: once `stated`, the
+ * heads seen in a thread that is not on screen are not returned again, and what was told is. A thread that cannot be judged tells nothing
+ * and the others are still told; the first error caught is returned as `failed`, for the caller to throw once it applied the changes.
  */
 export function changes(
   old: ReadingState,
@@ -247,31 +249,41 @@ export function changes(
     readonly raised: ReadonlySet<string>;
     readonly again: ReadonlySet<string>;
     readonly held: Held;
+    readonly checks: ChecksSeen;
+    /** Every open thread is on screen (`HistoryState.stated`). */
+    readonly stated: boolean;
   },
 ): {
   readonly changes: Change[];
   readonly held: Held;
+  readonly checks: ChecksSeen;
   readonly failed?: { readonly error: unknown };
 } {
   const { seen, heads, raised, again } = known;
   const found: Change[] = [];
   const held = new Map<string, Message>();
   const open = new Set<string>();
+  const checks = copySeen(known.checks);
+  const checked: Change[] = [];
+  const there = new Set<string>();
   let failed: { readonly error: unknown } | undefined;
   for (const id of listedChannels(now)) {
     const channel = now.channels.get(id);
     if (!channel) continue;
     const newestOf = latest(channel);
-    const inChannel: Change[] = [];
+    const inChannel: Extract<Change, { is: "waiting" | "done" }>[] = [];
     for (const thread of channel.threads.values()) {
       // A thread that cannot be judged tells nothing, and the others of the pass are still told: a bot writes what its threads hold.
       try {
-        if (!thread.root || !isSession(thread)) continue;
+        if (!thread.root) continue;
         const place = { channel: id, thread: thread.key };
         const key = holdKey(place);
+        // On screen, whether or not the rest of it can be judged.
+        there.add(key);
+        if (!isSession(thread)) continue;
         const floor = seen.get(key) ?? heads.get(id) ?? Number.NEGATIVE_INFINITY;
         // Told only once the thread's end is judged, so that a thread that fails halfway adds no half of its news.
-        const waits: Change[] = [];
+        const waits: Extract<Change, { is: "waiting" }>[] = [];
         if (turnState(thread) === "waiting") {
           for (const item of thread.items) {
             if (item.item !== "message" || thread.requests.get(item.key)?.is !== "open") continue;
@@ -291,6 +303,8 @@ export function changes(
         inChannel.push(...waits);
         if (end.hold) held.set(key, end.hold);
         if (end.done) inChannel.push({ is: "done", place, prompt: end.done });
+        for (const each of endedChecks(thread, key, checks))
+          checked.push({ is: "checks", place, ...each });
       } catch (error) {
         // Nothing of it counted. A request of it stays in `open` (so a notification already raised for it is not taken back) only when the
         // throw came after the waits loop: one that came inside it leaves the rest of the thread's requests out, and they are told `gone`.
@@ -300,10 +314,12 @@ export function changes(
     // Positions are each channel's own: the oldest first within a channel, and the channels in their listed order.
     found.push(...inChannel.sort((a, b) => position(a) - position(b)));
   }
+  if (known.stated) forgetGone(checks, there);
   const gone = [...raised].filter((request) => !open.has(request)).sort();
   return {
-    changes: [...found, ...gone.map((request) => ({ is: "gone" as const, request }))],
+    changes: [...found, ...checked, ...gone.map((request) => ({ is: "gone" as const, request }))],
     held,
+    checks,
     ...(failed && { failed }),
   };
 }

@@ -37,7 +37,7 @@ import {
   type TakenUp,
   type TaskUpdate,
   type ThreadChat,
-  type ThreadDone,
+  type ThreadGit,
   type ThreadRef,
   type ThreadSettings,
   type ThreadWorkSink,
@@ -120,9 +120,9 @@ export function splitParts(text: string): string[] {
 }
 
 /** Whether two words of what a thread did say the same; none and one with nothing in it do. */
-function sameDone(a: ThreadDone | undefined, b: ThreadDone | undefined): boolean {
-  const said = (done: ThreadDone | undefined) =>
-    done && (done.commits > 0 || done.items > 0 || done.repositories.length > 0) ? done : null;
+function sameGit(a: ThreadGit | undefined, b: ThreadGit | undefined): boolean {
+  const said = (git: ThreadGit | undefined) =>
+    git && (git.commits > 0 || git.items > 0 || git.repositories.length > 0) ? git : null;
   return isDeepStrictEqual(said(a), said(b));
 }
 
@@ -177,18 +177,18 @@ export class RelayProvider implements ChatProvider {
   /** By thread, the `work` field handed to the outbox with no answer yet: what is told meanwhile is compared with it. */
   #sending = new Map<string, WorkField>();
   /** By thread, what the core last told of what the thread did. */
-  #done = new Map<string, ThreadDone>();
+  #git = new Map<string, ThreadGit>();
   /** The threads told while the read-back was not whole. */
   #unsaid = new Map<string, { ref: ThreadRef; opened: boolean }>();
   readonly threadWork: ThreadWorkSink = {
     // The last is for a thread this run has not told yet, while the relay's new incarnation is read again: composed
     // against nothing, a poorer account would be written over the field (code host design 5.4).
     told: (ref) =>
-      this.#workOf(ref)?.done ??
-      this.#done.get(`${ref.channel}/${ref.thread}`) ??
-      this.#inbound.workBefore(ref)?.done,
-    tell: async (ref, done, opened) => {
-      await this.#tell(ref, done, opened);
+      this.#workOf(ref)?.git ??
+      this.#git.get(`${ref.channel}/${ref.thread}`) ??
+      this.#inbound.workBefore(ref)?.git,
+    tell: async (ref, git, opened) => {
+      await this.#tell(ref, git, opened);
     },
   };
   /** Counts the settings handed over, which orders them whatever the store is waited for in between. */
@@ -326,9 +326,9 @@ export class RelayProvider implements ChatProvider {
    * As `ThreadWorkSink.tell`; true when it wrote the field. The field is written whole, so the line and cost last written stay
    * (code host design 5.4).
    */
-  async #tell(ref: ThreadRef, done: ThreadDone, opened: boolean): Promise<boolean> {
+  async #tell(ref: ThreadRef, git: ThreadGit, opened: boolean): Promise<boolean> {
     const key = `${ref.channel}/${ref.thread}`;
-    this.#done.set(key, done);
+    this.#git.set(key, git);
     // Until the read-back is whole the newest field may be unread, and an older line must not be written over it.
     if (!this.#inbound.readBack) {
       this.#unsaid.set(key, { ref, opened: opened || this.#unsaid.get(key)?.opened === true });
@@ -336,8 +336,8 @@ export class RelayProvider implements ChatProvider {
     }
     const last = this.#workOf(ref);
     // A thread of an earlier run with no field read back: its next work's end writes one.
-    if ((last === undefined && !opened) || sameDone(last?.done, done)) return false;
-    await this.#field(ref, { slot: "work", session: last?.session, usage: last?.usage, done });
+    if ((last === undefined && !opened) || sameGit(last?.git, git)) return false;
+    await this.#field(ref, { slot: "work", session: last?.session, usage: last?.usage, git });
     return true;
   }
 
@@ -350,8 +350,8 @@ export class RelayProvider implements ChatProvider {
     const unsaid = [...this.#unsaid];
     this.#unsaid.clear();
     for (const [key, { ref, opened }] of unsaid) {
-      if (retold) this.#done.delete(key);
-      else void this.#tell(ref, this.#done.get(key) as ThreadDone, opened);
+      if (retold) this.#git.delete(key);
+      else void this.#tell(ref, this.#git.get(key) as ThreadGit, opened);
     }
   }
 
@@ -364,14 +364,14 @@ export class RelayProvider implements ChatProvider {
     { session, usage }: Pick<WorkField, "session" | "usage">,
   ): Promise<boolean> {
     // The last as in `told`: a thread not told in this run, while the relay's new incarnation is read again.
-    const done =
-      this.#done.get(`${ref.channel}/${ref.thread}`) ??
-      this.#workOf(ref)?.done ??
-      this.#inbound.workBefore(ref)?.done;
+    const git =
+      this.#git.get(`${ref.channel}/${ref.thread}`) ??
+      this.#workOf(ref)?.git ??
+      this.#inbound.workBefore(ref)?.git;
     if (session === undefined && usage === undefined) {
-      return done !== undefined && this.#tell(ref, done, true);
+      return git !== undefined && this.#tell(ref, git, true);
     }
-    await this.#field(ref, { slot: "work", session, usage, done });
+    await this.#field(ref, { slot: "work", session, usage, git });
     return true;
   }
 

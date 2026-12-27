@@ -7,7 +7,7 @@
  * reach the page as React children and attribute values.
  */
 import { Activity, type KeyboardEventHandler, type ReactNode, useSyncExternalStore } from "react";
-import type { WorkDone } from "../../../src/protocol/work-done.ts";
+import type { WorkGit } from "../../../src/protocol/work-git.ts";
 import type { Attention, HostApi, MenuItem, Work } from "../../host-interface.ts";
 import { checksDot, gitAccount } from "../panels/git/content.ts";
 import { Button } from "../shared/components/button.tsx";
@@ -229,16 +229,16 @@ export function threadMenu({
  * colour alone says it to nobody who cannot see it.
  */
 function GitButton({
-  done,
+  recorded,
   shown,
   onToggle,
 }: {
-  done: WorkDone | undefined;
+  recorded: WorkGit | undefined;
   shown: boolean;
   onToggle(): void;
 }) {
-  const account = gitAccount(done);
-  const dot = checksDot(done);
+  const account = gitAccount(recorded);
+  const dot = checksDot(recorded);
   return (
     <Button
       kind="icon"
@@ -268,7 +268,7 @@ export function ThreadHead({
   onDetach,
   onAttach,
   views,
-  git,
+  gitView,
   covered = false,
   search,
   caption,
@@ -301,7 +301,7 @@ export function ThreadHead({
   /** The icons of the column's other views: the main window's column alone has them. */
   views?: ReactNode;
   /** The thread's Git view (code host design 6.1): whether it stands in the thread's place, and the press of its icon, after `views`. */
-  git?: { shown: boolean; onToggle(): void } | undefined;
+  gitView?: { shown: boolean; onToggle(): void } | undefined;
   /** Another view stands in the thread's place: the head then says of the thread, never of an agent shown under it. */
   covered?: boolean;
   /** The thread's own search (design 2.6): its magnifier stands before the other actions, pressed while the search's row is open. */
@@ -354,7 +354,11 @@ export function ThreadHead({
   return (
     // While Escape has somewhere to go back to from the Git view, a click on the head's blank space leaves the focus in the panel.
     // biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it
-    <div className="pd-thread-head" onKeyDown={onKeyDown} tabIndex={git?.shown ? -1 : undefined}>
+    <div
+      className="pd-thread-head"
+      onKeyDown={onKeyDown}
+      tabIndex={gitView?.shown ? -1 : undefined}
+    >
       <TitleRow
         places={
           <>
@@ -387,10 +391,10 @@ export function ThreadHead({
                 folder={sessionFolder(thread.session)}
               />
             </span>
-            {(views || git) && (
+            {(views || gitView) && (
               <span className="pd-head-group">
                 {views}
-                {git && <GitButton done={thread.done} {...git} />}
+                {gitView && <GitButton recorded={thread.git} {...gitView} />}
               </span>
             )}
             <span className="pd-head-group">

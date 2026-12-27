@@ -374,6 +374,7 @@ test("the draft empties at the call: text, label and files go into an entry, the
   const { drafts, calls } = rig();
   const piece = attached(attach(drafts, CHANNEL, "a.png", bytesOf(7), { type: "image/png" }));
   const before = typed(drafts, CHANNEL, "look", { label: BOT });
+  const started = Date.now();
   const answer = await drafts.send(MAIN, {
     place: CHANNEL,
     message: without(prompt("look", { files: [], images: [{ name: "a.png" }] })),
@@ -388,15 +389,21 @@ test("the draft empties at the call: text, label and files go into an entry, the
   );
   assert.notEqual(state.generation, before);
   assert.equal((answer as { generation: number }).generation, state.generation);
-  assert.deepEqual(state.entries, [
-    {
-      id: (answer as { entry: string }).entry,
-      text: "look",
-      label: BOT,
-      phase: "calling",
-      files: [{ name: "a.png", type: "image/png" }],
-    },
-  ]);
+  // The time of the press, which the row on its way shows.
+  const { at, ...sent } = state.entries[0] ?? {};
+  assert.ok(at !== undefined && at >= started && at <= Date.now());
+  assert.deepEqual(
+    [sent],
+    [
+      {
+        id: (answer as { entry: string }).entry,
+        text: "look",
+        label: BOT,
+        phase: "calling",
+        files: [{ name: "a.png", type: "image/png" }],
+      },
+    ],
+  );
   // The entry holds the bytes while the call is open.
   assert.equal(drafts.stats().bytes, 7);
 });
@@ -411,8 +418,9 @@ test("on queued the files go at once, the entry takes the outbox item's name and
   await turn();
   assert.equal(drafts.stats().bytes, 0);
   const [entry] = stateOf(drafts, CHANNEL).entries;
-  assert.deepEqual(entry && { ...entry, id: "" }, {
+  assert.deepEqual(entry && { ...entry, id: "", at: 0 }, {
     id: "",
+    at: 0,
     text: "doc",
     phase: "queued",
     name: "ab".repeat(16),

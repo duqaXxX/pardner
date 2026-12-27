@@ -4,11 +4,11 @@
  * git's and the code host's text, as another device gives it.
  */
 import type {
-  DoneCommit,
-  DoneItem,
-  DoneRepository,
-  WorkDone,
-} from "../../../../src/protocol/work-done.ts";
+  GitCommit,
+  GitItem,
+  GitRepository,
+  WorkGit,
+} from "../../../../src/protocol/work-git.ts";
 import { unhostedName } from "../../../../src/remote-url.ts";
 import { checksWords } from "../../../../src/values.ts";
 import { numberMark } from "../../../composer-rules.ts";
@@ -37,69 +37,80 @@ const DOT_WORDS: Readonly<Record<ChecksDot, string>> = {
   ok: "checks passed",
 };
 
-const itemsOf = (done: WorkDone | undefined): DoneItem[] =>
-  done?.repositories.flatMap((repository) => repository.items) ?? [];
+const itemsOf = (git: WorkGit | undefined): GitItem[] =>
+  git?.repositories.flatMap((repository) => repository.items) ?? [];
 
-/** A change request whose checks are the thread's to wait for: open, and opened by it or holding its commits. */
-const watched = ({ kind, own, state, checks }: DoneItem) =>
-  kind === "change" && own === true && state === "open" ? checks : undefined;
+/** A change request of the thread's own: opened by it, or holding its commits. */
+export const isOwnChange = ({ kind, own }: GitItem): boolean => kind === "change" && own === true;
+
+/** The checks the thread waits for: those of its own open change requests. */
+const watched = (item: GitItem) =>
+  isOwnChange(item) && item.state === "open" ? item.checks : undefined;
+
+/** Whether checks came to a failure. */
+export const checksFailed = ({ failing }: { readonly failing: number }): boolean => failing > 0;
 
 /** The dot of the icon: a failed check, else a pending one, else passed ones; none with no checks of the thread's own open requests. */
-export function checksDot(done: WorkDone | undefined): ChecksDot | undefined {
-  const checks = itemsOf(done).flatMap((item) => watched(item) ?? []);
-  if (checks.some((each) => each.failing > 0)) return "bad";
+export function checksDot(git: WorkGit | undefined): ChecksDot | undefined {
+  const checks = itemsOf(git).flatMap((item) => watched(item) ?? []);
+  if (checks.some(checksFailed)) return "bad";
   if (checks.some((each) => each.pending > 0)) return "running";
   return checks.length > 0 ? "ok" : undefined;
 }
 
+/** What ended checks came to, after the number of their change request: here and in the notice of their end. */
+export const checksOutcome = (checks: { readonly failing: number }): string =>
+  checksFailed(checks) ? `, ${counted(checks.failing, "check")} failed` : ` ${DOT_WORDS.ok}`;
+
 /**
  * A host's words as the app draws them, and those of no host: an item always has one unless its host left the bot.
  */
-const words = (repository: DoneRepository | undefined) =>
+export const hostWords = (repository: GitRepository | undefined) =>
   shownWords(repository?.host ?? NO_HOST_WORDS);
 
 /** Where one change request stands, after its number. */
-function standing(item: DoneItem): string {
+function standing(item: GitItem): string {
   if (item.state === "merged" || item.state === "closed") return ` ${item.state}`;
   const checks = watched(item);
   if (!checks) return "";
-  if (checks.failing > 0) return `, ${counted(checks.failing, "check")} failed`;
-  return checks.pending > 0 ? ` ${DOT_WORDS.running}` : ` ${DOT_WORDS.ok}`;
+  return checks.failing === 0 && checks.pending > 0
+    ? ` ${DOT_WORDS.running}`
+    : checksOutcome(checks);
 }
 
 /** The most change requests the account names one by one. */
 const NAMED = 3;
 
-function changeParts(done: WorkDone): string[] {
-  const total = done.items - done.issues;
+function changeParts(git: WorkGit): string[] {
+  const total = git.items - git.issues;
   if (total <= 0) return [];
-  const listed = done.repositories.flatMap((repository) =>
+  const listed = git.repositories.flatMap((repository) =>
     repository.items
       .filter((item) => item.kind === "change")
-      .map((item) => ({ item, host: words(repository) })),
+      .map((item) => ({ item, host: hostWords(repository) })),
   );
   if (total <= NAMED && listed.length === total) {
     return listed.map(
       ({ item, host }) => `${host.change} ${host.sign}${item.number}${standing(item)}`,
     );
   }
-  const dot = checksDot(done);
-  const many = counted(total, words(done.repositories.find((one) => one.host)).change);
+  const dot = checksDot(git);
+  const many = counted(total, hostWords(git.repositories.find((one) => one.host)).change);
   return [dot ? `${many}, ${DOT_WORDS[dot]}` : many];
 }
 
 /** The whole account in words, which the icon's tooltip and accessible name say: a colour alone says it to nobody who cannot see it. */
-export function gitAccount(done: WorkDone | undefined): string {
+export function gitAccount(git: WorkGit | undefined): string {
   const parts: string[] = [];
-  if (done) {
-    const commits = done.repositories.flatMap((repository) => repository.commits);
-    if (done.commits > 0) {
+  if (git) {
+    const commits = git.repositories.flatMap((repository) => repository.commits);
+    if (git.commits > 0) {
       // Of commits the field does not list, nothing is known.
-      const local = commits.length === done.commits && commits.every((one) => !one.pushed);
-      parts.push(`${counted(done.commits, "commit")}${local ? ", not pushed" : ""}`);
+      const local = commits.length === git.commits && commits.every((one) => !one.pushed);
+      parts.push(`${counted(git.commits, "commit")}${local ? ", not pushed" : ""}`);
     }
-    parts.push(...changeParts(done));
-    if (done.issues > 0) parts.push(counted(done.issues, "issue"));
+    parts.push(...changeParts(git));
+    if (git.issues > 0) parts.push(counted(git.issues, "issue"));
   }
   return `Git: ${parts.length > 0 ? parts.join(" · ") : "nothing recorded"}`;
 }
@@ -117,7 +128,7 @@ export interface ItemRow {
   readonly pills: readonly GithubPill[];
   /** What the thread did to an issue. */
   readonly words: string;
-  readonly item: DoneItem;
+  readonly item: GitItem;
   readonly opens: RowOpens;
 }
 
@@ -126,7 +137,7 @@ export interface CommitRow {
   readonly sha: string;
   readonly subject: string | undefined;
   readonly time: string;
-  readonly commit: DoneCommit;
+  readonly commit: GitCommit;
   readonly opens: Extract<RowOpens, { is: "card" }> | undefined;
 }
 
@@ -137,7 +148,7 @@ export interface Group<Row> {
 
 /** What the view draws of one repository. */
 export interface Section {
-  readonly repository: DoneRepository;
+  readonly repository: GitRepository;
   /** Its name, where the thread touched more than one. */
   readonly name: string | undefined;
   /** That its host is not read. */
@@ -156,7 +167,7 @@ export interface GitView {
 
 const pill = (text: string, tone: GithubPill["tone"]): GithubPill => ({ text, tone });
 
-function changePills({ state, checks, review, approvals }: DoneItem): readonly GithubPill[] {
+function changePills({ state, checks, review, approvals }: GitItem): readonly GithubPill[] {
   if (state === "merged") return [pill("Merged", "merged")];
   if (state === "closed") return [pill("Closed", "neutral")];
   // As the lists of the channel's GitHub view write their checks.
@@ -167,7 +178,7 @@ function changePills({ state, checks, review, approvals }: DoneItem): readonly G
 }
 
 /** What the thread did, with where the issue stands when that says otherwise. */
-function deeds({ did, state }: DoneItem): string {
+function deeds({ did, state }: GitItem): string {
   const said = did.map(shownInProse);
   if (said.length > 0 && !did.includes("deleted") && !did.includes("transferred")) {
     if (state === "closed" && !did.includes("closed")) said.push("now closed");
@@ -178,7 +189,7 @@ function deeds({ did, state }: DoneItem): string {
 }
 
 /** What a press on an item opens; `cards` is whether cards can be shown here: the main window's column alone does. */
-function itemOpens(repository: DoneRepository, item: DoneItem, cards: boolean): RowOpens {
+function itemOpens(repository: GitRepository, item: GitItem, cards: boolean): RowOpens {
   if (cards && repository.panel) return { is: "card" };
   // With no address of the host's, the page follows from the repository and the number, on github.com alone.
   const page =
@@ -189,8 +200,8 @@ function itemOpens(repository: DoneRepository, item: DoneItem, cards: boolean): 
   return page === undefined ? undefined : { is: "page", url: page };
 }
 
-function itemRows(repository: DoneRepository, kind: string, cards: boolean): readonly ItemRow[] {
-  const { sign } = words(repository);
+function itemRows(repository: GitRepository, kind: string, cards: boolean): readonly ItemRow[] {
+  const { sign } = hostWords(repository);
   return repository.items
     .filter((item) => item.kind === kind)
     .map((item) => ({
@@ -206,7 +217,7 @@ function itemRows(repository: DoneRepository, kind: string, cards: boolean): rea
 
 /** The commits by branch, pushed or not, each group where its newest commit stands. */
 function commitGroups(
-  repository: DoneRepository,
+  repository: GitRepository,
   cards: boolean,
   now: number,
   region: Region | undefined,
@@ -230,7 +241,7 @@ function commitGroups(
 }
 
 function staleWords(
-  repository: DoneRepository,
+  repository: GitRepository,
   now: number,
   region: Region | undefined,
 ): string | undefined {
@@ -238,18 +249,18 @@ function staleWords(
   const { at } = repository.stale;
   const read =
     at === undefined ? "the last ones read" : `as last read, ${endedWords(at, now, region)}`;
-  return `${words(repository).name} cannot be read: the states below are ${read}.`;
+  return `${hostWords(repository).name} cannot be read: the states below are ${read}.`;
 }
 
-function leftWords(done: WorkDone): string[] {
-  const commits = done.repositories.reduce((sum, one) => sum + one.commits.length, 0);
-  const items = itemsOf(done).length;
-  const host = words(done.repositories.find((one) => one.host));
+function leftWords(git: WorkGit): string[] {
+  const commits = git.repositories.reduce((sum, one) => sum + one.commits.length, 0);
+  const items = itemsOf(git).length;
+  const host = hostWords(git.repositories.find((one) => one.host));
   const left: string[] = [];
-  if (done.commits > commits)
-    left.push(`The newest ${commits} of ${done.commits} commits are listed.`);
-  if (done.items > items)
-    left.push(`The newest ${items} of ${done.items} ${host.change}s and issues are listed.`);
+  if (git.commits > commits)
+    left.push(`The newest ${commits} of ${git.commits} commits are listed.`);
+  if (git.items > items)
+    left.push(`The newest ${items} of ${git.items} ${host.change}s and issues are listed.`);
   return left;
 }
 
@@ -258,17 +269,17 @@ const group = <Row>(heading: string, rows: readonly Row[]): Group<Row> | undefin
 
 /** The view's content; `cards` is whether a row may open a card here, `now` the clock a commit's time is read against. */
 export function gitView(
-  done: WorkDone | undefined,
+  git: WorkGit | undefined,
   cards: boolean,
   now: number,
   region?: Region,
 ): GitView {
-  if (!done) return { sections: [], left: [] };
-  const touched = done.repositories.filter(
+  if (!git) return { sections: [], left: [] };
+  const touched = git.repositories.filter(
     ({ commits, items }) => commits.length > 0 || items.length > 0,
   );
   // Its host too, for one of two repositories of a name.
-  const named = ({ name, domain }: DoneRepository): string =>
+  const named = ({ name, domain }: GitRepository): string =>
     shown(
       domain !== undefined &&
         touched.some((other) => other.name === name && other.domain !== domain)
@@ -276,7 +287,7 @@ export function gitView(
         : name,
     );
   const sections = touched.map((repository) => {
-    const host = words(repository);
+    const host = hostWords(repository);
     return {
       repository,
       name: touched.length > 1 ? named(repository) : undefined,
@@ -286,5 +297,5 @@ export function gitView(
       commits: commitGroups(repository, cards, now, region),
     };
   });
-  return { sections, left: sections.length > 0 ? leftWords(done) : [] };
+  return { sections, left: sections.length > 0 ? leftWords(git) : [] };
 }

@@ -8,7 +8,7 @@ import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { SessionEvent } from "../../../src/agent/seam.ts";
-import type { DoneItem, ThreadDone } from "../../../src/chat/seam.ts";
+import type { GitItem, ThreadGit } from "../../../src/chat/seam.ts";
 import type { ItemState, ItemWrite, Place } from "../../../src/code-host/seam.ts";
 import {
   ITEMS_KEPT,
@@ -24,6 +24,8 @@ import { A, B, BASE, CHANNEL, head, World } from "./world.ts";
 const LIMIT = { timeout: 120_000 };
 const PLACE: Place = { host: "plain.example", path: PLAIN_PATH };
 const HOST = { name: "Plain", change: "change request", sign: "!" };
+/** A head commit the repository does not hold. */
+const TIP = "f".repeat(40);
 
 const write = (number: number, did: ItemWrite["did"], kind: ItemWrite["kind"] = "change") => ({
   place: PLACE,
@@ -63,12 +65,12 @@ async function wrote(
   await world.ran(thread, "plain-cli do it", repo);
 }
 
-const last = (world: World, thread = A): ThreadDone => {
-  const done = world.told.get(thread.thread);
-  assert.ok(done, "nothing told");
-  return done;
+const last = (world: World, thread = A): ThreadGit => {
+  const git = world.told.get(thread.thread);
+  assert.ok(git, "nothing told");
+  return git;
 };
-const items = (world: World, thread = A): DoneItem[] =>
+const items = (world: World, thread = A): GitItem[] =>
   last(world, thread).repositories.flatMap((repository) => repository.items);
 
 test(
@@ -115,7 +117,7 @@ test(
       repo,
       [write(5, "opened"), write(6, "commented"), write(7, "closed", "issue")],
       [
-        answer(5, { checks, reviewDecision: "APPROVED", approvals: 2 }),
+        answer(5, { head: TIP, checks, reviewDecision: "APPROVED", approvals: 2 }),
         answer(6, { reviewDecision: "", checks: { failing: 0, pending: 0, passed: 0, all: 0 } }),
         answer(7, { kind: "issue", state: "closed" }),
       ],
@@ -133,6 +135,7 @@ test(
       title: "Title 5",
       url: "https://plain.example/group/sub/project/-/merge_requests/5",
       own: true,
+      head: TIP,
       checks,
       review: "APPROVED",
       approvals: 2,
@@ -212,8 +215,21 @@ test(
     world.clock.advance(61);
     await until(() => items(world)[0]?.checks?.failing === 1, "the new checks told");
     assert.equal(readFileSync(world.path, "utf8"), register);
+    // A new head alone is told too: the app tells the end of checks once for each head.
+    world.host.found = {
+      ok: [answer(5, { head: TIP, checks: { failing: 1, pending: 0, passed: 0, all: 1 } })],
+    };
+    world.clock.advance(601);
+    await until(() => items(world)[0]?.head === TIP, "the new head told");
   },
 );
+
+test("the end of a head's checks is told to the thread as the host says it", LIMIT, async () => {
+  const { world, repo } = bound();
+  const checks = { failing: 0, pending: 0, passed: 1, all: 1, endedAt: 1_800_000_000_000 };
+  await wrote(world, repo, [write(5, "opened")], [answer(5, { checks })]);
+  assert.deepEqual(items(world)[0]?.checks, checks);
+});
 
 test(
   "a repository of the channel's subfolder is served with its name, another is not",
@@ -313,7 +329,7 @@ test(
   async () => {
     const { world, repo } = bound();
     await world.sh(A, commit("a", "Retry a failed payment"), repo);
-    await wrote(world, repo, [write(5, "merged")], [answer(5, { state: "merged" })]);
+    await wrote(world, repo, [write(5, "merged")], [answer(5, { state: "merged", head: TIP })]);
     assert.equal(items(world)[0]?.title, "Title 5");
     await world.restart();
     world.host.found = { ok: [] };
@@ -322,6 +338,7 @@ test(
     await world.recorder.settled();
     // Read back: the titles and subjects stay, and a merged request is asked of nobody.
     assert.equal(items(world)[0]?.title, "Title 5");
+    assert.equal(items(world)[0]?.head, TIP);
     assert.equal(last(world).repositories[0]?.commits[0]?.subject, "Retry a failed payment");
     assert.equal(world.host.reads.length, reads);
     assert.equal(world.tells.at(-1)?.opened, false);
@@ -394,10 +411,10 @@ test("the newest 30 commits and 30 items are told, with the counts of all", LIMI
   const { world, repo } = bound();
   world.state.setRegisters([[CHANNEL, A.thread, register(repo, 40, 35)]]);
   await world.recorder.settled();
-  const done = last(world);
+  const git = last(world);
   // All recorded less the one no branch holds; all the items recorded; the issues among those kept.
-  assert.deepEqual([done.commits, done.items, done.issues], [59, 39, 3]);
-  const [repository] = done.repositories;
+  assert.deepEqual([git.commits, git.items, git.issues], [59, 39, 3]);
+  const [repository] = git.repositories;
   assert.equal(repository?.commits.length, 30);
   assert.equal(repository?.commits[0]?.time, (BASE + 39) * 1000);
   assert.equal(repository?.commits.at(-1)?.time, (BASE + 10) * 1000);

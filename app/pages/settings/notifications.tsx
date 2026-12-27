@@ -41,6 +41,13 @@ export function NotificationsPane() {
         onChoose={(notifyDone) => storePref({ notifyDone })}
       />
       <YesNoRow
+        label="Checks done"
+        detail="When the checks of a thread’s pull request have ended."
+        value={prefs?.notifyChecks}
+        disabled={off}
+        onChoose={(notifyChecks) => storePref({ notifyChecks })}
+      />
+      <YesNoRow
         label="Updates"
         detail="When a newer version of a bot is out, once for each new version."
         value={prefs?.notifyUpdates}

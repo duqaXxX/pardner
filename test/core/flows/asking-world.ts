@@ -69,6 +69,8 @@ export interface WorldOptions {
   readonly usage?: UsageCache;
   /** Whether another process is updating pardner (`SessionDeps.updating`); no by default. */
   readonly updating?: () => Promise<boolean>;
+  /** The sessions' time, in milliseconds since the epoch (`SessionDeps.now`); the machine's when absent. */
+  readonly now?: () => number;
 }
 
 export class AskingWorld {
@@ -98,6 +100,7 @@ export class AskingWorld {
     earlier: AskingWorld | undefined,
     usage: UsageCache | null,
     updating: (() => Promise<boolean>) | undefined,
+    now: (() => number) | undefined,
   ) {
     this.folder = folder;
     this.chat = chat;
@@ -124,6 +127,7 @@ export class AskingWorld {
       usage,
       clock: this.clock,
       ...(updating !== undefined && { updating }),
+      ...(now !== undefined && { now }),
     });
     const deps: FlowDeps = {
       chat: this.provider,
@@ -182,6 +186,7 @@ export class AskingWorld {
       earlier,
       options.usage ?? null,
       options.updating,
+      options.now,
     );
     await provider.start(world.inbound);
     t.after(async () => {

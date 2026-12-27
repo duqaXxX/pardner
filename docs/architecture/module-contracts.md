@@ -44,6 +44,7 @@ without `models`. `AgentWords.terminal` is null for an agent with no terminal to
 core answers `/terminal` with `texts.TERMINAL_UNAVAILABLE`, leaves the terminal line out of
 `/status` and does not look for terminals that hold a session. `SessionEvent.peer_message` and `SessionEvent.subagent_message` need
 no capability: an agent whose sessions cannot message each other, or whose subagents send no message, never emits them.
+Neither does `SessionEvent.call_preparing`: an agent that cannot tell of a call before it starts never emits it.
 
 
 ### A tool the terminal words
