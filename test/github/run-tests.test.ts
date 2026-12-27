@@ -1,19 +1,17 @@
 /**
  * The suite's runner (`.github/scripts/run-tests.mjs`), run on small scratch suites: each run has
- * a temp folder of its own, and a run that passes on a clean tree records that tree.
+ * a temp folder of its own, and takes the files its arguments and variables name.
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { git, gitEnv } from "../support/git-layouts.ts";
+import { gitEnv } from "../support/git-layouts.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 const RUNNER = join(import.meta.dirname, "..", "..", ".github", "scripts", "run-tests.mjs");
-const MARKER = "pardner-suite-passed";
 
 interface Run {
   code: number | null;
@@ -60,12 +58,16 @@ function start(
   return { child, done };
 }
 
-/** A scratch suite: a folder with the given files under `test/`. */
-function suite(files: Record<string, string>): string {
+/** A scratch suite: a folder with the given files under `test/`; `raw` are more files, by path. */
+function suite(files: Record<string, string>, raw: Record<string, string> = {}): string {
   const root = tempDirSync("pardner-test-runner-suite-");
   mkdirSync(join(root, "test"));
   for (const [name, body] of Object.entries(files)) {
     writeFileSync(join(root, "test", `${name}.test.ts`), body);
+  }
+  for (const [path, body] of Object.entries(raw)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), body);
   }
   return root;
 }
@@ -359,139 +361,12 @@ test("a test flag in the arguments reaches the tests: a skipped test does not ru
   assert.ok(existsSync(join(whole, "ran-first")) && existsSync(join(whole, "ran-second")));
 });
 
-// ---- the record of a passing run
+// ---- which files a run takes, and how it ends
 
 const PASSING = `import { test } from "node:test";\ntest("passes", () => {});\n`;
 
-/** A scratch suite that is a clean git checkout with everything committed; `raw` are more files, by path. */
-function repository(
-  files: Record<string, string> = { ok: PASSING },
-  raw: Record<string, string> = {},
-): string {
-  const root = suite(files);
-  for (const [path, body] of Object.entries(raw)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), body);
-  }
-  git(root, "init", "-q");
-  git(root, "add", "-A");
-  git(root, "commit", "-q", "-m", "suite");
-  return root;
-}
-
-/** Where the runner records a pass: the file inside this checkout's git dir. */
-function markerPath(root: string): string {
-  return resolve(root, git(root, "rev-parse", "--git-path", MARKER));
-}
-
-/** The key the runner records: the tree, the Node that ran the suite, the installed packages. */
-function expectedKey(root: string): string {
-  const lock = join(root, "node_modules", ".package-lock.json");
-  const installed = existsSync(lock)
-    ? createHash("sha256").update(readFileSync(lock)).digest("hex")
-    : "none";
-  return `${git(root, "rev-parse", "HEAD^{tree}")} ${process.version} ${installed}`;
-}
-
-test("a passing run on a clean tree records the tree, the Node version and the packages", async () => {
-  const root = repository();
-  const { code } = await start(root).done;
-  assert.equal(code, 0);
-  assert.equal(readFileSync(markerPath(root), "utf8").trim(), expectedKey(root));
-});
-
-test("the record changes with the installed packages", async () => {
-  const lockOf = (content: string) =>
-    repository({ ok: PASSING }, { "node_modules/.package-lock.json": content });
-  const a = lockOf("{}");
-  const b = lockOf('{"packages":{}}');
-  assert.equal((await start(a).done).code, 0);
-  assert.equal((await start(b).done).code, 0);
-  const keyA = readFileSync(markerPath(a), "utf8").trim();
-  const keyB = readFileSync(markerPath(b), "utf8").trim();
-  assert.equal(keyA, expectedKey(a));
-  assert.equal(keyB, expectedKey(b));
-  assert.notEqual(keyA.split(" ")[2], keyB.split(" ")[2]);
-});
-
-test("no record from a failing run, a leaking one, a dirty tree or a suite that dirties it", async () => {
-  const failing = repository({
-    red: `import { test } from "node:test";\ntest("x", () => { throw new Error("red"); });\n`,
-  });
-  assert.equal((await start(failing).done).code, 1);
-  assert.ok(!existsSync(markerPath(failing)), "a failing run was recorded");
-
-  const leaking = repository({
-    leak: `import { test } from "node:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-test("leaks", () => { mkdtempSync(join(tmpdir(), "pardner-test-leaked-")); });
-`,
-  });
-  assert.equal((await start(leaking).done).code, 1);
-  assert.ok(!existsSync(markerPath(leaking)), "a leaking run was recorded");
-
-  const dirty = repository();
-  writeFileSync(join(dirty, "edited.txt"), "not committed");
-  assert.equal((await start(dirty).done).code, 0);
-  assert.ok(!existsSync(markerPath(dirty)), "a dirty tree was recorded");
-
-  const dirtying = repository({
-    touch: `import { test } from "node:test";
-import { writeFileSync } from "node:fs";
-test("writes into the tree", () => { writeFileSync("made-by-the-suite.txt", "x"); });
-`,
-  });
-  assert.equal((await start(dirtying).done).code, 0);
-  assert.ok(!existsSync(markerPath(dirtying)), "a tree the suite changed was recorded");
-});
-
-test("an untracked file is seen whatever the git configuration says about untracked files", async () => {
-  const root = repository();
-  git(root, "config", "status.showUntrackedFiles", "no");
-  writeFileSync(join(root, "edited.txt"), "not committed");
-  assert.equal((await start(root).done).code, 0);
-  assert.ok(!existsSync(markerPath(root)), "a tree with an untracked file was recorded");
-});
-
-test("no record from a partial run, from CI, from a run NODE_OPTIONS or NODE_TEST_CONTEXT makes partial, or outside a git checkout", async () => {
-  const partial = repository();
-  assert.equal((await start(partial, ["--test-name-pattern=passes"]).done).code, 0);
-  assert.ok(!existsSync(markerPath(partial)), "a partial run was recorded");
-
-  const ci = repository();
-  assert.equal((await start(ci, [], { CI: "true" }).done).code, 0);
-  assert.ok(!existsSync(markerPath(ci)), "a run in CI was recorded");
-
-  // The two ways to run only some of the tests without an argument: a test flag in NODE_OPTIONS
-  // reaches the `node --test` the runner starts, and NODE_TEST_CONTEXT makes it run nothing.
-  const partials: Record<string, string>[] = [
-    { NODE_OPTIONS: "--test-skip-pattern=passes" },
-    { NODE_OPTIONS: "--test-name-pattern=nothing-matches" },
-    { NODE_OPTIONS: "--test-shard=2/2" },
-    { NODE_TEST_CONTEXT: "child-v8" },
-  ];
-  for (const env of partials) {
-    const root = repository();
-    assert.equal((await start(root, [], env).done).code, 0, JSON.stringify(env));
-    assert.ok(!existsSync(markerPath(root)), `a run with ${JSON.stringify(env)} was recorded`);
-  }
-
-  const plain = suite({ ok: PASSING });
-  assert.equal((await start(plain).done).code, 0);
-  const written = readdirSync(plain, { recursive: true, encoding: "utf8" });
-  assert.ok(!written.some((name) => name.endsWith(MARKER)), `a record outside git: ${written}`);
-});
-
-test("a record that cannot be written, or a temp folder a test removed, does not fail a passing run", async () => {
-  const unwritable = repository();
-  mkdirSync(markerPath(unwritable));
+test("a temp folder a test removed does not fail a passing run", async () => {
   const sync = tempDirSync("pardner-test-runner-sync-");
-  const { code, stderr } = await start(unwritable, [], { SYNC_DIR: sync }).done;
-  assert.equal(code, 0, stderr);
-  assert.match(stderr, /could not record the pass/);
-
   const removing = suite({
     sees: `${SEES_TMP}
 import { rmSync } from "node:fs";
@@ -503,64 +378,27 @@ test("removes the run's temp folder", () => { rmSync(tmpdir(), { recursive: true
   assert.ok(!existsSync(seen(sync).tmpdir));
 });
 
-test("a whole run that fails deletes the record of its tree, a partial one keeps it", async () => {
-  const flaky = repository({
-    flaky: `import { test } from "node:test";
-test("fails on request", () => { if (process.env.FAIL) throw new Error("red"); });
-`,
-  });
-  assert.equal((await start(flaky).done).code, 0);
-  assert.ok(existsSync(markerPath(flaky)));
-
-  const partial = await start(flaky, ["--test-name-pattern=fails on request"], { FAIL: "1" }).done;
-  assert.equal(partial.code, 1);
-  assert.ok(existsSync(markerPath(flaky)), "a partial run deleted the record");
-
-  assert.equal((await start(flaky, [], { FAIL: "1" }).done).code, 1);
-  assert.ok(!existsSync(markerPath(flaky)), "a failing whole run left the record");
-});
-
 const unsetOrEmpty: Record<string, string>[] = [{}, { PARDNER_TEST_SKIP_DIRS: "" }];
 
 const RED = `import { test } from "node:test";\ntest("x", () => { throw new Error("red"); });\n`;
 
-test("PARDNER_TEST_SKIP_DIRS leaves a directory of test/ out, and the run records no pass", async () => {
+test("PARDNER_TEST_SKIP_DIRS leaves a directory of test/ out", async () => {
   const files = { ok: PASSING };
   const raw = { "test/skipped/red.test.ts": RED, "test/kept/ok.test.ts": PASSING };
   // The directory is run when the variable is unset or empty.
   for (const env of unsetOrEmpty) {
-    const root = repository(files, raw);
+    const root = suite(files, raw);
     assert.equal((await start(root, [], env).done).code, 1, JSON.stringify(env));
   }
-  const skipping = repository(files, raw);
+  const skipping = suite(files, raw);
   assert.equal((await start(skipping, [], { PARDNER_TEST_SKIP_DIRS: "skipped" }).done).code, 0);
-  assert.ok(!existsSync(markerPath(skipping)), "a run that skipped a directory was recorded");
-
-  // Unset or empty is a whole run as before: its pass is recorded.
-  for (const env of unsetOrEmpty) {
-    const whole = repository(files, { "test/kept/ok.test.ts": PASSING });
-    assert.equal((await start(whole, [], env).done).code, 0);
-    assert.ok(
-      existsSync(markerPath(whole)),
-      `a whole run with ${JSON.stringify(env)} left no record`,
-    );
-  }
-});
-
-test("a run that skipped a directory leaves the record of an earlier whole run alone", async () => {
-  const root = repository({ ok: PASSING }, { "test/skipped/ok.test.ts": PASSING });
-  assert.equal((await start(root).done).code, 0);
-  assert.ok(existsSync(markerPath(root)));
-  assert.equal((await start(root, [], { PARDNER_TEST_SKIP_DIRS: "skipped" }).done).code, 0);
-  assert.ok(existsSync(markerPath(root)), "a partial run deleted the record");
 });
 
 test("PARDNER_TEST_SKIP_DIRS naming no directory of test/ ends the run at once, naming it", async () => {
-  const root = repository({ ok: PASSING }, { "test/skipped/red.test.ts": RED });
+  const root = suite({ ok: PASSING }, { "test/skipped/red.test.ts": RED });
   const { code, stderr } = await start(root, [], { PARDNER_TEST_SKIP_DIRS: "skiped" }).done;
   assert.equal(code, 1);
   assert.match(stderr, /"skiped"/);
-  assert.ok(!existsSync(markerPath(root)), "a refused run was recorded");
 });
 
 /** A scratch test that writes `SYNC_DIR/ran-<name>` when it runs. */
@@ -578,39 +416,19 @@ const PARTS = {
   "test/desktop/link/a.test.ts": marks("link"),
 };
 
-test("PARDNER_TEST_PART runs one part of the files, and the run records no pass", async () => {
+test("PARDNER_TEST_PART runs one part of the files", async () => {
   for (const [part, expected] of [
     ["linux", ["ran-github", "ran-markdown", "ran-reading"]],
     ["macos", ["ran-link", "ran-root"]],
     ["", ["ran-github", "ran-link", "ran-markdown", "ran-reading", "ran-root"]],
   ] as const) {
     const sync = tempDirSync("pardner-test-runner-sync-");
-    const root = repository({ root: marks("root") }, PARTS);
+    const root = suite({ root: marks("root") }, PARTS);
     const { code, stderr } = await start(root, [], { SYNC_DIR: sync, PARDNER_TEST_PART: part })
       .done;
     assert.equal(code, 0, stderr);
     assert.deepEqual(readdirSync(sync).sort(), expected, `the part ${JSON.stringify(part)}`);
-    assert.equal(
-      existsSync(markerPath(root)),
-      part === "",
-      `the record of ${JSON.stringify(part)}`,
-    );
   }
-});
-
-test("a run of one part leaves the record of an earlier whole run alone, also when it fails", async () => {
-  const root = repository(
-    { root: PASSING },
-    {
-      "test/github/a.test.ts": `import { test } from "node:test";
-test("fails on request", () => { if (process.env.FAIL) throw new Error("red"); });
-`,
-    },
-  );
-  assert.equal((await start(root).done).code, 0);
-  const env = { PARDNER_TEST_PART: "linux", FAIL: "1" };
-  assert.equal((await start(root, [], env).done).code, 1);
-  assert.ok(existsSync(markerPath(root)), "a partial run deleted the record");
 });
 
 test("an unknown part, or a part beside directories to skip, ends the run at once with one line", async () => {
@@ -620,7 +438,7 @@ test("an unknown part, or a part beside directories to skip, ends the run at onc
   ];
   for (const env of refused) {
     const sync = tempDirSync("pardner-test-runner-sync-");
-    const root = repository({ root: marks("root") }, PARTS);
+    const root = suite({ root: marks("root") }, PARTS);
     const { code, stderr } = await start(root, [], { SYNC_DIR: sync, ...env }).done;
     assert.equal(code, 1, JSON.stringify(env));
     assert.match(stderr, /^[^\n]*PARDNER_TEST_PART[^\n]*\n$/);

@@ -174,17 +174,13 @@ Biome's fixes, and `npm run build` compiles `src/` to `dist/`.
 `npm test` runs the suite through `.github/scripts/run-tests.mjs`, in a temp folder made for that
 run (`/tmp/pt-XXXXXX` on macOS and Linux) and handed to the tests as `TMPDIR`, `TMP` and `TEMP`, so
 two suites on one machine do not see each other's files. The run fails when a test leaves a
-`pardner-*` entry there, and removes the folder at the end. A run with no arguments, outside CI,
-with no `--test` flag in `NODE_OPTIONS`, that passes on a clean git tree writes the tree's hash, the
-Node version and a hash of `node_modules/.package-lock.json` to `pardner-suite-passed` in the
-checkout's git dir, for a hook that wants to skip a second run of the same tree. A whole run that
-fails deletes that file. `PARDNER_TEST_SKIP_DIRS=desktop npm test` leaves the named directories of
-`test/` out (the floor job's run); such a run records no pass, and a name that is no directory ends it.
-`PARDNER_TEST_PART=linux npm test` runs only the folders whose tests depend on no platform
-(`test/desktop/reading`, `test/desktop/markdown` and `test/github`, listed once, in
+`pardner-*` entry there, and removes the folder at the end.
+`PARDNER_TEST_SKIP_DIRS=desktop npm test` leaves the named directories of `test/` out (the floor
+job's run), and a name that is no directory ends the run. `PARDNER_TEST_PART=linux npm test` runs only the folders whose tests depend
+on no platform (`test/desktop/reading`, `test/desktop/markdown` and `test/github`, listed once, in
 `.github/scripts/test-files.mjs`), and `PARDNER_TEST_PART=macos npm test` runs every other file.
-Unset, a run takes both, and a run with it set records no pass. Any other value ends the run, and so
-does the variable set together with `PARDNER_TEST_SKIP_DIRS`.
+Unset, a run takes both. Any other value ends the run, and so does the variable set together with
+`PARDNER_TEST_SKIP_DIRS`.
 
 With `PARDNER_TEST_FAILURES` naming a folder, the window tests leave there what the app showed: an
 image and the HTML of each of its pages, under file names made from the title, and a `log.txt` that

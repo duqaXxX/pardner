@@ -9,30 +9,20 @@
 // (src/core/lock.ts). On macOS and Linux it is `/tmp/pt-XXXXXX`, since macOS's own temp folder is
 // far longer; Windows has named pipes, not socket paths, and uses `os.tmpdir()`.
 //
-// A run that passes whole (no arguments, not in CI, no test flag in NODE_OPTIONS) on a clean git
-// tree also records the tree in the checkout's git dir, so the pre-push hook can skip a suite that
-// already passed on that tree. The record is `<tree> <node version> <sha256 of
-// node_modules/.package-lock.json, or "none">`: the hook (git-hooks/pre-push, private) builds the
-// same line. A whole run that fails deletes it.
-//
 // With `PARDNER_TEST_SKIP_DIRS` set (directories directly under `test/`, comma-separated; see
-// test-files.mjs) the run leaves those directories out, is not a whole run and records no pass.
-// The same with `PARDNER_TEST_PART` set to `macos` or `linux`, which takes one of the two parts CI
-// runs apart. With `GITHUB_STEP_SUMMARY` set, as in a step of CI, the run also lists its slowest files
-// there (slowest-files.mjs).
+// test-files.mjs) the run leaves those directories out. With `PARDNER_TEST_PART` set to `macos` or
+// `linux` it takes one of the two parts CI runs apart. With `GITHUB_STEP_SUMMARY` set, as in a step
+// of CI, the run also lists its slowest files there (slowest-files.mjs).
 //
 //   node .github/scripts/run-tests.mjs [more node --test arguments...]
-import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chownSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chownSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { reporterArgs } from "./slowest-files.mjs";
 import { PART_VARIABLE, SKIP_VARIABLE, testPatterns } from "./test-files.mjs";
 
 const PREFIX = "pardner-";
-/** The file in the git dir that holds the tree a whole run passed on. */
-const MARKER = "pardner-suite-passed";
 
 // Before the temp folder is made: a selection that is refused ends the run with nothing to clean.
 let patterns;
@@ -64,74 +54,6 @@ function entries() {
     // A test removed the folder: nothing is left in it.
     if (error.code === "ENOENT") return [];
     throw error;
-  }
-}
-
-/** Output of a git command run here, or null when it fails (not a checkout, no git, no commit). */
-function git(...args) {
-  const result = spawnSync("git", args, { encoding: "utf8" });
-  return result.status === 0 ? result.stdout.trim() : null;
-}
-
-/**
- * What a recorded pass is keyed on, when the tree is clean, else null: the tree of HEAD, the Node
- * that runs the suite and the installed packages (a worktree's node_modules is a link to the main
- * checkout's, so `npm ci` there changes what runs without changing the tree).
- */
-function cleanKey() {
-  // The options override `status.showUntrackedFiles` and `diff.ignoreSubmodules`.
-  const status = git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none");
-  if (status !== "") return null;
-  const tree = git("rev-parse", "HEAD^{tree}");
-  if (tree === null) return null;
-  let installed = "none";
-  try {
-    installed = createHash("sha256")
-      .update(readFileSync(join("node_modules", ".package-lock.json")))
-      .digest("hex");
-  } catch {}
-  return `${tree} ${process.version} ${installed}`;
-}
-
-// A whole run: the suite's own files and no other test selection (no directory or part left out either). A
-// test flag in NODE_OPTIONS reaches the `node --test` started below, and NODE_TEST_CONTEXT makes it run no tests at all.
-const wholeRun =
-  process.argv.length === 2 &&
-  !process.env.CI &&
-  !process.env.NODE_TEST_CONTEXT &&
-  (process.env[SKIP_VARIABLE] ?? "") === "" &&
-  (process.env[PART_VARIABLE] ?? "") === "" &&
-  !/--test/.test(process.env.NODE_OPTIONS ?? "");
-
-// Taken before the suite, and checked again after it: the tree that passed is the one recorded.
-const keyBefore = wholeRun ? cleanKey() : null;
-
-/** The record's file in the git dir, or null outside a checkout. */
-function markerPath() {
-  const path = git("rev-parse", "--git-path", MARKER);
-  return path === null ? null : resolve(path);
-}
-
-/** Records `keyBefore` as passed when the tree is still the same and clean. */
-function recordPass() {
-  if (keyBefore === null || cleanKey() !== keyBefore) return;
-  const path = markerPath();
-  if (path === null) return;
-  try {
-    writeFileSync(path, `${keyBefore}\n`);
-  } catch (error) {
-    console.error(`could not record the pass in ${path}: ${error.message}`);
-  }
-}
-
-/** Deletes the record: a whole run just failed, and a pass of this tree before it proves nothing. */
-function forgetPass() {
-  const path = markerPath();
-  if (path === null) return;
-  try {
-    unlinkSync(path);
-  } catch (error) {
-    if (error.code !== "ENOENT") console.error(`could not delete ${path}: ${error.message}`);
   }
 }
 
@@ -182,8 +104,6 @@ child.on("exit", (code, signal) => {
       for (const name of left.slice(0, 20)) console.error(`  ${name}`);
       exitCode = 1;
     }
-    if (exitCode === 0) recordPass();
-    else if (wholeRun) forgetPass();
   } catch (error) {
     console.error(`could not check the temp folder: ${error.message}`);
     exitCode = 1;
