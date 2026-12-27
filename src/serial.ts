@@ -21,3 +21,10 @@ export function serial(): <T>(task: () => Promise<T>) => Promise<T> {
     return turn;
   };
 }
+
+/** Keeps `work` in `under` while it runs, so that a wait can reach it; answers it, failure included. */
+export function tracked(under: Set<Promise<void>>, work: Promise<void>): Promise<void> {
+  const running: Promise<void> = work.finally(() => under.delete(running));
+  under.add(running);
+  return running;
+}

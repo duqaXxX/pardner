@@ -55,6 +55,7 @@ import { agentInfo, contextUsage as contextUsageOf, loadedContext } from "./info
 import { userMessage } from "./prompt.ts";
 import { permissionResult, questionResult, toRequest } from "./requests.ts";
 import { filesRestore } from "./rewind.ts";
+import type { ShellSettings } from "./shell-variables.ts";
 import { OWN_ENTRYPOINT, type Transcript } from "./transcript.ts";
 import { Translator } from "./translate.ts";
 import {
@@ -188,6 +189,8 @@ export interface SessionConfig extends StartOptions {
    * process of a thread's session over everything else in its environment.
    */
   readonly variables?: Readonly<Record<string, string>>;
+  /** What makes the session's shell commands carry its thread's mark (`shell-variables.ts`). */
+  readonly shellSettings?: ShellSettings;
   /**
    * The session's transcript, read for what only it holds (a goal's changes, the stop hooks'
    * account, the messages saved); absent for a session the daemon starts for itself.
@@ -478,10 +481,14 @@ export class ClaudeSession implements AgentSession {
       // The usage probe starts a session for each read and never resumes one: kept on disk, each
       // would leave a transcript in the owner's projects.
       ...(bare && { persistSession: false }),
-      // The overlay of this session alone: the hooks off for a probe, and the thread's advisor,
-      // always said when the caller passes one so that no settings file decides it.
-      ...((this.#config.disableHooks === true || advisor !== undefined) && {
+      // The overlay of this session alone: the hooks off for a probe, the thread's mark, and the
+      // thread's advisor, always said when the caller passes one so that no settings file
+      // decides it.
+      ...((this.#config.disableHooks === true ||
+        advisor !== undefined ||
+        this.#config.shellSettings !== undefined) && {
         settings: {
+          ...this.#config.shellSettings,
           ...(this.#config.disableHooks === true && { disableAllHooks: true }),
           ...(advisor !== undefined && { advisorModel: advisorOverlay(advisor) }),
         },

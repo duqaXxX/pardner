@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 import type { Check, ModuleSetup } from "../../module-setup.ts";
 import { AgentConfigError, type AgentEntry } from "../seam.ts";
 import { ClaudeBackend, type ClaudeBackendOptions, WORDS } from "./backend.ts";
+import { ENV_FILE } from "./shell-variables.ts";
 import { TOOL_NAMES, TOOLS } from "./tools.ts";
 import { MODULE_WORDS } from "./words.ts";
 
@@ -127,6 +128,7 @@ export function claudeAgent(options: ClaudeBackendOptions = {}): AgentEntry {
     words: MODULE_WORDS,
     ...(WORDS.brand && { brand: WORDS.brand }),
     executable: "claude",
+    scriptVariable: ENV_FILE,
     setup: () => claudeSetup(options.home ?? homedir()),
     build: (context) => {
       const variables = set(context.variables);

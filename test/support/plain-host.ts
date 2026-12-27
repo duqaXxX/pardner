@@ -4,8 +4,11 @@
  * reviews. It runs no program: a test sets what each request answers and reads what was asked.
  */
 import type {
+  BranchChange,
+  ChangeCommits,
   ChangeRow,
   CodeHost,
+  CommitsAnswer,
   CreatedItem,
   HostCapabilities,
   HostLists,
@@ -15,6 +18,8 @@ import type {
   IssueTemplates,
   ItemDetail,
   ItemRef,
+  ItemState,
+  ItemWrite,
   Outcome,
   Place,
 } from "../../src/code-host/seam.ts";
@@ -72,10 +77,13 @@ export class PlainHost implements CodeHost {
   readonly words: HostWords = {
     name: "Plain",
     change: "change request",
+    sign: "!",
     program: "plain-cli",
     unconfirmed: "plain-cli did not confirm the issue. Look before creating it again.",
   };
   readonly moduleWords: ModuleWords = { names: [], literals: [], patterns: [] };
+  /** Change requests and issues have a series each; a test of a host with one series sets it. */
+  sharedNumbers = false;
 
   offers: Outcome<HostCapabilities> = { ok: { issues: false } };
   answers: HostLists = {
@@ -101,6 +109,38 @@ export class PlainHost implements CodeHost {
     },
   };
 
+  found: Outcome<readonly ItemState[]> = { ok: [] };
+  branchChanges: Outcome<readonly BranchChange[]> = { ok: [] };
+  written: readonly ItemWrite[] = [];
+  /** While set, a read of states answers what it was when asked, once this resolves. */
+  holding: Promise<void> | null = null;
+
+  /** What it lists of each change request, by number; one it has no list of is left out. */
+  commitsOf: (number: number) => readonly string[] | null = () => null;
+  /** What each question of `commitsHeld` answers in place of that, while a test sets it. */
+  listing: CommitsAnswer | null = null;
+  /** More than any test asks for, unless one sets it. */
+  statesAtOnce = 100;
+
+  /** Every read of the items' states, every lookup by branch and every line of a command. */
+  readonly reads: { readonly refs: readonly ItemRef[]; readonly run: HostRun }[] = [];
+  readonly listings: {
+    readonly place: Place;
+    readonly sought: readonly ChangeCommits[];
+    readonly run: HostRun;
+  }[] = [];
+  readonly lookups: {
+    readonly place: Place;
+    readonly branches: readonly string[];
+    readonly run: HostRun;
+  }[] = [];
+  readonly lines: {
+    readonly command: string;
+    readonly output: string;
+    readonly failed: boolean;
+    readonly place: Place | null;
+  }[] = [];
+
   /** Every request made of it, `capabilities` left out: what was asked, of what and where. */
   readonly asked: {
     readonly method: "lists" | "item" | "issueTemplates" | "createIssue";
@@ -116,6 +156,14 @@ export class PlainHost implements CodeHost {
     return { host: remote.host, path: remote.parts.join("/") };
   }
 
+  samePlace(one: Place, other: Place): boolean {
+    return this.placeKey(one) === this.placeKey(other);
+  }
+
+  placeKey(place: Place): string {
+    return `${place.host}/${place.path}`;
+  }
+
   async capabilities(): Promise<Outcome<HostCapabilities>> {
     return this.offers;
   }
@@ -128,6 +176,49 @@ export class PlainHost implements CodeHost {
   async item(ref: ItemRef, run: HostRun): Promise<Outcome<ItemDetail>> {
     this.asked.push({ method: "item", of: ref, run });
     return this.detail;
+  }
+
+  async states(refs: readonly ItemRef[], run: HostRun): Promise<Outcome<readonly ItemState[]>> {
+    this.reads.push({ refs, run });
+    const answer = this.found;
+    await this.holding;
+    return answer;
+  }
+
+  async changesOf(
+    place: Place,
+    branches: readonly string[],
+    run: HostRun,
+  ): Promise<Outcome<readonly BranchChange[]>> {
+    this.lookups.push({ place, branches, run });
+    return this.branchChanges;
+  }
+
+  async commitsHeld(
+    place: Place,
+    sought: readonly ChangeCommits[],
+    run: HostRun,
+  ): Promise<CommitsAnswer> {
+    this.listings.push({ place, sought, run });
+    if (this.listing !== null) return this.listing;
+    return {
+      ok: sought.flatMap(({ number, commits }) => {
+        const own = this.commitsOf(number);
+        return own === null
+          ? []
+          : [{ number, commits: commits.filter((commit) => own.includes(commit)) }];
+      }),
+    };
+  }
+
+  writesIn(
+    command: string,
+    output: string,
+    failed: boolean,
+    place: Place | null,
+  ): readonly ItemWrite[] {
+    this.lines.push({ command, output, failed, place });
+    return this.written;
   }
 
   async issueTemplates(place: Place, run: HostRun): Promise<Outcome<IssueTemplates>> {

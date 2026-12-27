@@ -12,6 +12,7 @@ import {
   CHECKS_MS,
   checkRow,
   commentHeading,
+  createItemCard,
   drawsAsText,
   earlierWords,
   filesNotListed,
@@ -265,6 +266,9 @@ test("a pull request's lines say its state, branches, dates, checks, review and 
   const ended = "2026-12-03T10:00:00Z";
   const merged = words(detail("pull", 8, { state: "MERGED", mergedAt: ended, closedAt: ended }));
   assert.deepEqual(merged[0]?.[0], ["Merged"]);
+  // Purple, as the Git view draws the request this card opens from.
+  const [state] = headerLines(read(detail("pull", 8, { state: "MERGED", mergedAt: ended })), {});
+  assert.equal(state?.pills[0]?.tone, "merged");
   assert.equal(merged[1]?.[1], `opened by bob on ${at(OPENED)} · Merged on ${at(ended)}`);
   assert.equal(
     merged[2]?.[1],
@@ -684,6 +688,23 @@ test("a reference in the matching list opens there, any other opens alone", asyn
   assert.deepEqual(card.get()?.item, { is: "pull", number: 99 });
   await until(() => r.sent.at(-1)?.number === 99, "the lone card asks");
   assert.equal(r.sent.at(-1)?.item, "pull");
+});
+
+test("a card opened alone has no list around it, and a reference of it opens alone whatever list the panel holds", async (t) => {
+  const r = exchangeRig(t);
+  const card = createItemCard(r.exchange, () => list({ issues: [issue(5)] }));
+  t.after(() => card.close());
+  const alone = () => {
+    const shot = card.get();
+    return [shot?.issue, shot?.position, shot?.readAt, shot?.repository];
+  };
+  card.openAlone({ is: "issue", number: 4 }, "o/demo", PLACE);
+  assert.deepEqual(card.get()?.item, { is: "issue", number: 4 });
+  assert.deepEqual(alone(), [undefined, undefined, undefined, "o/demo"]);
+  await until(() => r.sent.at(-1)?.number === 4, "it asks");
+  card.openReference({ is: "issue", number: 5 });
+  assert.deepEqual(card.get()?.item, { is: "issue", number: 5 });
+  assert.deepEqual(alone(), [undefined, undefined, undefined, "o/demo"]);
 });
 
 test("the cache holds eight items, and closing drops it and the request", async (t) => {

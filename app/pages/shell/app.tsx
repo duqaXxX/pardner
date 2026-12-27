@@ -171,7 +171,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const target = useSyncExternalStore(thread.subscribe, thread.target);
   const opened = useSyncExternalStore(thread.subscribe, thread.opened);
   // Whether the column's thread gives its place to an agent: its replies are then not on screen.
-  const [agentShown, setAgentShown] = useState(false);
+  const [away, setAway] = useState(false);
   // The channel the column is on: the shown one, or on the board the chosen thread's own.
   const at = onBoard ? held?.channel : shown;
   const { viewer } = panels;
@@ -215,7 +215,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     at,
     panel,
     covered,
-    agentShown,
+    away,
   });
   const { open, offered, column, show, columnShown, inColumn, onScreen, placed } = columnState;
   // The thread drawn, beside a file or else in the column: the app keeps it in front when saved thread windows open after a full screen.
@@ -388,7 +388,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 onGoTo={goToChannel}
                 onUse={openSent.cancel}
                 target={target}
-                onAgent={setAgentShown}
+                onAway={setAway}
                 beside={beside}
                 mainPanelOf={mainPanelOf}
                 panels={panels}

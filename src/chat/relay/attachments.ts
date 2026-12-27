@@ -5,13 +5,13 @@
  */
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
-import { lstatSync } from "node:fs";
 import { lstat, mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { ImageLimits, ImagePart, PromptContent, TextPart } from "../../agent/seam.ts";
 import type { Clock } from "../../clock.ts";
 import { fill } from "../../core/port.ts";
 import { getLogger } from "../../log.ts";
+import { isPrivate } from "../../private-folder.ts";
 import { MAX_BLOB } from "../../protocol/files.ts";
 import { readImageList } from "../../protocol/image-list.ts";
 import type { MessageFile } from "../../protocol/messages.ts";
@@ -225,16 +225,6 @@ export function savedName(blob: Bytes, name: string): string {
       .filter((part) => part !== "" && part !== ".")
       .at(-1) ?? "";
   return last !== "" && last !== ".." ? `${id}-${fit(last, NAME_LIMIT - id.length - 1)}` : id;
-}
-
-/** The folder is a real directory of this user that no one else can open. */
-function isPrivate(folder: string): boolean {
-  try {
-    const info = lstatSync(folder);
-    return info.isDirectory() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0;
-  } catch {
-    return false;
-  }
 }
 
 const warnedFolders = new Set<string>();

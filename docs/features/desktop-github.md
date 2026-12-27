@@ -107,6 +107,8 @@ The functions of this page:
   `This text is cut.`, `<n> more files` and `<n> earlier comments not shown` for what the bot left out, and
   `The comments are too large to show` for an item whose comments it could not read at all.
 - While a pull request shown has a check pending, the card asks the bot for it again every 15 seconds.
+- A card opened from [a thread's Git view](desktop-thread-git.md) holds that item alone, and so does one its
+  references open.
 - A reference of the same repository opens that item's card, with no arrows when the lists do not hold it. Another
   repository's asks `Open this link?`.
 - Left, Right, the `Previous` and `Next` buttons move through the list as it was when the card opened: for an issue,
@@ -138,6 +140,8 @@ The functions of this page:
 - A commit with one file opens its fold and one with more starts folded. A diff keeps git's lines, tinted by their first
   character, with hidden code points written as their numbers. A file with no diff says why, and a diff, a message or a
   list of files that the bot cut says so.
+- A card opened from [a thread's Git view](desktop-thread-git.md) holds that commit alone, with no arrows and no
+  place in a list.
 - Left, Right, `Previous commit` and `Next commit` move through the commits. The card keeps the last 8 it read until
   it closes, and a move to a commit it does not hold asks the bot for it.
 - `Open on GitHub` asks `Open this link?` before it opens. The bar also says the place, such as `3 of 30`.

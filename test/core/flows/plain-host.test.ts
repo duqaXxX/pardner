@@ -71,6 +71,27 @@ test("the lists of a host with no issues and no reviews: its change requests and
   );
 });
 
+test("the lists' numbers go to the register's reads, a list that is not there as none", async (t) => {
+  const { world, host, listed } = await plainWorld(t);
+  const told: unknown[] = [];
+  world.sessions.recorder.listed = (place, held) => {
+    told.push([place.path, held]);
+  };
+  host.answers = { ...host.answers, changes: { ok: [PLAIN_ROW] } };
+  await listed();
+  host.offers = { ok: { issues: true } };
+  host.answers = {
+    changes: { failed: "refused", sentence: "plain-cli said no" },
+    issues: { ok: { rows: [] } },
+    closed: { ok: [] },
+  };
+  await listed();
+  assert.deepEqual(told, [
+    [PLAIN_PATH, { changes: [PLAIN_ROW.number], issues: null }],
+    [PLAIN_PATH, { changes: null, issues: [] }],
+  ]);
+});
+
 test("a list that failed is its own error, and a host that cannot serve the repository is the panel's refusal", async (t) => {
   const { host, listed, panel } = await plainWorld(t);
   host.answers = { ...host.answers, changes: { failed: "refused", sentence: "plain-cli said no" } };

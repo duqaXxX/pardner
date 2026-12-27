@@ -1390,6 +1390,66 @@ test("a waiting cut round trips, is written only when set, and a broken one read
   assert.equal(mustThread(new StateStore(broken, { modules: MODULES })).pendingCut, null);
 });
 
+test("the threads whose entries leave are told, by each of the ways", () => {
+  const dir = scratch();
+  const store = new StateStore(join(dir, "state.json"), { modules: MODULES });
+  const told: string[][] = [];
+  store.onThreadsRemoved((threads) => told.push(threads.map(({ thread }) => thread)));
+  store.bind(CHANNEL, join(dir, "project"));
+  for (const thread of [THREAD, OTHER_THREAD, "thread-fork"]) store.openThread(CHANNEL, thread);
+  store.removeThread(CHANNEL, THREAD);
+  store.removeThread(CHANNEL, THREAD);
+  store.prune(({ thread }) => (thread === OTHER_THREAD ? 0 : null), 2 * 24 * 60 * 60);
+  store.removeChannel(CHANNEL);
+  assert.deepEqual(told, [[THREAD], [OTHER_THREAD], ["thread-fork"]]);
+});
+
+test("a register round trips, is written only when there is something, and leaves with its thread", () => {
+  const dir = scratch();
+  const path = join(dir, "state.json");
+  let writes = 0;
+  const store = new StateStore(path, {
+    modules: MODULES,
+    sync: () => {
+      writes += 1;
+    },
+  });
+  store.bind(CHANNEL, join(dir, "project"));
+  store.openThread(CHANNEL, THREAD);
+  store.openThread(CHANNEL, OTHER_THREAD);
+  assert.equal(mustThread(store).register, null);
+  assert.equal("register" in written(path), false);
+  const commit = { hash: "a".repeat(40), branch: "main", time: 1, pushed: false, held: true };
+  const register = {
+    total: 1,
+    itemsTotal: 0,
+    repositories: [{ folder: join(dir, "project"), place: null, commits: [commit], items: [] }],
+  };
+  const before = writes;
+  store.setRegisters([
+    [CHANNEL, THREAD, register],
+    [CHANNEL, OTHER_THREAD, register],
+    [CHANNEL, "thread-unknown", register],
+  ]);
+  // One write of the file, and its folder, for every thread a reading changed.
+  assert.equal(writes - before, 2);
+  assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
+  store.setRegisters([[CHANNEL, THREAD, register]]);
+  assert.equal(writes - before, 2, "what stays as it was is not written again");
+  // A rewind and a new session id keep the commits: they are still in git.
+  store.setPendingCut(CHANNEL, THREAD, { at: "prompt-1", token: null });
+  store.setSession(CHANNEL, THREAD, SESSION);
+  assert.deepEqual(mustThread(new StateStore(path, { modules: MODULES })).register, register);
+  // A thread opened later, as a fork's is, starts with none.
+  store.openThread(CHANNEL, "thread-fork");
+  assert.equal(store.thread(CHANNEL, "thread-fork")?.register, null);
+  store.setRegisters([[CHANNEL, THREAD, { total: 0, itemsTotal: 0, repositories: [] }]]);
+  assert.equal(mustThread(store).register, null);
+  assert.equal("register" in written(path), false);
+  store.removeThread(CHANNEL, OTHER_THREAD);
+  assert.ok(!readFileSync(path, "utf8").includes("register"));
+});
+
 test("restart marks are written in one go, round trip, and a broken one reads as none", () => {
   const dir = scratch();
   const path = join(dir, "state.json");

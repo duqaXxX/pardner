@@ -4,14 +4,20 @@
  */
 import { strip } from "./text.ts";
 
+// git hands `<helper>::<address>` to the program `git-remote-<helper>`, whose name it takes by
+// these characters (transport.c, `is_urlschemechar`, git 2.54.0).
+const REMOTE_HELPER = /^[A-Za-z0-9][A-Za-z0-9+.-]*::/;
+
 /**
  * The host and the parts of the path of a remote's URL, read as `repositoryName` reads them: a URL
  * with a scheme by `new URL` (its `hostname` and `pathname`, so the credentials and the port are
  * no part of either), an scp-like `[user@]host:path` after its first colon. A local path or a
- * `file:` URL names no host and gives null. The host is as written, checked by no one yet.
+ * `file:` URL names no host and gives null, and so does a remote helper's address, its own to read
+ * (a command line for `ext::`). The host is as written, checked by no one yet.
  */
 export function remoteOf(url: string): { host: string; parts: string[] } | null {
   const text = strip(url);
+  if (REMOTE_HELPER.test(text)) return null;
   let host: string;
   let path: string;
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) {
@@ -46,4 +52,15 @@ export function remoteOf(url: string): { host: string; parts: string[] } | null 
 export function repositoryName(url: string): string | null {
   const name = remoteOf(url)?.parts.slice(-2) ?? [];
   return name.length === 2 && !name.some((part) => part.includes("@")) ? name.join("/") : null;
+}
+
+/**
+ * The host and the whole path a remote's URL names, for a remote of any host; null for a URL that
+ * names none, or whose path holds an `@` (as `repositoryName` refuses it: it may be a credential).
+ */
+export function remotePlace(url: string): { host: string; path: string } | null {
+  const remote = remoteOf(url);
+  if (remote === null || remote.host === "" || remote.parts.length === 0) return null;
+  if (remote.parts.some((part) => part.includes("@"))) return null;
+  return { host: remote.host, path: remote.parts.join("/") };
 }

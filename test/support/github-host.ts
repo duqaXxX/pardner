@@ -10,9 +10,10 @@
 import { countChecks } from "../../src/code-host/github/checks.ts";
 import { githubHost } from "../../src/code-host/github/module.ts";
 import type { CodeHost } from "../../src/code-host/seam.ts";
-import { checksOf as checksWord, hasHostedRemote } from "../../src/core/flows/host-panel.ts";
+import { hasHostedRemote } from "../../src/core/flows/host-panel.ts";
 import type { FlowDeps } from "../../src/core/flows/talk.ts";
 import { Named } from "../../src/core/texts.ts";
+import { checksWords } from "../../src/values.ts";
 
 export * from "../../src/code-host/github/texts.ts";
 export * from "../../src/core/texts.ts";
@@ -49,7 +50,7 @@ export const GITHUB_LIST_LOST =
   "The GitHub lists could not be sent: the bot lost its copy when it stopped.";
 
 /** The list row's word for the checks of a `statusCheckRollup` as `gh` prints it. */
-export const checksOf = (rollup: unknown): string => checksWord(countChecks(rollup));
+export const checksOf = (rollup: unknown): string => checksWords(countChecks(rollup));
 
 export const hasGithubRemote = (
   deps: Pick<FlowDeps, "agent" | "clock">,

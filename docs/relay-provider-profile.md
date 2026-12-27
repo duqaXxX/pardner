@@ -121,10 +121,11 @@ decided again when that item is read back. A channel's state has no interval, so
 shows and goes as it happens. The usage has one: none while this run wrote one in the last 60
 seconds of the epoch, and a write the minute holds back is made when it ends, with the usage of
 that moment. A usage whose `at` alone changed is no difference. Nothing is stored: a restart, or a store gone back, writes one again at
-worst. The folder is checked again at the run's start, when the relay's incarnation changed and at a
-bind; between those the check's last word stands, and a bind's request to check stands for its
+worst. The folder is checked again at the run's start, when the relay's incarnation changed, at a
+bind, at a session's start and after a thread's git runs `init`, `clone` or a writing `remote`; between those the check's last word stands, and a bind's request to check stands for its
 channel until a decision takes it, though it was told while the reading was between an item and its
-head. A store that rejects a write is asked again once at the next tick, then once a minute, with one
+head. A channel has one check running at most and one waiting for it, which every check asked for
+meanwhile shares; a bind of another folder starts its own at once. A store that rejects a write is asked again once at the next tick, then once a minute, with one
 line for each attempt of the minutes: `relay: the store did not write the bot's usage` or `a channel's
 state`, and the error's name.
 

@@ -901,8 +901,14 @@ export function messages(
     );
   }
 
+  const takeUp = afterRestart(deps, talk, sendPrompt, inFlight);
+
   return {
-    caughtUp: afterRestart(deps, talk, sendPrompt, inFlight),
+    // The read-back of what the chat was told is whole: what differs since is told now.
+    caughtUp: async () => {
+      sessions.recorder.tellAll();
+      await takeUp();
+    },
     // A failure of a prompt itself (or of the session it starts) lands in that session's
     // thread: it is the turn's one push. A word answers where it was typed instead.
     // `handled` follows the failure's reply, so that it lands in the thread before the prompt is closed.

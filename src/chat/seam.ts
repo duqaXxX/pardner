@@ -179,6 +179,80 @@ export interface TaskUpdate {
   readonly run?: string;
 }
 
+/**
+ * What a thread did on git and on a code host (code host design of 2026-12-24, 5.4): composed by the core from the thread's
+ * register, what the hosts last said and git's subjects. The times are in milliseconds.
+ */
+export interface ThreadDone {
+  /** How many commits and items the thread has, those not listed included; `issues` is how many of the items are issues. */
+  readonly commits: number;
+  readonly items: number;
+  readonly issues: number;
+  readonly repositories: readonly DoneRepository[];
+}
+
+export interface DoneRepository {
+  readonly name: string;
+  /** The host its `origin` names, which tells two repositories of one name apart; absent for one with no place. */
+  readonly domain?: string;
+  /** The words of the code host that serves it; absent for one no host is known to serve. */
+  readonly host?: { readonly name: string; readonly change: string; readonly sign: string };
+  /** The channel's panel serves it, so that a card of an item or a commit can be asked for. */
+  readonly panel?: true;
+  /** With `panel`: the subfolder of the channel's folder it is in. */
+  readonly subfolder?: string;
+  /** The host refuses to be read: its items are as last read, `at` when the daemon knows. */
+  readonly stale?: { readonly at?: number };
+  readonly commits: readonly DoneCommit[];
+  readonly items: readonly DoneItem[];
+}
+
+export interface DoneCommit {
+  readonly sha: string;
+  readonly subject?: string;
+  readonly branch?: string;
+  readonly time: number;
+  readonly pushed?: true;
+  /** The number of its change request. */
+  readonly change?: number;
+}
+
+export interface DoneItem {
+  /** `change` or `issue`. */
+  readonly kind: string;
+  readonly number: number;
+  /** What the thread did to it, in the order first done. */
+  readonly did: readonly string[];
+  /** `open`, `closed` or `merged`. */
+  readonly state: string;
+  readonly title?: string;
+  readonly url?: string;
+  /** A change request the thread opened, or that holds one of its commits. */
+  readonly own?: true;
+  readonly checks?: {
+    readonly failing: number;
+    readonly pending: number;
+    readonly passed: number;
+    readonly all: number;
+  };
+  readonly review?: string;
+  readonly approvals?: number;
+}
+
+/** Where a chat keeps what each thread did (`ThreadDone`), for its app. */
+export interface ThreadWorkSink {
+  /**
+   * What the thread was last told to have done, by this run or by an earlier one whose word the chat read back; undefined for
+   * none.
+   */
+  told(ref: ThreadRef): ThreadDone | undefined;
+  /**
+   * What the thread did, as it stands now: written when it differs from what was told. `opened` says that this run opened the
+   * thread, so that it has no word of an earlier run. Never rejects.
+   */
+  tell(ref: ThreadRef, done: ThreadDone, opened: boolean): Promise<void>;
+}
+
 /** The turn-end message as fields. A provider formats them in its own markup. */
 export interface TurnEndFields {
   readonly bypass: boolean;
@@ -1797,6 +1871,8 @@ export interface ChatProvider {
    * it and decides what to write. A chat that tells its app none of it leaves this out.
    */
   readonly botState?: BotStateSink;
+  /** Where what each thread did on git and on a code host is told to; absent for a chat that shows none. */
+  readonly threadWork?: ThreadWorkSink;
   /**
    * The most bytes `ThreadChat.share` takes as one file; the core shares nothing larger and tells
    * the owner. Present with `fileUpload`.

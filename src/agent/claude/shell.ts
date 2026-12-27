@@ -8,6 +8,8 @@
  * on 2.1.354, 2026-12-21), so that printed text cannot close the tags and pass for the owner's own
  * words; the command stays as typed, as the terminal sends it.
  */
+
+import { onNewLine } from "../../text.ts";
 import type { PromptContent, ShellMode, ShellRun } from "../seam.ts";
 import { sessionEnvironment } from "./session.ts";
 
@@ -33,7 +35,7 @@ export function shellPrompt(run: ShellRun): PromptContent {
         : run.signal !== null
           ? `Command ended by ${run.signal}`
           : "";
-  const stderr = note === "" ? run.stderr : `${run.stderr}${run.stderr === "" ? "" : "\n"}${note}`;
+  const stderr = onNewLine(run.stderr, note);
   return [
     { type: "text", text: `<bash-input>${run.command}</bash-input>` },
     {

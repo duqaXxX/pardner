@@ -23,6 +23,9 @@ a cut and a not-read notice (kinds 3, 6, 7) take the thread of the message they 
 and a channel's own word's carry none); the answer to a reply (kind 5) takes the reply's header thread. A message of the old shape, with the
 thread in its body, is not read as in a thread.
 
+`ChatProvider.threadWork` puts what a thread did on git and on a code host into the thread's
+[`work` field](architecture/field-messages.md#a-threads-field-messages).
+
 ## A reply
 
 `openReply(onOpenMessage, prompt)` takes the owner's message the reply is for; the core passes it for

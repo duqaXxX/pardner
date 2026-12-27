@@ -235,6 +235,7 @@ export class ListsWorld {
     const sessions = new SessionManager({
       chat: faulty,
       agent,
+      hosts: [],
       state,
       approvals,
       holds,

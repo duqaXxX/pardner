@@ -168,6 +168,15 @@ export const GithubPanel = drawing(
     "M4 5.4v5.2M12 10.6V6a2 2 0 0 0-2-2H8.6M10 2 8 4l2 2M2.5 3.9a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M2.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0",
   ),
 );
+export const GitPanel = drawing(
+  ROUND,
+  <>
+    <circle cx="4.5" cy="3.6" r="1.7" />
+    <circle cx="4.5" cy="12.4" r="1.7" />
+    <circle cx="11.5" cy="5.2" r="1.7" />
+    <path d="M4.5 5.3v5.4M11.5 6.9c0 2.6-7 1.6-7 3.8" />
+  </>,
+);
 
 // States: of a line, a request or a notice.
 export const Warning = drawing(COMPOSER, path("M8 2.2l6.2 11H1.8zM8 6.5v3M8 11.3v.2"));

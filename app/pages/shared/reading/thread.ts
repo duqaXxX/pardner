@@ -7,6 +7,7 @@
  */
 import type { WorkState } from "../../../../src/protocol/fields.ts";
 import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
+import type { WorkDone } from "../../../../src/protocol/work-done.ts";
 import { type Hex, parseObject, type Ref, refKey } from "./ids.ts";
 import {
   type FileInfo,
@@ -166,6 +167,8 @@ export interface Thread {
    * (#518); with neither, `session` is from a work's end that came after `settings` and carries none.
    */
   readonly settingsBehind?: true;
+  /** What the thread did on git and on a code host, from the bot's `work` slot (code host design 5.4); absent when it says none. */
+  readonly done?: WorkDone;
   /** The bot's slots that hold a readable field message (thread fields design 7). */
   readonly fieldPlaces?: FieldPlaces;
   /** The newest readable note of an app device; absent when none was read. */
@@ -680,11 +683,17 @@ export class ThreadDraft {
       case "settings":
         this.#set("settings", threadSettings(value.settings));
         break;
-      case "work":
-        this.#set("session", value.session);
+      case "work": {
+        this.#set("done", value.done);
         // -0 reads as 0, as a turn-end's cost does: never `$-0.00`.
-        this.#set("costUsage", value.usage && { at: value.usage.at, cost: value.usage.cost || 0 });
+        const usage = value.usage && { at: value.usage.at, cost: value.usage.cost || 0 };
+        // A slot that changes what the thread did alone keeps its place: the settings would read as behind (code host design 5.4).
+        // With neither line nor cost it says nothing of either.
+        if (value.done !== undefined && this.#keepsLine(value.session, usage)) return;
+        this.#set("session", value.session);
+        this.#set("costUsage", usage);
         break;
+      }
       default:
         return;
     }
@@ -695,6 +704,18 @@ export class ThreadDraft {
     const behind =
       (places.work ?? Number.NEGATIVE_INFINITY) > (places.settings ?? Number.NEGATIVE_INFINITY);
     this.#set("settingsBehind", behind ? true : undefined);
+  }
+
+  /** Whether a `work` slot with `session` and `usage` says nothing new of the line and the cost. */
+  #keepsLine(session: string | undefined, usage: SessionUsage | undefined): boolean {
+    if (session === undefined && usage === undefined) return true;
+    const held = this.#w.costUsage;
+    return (
+      this.#w.fieldPlaces?.work !== undefined &&
+      session === this.#w.session &&
+      usage?.at === held?.at &&
+      usage?.cost === held?.cost
+    );
   }
 
   /** What the session's bot says around its turn; false for a text that is no reply (a title). */

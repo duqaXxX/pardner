@@ -7,6 +7,7 @@ import type { Clock } from "../clock.ts";
 import { getLogger } from "../log.ts";
 import type { Declaration } from "../requires.ts";
 import { isNewer, isVersion } from "../semver.ts";
+import { tracked } from "../serial.ts";
 import { errorName } from "../values.ts";
 import type { NotUpdatable, UpdatableAnswer, UpdateFailure, UpdatesHost } from "./port/updates.ts";
 import * as texts from "./texts.ts";
@@ -165,9 +166,7 @@ export class Updates {
    * starts at once, so its first lines run before this returns.
    */
   track(work: () => Promise<void>): Promise<void> {
-    const running: Promise<void> = work().finally(() => this.#clicks.delete(running));
-    this.#clicks.add(running);
-    return running;
+    return tracked(this.#clicks, work());
   }
 
   /**

@@ -146,8 +146,8 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   });
   const { viewer } = panels;
   const [agents] = useState((): Agents => ({ host, link: shell.link, marks: shell.marks, gate }));
-  // Whether the thread gives its place to an agent: its replies are then not on screen.
-  const [agentShown, setAgentShown] = useState(false);
+  // Whether the thread gives its place to an agent or to its Git view: its replies are then not on screen.
+  const [away, setAway] = useState(false);
   useEffect(() => {
     // A window that ends runs no React cleanup: what the viewer asked is let go as the page goes.
     const stop = () => {
@@ -193,7 +193,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   const heldIn = (read: ReadingState) => read.channels.get(channel)?.threads.get(thread);
   const mark = useReadingValue(reading, (read) => {
     const held = heldIn(read);
-    return held && markOf(read, channel, held, !seen || agentShown, shell.marks, outbox);
+    return held && markOf(read, channel, held, !seen || away, shell.marks, outbox);
   });
   const work = useReadingValue(reading, (read) => {
     const held = heldIn(read);
@@ -226,7 +226,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
           <ThreadPanel
             {...panelOf({ channel, thread: open })}
             agents={agents}
-            onAgent={setAgentShown}
+            onAway={setAway}
             target={target}
             onTaken={take}
             composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
@@ -242,7 +242,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
           />
         )}
       </div>
-      {open !== undefined && seen && !agentShown && (
+      {open !== undefined && seen && !away && (
         <ReadsDrawn store={reading} marks={shell.marks} channel={channel} thread={open} />
       )}
       {viewed && (

@@ -7,8 +7,9 @@ import assert from "node:assert/strict";
 import { FakeClock } from "./fake-clock.ts";
 
 // The work of the daemon that a turn of the event loop does not finish: a file call and the
-// close of its handle, a git process and its pipes. The test runner's own pipes are there from
-// the start, so what counts is what is in flight beyond them.
+// close of its handle, a git process and its pipes, an answer of a worker thread (its port is
+// listed only while referenced, which `ThreadMarks` does while it waits). The test runner's own
+// pipes are there from the start, so what counts is what is in flight beyond them.
 const REAL_WORK = new Set([
   "FSReqPromise",
   "FSReqCallback",
@@ -17,6 +18,7 @@ const REAL_WORK = new Set([
   "PipeWrap",
   "WriteWrap",
   "ShutdownWrap",
+  "MessagePort",
 ]);
 
 function realWorkInFlight(): number {

@@ -8,6 +8,7 @@ import {
   configDirOf,
   DEFAULT_INSTANCE,
   INSTANCE_VARIABLE,
+  isConfigDirName,
   parseInstanceName,
   scratchDirOf,
 } from "../../src/core/instance.ts";
@@ -56,6 +57,23 @@ test("a named instance has folders of its own beside the default's", () => {
   const work = { name: "work" };
   assert.equal(configDirOf(work, HOME), join(HOME, ".config", "pardner-work"));
   assert.equal(scratchDirOf(work, TMP), join(TMP, "pardner-work"));
+});
+
+test("an instance's configuration folder is known by its name, and a refused name has none", () => {
+  for (const name of ["pardner", "pardner-dev", `pardner-${"a".repeat(32)}`]) {
+    assert.equal(isConfigDirName(name), true, name);
+  }
+  for (const name of [
+    "pardner-default",
+    "pardner-pardner",
+    "pardner-",
+    "pardner-Dev",
+    `pardner-${"a".repeat(33)}`,
+    "pardner_x",
+    "other",
+  ]) {
+    assert.equal(isConfigDirName(name), false, name);
+  }
 });
 
 test("the variable that selects an instance is PARDNER_INSTANCE", () => {

@@ -3,6 +3,8 @@
  * lists, the two cards opened from them, one at a time, and the tab, the issues' filter and the pick of `Send to`. One for a pairing, outside the React tree. The lists are the channel's: the open thread is no
  * part of their place, only where the pick starts.
  */
+import type { DoneCommit } from "../../../../src/protocol/work-done.ts";
+import { dated } from "../../shared/reading/naming.ts";
 import { heldValue } from "../../shared/store.ts";
 import { type Exchange, type Panel, type PanelPlace, samePlace } from "../exchange/exchange.ts";
 import { type CommitCard, createCommitCard } from "./commit.ts";
@@ -63,6 +65,9 @@ export interface GithubModel {
   /** A title of the lists opens its card; the other card, if open, goes. An issue's title gives the filter it is listed under. */
   openCommit(commit: GithubCommit, list: GithubList, place: PanelPlace): void;
   openItem(item: GithubItem, list: GithubList, place: PanelPlace, filter?: IssueFilter): void;
+  /** The same for a commit and an item a thread's Git view names, which opens alone: no list stands around it. */
+  openLoneCommit(commit: DoneCommit, repository: string, place: PanelPlace): void;
+  openLoneItem(item: GithubItem, repository: string, place: PanelPlace): void;
   /** `Refresh`: the lists are asked again, and the items held besides the one shown may be old. */
   refresh(): void;
   get(): GithubKept;
@@ -118,6 +123,16 @@ export function createGithubModel(exchange: Pick<Exchange, "panel">): GithubMode
     openItem(entry, shownIn, place, filter) {
       commit.close();
       item.open(entry, shownIn, place, filter);
+    },
+    openLoneCommit({ sha, subject, time }, repository, place) {
+      item.close();
+      // The thread's field names no author.
+      const date = new Date(dated(time)).toISOString();
+      commit.openAlone({ sha, author: "", date, subject: subject ?? "" }, repository, place);
+    },
+    openLoneItem(entry, repository, place) {
+      commit.close();
+      item.openAlone(entry, repository, place);
     },
     refresh() {
       item.panelRefreshed();

@@ -12,7 +12,13 @@ import { defaultsOf, startOf } from "../../protocol/bot-state.ts";
 import { ascii, bytesEqual, jsonObject } from "../../protocol/bytes.ts";
 import { activeDevices, idKey, type LoggedEntry } from "../../protocol/device-log.ts";
 import { refKey } from "../../protocol/device-reader.ts";
-import { type FieldSlot, fieldSlot, readField, settingsOf } from "../../protocol/fields.ts";
+import {
+  type FieldSlot,
+  fieldSlot,
+  readField,
+  settingsOf,
+  type WorkField,
+} from "../../protocol/fields.ts";
 import { SEAL_OVERHEAD } from "../../protocol/files.ts";
 import {
   KIND_ANSWER,
@@ -35,7 +41,7 @@ import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { ProfileCard } from "../../protocol/profile.ts";
 import type { Out } from "../../protocol/reading.ts";
 import { serial } from "../../serial.ts";
-import { isRecord } from "../../values.ts";
+import { isPositiveInteger, isRecord } from "../../values.ts";
 import type {
   AgentPanel,
   ChatInbound,
@@ -214,8 +220,8 @@ function itemOf(
   fields: Record<string, unknown>,
 ): { kind: "issue" | "pull"; number: number } | undefined {
   const { item, number } = fields;
-  if ((item !== "issue" && item !== "pull") || typeof number !== "number") return undefined;
-  return Number.isSafeInteger(number) && number > 0 ? { kind: item, number } : undefined;
+  if (item !== "issue" && item !== "pull") return undefined;
+  return isPositiveInteger(number) ? { kind: item, number } : undefined;
 }
 
 /** Every type of an answer: a record, so that a type added to the seam's union stops the build here. */
@@ -285,6 +291,9 @@ export class Inbound {
   #closing = new Map<string, Promise<void>>(); // `channel/thread` -> the core's close for a deletion or a removal's stop, which a prompt or reply into the thread waits for
   #byDevice = new Map<string, Set<string>>(); // a sender's hex id -> the `channel/thread` it handed a prompt to the core in, in this process: what a removal stops, kept after the answer (a background task outlives its turn)
   #caughtUp = false; // the core was told that what was written while the bot was away is read
+  #readBack = false; // a first rest since the start or the last changed incarnation: the bot's own messages are read back whole
+  /** Told at each first rest; `retold` when the core is told of this one too (`caughtUp`), which it is once in a run. */
+  onReadBack: (retold: boolean) => void = () => {};
   #stopped: ((ref: ThreadRef) => Promise<void>) | undefined; // the provider's line for a thread a removal stopped
   // The bot's own lines read back that are still open, by the text's name: its channel and the newest body read.
   #lines = new Map<
@@ -297,6 +306,10 @@ export class Inbound {
    * incarnation included: what is read later is this run's.
    */
   #plans: Map<string, { ref: ThreadRef; text?: ReadBack; field?: ReadBack }> | null = new Map();
+  /** By thread, the newest `work` field of the bot's own read back: what the thread was last said to have done (code host design 5.4). */
+  readonly #works = new Map<string, { value: WorkField; position: number }>();
+  /** `#works` as the last whole read-back left it, while a changed incarnation is read again; empty otherwise. */
+  #worksBefore = new Map<string, { value: WorkField; position: number }>();
 
   constructor(options: InboundOptions) {
     this.#o = options;
@@ -307,6 +320,24 @@ export class Inbound {
       options.run,
       options.store.lists.decided,
     );
+  }
+
+  /** Whether the bot's own messages are read back whole, under the incarnation the relay serves. */
+  get readBack(): boolean {
+    return this.#readBack;
+  }
+
+  /** The newest `work` field of the bot's own read back in `ref`'s thread; undefined for none. */
+  workRead(ref: ThreadRef): WorkField | undefined {
+    return this.#works.get(`${ref.channel}/${ref.thread}`)?.value;
+  }
+
+  /**
+   * The newest `work` field of `ref`'s thread in the last whole read-back, while a changed incarnation is read again:
+   * its `done` is what the thread was last told, and its line and cost are never written again from it. Undefined otherwise.
+   */
+  workBefore(ref: ThreadRef): WorkField | undefined {
+    return this.#worksBefore.get(`${ref.channel}/${ref.thread}`)?.value;
   }
 
   /**
@@ -382,7 +413,12 @@ export class Inbound {
     if (out.do === "incarnation") {
       // A redial under the same incarnation reads on from the cursor: what is in flight stays (reading.ts, #serve).
       if (out.first || out.changed) this.#reader.newIncarnation(out.incarnation);
-      if (out.changed) this.#plans?.clear();
+      if (out.changed) {
+        this.#plans?.clear();
+        if (this.#readBack) this.#worksBefore = new Map(this.#works);
+        this.#works.clear();
+        this.#readBack = false;
+      }
     } else if (out.do === "deletion") {
       // A start the outbox drops for it never lands: its prompt's files would stay (D2).
       this.#reader.forgetIf(
@@ -397,14 +433,17 @@ export class Inbound {
       if (out.first) {
         this.#queue(undefined, this.#reader.caughtUp());
         this.#tellPlans();
-        this.#tellCaughtUp();
+        const retold = this.#tellCaughtUp();
+        this.#readBack = true;
+        this.#worksBefore.clear();
+        this.onReadBack(retold);
       }
       this.#channels.clear();
       this.#closeLines();
     } else if (out.do === "message") {
       const { message, place, position } = out;
       const h = message.header;
-      // A field message of the bot's own is no request's end and no line: only its settings are read.
+      // A field message of the bot's own is no request's end and no line: its settings and its work are read.
       const slot =
         bytesEqual(h.sender, this.#o.self) && h.kind === KIND_EDIT
           ? fieldSlot(this.#o.platform, h)
@@ -544,15 +583,25 @@ export class Inbound {
     if (settings) this.#plan(h, { text: { settings, position } });
   }
 
-  /** A field message of the bot's own read back: a settings field's value is its thread's newest settings field so far. */
+  /**
+   * A field message of the bot's own read back: a settings field's value is its thread's newest settings field so far, a work
+   * field's its newest work.
+   */
   #ownField(message: Message, slot: FieldSlot, key: Bytes | undefined, position: number): void {
-    if (!this.#plans || slot !== "settings") return;
+    if (slot !== "work" && (slot !== "settings" || !this.#plans)) return;
     const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
     const read = opened?.ok ? readField(slot, opened.value.content) : undefined;
-    if (read?.ok && read.value.slot === "settings")
-      this.#plan(message.header, {
-        field: { settings: read.value.settings as ThreadSettings, position },
-      });
+    const h = message.header;
+    if (!read?.ok || !h.thread) return;
+    if (read.value.slot === "settings") {
+      this.#plan(h, { field: { settings: read.value.settings as ThreadSettings, position } });
+    } else if (read.value.slot === "work") {
+      const at = `${toHex(h.channel)}/${idOf(h.thread)}`;
+      const held = this.#works.get(at);
+      if (held === undefined || position > held.position) {
+        this.#works.set(at, { value: read.value, position });
+      }
+    }
   }
 
   #plan(h: Message["header"], read: { text: ReadBack } | { field: ReadBack }): void {
@@ -591,13 +640,15 @@ export class Inbound {
   /**
    * Once in a run, in the queue of the hand-ons: after the lines of the lost plan modes, and ahead of
    * every prompt read later. The core takes up what a restart cut (#632) and waits for no prompt.
+   * False when it was told before.
    */
-  #tellCaughtUp(): void {
-    if (this.#caughtUp) return;
+  #tellCaughtUp(): boolean {
+    if (this.#caughtUp) return false;
     this.#caughtUp = true;
     this.#inOrder(async () => this.#target?.caughtUp?.()).catch(() =>
       this.#o.log("relay: the core did not take up what a restart cut"),
     );
+    return true;
   }
 
   /** The devices whose prompts made `ref`'s thread work in this run, by hex id (`ChatProvider.origins`). */

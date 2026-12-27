@@ -13,8 +13,9 @@ import type { BotChannelState } from "../../src/chat/seam.ts";
 import { botStateSource } from "../../src/core/bot-state.ts";
 import { INJECTED_TURN_WAIT } from "../../src/core/sessions/constants.ts";
 import { DirectoryMissing, DirectoryUnavailable } from "../../src/core/sessions/errors.ts";
-import { type Usage, UsageCache } from "../../src/core/turn-end.ts";
+import { RUN_SECONDS, type Usage, UsageCache } from "../../src/core/turn-end.ts";
 import { getLogger, setWriter } from "../../src/log.ts";
+import { FakeClock } from "../support/fake-clock.ts";
 import { git, gitInit } from "../support/git-layouts.ts";
 import { HOSTS, hasGithubRemote } from "../support/github-host.ts";
 import { hold, PLAIN_CAPABILITIES, PlainAgent, say, spend } from "../support/plain-agent.ts";
@@ -275,7 +276,7 @@ test("a bind that lands during the check is not missed: the check runs again and
   assert.equal(seen, other);
 });
 
-test("two checks of one channel in flight, the older finishing last, leave the newer's word", async (t) => {
+test("checks asked while one of the channel runs share a single one after it, whose word is told once", async (t) => {
   const w = await world(t);
   const source = botStateSource({
     state: w.state,
@@ -288,20 +289,112 @@ test("two checks of one channel in flight, the older finishing last, leave the n
   w.sessions.unavailable = () => new Promise((resolve) => answers.push(resolve));
   const taken: string[] = [];
   const check = () => source.channel(w.channel, true, (state) => taken.push(state.state));
-  const older = check();
-  const newer = check();
-  assert.equal(answers.length, 2, "both checks run");
-  // The newer saw the folder gone; the older, which started before, saw it still there.
-  answers[1]?.(new DirectoryMissing(w.folder, (text) => `\`${text}\``));
-  await newer;
+  const first = check();
+  const calls = Array.from({ length: 200 }, check);
+  await settledTurn();
+  assert.equal(answers.length, 1, "one runs, whatever the number asked for");
+  // It saw the folder before what the others were asked for.
   answers[0]?.(null);
-  await older;
-  assert.deepEqual(taken, ["missing"], "the older check's word comes after and is not told");
-  assert.equal(
-    (await stateOf(source, w.channel, false))?.state,
-    "missing",
-    "and is not the word kept",
+  await first;
+  await settledTurn();
+  assert.equal(answers.length, 2, "one waited for it");
+  assert.deepEqual(taken, [], "the overtaken check is not told");
+  // One asked for while that one runs waits for its own turn.
+  const late = check();
+  await settledTurn();
+  assert.equal(answers.length, 2);
+  answers[1]?.(null);
+  await Promise.all(calls);
+  await settledTurn();
+  assert.deepEqual(taken, [], "overtaken too");
+  assert.equal(answers.length, 3);
+  answers[2]?.(new DirectoryMissing(w.folder, (text) => `\`${text}\``));
+  await late;
+  assert.deepEqual(taken, ["missing"]);
+  assert.equal((await stateOf(source, w.channel, false))?.state, "missing", "and it is kept");
+  assert.equal(answers.length, 3, "nothing waits any more");
+});
+
+test("a folder check that never ends is a failed one, and the one that waits for it runs", async (t) => {
+  const w = await world(t);
+  const clock = new FakeClock();
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    hosts: HOSTS,
+    usage: () => null,
+    clock,
+  });
+  const lines: string[] = [];
+  const restore = setWriter((line) => lines.push(line));
+  t.after(() => setWriter(restore));
+  let asked = 0;
+  w.sessions.unavailable = () => (++asked === 1 ? new Promise(() => {}) : Promise.resolve(null));
+  const taken: string[] = [];
+  const check = () => source.channel(w.channel, true, (state) => taken.push(state.state));
+  const calls = [check(), check()];
+  await settledTurn();
+  assert.equal(asked, 1);
+  await clock.advance(RUN_SECONDS);
+  assert.equal(asked, 2, "the check that waited starts once the first is given up");
+  await Promise.all(calls);
+  assert.deepEqual(taken, ["usable"]);
+  assert.ok(
+    lines.some((line) => /could not check the bound folder.*timed out/.test(line)),
+    lines.join("\n"),
   );
+});
+
+test("a check waited for reads the folder the channel has by then, and none for a channel gone", async (t) => {
+  const w = await world(t);
+  const other = join(w.folder, "other");
+  mkdirSync(other);
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    hosts: HOSTS,
+    usage: () => null,
+  });
+  const asked: { folder: string; answer: (v: DirectoryUnavailable | null) => void }[] = [];
+  w.sessions.unavailable = (folder) =>
+    new Promise((resolve) => asked.push({ folder, answer: resolve }));
+  const taken: string[] = [];
+  const check = () => source.channel(w.channel, true, (state) => taken.push(state.folder));
+  const first = check();
+  const waiting = check();
+  // A bind asks for its own at once: the running one is of another folder.
+  w.state.bind(w.channel, other);
+  const bound = check();
+  await settledTurn();
+  assert.deepEqual(
+    asked.map((each) => each.folder),
+    [w.folder, other],
+  );
+  asked[0]?.answer(null);
+  await first;
+  await settledTurn();
+  assert.equal(asked.length, 2, "the one that waits starts after the bind's too");
+  asked[1]?.answer(null);
+  await bound;
+  await settledTurn();
+  assert.deepEqual(
+    asked.map((each) => each.folder),
+    [w.folder, other, other],
+  );
+  asked[2]?.answer(null);
+  await waiting;
+  assert.equal(taken.at(-1), other);
+  assert.ok(!taken.includes(w.folder));
+
+  const running = check();
+  const behind = check();
+  await settledTurn();
+  w.state.removeChannel(w.channel);
+  asked[3]?.answer(null);
+  await Promise.all([running, behind]);
+  assert.equal(asked.length, 4, "no check of a channel gone");
 });
 
 test("a decision with no check asked for, finding a check of the same folder in flight, waits for it instead of starting another", async (t) => {
@@ -331,10 +424,8 @@ test("a decision with no check asked for, finding a check of the same folder in 
   assert.equal(answers.length, 1, "no check after it: the word is cached");
 });
 
-test("a check asked for supersedes one in flight, and so does another folder; the one overtaken is not told", async (t) => {
+test("a check asked for supersedes one in flight: that one, and its waiter, tell nothing", async (t) => {
   const w = await world(t);
-  const other = join(w.folder, "other");
-  mkdirSync(other);
   const source = botStateSource({
     state: w.state,
     sessions: w.sessions,
@@ -342,24 +433,20 @@ test("a check asked for supersedes one in flight, and so does another folder; th
     hosts: HOSTS,
     usage: () => null,
   });
-  const asked: { folder: string; answer: (v: DirectoryUnavailable | null) => void }[] = [];
-  w.sessions.unavailable = (folder) =>
-    new Promise((resolve) => asked.push({ folder, answer: resolve }));
+  const answers: ((v: DirectoryUnavailable | null) => void)[] = [];
+  w.sessions.unavailable = () => new Promise((resolve) => answers.push(resolve));
   const taken: string[] = [];
   const take = (state: BotChannelState) => taken.push(`${state.folder}:${state.state}`);
   const resting = source.channel(w.channel, false, take);
   await settledTurn();
   const asking = source.channel(w.channel, true, take);
-  assert.equal(asked.length, 2, "a check asked for starts its own");
-  asked[1]?.answer(new DirectoryMissing(w.folder, (text) => `\`${text}\``));
-  await asking;
-  asked[0]?.answer(null);
+  answers[0]?.(null);
   await resting;
-  assert.deepEqual(
-    taken,
-    [`${w.folder}:missing`],
-    "the overtaken check, and its waiter, tell nothing",
-  );
+  await settledTurn();
+  assert.equal(answers.length, 2, "the check asked for starts once the other has ended");
+  answers[1]?.(new DirectoryMissing(w.folder, (text) => `\`${text}\``));
+  await asking;
+  assert.deepEqual(taken, [`${w.folder}:missing`]);
 });
 
 test("a decision with no check asked for, finding a check of another folder in flight, starts its own", async (t) => {

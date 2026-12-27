@@ -1,0 +1,7 @@
+{"event":"version","sid":"20261226T231103.733972Z-H00000000-P00002442","thread":"main","time":"2026-12-26T23:11:03.734644Z","evt":"4","exe":"2.54.0 (Apple Git-157)"}
+{"event":"start","sid":"20261226T231103.733972Z-H00000000-P00002442","thread":"main","t_abs":0.002084,"argv":["/git/usr/bin/git","remote","add","other","../o.git"]}
+{"event":"cmd_ancestry","sid":"20261226T231103.733972Z-H00000000-P00002442","thread":"main","ancestry":["sh"]}
+{"event":"def_repo","sid":"20261226T231103.733972Z-H00000000-P00002442","thread":"main","repo":1,"worktree":"/repos/app"}
+{"event":"cmd_name","sid":"20261226T231103.733972Z-H00000000-P00002442","thread":"main","name":"remote","hierarchy":"remote"}
+{"event":"exit","sid":"20261226T231103.733972Z-H00000000-P00002442","thread":"main","t_abs":0.005123,"code":0}
+{"event":"atexit","sid":"20261226T231103.733972Z-H00000000-P00002442","thread":"main","time":"2026-12-26T23:11:03.737713Z","t_abs":0.005143,"code":0}

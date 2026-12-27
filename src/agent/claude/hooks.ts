@@ -4,7 +4,8 @@
  * The Stop hook's input carries the effort level Claude Code runs at: the turn-end message's only source
  * for it, since no message reports it. Every hook input carries the `cwd` the session works in;
  * PostToolUse reports it after each tool, so a turn stopped or failed before its Stop still
- * moves the turn-end message's branch. PostModelSwitch reports a model change before the command's result,
+ * moves the turn-end message's branch. A subagent's input names the subagent's folder (one with a
+ * worktree of its own works there), never the session's: it moves no folder. PostModelSwitch reports a model change before the command's result,
  * while the context usage still names the model before it.
  */
 
@@ -12,8 +13,10 @@ import { isRecord } from "../../values.ts";
 import type { ScheduledJob, SessionEvent } from "../seam.ts";
 import { string, words } from "./wire.ts";
 
+/** The session's folder as `input` names it; nothing for a subagent's (`agent_id`). */
 function folderChanged(input: unknown): SessionEvent[] {
-  const folder = isRecord(input) ? words(input.cwd) : null;
+  if (!isRecord(input) || words(input.agent_id) !== null) return [];
+  const folder = words(input.cwd);
   return folder === null ? [] : [{ type: "folder_changed", folder }];
 }
 

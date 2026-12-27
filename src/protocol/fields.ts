@@ -1,6 +1,6 @@
 /**
- * A thread's fields (thread fields design, 4; thread state design, 2): its title, its settings, its session's line and cost, its note
- * and its state, each the content of
+ * A thread's fields (thread fields design, 4; thread state design, 2): its title, its settings, its session's line and cost (with what
+ * the thread did on git), its note and its state, each the content of
  * a message of its own that the header marks. A field message is a kind 11 whose `thread` is the root and whose `re` names its own
  * sender and the field name of that root and slot, a name no message has. Each slot is written whole, so the newest field message of
  * a slot and sender is its value. A key a reader does not know is skipped; a known key that does not read refuses the whole item.
@@ -13,6 +13,7 @@ import type { MessageHeader, Reference } from "./messages.ts";
 import type { Draft } from "./outbox.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, ok, type Result } from "./result.ts";
+import { readDone, type WorkDone } from "./work-done.ts";
 
 /** The slots, in the order of the byte their name is hashed with. */
 export const FIELD_SLOTS = ["title", "settings", "work", "note", "state"] as const;
@@ -40,12 +41,23 @@ export interface FieldSettings {
 export type FieldValue =
   | { slot: "title"; title: string }
   | { slot: "settings"; settings: FieldSettings }
-  /** The session's line, and the session's cost with the time it was noted; each absent when the turn-end has none. */
-  | { slot: "work"; session?: string | undefined; usage?: { at: number; cost: number } | undefined }
+  /**
+   * The session's line, the session's cost with the time it was noted (each absent when the turn-end has none), and what the thread
+   * did on git and on a code host.
+   */
+  | {
+      slot: "work";
+      session?: string | undefined;
+      usage?: { at: number; cost: number } | undefined;
+      done?: WorkDone | undefined;
+    }
   /** 0 to 500 characters; empty for no note. */
   | { slot: "note"; note: string }
   /** Written by an app device alone, always to `STATE_BYTES` bytes. */
   | { slot: "state"; state: WorkState };
+
+/** The value of the `work` slot. */
+export type WorkField = Extract<FieldValue, { slot: "work" }>;
 
 /** The most code points of a thread's note. */
 export const MAX_NOTE = 500;
@@ -122,12 +134,14 @@ export function readField(slot: FieldSlot, content: string): Result<FieldValue> 
     case "work": {
       const { session } = json;
       const usage = json.usage === undefined ? undefined : readCost(json.usage);
-      if ((session !== undefined && typeof session !== "string") || usage === null)
+      const done = json.done === undefined ? undefined : (readDone(json.done) ?? null);
+      if ((session !== undefined && typeof session !== "string") || usage === null || done === null)
         return fail("bad-input");
       return ok({
         slot,
         ...(session !== undefined && { session }),
         ...(usage !== undefined && { usage }),
+        ...(done !== undefined && { done }),
       });
     }
     case "note": {
@@ -169,6 +183,8 @@ function contentOf(v: FieldValue): string {
       return JSON.stringify({
         ...(v.session !== undefined && { session: v.session }),
         ...(v.usage !== undefined && { usage: { at: v.usage.at, cost: v.usage.cost } }),
+        // Its known keys alone; one that does not read is written as it is, and refused by `fieldDraft`.
+        ...(v.done !== undefined && { done: readDone(v.done) ?? v.done }),
       });
     case "note":
       return JSON.stringify({ note: v.note });

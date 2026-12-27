@@ -217,6 +217,10 @@ export default async function (running: Running, params: { run: "remove" | "cut"
     const { persons: listed, removing } = personFile();
     return listed.length === 1 && removing.length === 0;
   });
+  // The panel of the one added is made at the switch and its load is awaited by nothing: until then its window has no address.
+  await waitFor("every window's page", () =>
+    BrowserWindow.getAllWindows().every((window) => !window.webContents.isLoading()),
+  );
   const first = {
     current: persons.current().name,
     processEnded: mine.pid === undefined,

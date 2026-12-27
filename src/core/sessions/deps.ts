@@ -2,6 +2,7 @@
 import type { AgentBackend } from "../../agent/seam.ts";
 import type { ChatProvider } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
+import type { CodeHost } from "../../code-host/seam.ts";
 import type { Holds } from "../hold.ts";
 import type { LoginState } from "../login-state.ts";
 import type { Approvals } from "../requests.ts";
@@ -13,7 +14,14 @@ export interface SessionDeps {
   readonly chat: ChatProvider;
   /** The agent each session starts: its sessions, its listing, its record of trust. */
   readonly agent: AgentBackend;
+  /** The code host modules: the place a repository's `origin` names, for a thread's register. */
+  readonly hosts: readonly CodeHost[];
   readonly state: StateStore;
+  /**
+   * The instance's state directory, for the sockets and scripts of the threads' marks; with none,
+   * no thread is marked and nothing is recorded.
+   */
+  readonly stateDir?: string;
   readonly approvals: Approvals;
   /** The account's usage limits; null for an agent that has none (`usageLimits`). */
   readonly usage: UsageCache | null;

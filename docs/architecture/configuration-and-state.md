@@ -57,7 +57,7 @@ fields of the `Config`, and each holds only non-enumerable properties, so a log 
 `StateStore` (in `state`) keeps, for each channel, its directory and, for each of its threads,
 the folder it was opened in, its Claude Code session id, its bypass choice (on, off, or never
 chosen), the effort level set with `/effort`, the advisor set with `/advisor` (`advisor`, written only while one is set, so that a restart passes it at the start) and `ended`, the status of its root once it is done or
-in error (cleared when the root turns working or waiting again; read by the channel's `/status`, by `threadsAtWork` and by the crash repair), the cut of a rewind no prompt has followed yet (`pending_cut`: the prompt's id and the agent's token), what a restart cut of the thread's work (`restart`, written only when set: the background tasks counted by kind, the ids of the cut prompts, the devices whose prompts made the thread work as words the chat gives, and, for a session in plan mode, the bypass that waited for the approval), the terminals the owner chose **Send here** for (`terminals_allowed`: ids of the agent's processes, which hold the start time besides the pid so that a reused pid is another terminal; written only when some are set, replaced at each answer, cleared when the thread's session id changes, and gone with the thread), whether the session's title was given to the chat to hold apart from the thread's messages (`title_published`: a flag, written only when true and kept when the session id changes; a start gives the title of a thread without it), what the thread starts with when the owner chose it with the message that opened it (`start`: `model`, `effort`, `mode` and, beside plan, `bypass: true`, and `advisor` while one is set, as a channel's `defaults` are written; kept until the thread's first session id is stored, so that a message sent after a hold's Cancel, a stop or a restart still starts the thread with it, and removed then, and with the thread when it is pruned), the text of its root as the owner wrote it, kept when the root is replaced by the session's title (`root_prompt`), and for a thread `/fork` opened the session its own is a copy of and when the copy was made (`fork_of`, `session_id` and `at`, written only when set; a copy made with no prompt adds `ran` and `named`, each written only while false: no turn has started in it, and its first message has not named it), in
+in error (cleared when the root turns working or waiting again; read by the channel's `/status`, by `threadsAtWork` and by the crash repair), the cut of a rewind no prompt has followed yet (`pending_cut`: the prompt's id and the agent's token), what its sessions did on git (`register`, [below](#the-register-of-a-thread)), what a restart cut of the thread's work (`restart`, written only when set: the background tasks counted by kind, the ids of the cut prompts, the devices whose prompts made the thread work as words the chat gives, and, for a session in plan mode, the bypass that waited for the approval), the terminals the owner chose **Send here** for (`terminals_allowed`: ids of the agent's processes, which hold the start time besides the pid so that a reused pid is another terminal; written only when some are set, replaced at each answer, cleared when the thread's session id changes, and gone with the thread), whether the session's title was given to the chat to hold apart from the thread's messages (`title_published`: a flag, written only when true and kept when the session id changes; a start gives the title of a thread without it), what the thread starts with when the owner chose it with the message that opened it (`start`: `model`, `effort`, `mode` and, beside plan, `bypass: true`, and `advisor` while one is set, as a channel's `defaults` are written; kept until the thread's first session id is stored, so that a message sent after a hold's Cancel, a stop or a restart still starts the thread with it, and removed then, and with the thread when it is pruned), the text of its root as the owner wrote it, kept when the root is replaced by the session's title (`root_prompt`), and for a thread `/fork` opened the session its own is a copy of and when the copy was made (`fork_of`, `session_id` and `at`, written only when set; a copy made with no prompt adds `ran` and `named`, each written only while false: no turn has started in it, and its first message has not named it), in
 `state.json` in the instance's configuration folder (version 3, which names the agent
 and the chat that wrote the file). `bypass` is `true` for on and `false` for not on; an
 explicit off also writes `bypass_off: true`, and a thread with `bypass` false and no `bypass_off`
@@ -224,3 +224,190 @@ A thread's entry is removed in the cases below, and in the daemon's own code no 
 | It has no session and was opened more than a day ago | `StateStore.prune`, at every pass of the cleaning | "Cleaning `state.json`" |
 | The chat tells that the owner deleted the first message | `flows/gone.rootGone` (`ChatInbound.rootGone`), once the idle session is closed | "A first message deleted by hand" |
 | The chat tells that the owner deleted a thread or a channel | `flows/deleted.deleted` (`ChatInbound.deleted`): `StateStore.removeThread` for each thread of `Gone.threads` whose session closed, `StateStore.removeChannel` for each channel of `Gone.channels` with no failed close (a thread that closed in a channel with a failed close is removed alone) | `src/core/flows/deleted.ts` |
+
+## The register of a thread
+
+A thread's entry holds `register` (`work/register.ts` in the core) once its sessions made a commit
+or wrote on a code host. For each repository it keeps the folder of its main checkout and the
+`place` (host and path) its `origin` names (absent with no `origin`, with one that names no host, or
+with a remote helper's `<helper>::<address>`). For each commit it keeps the hash, branch, time in
+seconds, whether it is pushed, `held: false` once no branch holds it, and `change`, the number of
+its change request. These are references alone: no commit subject, title, address, command text or
+output. A thread keeps the newest 100 commits, those no branch holds dropped first (a commit of a
+merged change request counts as held), and `total` counts all of them. A thread `/fork` opens
+starts with none, a rewind keeps them, and they leave with the thread. [What the chat is
+told](#what-the-chat-is-told) says how the register reaches the app (issue #709).
+
+A repository's `items` are the change requests and issues the thread worked on. A repository known
+only by what a command named (`gh issue close 5 -R owner/other`) has no `folder` and no commit.
+
+| Key of an item | What it holds |
+|---|---|
+| `kind`, `number` | `change` or `issue`, and the number |
+| `did` | what the thread's commands did to it, each once: `opened`, `edited`, `commented`, `reviewed`, `made ready`, `closed`, `reopened`, `merged`, `transferred`, `deleted` |
+| `open` | whether the host last said it is open; an item not answered for yet is open unless deleted |
+| `merged` | present on a merged change request |
+| `unchecked` | a `merged`, `closed` or `reopened` a command said that no read has checked yet |
+| `touched` | when the thread last did something to it, pushed to it or found it by a branch, in seconds |
+| `event_at` | when it was last pushed to, opened, reopened, made ready or found by a branch, in seconds |
+
+A thread keeps the 50 items last touched, and `items_total` counts all of them; `issues_dropped` counts the
+issues among those that left. While the reads of its items fail, the repository has `stale`: the time
+of the last read that gave them, or `null` when the bot has none since its start. The next read that
+gives an open item of it, or one with a claim unchecked, takes the mark away, and so does the loss of
+the last such item (deleted, or past the 50 kept). A read of a closed item's title, or of a merged
+request for its commits, leaves it.
+
+### The thread's mark
+
+Git itself says which commits are a thread's. Each thread has a Unix socket, and the shell commands
+of its sessions and its `!` commands carry the variables of git's
+[Trace2](https://git-scm.com/docs/api-trace2): `GIT_TRACE2_EVENT=af_unix:stream:<socket>`, the
+smallest event stream, no warning when nobody listens, and names that match nothing for the two
+settings that would send values. Every git process they start, from a script too, reports to that
+socket. At start the daemon removes from its own environment every `GIT_TRACE2_*`, and a
+`CLAUDE_ENV_FILE` that names a thread's script, as a bot started from a thread's shell inherits.
+
+The sockets are in `trace/` of the instance's configuration folder, mode 700, or in
+`/tmp/pardner-<hash>` when that path is too long for a socket. The daemon marks no thread, and logs
+it, when the folder is not its own account's alone. A socket's name derives from the thread, so a
+process that outlives a restart reports to no other one. A socket whose file was removed or
+replaced listens again when the thread is next marked (a session's start, a `!` command). At its
+start the daemon empties `trace/` and `shell/` of what an earlier run left. A worker thread reads
+the sockets (`work/trace-worker.ts`), since git's write waits for its reader; a failed one is
+replaced and listens again. Of each process it keeps the command and those above it, the work tree,
+the start, the end and the exit code, and drops the arguments and error messages as it reads them.
+A command can write to its thread's socket, so the stream is input: what it makes the reader throw
+ends that connection alone, at most 64 children of a process are kept, and a process with a work
+tree longer than a path can be, or with no start or end time, is not read.
+
+The core hands the variables to the agent as `StartOptions.shellVariables`. The Claude module
+writes them to a script in `shell/` of the configuration folder and names it in `CLAUDE_ENV_FILE`
+through the `env` of the session's settings overlay; the script first runs the `CLAUDE_ENV_FILE`
+of your settings files, else the one the daemon inherited. A managed setting that names `CLAUDE_ENV_FILE` wins,
+and the module logs that the thread's commits will not be seen. The overlay also adds the socket to
+`sandbox.network.allowUnixSockets`, which adds up with your own entries, and says nothing else of
+the sandbox.
+
+### What is read
+
+| The process's command | What the daemon reads |
+|---|---|
+| `commit`, `merge`, `pull`, `rebase`, `cherry-pick`, `revert`, `am` | the new commits of its work tree, then what still stands and what is pushed |
+| `push`, `fetch`, `branch`, `reset`, `switch`, `checkout`, `update-ref` | what still stands and what is pushed |
+| `remote` that writes, `init`, `clone` | nothing in git: the chat checks the channel's repository again (`channelChanged(channel, true)`), with one check of a channel running at most and one waiting |
+
+Every other command starts nothing. A work tree is read when the agent trusts it, and a repository
+with no `origin` only for a thread of a channel it is the own one of. What concerns the whole
+repository (its `origin`, its branches) is asked of its main checkout, so that a linked worktree
+removed before it is read loses its own commits alone. An `origin` that could not be read, unlike
+one that is not there, fails the reading, and the stored `place` stays. In it (`WorkRecorder`):
+
+- `git reflog show` gives the entries of the work tree's `HEAD` whose time is between the process's
+  start and end, in whole seconds, that made a commit: `commit`, `cherry-pick`, `revert`, `am`, a
+  merge commit, or a step of a rebase. An `am --abort` and a `cherry-pick --ff` that only moved
+  make none.
+- A `commit` process takes one, the first: the oldest whose action is `commit` or whose step is
+  `(continue)` or `(reword)`, else the oldest of its own command's. It takes none when it failed, or
+  was killed while a hook, the editor or the signing program it waits for before writing ran. Any
+  other command takes the entries of its own action, and a `merge` those of `commit (merge)` too.
+- `git name-rev` says which branches hold the recorded commits of the repository, for all the
+  threads. A commit keeps its branch while that branch holds it, else takes the nearest. Once a
+  remote-tracking branch has held it, it stays pushed. `git for-each-ref` lists the branches
+  first, and only the commits a moved branch can have changed are asked about again: with none
+  moved and no new commit, `name-rev` does not run. The first reading after a start asks about all.
+
+A commit gets the number of the change request that holds it (`linksOf`, `work/requests.ts`), at
+each reading and at each new head, base or state the host gives. A request holds the commits its
+host lists for it (`commitsHeld`), so one pushed to the default branch before the request's branch
+was cut is not in it. The host is asked only about the commits git cannot rule out (`unlisted`): those the
+request's head is or comes after, and, when the repository does not hold that head, the pushed ones
+and those linked to the request. The question runs beside the readings of git, one at a time for a
+repository, and its answer stays in memory until the head or the base changes. Commits that come up
+while one is out are asked after it. One with no answer is asked again at the next reading of the
+folder that holds those commits, which the bot makes every 10 minutes while the request was touched
+in the last 30 days. Where the host cuts a request's list
+([Code hosts](modules.md#code-hosts)), a commit the list lacks is not told: it gains and loses no link
+to that request, and is not asked again until the head or the base changes.
+
+Of several requests that hold a commit, an open or merged one wins over one closed without a merge,
+and then the one whose head the other heads come after. Until the host has answered for a commit it
+keeps its link, and no closed request takes it. A merged request is read no more, so the commits it
+held stay under it after a squash or a rebase and the branch's deletion. A closed one is not read
+after a restart either: a commit of it goes to an open or merged request that holds it. While an open
+or merged request has not been read since the start, no closed one takes a commit, and a link to it
+stays. A thread whose commits git fails to place keeps its links until the next reading.
+
+A command can write a repository's configuration, so these runs contact no remote
+(`turn-end.NO_FETCH`: no lazy fetch of a partial clone, no transport) and run no program the
+configuration names. Nothing is written in a repository.
+
+One reading runs at a time for a repository, in the order the processes ended; those that end while
+it runs are read together in one more. At most 4 runs of git are under way at once, over every
+repository (`GIT_CHAINS`). Each has 20 seconds; a process whose reading passes them is kept, 50 at
+most, and read with the next. The processes not read yet are held in memory: a restart loses them.
+A stop waits 20 seconds at most for the readings under way, then stops the sockets.
+
+### Change requests and issues
+
+An item comes from two places.
+
+- A command of a session or a `!` command whose line runs the host's program (`gh`): when it ends,
+  the module's `writesIn` reads its text and output ([Code hosts](modules.md#code-hosts)). The
+  repository it ran in is the one that holds the session's folder, when the agent trusts it. A
+  command the agent runs in the background records nothing: its result is the text of its launch,
+  and the event of its end carries no output. An output that is not all the command printed (a
+  large result Claude Code gives as a preview, a middle it cut out, an end it left off, a `!`
+  stream past 30,000 characters) is read as a failed command's: only what it shows of an item
+  counts.
+- A pushed branch: for the commits with no `change`, the module's `changesOf` is asked for the branch of
+  `origin` with the commit's branch name when it holds the commit, else the nearest one of `origin`. A request
+  counts when it is no fork's and holds one of the commits its branch was asked for. It is asked when a commit
+  becomes pushed, and at the end of that turn and of the next. A try in which the host gives no answer, to
+  the lookup or to the question about the commits, is made again at later turn ends and every 10 minutes, for
+  30 days after the push. These pending lookups are in memory: a restart loses them.
+
+### When the host is read
+
+`HostReads` (`work/reads.ts`) asks the module's `states` for the open items, and for those with an
+unchecked claim. A claim the answer contradicts is dropped, and an item left with nothing done to it
+and no commit goes with it. An item the answer leaves out keeps its state.
+
+| When | What is read |
+|---|---|
+| A command added to an item, a branch's request was found, or a commit was pushed | that thread's items |
+| Every 60 seconds | change requests pushed to, opened, reopened, made ready or found in the last 5 minutes, and up to 2 hours after while their checks are pending |
+| Every 10 minutes | items touched in the last 30 days, and those of a `stale` repository however old; their repositories, and each folder with a commits question unanswered, are read again with git; the lookups by branch left unanswered are tried again |
+| The app asks for a repository's lists | that repository's open items the lists do not hold |
+
+One read asks each host for `statesAtOnce` items at a time, 50 on GitHub. When a request fails, the answers of
+the others are applied and only the repositories of its items become `stale`; a program that is missing or
+signed out ends the read there. After a restart a merged request is read too, while a pushed commit of its
+repository in the thread has no `change`. The requests to a host, those about the commits and the lookups by
+branch included, go one at a time and run in the instance's configuration folder. With nothing to ask there is no timer and
+no request. Titles, addresses, heads, checks and lists of commits stay in memory, and those of a deleted
+thread's items are dropped unless another register names them. A read is ended when the threads it is
+for are deleted, and at a stop, which also ends the timers; after a restart the timers start again from
+the register.
+
+A push starts the checks of a change request again when the thread opened it, or one of the
+thread's recorded commits is under it.
+
+### What the chat is told
+
+`work/done.ts` composes a thread's [`done`](field-messages.md#what-a-thread-did) and hands it to
+`ChatProvider.threadWork`, where the chat has one. It composes after a change of the register, after
+a host's answer about one of the thread's items, after a command that changes a repository's
+remotes, at each turn's end, and once after a start for every thread.
+
+It lists the newest 30 commits, by time, and the newest 30 items, by when the thread last touched
+them, over all repositories, with the counts of all. A commit no branch holds is left out unless its
+change request was merged. Subjects are read with git; titles, addresses, checks and reviews are
+what the host last said. A subject and a title are cut to 200 code points, and none is written to
+`state.json`. Where the host has not answered since the start, what the chat was told before stays.
+A title neither holds is asked of the host after the start.
+
+The channel's panel serves a repository when it would list it: the one that holds the channel's
+folder, or one in a direct subfolder of it. A commit's card is read in the panel's own clone, so
+another clone of the same remote is not marked as served. The folder is looked at again after a
+command that changes remotes and at each turn's end.

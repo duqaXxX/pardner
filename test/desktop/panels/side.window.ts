@@ -88,10 +88,10 @@ const drawn = () =>
 const showing = (side: string | null) =>
   waitFor(`the column draws ${side}`, async () => (await drawn()) === side);
 
-/** The head's view icons, in order, each with whether it is pressed. */
+/** The head's view icons, in order, each with whether it is pressed; Git's, which every thread has, is `git.window.ts`'s. */
 const icons = () =>
   page.eval<[string, string | null][]>(
-    `[...document.querySelectorAll(${literal(`${HEAD} [data-view]`)})].map((e) => [e.dataset.view, e.ariaPressed])`,
+    `[...document.querySelectorAll(${literal(`${HEAD} [data-view]:not([data-view="git"])`)})].map((e) => [e.dataset.view, e.ariaPressed])`,
   );
 const titled = () => page.eval<string>(`document.querySelector(${literal(TITLE)}).textContent`);
 
@@ -241,6 +241,7 @@ test("Files and GitHub open and close from the head's icons, by pointer and keyb
       "Note",
       FILES_LABEL,
       GITHUB_LABEL,
+      "Git: nothing recorded",
       "Thread actions",
       "Close the thread",
     ),
@@ -688,7 +689,7 @@ test("the head stands whole under the channel's header, its icons in the same pl
       await rect(page, TITLE),
       await headBoxes(),
     ];
-    assert.equal(boxes.length, 6, `${view}: search, note, Files, GitHub, menu and close`);
+    assert.equal(boxes.length, 7, `${view}: search, note, Files, GitHub, Git, menu and close`);
     assert.ok(head.top >= header.bottom, `${view}: under the header`);
     assert.ok(title.width >= 40, `${view}: the title is still to be read, ${title.width}px`);
     assert.ok((boxes[0]?.left ?? 0) >= title.right, `${view}: the title ends before the icons`);
@@ -717,6 +718,8 @@ test("the head is one in the thread and over a panel: the title's row, then the 
     { inThread: true, re: [BOB, 0xf1], field: { slot: "state", senderKind: "app" } },
   );
   await open(talk);
+  // With the three views' icons the default width has no room for the tag on row 1: a wider window does.
+  await page.resize(1600, 900);
   await openThread(talk.prompt);
   const parts = async () => [
     await rect(page, `${HEAD} .pd-thread-title-row`),
@@ -732,6 +735,7 @@ test("the head is one in the thread and over a panel: the title's row, then the 
   await page.click(ICON("files"));
   await showing("files");
   assert.deepEqual(await parts(), before);
+  await page.resize(1400, 900);
 });
 
 /** The head's title row, title, `Go to`, status tag and icons as drawn, each with whether its words are cut. */
@@ -789,12 +793,6 @@ async function assertPlacesUnder(under: ("go" | "tag")[], icons: number) {
   }
 }
 
-/** The view icon the Git view will add to the row (#709), stood in for by a copy of one. */
-const oneMoreIcon = () =>
-  page.eval(
-    `(() => { const icon = document.querySelector(${literal(`${HEAD} [data-view]`)}); icon.after(icon.cloneNode(true)); })()`,
-  );
-
 /** The head with room: `places` on the title's row, between the title and the icons, the row as high as without them. */
 async function assertOneRow(places: ("go" | "tag")[]) {
   await frames(page);
@@ -828,8 +826,6 @@ test("where row 1 has no room the status tag takes a line under it, and the titl
   await open(talk);
   await page.resize(942, 560);
   await openThread(talk.prompt);
-  await assertPlacesUnder(["tag"], 6);
-  await oneMoreIcon();
   await assertPlacesUnder(["tag"], 7);
   await page.resize(1400, 900);
   await assertOneRow(["tag"]);
@@ -900,11 +896,9 @@ async function openOnBoard(
   await page.eval("document.fonts.ready.then(() => true)");
 }
 
-test("on the board's narrow panel `Go to` and the status tag take a line under row 1, whole, also with one more icon (#618)", async () => {
+test("on the board's narrow panel `Go to` and the status tag take a line under row 1, whole (#618)", async () => {
   await page.resize(942, 560);
   await openOnBoard("releases-and-payments");
-  await assertPlacesUnder(["go", "tag"], 6);
-  await oneMoreIcon();
   await assertPlacesUnder(["go", "tag"], 7);
   await page.resize(1600, 900);
   await assertOneRow(["go", "tag"]);

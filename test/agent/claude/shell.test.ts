@@ -71,6 +71,14 @@ test("the note of a run that did not end by itself is written after the escaped 
   );
 });
 
+test("the note stands on the line after stderr, with no blank one between", () => {
+  const late = shellPrompt({ ...RUN, stdout: "", stderr: "e\n", end: "stopped" });
+  assert.equal(
+    (late[1] as { text: string }).text,
+    "<bash-stdout></bash-stdout><bash-stderr>e\nCommand stopped</bash-stderr>",
+  );
+});
+
 test("the timeout is the owner's BASH_DEFAULT_TIMEOUT_MS, else Claude Code's default", () => {
   assert.equal(shellMode({ BASH_DEFAULT_TIMEOUT_MS: "14400000" }).timeoutMs, 14_400_000);
   assert.equal(shellMode({}).timeoutMs, DEFAULT_TIMEOUT_MS);

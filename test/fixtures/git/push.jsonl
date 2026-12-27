@@ -1,0 +1,13 @@
+{"event":"version","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","time":"2026-12-26T23:11:05.436150Z","evt":"4","exe":"2.54.0 (Apple Git-157)"}
+{"event":"start","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","t_abs":0.001031,"argv":["/git/usr/bin/git","push","-q","origin","main"]}
+{"event":"cmd_ancestry","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","ancestry":["sh"]}
+{"event":"def_repo","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","repo":1,"worktree":"/repos/app"}
+{"event":"cmd_name","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","name":"push","hierarchy":"push"}
+{"event":"region_enter","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","repo":1,"nesting":1,"category":"push","label":"transport_push"}
+{"event":"child_start","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","child_id":0,"child_class":"transport/file","use_shell":true,"argv":["git-receive-pack '../o.git'"]}
+{"event":"child_start","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","child_id":1,"child_class":"?","use_shell":false,"argv":["git","pack-objects","--all-progress-implied","--revs","--stdout","--thin","--delta-base-offset","-q"]}
+{"event":"child_exit","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","child_id":1,"pid":9309,"code":0,"t_rel":0.018279}
+{"event":"child_exit","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","child_id":0,"pid":9308,"code":0,"t_rel":0.109174}
+{"event":"region_leave","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","repo":1,"t_rel":0.110195,"nesting":1,"category":"push","label":"transport_push"}
+{"event":"exit","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","t_abs":0.117235,"code":0}
+{"event":"atexit","sid":"20261226T231105.435498Z-H00000000-P0000245a","thread":"main","time":"2026-12-26T23:11:05.552373Z","t_abs":0.117238,"code":0}

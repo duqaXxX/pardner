@@ -36,6 +36,7 @@ import type { AgentModels, ModelInfo } from "../src/agent/seam.ts";
 import {
   type AgentBackend,
   AgentConfigError,
+  type AgentEntry,
   NO_TOOL_WORDS,
   type RequestHandler,
   type StartOptions,
@@ -630,6 +631,46 @@ test("the default instance leaves no instance name in the environment", async (t
   await d.booted();
   assert.deepEqual(environment, { PATH: "/usr/bin" });
   await d.stop();
+});
+
+test("a bot started from a thread's shell drops that thread's mark from its environment", async (t) => {
+  const d = new Daemon(t);
+  const environment: NodeJS.ProcessEnv = {
+    GIT_TRACE2: "1",
+    GIT_TRACE2_EVENT: "af_unix:stream:/tmp/other.sock",
+    GIT_TRACE2_ENV_VARS: "X",
+    GIT_AUTHOR_NAME: "alice",
+  };
+  d.start({ environment });
+  await d.booted();
+  assert.deepEqual(environment, { GIT_AUTHOR_NAME: "alice" });
+  await d.stop();
+});
+
+test("a script a thread left in the variable an agent names is dropped, the owner's is not", async (t) => {
+  for (const [theirs, kept] of [
+    [false, false],
+    [true, true],
+  ] as const) {
+    const d = new Daemon(t);
+    // A thread of another instance, as a dev bot started from a thread of the daily one.
+    const scripts = join(d.home, ".config", "pardner-dev", "shell");
+    mkdirSync(scripts, { recursive: true });
+    const script = theirs ? join(d.dir, "env.sh") : join(scripts, `${"a".repeat(16)}.sh`);
+    const environment: NodeJS.ProcessEnv = { PLAIN_SCRIPT: script, OTHER_SCRIPT: script };
+    const base = d.options().registry as Registry;
+    const entry = base.agents.claude as AgentEntry;
+    const registry: Registry = {
+      ...base,
+      // Every agent's, whichever this daemon runs: its sessions' shells inherit them all.
+      agents: { ...base.agents, spare: { ...entry, scriptVariable: "PLAIN_SCRIPT" } },
+    };
+    d.start({ environment, registry });
+    await d.booted();
+    assert.equal(environment.PLAIN_SCRIPT, kept ? script : undefined, script);
+    assert.equal(environment.OTHER_SCRIPT, script, "no other variable");
+    await d.stop();
+  }
 });
 
 test("run refuses a state.json written for other modules, naming both pairs", async (t) => {

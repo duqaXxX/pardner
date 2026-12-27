@@ -11,6 +11,8 @@ import { bindableFolders } from "../folders.ts";
 import type { Choice } from "../setup.ts";
 import { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
+import { ThreadMarks } from "../work/marks.ts";
+import { WorkRecorder } from "../work/recorder.ts";
 import type { AgentRuns } from "./agent-runs.ts";
 import { DRAIN_POLL_SECONDS } from "./constants.ts";
 import type { SessionDeps } from "./deps.ts";
@@ -65,10 +67,14 @@ export class SessionManager {
   draining = false;
   /** Whether an install is replacing pardner's own copy: no session starts an agent process. */
   startsBlocked = false;
+  /** What every thread's shell commands did on git, read and recorded. */
+  readonly recorder: WorkRecorder;
 
   constructor(deps: SessionDeps) {
     this.deps = deps;
     this.names = texts.namesOf(deps.agent, deps.chat);
+    const marks = deps.stateDir === undefined ? null : new ThreadMarks({ stateDir: deps.stateDir });
+    this.recorder = new WorkRecorder({ ...deps, marks });
   }
 
   /**
@@ -203,6 +209,7 @@ export class SessionManager {
         stopped: () => this.closed,
         suggestions: this.suggestions,
         held: this.restartHeld(channelId, threadId),
+        recorder: this.recorder,
         modelsSeen: (models) => {
           this.models = models;
         },
@@ -340,7 +347,7 @@ export class SessionManager {
     this.refuseWhenClosed();
     if (this.sessionsOf(channelId).some((session) => !session.idle)) return false;
     this.deps.state.bind(channelId, directory);
-    this.deps.chat.botState?.channelChanged(channelId, true); // the folder is checked again (paged-history design 4.8)
+    this.recorder.repositoriesChanged(channelId); // the folder is checked again (paged-history design 4.8)
     return true;
   }
 
@@ -352,7 +359,7 @@ export class SessionManager {
   unbind(channelId: string): boolean {
     this.refuseWhenClosed();
     if (!this.deps.state.unbind(channelId)) return false;
-    this.deps.chat.botState?.channelChanged(channelId, false); // the state now carries the flag
+    this.recorder.repositoriesChanged(channelId, false); // the state now carries the flag
     return true;
   }
 
@@ -747,5 +754,10 @@ export class SessionManager {
     );
     for (const session of sessions) await session.doneClosing.wait();
     this.sessions.clear();
+    // The commands each process ran are read before the stop releases the state's lock, for as
+    // long as a stop may wait: progress is reported first, so that the whole wait is under the
+    // daemon's limit for one step (`SHUTDOWN_LIMIT_SECONDS`).
+    closed?.();
+    await this.recorder.stop();
   }
 }

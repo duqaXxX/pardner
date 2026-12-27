@@ -13,7 +13,7 @@ import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { Owner } from "../../../src/chat/relay/turn-end.ts";
-import { ChatError, type ThreadSettings, type TurnEndFields } from "../../../src/chat/seam.ts";
+import { ChatError, type ThreadSettings } from "../../../src/chat/seam.ts";
 import { planLost } from "../../../src/core/flows/plan-lost.ts";
 import { logger, publishTitles, ThreadTitle } from "../../../src/core/sessions/title.ts";
 import { StateStore } from "../../../src/core/state.ts";
@@ -28,6 +28,7 @@ import { tempDirSync } from "../../support/temp.ts";
 import { tick } from "../../support/tick.ts";
 import { OWNER_ALONE } from "./inbound-rig.ts";
 import { inertOrder } from "./inert-order.ts";
+import { turnEnd } from "./turn-end-fields.ts";
 
 const self = new Uint8Array(32).fill(7);
 const root = "ab".repeat(32) + "cd".repeat(16);
@@ -43,11 +44,15 @@ const alone: Owner = {
   reading: { channel: () => ({ members: OWNER_ALONE }) as never },
 };
 
-/** A provider over an outbox that records its drafts; `answers` says what each queue gives, in turn. */
+/**
+ * A provider over an outbox that records its drafts; `answers` says what each queue gives, in turn. `back` is what the inbound
+ * read back of the bot's own work fields, and whether the first rest said that read-back is whole.
+ */
 function setup(
   answers: Array<boolean | Error | Promise<boolean>> = [],
   queued: Draft[] = [],
   owner?: Owner,
+  back: { readBack: boolean; work?: Record<string, unknown> } = { readBack: true },
 ) {
   const outbox = {
     queue: async (_: unknown, draft: Draft) => {
@@ -62,6 +67,11 @@ function setup(
     closed: () => false,
     mine: new Set<string>(),
     replyOf: () => ({ name: new Uint8Array(16), text: "" }),
+    get readBack() {
+      return back.readBack;
+    },
+    workRead: () => back.work,
+    workBefore: () => undefined,
   } as unknown as Inbound;
   const provider = new RelayProvider(
     self,
@@ -74,7 +84,7 @@ function setup(
     undefined,
     owner,
   );
-  return { provider, thread: provider.thread(ref), queued };
+  return { provider, thread: provider.thread(ref), queued, inbound };
 }
 
 /** The field messages among `drafts`, as the slot and the content each holds. */
@@ -256,28 +266,6 @@ test("settings that changed with no line write the settings field alone, with th
   assert.equal(w.queued.length, before + 1, "the same settings write no field");
   const refused = setup([false]);
   await assert.doesNotReject(refused.thread.settingsChanged?.(NORMAL) ?? Promise.resolve());
-});
-
-const turnEnd = (over: Partial<TurnEndFields> = {}): TurnEndFields => ({
-  bypass: false,
-  planning: false,
-  model: null,
-  advisor: null,
-  effort: null,
-  effortObserved: null,
-  folder: null,
-  branch: null,
-  gitUntrusted: false,
-  changes: null,
-  sessionTokens: null,
-  contextPercent: null,
-  sessionLimit: null,
-  weekLimit: null,
-  account: null,
-  accountPlan: null,
-  sessionCost: null,
-  work: { durationMs: 12_000, doneAt: 1_763_999_820_000 },
-  ...over,
 });
 
 test("a turn-end message writes its settings and its session's line and cost as fields, as it carries them", async () => {
@@ -520,4 +508,134 @@ test("a changed mode the store refuses leaves the turn-end message's settings to
   store.resolve(true);
   await shown;
   assert.deepEqual(modes(w.queued), ["normal", "plan"], "the refused one, then the message's");
+});
+
+/** What a thread did, with `commits` commits and nothing listed. */
+const did = (commits: number) => ({ commits, items: 0, issues: 0, repositories: [] });
+const tell = (w: ReturnType<typeof setup>, commits: number, opened = false) =>
+  w.provider.threadWork.tell(ref, did(commits), opened);
+/** The work fields among `drafts`, by their content. */
+const works = (drafts: Draft[]) =>
+  fields(drafts)
+    .filter(([slot]) => slot === "work")
+    .map(([, content]) => content);
+
+test("what a thread did goes into its work field beside the session's line and cost, written only when it changed", async () => {
+  const w = setup([], [], alone);
+  const end = turnEnd({ folder: "/work/app", sessionCost: 1.25 });
+  await w.thread.openReply(() => {}).showTurnEnd(end);
+  const [first] = works(w.queued);
+  await tell(w, 1);
+  await tell(w, 1);
+  await tell(w, 2);
+  assert.deepEqual(works(w.queued), [
+    first,
+    { ...first, done: did(1) },
+    { ...first, done: did(2) },
+  ]);
+  assert.deepEqual(w.provider.threadWork.told(ref), did(2));
+  // The next work's end carries what was last told.
+  await w.thread.openReply(() => {}).showTurnEnd(end);
+  assert.deepEqual(works(w.queued).at(-1), { ...first, done: did(2) });
+});
+
+test("a thread older than the start with no field read back has its work written at its next turn end", async () => {
+  const w = setup();
+  await tell(w, 1);
+  assert.deepEqual(works(w.queued), []);
+  await w.thread.openReply(() => {}).showTurnEnd(turnEnd({ folder: "/work/app" }));
+  assert.deepEqual(works(w.queued), [{ session: "work/app", done: did(1) }]);
+});
+
+test("a thread this run opened has its work written before its first turn ends, one that did nothing none", async () => {
+  const w = setup();
+  await tell(w, 0, true);
+  assert.deepEqual(works(w.queued), []);
+  await tell(w, 1, true);
+  assert.deepEqual(works(w.queued), [{ done: did(1) }]);
+});
+
+test("after a restart the field read back is compared, and its line and cost stay", async () => {
+  const work = { slot: "work", session: "opus", usage: { at: 5, cost: 1 }, done: did(1) };
+  const w = setup([], [], undefined, { readBack: true, work });
+  assert.deepEqual(w.provider.threadWork.told(ref), did(1));
+  await tell(w, 1);
+  assert.deepEqual(works(w.queued), []);
+  await tell(w, 2);
+  assert.deepEqual(works(w.queued), [{ session: "opus", usage: { at: 5, cost: 1 }, done: did(2) }]);
+  assert.deepEqual(w.provider.threadWork.told(ref), did(2));
+});
+
+test("nothing is written before the read-back is whole: the newest field may still be unread", async () => {
+  const back = { readBack: false, work: { slot: "work", session: "old", done: did(1) } };
+  const w = setup([], [], undefined, back);
+  await tell(w, 2, true);
+  assert.deepEqual(works(w.queued), []);
+  back.readBack = true;
+  back.work = { slot: "work", session: "new", done: did(1) };
+  await tell(w, 2);
+  assert.deepEqual(works(w.queued), [{ session: "new", done: did(2) }]);
+});
+
+test("what was held before the first rest is dropped there when the core tells it again: a work's end carries the field read back", async () => {
+  const work = { slot: "work", session: "opus", done: did(1) };
+  const back = { readBack: false, work };
+  const w = setup([], [], undefined, back);
+  await tell(w, 2, true);
+  back.readBack = true;
+  w.inbound.onReadBack(true);
+  await tick();
+  assert.deepEqual(works(w.queued), []);
+  // A turn that ends before the core's telling: what was composed without the field is not its account.
+  await w.thread.openReply(() => {}).showTurnEnd(turnEnd({ folder: "/work/app" }));
+  assert.deepEqual(works(w.queued), [{ session: "work/app", done: did(1) }]);
+});
+
+test("a work's end with no line and no cost writes a changed account over the last line, and an unchanged one nothing", async () => {
+  const work = { slot: "work", session: "opus", done: did(1) };
+  const back = { readBack: false, work };
+  const w = setup([], [], undefined, back);
+  const end = turnEnd({});
+  await w.thread.openReply(() => {}).showTurnEnd(end);
+  await tell(w, 2);
+  await w.thread.openReply(() => {}).showTurnEnd(end);
+  // Read again from the start, the line read may be an older one: nothing is written over it.
+  assert.deepEqual(works(w.queued), []);
+  back.readBack = true;
+  await w.thread.openReply(() => {}).showTurnEnd(end);
+  assert.deepEqual(works(w.queued), [{ session: "opus", done: did(2) }]);
+  // A forced end writes no work field, whatever the thread did.
+  back.readBack = false;
+  await tell(w, 3);
+  back.readBack = true;
+  await w.thread.openReply(() => {}).showTurnEnd(turnEnd({ work: null }));
+  assert.equal(works(w.queued).length, 1);
+});
+
+test("an account whose field was not queued is written at the next telling", async (t) => {
+  t.mock.method(logger, "warning", () => {});
+  const w = setup([false]);
+  await tell(w, 1, true);
+  await tell(w, 1, true);
+  assert.deepEqual(works(w.queued), [{ done: did(1) }, { done: did(1) }]);
+});
+
+test("an account of which no field was ever queued is written at the next telling", async (t) => {
+  t.mock.method(logger, "warning", () => {});
+  const refused = () => tick().then(() => false);
+  const w = setup([refused(), refused()]);
+  await Promise.all([tell(w, 1, true), tell(w, 2, true)]);
+  assert.equal(w.provider.threadWork.told(ref)?.commits, 2);
+  await tell(w, 1, true);
+  assert.equal(works(w.queued).length, 3, "nothing written though nothing was ever queued");
+});
+
+test("of two fields in flight, the one queued is what the next telling is compared with", async (t) => {
+  t.mock.method(logger, "warning", () => {});
+  const w = setup([true, false]);
+  await Promise.all([tell(w, 1, true), tell(w, 2, true)]);
+  await tell(w, 1, true);
+  assert.equal(works(w.queued).length, 2, "the first was queued");
+  await tell(w, 2, true);
+  assert.equal(works(w.queued).length, 3, "the second was not");
 });

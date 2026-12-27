@@ -10,8 +10,9 @@ import fs from "node:fs";
 import { dirname, join } from "node:path";
 import type { ForkSource } from "../agent/seam.ts";
 import type { SessionStatus, ThreadRef } from "../chat/seam.ts";
-import { errorCode, isRecord } from "../values.ts";
+import { errorCode, isPositiveInteger, isRecord, stringOrNull } from "../values.ts";
 import type { Choice } from "./setup.ts";
+import { dumpRegister, parseRegister, type Register } from "./work/register.ts";
 
 // A thread with no session id that was opened longer ago than this never finished its first
 // turn: `prune` drops it. When it was opened is the chat's to say (`ChatProvider.openedAt`).
@@ -140,6 +141,11 @@ export interface ThreadState {
   // up, or to what drops it (#632). Ids, counts and words, never content; on disk `restart`, written
   // only when set; null in a file without it.
   readonly restart: RestartMark | null;
+  // What the thread's sessions did on git (`work/register.ts`): for each repository its folder and
+  // the place of its `origin`, and the commits as hash, branch, time and whether a remote holds
+  // them. References alone, never a subject or a command; on disk `register`, written only when
+  // there is something; null in a file without it. A fork starts with none, a rewind keeps it.
+  readonly register: Register | null;
 }
 
 /** What a restart cut in one thread (`ThreadState.restart`). */
@@ -198,6 +204,7 @@ export function threadState(
     titlePublished: false,
     start: null,
     restart: null,
+    register: null,
     ...fields,
   };
 }
@@ -264,10 +271,6 @@ function requiredString(raw: Raw, key: string): string {
   return value;
 }
 
-function stringOrNull(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
-
 /** A thread's `fork_of`; one that is not whole is read as none. */
 function parseForkOf(value: unknown): ForkSource | null {
   if (!isRecord(value)) return null;
@@ -323,7 +326,7 @@ function parseRestartCard(value: unknown): RestartCard | null {
 
 /** A process id as the file holds it; anything else reads as none. */
 function processId(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+  return isPositiveInteger(value) ? value : null;
 }
 
 const STATUS_WORDS: ReadonlySet<unknown> = new Set<SessionStatus>([
@@ -398,6 +401,7 @@ export function parseThread(raw: Raw): ThreadState {
     titlePublished: raw.title_published === true,
     start: parseDefaults(raw.start),
     restart: parseRestartMark(raw.restart),
+    register: parseRegister(raw.register),
   };
 }
 
@@ -524,6 +528,9 @@ export interface StateStoreOptions {
 export class StateStore {
   private readonly path: string;
   private readonly sync: (fd: number) => void;
+  private removed: (threads: readonly ThreadRef[]) => void = () => {};
+  private recorded: (threads: readonly ThreadRef[]) => void = () => {};
+  private readonly earlier: ReadonlySet<string>;
   private channelsById: Map<string, ChannelRecord>;
   private readonly modules: StateModules;
   // The top-level keys beside `channels`, each absent from the file while null. Additive like
@@ -548,6 +555,12 @@ export class StateStore {
     this.modules = options.modules;
     this.sync = options.sync ?? fs.fsyncSync;
     this.channelsById = this.load();
+    this.earlier = new Set(this.threads().map(([channelId, id]) => threadKey(channelId, id)));
+  }
+
+  /** Whether this run opened the thread: the file did not hold it when it was read. */
+  openedThisRun(channelId: string, threadId: string): boolean {
+    return !this.earlier.has(threadKey(channelId, threadId));
   }
 
   /** The version of the update the owner was last told of; null when none was. */
@@ -682,9 +695,21 @@ export class StateStore {
 
   /** Forget a channel: its binding and every thread in it. A no-op for one that is not bound. */
   removeChannel(channelId: string): void {
+    const threads = [...(this.channelsById.get(channelId)?.threads.keys() ?? [])];
     if (!this.channelsById.delete(channelId)) return;
     if (this.top.card?.channel === channelId) this.top.card = null;
     this.save();
+    this.removed(threads.map((thread) => ({ channel: channelId, thread })));
+  }
+
+  /** Has `listener` told the threads whose entries leave: what waits for one of them then ends. */
+  onThreadsRemoved(listener: (threads: readonly ThreadRef[]) => void): void {
+    this.removed = listener;
+  }
+
+  /** Has `listener` told the threads whose register `setRegisters` changed. */
+  onRegisters(listener: (threads: readonly ThreadRef[]) => void): void {
+    this.recorded = listener;
   }
 
   /**
@@ -813,16 +838,50 @@ export class StateStore {
   setRestartMarks(
     marks: readonly (readonly [channelId: string, threadId: string, mark: RestartMark | null])[],
   ): void {
-    let changed = false;
-    for (const [channelId, threadId, restart] of marks) {
+    this.setThreads(marks, (current, restart) =>
+      current.restart === null && restart === null ? null : { ...current, restart },
+    );
+  }
+
+  /**
+   * Keep what each thread's sessions did on git, all in one write, none for what stays as it was. A
+   * thread with no entry is skipped: one deleted while it was read is not made again. A register
+   * with nothing in it is none.
+   */
+  setRegisters(
+    registers: readonly (readonly [channelId: string, threadId: string, register: Register])[],
+  ): void {
+    // As the file holds them: a register read from it and one just made order their keys apart.
+    const written = (register: Register | null): string =>
+      JSON.stringify(register === null ? null : dumpRegister(register));
+    const changed = this.setThreads(registers, (current, register) => {
+      const kept = register.repositories.length === 0 ? null : register;
+      return written(kept) === written(current.register) ? null : { ...current, register: kept };
+    });
+    if (changed.length > 0) this.recorded(changed);
+  }
+
+  /**
+   * Writes what `change` makes of each thread named, all in one write. A thread with no entry is
+   * skipped, and one `change` answers null for stays as it is. Answers those that changed.
+   */
+  private setThreads<T>(
+    entries: readonly (readonly [channelId: string, threadId: string, value: T])[],
+    change: (current: ThreadState, value: T) => ThreadState | null,
+  ): ThreadRef[] {
+    const changed: ThreadRef[] = [];
+    for (const [channelId, threadId, value] of entries) {
       const channel = this.channelsById.get(channelId);
       const current = channel?.threads.get(threadId);
-      if (!channel || !current || (current.restart === null && restart === null)) continue;
-      const threads = new Map([...channel.threads, [threadId, { ...current, restart }]]);
+      if (!channel || !current) continue;
+      const updated = change(current, value);
+      if (updated === null) continue;
+      const threads = new Map([...channel.threads, [threadId, updated]]);
       this.channelsById.set(channelId, { ...channel, threads });
-      changed = true;
+      changed.push({ channel: channelId, thread: threadId });
     }
-    if (changed) this.save();
+    if (changed.length > 0) this.save();
+    return changed;
   }
 
   /** Record the cut a rewind left waiting, or that none waits; a no-op for an unknown thread. */
@@ -983,6 +1042,7 @@ export class StateStore {
     const remaining = new Map(channel.threads);
     remaining.delete(threadId);
     this.replaceThreads(channelId, remaining);
+    this.removed([{ channel: channelId, thread: threadId }]);
   }
 
   /** The (channelId, threadId) whose thread holds this session id, across all channels. */
@@ -1033,6 +1093,7 @@ export class StateStore {
     if (removed.length > 0) {
       this.channelsById = updated;
       this.save();
+      this.removed(removed.map(({ ref }) => ref));
     }
     return removed;
   }
@@ -1178,6 +1239,7 @@ export class StateStore {
                   }),
                   ...(t.titlePublished && { title_published: true }),
                   ...(t.start !== null && { start: dumpChoice(t.start) }),
+                  ...(t.register !== null && { register: dumpRegister(t.register) }),
                   ...(t.restart !== null && {
                     restart: {
                       tasks: t.restart.tasks,

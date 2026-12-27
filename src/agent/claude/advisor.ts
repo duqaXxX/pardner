@@ -13,7 +13,11 @@ export type SettingsSource = "user" | "project" | "local";
 export type ResolveSettings = (options: {
   cwd: string;
   settingSources: SettingsSource[];
-}) => Promise<{ effective: { advisorModel?: string; env?: Record<string, string> } }>;
+}) => Promise<{
+  effective: { advisorModel?: string; env?: Record<string, string> };
+  /** Each settings file apart, lowest first, the machine's managed one named. */
+  sources?: readonly { source: string; settings: { env?: Record<string, string> } }[];
+}>;
 
 // "`CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` makes the command unavailable", and the setting "can't
 // turn it back on" (advisor page and settings reference, read 2026-10-28). The values read as on

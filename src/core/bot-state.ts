@@ -7,17 +7,18 @@
 
 import type { AgentBackend } from "../agent/seam.ts";
 import type { BotStateSource, BotUsage } from "../chat/seam.ts";
-import type { Clock } from "../clock.ts";
+import { type Clock, monotonicClock } from "../clock.ts";
 import type { CodeHost } from "../code-host/seam.ts";
 import { getLogger } from "../log.ts";
 import { errorName } from "../values.ts";
+import { TIMED_OUT, within } from "../waiting.ts";
 import { stateOf } from "./flows/bind.ts";
 import { hasHostedRemote } from "./flows/host-panel.ts";
 import { isCancelled } from "./flows/talk.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import { DEFAULT_CHOICE } from "./setup.ts";
 import type { StateStore } from "./state.ts";
-import type { UsageCache } from "./turn-end.ts";
+import { RUN_SECONDS, type UsageCache } from "./turn-end.ts";
 
 const logger = getLogger("pardner.core.bot-state");
 
@@ -28,7 +29,7 @@ export interface BotStateDeps {
   readonly agent: AgentBackend;
   /** The code host modules, which say whether a folder's repository has a host. */
   readonly hosts: readonly CodeHost[];
-  /** The clock the git run's time limit is on; the monotonic one when absent. */
+  /** The clock the time limits of a check are on; the monotonic one when absent. */
   readonly clock?: Clock;
   /** The usage cache, or null for an agent that reports no limits. */
   readonly usage: () => UsageCache | null;
@@ -76,7 +77,15 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
     started.set(channel, mine);
     const result = (async (): Promise<Checked | undefined> => {
       try {
-        const word = stateOf(await sessions.unavailable(folder));
+        // One that never ends would hold back every later check of the channel.
+        const answer = await within(deps.clock ?? monotonicClock, RUN_SECONDS, () =>
+          sessions.unavailable(folder),
+        );
+        if (answer === TIMED_OUT) {
+          logger.warning("could not check the bound folder for the bot's state: timed out");
+          return undefined;
+        }
+        const word = stateOf(answer);
         // Git runs only in a folder a session can start in, and never for a channel with no folder.
         const github =
           word === "usable" && bound ? await hasHostedRemote(deps, folder, logger) : false;
@@ -93,6 +102,24 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
     })();
     running.set(channel, { mine, folder, result });
     return result;
+  };
+  // For each channel, the check that waits for the one running: every check asked for meanwhile is this one, so that at any moment one check of a folder runs and one waits, however many are asked for.
+  const waiting = new Map<string, { asked: number; result: Promise<Checked | undefined> }>();
+  /** The check that starts once none of `channel` runs, of the folder it has then. */
+  const checkAfter = (channel: string) => {
+    let next = waiting.get(channel);
+    if (next !== undefined) return next;
+    const result = (async () => {
+      // A bind may start one of another folder while this waits.
+      for (let now = running.get(channel); now; now = running.get(channel)) await now.result;
+      waiting.delete(channel);
+      const record = state.channel(channel);
+      if (record === null) return undefined;
+      return runCheck(channel, record.last, record.directory !== null);
+    })();
+    next = { asked: 0, result };
+    waiting.set(channel, next);
+    return next;
   };
   return {
     usage() {
@@ -130,11 +157,21 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
           });
           return;
         }
-        // A decision that asks for no check waits for the one running for this folder; one that asks for it, or finds another folder, starts its own and overtakes it.
-        const waited = check ? undefined : running.get(channel);
-        const found = await (waited?.folder === record.last
-          ? waited.result
-          : runCheck(channel, record.last, record.directory !== null));
+        // A decision that asks for no check waits for the one running for this folder, and one that asks for it waits for the next, overtaking the running one: it found the folder as it was. Another folder's check starts at once.
+        const now = running.get(channel);
+        let found: Checked | undefined;
+        if (now?.folder !== record.last) {
+          found = await runCheck(channel, record.last, record.directory !== null);
+        } else if (!check) {
+          found = await now.result;
+        } else {
+          started.set(channel, (started.get(channel) ?? 0) + 1);
+          const next = checkAfter(channel);
+          const turn = ++next.asked;
+          found = await next.result;
+          // The last to ask for it tells what it found.
+          if (turn !== next.asked) return;
+        }
         if (!found) return;
         fresh = found;
       }

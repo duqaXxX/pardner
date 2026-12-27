@@ -5,7 +5,7 @@
  * a new one for each, so that each opens at its end with its task list closed, unless it is given a `target`: a row to bring to the top.
  *
  * A click on an agent's step (#617) puts the agent in the replies' place, its agents over it in turn; the thread's list is kept under
- * them, with its place and its open folds.
+ * them, with its place and its open folds. The head's Git icon puts the thread's Git view there the same way (code host design 6.1).
  */
 import {
   type KeyboardEvent,
@@ -17,6 +17,7 @@ import {
 } from "react";
 import type { Attention, Work } from "../../host-interface.ts";
 import type { Stopper } from "../composer/view/composers.ts";
+import type { Controller } from "../composer/view/controller.ts";
 import type { OpenAgent } from "../panels/agent/content.ts";
 import {
   AgentBody,
@@ -25,6 +26,7 @@ import {
   AgentTitle,
   useAgentStack,
 } from "../panels/agent/view.tsx";
+import { type GitCards, GitView } from "../panels/git/view.tsx";
 import type { Menus } from "../shared/column/context-menu.ts";
 import { createReveal, type RevealTarget } from "../shared/column/reveal.ts";
 import { takesEscape } from "../shared/escape.ts";
@@ -58,7 +60,10 @@ export function ThreadPanel({
   agents,
   live = true,
   opened = 0,
-  onAgent,
+  onAway,
+  sends,
+  gitCards,
+  onShow,
   ...list
 }: Omit<ThreadListProps, "reveal" | "onOpenAgent"> & {
   menus: Menus;
@@ -108,10 +113,16 @@ export function ThreadPanel({
   agents?: Agents | undefined;
   /** False while the panel is not on screen: a shown agent then asks its bot nothing. */
   live?: boolean;
-  /** Raised by each opening of a thread, with a row to show or without: a shown agent then returns to it. */
+  /** Raised by each opening of a thread, with a row to show or without: a shown agent or the Git view then returns to it. */
   opened?: number;
-  /** Told while an agent is shown, and the thread's replies are so not on screen. */
-  onAgent?: ((shown: boolean) => void) | undefined;
+  /** Told while an agent or the Git view is shown, and the thread's replies are so not on screen. */
+  onAway?: ((away: boolean) => void) | undefined;
+  /** The thread's composer: a send from it goes back from the Git view to the conversation. */
+  sends?: Pick<Controller, "get" | "subscribe"> | undefined;
+  /** The cards a row of the Git view opens: the main window's column alone has them. */
+  gitCards?: GitCards | undefined;
+  /** Brings the thread forward from under another view of the column, where the Git icon is pressed over it. */
+  onShow?: (() => void) | undefined;
 }) {
   const { reading, channel, thread } = list;
   // The list's own: the window's `reveal` is the conversation's, and the two lists are of one channel.
@@ -136,8 +147,14 @@ export function ThreadPanel({
   const [heard, setHeard] = useState({ opened, n: target?.n });
   const returns = opened !== heard.opened || (target !== undefined && target.n !== heard.n);
   if (returns) setHeard({ opened, n: target?.n ?? heard.n });
-  if (top && (returns || search?.open || search?.list !== undefined)) clear();
+  const searched = search?.open || search?.list !== undefined;
+  if (top && (returns || searched)) clear();
   const shown = top !== undefined;
+  // The thread whose Git view stands in its replies' place: another thread starts with its replies.
+  const place = `${channel} ${thread}`;
+  const [gitOf, setGit] = useState<string>();
+  const git = gitOf === place;
+  if (git && (returns || searched || covered)) setGit(undefined);
   const body = useRef<HTMLDivElement>(null);
   // A list open over the thread is in the top layer, where it would keep the next Escape.
   useLayoutEffect(() => {
@@ -145,11 +162,12 @@ export function ThreadPanel({
     for (const open of body.current?.querySelectorAll<HTMLElement>(":popover-open") ?? [])
       open.hidePopover();
   }, [covered]);
+  const away = shown || git;
   useLayoutEffect(() => {
-    if (!shown) return;
-    onAgent?.(true);
-    return () => onAgent?.(false);
-  }, [shown, onAgent]);
+    if (!away) return;
+    onAway?.(true);
+    return () => onAway?.(false);
+  }, [away, onAway]);
   // The rows are memoised: one function for the panel's life, which closes the search that would stand where the agent does.
   const searching = useRef(search);
   searching.current = search;
@@ -160,13 +178,23 @@ export function ThreadPanel({
     },
     [showAgent],
   );
+  const leaveGit = useCallback(() => setGit(undefined), []);
+  const toggleGit = () => {
+    if (git) return leaveGit();
+    // What else stands in the replies' place gives it up.
+    searching.current?.onClose();
+    clear();
+    onShow?.();
+    setGit(place);
+  };
   const goBack = (event: KeyboardEvent) => {
     if (!takesEscape(event.nativeEvent)) return;
     event.preventDefault();
-    back();
+    if (git) leaveGit();
+    else back();
   };
-  // While an agent is drawn, Escape goes back one level wherever the focus is in the panel: in its head and in its body.
-  const onEscape = shown && !covered ? goBack : undefined;
+  // While an agent or the Git view is drawn, Escape goes back one level wherever the focus is in the panel: in its head and in its body.
+  const onEscape = away && !covered ? goBack : undefined;
   return (
     <>
       <ThreadHead
@@ -181,6 +209,7 @@ export function ThreadPanel({
         onDetach={onDetach}
         onAttach={onAttach}
         views={views}
+        git={{ shown: git, onToggle: toggleGit }}
         covered={covered}
         caption={caption}
         attention={attention}
@@ -208,7 +237,14 @@ export function ThreadPanel({
           })}
       />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it */}
-      <div ref={body} className="pd-thread-body" inert={covered} onKeyDown={onEscape}>
+      <div
+        ref={body}
+        className="pd-thread-body"
+        inert={covered}
+        onKeyDown={onEscape}
+        // A click on its blank space leaves the focus in the panel, whose Escape goes back from the Git view.
+        tabIndex={git ? -1 : undefined}
+      >
         {search?.open && search.row}
         {search?.list}
         {top && agents && model && (
@@ -222,13 +258,23 @@ export function ThreadPanel({
             onThread={clear}
           />
         )}
-        {/* Kept while the search list or an agent shows: its place and its open folds are what the reader comes back to. */}
+        {git && (
+          <GitView
+            reading={reading}
+            channel={channel}
+            thread={thread}
+            cards={gitCards}
+            sends={sends}
+            onSent={leaveGit}
+          />
+        )}
+        {/* Kept while the search list, an agent or the Git view shows: its place and its open folds are what the reader comes back to. */}
         <ThreadList
           {...list}
           menus={menus}
           reveal={reveal}
           target={target}
-          kept={search?.list !== undefined || shown}
+          kept={search?.list !== undefined || away}
           onOpenAgent={agents ? openAgent : undefined}
         />
         {!shown && (
@@ -238,7 +284,10 @@ export function ThreadPanel({
             thread={thread}
             presence={list.presence}
             stop={stop}
-            onTask={(line) => reveal.to({ channel, root: rowId(line) })}
+            onTask={(line) => {
+              leaveGit();
+              reveal.to({ channel, root: rowId(line) });
+            }}
           />
         )}
         {!shown && composer}

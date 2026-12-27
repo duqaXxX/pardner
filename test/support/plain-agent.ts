@@ -186,6 +186,8 @@ export interface CallOptions {
   readonly verb?: string;
   /** The call fails when it runs (an allowed call, or one that asks nothing). */
   readonly isError?: boolean;
+  /** The call's work goes on in the background: its output is a launch text. */
+  readonly background?: boolean;
   /** The call asks the owner first (`RequestHandler.permission`); a denial ends it as an error. */
   readonly permission?: boolean;
   /** The agent gives the request up while the handler waits (aborts the signal it passed). */
@@ -205,6 +207,14 @@ export interface CallOptions {
   readonly model?: string;
   /** A hook of the owner's fails on the call, said between its start and its end. */
   readonly hookFailed?: { readonly hook: string; readonly text: string };
+  /**
+   * What an allowed call does while it runs, with the variables the session's shell commands get;
+   * `signal` aborts when the turn or the process ends.
+   */
+  readonly runs?: (
+    signal: AbortSignal,
+    variables: Readonly<Record<string, string>>,
+  ) => void | Promise<void>;
 }
 
 export type PlainStep =
@@ -1069,6 +1079,10 @@ export class PlainSession implements AgentSession {
         message = answer.message;
       }
     }
+    if (allowed && options.runs !== undefined) {
+      await options.runs(signal, this.options.shellVariables?.values ?? {});
+      if (signal.aborted) return;
+    }
     this.#push({
       type: "call_ended",
       callId,
@@ -1078,6 +1092,7 @@ export class PlainSession implements AgentSession {
       fileChange: options.fileChange ?? null,
       model: options.model ?? null,
       parentCallId: null,
+      ...(options.background === true && { background: true as const }),
     });
   }
 

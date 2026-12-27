@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isRecord as protocolIsRecord } from "../src/protocol/bytes.ts";
-import { errorCode, errorName, isRecord, records } from "../src/values.ts";
+import { errorCode, errorName, isRecord, isStrings, records } from "../src/values.ts";
 
 test("a record is an object that is no list and not null", () => {
   // The protocol imports its own files alone, and holds the same rule.
@@ -18,6 +18,13 @@ test("a record is an object that is no list and not null", () => {
 test("the records of a list are its objects, in order", () => {
   assert.deepEqual(records([{ a: 1 }, "text", null, [{ b: 2 }], { c: 3 }]), [{ a: 1 }, { c: 3 }]);
   for (const value of [null, undefined, "list", { a: 1 }]) assert.deepEqual(records(value), []);
+});
+
+test("a list of strings holds strings alone, and may hold none", () => {
+  for (const value of [[], ["a"], ["", "b"]]) assert.equal(isStrings(value), true);
+  for (const value of [null, undefined, "list", { 0: "a" }, ["a", 1], [null], [["a"]]]) {
+    assert.equal(isStrings(value), false, JSON.stringify(value));
+  }
 });
 
 test("a system error is named by its code and any other error by its name", () => {

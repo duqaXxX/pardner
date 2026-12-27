@@ -37,7 +37,11 @@ const CUTS: readonly Cut[] = [
   [(l) => l.detail?.input ?? null, (l, v) => ({ ...l, detail: { ...l.detail, input: v } })],
 ];
 
-/** The longest path a line keeps, in bytes of UTF-8 (the usual `PATH_MAX`), as escaped in JSON: a longer one is dropped, never cut, since a cut path names another file. */
+/**
+ * The longest path a line keeps, in bytes of UTF-8 as escaped in JSON: a longer one is dropped,
+ * never cut, since a cut path names another file. It is a room in the line, the same on every
+ * system (Linux's `PATH_MAX`), so not this system's limit on a path (`core/work/trace-events.ts`).
+ */
 const PATH_ROOM = 4096;
 
 /** The bytes `text` takes inside a JSON string, quotes left out. */

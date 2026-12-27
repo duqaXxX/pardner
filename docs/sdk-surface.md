@@ -144,6 +144,17 @@ no check covers them here.
   events, `user_message_uuids` on `status`, `logical_parent_uuid` on `compact_boundary`, and more).
 - `command_lifecycle` is in no declaration of `sdk.d.ts`: the queue of a prompt sent while a turn runs. The translator's `commandLifecycle` reads a `started` and its `wakeup_source`, which marks a scheduled task's run (measured 2026-11-13), and gives `scheduled_run_started` for it; its other states give no event. `ClaudeSession.#readCommand` reads it to end the hidden model command and the rename (rows above)
 - The state `"cancelled"` is named only in comments of `sdk.d.ts` 0.3.301, never in a declaration and in no recording, so its row is `measured` only in the sense that no declaration names it. The comment of `cancel_queued` says each uuid-stamped command it cancels "is closed with a terminal 'cancelled' lifecycle", and the same comment mentions "a command_lifecycle 'cancelled' frame"; `ClaudeSession.#readCommand` ends the hidden model command on the one that names its uuid
+- The rows of `SDKUserMessage.message.content[].content` are texts that Claude Code writes into a
+  Bash result that is not all the command printed. `sdk.d.ts` 0.3.356 declares none of them.
+  `<persisted-output>` opens the large result of a command that succeeded, and
+  `... [N characters truncated] ...` stands in the middle of a failed one's. Both were read off live
+  results of Claude Code 2.1.356 on 2026-12-27: a failed command that printed 18,893 characters
+  kept 10,000 of them, the line of its exit code included.
+  `<truncated-output>`, `[output truncated …]` and `[output omitted …]` are read in the program of
+  2.1.356, among the texts of the shell tool and of its output files. No result that holds one was
+  seen, so their rows are `measured` only in the sense that no declaration names them. The program
+  also holds `(output truncated on …)`, for a command run on another machine. The Bash tool's input
+  (`sdk-tools.d.ts` 0.3.356) has no field to ask for one, so the translator does not read it.
 - `ClaudeSession` names a process that ended by the start of the message of the plain `Error`
   the SDK throws, from its stream, its start or a request: `Claude Code process exited with code `,
   `Claude Code process terminated by signal ` and `Claude Code returned an error result: `. The package declares no class, field or

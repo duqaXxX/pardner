@@ -28,7 +28,7 @@ The sections of this page:
 | `@anthropic-ai/claude-agent-sdk` | `getSessionMessages` | function | turns.ts: turnsAfter, lastTurn | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `listSessions` | function | listing.ts: directorySessions | reference | P6 |
 | `@anthropic-ai/claude-agent-sdk` | `query` | function | session.ts: ClaudeSession.constructor | reference | none |
-| `@anthropic-ai/claude-agent-sdk` | `resolveSettings` | function | advisor.ts: advisorAvailable | reference | none |
+| `@anthropic-ai/claude-agent-sdk` | `resolveSettings` | function | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `tagSession` | function | backend.ts: ClaudeBackend.tagSession | reference | P31 |
 | `@anthropic-ai/claude-agent-sdk` | `tool` | function | daemon-tools.ts: daemonTools | reference | P49 |
 | `Query` | `applyFlagSettings` | method | session.ts: ClaudeSession.setEffort, ClaudeSession.setAdvisor | reference | none |
@@ -63,6 +63,10 @@ The sections of this page:
 | `Options` | `settings` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options.settings` | `disableAllHooks` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options.settings` | `advisorModel` | option | session.ts: ClaudeSession.#options | package | none |
+| `Options.settings` | `env` | option | shell-variables.ts: shellSettings | package | none |
+| `Options.settings` | `sandbox` | option | shell-variables.ts: shellSettings | package | none |
+| `Options.settings.sandbox` | `network` | option | shell-variables.ts: shellSettings | package | none |
+| `Options.settings.sandbox.network` | `allowUnixSockets` | option | shell-variables.ts: shellSettings | package | none |
 | `Options` | `strictMcpConfig` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `settingSources` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `stderr` | option | session.ts: ClaudeSession.#options | reference | none |
@@ -79,10 +83,11 @@ The sections of this page:
 | `PermissionUpdate` | `mode` | option | requests.ts: permissionResult | reference | none |
 | `PermissionUpdate` | `destination` | option | requests.ts: permissionResult | reference | none |
 | `Settings` | `effortLevel` | option | session.ts: ClaudeSession.setEffort | package | none |
-| `ResolvedSettings` | `effective` | field | advisor.ts: advisorAvailable | reference | none |
+| `ResolvedSettings` | `effective` | field | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | reference | none |
+| `ResolvedSettings` | `sources` | field | shell-variables.ts: shellSettings | package | none |
 | `Settings` | `advisorModel` | option | session.ts: ClaudeSession.setAdvisor | package | none |
 | `Settings.advisorModel` | `"off"` | value | advisor.ts: advisorOverlay | measured | P50 |
-| `Settings` | `env` | field | advisor.ts: advisorAvailable | package | none |
+| `Settings` | `env` | field | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | package | none |
 | `forkSession` | `dir` | option | backend.ts: ClaudeBackend.forkSession | reference | none |
 | `forkSession` | `title` | option | backend.ts: ClaudeBackend.forkSession | reference | none |
 | `forkSession` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | none |
@@ -101,14 +106,15 @@ The sections of this page:
 | `listSessions` | `dir` | option | listing.ts: directorySessions | reference | none |
 | `listSessions` | `includeWorktrees` | option | listing.ts: directorySessions | reference | none |
 | `listSessions` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | P29 |
-| `resolveSettings` | `cwd` | option | advisor.ts: advisorAvailable | reference | none |
-| `resolveSettings` | `settingSources` | option | advisor.ts: advisorAvailable | reference | none |
+| `resolveSettings` | `cwd` | option | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | reference | none |
+| `resolveSettings` | `settingSources` | option | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | reference | none |
 | `resolveSettings` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | none |
 | `tagSession` | `dir` | option | backend.ts: ClaudeBackend.tagSession | reference | P31 |
 | `tagSession` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | P31 |
 | `BaseHookInput` | `cwd` | field | hooks.ts: folderChanged | reference | P14 |
 | `BaseHookInput` | `effort` | field | hooks.ts: stopHookEvents | reference | none |
 | `BaseHookInput.effort` | `level` | field | hooks.ts: stopHookEvents | package | none |
+| `BaseHookInput` | `agent_id` | field | hooks.ts: folderChanged | reference | none |
 | `PostModelSwitchHookInput` | `to_model` | field | hooks.ts: postModelSwitchHookEvents | reference | P26 |
 | `SessionCronSummary` | `prompt` | field | hooks.ts: scheduledJob | package | none |
 | `SessionCronSummary` | `recurring` | field | hooks.ts: scheduledJob | package | none |

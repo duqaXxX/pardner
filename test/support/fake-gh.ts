@@ -6,7 +6,7 @@
  * recorded with its argv, its working folder, its stdin and the variables the tests look at.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { tempDirSync } from "./temp.ts";
@@ -26,6 +26,8 @@ export interface Behavior {
   skipStdin?: boolean;
   /** Milliseconds between the call being recorded and its answer, so a test can hold one run open while another ends. */
   delay?: number;
+  /** What its calls after the first get, one each in their order; the last one goes on. */
+  next?: Behavior[];
 }
 
 /** One call of the fake. */
@@ -41,7 +43,15 @@ const fs = require("node:fs");
 const dir = ${JSON.stringify(dir)};
 const args = process.argv.slice(2);
 const behaviors = JSON.parse(fs.readFileSync(dir + "/behavior.json", "utf8"));
-const b = behaviors[args.slice(0, 2).join(" ")] ?? behaviors[args[0]] ?? behaviors["*"] ?? {};
+const first = behaviors[args.slice(0, 2).join(" ")] ?? behaviors[args[0]] ?? behaviors["*"] ?? {};
+let b = first;
+if (first.next) {
+  // The calls behave as one after another: a test that sets this runs none side by side.
+  const file = dir + "/count";
+  const count = fs.existsSync(file) ? Number(fs.readFileSync(file, "utf8")) : 0;
+  fs.writeFileSync(file, String(count + 1));
+  if (count > 0) b = first.next[Math.min(count, first.next.length) - 1];
+}
 const finish = (stdin) => {
   const names = ["GH_REPO", "GIT_DIR", "GH_PROMPT_DISABLED"];
   const env = Object.fromEntries(names.map((n) => [n, process.env[n] ?? null]));
@@ -99,6 +109,7 @@ export function fakeGh(t: TestContext, behaviors: Record<string, Behavior> = {})
   const fake: FakeGh = {
     dir,
     behave(next) {
+      rmSync(join(dir, "count"), { force: true });
       writeFileSync(join(dir, "behavior.json"), JSON.stringify(next));
     },
     calls() {

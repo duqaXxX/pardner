@@ -17,6 +17,8 @@ const STOP = sdkJson("stop-hook") as JsonObject;
 // Written to the shape of `StopHookInput.session_crons` in `sdk.d.ts` 0.3.304: one `/loop 1m` job.
 const STOP_WITH_JOB = sdkJson("stop-hook-session-crons") as JsonObject;
 const POST_TOOL_USE = sdkJson("post-tool-use-hook") as JsonObject;
+// The shape of an input recorded on 2026-12-26 (SDK 0.3.356), its ids and paths replaced.
+const SUBAGENT_TOOL_USE = sdkJson("post-tool-use-subagent-hook") as JsonObject;
 const MODEL_SWITCH = sdkJson("post-model-switch-hook") as JsonObject;
 const PROJECT = "/home/dev/project";
 
@@ -94,6 +96,10 @@ test("a PostToolUse hook's effort is not an observation", () => {
   assert.deepEqual(postToolUseHookEvents(withEffort), [
     { type: "folder_changed", folder: PROJECT },
   ]);
+});
+
+test("a subagent's tool moves no folder: its own is not the session's", () => {
+  assert.deepEqual(postToolUseHookEvents(SUBAGENT_TOOL_USE), []);
 });
 
 test("a hook input that names no folder moves none", () => {

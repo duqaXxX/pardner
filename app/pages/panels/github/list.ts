@@ -10,6 +10,7 @@ import { isKept } from "../../shared/markdown/links.ts";
 import { shown } from "../../shared/markdown/marks.ts";
 import { cutLabel } from "../../shared/menu-label.ts";
 import { dateTime, type Region } from "../../shared/reading/naming.ts";
+import { cutSha } from "../../shared/text.ts";
 import { ageWords } from "../column/words.ts";
 
 export const words = text(Number.MAX_SAFE_INTEGER);
@@ -209,11 +210,18 @@ export function githubDate(iso: string): number | undefined {
 /** A state of a pull request or an issue, drawn as a pill; `spoken` is what a screen reader says when the text alone would be misread. */
 export interface GithubPill {
   readonly text: string;
-  readonly tone: "good" | "bad" | "pending" | "neutral";
+  readonly tone: "good" | "bad" | "pending" | "neutral" | "merged";
   readonly spoken?: string;
   /** A label's colour on GitHub, six hex digits without `#`. */
   readonly color?: string;
 }
+
+/** `1 file`, `2 files`: a count with its noun. */
+export const counted = (count: number, one: string): string =>
+  `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/** A commit's hash as it is shown, cut to its first seven characters. */
+export const shortSha = (sha: string): string => shown(cutSha(sha));
 
 const DIGITS = /^[0-9]+$/;
 
@@ -250,7 +258,11 @@ const REVIEWS: Readonly<Record<string, GithubPill>> = {
 };
 
 /** The pills of a pull request: the checks, the review and the draft. A state the bot or gh adds later has none. */
-export function pullPills({ checks, reviewDecision, isDraft }: GithubPull): GithubPill[] {
+export function pullPills({
+  checks,
+  reviewDecision,
+  isDraft,
+}: Pick<GithubPull, "checks" | "reviewDecision" | "isDraft">): GithubPill[] {
   const pills: GithubPill[] = [];
   const checked = checksPill(checks);
   if (checked) pills.push(checked);

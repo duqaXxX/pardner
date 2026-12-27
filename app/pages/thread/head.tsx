@@ -1,20 +1,23 @@
 /**
  * The thread panel's head (#618, decision 14), in two rows. The first has the session's title, the tag of its status and the buttons:
- * the thread's search, its note, the session details, the views of the main window's column, the `…` menu of the thread (`Status`,
+ * the thread's search, its note, the session details, the views of the main window's column, its Git view, the `…` menu of the thread (`Status`,
  * `Detach` in the main window, `Attach` in the thread's own, the deletion where it is offered), popped through the host, and the button
  * that closes it (a thread's own window has none). Where the first row has no room, `Go to` and the tag take a line of their own under
  * it. The second has the session's data. The title and the line are the bot's text: they
  * reach the page as React children and attribute values.
  */
 import { Activity, type KeyboardEventHandler, type ReactNode, useSyncExternalStore } from "react";
+import type { WorkDone } from "../../../src/protocol/work-done.ts";
 import type { Attention, HostApi, MenuItem, Work } from "../../host-interface.ts";
+import { checksDot, gitAccount } from "../panels/git/content.ts";
 import { Button } from "../shared/components/button.tsx";
 import { CloseButton } from "../shared/components/close-button.tsx";
+import { Dot } from "../shared/components/dot.tsx";
 import { Terms } from "../shared/components/terms.tsx";
 import { ThreadSign } from "../shared/components/thread-sign.tsx";
 import type { Ask } from "../shared/deletion/ask.ts";
 import { offerForThread } from "../shared/deletion/offer.ts";
-import { Ellipsis, Info, Search } from "../shared/icons.tsx";
+import { Ellipsis, GitPanel, Info, Search } from "../shared/icons.tsx";
 import { usePopoverNames } from "../shared/popover-names.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { shownSessionTitle } from "../shared/reading/naming.ts";
@@ -221,6 +224,37 @@ export function threadMenu({
   };
 }
 
+/**
+ * The Git view's icon, with the dot of the checks of the thread's own change requests. Its name says the whole account in words, since a
+ * colour alone says it to nobody who cannot see it.
+ */
+function GitButton({
+  done,
+  shown,
+  onToggle,
+}: {
+  done: WorkDone | undefined;
+  shown: boolean;
+  onToggle(): void;
+}) {
+  const account = gitAccount(done);
+  const dot = checksDot(done);
+  return (
+    <Button
+      kind="icon"
+      aria-label={account}
+      title={account}
+      aria-pressed={shown}
+      data-view="git"
+      data-checks={dot}
+      onClick={onToggle}
+    >
+      <GitPanel size={16} stroke={1.5} />
+      {dot && <Dot />}
+    </Button>
+  );
+}
+
 /** The head of the column of one thread: its title, its note, its actions, close, and the session's data when the bot sent them. */
 export function ThreadHead({
   store,
@@ -234,6 +268,7 @@ export function ThreadHead({
   onDetach,
   onAttach,
   views,
+  git,
   covered = false,
   search,
   caption,
@@ -265,6 +300,8 @@ export function ThreadHead({
   onAttach?: (() => void) | undefined;
   /** The icons of the column's other views: the main window's column alone has them. */
   views?: ReactNode;
+  /** The thread's Git view (code host design 6.1): whether it stands in the thread's place, and the press of its icon, after `views`. */
+  git?: { shown: boolean; onToggle(): void } | undefined;
   /** Another view stands in the thread's place: the head then says of the thread, never of an agent shown under it. */
   covered?: boolean;
   /** The thread's own search (design 2.6): its magnifier stands before the other actions, pressed while the search's row is open. */
@@ -281,7 +318,7 @@ export function ThreadHead({
   grip?: ReactNode;
   /** While an agent is shown in the thread's place: its title and data line, drawn in place of the thread's title and session line. */
   agent?: { title: ReactNode; data: ReactNode } | undefined;
-  /** Takes a key from what holds the focus in the head: the panel's Escape out of a shown agent. */
+  /** Takes a key from what holds the focus in the head: the panel's Escape out of a shown agent or the Git view. */
   onKeyDown?: KeyboardEventHandler | undefined;
 }) {
   const held = () => store.snapshot().reading.channels.get(channel)?.threads.get(key);
@@ -315,8 +352,9 @@ export function ThreadHead({
   const kept = (content: ReactNode) =>
     agent && <Activity mode={covered ? "hidden" : "visible"}>{content}</Activity>;
   return (
+    // While Escape has somewhere to go back to from the Git view, a click on the head's blank space leaves the focus in the panel.
     // biome-ignore lint/a11y/noStaticElementInteractions: it takes Escape from what holds the focus inside it
-    <div className="pd-thread-head" onKeyDown={onKeyDown}>
+    <div className="pd-thread-head" onKeyDown={onKeyDown} tabIndex={git?.shown ? -1 : undefined}>
       <TitleRow
         places={
           <>
@@ -349,7 +387,12 @@ export function ThreadHead({
                 folder={sessionFolder(thread.session)}
               />
             </span>
-            {views && <span className="pd-head-group">{views}</span>}
+            {(views || git) && (
+              <span className="pd-head-group">
+                {views}
+                {git && <GitButton done={thread.done} {...git} />}
+              </span>
+            )}
             <span className="pd-head-group">
               {menu().items.length > 0 && (
                 <Button

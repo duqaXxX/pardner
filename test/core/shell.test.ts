@@ -7,6 +7,7 @@ import { monotonicClock } from "../../src/clock.ts";
 import {
   Kept,
   OUTPUT_LIMIT,
+  printedBy,
   runShell,
   SHOWN_CHARACTERS,
   SHOWN_LINES,
@@ -195,6 +196,32 @@ test("a long output shows its last lines and says how many are left out", () => 
   assert.ok(head.includes(`… ${100 - SHOWN_LINES} lines above not shown\nline 61\n`), head);
   assert.ok(head.endsWith("line 100\n```"));
   assert.ok(!head.includes("line 60\n"));
+});
+
+test("stderr starts on a line of its own", () => {
+  const run = { ...ENDED, stdout: "up to date", stderr: "X refused\n", lines: 1 };
+  assert.equal(printedBy(run), "up to date\nX refused\n");
+  assert.equal(
+    shellHead(run),
+    "✓ exit 0 · 0.1 s\n```\n$ git status --short\nup to date\nX refused\n```",
+  );
+  assert.equal(printedBy({ ...run, stdout: "a\n" }), "a\nX refused\n");
+  assert.equal(printedBy({ ...run, stdout: "" }), "X refused\n");
+  assert.equal(printedBy({ ...run, stderr: "" }), "up to date");
+});
+
+test("the added break is counted among the lines left out", () => {
+  const stdout = Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join("\n");
+  const head = shellHead({ ...ENDED, stdout, stderr: "last", lines: 99 });
+  assert.ok(head.includes(`… ${101 - SHOWN_LINES} lines above not shown\nline 62\n`), head);
+});
+
+test("a run whose output was cut says so", POSIX_ONLY, async (t) => {
+  const dir = folder(t);
+  const long = `head -c ${OUTPUT_LIMIT + 1} /dev/zero | tr '\\0' a`;
+  assert.equal((await runShell(long, options(dir))).cut, true);
+  assert.equal((await runShell(`{ ${long}; } >&2`, options(dir))).cut, true);
+  assert.equal((await runShell("echo short; echo too >&2", options(dir))).cut, undefined);
 });
 
 test("a command with any number of runs of backticks is still fenced", () => {

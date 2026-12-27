@@ -7,6 +7,11 @@
   min-height: 0;
 }
 
+/* While the Git view shows, a click on blank space leaves the focus here, whose Escape goes back: nothing to see focused. */
+.pd-thread-body:focus {
+  outline: none;
+}
+
 /* The thread under another view of the column keeps its layout, and so its scroll. */
 .pd-thread-body[inert] {
   visibility: hidden;

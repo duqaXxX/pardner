@@ -269,6 +269,7 @@ interface Variant {
   readonly gates: Gates;
   readonly faults: Faults;
   readonly hosts: readonly CodeHost[];
+  readonly stateDir: string | undefined;
 }
 
 /** What a test makes the chat refuse from now on, by setting a flag. */
@@ -419,6 +420,8 @@ export interface WorldOptions {
   readonly agent?: AgentBackend;
   /** The code hosts: GitHub by default. */
   readonly hosts?: readonly CodeHost[];
+  /** The daemon's state directory, short enough for a socket's path: threads are then marked. */
+  readonly stateDir?: string;
   /** The chat takes the bot's state: the calls of its sink are in `chat.botStates`. */
   readonly botState?: boolean;
   /** The chat names a thread's origins and takes cut work up again. */
@@ -585,7 +588,9 @@ export class MessagesWorld {
     this.sessions = new SessionManager({
       chat: this.provider,
       agent,
+      hosts: how.hosts,
       state: this.state,
+      ...(how.stateDir !== undefined && { stateDir: how.stateDir }),
       approvals,
       holds,
       login: this.login,
@@ -686,6 +691,7 @@ export class MessagesWorld {
         gates: options.gates ?? {},
         faults: { channelNotice: false },
         hosts: options.hosts ?? HOSTS,
+        stateDir: options.stateDir,
       },
       options.host,
     );

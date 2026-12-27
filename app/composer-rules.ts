@@ -17,7 +17,7 @@ import {
   type TickedSource,
 } from "./host-interface.ts";
 import { showHidden } from "./pages/shared/markdown/marks.ts";
-import { LINE_END } from "./pages/shared/text.ts";
+import { cutSha, LINE_END } from "./pages/shared/text.ts";
 
 const MIB = 1024 * 1024;
 
@@ -245,7 +245,7 @@ export function referenceName(item: TickedItem): string {
     case "issue":
       return `Issue #${item.number}`;
     case "commit":
-      return item.sha.slice(0, 7);
+      return cutSha(item.sha);
   }
 }
 
@@ -275,7 +275,7 @@ function titled(head: string, title: string): string {
 /** The line a pull request, an issue or a commit adds; a file joins the `Files:` line instead. */
 function itemLine(item: Exclude<TickedItem, { is: "path" }>): string {
   if (item.is === "commit") {
-    const head = `Commit ${item.sha.slice(0, 7)}`;
+    const head = `Commit ${cutSha(item.sha)}`;
     if (item.in === undefined) return titled(head, item.subject);
     // The session runs in the bound folder: the line says which subfolder's commit it is.
     const at = titled(`${head} in`, item.in);
