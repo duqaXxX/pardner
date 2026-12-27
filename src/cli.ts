@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, extname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
@@ -51,6 +51,7 @@ import {
   type ServiceAction,
   type ServiceManager,
 } from "./host/service/seam.ts";
+import { sibling } from "./sibling.ts";
 import { errorCode, joined } from "./values.ts";
 import { changelogOf, installedVersion } from "./version.ts";
 
@@ -260,8 +261,7 @@ export interface Host {
  * `relay/main.js` from `dist/`, so the sources and an installed copy behave alike.
  */
 function relayEntry(): string {
-  const here = fileURLToPath(import.meta.url);
-  return realpathSync(join(dirname(here), "relay", `main${extname(here)}`));
+  return realpathSync(fileURLToPath(sibling(import.meta.url, "relay/main")));
 }
 
 /** The commands the agents in `agents` declare. */

@@ -37,7 +37,7 @@ export function useColumn({
   at,
   panel,
   covered,
-  agentShown,
+  away,
 }: {
   shell: Shell;
   search: MainSearch;
@@ -58,8 +58,8 @@ export function useColumn({
   panel: OpenPanel | undefined;
   /** A card is over the window. */
   covered: boolean;
-  /** The column's thread gives its place to an agent. */
-  agentShown: boolean;
+  /** The column's thread gives its place to an agent or to its Git view. */
+  away: boolean;
 }) {
   const { results, field } = search;
   // The key alone is read here: a streamed part renders the conversation, not the whole window.
@@ -131,7 +131,7 @@ export function useColumn({
   const show = (side: Side) =>
     thread.show(side === "thread" || at === undefined ? undefined : { is: side, channel: at });
   const columnShown = drawsThread(column, covered);
-  const onScreen = columnShown && !agentShown;
+  const onScreen = columnShown && !away;
   const placed = at === undefined || open === undefined ? undefined : placeKey(at, open);
   return {
     open,

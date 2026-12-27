@@ -116,6 +116,7 @@ export class AskingWorld {
     this.sessions = new SessionManager({
       chat: this.provider,
       agent,
+      hosts: [],
       state: this.state,
       approvals: this.approvals,
       holds: this.holds,

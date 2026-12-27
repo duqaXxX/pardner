@@ -96,6 +96,7 @@ import { StateError, type StateModules, StateStore } from "./core/state.ts";
 import { namesOf } from "./core/texts.ts";
 import { declaredUsage, UsageCache } from "./core/turn-end.ts";
 import { checkEvery, UPDATE_CHECK_SECONDS, UPDATE_RETRY_SECONDS, Updates } from "./core/updates.ts";
+import { isThreadScript } from "./core/work/marks.ts";
 import { getLogger } from "./log.ts";
 import { REGISTRY, type Registry } from "./registry.ts";
 import { realMachine, type UpdateMachine, updatesHost } from "./updates-host.ts";
@@ -416,12 +417,21 @@ export async function run(options: RunOptions = {}): Promise<number> {
   const environment = options.environment ?? process.env;
   if (instance.name === null) delete environment[INSTANCE_VARIABLE];
   else environment[INSTANCE_VARIABLE] = instance.name;
+  const registry = options.registry ?? REGISTRY;
+  // A bot started from a thread's shell carries that thread's mark: its own git is not the thread's,
+  // and its sessions' shells must not run that thread's script, which names its socket.
+  for (const name of Object.keys(environment)) {
+    if (name.startsWith("GIT_TRACE2")) delete environment[name];
+  }
+  for (const { scriptVariable } of Object.values(registry.agents)) {
+    if (scriptVariable === undefined) continue;
+    if (isThreadScript(environment[scriptVariable] ?? "", home)) delete environment[scriptVariable];
+  }
   // Wall time for what is dated (a reply's turn-end message, the hour of an update check), the
   // monotonic clock for what is paced.
   const wall = options.clock ?? systemClock;
   const steady = options.clock ?? monotonicClock;
 
-  const registry = options.registry ?? REGISTRY;
   privateConfigDir(configDir, (line) => logger.info(line));
   const config = loadConfig(registry, configDir);
   const lock = await singleInstance(configDir);
@@ -490,7 +500,9 @@ export async function run(options: RunOptions = {}): Promise<number> {
     const sessions = new SessionManager({
       chat,
       agent: backend,
+      hosts: registry.codeHosts,
       state,
+      stateDir: configDir,
       approvals,
       holds,
       login,

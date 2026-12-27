@@ -3,9 +3,10 @@ import { spawn } from "node:child_process";
 import type { AgentAccount, AgentBackend, ModelTokens, Repository } from "../agent/seam.ts";
 import type { TurnEndFields, UsageLimit } from "../chat/seam.ts";
 import { getLogger } from "../log.ts";
-import { formatFixed, formatUntil, strip } from "../text.ts";
+import { formatFixed, formatUntil } from "../text.ts";
 import { errorName } from "../values.ts";
 import { cancellable } from "./sessions/tasks.ts";
+import { currentBranch } from "./work/git.ts";
 
 export const logger = getLogger("pardner.core.turn-end");
 
@@ -22,12 +23,25 @@ const resetToCome = (limit: UsageLimit, now: number): boolean =>
   limit.resetsAt !== null && limit.resetsAt > now;
 // For every git call of one turn-end message together: the reply waits for it.
 export const GIT_TIMEOUT = 5_000;
+/** Seconds that each repository's checks, its panel's runs of git and of the host's program, and each run of git for a thread's register have. */
+export const RUN_SECONDS = 20;
 // ` 2 files changed, 42 insertions(+), 10 deletions(-)`, as every --shortstat writes it, git 2.54
 // (2026-09-27).
 const SHORTSTAT_INSERTIONS = /(\d+) insertions?\(\+\)/;
 const SHORTSTAT_DELETIONS = /(\d+) deletions?\(-\)/;
 // Variables of an outer git (a hook) that would send ours elsewhere.
 const GIT_REDIRECTS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+/**
+ * For a run that must contact no remote: a partial clone fetches no missing object (the variable of
+ * `--no-lazy-fetch`), and no transport is allowed, so that a git older than the first runs no
+ * program the repository's configuration names for one either (git(1), `GIT_ALLOW_PROTOCOL`).
+ * The panel's commit passes the option instead (`panelCommit`): an older git refuses it, and the
+ * commit reads as unread.
+ */
+export const NO_FETCH: Readonly<Record<string, string>> = {
+  GIT_NO_LAZY_FETCH: "1",
+  GIT_ALLOW_PROTOCOL: "",
+};
 
 /**
  * The account's limits, with the account they were read for; a limit the account does not have,
@@ -302,8 +316,9 @@ export async function runGit(
   args: readonly string[],
   signal?: AbortSignal,
   maxBytes?: number,
+  variables?: Readonly<Record<string, string>>,
 ): Promise<string | null> {
-  const read = await readGit(repository, args, signal, maxBytes);
+  const read = await readGit(repository, args, signal, maxBytes, variables);
   return read !== null && (read.code === 0 || read.capped) ? read.text : null;
 }
 
@@ -317,11 +332,12 @@ export function readGit(
   args: readonly string[],
   signal?: AbortSignal,
   maxBytes?: number,
+  variables?: Readonly<Record<string, string>>,
 ): Promise<GitRead | null> {
   if (repository.gitDir === null) {
     return Promise.resolve(null);
   }
-  const env = { ...process.env };
+  const env = { ...process.env, ...variables };
   for (const name of GIT_REDIRECTS) {
     delete env[name];
   }
@@ -491,8 +507,7 @@ export async function gitReading(
     if (found === null || found.gitDir === null) {
       return { state: [null, null], untrusted: null };
     }
-    const out = await runGit(found, ["branch", "--show-current"], signal);
-    branch = out ? strip(out) || null : null;
+    branch = await currentBranch((args) => runGit(found, args, signal));
     if (!found.insideGitDir) {
       changes = await changesOf(found, signal);
     }

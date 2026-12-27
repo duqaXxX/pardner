@@ -121,8 +121,8 @@ The functions of this page:
 
 - The head has two rows. The first holds the session's title on one line, once the bot has sent one, cut to fit
   and whole in its tooltip, then buttons named by their tooltips: the tag of a status but `Active`, the magnifier of
-  [the thread's search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel), the pencil of [the note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread), `Session details`, in the main
-  window's column the icons of [Files](desktop-files.md) and [GitHub](desktop-github.md), `…` and close. A row with
+  [the thread's search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel), the pencil of [the note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread), `Session details`, the icons of
+  [Files](desktop-files.md) and [GitHub](desktop-github.md) (main window only) and of [Git](desktop-thread-git.md), `…`, close. A row with
   no room puts the tag and the board's `Go to` below it.
 - `…` (`Thread actions`) offers, for a session, `Status`,
   then [`Detach`](#the-electron-app-gives-a-thread-a-window-of-its-own) and, when a device of the person wrote the

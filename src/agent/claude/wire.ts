@@ -5,13 +5,11 @@
  * value is narrowed where it is read.
  */
 
+/** `value` when it is a string, else null. */
+export { stringOrNull as string } from "../../values.ts";
+
 /** A JSON object off the wire, its values still unread. */
 export type WireRecord = Readonly<Record<string, unknown>>;
-
-/** `value` when it is a string, else null. */
-export function string(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
 
 /** `value` when it is a string that says something, else null. */
 export function words(value: unknown): string | null {

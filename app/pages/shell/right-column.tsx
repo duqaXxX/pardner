@@ -33,7 +33,7 @@ export function RightColumn({
   onGoTo,
   onUse,
   target,
-  onAgent,
+  onAway,
   beside,
   mainPanelOf,
   panels,
@@ -55,7 +55,7 @@ export function RightColumn({
   onGoTo(thread: ThreadChoice): void;
   onUse: ComponentProps<typeof SideColumn>["onUse"];
   target: ComponentProps<typeof ThreadPanel>["target"];
-  onAgent: ComponentProps<typeof ThreadPanel>["onAgent"];
+  onAway: ComponentProps<typeof ThreadPanel>["onAway"];
   /** The thread beside the viewer's file, whose composer stands there. */
   beside: ReturnType<typeof useOverlays>["beside"];
   mainPanelOf: MainPanelOf;
@@ -113,7 +113,9 @@ export function RightColumn({
             key={`${at}${open}`}
             {...mainPanelOf({ channel: at, thread: open })}
             live={columnShown}
-            onAgent={onAgent}
+            onAway={onAway}
+            gitCards={panels.github}
+            onShow={() => show("thread")}
             views={views}
             covered={covering !== "thread"}
             target={target}

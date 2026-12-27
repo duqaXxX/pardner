@@ -10,6 +10,7 @@ module that breaks it fails only in use.
 
 | Subject | Rule | Checked by `test/conformance/agent.ts` |
 |---|---|---|
+| A thread's variables | `StartOptions.shellVariables` goes to the session's shell commands, the background ones and the subagents' included, and to no other process of the agent's; a sandbox around them lets them connect to `socket`. Without it the thread's register records no commit | Not checked |
 | A tool the terminal words | `AgentBackend.tools` names, by the agent's own tool names, the tools the terminal shows in words or a preview, and the input keys a call is titled, timed and given its file by. [More](#a-tool-the-terminal-words) | not checked: the plain agent (`PLAIN_TOOLS`) and `test/core/reply/vocabulary.test.ts` prove the core draws a vocabulary of another agent |
 | A command | The owner types `/name args`. [More](#a-command) | `a command's output arrives whole, once, and uses no model`; nothing checks the text that arrives as typed |
 | The effort | `effort_observed` and `effort_changed` come before the `turn_ended` of their turn: `ThreadSession.showTurnEndIfEnded` builds the turn-end message once the session has ended, from what it has by then. Null is the agent's default | Not checked: only that a level is one of `Capabilities.effortLevels` |

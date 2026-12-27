@@ -136,6 +136,25 @@ test("a variable the daemon hands over by lookup alone reaches the session", LIM
   await backend.close();
 });
 
+test("a marked thread's session has its script and its socket in the overlay", LIMIT, async () => {
+  const sdk = new FakeSdk();
+  const resolveSettings = async () => ({ effective: {}, sources: [] });
+  const backend = new ClaudeBackend({ query: sdk.query, home, resolveSettings });
+  const shellVariables = {
+    values: { GIT_TRACE2_EVENT: "af_unix:stream:/tmp/a.sock" },
+    socket: "/tmp/a.sock",
+    script: join(tmp, "thread.sh"),
+  };
+  await (await backend.start({ ...START, shellVariables, advisor: null }, NO_REQUESTS)).close();
+  assert.deepEqual(sdk.only.options.settings, {
+    env: { CLAUDE_ENV_FILE: shellVariables.script },
+    sandbox: { network: { allowUnixSockets: [shellVariables.socket] } },
+    advisorModel: "off",
+  });
+  // The variables are the shell's alone: the process and its own git carry none.
+  assert.equal(sdk.only.options.env?.GIT_TRACE2_EVENT, undefined);
+});
+
 const DEFAULT_TERMINAL = "cd {directory} && claude --resume {session}";
 
 test("the terminal line is today's for a back end with no config dir of its own", () => {

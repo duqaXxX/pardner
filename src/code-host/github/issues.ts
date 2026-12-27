@@ -13,36 +13,23 @@ import {
   type IssueTemplates,
   type Outcome,
   type Place,
+  placeText,
 } from "../seam.ts";
 import { buildBody } from "./issue-body.ts";
 import { type Folder, offered, readFolder, TEMPLATE_QUERY } from "./issue-templates.ts";
 import { object, text } from "./read.ts";
-import { answerOf, exit, failure, ghIn, listed, refused } from "./run.ts";
-import { partsOf, targetOf } from "./target.ts";
+import { answerOf, exit, failure, ghIn, graphqlIn, listed, refused } from "./run.ts";
+import { addressIn, partsOf } from "./target.ts";
 import * as texts from "./texts.ts";
 
-// The address `gh issue create` prints last: the host, owner, name and the issue's number.
-const ISSUE_URL = /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/issues\/(\d+)$/;
 /** The most labels a repository's list asks gh for (`gh label list --limit`). */
 const LABEL_LIMIT = 1000;
 
 /** The templates of the repository, from the default branch, in one gh run. Nothing of the files is logged. */
 async function templatesOf(place: Place, run: HostRun): Promise<Outcome<Folder>> {
-  // Both were checked by `recognise`; `-f` keeps a raw string.
-  const { owner, name } = partsOf(place);
-  const answer = answerOf(
-    await ghIn(run, [
-      "api",
-      "graphql",
-      "-f",
-      `owner=${owner}`,
-      "-f",
-      `name=${name}`,
-      "-f",
-      `query=${TEMPLATE_QUERY}`,
-    ]),
-    run,
-  );
+  // Both were checked by `recognise`.
+  const { host, owner, name } = partsOf(place);
+  const answer = answerOf(await graphqlIn(run, host, { owner, name }, TEMPLATE_QUERY), run);
   if ("failed" in answer) return answer;
   const folder = readFolder(answer.ok);
   return folder === undefined ? refused(texts.GITHUB_RUN_UNREADABLE) : { ok: folder };
@@ -63,7 +50,7 @@ async function existingLabels(
   if (wanted.length === 0) return { ok: [] };
   const found = await listed(
     run,
-    ["label", "list", "--repo", targetOf(place), "--limit", String(LABEL_LIMIT), "--json", "name"],
+    ["label", "list", "--repo", placeText(place), "--limit", String(LABEL_LIMIT), "--json", "name"],
     (row) => text(object(row).name),
   );
   if ("failed" in found) return refused(texts.ISSUE_LABELS_FAILED);
@@ -118,7 +105,7 @@ export async function createIssue(
       "issue",
       "create",
       "--repo",
-      targetOf(place),
+      placeText(place),
       "--title",
       draft.title,
       ...labels.flatMap((label) => ["--label", label]),
@@ -139,8 +126,9 @@ export async function createIssue(
     return other.failed === "too-large" ? { unconfirmed: true } : other;
   }
   const last = result.stdout.trimEnd().split("\n").at(-1)?.trim() ?? "";
-  const number = ISSUE_URL.exec(last)?.[1];
-  return number === undefined
+  // `gh issue create` prints the issue's address last.
+  const made = addressIn(last, place);
+  return made?.kind !== "issue" || made.comment
     ? { unconfirmed: true }
-    : { ok: { place, kind: "issue", number: Number(number), url: last } };
+    : { ok: { place, kind: "issue", number: made.number, url: last } };
 }

@@ -253,6 +253,16 @@ function resultImages(content: unknown): CallImage[] {
   return images;
 }
 
+// What a result that is not all a command printed holds (Claude Code 2.1.356). Its start, where the
+// result was too large for the model and stands as a preview, saved to a file or not; or a line of
+// its own, where the middle was cut out, or the end left off by the shell tool or its output file.
+const PREVIEW = /^(?:<persisted-output>|<truncated-output>)\n/;
+const CUT =
+  /^(?:\.\.\. \[\d+ characters truncated\] \.\.\.|(?:\.\.\. )?\[output truncated[^\]\n]*\]|\[output omitted[^\]\n]*\])$/m;
+
+/** Whether `output`, a call's result, says that it is not all the call printed. */
+const isCut = (output: string): boolean => PREVIEW.test(output) || CUT.test(output);
+
 function callEnded(
   block: WireRecord,
   parentCallId: string | null,
@@ -263,12 +273,14 @@ function callEnded(
 ): SessionEvent[] {
   const callId = string(block.tool_use_id);
   if (callId === null) return [];
+  const output = resultText(block.content, isError);
   return [
     {
       type: "call_ended",
       callId,
       isError,
-      output: resultText(block.content, isError),
+      output,
+      ...(output !== null && isCut(output) && { cut: true as const }),
       images: resultImages(block.content),
       fileChange: change,
       model,

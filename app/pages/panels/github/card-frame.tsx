@@ -3,7 +3,7 @@
  * item's: the viewer's scrim, card, arrows and bar, with a title row, a body that starts at its top for each entry, and the card's keys.
  * The window under it is `inert`. A click on the scrim does nothing.
  */
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../shared/components/button.tsx";
 import { CloseButton } from "../../shared/components/close-button.tsx";
 import { useTextHost } from "../../shared/markdown/host.ts";
@@ -58,6 +58,15 @@ export function CardFrame({
   useEffect(() => {
     if (!card.current?.contains(document.activeElement)) card.current?.focus();
   }, [entry]);
+  // What had the focus as the card was opened takes it back as it closes: the window under the card was inert, which dropped it.
+  // Read as the card is first drawn, before the window is.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      if (document.activeElement === document.body && opener instanceof HTMLElement) opener.focus();
+    },
+    [opener],
+  );
   const close = `Close the ${noun}`;
   const host = useTextHost();
   return (

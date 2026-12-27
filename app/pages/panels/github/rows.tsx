@@ -9,7 +9,7 @@ import type { TickedItem } from "../../../host-interface.ts";
 import { Pill } from "../../shared/components/pill.tsx";
 import { Link } from "../../shared/markdown/inline.tsx";
 import { showHidden, shown } from "../../shared/markdown/marks.ts";
-import { address, type GithubCommit, type GithubPill } from "./list.ts";
+import { address, type GithubCommit, type GithubPill, shortSha } from "./list.ts";
 
 /** What a row's box reads and writes (`useTicks`). */
 export interface Ticks {
@@ -103,7 +103,7 @@ export function Numbered({ number, line, url }: { number: number; line: string; 
 /** The line of a commit: its short sha, then `line`, its author and day. */
 export const Hashed = ({ commit, line }: { commit: GithubCommit; line: string }) => (
   <p className="pd-github-line pd-one-line">
-    <span className="pd-github-sha">{shown(commit.sha.slice(0, 7))}</span>
+    <span className="pd-github-sha">{shortSha(commit.sha)}</span>
     {line}
   </p>
 );

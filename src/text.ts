@@ -314,3 +314,9 @@ export function fenced(text: string, language = ""): string {
   const fence = "`".repeat(Math.max(3, longest + 1));
   return `${fence}${language}\n${text}\n${fence}`;
 }
+
+/** `first`, then `second` on a line of its own: no break is added where either is empty or `first` ends with one. */
+export function onNewLine(first: string, second: string): string {
+  const apart = first === "" || second === "" || first.endsWith("\n");
+  return `${first}${apart ? "" : "\n"}${second}`;
+}

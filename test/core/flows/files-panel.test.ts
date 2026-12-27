@@ -27,7 +27,7 @@ import { WRITES_BUDGET } from "../../../src/core/flows/files-panel.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
 import { GIT_TIMEOUT } from "../../../src/core/turn-end.ts";
-import { remoteOf, repositoryName } from "../../../src/remote-url.ts";
+import { remoteOf, remotePlace, repositoryName } from "../../../src/remote-url.ts";
 import type { FakeClock } from "../../support/fake-clock.ts";
 import { addWorktree, commitAt, git, gitAt, gitInit } from "../../support/git-layouts.ts";
 import { ticked } from "../../support/memory-chat/marking.ts";
@@ -964,4 +964,27 @@ test("a remote's host is read with no credential and no port, and a local path h
   for (const url of ["/srv/git/name.git", "file:///srv/git/name.git", "name.git", "", "https://"]) {
     assert.equal(remoteOf(url), null, url);
   }
+});
+
+test("a remote helper's address is no place: what follows its name is its own, a command too", () => {
+  for (const url of [
+    "ext::sh -c 'run %S a/b'",
+    "ext::git-over-something",
+    "hg::https://forge.example/team/app",
+    "fd::7",
+    "2x+.-::team/app",
+  ]) {
+    assert.equal(remoteOf(url), null, url);
+    assert.equal(repositoryName(url), null, url);
+    assert.equal(remotePlace(url), null, url);
+  }
+  // A colon or two further on is no helper's.
+  assert.deepEqual(remotePlace("forge.example:team::app"), {
+    host: "forge.example",
+    path: "team::app",
+  });
+  assert.deepEqual(remotePlace("https://forge.example/team/app"), {
+    host: "forge.example",
+    path: "team/app",
+  });
 });

@@ -52,6 +52,12 @@ export function configDirOf(instance: Instance, home: string): string {
   return join(home, ".config", `pardner${suffix(instance)}`);
 }
 
+/** Whether `name` is that of the configuration folder of some instance, as `configDirOf` names it. */
+export function isConfigDirName(name: string): boolean {
+  if (name === "pardner") return true;
+  return name.startsWith("pardner-") && "name" in parseInstanceName(name.slice("pardner-".length));
+}
+
 /** The folder under `tmp` that holds the files a chat saves for the instance: `pardner[-<name>]`. */
 export function scratchDirOf(instance: Instance, tmp: string): string {
   return join(tmp, `pardner${suffix(instance)}`);

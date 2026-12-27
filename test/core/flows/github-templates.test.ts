@@ -90,7 +90,18 @@ test("the templates are one gh api graphql run in the channel's folder, the repo
     gh.calls().map((call) => [call.args, call.cwd]),
     [
       [
-        ["api", "graphql", "-f", "owner=alice", "-f", "name=demo", "-f", `query=${TEMPLATE_QUERY}`],
+        [
+          "api",
+          "graphql",
+          "--hostname",
+          "github.com",
+          "-f",
+          "owner=alice",
+          "-f",
+          "name=demo",
+          "-f",
+          `query=${TEMPLATE_QUERY}`,
+        ],
         realpathSync(work),
       ],
     ],
@@ -114,7 +125,7 @@ test("an owner named with digits, and a name with dots, reach gh as the strings 
   const { agent, work, inbound, about } = await githubWorld(t);
   trustedRepo(agent, work, "https://github.com/123/a.b-c.git");
   assert.equal(refused(await inbound.panelIssueTemplates?.(about)), null);
-  assert.deepEqual(gh.calls()[0]?.args.slice(2, 6), ["-f", "owner=123", "-f", "name=a.b-c"]);
+  assert.deepEqual(gh.calls()[0]?.args.slice(4, 8), ["-f", "owner=123", "-f", "name=a.b-c"]);
 });
 
 test("a repository with no templates folder, or no templates in it, is the blank form", async (t) => {

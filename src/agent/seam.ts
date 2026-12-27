@@ -467,6 +467,22 @@ export interface ForkSource {
   readonly at: string;
 }
 
+/**
+ * What the core needs the session's shell commands to get, the background ones and the
+ * subagents' included, and no other process of the agent's: the variables a thread's git reports
+ * with.
+ */
+export interface ShellVariables {
+  readonly values: Readonly<Record<string, string>>;
+  /** The Unix socket they name: an agent that sandboxes its commands must let them connect to it. */
+  readonly socket: string;
+  /**
+   * A path of the thread's own, in a folder open to the owner alone, for an agent that delivers
+   * variables by a script of a shell. Nothing is there until the agent writes it.
+   */
+  readonly script: string;
+}
+
 export interface StartOptions {
   readonly folder: string;
   /** The session to resume, or null for a new one. */
@@ -498,6 +514,8 @@ export interface StartOptions {
    * `setAdvisor` set, so the caller keeps it per thread and passes it at every start.
    */
   readonly advisor?: string | null;
+  /** Absent when the thread is not marked. */
+  readonly shellVariables?: ShellVariables;
 }
 
 /** A prompt of a session's conversation the owner can go back to (`AgentBackend.prompts`). */
@@ -556,6 +574,8 @@ export interface ShellRun {
   readonly stderr: string;
   /** The line breaks the command printed on both streams, those cut from them included. */
   readonly lines: number;
+  /** `stdout` or `stderr` is not all the command printed there. Absent when both are whole. */
+  readonly cut?: true;
   /** Null unless the command exited by itself. */
   readonly exitCode: number | null;
   /** The signal that ended a command the daemon did not end itself (`SIGKILL`), else null. */
@@ -869,6 +889,11 @@ export type SessionEvent =
       readonly isError: boolean;
       /** The result's text, as the agent wrote it; null when the result holds none. */
       readonly output: string | null;
+      /**
+       * `output` is not all the call printed: the agent cut it, or gave a preview of it. Absent
+       * when it is whole.
+       */
+      readonly cut?: true;
       /** The images the call's result holds, in order; empty when it holds none. */
       readonly images: readonly CallImage[];
       readonly fileChange: FileChange | null;
@@ -1586,6 +1611,12 @@ export interface AgentEntry {
    * folder, so a session's commands find it as the terminal's do. Absent, nothing is added.
    */
   readonly executable?: string;
+  /**
+   * The variable of the environment by which the module hands the agent a thread's script
+   * (`ShellVariables.script`): a daemon started from a thread's shell inherits it, and drops one
+   * that names such a script. Absent for a module that delivers the variables another way.
+   */
+  readonly scriptVariable?: string;
   build(context: AgentContext): AgentBackend;
   /**
    * What `pardner setup` asks the owner to write the module's variables into `.env`. Absent, the

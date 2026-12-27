@@ -142,6 +142,15 @@ const TABLE: Drawn[] = [
       "M4 5.4v5.2M12 10.6V6a2 2 0 0 0-2-2H8.6M10 2 8 4l2 2M2.5 3.9a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M2.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0",
     ),
   },
+  {
+    name: "GitPanel",
+    caps: "round",
+    shapes:
+      circle(4.5, 3.6, 1.7) +
+      circle(4.5, 12.4, 1.7) +
+      circle(11.5, 5.2, 1.7) +
+      d("M4.5 5.3v5.4M11.5 6.9c0 2.6-7 1.6-7 3.8"),
+  },
   composer("Warning", d("M8 2.2l6.2 11H1.8zM8 6.5v3M8 11.3v.2")),
   { name: "Alert", caps: "round", shapes: d("M8 2 1.5 13.5h13ZM8 6.5v3.2M8 11.6v.2") },
   { name: "Failed", caps: "round", shapes: d("M8 2.5 14.5 13.5h-13zM8 6.5v3.2M8 11.6v.1") },

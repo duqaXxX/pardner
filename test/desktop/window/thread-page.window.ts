@@ -225,8 +225,14 @@ test("it draws the thread panel whole, with its actions and no close button, und
     buttons.filter((name) => /Close|Search/.test(name)),
     [],
   );
-  // Its own window has neither of the main window's panels: no icon for them, and no selector.
-  assert.equal(await count(page, `${HEAD} [data-view], .pd-selector`), 0);
+  // Its own window has neither of the main window's panels: no icon for them, and no selector. Git's icon every thread has.
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll("${HEAD} [data-view]")].map((e) => e.dataset.view)`,
+    ),
+    ["git"],
+  );
+  assert.equal(await count(page, ".pd-selector"), 0);
   await page.until(`document.querySelector("${LIST}").textContent.includes("Done at last.")`);
   assert.equal(await count(page, ".pd-composer-card"), 1);
   assert.equal(await count(page, ".pd-settings"), 1, "the session's options");
@@ -463,7 +469,7 @@ test("a title that is cut is no part of the drag area, so that its tooltip shows
     { state: "publish" },
     { thread: talk.prompt, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
   );
-  await page.resize(640, 600);
+  await page.resize(680, 600);
   await open(talk);
   const ROW = `${HEAD} .pd-thread-title-row`;
   const TITLE = `${ROW} .pd-thread-title`;
@@ -494,7 +500,7 @@ test("a title that is cut is no part of the drag area, so that its tooltip shows
     `document.querySelector(${literal(`${TITLE} bdi`)}).textContent = "a title ".repeat(6)`,
   );
   await noDrag(TITLE, true);
-  await page.resize(640, 600);
+  await page.resize(680, 600);
   await noDrag(TITLE, false);
   // A pixel short is a width's rounding and no cut; two are one.
   const short = (by: number) =>
@@ -1022,6 +1028,67 @@ test("it pages its own thread, without waiting to hold it, once and again after 
   assert.deepEqual((await calls(page, "page")).at(-1), { channel: CHANNEL_ID, root });
   assert.equal(await asked("drop"), 0);
   assert.equal(await asked("closeWindow"), 0);
+});
+
+// In the window: the view in its own window's thread, which has no card to open and tells the main process what it has read.
+test("its Git view asks to open an item's page, has a commit as text, and keeps a reply unread while it shows", async () => {
+  const talk = new Talk();
+  talk.answer("Done.");
+  const done = {
+    commits: 1,
+    items: 1,
+    issues: 1,
+    repositories: [
+      {
+        name: "example/shop",
+        panel: true,
+        items: [
+          {
+            kind: "issue",
+            number: 31,
+            did: ["opened"],
+            state: "open",
+            title: "Payments fail",
+            url: "https://github.com/example/shop/issues/31",
+          },
+        ],
+        commits: [{ sha: "b81f0c2".padEnd(40, "0"), time: 0 }],
+      },
+    ],
+  };
+  talk.put(
+    11,
+    BOT,
+    { done },
+    {
+      inThread: true,
+      re: [BOT, 0xf0],
+      field: { slot: "work", senderKind: "bot" },
+    },
+  );
+  await open(talk, { openLink: undefined });
+  const ICON = `${HEAD} [data-view="git"]`;
+  await page.click(ICON);
+  await page.until(has(".pd-git"));
+  assert.equal(await count(page, ".pd-git button.pd-git-row"), 1, "the commit is text");
+  await page.click(".pd-git button.pd-git-row");
+  await page.until(has("dialog[open]"));
+  assert.ok((await read("dialog[open]")).includes("https://github.com/example/shop/issues/31"));
+  await page.press("Escape");
+  await page.until(gone("dialog[open]"));
+  assert.equal(await count(page, ".pd-git"), 1);
+
+  const marked = async () => (await calls(page, "setPrefs")).length;
+  const before = await marked();
+  await arrives(talk, () => {
+    const more = talk.put(2, ALICE, { text: "and?" }, { inThread: true, to: BOT });
+    talk.put(5, BOT, { markdown: "Done too." }, { re: more, inThread: true });
+  });
+  for (let n = 0; n < 5; n++) await frames(page);
+  assert.equal(await marked(), before, "nothing is marked as read");
+  await page.press("Escape");
+  await page.until(gone(".pd-git"));
+  await waitFor("the mark", async () => (await marked()) > before);
 });
 
 test("its composer sends to the thread", async () => {

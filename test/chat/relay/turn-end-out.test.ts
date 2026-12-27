@@ -228,6 +228,8 @@ function setup(
     closed: () => false,
     mine: new Set<string>(),
     replyOf: () => ({ name: new Uint8Array(16), text: "" }),
+    workRead: () => undefined,
+    workBefore: () => undefined,
   } as unknown as Inbound;
   const provider = new RelayProvider(
     self,

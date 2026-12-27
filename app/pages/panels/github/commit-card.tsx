@@ -24,7 +24,7 @@ import {
   showsCommitter,
   summaryWords,
 } from "./commit.ts";
-import { commitLine } from "./list.ts";
+import { commitLine, shortSha } from "./list.ts";
 import "./commit-card.css";
 
 /** What a file's fold holds: git's lines, or the sentence for a file with none. Not drawn again as another fold turns. */
@@ -107,9 +107,7 @@ function Body({ detail, card }: { detail: GithubCommitDetail; card: Card }) {
         {parents.length > 0 && (
           <>
             <dt>Parents</dt>
-            <dd className="pd-commit-mono">
-              {parents.map((one) => shown(one.slice(0, 7))).join(" ")}
-            </dd>
+            <dd className="pd-commit-mono">{parents.map(shortSha).join(" ")}</dd>
           </>
         )}
       </dl>
@@ -146,7 +144,7 @@ export function CommitCard({
     shot ? shownInProse(senderName(shot.place.bot, state)) : "",
   );
   if (!shot) return null;
-  const { entry, index, count } = shot;
+  const { entry, index, count, alone } = shot;
   const detail = card.detail();
   const note = card.note(on);
   const line = commitLine(entry);
@@ -156,13 +154,13 @@ export function CommitCard({
       title={shownInProse(entry.subject)}
       line={
         <p className="pd-github-card-line">
-          <span className="pd-commit-sha">{shown(entry.sha.slice(0, 7))}</span>
+          <span className="pd-commit-sha">{shortSha(entry.sha)}</span>
           {line !== "" && <span>{line}</span>}
         </p>
       }
       entry={String(index)}
       link={shot.page}
-      position={`${index + 1} of ${count}`}
+      position={alone ? undefined : `${index + 1} of ${count}`}
       onClose={card.close}
       previous={index > 0 ? () => card.move(-1) : undefined}
       next={index < count - 1 ? () => card.move(1) : undefined}

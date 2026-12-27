@@ -896,6 +896,7 @@ const SDK_ALLOWED: Readonly<Record<string, string>> = {
   "code-host/seam.ts:createdAt": "the contract's date of an issue, a comment or a change request",
   "code-host/github/item.ts:createdAt": "gh's `--json createdAt` field, read for a card",
   "code-host/github/lists.ts:createdAt": "the date of an issue the lists carry",
+  "code-host/github/states.ts:createdAt": "GraphQL's field of a status context's date",
   "relay/blobs.ts:ENOSPC":
     "the errno of a full disk, which a blob's write error answers as too large (relay design 3.2)",
 };
@@ -1033,11 +1034,13 @@ export function agentWordLeaks(
 // A bare word of the agent's commands that the core also uses as plain English or as its own
 // field name, by file and word: every literal of that word in that file passes.
 const WORDS_ALLOWED: Readonly<Record<string, string>> = {
+  "code-host/github/writes.ts:new": "gh's alias of `create`",
   "core/sessions/session.ts:new": "the status line's placeholder for a session with no id yet",
   "core/texts.ts:login":
     "a field name of the texts filled with the agent's words (`AgentWords.login`)",
   "core/texts.ts:logout":
     "a field name of the texts filled with the agent's words (`AgentWords.logout`)",
+  "core/work/trace-events.ts:reset": "git's own command, as its trace names it",
   "protocol/device-builders.ts:reset": "the same name, in the builder of a reset entry",
   "protocol/device-log.ts:reset": "the name of a device-log entry's kind (protocol design 6.1)",
   "protocol/vectors.ts:reset": "the same name, in the runner of the device-entry vectors",

@@ -227,6 +227,11 @@ The sections of this page:
 | `SDKTaskUpdatedMessage.patch.status` | `"killed"` | value | translate.ts: TERMINAL_TASK_STATUSES | package | none |
 | `SDKTaskUpdatedMessage.patch.status` | `"stopped"` | value | translate.ts: TERMINAL_TASK_STATUSES | measured | none |
 | `SDKTaskUpdatedMessage.subtype` | `"task_updated"` | value | translate.ts: HANDLERS | reference | none |
+| `SDKUserMessage.message.content[].content` | `"<persisted-output>"` | value | translate.ts: PREVIEW | measured | none |
+| `SDKUserMessage.message.content[].content` | `"<truncated-output>"` | value | translate.ts: PREVIEW | measured | none |
+| `SDKUserMessage.message.content[].content` | `"characters truncated"` | value | translate.ts: CUT | measured | none |
+| `SDKUserMessage.message.content[].content` | `"output truncated"` | value | translate.ts: CUT | measured | none |
+| `SDKUserMessage.message.content[].content` | `"output omitted"` | value | translate.ts: CUT | measured | none |
 | `SDKUserMessage.message.content[].source.type` | `"base64"` | value | prompt.ts: contentOf | measured | none |
 | `SDKUserMessage.message.content[].type` | `"image"` | value | prompt.ts: contentOf | measured | none |
 | `SDKUserMessage.message.content[].type` | `"text"` | value | prompt.ts: contentOf | measured | none |

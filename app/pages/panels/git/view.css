@@ -1,0 +1,83 @@
+/* A thread's Git view: it takes the list's place and scrolls on its own. */
+.pd-git {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-gap) var(--space-margin);
+}
+
+/* A click on blank space leaves the focus in the panel, whose Escape goes back: nothing to see focused. */
+.pd-git:focus {
+  outline: none;
+}
+
+.pd-git h2 {
+  margin: 12px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.pd-git h3 {
+  margin: 12px 0 2px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pd-git ul {
+  margin: 0 calc(-1 * var(--space-gap));
+  padding: 0;
+  list-style: none;
+}
+
+/* With no room for a title beside them, the pills go under it. */
+.pd-git-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-gap);
+  width: 100%;
+  min-height: 28px;
+  padding: 2px var(--space-gap);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+button.pd-git-row:hover {
+  background: var(--color-hover);
+}
+
+.pd-git-number {
+  flex: none;
+  font-weight: 600;
+}
+
+.pd-git-number.pd-commit-sha {
+  font-weight: 400;
+}
+
+.pd-git-title {
+  flex: 1 1 10em;
+  min-width: 0;
+}
+
+.pd-git-side {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--color-muted);
+}
+
+.pd-git-muted {
+  color: var(--color-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

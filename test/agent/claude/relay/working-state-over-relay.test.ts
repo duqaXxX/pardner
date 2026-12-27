@@ -151,10 +151,12 @@ test(
     await w.prompt("/stop");
     await names(w);
     await turnEnds(w, 1);
+    // The turn's end line comes before the answer to /stop, and the thread runs until that answer.
+    await w.until((read) => read.answers.length === 2);
     assert.equal((await shown(w, w.thread)).at(-1), "idle");
     await w.prompt("start the other");
     await names(w, w.thread);
-    await w.until((read) => read.answers.length >= 2);
+    await w.until((read) => read.answers.length >= 3);
     h.clients.at(-1)?.inject([...notice, ...withResult(injected, "Reported again.")]);
     await turnEnds(w, 2);
     await names(w);

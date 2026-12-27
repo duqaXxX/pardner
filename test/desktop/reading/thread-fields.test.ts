@@ -395,6 +395,52 @@ test("a title slot leaves the mode mark of the ordinary messages as it is", () =
   assert.equal(talk.thread.settingsBehind, true);
 });
 
+// MARK: what the thread did
+
+const did = (commits: number) => ({ commits, items: 0, issues: 0, repositories: [] });
+
+test("the work slot says what the thread did, and a slot that changes that alone moves no mode mark", () => {
+  const talk = new Session();
+  const usage = { at: 5, cost: 1 };
+  field(talk, "work", { session: "Opus", usage, done: did(1) });
+  field(talk, "settings", { settings: settingsOf("opus", "plan") });
+  assert.deepEqual(talk.thread.done, did(1));
+  assert.equal(talk.thread.settingsBehind, undefined);
+  field(talk, "work", { session: "Opus", usage, done: did(2) });
+  assert.deepEqual(talk.thread.done, did(2));
+  assert.equal(talk.thread.settingsBehind, undefined, "the line and the cost are those held");
+  for (const changed of [
+    { session: "Opus", usage: { at: 6, cost: 1 }, done: did(2) },
+    { session: "Opus · ctx 3%", usage: { at: 6, cost: 1 }, done: did(2) },
+  ]) {
+    field(talk, "work", changed);
+    assert.equal(talk.thread.settingsBehind, true);
+    field(talk, "settings", { settings: settingsOf("opus") });
+    assert.equal(talk.thread.settingsBehind, undefined);
+  }
+  // The newest work slot is the whole of it: one with none takes it back.
+  field(talk, "work", { session: "Opus · ctx 3%" });
+  assert.equal(talk.thread.done, undefined);
+});
+
+test("a work slot with neither line nor cost says what the thread did and leaves the line to the ordinary messages", () => {
+  const talk = new Session();
+  turnEnd(talk, "Opus", { settings: settingsOf("opus", "plan"), usage: { at: 5, cost: 1 } });
+  field(talk, "work", { done: did(1) });
+  assert.deepEqual(talk.thread.done, did(1));
+  assert.equal(talk.thread.session, "Opus");
+  assert.deepEqual(talk.thread.costUsage, { at: 5, cost: 1 });
+  assert.equal(talk.thread.settingsBehind, undefined);
+  turnEnd(talk, "Sonnet");
+  assert.equal(talk.thread.session, "Sonnet");
+});
+
+test("what a thread did is its own bot's to say", () => {
+  const talk = new Session();
+  field(talk, "work", { session: "Opus", done: did(1) }, ALICE, "app");
+  assert.equal(talk.thread.done, undefined);
+});
+
 // MARK: what a field message never is
 
 test("a field message, opened or not, of any slot and sender, is no row, no reply, no last activity and moves no state", () => {

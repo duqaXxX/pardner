@@ -7,7 +7,8 @@ export interface Suggestion {
   readonly id: string;
 }
 
-const keyOf = (ref: ThreadRef): string => `${ref.channel}\n${ref.thread}`;
+/** One key for a thread, for a map of them. */
+export const threadKey = (ref: ThreadRef): string => `${ref.channel}\n${ref.thread}`;
 
 export class Suggestions {
   readonly #held = new Map<string, Suggestion>();
@@ -18,16 +19,16 @@ export class Suggestions {
   /** Holds `text` under a fresh id, unless a prompt is on its way: that guess belongs to the turn before. Whether it was held. */
   hold(ref: ThreadRef, text: string): boolean {
     if (this.promptOnItsWay(ref)) return false;
-    this.#held.set(keyOf(ref), { text, id: randomUUID() });
+    this.#held.set(threadKey(ref), { text, id: randomUUID() });
     return true;
   }
 
   held(ref: ThreadRef): Suggestion | null {
-    return this.#held.get(keyOf(ref)) ?? null;
+    return this.#held.get(threadKey(ref)) ?? null;
   }
 
   take(ref: ThreadRef): Suggestion | null {
-    const key = keyOf(ref);
+    const key = threadKey(ref);
     const found = this.#held.get(key) ?? null;
     this.#held.delete(key);
     if (found !== null) this.#taken.set(key, found.id);
@@ -35,10 +36,10 @@ export class Suggestions {
   }
 
   wasTaken(ref: ThreadRef, id: string): boolean {
-    return this.#taken.get(keyOf(ref)) === id;
+    return this.#taken.get(threadKey(ref)) === id;
   }
 
   clear(ref: ThreadRef): void {
-    this.#held.delete(keyOf(ref));
+    this.#held.delete(threadKey(ref));
   }
 }

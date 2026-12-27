@@ -10,6 +10,7 @@ import { listenerSet } from "../../shared/store.ts";
 import type { Exchange, PanelPlace } from "../exchange/exchange.ts";
 import { type CardNote, createCardReader, requestWords } from "./card-reader.ts";
 import {
+  counted,
   type GithubCommit,
   type GithubList,
   holding,
@@ -73,8 +74,7 @@ export function summaryWords({ files, filesCut }: GithubCommitDetail): string {
   if (files.length === 0) return "No files changed.";
   const added = files.reduce((sum, one) => sum + one.added, 0);
   const removed = files.reduce((sum, one) => sum + one.removed, 0);
-  const counted = files.length === 1 ? "1 file" : `${files.length} files`;
-  return `${counted} changed, +${added} -${removed}`;
+  return `${counted(files.length, "file")} changed, +${added} -${removed}`;
 }
 
 /** The line under a list of files the bot cut: how many of them it sent. */
@@ -127,6 +127,8 @@ export interface CommitShot {
   readonly index: number;
   readonly count: number;
   readonly page: string | undefined;
+  /** Opened with no list around it, so it has no place to say. */
+  readonly alone?: true;
 }
 
 export interface CommitCard {
@@ -135,6 +137,8 @@ export interface CommitCard {
   subscribe(listener: () => void): () => void;
   /** Opens `commit` among the commits of `list`, which a later list never reorders; one the list does not hold opens nothing. */
   open(commit: GithubCommit, list: GithubList, place: PanelPlace): void;
+  /** Opens `commit` of `repository` alone: a thread's Git view names one. */
+  openAlone(commit: GithubCommit, repository: string, place: PanelPlace): void;
   /** To the previous (-1) or the next (1) commit; the ends stay where they are. */
   move(step: -1 | 1): void;
   /** Turns the fold of file `file` over. */
@@ -151,7 +155,12 @@ export interface CommitCard {
 export function createCommitCard(exchange: Pick<Exchange, "panel">): CommitCard {
   const { subscribe, tell: round } = listenerSet();
   let opened:
-    | { commits: readonly GithubCommit[]; repository: string | undefined; place: PanelPlace }
+    | {
+        commits: readonly GithubCommit[];
+        repository: string | undefined;
+        place: PanelPlace;
+        alone?: true;
+      }
     | undefined;
   let index = 0;
   /** The files whose fold the owner turned over since the commit was shown. */
@@ -168,6 +177,7 @@ export function createCommitCard(exchange: Pick<Exchange, "panel">): CommitCard 
             index,
             count: opened.commits.length,
             page: commitAddress(opened.repository, entry.sha),
+            ...(opened.alone && { alone: true as const }),
           }
         : undefined;
     round();
@@ -207,6 +217,11 @@ export function createCommitCard(exchange: Pick<Exchange, "panel">): CommitCard 
       close();
       opened = { commits, repository, place };
       load(at);
+    },
+    openAlone(commit, repository, place) {
+      close();
+      opened = { commits: [commit], repository, place, alone: true };
+      load(0);
     },
     move: (step) => load(index + step),
     toggle(at) {

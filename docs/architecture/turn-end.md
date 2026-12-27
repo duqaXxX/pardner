@@ -50,7 +50,8 @@ the process starts; both are kept in memory only. `/status` shows the account's 
 it; the turn-end message does not. The folder the session works in is the `cwd` of the
 latest hook input, which follows a `cd` and a worktree (`ThreadSession.workingDirectory`, set by the
 event `folder_changed`): the back end registers a `Stop` hook, and a `PostToolUse` hook after every
-tool, so a turn stopped or failed before its `Stop` still moves it. Until a hook reports it, and
+tool, so a turn stopped or failed before its `Stop` still moves it. A subagent's hook names the
+subagent's own folder (one with a worktree of its own works there) and moves nothing. Until a hook reports it, and
 again after the agent process restarts, it is the thread's own folder. The changes are the lines
 inserted and deleted since the last commit, staged and unstaged, untracked files not counted, as
 ccstatusline's git-changes counts them. They come from plumbing commands

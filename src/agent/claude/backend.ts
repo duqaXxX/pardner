@@ -44,8 +44,14 @@ import { ModelProbe } from "./model-probe.ts";
 import { newestFolder } from "./place.ts";
 import { recordPath } from "./record.ts";
 import { type RewindStart, rewindPoints, rewindStart } from "./rewind.ts";
-import { ClaudeSession, type QueryFunction, THREAD_SETTINGS_SOURCES } from "./session.ts";
+import {
+  ClaudeSession,
+  type QueryFunction,
+  sessionEnvironment,
+  THREAD_SETTINGS_SOURCES,
+} from "./session.ts";
 import { shellMode } from "./shell.ts";
+import { shellSettings } from "./shell-variables.ts";
 import { TOOLS } from "./tools.ts";
 import { type ChangedCache, changedBy, touched } from "./touched.ts";
 import { Transcript } from "./transcript.ts";
@@ -255,6 +261,16 @@ export class ClaudeBackend implements AgentBackend {
     // Read at every start, so a change in `/chrome` holds from a session's next start.
     const chrome = await chromeEnabled(this.#home, this.#configDir);
     const rewind = await this.#rewindStart(options);
+    const marked =
+      options.shellVariables === undefined
+        ? null
+        : await shellSettings(
+            options.folder,
+            options.settingsSources ?? THREAD_SETTINGS_SOURCES,
+            options.shellVariables,
+            sessionEnvironment(this.#variables),
+            this.#resolveSettings,
+          );
     // Before the process starts: what the transcript holds by then was not written by it.
     const transcript = await Transcript.open(this.#projects, options.folder, options.resume);
     const session = new ClaudeSession(
@@ -269,6 +285,7 @@ export class ClaudeBackend implements AgentBackend {
         settingsSources: options.settingsSources ?? THREAD_SETTINGS_SOURCES,
         chrome,
         variables: this.#variables,
+        ...(marked !== null && { shellSettings: marked }),
         ...(actions !== undefined && { actions }),
         serversListed: (id, servers) => this.#keepServers(id, servers),
       },

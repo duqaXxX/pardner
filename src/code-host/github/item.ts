@@ -7,22 +7,23 @@
  * `api/query_builder.go`.
  */
 import { TIMED_OUT } from "../../waiting.ts";
-import type {
-  ChangeDetail,
-  ChangedFile,
-  Check,
-  Comment,
-  HostRun,
-  IssueDetail,
-  ItemDetail,
-  ItemRef,
-  Outcome,
-  Reference,
+import {
+  type ChangeDetail,
+  type ChangedFile,
+  type Check,
+  type Comment,
+  type HostRun,
+  type IssueDetail,
+  type ItemDetail,
+  type ItemRef,
+  type Outcome,
+  placeText,
+  type Reference,
 } from "../seam.ts";
 import { checkStateOf, countChecks, newestRuns } from "./checks.ts";
 import { list, object, text } from "./read.ts";
 import { answerOf, ghIn, refused } from "./run.ts";
-import { partsOf, targetOf } from "./target.ts";
+import { partsOf } from "./target.ts";
 import * as texts from "./texts.ts";
 
 /** The most bytes of an issue's body and of each comment's, and of all the comments an answer holds. */
@@ -289,7 +290,7 @@ export async function item(ref: ItemRef, run: HostRun): Promise<Outcome<ItemDeta
       "view",
       String(number),
       "--repo",
-      targetOf(ref.place),
+      placeText(ref.place),
       "--json",
       ...fields,
     ]);

@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import "./pill.css";
 
 /** `running` is a session that runs and `wait` one that waits for the owner; `pending` is the amber of anything else that is not settled. */
-export type Tone = "good" | "bad" | "pending" | "neutral" | "running" | "wait";
+export type Tone = "good" | "bad" | "pending" | "neutral" | "merged" | "running" | "wait";
 
 /**
  * A pill of a state: the colour says which state, by `tone`; `spoken` is what a screen reader says in place of the text.

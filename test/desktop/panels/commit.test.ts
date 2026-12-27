@@ -273,6 +273,36 @@ const position = ({ card }: Rig) => `${(card.get()?.index ?? -1) + 1} of ${card.
 const folds = ({ card }: Rig, count: number) =>
   Array.from({ length: count }, (_, at) => card.isOpen(at));
 
+test("a commit a thread's Git view names opens alone: no list, no author, and one card of the two stands", async (t) => {
+  const made = rig(t);
+  const { model, card } = made;
+  t.after(() => card.close());
+  const time = Date.parse("2026-12-04T10:00:00Z");
+  const open = () =>
+    model.openLoneCommit({ sha: hash(1), subject: "Add a retry", time }, "o/demo", PLACE);
+  open();
+  assert.deepEqual(card.get(), {
+    place: PLACE,
+    entry: {
+      sha: hash(1),
+      author: "",
+      date: "2026-12-04T10:00:00.000Z",
+      subject: "Add a retry",
+    },
+    index: 0,
+    count: 1,
+    page: `https://github.com/o/demo/commit/${hash(1)}`,
+    alone: true,
+  });
+  await asked(made, 0, 1);
+  await answer(made, 0, detail(1));
+  assert.equal(shownSha(made), hash(1));
+  model.openLoneItem({ is: "issue", number: 4 }, "o/demo", PLACE);
+  assert.equal(card.get(), undefined);
+  open();
+  assert.equal(model.item.get(), undefined);
+});
+
 test("a detail read in one place is not drawn for the same key of another", async (t) => {
   const r = exchangeRig(t);
   const reader = createCardReader<GithubCommitDetail>(r.exchange, {

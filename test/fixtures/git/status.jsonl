@@ -1,0 +1,25 @@
+{"event":"version","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","time":"2026-12-26T23:11:06.380505Z","evt":"4","exe":"2.54.0 (Apple Git-157)"}
+{"event":"start","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","t_abs":0.000664,"argv":["/git/usr/bin/git","status"]}
+{"event":"cmd_ancestry","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","ancestry":["sh"]}
+{"event":"def_repo","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"worktree":"/repos/app"}
+{"event":"cmd_name","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","name":"status","hierarchy":"status"}
+{"event":"region_enter","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"nesting":1,"category":"index","label":"do_read_index","msg":".git/index"}
+{"event":"region_leave","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_rel":0.000792,"nesting":1,"category":"index","label":"do_read_index","msg":".git/index"}
+{"event":"region_enter","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","nesting":1,"category":"index","label":"refresh"}
+{"event":"region_leave","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","t_rel":0.001427,"nesting":1,"category":"index","label":"refresh"}
+{"event":"region_enter","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"nesting":1,"category":"status","label":"worktrees"}
+{"event":"region_leave","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_rel":0.000024,"nesting":1,"category":"status","label":"worktrees"}
+{"event":"region_enter","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"nesting":1,"category":"status","label":"index"}
+{"event":"region_leave","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_rel":0.001901,"nesting":1,"category":"status","label":"index"}
+{"event":"region_enter","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"nesting":1,"category":"status","label":"untracked"}
+{"event":"region_leave","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_rel":0.000077,"nesting":1,"category":"status","label":"untracked"}
+{"event":"region_enter","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"nesting":1,"category":"index","label":"do_write_index","msg":"/repos/app/.git/index.lock"}
+{"event":"region_leave","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_rel":0.000062,"nesting":1,"category":"index","label":"do_write_index","msg":"/repos/app/.git/index.lock"}
+{"event":"data","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_abs":0.006855,"t_rel":0.006855,"nesting":1,"category":"status","key":"count/changed","value":"0"}
+{"event":"data","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_abs":0.006858,"t_rel":0.006858,"nesting":1,"category":"status","key":"count/untracked","value":"0"}
+{"event":"data","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_abs":0.006860,"t_rel":0.006860,"nesting":1,"category":"status","key":"count/ignored","value":"0"}
+{"event":"region_enter","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"nesting":1,"category":"status","label":"print"}
+{"event":"region_leave","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_rel":0.000531,"nesting":1,"category":"status","label":"print"}
+{"event":"exit","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","t_abs":0.007399,"code":0}
+{"event":"data_json","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","repo":1,"t_abs":0.007403,"t_rel":0.007403,"nesting":1,"category":"traverse_trees","key":"statistics","value":{"traverse_trees_count":1,"traverse_trees_max_depth":1}}
+{"event":"atexit","sid":"20261226T231106.380071Z-H00000000-P00002467","thread":"main","time":"2026-12-26T23:11:06.387257Z","t_abs":0.007409,"code":0}

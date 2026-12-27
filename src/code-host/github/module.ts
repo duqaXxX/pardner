@@ -3,8 +3,10 @@ import type { CodeHost } from "../seam.ts";
 import { createIssue, issueTemplates } from "./issues.ts";
 import { item } from "./item.ts";
 import { lists } from "./lists.ts";
-import { recognise } from "./target.ts";
+import { changesOf, commitsHeld, STATES_AT_ONCE, states } from "./states.ts";
+import { placeKey, recognise, samePlace } from "./target.ts";
 import * as texts from "./texts.ts";
+import { writesIn } from "./writes.ts";
 
 /** The code host that serves a repository of github.com through `gh`. */
 export function githubHost(): CodeHost {
@@ -13,6 +15,7 @@ export function githubHost(): CodeHost {
     words: {
       name: texts.HOST_NAME,
       change: "pull request",
+      sign: "#",
       program: "gh",
       unconfirmed: texts.ISSUE_UNCONFIRMED,
     },
@@ -22,6 +25,10 @@ export function githubHost(): CodeHost {
       literals: ["gh"],
       patterns: [/\bgh\b/, /\bpull requests?\b/i],
     },
+    // A pull request is an issue with a branch: one series of numbers.
+    sharedNumbers: true,
+    samePlace,
+    placeKey,
     recognise,
     // What a repository of github.com offers is not asked of it yet: every list is read, and one
     // that is off there says so with its own error.
@@ -30,5 +37,10 @@ export function githubHost(): CodeHost {
     item,
     issueTemplates,
     createIssue,
+    statesAtOnce: STATES_AT_ONCE,
+    states,
+    changesOf,
+    commitsHeld,
+    writesIn,
   };
 }

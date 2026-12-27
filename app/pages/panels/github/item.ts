@@ -13,6 +13,7 @@ import type { Exchange, PanelPlace } from "../exchange/exchange.ts";
 import { type CardNote, createCardReader, requestWords } from "./card-reader.ts";
 import {
   address,
+  counted,
   filteredIssues,
   type GithubIssue,
   type GithubItem,
@@ -201,8 +202,6 @@ const REVIEWS: Readonly<Record<string, string>> = {
   REVIEW_REQUIRED: "required",
 };
 
-const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-
 /** The labels as the list's pills on a line of their own, then `Assignees: x · Milestone: v2`, which no label cuts, with a dash for what is empty. */
 function fieldsLines({ labels, assignees, milestone }: ItemDetail): ItemLine[] {
   const field = (name: string, values: readonly string[]) =>
@@ -223,7 +222,7 @@ function detailLines(detail: ItemDetail, region: Region): ItemLine[] {
   const pills: GithubPill[] = [
     {
       text: merged ? "Merged" : open ? "Open" : "Closed",
-      tone: merged || open ? "good" : "neutral",
+      tone: merged ? "merged" : open ? "good" : "neutral",
     },
   ];
   if (detail.isDraft) pills.push({ text: "Draft", tone: "neutral" });
@@ -459,7 +458,9 @@ export interface ItemCard {
    * opened among those of `filter`; with none, among the open ones, or the closed ones when only they hold it.
    */
   open(item: GithubItem, list: GithubList, place: PanelPlace, filter?: IssueFilter): void;
-  /** Opens a reference of the card shown, among the panel's list. */
+  /** Opens `item` of `repository` alone, with no list around it: a thread's Git view names one. */
+  openAlone(item: GithubItem, repository: string, place: PanelPlace): void;
+  /** Opens a reference of the card shown, among the panel's list; one of a card opened alone, alone too. */
   openReference(item: GithubItem): void;
   /** To the previous (-1) or the next (1) item; the ends stay where they are. */
   move(step: -1 | 1): void;
@@ -476,6 +477,8 @@ interface Opened {
   readonly place: PanelPlace;
   readonly list: GithubList;
   readonly item: GithubItem;
+  /** Opened with no list of the panel's: a reference of the card is looked for in none. */
+  readonly alone?: true;
   /** The items of the list's tab and the place among them; none for a lone item. */
   readonly entries?: readonly (GithubIssue | GithubPull)[] | undefined;
   readonly index: number;
@@ -568,12 +571,19 @@ export function createItemCard(
     show({ place, list, item, index, ...(index >= 0 && { entries }) });
   }
 
+  function openAlone(item: GithubItem, repository: string, place: PanelPlace): void {
+    const list = { repository, readAt: 0, prs: [], issues: [], commits: [], errors: [] };
+    show({ place, list, item, index: -1, alone: true });
+  }
+
   return {
     get: () => shot,
     subscribe,
     open,
+    openAlone,
     openReference(item) {
       if (!opened) return;
+      if (opened.alone) return openAlone(item, opened.list.repository ?? "", opened.place);
       // The panel's list may be of another subfolder's repository by now, whose numbers are other items.
       const held = latest();
       const list = held && held.selected === opened.place.repository ? held : opened.list;

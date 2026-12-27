@@ -5,7 +5,7 @@
 
 import { Button } from "../../shared/components/button.tsx";
 import { Alert as AlertMark } from "../../shared/icons.tsx";
-import { showHidden, shown } from "../../shared/markdown/marks.ts";
+import { showHidden } from "../../shared/markdown/marks.ts";
 import { Selector } from "../column/selector.tsx";
 import { Sentence } from "../column/sentence.tsx";
 import type { PanelPlace } from "../exchange/exchange.ts";
@@ -24,6 +24,7 @@ import {
   openIssues,
   pullLine,
   pullPills,
+  shortSha,
 } from "./list.ts";
 import { Hashed, Numbered, Row, type Ticks } from "./rows.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -188,7 +189,7 @@ export function Listed({
                   ...(list.selected !== undefined && { in: list.selected }),
                 }}
                 title={one.subject}
-                spoken={`${shown(one.sha.slice(0, 7))} ${showHidden(one.subject)}`}
+                spoken={`${shortSha(one.sha)} ${showHidden(one.subject)}`}
                 ticks={ticks}
                 open={openCommit && (() => openCommit(one, list, place))}
               >

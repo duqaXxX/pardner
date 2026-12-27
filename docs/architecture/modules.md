@@ -28,7 +28,10 @@ An entry names the variables its module reads (`required` and `optional`) and bu
 clock). `AgentEntry.executable`, when a module gives it, names the agent's own command (`claude`):
 `pardner service install` receives the commands of the registry's agents, and
 `host/program.programOf` keeps the ones its terminal's `PATH` finds, whose folders
-`host/program.servicePath` puts on the service's `PATH`. `ChatEntry.build` returns a `ChatProvider` from a `ChatContext`: the variables, the folder
+`host/program.servicePath` puts on the service's `PATH`. `AgentEntry.scriptVariable`, when a module
+gives it, names the variable by which the module hands its agent a thread's script
+(`CLAUDE_ENV_FILE`): at its start `daemon.run` drops one it inherited that names a thread's script
+of an instance's configuration folder (`work/marks.isThreadScript`). `ChatEntry.build` returns a `ChatProvider` from a `ChatContext`: the variables, the folder
 sessions may start under, the instance's scratch folder (`ChatContext.scratchDir`), two clocks, the instance's name (`ChatContext.instance`), the agent's `AgentWords.brand` (`ChatContext.brand`) and what the agent reads as images (`ChatContext.images`, its
 `Capabilities.images`) and the code hosts' names (`ChatContext.hosts`), for the sentences about their lists. `ChatEntry.setup` and `AgentEntry.setup`, when a module gives them, are what `pardner setup`
 asks for that module; the chat's takes the picked agent's `AgentEntry.brand`, the names a bot may not carry, so that the setup checks the bot's handle as the start does (`ModuleSetup`, in `src/module-setup.ts` since both seams use it: intro
@@ -185,7 +188,121 @@ one (`stopsEveryRequest`) refuses the whole panel; when `capabilities` fails in 
 panel keeps the change requests and the commits and gives that sentence as the error of the issues, the closed ones included.
 The length an issue's title may have is the host's (`CodeHost.titleLimit`). The sentences the core writes
 take the host's name, its program and its word for a change request from `CodeHost.words`,
-joined with `or` when a sentence is of no one repository and the bot has several hosts.
+joined with `or` when a sentence is of no one repository and the bot has several hosts. `HostWords.sign`
+is what the host writes before a change request's number, as `#` in `#42`.
+
+Four methods serve the [register of what a thread
+did](configuration-and-state.md#the-register-of-a-thread). `states` reads several items in one
+request, `statesAtOnce` at most, and leaves out one the host does not know or refuses to show.
+`changesOf` finds the change requests of some source branches, each with its head commit and whether
+it is a fork's. `commitsHeld` says which of the commits looked for each change request holds, leaves
+out a request it cannot tell of, marks with `cut` one whose list the host cuts short, and says with
+`unread` that a part of the question failed, which the core logs. `writesIn`
+says which writes a shell command made on the host, from its text and its output, with no process
+and no network; it is asked only of a line that runs the host's program (`HostWords.program`).
+`sharedNumbers` says whether issues and change requests share one series of numbers, as on GitHub,
+`samePlace` whether two places name one repository, and `placeKey` gives a repository one string,
+whatever its spelling. A request that nobody waits for any more is ended through `HostRun.signal`.
+
+In the GitHub module `states` and `changesOf` are each one GraphQL query. `statesAtOnce` is 50: about
+100 open pull requests took GitHub 6 to 9 seconds and 200 an HTTP 504 (measured 2026-12-27), and it
+ends any query [after 10 seconds](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api).
+An issue's number is
+asked as `issueOrPullRequest`, since a pull request written through the issues' side is recorded as
+an issue. An item asked for twice is answered once. GitHub gives 100 entries of a list at a time. One
+more query reads the second 100 checks of all the pull requests that have them. `states` leaves the
+checks out when GitHub refused them, has more than 200 or moved the head between the two queries, and
+the approvals when it refused them or has more than 100, since counts of a part would mislead.
+
+`commitsHeld` reads `PullRequest.commits`, which GitHub's
+[schema](https://docs.github.com/en/graphql/overview/public-schema) describes as "A list of commits
+present in this pull request's head branch not present in the base branch" (read 2026-12-27). The list
+ends at 250 commits with no next page: nodejs/node#38507 gave a `totalCount` of 597 and no page after
+the 250th commit (observed 2026-12-27). One query asks for up to 50 pull requests, and the next one for
+a further page of those whose commits are still to be found, until all are or the list ends. A list
+that ends with a commit still to be found and fewer commits than `totalCount` is answered with `cut`.
+A pull request with no commit listed, or with a page that failed, is left out. When `gh` is missing or
+signed out, no further query is run.
+
+`writesIn` reads the line with `src/shell-commands.ts` and counts `gh pr` and `gh issue` with a verb
+that writes, and `gh api` with a writing method on an issue or a pull request. The number is the
+command's argument or the one of an address `gh` printed on a line of its own (for `gh api`, also
+the `html_url` of its JSON). `gh`'s own sentences count too (`printed.ts`): `✓ Closed issue
+owner/name#5` says the write was made and in which repository, and `X Pull request …` or
+`! … is already closed` says one was not. Other errors name no item: GitHub's answers, a refused
+flag and the usage or help `gh` prints after it, no connection, no sign-in, a missing file, a
+`gh` the shell did not find. With one of those, when the command failed, or when the output is not
+all it printed, only what `gh` printed of an item counts.
+
+A command that names an item has one sentence for each time it stands on the line, so a log shown
+after it adds nothing. One with no number (a loop's variable, a branch, nothing) takes the
+sentences of its verb that no numbered command claims: the first outside a loop, all of them in
+one. Its address follows the rules of [a section below](#the-address-of-a-command-with-no-number).
+A sentence of another repository than the
+caller's counts when the line has a `cd` or gives the repository as a variable, or when the caller
+knows no repository. In each case one of the caller's own goes first, and the other counts beside
+it only when the command stands twice on the line.
+
+A comment is in the repository of its address. An item's address belongs to the command that names
+its repository when that command can print one, as `gh pr view 5 -R owner/name --json url` can.
+
+Where the text and the output leave open whether a write was made, or on which item, it records
+nothing. A change request missed this way is found by its branch. It records nothing for:
+
+- `merge` and `review` with a branch, a variable or no argument, since they print neither an address
+  nor a sentence with no terminal;
+- `rtk gh pr comment` or `rtk gh pr edit` with no number, which print `ok commented` or
+  `ok edited` in place of the address;
+- a command with no number, where the line leaves open which address is its own;
+- a command with no number that prints an address and follows, on the same line, a read whose output
+  is shown and can hold one: the `--json` fields say it, a `gh api` request always can, and a `view`
+  with no `--json` can by the item's text. When the read comes after it, each command before the
+  read takes one address, in order. Two views hold none. One has no `--json` and stands left of the
+  `||` before a command that makes an item, in an output with no line of a view or a comment (`gh`
+  starts one with `author:` when not on a terminal): that command ran because the view failed. The
+  other is a `pr view` with no number where `gh` says a branch has no pull request, when it is the
+  line's one `gh pr` command that looks a branch's request up and no loop runs it;
+- a `close`, `reopen`, `ready` or `pin` in a fork's clone, where `gh` works on the parent and its
+  sentence names that repository;
+- a write that prints nothing, on a line where another program printed one of the errors above;
+- a `gh api graphql` mutation;
+- `gh` run from a script, through `xargs`, `sudo` or `bash -c`, or through an alias.
+
+A `cd` into another repository before a `gh` write that prints neither an address nor a sentence
+leaves the write on the repository the caller named.
+
+`src/shell-commands.ts` follows the variables a line sets for `gh` (`GH_REPO`, `GH_HOST`): `export`,
+`declare -x`, `typeset -x`, `set -a`, `unset`, and what `env` adds or takes away. One set inside
+parentheses, a substitution, a part of a pipeline or a background command ends there. zsh runs the
+last part of a pipeline in the shell itself, where bash does not, and the reader follows bash.
+
+#### The address of a command with no number
+
+`gh pr create`, `gh pr edit` on the current branch and a loop's `gh issue edit $n` name no item, so
+the address `gh` prints is what tells which one they wrote. Other programs on the line can print
+addresses too. `writesIn` looks for those whose output is shown and may be one: any program but
+the shell's own words, a short list of silent ones (`cd`, `mkdir`, `sleep`), the `git` commands
+that print no text of a commit, and an `echo` or `printf` whose text cannot begin a line with an
+address. A program inside `$(…)` or writing to a file shows nothing, and a filter at the end of a
+pipeline (`| tail -3`) counts as what feeds it. `gh`'s own reads follow the list above. In the
+table, "another program" is one of those found.
+
+| The line | What is recorded |
+|---|---|
+| No other program | one address for each command, in order; all of them for a loop, or for `gh issue edit` with a variable, which can hold several items |
+| Another program after the command | the first address, for a loop too: how many times it went round is not known |
+| Another program before the command | one address, when there are no more items than commands and no fewer addresses; else nothing |
+| Another program, and an error of `gh` that names no item, or `gh pr create` saying that the request is there already | nothing |
+| Commands that do different things (`gh pr edit \|\| gh pr create`), and fewer addresses than commands, or as many with a read after them | nothing |
+| Commands that do different things, another program, and addresses of several items | nothing |
+| Commands that do different things, one of them a loop, and an error of `gh` that names no item | nothing |
+| Loops that do different things, and more addresses than loops | nothing |
+
+A command whose output goes to a file or a variable that nothing after it shows is not counted.
+
+One case records an item that is not the thread's: the line fails with no error of `gh` that the
+module knows, and another program before the command printed the only address. Recording nothing
+there would lose the request of `npm run build && gh pr create && npm test` with the tests failing.
 
 The panel's requests and the types they answer keep their names in the chat seam
 (`panelGithub`, `panelGithubItem`, `GithubPanel` and the rest), which installed apps already

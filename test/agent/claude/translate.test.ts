@@ -636,6 +636,34 @@ test("a result written in parts ends its call with their texts, a line each", ()
   );
 });
 
+test("a result that is not all the call printed says it is cut", () => {
+  const translator = new Translator();
+  const wire = record("tools", 24);
+  const [block] = (wire.message as JsonObject).content as JsonObject[];
+  const cut = (content: string) => {
+    const message = { role: "user", content: [{ ...block, content }] };
+    const [ended] = of(translator.translate({ ...wire, message }), "call_ended");
+    return ended?.cut;
+  };
+  // Measured on Claude Code 2.1.356: output saved to a file, and a failed command's middle cut out.
+  const preview =
+    "<persisted-output>\nOutput too large (32KB). Full output saved to: /tmp/x.txt\n\nPreview (first 2KB):\na\n</persisted-output>";
+  assert.equal(cut(preview), true);
+  assert.equal(cut("first\n\n... [12345 characters truncated] ...\n\nlast"), true);
+  // Read in the program of 2.1.356, and not seen live: a preview nothing saved, the end left off.
+  assert.equal(cut("<truncated-output>\nOutput too large\n</truncated-output>"), true);
+  assert.equal(cut("first\n... [output truncated - 12KB removed]"), true);
+  assert.equal(cut("first\n[output truncated: exceeded 5GB disk cap]\n"), true);
+  assert.equal(cut("first\n[output omitted: it could not be written to disk]\n"), true);
+  assert.equal(cut("first\nlast"), undefined);
+  // A preview is the whole result: the tag further down is text a command printed.
+  assert.equal(cut("first\n<persisted-output>\nlast"), undefined);
+  assert.equal(cut("first\n<truncated-output>\nlast"), undefined);
+  // The words within a line are what a command printed.
+  assert.equal(cut('grep "<persisted-output>" x.ts'), undefined);
+  assert.equal(cut("x ... [1 characters truncated] ..."), undefined);
+});
+
 test("a result with no text ends its call with none", () => {
   const translator = new Translator();
   const wire = record("tools", 24);

@@ -179,6 +179,7 @@ export class Harness {
           ? this.chat
           : this.declaring(options.chatCapabilities),
       agent: this.backend,
+      hosts: [],
       state: this.state,
       approvals: this.approvals,
       login: new LoginState(this.chat, () => this.deps.usage),

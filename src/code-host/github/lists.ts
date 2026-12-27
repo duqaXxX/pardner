@@ -10,12 +10,13 @@ import {
   type OpenIssues,
   type Outcome,
   type Place,
+  placeText,
   stopsEveryRequest,
 } from "../seam.ts";
 import { countChecks } from "./checks.ts";
 import { list, object, text } from "./read.ts";
-import { answerOf, ghIn, listed } from "./run.ts";
-import { partsOf, targetOf } from "./target.ts";
+import { answerOf, graphqlIn, listed } from "./run.ts";
+import { partsOf } from "./target.ts";
 
 /** The most pull requests and the most closed issues one gh run asks for. */
 const LIST_LIMIT = 50;
@@ -154,20 +155,7 @@ async function closedIssues(run: HostRun, place: Place): Promise<Outcome<readonl
 /** How many issues are open, from GitHub's own count; null when the run or its answer fails (the list still shows). */
 async function openCount(run: HostRun, place: Place): Promise<number | null> {
   const { host, owner, name } = partsOf(place);
-  // `-f` keeps each value a raw string: `-F` would turn a name such as `2048` into a number.
-  const result = await ghIn(run, [
-    "api",
-    "graphql",
-    "--hostname",
-    host,
-    "-f",
-    `owner=${owner}`,
-    "-f",
-    `name=${name}`,
-    "-f",
-    `query=${OPEN_COUNT_QUERY}`,
-  ]);
-  const answer = answerOf(result, run);
+  const answer = answerOf(await graphqlIn(run, host, { owner, name }, OPEN_COUNT_QUERY), run);
   if ("failed" in answer) return null;
   try {
     const total = object(
@@ -188,7 +176,7 @@ export async function lists(place: Place, run: HostRun): Promise<HostLists> {
         "pr",
         "list",
         "--repo",
-        targetOf(place),
+        placeText(place),
         "--state",
         "open",
         "--limit",

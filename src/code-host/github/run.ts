@@ -21,14 +21,34 @@ export const refused = (sentence: string): Failed => ({ failed: "refused", sente
 /** gh in the request's folder with its time limit; a failure to run it at all is a `Failed`. */
 export async function ghIn(run: HostRun, args: readonly string[], input?: string): Promise<Ran> {
   try {
-    return await within(run.clock, run.seconds, (signal) =>
-      runGh(args, { cwd: run.folder, signal, ...(input === undefined ? {} : { input }) }),
-    );
+    return await within(run.clock, run.seconds, (limit) => {
+      const signal = run.signal === undefined ? limit : AbortSignal.any([limit, run.signal]);
+      return runGh(args, { cwd: run.folder, signal, ...(input === undefined ? {} : { input }) });
+    });
   } catch (error) {
-    logger.warning(`gh could not be run: ${errorName(error)}`);
+    if (run.signal?.aborted !== true) logger.warning(`gh could not be run: ${errorName(error)}`);
     return refused(fill(texts.GITHUB_RUN_FAILED, { code: "unknown", line: "" }));
   }
 }
+
+/** One GraphQL query of `host`, its variables as raw strings. */
+export const graphqlIn = (
+  run: HostRun,
+  host: string,
+  variables: Readonly<Record<string, string>>,
+  query: string,
+): Promise<Ran> =>
+  ghIn(run, [
+    "api",
+    "graphql",
+    "--hostname",
+    host,
+    // `-f` keeps each value a raw string: `-F` would turn a name such as `2048` into a number.
+    ...Object.entries({ ...variables, query }).flatMap(([name, value]) => [
+      "-f",
+      `${name}=${value}`,
+    ]),
+  ]);
 
 /** What a gh run that did not answer means. A run that answered did with output nobody could read. */
 export function failure(result: GhResult | typeof TIMED_OUT, run: HostRun): Failed {

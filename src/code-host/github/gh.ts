@@ -13,8 +13,8 @@ const LINE_LIMIT = 200;
 // Variables that would send gh or the git it runs elsewhere than the folder it is started in.
 const REDIRECTS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GH_REPO"];
 // `gh auth login`'s own words for a token that is missing or refused, and for no remote of its kind.
-const NO_REMOTE = /none of the git remotes|no git remotes found/i;
-const SIGNED_OUT = /gh auth login|HTTP 401/i;
+export const NO_REMOTE = /none of the git remotes|no git remotes found/i;
+export const SIGNED_OUT = /gh auth login|HTTP 401/i;
 // gh's exit code for "this command requires authentication" (`gh help exit-codes`, gh 2.92.0).
 const EXIT_AUTH = 4;
 
@@ -29,7 +29,13 @@ export type GhResult =
   | { readonly kind: "no-remote" }
   /** gh printed more than `GH_MAX_OUTPUT` on a stream and was killed. */
   | { readonly kind: "too-large" }
-  | { readonly kind: "failed"; readonly code: number | null; readonly line: string };
+  /** `stdout` is the part of an answer gh printed: GraphQL answers what it found beside its errors. */
+  | {
+      readonly kind: "failed";
+      readonly code: number | null;
+      readonly line: string;
+      readonly stdout: string;
+    };
 
 /** The first line of `text` for a sentence the owner reads: no control character, at most `LINE_LIMIT`. */
 function firstLine(text: string): string {
@@ -78,7 +84,11 @@ export function runGh(
           const exit = typeof code === "number" ? code : null;
           const line = firstLine(stderr);
           const signedOut = exit === EXIT_AUTH || SIGNED_OUT.test(stderr);
-          resolve({ kind: signedOut ? "signed-out" : "failed", code: exit, line });
+          resolve(
+            signedOut
+              ? { kind: "signed-out", code: exit, line }
+              : { kind: "failed", code: exit, line, stdout },
+          );
         }
       },
     );

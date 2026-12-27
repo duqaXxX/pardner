@@ -92,12 +92,13 @@ import { Previews } from "../reply/previews.ts";
 import { type TaskEvent, type TurnEnded, TurnRenderer } from "../reply/renderer.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
 import { type Choice, DEFAULT } from "../setup.ts";
-import { runShell, shellHead } from "../shell.ts";
+import { printedBy, runShell, shellHead } from "../shell.ts";
 import type { PendingCut, RestartMark } from "../state.ts";
 import { endsWork } from "../status.ts";
 import type { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
 import { formatStatusFields } from "../turn-end.ts";
+import type { WorkRecorder } from "../work/recorder.ts";
 import type { AgentRuns } from "./agent-runs.ts";
 import { TurnChanges, type TurnEdits } from "./changes.ts";
 import {
@@ -226,6 +227,7 @@ export class ThreadSession {
   // (a usage refresh, the root's status) is not kept: a usage refresh shares one probe across every
   // session, and is never cancelled.
   private readonly cutTimers = new Set<Task>();
+  private readonly recorder: WorkRecorder;
   /** The files each turn of this process edited, for `/diff`. */
   private readonly turnChanges = new TurnChanges();
   /**
@@ -415,6 +417,8 @@ export class ThreadSession {
       readonly suggestions: Suggestions;
       /** What the thread's restart mark still owes. */
       readonly held: RestartHeld;
+      /** Records what the thread's shell commands did on git; the manager's. */
+      readonly recorder: WorkRecorder;
       /** Told the agent's model list at each connect that brings one. */
       readonly modelsSeen?: (models: readonly ModelInfo[]) => void;
     },
@@ -428,6 +432,7 @@ export class ThreadSession {
     this.names = texts.namesOf(deps.agent, deps.chat);
     this.previews = new Previews(deps.agent.tools);
     this.thread = deps.chat.thread({ channel: channelId, thread: threadId });
+    this.recorder = options.recorder;
     const place: Place = {
       deps,
       channelId,
@@ -1260,7 +1265,7 @@ export class ThreadSession {
       throw new SessionGone(this.names, { cause: error });
     }
     // A process started: the owner may have trusted the repository since the channel's folder was checked.
-    this.deps.chat.botState?.channelChanged(this.channelId, true);
+    this.recorder.repositoriesChanged(this.channelId);
     let mode: string;
     let ran: string | null | undefined;
     try {
@@ -2609,6 +2614,8 @@ export class ThreadSession {
   ): Promise<AgentSession> {
     const valid = this.meter.storedEffort(effort);
     const forkOf = this.deps.state.thread(this.channelId, this.threadId)?.forkOf;
+    // What the session's shell commands get, so that their git is the thread's.
+    const shellVariables = await cancellable(this.recorder.mark(this.ref), signal);
     const start = (rewindTo: string | null, rewindToken: string | null) =>
       this.deps.agent.start(
         {
@@ -2623,6 +2630,7 @@ export class ThreadSession {
           // The thread's own advisor, none included, so that no settings file decides it; a resume
           // does not keep the one set live.
           ...(this.deps.agent.capabilities.advisor && { advisor }),
+          ...(shellVariables !== null && { shellVariables }),
           // The cut of a rewind, until a prompt is sent after it: the agent keeps it only then.
           ...(rewindTo !== null && { rewindTo }),
           ...(rewindTo !== null && rewindToken !== null && { rewindToken }),
@@ -3046,6 +3054,7 @@ export class ThreadSession {
       logger.warning(`ignored a ${event.type} event in ${this.where}: the agent has no ${missing}`);
       return;
     }
+    this.recorder.note(this.ref, event, this.workingDirectory ?? this.resolved);
     // The families are plain steps and every wait is made here: an `await` of an async step, or of
     // an answer given at once, would hold what follows one microtask longer, long enough for a
     // `/stop` or a prompt to get in.
@@ -4508,9 +4517,10 @@ export class ThreadSession {
     this.shellStop = stop;
     let run: ShellRun;
     try {
+      const marked = await this.recorder.mark(this.ref);
       run = await runShell(command, {
         folder: this.resolved,
-        environment: mode.environment,
+        environment: { ...mode.environment, ...marked?.values },
         timeoutMs: mode.timeoutMs,
         clock: this.deps.clock,
         signal: AbortSignal.any([signal, stop.signal]),
@@ -4518,6 +4528,8 @@ export class ThreadSession {
     } finally {
       this.shellStop = null;
     }
+    const partly = run.exitCode !== 0 || run.cut === true;
+    this.recorder.ran(this.ref, command, printedBy(run), partly, this.resolved);
     // A close cancelled the worker: whoever closes ends the turn.
     if (signal.aborted) throw signal.reason;
     if (run.end === "stopped") {

@@ -182,6 +182,7 @@ export class HoldWorld {
     this.sessions = new SessionManager({
       chat: this.provider,
       agent,
+      hosts: [],
       state: this.state,
       approvals,
       holds: this.holds,

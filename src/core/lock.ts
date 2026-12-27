@@ -60,7 +60,7 @@ const O_SHLOCK = 0x10;
 
 // A Unix socket path must fit `sun_path`: 104 bytes on macOS and the BSDs, 108 on Linux, one of
 // them the terminating NUL.
-const SOCKET_PATH_LIMIT =
+export const SOCKET_PATH_LIMIT =
   process.platform === "darwin" || process.platform.endsWith("bsd") ? 104 : 108;
 const SOCKET_NAME = "lock.sock";
 

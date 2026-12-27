@@ -1,0 +1,15 @@
+{"event":"version","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","time":"2026-12-26T23:11:07.247812Z","evt":"4","exe":"2.54.0 (Apple Git-157)"}
+{"event":"start","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","t_abs":0.001194,"argv":["/git/usr/bin/git","commit","-qm","c"]}
+{"event":"cmd_ancestry","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","ancestry":["sh"]}
+{"event":"def_repo","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","repo":1,"worktree":"/repos/app"}
+{"event":"cmd_name","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","name":"commit","hierarchy":"commit"}
+{"event":"region_enter","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","repo":1,"nesting":1,"category":"index","label":"do_read_index","msg":".git/index"}
+{"event":"region_leave","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","repo":1,"t_rel":0.000116,"nesting":1,"category":"index","label":"do_read_index","msg":".git/index"}
+{"event":"region_enter","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","nesting":1,"category":"index","label":"refresh"}
+{"event":"region_leave","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","t_rel":0.000226,"nesting":1,"category":"index","label":"refresh"}
+{"event":"region_enter","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","repo":1,"nesting":1,"category":"cache_tree","label":"update"}
+{"event":"region_leave","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","repo":1,"t_rel":0.001125,"nesting":1,"category":"cache_tree","label":"update"}
+{"event":"region_enter","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","repo":1,"nesting":1,"category":"index","label":"do_write_index","msg":"/repos/app/.git/index.lock"}
+{"event":"region_leave","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","repo":1,"t_rel":0.000163,"nesting":1,"category":"index","label":"do_write_index","msg":"/repos/app/.git/index.lock"}
+{"event":"region_enter","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","nesting":1,"category":"hook","label":"pre-commit","msg":"max:1"}
+{"event":"child_start","sid":"20261226T231107.247238Z-H00000000-P0000249a","thread":"main","child_id":0,"child_class":"hook","hook_name":"pre-commit","use_shell":false,"argv":[".git/hooks/pre-commit"]}

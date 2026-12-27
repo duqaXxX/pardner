@@ -10,10 +10,11 @@
  * (thread fields design 5), which the app holds whatever window of the thread it holds.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import { getLogger } from "../../log.ts";
 import { wireDefaults } from "../../protocol/bot-state.ts";
 import { refKey } from "../../protocol/device-reader.ts";
-import { type FieldValue, fieldDraft } from "../../protocol/fields.ts";
+import { type FieldValue, fieldDraft, type WorkField } from "../../protocol/fields.ts";
 import { KIND_EDIT, KIND_PART, KIND_REQUEST, KIND_TEXT } from "../../protocol/kinds.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import { MAX_FOLDERS, readableFolder } from "../../protocol/profile.ts";
@@ -36,8 +37,10 @@ import {
   type TakenUp,
   type TaskUpdate,
   type ThreadChat,
+  type ThreadDone,
   type ThreadRef,
   type ThreadSettings,
+  type ThreadWorkSink,
 } from "../seam.ts";
 import { readableDefaults } from "./bot-state.ts";
 import { type Clock, realClock } from "./connection.ts";
@@ -116,6 +119,13 @@ export function splitParts(text: string): string[] {
   return pieces;
 }
 
+/** Whether two words of what a thread did say the same; none and one with nothing in it do. */
+function sameDone(a: ThreadDone | undefined, b: ThreadDone | undefined): boolean {
+  const said = (done: ThreadDone | undefined) =>
+    done && (done.commits > 0 || done.items > 0 || done.repositories.length > 0) ? done : null;
+  return isDeepStrictEqual(said(a), said(b));
+}
+
 /** The start, stop and end of the connection the provider runs over. */
 export interface Link {
   start(): void;
@@ -162,6 +172,25 @@ export class RelayProvider implements ChatProvider {
    * written when they change, the first after a start, and none of settings older than these (#732).
    */
   #settings = new Map<string, { value: FieldValue; content: string; at: number }>();
+  /** By thread, the newest `work` field this run queued, with its place among the fields handed over. */
+  #work = new Map<string, { value: WorkField; at: number }>();
+  /** By thread, the `work` field handed to the outbox with no answer yet: what is told meanwhile is compared with it. */
+  #sending = new Map<string, WorkField>();
+  /** By thread, what the core last told of what the thread did. */
+  #done = new Map<string, ThreadDone>();
+  /** The threads told while the read-back was not whole. */
+  #unsaid = new Map<string, { ref: ThreadRef; opened: boolean }>();
+  readonly threadWork: ThreadWorkSink = {
+    // The last is for a thread this run has not told yet, while the relay's new incarnation is read again: composed
+    // against nothing, a poorer account would be written over the field (code host design 5.4).
+    told: (ref) =>
+      this.#workOf(ref)?.done ??
+      this.#done.get(`${ref.channel}/${ref.thread}`) ??
+      this.#inbound.workBefore(ref)?.done,
+    tell: async (ref, done, opened) => {
+      await this.#tell(ref, done, opened);
+    },
+  };
   /** Counts the settings handed over, which orders them whatever the store is waited for in between. */
   #handed = 0;
 
@@ -188,6 +217,7 @@ export class RelayProvider implements ChatProvider {
     this.identities = [`relay:${toHex(self)}`];
     this.#outbox = outbox;
     this.#inbound = inbound;
+    inbound.onReadBack = (retold) => this.#sayUnsaid(retold);
   }
 
   /** What the open replies of a thread hold is written first, so nothing the module adds stands above the text before it. */
@@ -261,6 +291,8 @@ export class RelayProvider implements ChatProvider {
     const key = `${ref.channel}/${ref.thread}`;
     const before = this.#settings.get(key);
     const content = draft?.ok ? draft.value.content : undefined;
+    // Taken before the await, so that what is told meanwhile is compared with this.
+    if (value.slot === "work") this.#sending.set(key, value);
     if (value.slot === "settings") {
       if (this.#outdated(ref, at)) return true;
       if (content !== undefined) {
@@ -272,11 +304,75 @@ export class RelayProvider implements ChatProvider {
     const queued =
       draft?.ok === true &&
       (await this.#outbox.queue(fromHex(ref.channel), draft.value).catch(() => false));
+    if (value.slot === "work") {
+      if (this.#sending.get(key) === value) this.#sending.delete(key);
+      if (queued && at > (this.#work.get(key)?.at ?? 0)) this.#work.set(key, { value, at });
+    }
     if (queued) return true;
     if (value.slot === "settings" && this.#settings.get(key)?.content === content)
       before === undefined ? this.#settings.delete(key) : this.#settings.set(key, before);
     logger.warning(`could not queue the ${value.slot} field in ${ref.thread}`);
     return false;
+  }
+
+  /** The newest `work` field of the thread: the one this run wrote, else the one read back, once that is whole. */
+  #workOf(ref: ThreadRef): WorkField | undefined {
+    const key = `${ref.channel}/${ref.thread}`;
+    const written = this.#sending.get(key) ?? this.#work.get(key)?.value;
+    return written ?? (this.#inbound.readBack ? this.#inbound.workRead(ref) : undefined);
+  }
+
+  /**
+   * As `ThreadWorkSink.tell`; true when it wrote the field. The field is written whole, so the line and cost last written stay
+   * (code host design 5.4).
+   */
+  async #tell(ref: ThreadRef, done: ThreadDone, opened: boolean): Promise<boolean> {
+    const key = `${ref.channel}/${ref.thread}`;
+    this.#done.set(key, done);
+    // Until the read-back is whole the newest field may be unread, and an older line must not be written over it.
+    if (!this.#inbound.readBack) {
+      this.#unsaid.set(key, { ref, opened: opened || this.#unsaid.get(key)?.opened === true });
+      return false;
+    }
+    const last = this.#workOf(ref);
+    // A thread of an earlier run with no field read back: its next work's end writes one.
+    if ((last === undefined && !opened) || sameDone(last?.done, done)) return false;
+    await this.#field(ref, { slot: "work", session: last?.session, usage: last?.usage, done });
+    return true;
+  }
+
+  /**
+   * Tells what was held while the read-back was not whole, as the core last told it. With `retold` it is dropped unwritten:
+   * the core tells every thread again right after, composed against the field read back, which what was held never saw and
+   * would be written over (code host design 5.4).
+   */
+  #sayUnsaid(retold: boolean): void {
+    const unsaid = [...this.#unsaid];
+    this.#unsaid.clear();
+    for (const [key, { ref, opened }] of unsaid) {
+      if (retold) this.#done.delete(key);
+      else void this.#tell(ref, this.#done.get(key) as ThreadDone, opened);
+    }
+  }
+
+  /**
+   * The work field at a work's end: its session's line and cost, with what the thread did. One with neither line nor cost is
+   * written only when what the thread did changed, over the last line. True when it wrote one.
+   */
+  async #workEnd(
+    ref: ThreadRef,
+    { session, usage }: Pick<WorkField, "session" | "usage">,
+  ): Promise<boolean> {
+    // The last as in `told`: a thread not told in this run, while the relay's new incarnation is read again.
+    const done =
+      this.#done.get(`${ref.channel}/${ref.thread}`) ??
+      this.#workOf(ref)?.done ??
+      this.#inbound.workBefore(ref)?.done;
+    if (session === undefined && usage === undefined) {
+      return done !== undefined && this.#tell(ref, done, true);
+    }
+    await this.#field(ref, { slot: "work", session, usage, done });
+    return true;
   }
 
   /** A member of the seam that never rejects: any failure of `post` is logged (the code only) and `otherwise` resolves. */
@@ -635,11 +731,7 @@ export class RelayProvider implements ChatProvider {
           // has the folder's line but no cost, and would replace the last work's.
           if (turnEnd.settings)
             await this.#field(ref, { slot: "settings", settings: turnEnd.settings }, at);
-          if (
-            turnEnd.work !== null &&
-            (fields.session !== undefined || fields.usage !== undefined)
-          ) {
-            await this.#field(ref, { slot: "work", session: fields.session, usage: fields.usage });
+          if (turnEnd.work !== null && (await this.#workEnd(ref, fields))) {
             // Newer settings may stand before the work's field, which the app reads as settings behind: again after it.
             const newest = this.#settings.get(`${ref.channel}/${ref.thread}`);
             if (newest && newest.at > at) await this.#field(ref, newest.value, newest.at, true);

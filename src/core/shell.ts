@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import type { Socket } from "node:net";
 import type { ShellRun } from "../agent/seam.ts";
 import type { Clock } from "../clock.ts";
+import { onNewLine } from "../text.ts";
 import { fenced } from "./reply/words.ts";
 import * as texts from "./texts.ts";
 
@@ -55,6 +56,11 @@ export class Kept {
     if (rest !== "") this.#tail = (this.#tail + rest).slice(-this.#half);
   }
 
+  /** Whether `text` leaves some of what was printed out. */
+  get cut(): boolean {
+    return this.#total > this.#head.length + this.#tail.length;
+  }
+
   /** The line breaks printed, all of them counted. */
   get breaks(): number {
     return this.#breaks;
@@ -89,6 +95,7 @@ export function runShell(command: string, options: ShellOptions): Promise<ShellR
     stdout: stdout.text(),
     stderr: error || stderr.text(),
     lines: stdout.breaks + stderr.breaks,
+    ...((stdout.cut || stderr.cut) && { cut: true as const }),
     exitCode,
     signal: killedBy,
     end,
@@ -166,6 +173,11 @@ export function runShell(command: string, options: ShellOptions): Promise<ShellR
   });
 }
 
+/** What `run` printed on both streams, stdout first, stderr on a line of its own. */
+export function printedBy({ stdout, stderr }: Pick<ShellRun, "stdout" | "stderr">): string {
+  return onNewLine(stdout, stderr);
+}
+
 // The lines and the characters of output a thread shows; the session reads more (`OUTPUT_LIMIT`).
 export const SHOWN_LINES = 40;
 export const SHOWN_CHARACTERS = 3_000;
@@ -202,16 +214,18 @@ function ending(run: ShellRun): string {
  * and nothing in it is markup.
  */
 export function shellHead(run: ShellRun): string {
-  const printed = `${run.stdout}${run.stderr}`.replace(/\n+$/, "");
+  const both = printedBy(run);
+  const printed = both.replace(/\n+$/, "");
   const end = printed.length > SHOWN_CHARACTERS ? printed.slice(-SHOWN_CHARACTERS) : printed;
   const lines = end === "" ? [] : end.split("\n");
   // A line the character limit cut is left out whole, unless it is the only one.
   if (end !== printed && lines.length > 1) lines.shift();
   else if (end !== printed) lines[0] = `…${lines[0]}`;
-  // Every line printed, those the session's cut left out too: the breaks, less the blank lines
-  // at the end, which the code block leaves out.
-  const trailing = (/\n*$/.exec(`${run.stdout}${run.stderr}`)?.[0] ?? "").length;
-  const all = printed === "" ? 0 : run.lines - trailing + 1;
+  // Every line printed, those the session's cut left out too: the breaks, one more where one was
+  // put between the streams, less the blank lines at the end, which the code block leaves out.
+  const breaks = run.lines + both.length - run.stdout.length - run.stderr.length;
+  const trailing = (/\n*$/.exec(both)?.[0] ?? "").length;
+  const all = printed === "" ? 0 : breaks - trailing + 1;
   const shown = lines.slice(-SHOWN_LINES);
   const left = all - shown.length;
   const block = [

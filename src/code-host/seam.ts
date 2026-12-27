@@ -15,7 +15,13 @@ export interface Place {
   readonly path: string;
 }
 
-/** `change` is a pull request or a merge request; the two number series are never mixed. */
+/** A place as it is written: `github.com/owner/name`. */
+export const placeText = ({ host, path }: Place): string => `${host}/${path}`;
+
+/**
+ * `change` is a pull request or a merge request. Whether the two kinds have a number series each,
+ * or share one, is the host's (`CodeHost.sharedNumbers`).
+ */
 export interface ItemRef {
   readonly place: Place;
   readonly kind: "change" | "issue";
@@ -46,6 +52,8 @@ export interface HostRun {
   readonly folder: string;
   readonly seconds: number;
   readonly clock: Clock;
+  /** Aborted when nobody waits for the answer any more: the process is then ended. */
+  readonly signal?: AbortSignal;
 }
 
 /** What the sentences the core writes, and the app, take of a host. */
@@ -54,6 +62,8 @@ export interface HostWords {
   readonly name: string;
   /** What the host calls a change request. */
   readonly change: string;
+  /** What the host writes before a change request's number, as `#` in `#42`. */
+  readonly sign: string;
   /** The host's program on the bot's machine. */
   readonly program: string;
   /** The sentence of an issue whose creation no answer confirmed. */
@@ -314,6 +324,69 @@ export interface CreatedItem extends ItemRef {
   readonly url: string;
 }
 
+/**
+ * One item as the host has it now. What a host does not say is left out: an issue has no head,
+ * checks or review.
+ */
+export interface ItemState extends ItemRef {
+  readonly title: string;
+  readonly url: string;
+  readonly state: "open" | "merged" | "closed";
+  /** A change request's head commit. */
+  readonly head?: string;
+  /** The branch a change request asks to change: with its head, it decides which commits it holds. */
+  readonly base?: string;
+  /** Left out too when the host gave only a part of them, or refused them: counts would mislead. */
+  readonly checks?: Checks;
+  /** As `ChangeRow.reviewDecision`. */
+  readonly reviewDecision?: string;
+  /** How many of the latest reviews, one a person, approve; left out as `checks` is. */
+  readonly approvals?: number;
+}
+
+/** A change request found by its source branch. */
+export interface BranchChange {
+  readonly number: number;
+  readonly branch: string;
+  /** Its head commit. */
+  readonly head: string;
+  /** Its source branch is in another repository than the one it asks to change. */
+  readonly fork: boolean;
+}
+
+/** Some commits of a repository and one of its change requests, by number. */
+export interface ChangeCommits {
+  readonly number: number;
+  readonly commits: readonly string[];
+  /**
+   * In an answer alone: the host lists a part of the request's commits, so whether it holds one that
+   * `commits` leaves out is not known.
+   */
+  readonly cut?: true;
+}
+
+/** What `commitsHeld` answers: `unread` when a part of the question failed and the rest did not. */
+export type CommitsAnswer =
+  { readonly ok: readonly ChangeCommits[]; readonly unread?: Failure } | Failed;
+
+/** What a command did to an item, in the words the thread's view shows. */
+export type Deed =
+  | "opened"
+  | "edited"
+  | "commented"
+  | "reviewed"
+  | "made ready"
+  | "closed"
+  | "reopened"
+  | "merged"
+  | "transferred"
+  | "deleted";
+
+/** One write a command made on an item. */
+export interface ItemWrite extends ItemRef {
+  readonly did: Deed;
+}
+
 export interface CodeHost {
   readonly id: string;
   readonly words: HostWords;
@@ -321,6 +394,15 @@ export interface CodeHost {
   readonly titleLimit: number;
   /** The host's own terms, which `test/vocabulary.test.ts` refuses outside its module. */
   readonly moduleWords: ModuleWords;
+  /**
+   * Whether issues and change requests share one series of numbers: a number then names one item,
+   * whichever of the two a command was of.
+   */
+  readonly sharedNumbers: boolean;
+  /** Whether both name one repository, as the host compares names. */
+  samePlace(one: Place, other: Place): boolean;
+  /** One string for a repository, the same for two places that `samePlace` takes as one. */
+  placeKey(place: Place): string;
   /** The place a remote's URL names, or null when it is not this host's. No network, no process. */
   recognise(remoteUrl: string): Place | null;
   capabilities(place: Place, run: HostRun): Promise<Outcome<HostCapabilities>>;
@@ -333,6 +415,54 @@ export interface CodeHost {
     draft: IssueDraft,
     run: HostRun,
   ): Promise<Outcome<CreatedItem> | { readonly unconfirmed: true }>;
+  /** How many items one call of `states` may ask for: more take the host longer than it waits. */
+  readonly statesAtOnce: number;
+  /**
+   * The state of several items of this host, in one request. One the host does not know, or refuses
+   * to show, is left out and never fails the others: an item left out is not known to be gone. Where
+   * issues and change requests share one series of numbers, a ref of one kind may be answered with
+   * the other: the caller takes the kind of the answer. An item is answered once, however many refs
+   * ask for it. No more than `statesAtOnce` items are asked for in one call.
+   */
+  states(refs: readonly ItemRef[], run: HostRun): Promise<Outcome<readonly ItemState[]>>;
+  /** The change requests whose source branch is one of `branches`. */
+  changesOf(
+    place: Place,
+    branches: readonly string[],
+    run: HostRun,
+  ): Promise<Outcome<readonly BranchChange[]>>;
+  /**
+   * For each change request of `sought`, which of the commits looked for the host lists as its own:
+   * those its source branch has and the branch it asks to change has not, and once merged those it
+   * was merged with. One the host does not tell of, or whose list could not be read to its end, is
+   * left out; one whose list the host itself cuts short is answered with `cut`.
+   */
+  commitsHeld(place: Place, sought: readonly ChangeCommits[], run: HostRun): Promise<CommitsAnswer>;
+  /**
+   * The writes a shell command made on this host, from its text and its output; `place` is the
+   * repository it ran in, null when that is none of this host's. `failed` when the command did,
+   * or when `output` is not all it printed: only what stands there then counts. A write it cannot
+   * tell was made, or on which item, is not among them. No network, no process. Only a line that
+   * runs `words.program` is asked about.
+   */
+  writesIn(
+    command: string,
+    output: string,
+    failed: boolean,
+    place: Place | null,
+  ): readonly ItemWrite[];
+}
+
+/** The first of `hosts` that recognises `remoteUrl`, with the place it names; null when none does. */
+export function recognisedBy(
+  hosts: readonly CodeHost[],
+  remoteUrl: string,
+): { readonly host: CodeHost; readonly place: Place } | null {
+  for (const host of hosts) {
+    const place = host.recognise(remoteUrl);
+    if (place !== null) return { host, place };
+  }
+  return null;
 }
 
 /** `words` of the modules a bot has, for a sentence that is of no one repository: each once, joined with `or`. */

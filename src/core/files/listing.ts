@@ -37,6 +37,7 @@ import { compareCodePoints } from "../../text.ts";
 import { errorCode } from "../../values.ts";
 import { TIMED_OUT, within } from "../../waiting.ts";
 import { foldersWithin } from "../folders.ts";
+import { ABSENT } from "../paths.ts";
 import { Semaphore } from "../sessions/tasks.ts";
 import { runGit } from "../turn-end.ts";
 import { relativeTo } from "./paths.ts";
@@ -96,17 +97,25 @@ export function scoped(strip: string): string[] {
 /** How far below a session's folder its repositories are looked for. */
 const REPOSITORY_DEPTH = 2;
 
-/** The folders at most `depth` levels under `folder`, as `/bind` lists them, that hold a `.git` entry. */
+/**
+ * The folders at most `depth` levels under `folder`, as `/bind` lists them, that hold a `.git` entry.
+ * None for a folder that cannot be listed, which `failed` is told of unless it is not there.
+ */
 export async function repositoryFolders(
   folder: string,
   depth = REPOSITORY_DEPTH,
+  failed?: () => void,
 ): Promise<string[]> {
   let below: string[];
   try {
     below = await foldersWithin(folder, depth);
   } catch (error) {
     // A system error has a code.
-    if (errorCode(error) !== undefined) return [];
+    const code = errorCode(error);
+    if (code !== undefined) {
+      if (!ABSENT.has(code)) failed?.();
+      return [];
+    }
     throw error;
   }
   const holding = await Promise.all(

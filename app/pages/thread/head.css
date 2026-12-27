@@ -101,6 +101,34 @@
   display: none;
 }
 
+/* The dot of the Git icon: how the checks of the thread's own change requests stand. */
+.pd-head-group > [data-view="git"] {
+  position: relative;
+}
+
+.pd-head-group > [data-view="git"] > .pd-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+}
+
+.pd-head-group > [data-checks="running"] {
+  --dot-color: var(--color-agent);
+}
+
+.pd-head-group > [data-checks="ok"] {
+  --dot-color: var(--color-ok-text);
+}
+
+.pd-head-group > [data-checks="bad"] {
+  --dot-color: var(--color-del-text);
+}
+
+/* While the Git view shows, a click on the head's blank space leaves the focus on it, whose Escape goes back: nothing to see focused. */
+.pd-thread-head:focus {
+  outline: none;
+}
+
 /* The icon of the view shown in the thread's place. */
 .pd-head-group > [data-view][aria-pressed="true"] {
   background: var(--color-brand-soft);

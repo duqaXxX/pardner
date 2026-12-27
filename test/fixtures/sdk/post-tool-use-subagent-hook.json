@@ -1,0 +1,24 @@
+{
+  "session_id": "68da9311-c5e1-4465-a7e5-75d74e30aaa4",
+  "transcript_path": "/home/dev/.claude/projects/-home-dev-project/68da9311-c5e1-4465-a7e5-75d74e30aaa4.jsonl",
+  "cwd": "/home/dev/project/.claude/worktrees/agent-a5314254f5268ccf3",
+  "prompt_id": "00000000-0000-4000-8000-000000000001",
+  "permission_mode": "default",
+  "agent_id": "a5314254f5268ccf3",
+  "agent_type": "general-purpose",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git commit --allow-empty -m sub-iso",
+    "description": "Create empty commit sub-iso"
+  },
+  "tool_response": {
+    "stdout": "[worktree-agent-a5314254f5268ccf3 8d1f266] sub-iso",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false
+  },
+  "tool_use_id": "toolu_01CCCCCCCCCCCCCCCCCCCCCC",
+  "duration_ms": 62
+}

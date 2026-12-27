@@ -872,3 +872,11 @@ test("work given up while the failed turn's end is drawn is not given back", asy
     assert.equal(mark(world, stopped.ref), null, word);
   }
 });
+
+test("what every thread did is told once the read-back is whole, so that a restart writes what changed", async (t) => {
+  const world = await MessagesWorld.make(t, { agent: new PlainAgent() });
+  const told = t.mock.method(world.sessions.recorder, "tellAll");
+  assert.equal(told.mock.callCount(), 0);
+  await caughtUp(world);
+  assert.equal(told.mock.callCount(), 1);
+});

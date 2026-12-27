@@ -21,8 +21,85 @@ Back to [Limits](../limits.md).
 | How long Claude Code waits for a command in the foreground | 2 minutes by default | The same, unless `BASH_DEFAULT_TIMEOUT_MS` is set: its value replaces the 2 minutes too | `L1` | none |  |
 | Publishing a page as an artifact | The tools of the `claude-artifacts` server | Not offered: the session has neither that server nor an `Artifact` tool. The Agent SDK leaves the feature off by default and its documentation names no way to turn it on (read 2026-12-04); `enableArtifact: true` in `settings` changed nothing | `L3` | none |  |
 | The sign that Claude is working | A spinner with a word while a turn runs, and `Waiting for 1 background agent to finish` between two turns that report | `Working…` under the thread while Claude Code says it is running, and `Working · N tasks running` while N lines of background tasks are open, which a click lists, oldest first, with the time each has run; [More](#the-sign-that-claude-is-working) | `L2` | none |  |
+| What a shell command of a thread carries, and which commits are the thread's | Your shell's own variables, and no record | The command and `!` also carry `GIT_TRACE2_*`: your own Trace2 event target gets nothing from them, and git waits while the bot's process is stopped (a debugger, `SIGSTOP`). The commits recorded leave some cases out. [More](#which-commits-are-recorded-as-a-threads) | by hand: needs a thread that commits | [#709](https://github.com/duqaXxX/pardner/issues/709) |  |
 | A hook of yours that fails | `⎿ PreToolUse:Bash hook failed` in red under the calls, then all the hook printed, once for each failing hook | A red row under the call, inside its summary line once it has ended (the closed line only counts the failures): `✗ PreToolUse:Bash hook failed: <last line>`, one line cut at 300 characters, which a click opens in a window with all of it. A repeat is one row, `×N`; [More](#a-hook-of-yours-that-fails) | by hand: needs a hook that exits 1; claims P52 and P53 see that a call's and a subagent's call's hook failures are still told with the hook's own words | none |  |
 | When a turn's transcript reaches the disk | Claude Code writes the session's transcript through a queue it drains every 100 ms | A session is started with `CLAUDE_CODE_EAGER_FLUSH=1`, which a terminal session is not, so Claude Code also writes the transcript out before each turn's result: pardner reads a goal's and the stop hooks' lines there. The variable is in Claude Code 2.1.312's own source and on no page of its documentation | by hand: the flush happens inside Claude Code, where no session event shows it; claims P33 and P42 see that a goal's and the stop hooks' lines still come before a turn's end | none |  |
+
+### Which commits are recorded as a thread's
+
+The thread's Git view shows the record (issue #709). A commit is left out when git's log does not hold it or
+git did not run it for the thread:
+
+- one whose date is forced (`GIT_COMMITTER_DATE`), and one made with `git commit-tree`, with the
+  reflog turned off, or in a worktree removed before the bot has read it, as one a command commits
+  in and removes at once;
+- one made by a program that does not run git, or by git run from an MCP server;
+- every one of its sessions' commands while a managed setting names `CLAUDE_ENV_FILE`, which the bot logs;
+- one made while the bot is off, or restarting before it has read it;
+- one made after the thread's socket file was removed, until the thread's session starts again or
+  you run a `!` command in it;
+- one made in a session continued in the terminal;
+- one in a repository you have not trusted, or with no `origin` and not the channel's own.
+
+Where two commits cannot be told apart, the record can differ from what you would say:
+
+- You commit by hand, in the same worktree, in the same second in which a git command of a thread
+  started: that commit can be recorded as the thread's, since git's log counts whole seconds.
+- A thread commits while the `post-commit` hook of another thread's commit still runs: the two
+  commits can be swapped between them.
+- A commit and `git switch -c other` in one command: the commit can take the new branch's name.
+- An amend of a pushed commit shows both until the forced push.
+- A rebase of another thread's branch makes the new commits this thread's; a backup branch made
+  before a rebase keeps both sets.
+
+A commit that a `post-merge` hook makes is not recorded. A process a command leaves running, such
+as a development server, keeps the thread's mark: what it commits is the thread's while the bot
+runs.
+
+### Which pull requests and issues are recorded as a thread's
+
+The thread's Git view shows this record too (issue #709). The bot records what a thread's `gh` commands
+wrote, and the pull requests of the branches it pushed. To keep their state it runs `gh` on its own,
+with the bot machine's sign-in, while a recorded item is open. These writes are not recorded:
+
+- those of a command Claude Code runs in the background, since the bot is not told what it printed;
+- those an output cut short does not show: of a large result, or a `!` command past 30,000
+  characters, only the items it names count;
+- those of a command that names no number, such as `gh pr create`, when another program on the line
+  can have printed the address in its place: `cat notes.md; gh issue create` records nothing when
+  two addresses are shown, and a loop followed by `npm test` records its first item alone. A `for` loop
+  of `gh` writes names no number, its words written out or not, so `cat notes.md; for n in 271 153; do
+  gh issue comment $n; done` records nothing in the thread's Git view;
+- those of two such commands that do different things, when fewer addresses than commands are shown
+  (`gh pr edit || gh pr create`);
+- those of a command that names no number, after a `gh pr view` or `gh issue view` on the same line
+  that can have printed the address. With no `--json` a view prints the item's text, which can hold
+  another item's address, so `gh pr view; gh pr create --fill` records nothing.
+  `gh pr view || gh pr create --fill` is recorded when the output shows no view. A `gh pr create`
+  after a view of the branch is also recorded when `gh` says the branch has no pull request, the line
+  runs no other command that looks that pull request up (a `gh pr` command with no number, such as
+  `checks` or `merge`) and no loop runs the view;
+- those a script, `xargs`, `sudo`, `bash -c` or an alias makes, and those of an MCP server;
+- those the command's text and output leave open, such as a `gh pr merge` of a branch name with no
+  terminal ([the list](../architecture/modules.md#code-hosts));
+- those you make on the web or in a session continued in the terminal.
+
+A pull request missed that way is still found by its branch, unless it comes from a fork. The
+branch is looked up when its commit is first seen as pushed and at the end of that turn and of the
+next; one opened later than that by other means is not found. While GitHub gives such a lookup no
+answer, the bot tries it again at the thread's later turn ends and every ten minutes, for thirty days
+after the push. A restart of the bot drops the lookups still pending, and their pull requests are not
+found.
+
+On a line that fails, an address printed before `gh` runs can be taken for the one `gh` prints. In
+`cat notes.md && gh pr create`, when `notes.md` holds one address and `gh pr create` fails with
+words the bot does not know, that item is recorded as opened by the thread.
+
+A pull request found by a branch can be one the thread did not open, when its branch holds one of
+the thread's commits. A commit is under a pull request when GitHub lists it there, so while GitHub
+does not answer, a new commit shows with no pull request. GitHub lists 250 commits of a pull request at
+most (observed 2026-12-27). Of a commit that is not among them the bot cannot tell whether the pull
+request holds it, so it neither puts the commit under that pull request nor takes it from there.
 
 ### A hook of yours that fails
 

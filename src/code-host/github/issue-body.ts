@@ -6,6 +6,7 @@
  */
 
 import { fenced } from "../../text.ts";
+import { isStrings } from "../../values.ts";
 import type { IssueAnswers } from "../seam.ts";
 import type { Element } from "./issue-templates.ts";
 
@@ -29,8 +30,6 @@ const choicesOf = (element: Element): string[] =>
   (element.options ?? []).filter((option) => typeof option === "string");
 const boxesOf = (element: Element): { label: string; required: boolean }[] =>
   (element.options ?? []).filter((option) => typeof option !== "string");
-const isStrings = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === "string");
 const isBooleans = (value: unknown): value is boolean[] =>
   Array.isArray(value) && value.every((item) => typeof item === "boolean");
 

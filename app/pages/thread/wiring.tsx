@@ -63,6 +63,7 @@ type PanelAtPlace = Pick<
   | "onOpenReply"
   | "card"
   | "stop"
+  | "sends"
   | "pending"
 >;
 
@@ -159,6 +160,7 @@ export function useThreadWiring({
     onOpenReply: openReply,
     card,
     stop: composers.stop,
+    sends: composers.of(place),
     pending: <PlacePending composers={composers} stores={stores} place={place} />,
   });
 
