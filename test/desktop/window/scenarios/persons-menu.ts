@@ -63,18 +63,22 @@ export default async function (running: Running) {
     return answer as T;
   };
   const TRIGGER = `document.querySelector(".pd-persons-trigger")`;
-  /** The names in the open menu of the person's row, and the checked one, once the menu holds `names`. */
-  const listed = (names: string[]) =>
+  /**
+   * The names in the open menu of the person's row, and the checked one, once the menu holds `names` with `checked` checked: a page
+   * draws what it is told a moment after it is told.
+   */
+  const listed = (names: string[], checked: string) =>
     inMain<{ names: string[]; checked: string[] }>(
-      `the menu of ${names.join()}`,
+      `the menu of ${names.join()} with ${checked} checked`,
       `(() => {
         const menu = document.querySelector(".pd-persons");
         if (!menu) return null;
         if (!menu.matches(":popover-open")) ${TRIGGER}?.click();
         const texts = (rows) => [...menu.querySelectorAll(rows)].map((e) => e.textContent);
         const names = texts(".pd-persons-text bdi");
-        return JSON.stringify(names) === ${JSON.stringify(JSON.stringify(names))}
-          && { names, checked: texts('[aria-checked="true"] .pd-persons-text bdi') };
+        const checked = texts('[aria-checked="true"] .pd-persons-text bdi');
+        return JSON.stringify([names, checked]) === ${JSON.stringify(JSON.stringify([names, [checked]]))}
+          && { names, checked };
       })()`,
     );
 
@@ -92,12 +96,12 @@ export default async function (running: Running) {
   await waitFor("the first's who.json", () => who(folders.one) !== null);
   await waitFor("the second's who.json", () => who(folders.two) !== null);
   const stored = [who(folders.one), who(folders.two)];
-  const first = { menu: await listed(["Sam", "Test"]), app: inAppMenu() };
+  const first = { menu: await listed(["Sam", "Test"], "Sam"), app: inAppMenu() };
 
   press("Test");
   await waitFor("the switch", () => persons.current() === two);
   named(two, "Test");
-  const second = { menu: await listed(["Sam", "Test"]), app: inAppMenu() };
+  const second = { menu: await listed(["Sam", "Test"], "Test"), app: inAppMenu() };
 
   // Their pairing ends: nothing of theirs is shown under the old name, and their screen has the way back.
   say(two, "link:phase", { is: "unpaired" });
