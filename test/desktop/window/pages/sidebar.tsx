@@ -107,6 +107,9 @@ async function held<T>(method: string, answer: Promise<T>): Promise<T> {
 const logged: SidebarProps["host"] = {
   openWindow: (argument) => window.host.openWindow(argument),
   popMenu: (argument) => held("popMenu", window.host.popMenu(argument)),
+  switchPerson: (argument) => window.host.switchPerson(argument),
+  addPerson: () => window.host.addPerson(),
+  removePerson: (argument) => window.host.removePerson(argument),
   arrange: (argument) => {
     globalThis.side.log.push(`arrange:${argument.act.is}`);
     return held("arrange", window.host.arrange(argument));
@@ -130,6 +133,7 @@ function Page() {
       <div id="frame" style={{ width, height: "100%", flex: "none" }}>
         {mounted && (
           <Sidebar
+            persons={[]}
             {...(rest as Pick<SidebarProps, "ready">)}
             source={source}
             {...(unread && { unread: new Set(unread) })}

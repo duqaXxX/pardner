@@ -297,11 +297,13 @@ test("the foot names the person, or asks for a name, and opens Settings on its p
   assert.equal(await page.style(".pd-side-person", "color"), await colour("side-text"));
   assert.equal(await page.text(".pd-side-profile .pd-avatar"), "C");
   assert.equal((await box(".pd-side-profile .pd-avatar")).width, 28);
-  assert.equal(await attribute(page, ".pd-side-profile", "aria-label"), "Your profile");
+  assert.equal(await attribute(page, ".pd-side-profile", "aria-label"), "Persons and profile");
   assert.equal((await box(".pd-side-user")).height, 40);
   assert.equal(await attribute(page, ".pd-side-user .pd-button-icon", "aria-label"), "Settings…");
   assert.equal((await box(".pd-side-user .pd-button-icon")).width, 30);
+  // The press opens the persons' menu (`persons-menu.window.ts`), whose last entry is the profile.
   await page.click(".pd-side-profile");
+  await page.click('.pd-persons [data-entry="profile"]');
   await page.click(".pd-side-user .pd-button-icon");
   assert.deepEqual(await called(page, "openWindow", 2), [
     { content: { kind: "settings", pane: "Profile" } },

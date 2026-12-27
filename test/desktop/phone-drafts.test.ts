@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_DRAFT, type Phase } from "../../app/host-interface.ts";
+import { createDraftsFile } from "../../app/main/drafts-file.ts";
 import { DATA, MemoryDisk, phoneShell, typeDraft } from "../support/phone-shell.ts";
 import { tick } from "../support/tick.ts";
 import { ID, OTHER } from "./good-arguments.ts";
@@ -20,10 +21,7 @@ async function draft(phone: Phone, place: object) {
   const { text, label, held } = answer.value as { text: string; label?: string; held?: true };
   return { text, ...(label !== undefined && { label }), ...(held && { held }) };
 }
-const held = (disk: MemoryDisk): unknown => {
-  const bytes = disk.files.get(FILE);
-  return bytes === undefined ? undefined : JSON.parse(new TextDecoder().decode(bytes));
-};
+const held = (disk: MemoryDisk) => disk.json(FILE);
 const onDisk = (text: string) => {
   const disk = new MemoryDisk();
   disk.files.set(FILE, new TextEncoder().encode(text));
@@ -328,4 +326,25 @@ test("a failed write removes a file whose content is not known", async () => {
   phone.disk.broken.add(FILE);
   await typeDraft(phone, PLACE, "two");
   assert.equal(phone.disk.files.has(FILE), false);
+});
+
+test("an ended drafts file is read and written no more", () => {
+  // The person is being removed: a read now would put their drafts back in memory, and a write on the disk.
+  const disk = stored({ place: PLACE, text: "kept" });
+  disk.locked = true;
+  const loaded: unknown[] = [];
+  let drafts = [{ place: PLACE, text: "typed" }];
+  const file = createDraftsFile({
+    disk,
+    path: FILE,
+    drafts: () => ({ saved: () => drafts, load: (saved) => void loaded.push(saved) }),
+  });
+  file.open();
+  file.end();
+  disk.locked = false;
+  file.readable();
+  drafts = [{ place: PLACE, text: "typed more" }];
+  file.save();
+  assert.deepEqual(loaded, []);
+  assert.deepEqual(disk.did, []);
 });

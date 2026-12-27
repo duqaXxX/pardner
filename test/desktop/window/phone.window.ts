@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Json, Reading } from "../../../app/host-interface.ts";
+import type { Json, PersonRow, Reading } from "../../../app/host-interface.ts";
 import { fromHex, type Hex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { agentExchange, answerExchange, PANELS, type Sent } from "../panels/agent-exchange.ts";
@@ -2422,5 +2422,271 @@ test("each load of the page deletes what an earlier load left of its agent views
       { device: hexOf(BOT, 32), name: hexOf(0x21 ^ 0xff, 16) },
     ],
   });
+  await clean();
+});
+
+// The persons (persons design, P7 and P8): the picture at the header's right and the list it opens.
+
+const SAM: PersonRow = { person: "1", name: "Sam", current: true };
+const TEST: PersonRow = { person: "2", name: "Test" };
+const THIRD: PersonRow = { person: "3", mark: "not-set-up" };
+const PERSONS: Fixtures = {
+  switchPerson: undefined,
+  addPerson: true,
+  removePerson: undefined,
+  tellPerson: undefined,
+};
+
+const told = (rows: PersonRow[]) => page.emit("persons:changed", rows);
+/** The list's header, told these persons, with their list open. */
+async function persons(rows: PersonRow[] = [SAM, TEST, THIRD], fixtures: Fixtures = {}) {
+  await open({ ...PERSONS, ...fixtures });
+  await told(rows);
+  await until(".phone-me");
+  await page.click(".phone-me");
+  await until("dialog[open] .phone-person");
+}
+/** The texts of the sheet's persons, a line for each of a row's lines. */
+const personLines = () =>
+  page.eval<string[]>(
+    `[...document.querySelectorAll("dialog[open] .phone-person .pd-persons-text")].map((p) => [...p.children].map((c) => c.textContent).join(" | "))`,
+  );
+/** The text of the sheet's title and of what stands in it. */
+const personsSheet = () =>
+  page.eval<{ title: string; buttons: string[]; text: string[] } | null>(`(() => {
+    const d = document.querySelector("dialog.phone-sheet[open]");
+    return d && {
+      title: d.querySelector("h2").textContent,
+      buttons: [...d.querySelectorAll(".phone-sheet-body button")].map((b) => b.textContent),
+      text: [...d.querySelectorAll(".phone-sheet-body p")].map((p) => p.textContent),
+    };
+  })()`);
+/** The open alert's title and message. */
+const alert = () =>
+  page.eval<string | null>(`(() => {
+    const d = document.querySelector("dialog.pd-dialog[open]");
+    return d && d.querySelector("h2").textContent + ": " + d.querySelector(".pd-dialog-body").textContent;
+  })()`);
+const MORE = '[data-person="2"] .phone-person-more';
+
+test("the picture at the header's right opens the persons, the one in use checked, with no count", async () => {
+  await open(PERSONS);
+  assert.equal(await page.eval(`document.querySelector(".phone-me")`), null, "none told yet");
+  await told([SAM, { ...TEST, waiting: 2 }, THIRD]);
+  await until(".phone-brand .phone-me");
+  assert.deepEqual(
+    await page.eval(`(() => {
+      const me = document.querySelector(".phone-me");
+      const box = me.getBoundingClientRect();
+      const header = document.querySelector(".phone-brand").getBoundingClientRect();
+      return [me.getAttribute("aria-label"), me.textContent, box.width >= 44 && box.height >= 44, header.right - box.right < 8];
+    })()`),
+    ["Persons", "S", true, true],
+  );
+  await page.click(".phone-me");
+  await until("dialog[open] .phone-person");
+  assert.equal((await personsSheet())?.title, "Persons");
+  assert.deepEqual(await personLines(), ["Sam", "Test", "Person 3 | Not set up"]);
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll("dialog[open] .phone-person")].map((b) => b.getAttribute("aria-current"))`,
+    ),
+    ["true", null, null],
+  );
+  assert.equal(await page.eval(`document.querySelectorAll("dialog[open] .pd-badge").length`), 0);
+  // No line between the rows, as in every menu of the app.
+  assert.equal(await page.style('dialog[open] [data-person="2"]', "border-top-width"), "0px");
+  assert.equal(await page.style('dialog[open] [data-person="1"]', "border-bottom-width"), "0px");
+  assert.deepEqual((await personsSheet())?.buttons.at(-1), "Add person\u2026");
+  await clean();
+});
+
+test("with one person the list offers no removal, and Add person… asks for one", async () => {
+  await persons([SAM]);
+  assert.equal(await page.eval(`document.querySelector(".phone-person-more")`), null);
+  await page.click(".phone-person-add");
+  assert.equal((await asked("addPerson")).length, 1);
+  await gone("dialog.phone-sheet[open]");
+  assert.equal(await alert(), null);
+  await clean();
+});
+
+test("a press on another person switches to them; on the one in use it only closes the list", async () => {
+  await persons();
+  await page.click('[data-person="1"] .phone-person');
+  await gone("dialog.phone-sheet[open]");
+  await page.click(".phone-me");
+  await page.click('[data-person="2"] .phone-person');
+  assert.deepEqual(await asked("switchPerson"), [{ person: "2" }]);
+  await gone("dialog.phone-sheet[open]");
+  await clean();
+});
+
+test("Remove from this iPhone… asks first, and only Remove removes", async () => {
+  await persons();
+  await page.click(MORE);
+  await page.until(`document.querySelector("dialog[open] h2")?.textContent === "Test"`);
+  assert.deepEqual((await personsSheet())?.buttons, ["Remove from this iPhone\u2026"]);
+  await page.click("dialog[open] .phone-action");
+  const question =
+    'document.querySelector("dialog[open] h2")?.textContent === "Remove Test from this iPhone?"';
+  await page.until(question);
+  assert.deepEqual(await personsSheet(), {
+    title: "Remove Test from this iPhone?",
+    buttons: ["Remove", "Cancel"],
+    text: [
+      "Test's keys and messages on this iPhone are deleted, with what was not sent yet.",
+      "This iPhone stays in Test's list of devices until you remove it from another one. If Test has no other device, only the recovery key brings them back.",
+    ],
+  });
+  await page.click("dialog[open] .phone-removal button:last-of-type");
+  await gone("dialog.phone-sheet[open]");
+  assert.deepEqual(await calls(page, "removePerson"), []);
+  await page.click(".phone-me");
+  await page.click(MORE);
+  await page.click("dialog[open] .phone-action");
+  await page.until(question);
+  assert.equal(
+    await page.style("dialog[open] .phone-removal button:first-of-type", "background-color"),
+    await computed(page, "color", "var(--color-del-text)"),
+  );
+  await page.click("dialog[open] .phone-removal button:first-of-type");
+  assert.deepEqual(await asked("removePerson"), [{ person: "2" }]);
+  await gone("dialog.phone-sheet[open]");
+  await clean();
+});
+
+test("a person whose removal did not end cannot be switched to, and is removed again from their row", async () => {
+  await persons([SAM, { ...TEST, mark: "not-removed" }]);
+  assert.deepEqual(await personLines(), ["Sam", "Test | Not removed"]);
+  await page.click('[data-person="2"] .phone-person');
+  await frames(page);
+  assert.deepEqual(await calls(page, "switchPerson"), []);
+  assert.equal((await personsSheet())?.title, "Persons");
+  await page.click(MORE);
+  await page.until(`document.querySelector("dialog[open] h2")?.textContent === "Test"`);
+  await clean();
+});
+
+test("a person not added or not removed is said, the latter also where the page asked no more", async () => {
+  await persons([SAM, TEST], { addPerson: false });
+  await page.click(".phone-person-add");
+  await until("dialog.pd-dialog[open]");
+  assert.equal(await alert(), "Person not added: Pardner cannot add a person now.");
+  await page.click("dialog.pd-dialog[open] .pd-button-prominent");
+  await gone("dialog.pd-dialog[open]");
+  // Told by the main half, for the person in use: the page that asked is gone.
+  await page.emit("persons:not-removed", "Test");
+  await until("dialog.pd-dialog[open]");
+  assert.equal(await alert(), "Person not removed: Pardner could not remove Test.");
+  await page.click("dialog.pd-dialog[open] .pd-button-prominent");
+  await gone("dialog.pd-dialog[open]");
+  await clean();
+});
+
+test("a removal the page asked and that rejects is said", async () => {
+  // With no fixture the fake host rejects the removal.
+  const { removePerson: _, ...noRemoval } = PERSONS;
+  await open(noRemoval);
+  await told([SAM, TEST]);
+  await page.click(".phone-me");
+  await page.click(MORE);
+  await page.click("dialog[open] .phone-action");
+  await page.click("dialog[open] .phone-removal button:first-of-type");
+  await until("dialog.pd-dialog[open]");
+  assert.equal(await alert(), "Person not removed: Pardner could not remove Test.");
+});
+
+test("a removal that rejects after a screen was pushed is said over that screen", async () => {
+  // With no fixture the fake host rejects the removal, once it is let go.
+  const { removePerson: _, ...noRemoval } = PERSONS;
+  await open(noRemoval);
+  await told([SAM, TEST]);
+  await page.hold("removePerson");
+  await page.click(".phone-me");
+  await page.click(MORE);
+  await page.click("dialog[open] .phone-action");
+  await page.click("dialog[open] .phone-removal button:first-of-type");
+  await gone("dialog.phone-sheet[open]");
+  await tap(`[data-channel="${GENERAL}"]`);
+  await on("channel");
+  await page.release("removePerson");
+  await until("dialog.pd-dialog[open]");
+  assert.equal(await alert(), "Person not removed: Pardner could not remove Test.");
+  // Outside the screens: the list under the channel is hidden and inert.
+  assert.equal(
+    await page.eval(
+      `document.querySelector("dialog.pd-dialog[open]").closest("main, [inert]") === null`,
+    ),
+    true,
+  );
+  await page.click("dialog.pd-dialog[open] .pd-button-prominent");
+  await gone("dialog.pd-dialog[open]");
+});
+
+test("a pairing screen shows the way back while there is another person, and none with one", async () => {
+  await page.load("phone.html", { ...PHONE, ...PERSONS }, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "unpaired" });
+  await until(".pd-pairing button");
+  const alone: PersonRow = { person: "1", current: true, mark: "not-set-up" };
+  await told([alone]);
+  await frames(page);
+  assert.equal(await page.eval(`document.querySelector(".phone-me")`), null);
+  await told([
+    { person: "1", name: "Sam" },
+    { person: "2", current: true, mark: "not-set-up" },
+  ]);
+  await until(".pd-gate .phone-me");
+  // First in the page too, as it is drawn: VoiceOver reads it before the screen.
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-gate > :first-child").className`),
+    "phone-me",
+  );
+  assert.deepEqual(
+    await page.eval(`(() => {
+      const box = document.querySelector(".phone-me").getBoundingClientRect();
+      const screen = document.querySelector(".pd-gate-body").getBoundingClientRect();
+      return [box.width >= 44 && box.height >= 44, innerWidth - box.right < 24, box.bottom <= screen.top + 1, document.querySelector(".phone-me").textContent];
+    })()`),
+    [true, true, true, "2"],
+  );
+  await page.click(".phone-me");
+  await until("dialog[open] .phone-person");
+  // The persons only: to go back.
+  assert.deepEqual(await personLines(), ["Sam", "Person 2 | Not set up"]);
+  assert.equal(await page.eval(`document.querySelector(".phone-person-add")`), null);
+  assert.equal(await page.eval(`document.querySelector(".phone-person-more")`), null);
+  await page.click('[data-person="1"] .phone-person');
+  assert.deepEqual(await asked("switchPerson"), [{ person: "1" }]);
+  await clean();
+});
+
+test("the marks of a person say iPhone", async () => {
+  await persons([SAM, { ...TEST, mark: "removed" }]);
+  assert.deepEqual(await personLines(), ["Sam", "Test | This iPhone was removed"]);
+  await clean();
+});
+
+test("the page tells the person's name and picture while paired, once for each change", async () => {
+  await open(PERSONS);
+  const icon = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const named = (name: string) =>
+    page.emit("link:reading", {
+      is: "names",
+      value: {
+        do: "names",
+        names: [{ kind: 15, target: new Uint8Array(32), name, icon }],
+      } as unknown as Json,
+    });
+  const tells = async () => (await calls(page, "tellPerson")) as { name?: string }[];
+  await named("Sam");
+  await waitFor("the name to be told", async () => (await tells()).at(-1)?.name === "Sam");
+  const count = (await tells()).length;
+  await named("Sam");
+  await named("Sam B");
+  await waitFor("the new name to be told", async () => (await tells()).at(-1)?.name === "Sam B");
+  assert.equal((await tells()).length, count + 1);
+  assert.deepEqual((await tells()).at(-1), { name: "Sam B", picture: icon });
   await clean();
 });

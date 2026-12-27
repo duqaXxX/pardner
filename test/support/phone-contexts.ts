@@ -340,13 +340,19 @@ export class Phone {
         deviceName: "Phone",
       }),
       disk: refusing(
-        { read: real.read, writeAtomic: real.writeAtomic, remove: real.remove, list: real.list },
+        {
+          read: real.read,
+          writeAtomic: real.writeAtomic,
+          remove: real.remove,
+          list: real.list,
+          removeTree: real.removeTree,
+        },
         () => false,
         {},
         own,
       ),
       forkLink: fork,
-      page: { listen: () => {}, send: () => {} },
+      page: { listen: () => {}, send: () => {}, renew: () => {} },
       system: {
         writeText: () => {},
         openExternal: () => {},

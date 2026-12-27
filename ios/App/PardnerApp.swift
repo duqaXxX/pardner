@@ -10,9 +10,10 @@ struct PardnerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // The page draws to the screen's edges and keeps clear of the safe areas itself (design M6).
+            // The page draws to the screen's edges and keeps clear of the safe areas itself (design M6). A switch of person
+            // gives the bridge another web view (persons design, P3): `id` has the screen's view made again for it.
             if let web = model.pages?.page.webView {
-                Pages(web: web).ignoresSafeArea()
+                Pages(web: web).id(ObjectIdentifier(web)).ignoresSafeArea()
             } else {
                 Color(Pages.ground, bundle: .main).ignoresSafeArea()
             }
@@ -21,7 +22,7 @@ struct PardnerApp: App {
     }
 }
 
-/// The one web view of the pages.
+/// The web view of the pages, the bridge's now.
 private struct Pages: UIViewRepresentable {
     /// The pages' `--color-bg`, light and dark, as the launch screen has it (`Info.plist`).
     static let ground = "Ground"

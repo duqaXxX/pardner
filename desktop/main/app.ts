@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import {
   app,
   type BrowserWindow,
+  dialog,
   ipcMain,
   Menu,
   type NativeImage,
@@ -13,10 +14,19 @@ import {
   type UtilityProcess,
   utilityProcess,
 } from "electron";
-import { type AppUpdate, type ArgOf, type Content, WINDOWS } from "../../app/host-interface.ts";
+import {
+  type AppUpdate,
+  type ArgOf,
+  type Content,
+  NOT_ADDED,
+  NOT_REMOVED,
+  WINDOWS,
+} from "../../app/host-interface.ts";
+import { PREFS_FILE, WINDOWS_FILE } from "../../app/link/path.ts";
 import type { PolicyName } from "../../app/main/content-policy.ts";
 import { createMainHalf } from "../../app/main/main-half.ts";
 import { createPersons, FIRST } from "../../app/main/persons.ts";
+import { createPersonsMenu, removeAsked } from "../../app/main/persons-menu.ts";
 import { personsPrefs } from "../../app/main/prefs-store.ts";
 import { installRouters, type Router } from "../../app/main/router.ts";
 import { readNoteId } from "../../app/note-id.ts";
@@ -101,7 +111,7 @@ export interface Running {
     current(): PersonRunning;
     all(): Iterable<PersonRunning>;
     switchTo(name: string): Promise<void>;
-    add(): Promise<void>;
+    add(): Promise<boolean>;
   };
 }
 
@@ -112,6 +122,7 @@ interface PersonRunning {
   linkProcess(): UtilityProcess | undefined;
   router: Router;
   windows: ReturnType<typeof createWindows>;
+  drafts: ReturnType<typeof createMainHalf>["drafts"];
 }
 
 /**
@@ -200,7 +211,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   const userData = app.getPath("userData");
   const menuBar = createMenuBar(lock, options.tray, options.macAppearance, options.macPower);
   // The first person's settings file, which holds what is common to every person (persons design, P6).
-  const common = createPrefs(join(userData, "prefs.json"));
+  const common = createPrefs(join(userData, PREFS_FILE));
   const settingsOf = personsPrefs(common);
   // In place of Electron's default menu, whose Reload drops typed text (P10 design 4.9). What it asks of windows and
   // settings, it asks of the person in use.
@@ -231,6 +242,17 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       },
       arrange: (front) => persons.current().windows.arrange(front),
       tabs: (action, front) => persons.current().windows.tabs(action, front),
+      person: (name) => {
+        persons.switchTo(name).catch(logNotLoaded("the main window"));
+      },
+      addPerson: () => {
+        persons
+          .add()
+          .then((made) => {
+            if (!made) dialog.showErrorBox("Pardner", NOT_ADDED);
+          })
+          .catch(logNotLoaded("the main window"));
+      },
       find: () => {
         const { windows, router } = persons.current();
         // A window that is still loading, or made by this press, loses an event sent to it, and its page is `inert` until its start cover goes.
@@ -313,45 +335,54 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   // The app's own update: the release app alone has one, and it is told to Settings through the versions.
   let appUpdate: Awaited<ReturnType<typeof startAppUpdate>>;
 
+  // The persons' menu, in every person's pages and in the app's menu.
+  const personsMenu = createPersonsMenu({
+    disk: nodeDisk(),
+    persons: () => persons,
+    waiting: (name) => persons.get(name)?.waiting(),
+    drawn: (rows) => appMenu.persons(rows),
+  });
+
   /** One person's main half over their `folder`, with no link yet: `fork` starts it. */
   const personHalf = (name: string, folder: string, inUse: () => boolean) => {
     // The tables are filled once the router exists: the handlers deliver through it and the windows register with it.
-    const { main, router, windows, drafts, setups, starts, forkLink, phased } = createMainHalf(
-      (router) =>
-        // The windows tell the drafts when a composer's window starts or ends or a thread's ends, and the held message when a set-up's does.
-        createWindows({
-          hidden: options.hidden ?? false,
-          router,
-          inUse,
-          mainName: name === FIRST ? "main" : `main-${name}`,
-          panelMade: (panel) => menuBar.keep(panel),
-          // The secure keyboard entry is the whole app's: the person in use alone drives it.
-          secureInput: (on) => {
-            if (inUse()) system.secureInput(on);
+    const half = createMainHalf((router) =>
+      // The windows tell the drafts when a composer's window starts or ends or a thread's ends, and the held message when a set-up's does.
+      createWindows({
+        hidden: options.hidden ?? false,
+        router,
+        inUse,
+        mainName: name === FIRST ? "main" : `main-${name}`,
+        panelMade: (panel) => menuBar.keep(panel),
+        // The secure keyboard entry is the whole app's: the person in use alone drives it.
+        secureInput: (on) => {
+          if (inUse()) system.secureInput(on);
+        },
+        watch: {
+          composer: (place) => drafts.refresh(place),
+          threadEnded: (place) => drafts.rewritten(place),
+          setupClosed: (id) => setups.step(id, "closed"),
+          startClosed: (id) => starts.closed(id),
+          ended: (id) => previews.close(id),
+          // The app has one menu, which follows the person in use alone.
+          paired: (on) => {
+            if (inUse()) appMenu.paired(on);
           },
-          watch: {
-            composer: (place) => drafts.refresh(place),
-            threadEnded: (place) => drafts.rewritten(place),
-            setupClosed: (id) => setups.step(id, "closed"),
-            startClosed: (id) => starts.closed(id),
-            ended: (id) => previews.close(id),
-            // The app has one menu, which follows the person in use alone.
-            paired: (on) => {
-              if (inUse()) appMenu.paired(on);
-            },
-            threads: (count) => {
-              if (inUse()) appMenu.threadWindows(count);
-            },
-            pairing: (held) => kept.pairing(held),
-            main: () => kept.shown(),
+          threads: (count) => {
+            if (inUse()) appMenu.threadWindows(count);
           },
-        }),
+          pairing: (held) => kept.pairing(held),
+          main: () => kept.shown(),
+        },
+      }),
     );
-    const prefs = settingsOf(router, name, () => createPrefs(join(folder, "prefs.json")));
+    const { main, router, windows, drafts, setups, starts, forkLink, phased } = half;
+    const { end } = half;
+    const prefs = settingsOf(router, name, () => createPrefs(join(folder, PREFS_FILE)));
     // The thread windows a quit saves and the next start offers to open again, as does a main window made again after the owner closed
     // it. The question is read off `system` when it is asked, so that a test replaces it.
     const kept = keepThreadWindows({
-      file: createWindowsFile(join(folder, "windows.json")),
+      file: createWindowsFile(join(folder, WINDOWS_FILE)),
       windows,
       ask: (threads) => system.askReopen(threads),
       start: inUse(),
@@ -363,6 +394,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       state: (state: ArgOf<"panel:state">) => {
         panelState = state;
         if (inUse()) menuBar.state(state);
+        personsMenu.changed();
       },
       shown: menuBar.shown,
       hidePanel: menuBar.hidePanel,
@@ -375,7 +407,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     };
     // With two persons or more a notification says whose it is.
     const itsNotifications = notifications.view(name, () =>
-      persons.size() > 1 ? `Person ${name}` : undefined,
+      persons.size() > 1 ? personsMenu.label(name) : undefined,
     );
     const storePrefs = prefsWriter({ prefs, router, menuBar, appMenu, system });
     const versions = createVersions({
@@ -403,6 +435,16 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         appMenu: itsAppMenu,
         notifications: itsNotifications,
         versions,
+        persons: {
+          switchTo: (other) => persons.switchTo(other),
+          add: () => persons.add(),
+          // The page of the person in use is gone once another is on screen: a failure after that is said here.
+          remove: (other) =>
+            removeAsked(persons, other, personsMenu.label(other), (label) =>
+              dialog.showErrorBox("Pardner", `${NOT_REMOVED} ${label}.`),
+            ),
+          tell: (who) => personsMenu.tell(name, who),
+        },
       }),
       {
         appInfo: async () => ({
@@ -431,6 +473,16 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       prefs,
       storePrefs,
       phased,
+      drafts,
+      /** What waits for this person, as their panel last said. */
+      waiting: () => panelState?.waiting,
+      /** For a removal (persons design, P8, step 2). */
+      end: () =>
+        end({
+          writers: () => [kept.end(), prefs.end()],
+          dropped: () => windows.end(),
+          exited: (link) => link?.exited(),
+        }),
       linkProcess: () => linkProcess,
       appUpdate: (state: AppUpdate) => versions.setAppUpdate(state),
       fork: () =>
@@ -453,6 +505,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
             ownName: computerName,
           },
           versions,
+          told: (phase) => personsMenu.phase(name, phase),
           // A drop of the older history spares the threads that have their own window.
           wrapped: (link) => keepingDetached(link, () => windows.detached()),
         }),
@@ -464,6 +517,11 @@ export async function start(options: Options = {}): Promise<Running | undefined>
     data: userData,
     half: personHalf,
     together: true,
+    // Its panel reads, counts and notifies, as those made at the start.
+    late: (half) => void half.windows.panel(),
+    forgetFirst: () => common.forgetOwn(),
+    unnotify: (name) => notifications.removeAll(name),
+    changed: () => personsMenu.changed(),
     swap,
   });
   /** A switch on screen (persons design, P4): `from`'s windows give way to `to`'s. */
@@ -514,6 +572,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   // With no key carried there is nothing to verify a release with, so no request is made (a test run carries none).
   if (updateKeys.length > 0) void appUpdate?.check();
   persons.start();
+  personsMenu.changed();
   powerMonitor.on("resume", () => persons.networkUp());
   // The quit waits for every link to give its stores back: the client kills one that does not in 5 s.
   let stopped = false;

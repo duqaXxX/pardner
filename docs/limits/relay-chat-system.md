@@ -15,8 +15,10 @@ it does is on [The Electron app: the system](../features/desktop-system.md).
 | A notification left by a run that crashed or was killed, pressed while the app is closed | Not a terminal feature | Nothing is answered; the press may only open the app | none |
 | The panel's buttons while the menu bar icon says the app is not connected | Not a terminal feature | They stay live, and an answer waits until the link sends it | none |
 | A held message on the panel | Not a terminal feature | `Send anyway` and `Don’t send` are on its notification and not on the panel's row | none |
-| A `Work done` notification | Not a terminal feature | The app never removes it while it runs, also when the Mac stops being paired: you clear it | none |
-| An `Update available` notification | Not a terminal feature | The app never removes it, also once the update is done: you clear it. A newer version is notified once, and at most one notification is given for each launch | none |
+| A `Work done` notification | Not a terminal feature | While it runs the app removes it only when you remove its person. It stays when the Mac stops being paired: you clear it | none |
+| An `Update available` notification | Not a terminal feature | The app does not remove it once the update is done: you clear it. Removing the person who was in use when it came removes it. A newer version is notified once for each person, and at most one notification is given for each person in each launch | none |
+| Removing a person from the Mac | Not a terminal feature | The relay is not told: the Mac stays in their device list until you remove it from another of their devices. With no other device, only the recovery key brings them back | none |
+| The first person's removal cut by a crash, then an older app used to pair a person, then the new app opened | Not a terminal feature | The new app finishes the removal at its start and removes the new pairing too | none |
 | Quitting, restarting, logging out or updating the app | Not a terminal feature | The notifications the app posted leave Notification Center, `Work done` too. What still waits is in the menu bar's number and the panel, with no new notification | none |
 | Dragging the item out of the menu bar | Not a terminal feature | The app is not told, so `Menu bar item` in Settings stays `Yes` | none |
 | VoiceOver on the menu bar item | Not a terminal feature | It reads the number and not whether a session waits or runs | none |

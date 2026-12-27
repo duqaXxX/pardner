@@ -36,6 +36,21 @@ export interface PrefsStore {
   set(change: PrefsChange): Promise<Prefs>;
 }
 
+/** What is common to every person of the app, held in the first one's file (persons design, P6). */
+const COMMON = ["appearance", "columns", "menuBarItem", "githubPanel"] as const;
+
+const commonOf = (prefs: Prefs) =>
+  Object.fromEntries(COMMON.map((field) => [field, prefs[field]])) as Pick<
+    Prefs,
+    (typeof COMMON)[number]
+  >;
+
+/** The store of one file, which the first person's is: its own settings can be dropped and the common ones kept. */
+export interface FileStore extends PrefsStore {
+  /** Drops every field that is a person's own, from memory and from the file, in one turn of the writes. */
+  forgetOwn(): Promise<void>;
+}
+
 type Read = NonNullable<Prefs["read"]>;
 
 /**
@@ -80,6 +95,8 @@ const merge = (base: Prefs, change: PrefsChange): Prefs => ({
 export interface PrefsFile {
   read(): Promise<string>;
   write(text: string): Promise<void>;
+  /** Removes what a write that never ended left beside the file, where its writer can tell. */
+  sweep?(): Promise<void>;
 }
 
 /**
@@ -87,7 +104,7 @@ export interface PrefsFile {
  * contract in one file of a person's folder and nothing else. A file that cannot be read, or
  * holds anything but those fields, is the defaults; writes are made one after another.
  */
-export function createPrefsStore(file: PrefsFile): PrefsStore {
+export function createPrefsStore(file: PrefsFile): FileStore {
   let loaded: Promise<Prefs> | undefined;
   const inOrder = serial();
   const read = async (): Promise<Prefs> => {
@@ -114,28 +131,24 @@ export function createPrefsStore(file: PrefsFile): PrefsStore {
     loaded ??= read();
     return loaded;
   };
+  const store = async (next: Prefs): Promise<Prefs> => {
+    // The channels' state filters are one launch's own: held for the windows, never written.
+    const { stateFilters: _, ...kept } = next;
+    await file.write(`${JSON.stringify(kept)}\n`);
+    loaded = Promise.resolve(next);
+    return next;
+  };
   return {
     get,
-    set: (change) =>
+    set: (change) => inOrder(async () => store(merge(await get(), change))),
+    forgetOwn: () =>
       inOrder(async () => {
-        const next = merge(await get(), change);
-        // The channels' state filters are one launch's own: held for the windows, never written.
-        const { stateFilters: _, ...kept } = next;
-        await file.write(`${JSON.stringify(kept)}\n`);
-        loaded = Promise.resolve(next);
-        return next;
+        await store({ ...DEFAULT_PREFS, ...commonOf(await get()) });
+        // In the same turn: no write of this store is on its way, and what one left holds what was just dropped.
+        await file.sweep?.();
       }),
   };
 }
-
-/** What is common to every person of the app, held in the first one's file (persons design, P6). */
-const COMMON = ["appearance", "columns", "menuBarItem", "githubPanel"] as const;
-
-const commonOf = (prefs: Prefs) =>
-  Object.fromEntries(COMMON.map((field) => [field, prefs[field]])) as Pick<
-    Prefs,
-    (typeof COMMON)[number]
-  >;
 
 /** A numbered person's settings: the common fields of the first person's store, every other from their own. */
 function overBoth(first: PrefsStore, own: PrefsStore): PrefsStore {
@@ -158,6 +171,12 @@ function overBoth(first: PrefsStore, own: PrefsStore): PrefsStore {
   };
 }
 
+/** One person's settings, as the app holds them: their removal ends them. */
+export interface PersonPrefs extends PrefsStore {
+  /** Takes no change from here on, and resolves once those asked have been written or have failed (persons design, P8). */
+  end(): Promise<void>;
+}
+
 /**
  * The settings of the app's persons. `first` is the one store of the first person's file, where every person reads and writes the
  * common fields: a store holds its file in memory and writes it whole, so two over one file would undo each other's changes.
@@ -165,19 +184,33 @@ function overBoth(first: PrefsStore, own: PrefsStore): PrefsStore {
  * file, which `own` makes. A common change one of them stores is told to the pages of the others, through their `router`.
  */
 export function personsPrefs(first: PrefsStore) {
-  const persons: { store: PrefsStore; router: Pick<Router, "deliver"> }[] = [];
-  return (router: Pick<Router, "deliver">, name: string, own: () => PrefsStore): PrefsStore => {
+  const persons = new Set<{ store: PrefsStore; router: Pick<Router, "deliver"> }>();
+  return (router: Pick<Router, "deliver">, name: string, own: () => PrefsStore): PersonPrefs => {
     const store = name === FIRST ? first : overBoth(first, own());
     const person = { store, router };
-    persons.push(person);
+    persons.add(person);
+    let ended = false;
+    /** Settles once every change asked has: a change of common fields alone may end before an earlier one. */
+    let asked: Promise<unknown> = Promise.resolve();
+    const set = async (change: PrefsChange) => {
+      const next = await store.set(change);
+      if (COMMON.some((field) => change[field] !== undefined))
+        for (const other of persons)
+          if (other !== person) other.router.deliver("prefs:changed", await other.store.get());
+      return next;
+    };
     return {
       get: store.get,
-      async set(change) {
-        const next = await store.set(change);
-        if (COMMON.some((field) => change[field] !== undefined))
-          for (const other of persons)
-            if (other !== person) other.router.deliver("prefs:changed", await other.store.get());
-        return next;
+      set(change) {
+        if (ended) return Promise.reject(new Error("the person's settings have ended"));
+        const done = set(change);
+        asked = Promise.allSettled([asked, done]);
+        return done;
+      },
+      async end() {
+        ended = true;
+        persons.delete(person);
+        await asked;
       },
     };
   };

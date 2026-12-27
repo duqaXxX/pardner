@@ -75,6 +75,10 @@ test("the phone may send the requests its screens use, and hears their events", 
       "link:open",
       "prefs:get",
       "prefs:set",
+      "persons:switch",
+      "persons:add",
+      "persons:remove",
+      "persons:tell",
     ].sort(),
   );
   assert.deepEqual(
@@ -89,6 +93,8 @@ test("the phone may send the requests its screens use, and hears their events", 
       "link:reading",
       "composer:changed",
       "prefs:changed",
+      "persons:changed",
+      "persons:not-removed",
     ].sort(),
   );
   for (const event of WINDOWS.phone.hears) assert.ok(event in EVENT_METHODS, event);
@@ -221,6 +227,11 @@ test("every request the phone may send has its answer on the phone", async () =>
       // The two that wait for a sheet to close: the system closes it at once.
       if (channel === "qr:scan") phone.scans.at(-1)?.({ is: "cancelled" });
       if (channel === "share:open") phone.shared.at(-1)?.close();
+      // `persons:add` waits for the new person's view.
+      if (channel === "persons:add") {
+        await tick();
+        phone.page().loaded(phone.renewed());
+      }
       const answer = await asked;
       if (answer.is === "refused")
         assert.doesNotMatch(answer.message, /not built|wrong sender|unknown channel/, channel);

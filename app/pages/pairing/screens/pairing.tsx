@@ -3,7 +3,7 @@
  * pressed. The screens are one form, so Return presses the screen's own button; they stay mounted through every phase but `paired`.
  */
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { Device } from "../../../host-interface.ts";
 import { Button } from "../../shared/components/button.tsx";
 import { Logo } from "../../shared/logo.tsx";
@@ -211,11 +211,17 @@ export function PairingScreens({
   host,
   link,
   device,
+  head,
+  foot,
 }: {
   host: PairingHost & SheetHost & EntryHost;
   link: Parameters<typeof createPairing>[1];
   /** The phone's form of the screens: its words, and no first device or recovery. */
   device?: Device;
+  /** Over the screen: the iPhone's way to another person. */
+  head?: ReactNode;
+  /** Under the screen: the Mac's way to another person. */
+  foot?: ReactNode;
 }) {
   const [pairing] = useState(() => createPairing(host, link, device));
   useEffect(() => pairing.follow(), [pairing]);
@@ -244,6 +250,7 @@ export function PairingScreens({
   }, [screen.is]);
   return (
     <div className="pd-gate" data-phase={state.link.phase.is}>
+      {head}
       <div className="pd-gate-body scroll">
         <form
           ref={form}
@@ -266,6 +273,7 @@ export function PairingScreens({
           {screen.is === "recovery-type-key" && <KeyEntry host={host} />}
         </form>
       </div>
+      {foot}
       {state.link.phase.is === "sheet" && (
         <RecoverySheet
           host={host}

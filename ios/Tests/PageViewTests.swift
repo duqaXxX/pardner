@@ -88,20 +88,12 @@ final class PageViewTests: XCTestCase {
 
     private func load(_ web: WKWebView, _ start: () -> Void) async throws {
         start()
-        try await until("the page loads") { await (try? self.js(web, "return typeof window.loaded")) as? String == "object" }
+        try await eventually("the page loads") { await (try? self.js(web, "return typeof window.loaded")) as? String == "object" }
     }
 
     @discardableResult
     private func js(_ web: WKWebView, _ body: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
         try await web.callAsyncJavaScript(body, arguments: arguments, contentWorld: .page)
-    }
-
-    private func until(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () async -> Bool) async throws {
-        let limit = Date().addingTimeInterval(20)
-        while !(await condition()) {
-            if Date() > limit { return XCTFail("timed out waiting for \(what)", file: file, line: line) }
-            try await Task.sleep(for: .milliseconds(20))
-        }
     }
 
     /// Time for an attempt that the control has already shown to arrive.
@@ -266,7 +258,7 @@ final class PageViewTests: XCTestCase {
         try await attempt(view.webView, ours, address)
         try await attempt(control, theirs, address)
         for name in Self.attempts {
-            try await until("the control's \(name)") { !theirs[name]!.hits.all.isEmpty }
+            try await eventually("the control's \(name)") { !theirs[name]!.hits.all.isEmpty }
         }
         try await settle()
         for name in Self.attempts { XCTAssertEqual(ours[name]!.hits.all, [], name) }
@@ -305,7 +297,7 @@ final class PageViewTests: XCTestCase {
         XCTAssertFalse(listener.hits.all.contains { $0.hasPrefix("data ") }, "\(listener.hits.all)")
         let control = try await control()
         try await js(control, "location.href = away", ["away": away])
-        try await until("the control's navigation") { listener.hits.all.contains { $0.hasPrefix("data ") } }
+        try await eventually("the control's navigation") { listener.hits.all.contains { $0.hasPrefix("data ") } }
     }
 
     /// A link's click opens a bare connection that no layer stops (shell probes, 2026-12-22): it
@@ -326,7 +318,7 @@ final class PageViewTests: XCTestCase {
         let port = try XCTUnwrap(NWEndpoint.Port(rawValue: UInt16(listener.port)))
         let view = try await locked(policy: "", rules: open, proxy: .hostPort(host: "127.0.0.1", port: port))
         try await js(view.webView, "new Image().src = 'https://203.0.113.1/'")
-        try await until("the proxy asked") { listener.hits.all.contains { $0.hasPrefix("data CONNECT 203.0.113.1:443") } }
+        try await eventually("the proxy asked") { listener.hits.all.contains { $0.hasPrefix("data CONNECT 203.0.113.1:443") } }
     }
 
     // MARK: - Refusals of the page's requests
@@ -400,7 +392,7 @@ final class PageViewTests: XCTestCase {
         web.configuration.userContentController.add(taken, name: "frame")
         defer { web.configuration.userContentController.removeScriptMessageHandler(forName: "frame") }
         try await js(web, "webkit.messageHandlers.frame.postMessage(0)")
-        try await until("the frame") { taken.frame != nil }
+        try await eventually("the frame") { taken.frame != nil }
         return try XCTUnwrap(taken.frame)
     }
 
@@ -408,15 +400,6 @@ final class PageViewTests: XCTestCase {
         let view = try await locked()
         try await js(view.webView, "window.here = 1; const a = document.createElement('a'); a.href = '/assets/dot.png'; a.download = 'x.png'; document.body.append(a); a.click()")
         try await stays(view.webView)
-    }
-
-    /// Ends the page's process as a crash does, once the view has one.
-    private func endProcess(of view: PageView) async throws {
-        XCTAssertTrue(view.webView.responds(to: NSSelectorFromString("_webProcessIdentifier")))
-        let process = { view.webView.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0 }
-        try await until("a process") { process() > 0 }
-        XCTAssertNotEqual(process(), getpid())
-        kill(process(), SIGKILL)
     }
 
     private func isLoaded(_ view: PageView) async -> Bool {
@@ -428,8 +411,8 @@ final class PageViewTests: XCTestCase {
         var told: [Bool] = []
         view.processEnded = { told.append(view.webView.isLoading) }
         try await js(view.webView, "window.here = 1")
-        try await endProcess(of: view)
-        try await until("the page again") { await self.isLoaded(view) }
+        try await endProcess(of: view.webView)
+        try await eventually("the page again") { await self.isLoaded(view) }
         // Once, and before the load starts, so that the owner can end what spoke to the old page.
         XCTAssertEqual(told, [false])
     }
@@ -444,12 +427,12 @@ final class PageViewTests: XCTestCase {
 
         func endAndLoad(_ what: String) async throws {
             try await js(view.webView, "window.here = 1")
-            try await endProcess(of: view)
-            try await until(what) { await self.isLoaded(view) }
+            try await endProcess(of: view.webView)
+            try await eventually(what) { await self.isLoaded(view) }
         }
         func endAndStay(_ count: Int) async throws {
-            try await endProcess(of: view)
-            try await until("the owner told") { ends == count }
+            try await endProcess(of: view.webView)
+            try await eventually("the owner told") { ends == count }
             try await settle()
             XCTAssertFalse(view.webView.isLoading)
             let loaded = await isLoaded(view)
@@ -458,7 +441,7 @@ final class PageViewTests: XCTestCase {
         func activate() async throws {
             view.appBecameActive()
             view.appBecameActive()
-            try await until("the page once the app is active") { await self.isLoaded(view) }
+            try await eventually("the page once the app is active") { await self.isLoaded(view) }
         }
         /// With the page up, or one the owner loaded itself, becoming active loads nothing.
         func assertActiveLoadsNothing() async throws {
@@ -478,7 +461,7 @@ final class PageViewTests: XCTestCase {
         // The page the owner asked for ends too: it waits again.
         try await endAndStay(3)
         view.load()
-        try await until("the page the owner loads") { await self.isLoaded(view) }
+        try await eventually("the page the owner loads") { await self.isLoaded(view) }
         try await assertActiveLoadsNothing()
         // 30 s after the last end, one is loaded at once again.
         time += .seconds(30)

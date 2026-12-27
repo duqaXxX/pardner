@@ -1,11 +1,12 @@
 /**
  * The menu panel page's stores (P10 design 4.1): the reading with no paging, what the link says, the answers, the notifier and Stop. The
- * page lives as long as the app, shown or hidden, and tells the main process what the menu bar item shows and which notifications to
- * show from here, with no React effect: a hidden window draws no frame to wait for.
+ * page lives as long as the app, shown or hidden, and tells the main process what the menu bar item shows, which notifications to
+ * show and the person's name and picture from here, with no React effect: a hidden window draws no frame to wait for.
  */
 import type { ArgOf, Events, HostOf } from "../../host-interface.ts";
 import { canCommand, stop as stopWord } from "../composer/model/control.ts";
 import type { Stopper } from "../composer/view/composers.ts";
+import { tellPerson } from "../persons/tell.ts";
 import { createAnswers } from "../requests/cards/store.ts";
 import { hearPrefs } from "../shared/prefs.ts";
 import { botsPresence } from "../shared/presence.ts";
@@ -110,6 +111,7 @@ export function startPanel(host: HostOf<"menu-panel">) {
   host.onNotificationPress(({ id, button }) => notifier.press(id, button));
   dropAtUnpairing(link, answers.drop);
   tellIcon(host, reading, link);
+  tellPerson(host, reading, link, () => link.get().gate === "paired");
   void host.sync().catch(() => {});
   return { host, reading, link, answers, stop: panelStop(host, reading, link) };
 }

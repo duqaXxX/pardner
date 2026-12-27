@@ -106,7 +106,7 @@ test("Tab enters at the chosen row, and leaves the list after the item's own …
   assert.equal(await where(), "Channel actions");
   await styleIs(page, `${rowOf(TWO)} .pd-row-action`, "opacity", "1");
   await tab(page);
-  assert.equal(await where(), "Your profile");
+  assert.equal(await where(), "Persons and profile");
   await page.press("Tab", ["shift"]);
   await at("Channel actions");
 });

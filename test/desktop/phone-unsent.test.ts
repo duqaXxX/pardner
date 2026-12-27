@@ -30,10 +30,7 @@ const started = (disk?: MemoryDisk) => {
   phone.phase({ is: "paired" } satisfies Phase);
   return phone;
 };
-const onDisk = (disk: MemoryDisk): unknown => {
-  const bytes = disk.files.get(FILE);
-  return bytes === undefined ? undefined : JSON.parse(new TextDecoder().decode(bytes));
-};
+const onDisk = (disk: MemoryDisk): unknown => disk.json(FILE);
 const stored = (...drafts: object[]) => {
   const disk = new MemoryDisk();
   disk.files.set(FILE, new TextEncoder().encode(JSON.stringify(drafts)));

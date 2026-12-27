@@ -28,6 +28,10 @@ enum PageHostObject {
             host?.live?.shell.sendToPage(view, event, text)
             return v.undefined
         }
+        values.method(page, "renew") { [weak host] v, _ in
+            host?.live?.shell.renewPage()
+            return v.undefined
+        }
         return page
     }
 }

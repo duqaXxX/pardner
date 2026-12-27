@@ -22,6 +22,7 @@ import { PairingScreens } from "../pairing/screens/pairing.tsx";
 import { startAgentSweep } from "../panels/agent/sweep.ts";
 import type { SideSlots } from "../panels/column/column.tsx";
 import { afterButton } from "../panels/column/side.ts";
+import { PersonsFoot } from "../persons/menu.tsx";
 import { boardInputs } from "../requests/board/board.ts";
 import { SessionsEntry } from "../requests/board/entry.tsx";
 import { BoardHeader, SessionsBoard } from "../requests/board/view.tsx";
@@ -67,6 +68,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const listed = useSyncExternalStore(results.subscribe, results.snapshot);
   const threadSearch = useSyncExternalStore(search.thread.subscribe, search.thread.snapshot);
   const link = useSyncExternalStore(shell.link.subscribe, shell.link.get);
+  const persons = useSyncExternalStore(shell.persons.subscribe, shell.persons.get);
   const {
     open: openSections,
     columns,
@@ -260,7 +262,14 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     if (link.target === undefined && shown !== undefined) setOnBoard(true);
   });
 
-  if (!paired) return <PairingScreens host={host} link={shell.link} />;
+  if (!paired)
+    return (
+      <PairingScreens
+        host={host}
+        link={shell.link}
+        foot={<PersonsFoot rows={persons} host={host} />}
+      />
+    );
 
   const rows = link.devices?.rows ?? [];
   const ready = rows.length > 0;
@@ -323,6 +332,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
             <Sidebar
               source={source}
               host={host}
+              persons={persons}
               ready={ready}
               {...(link.channels && { channels: link.channels })}
               open={openSections}

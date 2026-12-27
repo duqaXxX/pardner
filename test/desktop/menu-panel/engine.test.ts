@@ -8,10 +8,11 @@ import { until } from "../../support/settle.ts";
 import { BOT_ID, bash, Deck, ONE } from "../requests/deck.ts";
 import { arrived, devices } from "../window/shell.ts";
 
-/** A host that keeps the listeners of its `on...` events, and of each `panelState` what was told; it answers every request with nothing. */
+/** A host that keeps the listeners of its `on...` events, and what each `panelState` and `tellPerson` told; it answers every request with nothing. */
 function host() {
   const heard = new Map<string, (value: unknown) => void>();
   const states: { face: string; waiting: number }[] = [];
+  const persons: { name?: string; picture?: Uint8Array }[] = [];
   const stand = new Proxy(
     {},
     {
@@ -23,6 +24,7 @@ function host() {
             }
           : (argument: unknown) => {
               if (name === "panelState") states.push(argument as (typeof states)[number]);
+              if (name === "tellPerson") persons.push(argument as (typeof persons)[number]);
               return Promise.resolve(undefined);
             },
     },
@@ -30,6 +32,7 @@ function host() {
   return {
     host: stand as never,
     states,
+    persons,
     tell: (name: string, value: unknown) => heard.get(name)?.(value),
   };
 }
@@ -84,4 +87,59 @@ test("the icon works while a session's bot is there, runs while it is queued or 
   deliver();
   await becomes("a request wins over work", "waiting");
   assert.equal(states.at(-1)?.waiting, 1);
+});
+
+test("the panel tells the person's name and picture when they change while paired, and again after a pairing that ended", () => {
+  const { host: stand, persons, tell } = host();
+  startPanel(stand);
+  const picture = new Uint8Array([1, 2, 3]);
+  const person = (name: string | null, icon: Uint8Array | null) =>
+    tell("onReading", {
+      is: "names",
+      value: { names: [{ kind: 15, target: new Uint8Array(32), name, icon }] },
+    });
+
+  person("Sam", null);
+  assert.deepEqual(persons, [], "no gate yet");
+  tell("onGate", "paired");
+  assert.deepEqual(persons, [{ name: "Sam" }], "what was read before the gate is told at it");
+  person("Sam", null);
+  tell("onLight", "connected");
+  assert.equal(persons.length, 1, "nothing of theirs changed");
+  person("Sam", picture);
+  assert.deepEqual(persons.at(-1), { name: "Sam", picture });
+  // The same bytes in a new array are the same picture.
+  person("Sam", picture.slice());
+  assert.equal(persons.length, 2);
+
+  // A new connection reads from the start: the reading that holds no name yet says nothing of the person.
+  tell("onReading", { is: "reset" });
+  assert.equal(persons.length, 2);
+  person("Sam", picture);
+  assert.equal(persons.length, 2, "read again as it was");
+  // Their name and picture gone from the same reading is a change.
+  person(null, null);
+  assert.deepEqual(persons.at(-1), {});
+
+  // A pairing that ends: the main process deletes what it kept, so the same name is told again.
+  person("Sam", null);
+  assert.deepEqual(persons.at(-1), { name: "Sam" });
+  tell("onGate", "not-ready");
+  tell("onReading", { is: "reset" });
+  person("Ada", null);
+  assert.equal(persons.length, 4, "nothing is told while not paired");
+  tell("onGate", "paired");
+  assert.deepEqual(persons.at(-1), { name: "Ada" });
+  tell("onGate", "not-ready");
+  tell("onGate", "paired");
+  assert.equal(persons.length, 6, "told again: the file may be gone");
+});
+
+test("a person paired with no name read is not told as one with none", () => {
+  const { host: stand, persons, tell } = host();
+  startPanel(stand);
+  tell("onGate", "paired");
+  tell("onReading", { is: "reset" });
+  tell("onLight", "connected");
+  assert.deepEqual(persons, [], "the name kept from an earlier run stands until one is read");
 });

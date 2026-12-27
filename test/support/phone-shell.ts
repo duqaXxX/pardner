@@ -3,18 +3,22 @@
  * link that records what it is posted and answers what the test says, a page that records what it is
  * sent. The two scripts as the phone builds them run in `phone-contexts.ts`.
  */
+
 import assert from "node:assert/strict";
 import { decode, encode } from "../../app/codec.ts";
-import type { Disk, Read, WriteOptions } from "../../app/link/host.ts";
+import type { Read, WriteOptions } from "../../app/link/host.ts";
 import type { ToLink, ToMain } from "../../app/link-wire.ts";
 import type { MainHost, PageHost } from "../../app/main/host.ts";
 import { startPhoneMain } from "../../app/main/phone.ts";
+import type { Piece, Posted } from "../../app/pages/phone/host.ts";
+import { tick } from "./tick.ts";
 
 export type Answer = { is: "ok"; value: unknown } | { is: "refused"; message: string };
 type Call = Extract<ToLink, { is: "call" }>;
 
 /** The files of the phone's data folder, and what the test makes the disk do. */
-export class MemoryDisk implements Pick<Disk, "read" | "writeAtomic" | "remove" | "list"> {
+type MainDisk = MainHost["disk"];
+export class MemoryDisk implements MainDisk {
   readonly files = new Map<string, Uint8Array>();
   /** Every write and removal, in order. */
   readonly did: { is: "write" | "remove"; path: string; options?: WriteOptions | undefined }[] = [];
@@ -27,6 +31,11 @@ export class MemoryDisk implements Pick<Disk, "read" | "writeAtomic" | "remove" 
   /** Removals of these paths fail. */
   readonly stuck = new Set<string>();
 
+  /** What a JSON file holds; undefined where there is none. */
+  json = (path: string): unknown => {
+    const bytes = this.files.get(path);
+    return bytes === undefined ? undefined : JSON.parse(new TextDecoder().decode(bytes));
+  };
   /** A folder is one that holds a file: an empty one is not kept. */
   list = (folder: string) => {
     if (this.unreadable.has(folder)) return { is: "failed", code: "EIO" } as const;
@@ -57,6 +66,12 @@ export class MemoryDisk implements Pick<Disk, "read" | "writeAtomic" | "remove" 
     if (this.stuck.has(path)) return { is: "failed", code: "EIO" } as const;
     return this.files.delete(path) ? ({ is: "ok" } as const) : ({ is: "absent" } as const);
   };
+  removeTree = (path: string) => {
+    this.did.push({ is: "remove", path });
+    if (this.stuck.has(path)) return { is: "failed", code: "EIO" } as const;
+    for (const file of this.files.keys()) if (file.startsWith(`${path}/`)) this.files.delete(file);
+    return { is: "ok" } as const;
+  };
 }
 
 export const DATA = "/data";
@@ -79,9 +94,12 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     ["channels:send", queued],
     ["channels:delete-messages", queued],
   ]);
+  /** The channels whose calls the link leaves unanswered: the test says their result when it wants. */
+  const unanswered = new Set<string>();
   let fromLink: (text: string, beside: Uint8Array[]) => void = () => {};
-  /** Each link forked, in order: the data folder its `init` named, what it was posted, and what it says. */
-  const links: { data: string; posted: ToLink[]; say(message: ToMain): void }[] = [];
+  /** Each link forked, in order: the data folder its `init` named, what it was posted, what it says, and whether it was killed. */
+  const links: { data: string; posted: ToLink[]; killed: boolean; say(message: ToMain): void }[] =
+    [];
   let events: Parameters<PageHost["listen"]>[0] | undefined;
   const host: MainHost = {
     info: {
@@ -103,6 +121,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
       const own = {
         data: "",
         posted: [] as ToLink[],
+        killed: false,
         say: (message: ToMain) => link.message(encode(message), []),
       };
       links.push(own);
@@ -112,12 +131,16 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
           posted.push(message);
           own.posted.push(message);
           if (message.is === "init") own.data = message.data;
-          if (message.is !== "call") return;
+          // As the link: it says that it has stopped, and the client then kills it.
+          if (message.is === "stop") setImmediate(() => own.say({ is: "stopped" }));
+          if (message.is !== "call" || unanswered.has(message.channel)) return;
           setImmediate(() =>
             own.say({ is: "result", id: message.id, value: answers.get(message.channel) }),
           );
         },
-        kill: () => {},
+        kill: () => {
+          own.killed = true;
+        },
       };
     },
     page: {
@@ -125,6 +148,8 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
         events = listener;
       },
       send: (view, event, text) => void sent.push({ view, event, payload: decode(text) }),
+      // As the shell, which makes the view later: `renewed` is that.
+      renew: () => void renewals++,
     },
     system: {
       writeText: (text, done) => {
@@ -150,6 +175,8 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     return events;
   };
   let view = 0;
+  let renewals = 0;
+  let renewed = 0;
   /** A page from its start: a new view, registered and loaded. */
   const open = () => {
     view++;
@@ -190,7 +217,20 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     shared,
     scans,
     answers,
+    unanswered,
     say,
+    /**
+     * The shell's answer to a `page.renew()` that was asked: the view on screen is gone and the next one is opened, not yet
+     * loaded. It answers the new view's number.
+     */
+    renewed: () => {
+      assert.ok(renewed < renewals, "no new view was asked");
+      renewed++;
+      page().gone(view);
+      view++;
+      page().opened(view);
+      return view;
+    },
     calls: (channel: string) =>
       posted.filter((m): m is Call => m.is === "call" && m.channel === channel),
     phase: (phase: unknown) => say({ is: "event", event: "link:phase", payload: phase }),
@@ -222,4 +262,79 @@ export async function typeDraft(
     ...(label !== undefined && { label }),
   });
   assert.deepEqual(set, { is: "ok", value: { kept: true, generation } });
+}
+
+/** A phone whose data folder holds two persons, both links running, with a page open; `files` are there beside their keys. */
+export async function twoOnPhone(current = "1", files: Record<string, string> = {}) {
+  const disk = new MemoryDisk();
+  for (const file of ["keys/a", "persons/2/keys/a"])
+    disk.files.set(`${DATA}/${file}`, new Uint8Array());
+  for (const [file, text] of Object.entries(files))
+    disk.files.set(`${DATA}/${file}`, new TextEncoder().encode(text));
+  if (current !== "1")
+    disk.files.set(
+      `${DATA}/person.json`,
+      new TextEncoder().encode(
+        JSON.stringify({ version: 1, current, persons: ["1", "2"], removing: [] }),
+      ),
+    );
+  const phone = phoneShell(disk);
+  const view = phone.open();
+  const [inUse] = phone.links;
+  assert.ok(inUse);
+  assert.equal(phone.links.length, 1, "the other waits for the first phase");
+  inUse.say({ is: "event", event: "link:phase", payload: { is: "paired" } });
+  await tick();
+  const other = phone.links[1];
+  assert.ok(other, "the other person's link was not forked");
+  return { phone, disk, view, inUse, other };
+}
+
+/** A switch on the phone up to the new view: asked, and the view the shell makes for it, not yet loaded. */
+export async function switching(phone: ReturnType<typeof phoneShell>, person: string) {
+  const made = phone.main.persons.switchTo(person);
+  await tick();
+  return { made, view: phone.renewed() };
+}
+
+/** A whole switch on the phone: the new view has loaded. */
+export async function switched(phone: ReturnType<typeof phoneShell>, person: string) {
+  const { made, view } = await switching(phone, person);
+  phone.page().loaded(view);
+  await made;
+  return view;
+}
+
+/**
+ * The shell between the page's `window.host` and the main half (ios/Shell/PageBridge.swift): it joins the pieces of a request's
+ * bytes, answering each some turns later, and refuses a message of a view that is no longer on screen.
+ */
+export function shellPost(
+  phone: ReturnType<typeof phoneShell>,
+  view: number,
+  onScreen: () => number = () => view,
+) {
+  const joined: Uint8Array[] = [];
+  return async (message: Posted | Piece): Promise<string> => {
+    if (onScreen() !== view) throw new Error("refused: wrong shape");
+    if ("data" in message) {
+      joined[message.index] ??= new Uint8Array(message.size);
+      joined[message.index]?.set(Buffer.from(message.data, "base64"), message.offset);
+      for (let turn = 0; turn < 10; turn++) await tick();
+      return "";
+    }
+    const beside = message.hand === undefined ? [] : joined.splice(0);
+    return new Promise((resolve, reject) =>
+      phone
+        .page()
+        .request(
+          { view, origin: "app://phone" },
+          message.channel,
+          message.args,
+          (answer) =>
+            answer.is === "ok" ? resolve(answer.text) : reject(new Error(answer.message)),
+          beside,
+        ),
+    );
+  };
 }

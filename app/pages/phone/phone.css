@@ -150,6 +150,90 @@ body {
   border-radius: 50%;
 }
 
+/* The picture of the person in use, a finger's room around it: at the right of the list's header, and at a pairing screen's top. */
+.phone-me {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -6px -8px auto;
+  border-radius: 50%;
+  color: inherit;
+}
+
+.pd-gate > .phone-me {
+  align-self: flex-end;
+  margin: 0 8px 0 0;
+}
+
+/* The persons and `Add person…`, each a card of rows with no line between them. */
+.phone-persons {
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.phone-person-row {
+  display: flex;
+  align-items: center;
+}
+
+.phone-person,
+.phone-person-add,
+.phone-person-more {
+  min-height: 60px;
+  color: inherit;
+  font: inherit;
+}
+
+.phone-person {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px 14px;
+  text-align: start;
+}
+
+.phone-person-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  color: var(--color-muted);
+}
+
+.phone-person-add {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 0 14px;
+  color: var(--color-brand-text);
+}
+
+/* The question before a removal: its words, then its two buttons, each the sheet's width. */
+.phone-removal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.phone-removal p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.phone-removal p + p {
+  color: var(--color-muted);
+}
+
+.phone-removal > .pd-button {
+  min-height: 44px;
+}
+
 .phone-tiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -210,6 +294,11 @@ h2.phone-section {
 /* The thread's status, under its title. */
 .phone-nav-sub .pd-state-control {
   margin-left: 8px;
+}
+
+/* A sheet opened from the list's header takes the page's type, not the header's. */
+.phone-brand .phone-sheet {
+  font: 400 16px/23px var(--font-ui);
 }
 
 /* A deletion is asked with a finger's room. */

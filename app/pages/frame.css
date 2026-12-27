@@ -56,8 +56,8 @@
   -webkit-app-region: drag;
 }
 
-/* Drag regions swallow a press, so while the search's dropdown or a chip's menu of the full list is open the bar and the header strip are not one: a press on them reaches the page and closes it. */
-.pd-frame:has(.pd-search-drop, .pd-results-chip-menu) > :is(.pd-bar, .pd-header) {
+/* Drag regions swallow a press, so while the search's dropdown, a chip's menu of the full list or the persons' menu is open the bar and the header strip are not one: a press on them reaches the page and closes it. */
+.pd-frame:has(.pd-search-drop, .pd-results-chip-menu, .pd-persons:popover-open) > :is(.pd-bar, .pd-header) {
   -webkit-app-region: no-drag;
 }
 

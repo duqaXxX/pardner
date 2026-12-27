@@ -210,7 +210,17 @@ function harness(stageName?: () => string) {
     tell: (state: unknown) => void calls.push(["versions.tell", state]),
     act: (asked: unknown) => void calls.push(["versions.act", asked]),
   };
+  const persons = {
+    switchTo: async (person: string) => void calls.push(["persons.switchTo", person]),
+    add: async () => {
+      calls.push(["persons.add"]);
+      return true;
+    },
+    remove: async (person: string) => void calls.push(["persons.remove", person]),
+    tell: (who: unknown) => void calls.push(["persons.tell", who]),
+  };
   const handlers = createMainHandlers({
+    persons,
     windows,
     system,
     pictures,
