@@ -126,7 +126,7 @@ export async function askOwner(
     if (answer === null && !waiting) await talk.removeRequest(ref, shownAt);
     sent = answer !== null;
   } finally {
-    if (waiting) await session.holdEnd({ continued: sent });
+    if (waiting) await session.holdEnd({ continued: sent, gone: pending.gone });
     holds.discard(holdId); // catches a cancelled wait, and ends an answered hold
   }
   if (question.ends !== undefined && !pending.cancelled) {

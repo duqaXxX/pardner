@@ -47,8 +47,11 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
   // is no finding about them.
   const answered = new Set<string>();
   const listeners: (() => void)[] = [];
-  // Whether this launch has had its turn: the owner asked for one notification when the app opens, not one at each later check.
+  // Whether this launch has had its turn: the owner asked for one notification when the app opens, not one at each later check. No
+  // turn is taken with a switch off: the shared one may be learnt on after the first state.
   let launched = false;
+  // The master switch the menu panel goes by, which every device shares (push design 6); this Mac's own until it has told one.
+  let master: boolean | undefined;
   // One judgement at a time: two states told together would both find the set new.
   const judging = serial();
 
@@ -67,9 +70,9 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
     if (launched) return;
     const newer = [...new Set(current.bots.filter(updatable).map((bot) => bot.newer))].sort();
     if (newer.length === 0) return;
-    launched = true;
     const set = await prefs.get();
-    if (!set.notifications || !set.notifyUpdates) return;
+    if (!(master ?? set.notifications) || !set.notifyUpdates) return;
+    launched = true;
     const known = new Set(set.updateNotified?.split(" "));
     if (newer.every((version) => known.has(version))) return;
     // Written before it is shown: a failed write shows nothing, and the next state tries again.
@@ -119,6 +122,11 @@ export function createVersions({ router, prefs, storePrefs, notify, pressApp }: 
       deliver();
       for (const listener of listeners) listener();
       judging(judge).catch(() => {});
+    },
+    /** The master switch as the menu panel goes by it. On, it judges the last state told, which may have had it off. */
+    master(on: boolean): void {
+      master = on;
+      if (on) judging(judge).catch(() => {});
     },
     /** `listener` is called at each state the main window tells. */
     onTold(listener: () => void): void {

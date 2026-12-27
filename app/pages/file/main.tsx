@@ -2,12 +2,12 @@
  * A file's own window: the viewer over the bytes and the header the card held, taken once for each open, with zoom, Save and
  * Quick Look, titled by the file's name. It asks the bot nothing. Escape closes it; with nothing to show, as after a reload, it closes.
  */
+import { shown } from "../../../src/notification/marks.ts";
 import { FileViewer } from "../panels/viewer/viewer.tsx";
 import { windowHeader } from "../panels/viewer/window-content.ts";
 import { closesOnEscape } from "../shared/escape.ts";
 import { closeWindow, hostOf } from "../shared/host.ts";
 import { TextHost } from "../shared/markdown/host.ts";
-import { shown } from "../shared/markdown/marks.ts";
 import { pageRoot } from "../shared/page.ts";
 import { followPrefs } from "../shared/theme.ts";
 import "../shared/tokens.css";

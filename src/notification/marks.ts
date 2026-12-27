@@ -1,7 +1,8 @@
 /**
  * Invisible and control code points written as their numbers, and the
  * combining marks of a Character past the 30th written as one marker and a count, so that what is
- * drawn is what a selection copies and one Character cannot be a tower of 100,000 marks.
+ * drawn is what a selection copies and one Character cannot be a tower of 100,000 marks. And the one line of a command or a file
+ * marked so, which a card, a row and a notification draw. No Node and no browser: an iPhone extension runs it too.
  */
 
 /** The most scalars one Character draws after its first (UAX #15, the Stream-Safe Text Format). */
@@ -306,3 +307,39 @@ export function holdsHidden(text: string): boolean {
   if (!BEYOND_PLAIN.test(text)) return false;
   return sentWritten(codePoints(text)).some(Boolean);
 }
+
+/** The most Characters of an input drawn until `Show all`, and the most scalars of a one line text. */
+export const LIMIT = 4_000;
+
+/** The code unit index one scalar after `at`. */
+const after = (text: string, at: number) => at + ((text.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+/** The code unit index one scalar before `at`. */
+const before = (text: string, at: number) =>
+  at - ((text.codePointAt(at - 2) ?? 0) > 0xffff ? 2 : 1);
+
+/**
+ * `text` as one line is drawn, with the code marks: past `LIMIT` scalars its first and last half around `…`, since the end of a command is what
+ * the owner must see. It is cut before it is marked, so no marker is split; a Character the cut would split is left out whole, unless it is a
+ * stack of more than `STACK_LIMIT` scalars, which is cut on the scalar. `mark` is `shown`, or `shownCommand` for what a shell runs.
+ */
+export function shownLine(text: string, mark = shown): string {
+  if (text.length <= LIMIT) return mark(text);
+  let headCut = 0;
+  let tailCut = text.length;
+  for (let n = 0; n < LIMIT / 2; n++) {
+    headCut = after(text, headCut);
+    tailCut = before(text, tailCut);
+  }
+  if (headCut >= tailCut) return mark(text);
+  const parts = GRAPHEMES.segment(text);
+  let headEnd = parts.containing(headCut)?.index ?? headCut;
+  const last = parts.containing(tailCut);
+  let tailStart = !last || last.index === tailCut ? tailCut : last.index + last.segment.length;
+  if (codePoints(text.slice(headEnd, headCut)).length > STACK_LIMIT) headEnd = headCut;
+  if (codePoints(text.slice(tailCut, tailStart)).length > STACK_LIMIT) tailStart = tailCut;
+  return `${mark(text.slice(0, headEnd))}…${mark(text.slice(tailStart))}`;
+}
+
+/** A command as one line: a shell breaks it at a line feed alone, written `↵`, and every other break is written as a number. */
+export const commandLine = (command: string): string =>
+  shownLine(command.replace(/\n/g, " \u21b5 "), shownCommand);

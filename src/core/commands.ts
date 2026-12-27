@@ -7,7 +7,7 @@
  * core holds the product's own prefix (`COMMAND_PREFIX`); the agent's prefix for the passthrough
  * stays `AgentWords.commandPrefix`, so the core still knows no agent.
  */
-import type { CommandInfo } from "../agent/seam.ts";
+import type { AgentWords, CommandInfo } from "../agent/seam.ts";
 import type { CommandCandidate } from "../chat/seam.ts";
 import { compareCodePoints, PY_SPACE, strip } from "../text.ts";
 import { limitsPage } from "../version.ts";
@@ -230,6 +230,24 @@ const STARTS_WITH_SPACE = new RegExp(`^[${PY_SPACE}]`);
 const WORD_AND_REST = new RegExp(`^([^${PY_SPACE}]+)(?:[${PY_SPACE}]+([\\s\\S]*))?$`);
 
 /**
+ * The word `body` opens with, as typed: a command without its prefix, up to the first whitespace;
+ * empty when `body` opens with one.
+ */
+export function commandWord(body: string): string {
+  return WORD_AND_REST.exec(body)?.[1] ?? "";
+}
+
+/** The setting of a session that the agent's command `word`, in lower case, names; null for any other word. */
+export function settingWord(
+  word: string,
+  words: Pick<AgentWords, "model" | "effort" | "advisor">,
+): "model" | "effort" | "advisor" | null {
+  if (word === words.model) return "model";
+  if (word === words.effort) return "effort";
+  return word === words.advisor ? "advisor" : null;
+}
+
+/**
  * Map a `/word` message to the daemon's own command or a Claude Code passthrough; null when the
  * message is not a command at all.
  */
@@ -436,7 +454,7 @@ export function hostOnly(
   agentCommands = true,
 ): string | null {
   if (!agentCommands) return null; // no command is the agent's, so none is run on the host
-  const word = (command.text.split(" ", 1)[0] as string).toLowerCase();
+  const word = commandWord(command.text).toLowerCase();
   if (names.login !== null && word === names.login.toLowerCase()) {
     return texts.named(texts.LOGIN_ON_HOST, names);
   }
@@ -460,7 +478,7 @@ export function notOfferedAnswer(
   agentCommands = true,
 ): string | null {
   if (!agentCommands) return null;
-  const word = (command.text.split(" ", 1)[0] as string).toLowerCase();
+  const word = commandWord(command.text).toLowerCase();
   if (!Object.hasOwn(notOffered, word)) return null;
   if (offered.some((listed) => listed.name.toLowerCase() === word)) return null;
   const instead = notOffered[word] ?? null;

@@ -22,6 +22,9 @@ final class ContextHost: @unchecked Sendable {
     private var watches: [Int: (changed: JSValue, first: Bool, stop: @Sendable () -> Void)] = [:]
     var returnListeners: [JSValue] = []
     var readableListeners: [JSValue] = []
+    var notificationListeners: [JSValue] = []
+    var tapListeners: [JSValue] = []
+    var presentListeners: [JSValue] = []
     var forks: [Int: LinkFork] = [:]
     /// The main context's listener of the page (`PageHost.listen`).
     var pageEvents: JSValue?
@@ -63,8 +66,8 @@ final class ContextHost: @unchecked Sendable {
     }
 
     /// Calls each listener of a list, one entry each.
-    func call(_ listeners: KeyPath<ContextHost, [JSValue]>) {
-        for listener in self[keyPath: listeners] { enter { listener.call(withArguments: []) } }
+    func call(_ listeners: KeyPath<ContextHost, [JSValue]>, _ arguments: (Values) -> [JSValue] = { _ in [] }) {
+        for listener in self[keyPath: listeners] { enter { listener.call(withArguments: arguments(Values(context: self.context!))) } }
     }
 
     /// Design M3, in this order: the token is revoked, the timers cancelled, the sockets closed and
@@ -83,6 +86,9 @@ final class ContextHost: @unchecked Sendable {
         forks = [:]
         returnListeners = []
         readableListeners = []
+        notificationListeners = []
+        tapListeners = []
+        presentListeners = []
         pageEvents = nil
         asks = [:]
         receiver = nil

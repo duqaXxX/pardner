@@ -3,10 +3,10 @@
  * facts and status). A name from another device is a text node of its own, between
  * its own quotes when it is a claim, apart from the app's words.
  */
+import { shown, shownInProse } from "../../../src/notification/marks.ts";
 import type { DeviceRow, DevicesState } from "../../host-interface.ts";
 import { Pill } from "../shared/components/pill.tsx";
 import { Laptop } from "../shared/icons.tsx";
-import { shown, shownInProse } from "../shared/markdown/marks.ts";
 import { dateTime } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { Cut } from "../shared/rows/call.tsx";

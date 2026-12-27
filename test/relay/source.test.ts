@@ -21,10 +21,16 @@ test("the scan finds a name in a string or an identifier and skips a comment", (
   assert.equal(naming("// pardner in a comment"), false);
 });
 
-test("the relay's sources hold no product name", () => {
+// The one word the relay writes for the owner to read: the fixed title of a push (push design 7).
+const PUSH_TITLE = 'title: "Pardner"';
+
+test("the relay's sources hold no product name but the fixed title of a push", () => {
   const files = readdirSync(RELAY).filter((name) => name.endsWith(".ts"));
   assert.ok(files.length > 0);
-  const named = files.filter((name) => naming(readFileSync(join(RELAY, name), "utf8")));
+  const named = files.filter((name) => {
+    const source = readFileSync(join(RELAY, name), "utf8");
+    return naming(name === "apns.ts" ? source.replace(PUSH_TITLE, "") : source);
+  });
   assert.deepEqual(named, []);
   assert.equal(files.filter((name) => NAMES.test(name)).length, 0);
 });

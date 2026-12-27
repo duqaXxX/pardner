@@ -18,17 +18,23 @@ const HOST_CALLS = new Set(["onReading", "onDevices", "page", "floor", "drop"]);
 
 /** Every file outside the folder that the model may import a value from. */
 const DIRECT: readonly string[] = [
-  "app/pages/shared/markdown/marks.ts",
   "app/pages/shared/store.ts",
+  "app/shown-names.ts",
+  "src/notification/ids.ts",
+  "src/notification/marks.ts",
+  "src/notification/owner-request.ts",
   "src/protocol/bot-state.ts",
   "src/protocol/bytes.ts",
   "src/protocol/fields.ts",
   "src/protocol/image-list.ts",
   "src/protocol/kinds.ts",
+  "src/protocol/notify-toggles.ts",
   "src/text.ts",
+  "src/values.ts",
 ];
 /** The files those import by value, followed to the end. */
 const REACHED: readonly string[] = [
+  "src/notification/subject.ts",
   "src/protocol/labels.ts",
   "src/protocol/name-rule.ts",
   "src/protocol/result.ts",
@@ -244,7 +250,10 @@ test("the rules refuse what they name", () => {
   // A listed file is allowed by the path it resolves to; one that only ends alike is refused.
   const reader = "../../../../src/protocol/image-list.ts";
   assert.deepEqual(refusals("a.ts", `import { readImageList } from "${reader}";`), []);
-  assert.deepEqual(refusals("a.ts", 'import { marks } from "../markdown/marks.ts";'), []);
+  assert.deepEqual(
+    refusals("a.ts", 'import { marks } from "../../../../src/notification/marks.ts";'),
+    [],
+  );
   for (const other of [
     "../../../../src/protocol/image-list-more.ts",
     "../../../../src/protocol/sub/image-list.ts",

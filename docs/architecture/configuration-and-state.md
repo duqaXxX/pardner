@@ -115,6 +115,8 @@ seam) repairs every thread `state.json` still shows as left open, in this way:
   thread with no open reply, rewritten into the same stopped line (`ThreadChat.rewrite`, an edit
   that notifies nobody), so the thread does not show the owner's message alone;
 - a root left working or waiting gets the error status, only where the chat has `rootStatus`;
+- work the crash cut that no restart takes up is told ended ([the mark of a work's
+  end](turn-end.md#the-mark-of-a-works-end));
 - an entry is cleared when its repair was made or the chat said its message is gone, and stays
   when the chat did not make it: the next start asks again, for as long as the thread is in
   `state.json`;

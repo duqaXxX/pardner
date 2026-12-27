@@ -5,10 +5,10 @@
  * text as written. Nothing is a button for opening until a caller gives `onOpen`.
  */
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { shown } from "../../../../src/notification/marks.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { File, ImageFold } from "../icons.tsx";
 import { toggle, useOpen } from "../markdown/fold.ts";
-import { shown } from "../markdown/marks.ts";
 import type { Hex } from "../reading/ids.ts";
 import { type FileInfo, isImageFile, type Message } from "../reading/message.ts";
 import {

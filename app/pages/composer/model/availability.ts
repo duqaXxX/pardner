@@ -2,7 +2,7 @@
  * Whether a composer takes text, and if not why: the device list read, the thread's opening message
  * read, and the session's bot still one of the person's active devices.
  */
-import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
+import { threadBot } from "../../../../src/protocol/kinds.ts";
 import type { DeviceRow, DevicesState } from "../../../host-interface.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import { READING_DEVICES, REMOVED_BOT } from "../../shared/sentences.ts";
@@ -29,8 +29,9 @@ export interface Where {
 export function sessionBot({ place, reading, devices }: Where): DeviceRow | undefined {
   if (place.thread === undefined) return undefined;
   const root = reading.channels.get(place.channel)?.threads.get(place.thread)?.root;
-  if (root?.kind !== KIND_PROMPT || root.to === undefined) return undefined;
-  return devices?.rows.find((row) => row.id === root.to && row.kind === "bot");
+  const bot = root && threadBot(root);
+  if (bot === undefined) return undefined;
+  return devices?.rows.find((row) => row.id === bot && row.kind === "bot");
 }
 
 /** Whether `where`'s composer takes text now, or the one thing it waits for: a send before that could go to the wrong bot or none. */

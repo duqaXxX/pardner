@@ -2,7 +2,7 @@ import Foundation
 import JavaScriptCore
 
 /// `system` of `MainHost` as `mainHost.system`: the pasteboard, the browser, the share sheet and the
-/// QR code scanner, which answer on a later turn.
+/// QR code scanner, which answer on a later turn, and iOS's request for notifications and those it still shows.
 enum SystemObject {
     static func make(_ values: Values, _ host: ContextHost) -> JSValue {
         let system = values.object()
@@ -62,7 +62,45 @@ enum SystemObject {
             }
             return v.undefined
         }
+        values.method(system, "askNotifications") { [weak host] v, _ in
+            if let shell = host?.live?.shell {
+                Task { @MainActor in await shell.askNotifications() }
+            }
+            return v.undefined
+        }
+        values.method(system, "delivered") { [weak host] v, a in
+            let done = try v.function(a[0])
+            if let host = host?.live {
+                let backend = host.shell.seams.system
+                host.ask(done) { answer in
+                    Task { @MainActor in
+                        let shown = await backend.deliveredNotifications()
+                        answer { [delivered(shown, $0)] }
+                    }
+                }
+            }
+            return v.undefined
+        }
+        values.method(system, "removeDelivered") { [weak host] v, a in
+            let list = try v.record(a[0])
+            let count = try v.count(list.forProperty("length"))
+            let identifiers = try (0..<count).map { try v.string(list.atIndex($0)) }
+            if let backend = host?.live?.shell.seams.system {
+                Task { @MainActor in backend.removeDeliveredNotifications(identifiers) }
+            }
+            return v.undefined
+        }
         return system
+    }
+
+    /// `Delivered` of `app/main/host.ts`, one each; one whose array cannot be made is left out.
+    private static func delivered(_ shown: [DeliveredNotification], _ values: Values) -> JSValue {
+        let list = JSValue(newArrayIn: values.context)!
+        let made = shown.compactMap { one in
+            (try? values.bytes(one.envelope)).map { values.object([("identifier", values.text(one.identifier)), ("envelope", $0)]) }
+        }
+        for (at, one) in made.enumerated() { list.setValue(one, at: at) }
+        return list
     }
 
     /// `Scanned` of `app/host-interface.ts`.

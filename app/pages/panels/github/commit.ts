@@ -3,8 +3,8 @@
  * words, and what the card keeps while it is open: a copy of the list it was opened from, the place in it, the commit read and the folds.
  * No DOM. Names, paths, messages and diffs are git's text, as another device gives it.
  */
+import { shown } from "../../../../src/notification/marks.ts";
 import { flag, list as listOf, type Of } from "../../../shape.ts";
-import { shown } from "../../shared/markdown/marks.ts";
 import { type DiffLine, gitLine } from "../../shared/rows/diff.ts";
 import { listenerSet } from "../../shared/store.ts";
 import type { Exchange, PanelPlace } from "../exchange/exchange.ts";

@@ -12,7 +12,7 @@ import { STACK_NOTICE, stackRefused } from "../../../app/pages/composer/model/no
 import type { Row } from "../../../app/pages/composer/model/rows.ts";
 import { plan } from "../../../app/pages/composer/model/send.ts";
 import { suggestion } from "../../../app/pages/composer/model/suggestion.ts";
-import { STACK_LIMIT } from "../../../app/pages/shared/markdown/marks.ts";
+import { STACK_LIMIT } from "../../../src/notification/marks.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   ALICE,

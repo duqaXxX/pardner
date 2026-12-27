@@ -1,4 +1,4 @@
-import { bytesEqual, decode, type Reader, refuse, sized, Writer } from "./bytes.ts";
+import { bytesEqual, decode, noBytes, type Reader, refuse, sized, Writer } from "./bytes.ts";
 import {
   activeDevices,
   type DeviceKeys,
@@ -61,7 +61,6 @@ export type HistoryVerdict =
   { ok: true; value: HistorySeal } | { ok: false; rule: "decode" | "device" | "signature" };
 
 const SEALED = 48; // a 32-byte key and the 16-byte tag
-const EMPTY = new Uint8Array(0);
 
 const writeHead = (w: Writer, h: Head): Writer => {
   if (h.length < 1) throw new RangeError("a head counts one entry at least");
@@ -166,7 +165,12 @@ export function sealEpochKey(
   key: Bytes,
 ): Result<EpochSeal> {
   if (!sized(key, 32)) throw new RangeError("an epoch key is 32 bytes");
-  const sealed = platform.hpkeSeal(receiving, epochSealInfo(channel, prev, recipient), EMPTY, key);
+  const sealed = platform.hpkeSeal(
+    receiving,
+    epochSealInfo(channel, prev, recipient),
+    noBytes(),
+    key,
+  );
   return sealed.ok ? ok({ recipient, ...sealed.value }) : sealed;
 }
 
@@ -181,7 +185,7 @@ function openSeal(
   seal: EpochSeal,
 ): Result<Bytes> {
   const info = epochSealInfo(e.channel, e.prev, seal.recipient);
-  const opened = platform.hpkeOpen(name, seal.enc, info, EMPTY, seal.sealed);
+  const opened = platform.hpkeOpen(name, seal.enc, info, noBytes(), seal.sealed);
   if (!opened.ok) return fail("open-failed"); // whatever the platform said: no more is told of which check failed
   const match = bytesEqual(
     epochCommitment(platform, e.channel, e.prev, opened.value),

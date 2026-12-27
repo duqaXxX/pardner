@@ -198,6 +198,11 @@ export function ThreadScreen({
     thread: root,
   });
   const shown = agent.top !== undefined;
+  const { clear } = agent;
+  useEffect(
+    () => (shown ? phone.cover({ is: "thread", channel, root }, clear) : undefined),
+    [phone, channel, root, shown, clear],
+  );
   useEffect(
     () =>
       closeWhenDeleted(phone.reading, { channel, thread: root }, () =>

@@ -8,12 +8,15 @@
  */
 
 import { bytesEqual } from "../protocol/bytes.ts";
+import { idKey } from "../protocol/device-log.ts";
 import { decodeHistorySeal, encodeHistorySeal } from "../protocol/epochs.ts";
-import { encodeFrame, type Frame } from "../protocol/frames.ts";
+import { encodeFrame, type Frame, RING_CODE } from "../protocol/frames.ts";
 import { ITEM, type SubmitKind } from "../protocol/kinds.ts";
 import { decodeMessage, encodeHeader } from "../protocol/messages.ts";
 import type { Bytes } from "../protocol/platform.ts";
+import type { Apns } from "./apns.ts";
 import { erase } from "./erase.ts";
+import type { Limits } from "./limits.ts";
 import { Outbox } from "./outbox.ts";
 import type { Placed } from "./placed.ts";
 import type { Presence, Watching } from "./presence.ts";
@@ -42,6 +45,10 @@ export interface Handler {
 
 export interface RequestsDeps {
   serving: Serving;
+  /** How often a bot may ring (push design 7). */
+  limits: Limits;
+  /** Where a `ring` goes: the sender of the pushes to Apple. */
+  push: Pick<Apns, "send">;
   /** Which bots are connected: what `watch` asks (connection lights design 3.3). */
   presence: Presence;
   /** The version this start read (relay version design 4, A3), or null: `about` is then closed with no answer. */
@@ -273,11 +280,24 @@ export class Requests {
           return false;
         }
         watching.ask();
+      } else if (kind === "active" && f.type === "ring") {
+        // A device removed in memory is told at its removal's round; it rings nothing meanwhile.
+        if (removed()) return true;
+        // Only a bot rings (push design 7).
+        if (this.#d.presence.kindOf(conn.device) !== "bot") {
+          peer.close();
+          return false;
+        }
+        const ring = f;
+        const sent = this.#d.limits.ring(idKey(conn.device))
+          ? this.#d.push.send(ring)
+          : Promise.resolve(RING_CODE.failed);
+        answer(sent, (code) => reply(ring.request, code));
       } else if (kind === "active" && f.type === "about") {
         // As a `watch`: a device removed in memory is told at its removal's round, and only an app asks (relay version design 4, A1).
         if (removed()) return true;
         const { version, minApp } = this.#d;
-        if (version === null || !this.#d.presence.isApp(conn.device)) {
+        if (version === null || this.#d.presence.kindOf(conn.device) !== "app") {
           peer.close();
           return false;
         }

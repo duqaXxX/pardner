@@ -495,6 +495,7 @@ interface TextCase {
     at?: number;
     next?: string;
     line?: string;
+    done?: { durationMs?: number } | null;
   };
 }
 
@@ -530,6 +531,7 @@ test("every text of the shared session text fixture reads as it says", () => {
         assert.equal(text.duration, reads.duration ?? undefined, t.name);
         assert.equal(text.session, reads.session ?? undefined, t.name);
         assert.deepEqual(text.usage, held(reads.usage), t.name);
+        assert.deepEqual(text.done, reads.done ?? undefined, t.name);
         break;
       case "title":
         assert.deepEqual(text, { is: "title", ...(reads.title && { title: reads.title }) }, t.name);

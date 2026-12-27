@@ -3,13 +3,24 @@
  * their pictures, a message and a thread, times and day separators. Names and titles are another device's text: they stay strings, and nothing
  * here logs or throws one. Times are milliseconds since the epoch.
  */
+import { shownInProse } from "../../../../src/notification/marks.ts";
+import { type BusyThread, heldWords } from "../../../../src/notification/owner-request.ts";
 import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
-import { compareNames } from "../../../../src/text.ts";
-import { shownInProse } from "../markdown/marks.ts";
+import { compareNames, elapsed, openingLine } from "../../../../src/text.ts";
+import {
+  type BotNames,
+  bareBot,
+  bareChannel,
+  chosenName,
+  drawnBot,
+  onlyLabelled,
+  ownerValue,
+  shortId,
+  shownChannel,
+} from "../../../shown-names.ts";
 import { entries } from "./derived.ts";
 import { type Hex, refKey } from "./ids.ts";
 import type { LineFields, Message } from "./message.ts";
-import type { BusyThread } from "./owner-request.ts";
 import { personIcon, personName, type ReadingState } from "./reading.ts";
 import {
   isRunLine,
@@ -22,8 +33,7 @@ import {
 
 // MARK: senders, bots, channels
 
-/** The first eight hex digits of an id: enough to tell apart the few devices and channels of one person. */
-export const shortId = (id: Hex): string => id.slice(0, 8);
+export { shortId };
 
 /**
  * What the owner gave a bot (bot card design 4): this Mac's pending edit, a removal being no value; else the card's
@@ -35,25 +45,26 @@ export function ownerText(
   field: "name" | "description",
   old: string | undefined,
 ): string | undefined {
-  const pending = reading.botCards.get(id)?.[field];
-  if (pending !== undefined) return pending ?? undefined;
-  const card = reading.profiles.get(id)?.card;
-  return typeof card === "object" ? card[field] : old;
+  return ownerValue(reading.botCards.get(id)?.[field], reading.profiles.get(id)?.card, field, old);
 }
 
 /** Whether a bot's profile, as read, says it takes a card (bot card design 1). */
 export const takesCard = (profiles: ReadingState["profiles"], id: Hex): boolean =>
   profiles.get(id)?.card !== undefined;
 
-/** The name a bot or its owner chose for it: the display name the owner gave it, else its profile's (its handle), else the one the names tell. */
-const chosenName = (id: Hex, reading: ReadingState): string | undefined =>
-  ownerText(id, reading, "name", reading.botNames.get(id)) ??
-  reading.profiles.get(id)?.name ??
-  reading.names.devices.get(id);
+/** What this Mac holds that may name the bot `id` (`shown-names.ts` holds the rule). */
+const namesOf = (id: Hex, reading: ReadingState): BotNames => ({
+  pending: reading.botCards.get(id)?.name,
+  card: reading.profiles.get(id)?.card,
+  note: reading.botNames.get(id),
+  profile: reading.profiles.get(id)?.name,
+  device: reading.names.devices.get(id),
+  label: reading.botLabels.get(id),
+});
 
-/** A bot's name without its short id: `chosenName`, else the label its pairing string gave. */
+/** A bot's name without its short id: the chosen one, else the label its pairing string gave. */
 export const namedBot = (id: Hex, reading: ReadingState): string | undefined =>
-  chosenName(id, reading) ?? reading.botLabels.get(id);
+  chosenName(namesOf(id, reading)) ?? reading.botLabels.get(id);
 
 /** The description the owner gave a bot, if any; `old` is this Mac's own copy, which its note holds. */
 export const botDescription = (id: Hex, reading: ReadingState, old?: string): string | undefined =>
@@ -61,15 +72,15 @@ export const botDescription = (id: Hex, reading: ReadingState, old?: string): st
 
 /** A bot's name, bare, to match, to sort and for an initial: `namedBot`, else the short id. No other place decides it. */
 export const botName = (id: Hex, reading: ReadingState): string =>
-  namedBot(id, reading) ?? shortId(id);
+  bareBot(id, namesOf(id, reading));
 
 /** Whether `botName` came down to the pairing label, a claim of the pairing string and not a name the owner or the bot chose. */
 export const isLabel = (id: Hex, reading: ReadingState): boolean =>
-  chosenName(id, reading) === undefined && reading.botLabels.has(id);
+  onlyLabelled(namesOf(id, reading));
 
 /** `botName` as the app draws it: a pairing label in quotes, as the claim it is. */
 export const shownBot = (id: Hex, reading: ReadingState): string =>
-  isLabel(id, reading) ? `\u201c${botName(id, reading)}\u201d` : botName(id, reading);
+  drawnBot(id, namesOf(id, reading));
 
 /** Whether `id` is a bot: the device log names it one, or it published a profile, which only a bot can. */
 export const isBot = (id: Hex, reading: ReadingState): boolean =>
@@ -139,11 +150,11 @@ export function ownPicture(id: Hex, reading: ReadingState): boolean {
 export const bareChannelName = (
   id: Hex,
   reading?: { readonly names: Pick<ReadingState["names"], "channels"> },
-): string => reading?.names.channels.get(id) ?? shortId(id);
+): string => bareChannel(id, reading?.names.channels.get(id));
 
 /** A channel in the sidebar and the header; without `reading`, by its short id, where no names are read. */
 export const channelName = (id: Hex, reading?: ReadingState): string =>
-  `#${bareChannelName(id, reading)}`;
+  shownChannel(id, reading?.names.channels.get(id));
 
 const characters = new Intl.Segmenter();
 
@@ -193,17 +204,9 @@ export function shownText({ body }: Message): string {
   }
 }
 
-/** A line feed alone: with a carriage return before it the two are one character, a grapheme cluster, and end no line here. */
-const LINE_FEED = /(?<!\r)\n/;
-
 /** The thread's title: the session's own, else the first line of its opening message that holds anything. */
 export const threadTitle = (thread: Thread): string =>
-  thread.sessionTitle ??
-  (thread.root &&
-    shownText(thread.root)
-      .split(LINE_FEED)
-      .find((line) => line.trim() !== "")) ??
-  "";
+  thread.sessionTitle ?? (thread.root ? openingLine(shownText(thread.root)) : "");
 
 /** The session's own title as a panel draws it: prose, so a direction override is written as its number and marks past the 30th are counted. */
 export const shownSessionTitle = (thread: Thread): string | undefined =>
@@ -255,13 +258,16 @@ export const requestWords = (status: RequestStatus): string => {
   return status.is === "rewritten" ? status.markdown : "Answered";
 };
 
-const AT_WORK = "Another session is working in this folder";
+/** The thread at a place, when this page holds it. */
+export const threadAt = (
+  reading: ReadingState,
+  { channel, thread }: { readonly channel: Hex; readonly thread: string },
+): Thread | undefined => reading.channels.get(channel)?.threads.get(thread);
 
 /** What a held message waits on: the session at work in the same folder, by its title when this page holds its thread. */
 export function busy(other: BusyThread | undefined, reading: ReadingState): string {
-  const thread = other && reading.channels.get(other.channel)?.threads.get(other.key);
-  const title = thread && shownTitle(thread);
-  return title ? `${AT_WORK}: ${title}` : `${AT_WORK}.`;
+  const thread = other && threadAt(reading, { channel: other.channel, thread: other.key });
+  return heldWords(thread && shownTitle(thread));
 }
 
 /** `busy` as a whole sentence, for words that go on after it (#682): a full stop is added where the words do not end their own. */
@@ -305,15 +311,6 @@ export function taskWords({ agent, agentType, title }: LineFields): {
 } {
   if (agent === undefined || agentType === undefined) return { name: shownInProse(agent ?? title) };
   return { name: shownInProse(agentType), task: shownInProse(agent) };
-}
-
-/** The time a line has run, as the terminal counts it: `12s`, `1m 05s`, `1h 02m`. */
-export function elapsed(milliseconds: number): string {
-  const s = Math.max(0, Math.trunc(milliseconds / 1000));
-  const two = (n: number) => String(n).padStart(2, "0");
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.trunc(s / 60)}m ${two(s % 60)}s`;
-  return `${Math.trunc(s / 3600)}h ${two(Math.trunc((s % 3600) / 60))}m`;
 }
 
 /** `Running` and, when the line is timed, the time since it started. */

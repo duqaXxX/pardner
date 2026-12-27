@@ -38,6 +38,7 @@ import type {
   IssueTemplates,
   Reference,
 } from "../code-host/seam.ts";
+import type { ToolSubject } from "../notification/subject.ts";
 import type { Declaration } from "../requires.ts";
 
 export type { AgentAccount, ModelInfo, StepKind, UsageLimit } from "../agent/seam.ts";
@@ -724,6 +725,13 @@ export interface ThreadChat {
    */
   link(label: string, markup: Markup): Promise<string | null>;
   /**
+   * The thread's work has ended: nothing is left to run, the work held a prompt of the owner's
+   * not told yet, and the owner did not end it. Told once, when it ends on an error too; a run the
+   * agent opens by itself after it is told nothing. `durationMs` is how long it took, null when
+   * the start is not known. Absent for a chat that tells the owner nothing of it. Never rejects.
+   */
+  workEnded?(durationMs: number | null): Promise<void>;
+  /**
    * A reply a stop left unfinished, of a daemon that is gone: ended where it stands, with
    * `note` as its last line. Never rejects; a message already gone counts as ended. False when
    * the chat did not write the line and the reply is still there without it.
@@ -854,6 +862,11 @@ export interface ApprovalRequest extends PermissionRequest {
    * it: shown in place of the input, which holds nothing else. Null otherwise.
    */
   readonly plan: string | null;
+  /**
+   * The input a device shows (`ToolVocabulary.subjects`), null when the call holds none of them. The core always sets it; a request
+   * without it is an older bot's.
+   */
+  readonly subject?: ToolSubject | null;
 }
 
 /** What `ThreadChat.ask` puts to the owner. */
@@ -1109,6 +1122,8 @@ export interface BotStateSource {
   usage(): BotUsage | null;
   /** The channels with a record now, one whose folder was removed too. */
   channels(): readonly string[];
+  /** `BotChannelState.folder` of one channel, read at once, with no check of the folder; `undefined` for a channel with no record. */
+  folder(channel: string): string | undefined;
   /**
    * Reads one channel's state and hands it to `take`, in the same synchronous step as the stored
    * folder is read: the check of the folder awaits first, and a bind that lands meanwhile makes it

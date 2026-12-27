@@ -237,8 +237,17 @@ test("a login item that waits for approval is on, with where to allow it, until 
   assert.deepEqual((await choices(page))[2], ["Start at login", "Yes", false]);
 });
 
+/** The Notifications pane with the arrangement read, so that its shared rows take a press. */
+async function notifications(answers: Parameters<typeof open>[2] = {}) {
+  await open(page, "Notifications", answers);
+  await tell();
+  await page.until(
+    `!document.querySelector(${JSON.stringify(segment("Work done", "No"))}).disabled`,
+  );
+}
+
 test("Notifications has five rows, all on by default, with their details and no refusal line", async () => {
-  await open(page, "Notifications");
+  await notifications();
   await becomes("Notifications", "Yes");
   assert.deepEqual(await choices(page), [
     ["Notifications", "Yes", false],
@@ -248,11 +257,13 @@ test("Notifications has five rows, all on by default, with their details and no 
     ["Updates", "Yes", false],
   ]);
   assert.deepEqual(await details(), [
-    "A request that needs you, with its command and Allow or Deny.",
+    "A request that needs you, with its command.",
     "When the work a prompt started has ended.",
     "When the checks of a thread’s pull request have ended.",
     UPDATES,
   ]);
+  assert.deepEqual(await notes(), []);
+  assert.deepEqual(await problemLines(), []);
   assert.deepEqual(await problems(page), []);
 });
 
@@ -263,7 +274,7 @@ test("a refusal of macOS is said under Notifications, read when the pane shows a
   );
   assert.deepEqual(await details(), [
     "macOS does not allow notifications from Pardner: System Settings, Notifications.",
-    "A request that needs you, with its command and Allow or Deny.",
+    "A request that needs you, with its command.",
     "When the work a prompt started has ended.",
     "When the checks of a thread’s pull request have ended.",
     UPDATES,
@@ -278,7 +289,7 @@ test("a refusal of macOS is said under Notifications, read when the pane shows a
 });
 
 test("the four kinds are off while Notifications is No", async () => {
-  await open(page, "Notifications");
+  await notifications();
   await becomes("Notifications", "Yes");
   await page.emit("prefs:changed", { ...PREFS, notifications: false });
   await becomes("Notifications", "No");
@@ -295,8 +306,8 @@ test("the four kinds are off while Notifications is No", async () => {
   assert.deepEqual(await asked(page, "setPrefs"), [], "a row that is off takes no press");
 });
 
-test("each row of Notifications writes its own value", async () => {
-  await open(page, "Notifications");
+test("each row of Notifications writes its own value, and all but Updates send the act for every device", async () => {
+  await notifications({ arrange: { is: "queued", name: "0".repeat(32) } });
   await becomes("Notifications", "Yes");
   await page.click(segment("Waiting for you", "No"));
   await page.click(segment("Work done", "No"));
@@ -311,4 +322,40 @@ test("each row of Notifications writes its own value", async () => {
     { notifyUpdates: false },
     { notifications: false },
   ]);
+  await called(page, "arrange", 4);
+  assert.deepEqual(await asked(page, "arrange"), [
+    { act: { is: "notify", waiting: false } },
+    { act: { is: "notify", done: false } },
+    { act: { is: "notify", checks: false } },
+    { act: { is: "notify", on: false } },
+  ]);
+});
+
+test("the shared rows show what the arrangement holds over this Mac's own settings, and take no press until it is read", async () => {
+  await open(page, "Notifications", { prefs: { ...PREFS, notifyDone: false } });
+  await becomes("Work done", "No");
+  const off = async () => (await choices(page)).map(([, , disabled]) => disabled);
+  assert.deepEqual(await off(), [true, true, true, true, false], "Updates is this Mac's own");
+  assert.deepEqual(await notes(), [READING]);
+  await tell({ notify: { done: true, waiting: false, checks: false } });
+  await becomes("Work done", "Yes");
+  await becomes("Waiting for you", "No");
+  await becomes("Checks done", "No");
+  assert.deepEqual(await off(), [false, false, false, false, false]);
+  assert.deepEqual(await notes(), []);
+  // A newer one waits for its key: this Mac goes by its own settings, and says why.
+  await tell({ notify: { done: true, waiting: false }, current: false, behind: true });
+  await says(page, ".pd-settings-note", BEHIND);
+  await becomes("Work done", "No");
+  await becomes("Waiting for you", "Yes");
+  await becomes("Checks done", "Yes");
+  assert.deepEqual(await off(), [true, true, true, true, false]);
+  // The master switch turned off from another Mac gates Updates too.
+  await tell({ notify: { on: false } });
+  await becomes("Notifications", "No");
+  assert.deepEqual(await off(), [false, true, true, true, true]);
+  await tell({ notify: { on: false }, notApplied: true });
+  await says(page, ".pd-settings-note", LOST);
+  assert.deepEqual(await asked(page, "setPrefs"), []);
+  assert.deepEqual(await problems(page), []);
 });

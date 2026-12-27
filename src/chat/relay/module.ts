@@ -38,6 +38,7 @@ import { Outbox } from "./outbox.ts";
 import { botPlatform, loadPairing, pair } from "./pairing.ts";
 import { ProfileWriter } from "./profile.ts";
 import { RelayProvider } from "./provider.ts";
+import { Pushes } from "./push.ts";
 import { identityOf, Store } from "./store.ts";
 
 const logger = getLogger("pardner.chat.relay.module");
@@ -339,6 +340,7 @@ export function relayChat(): ChatEntry {
             inbound.take(out);
             profile.take(out);
             botState.take(out);
+            pushes.take(out);
           },
         });
         // A put-back or a fault the store holds is final: the bot never dials, so the start says so (SD 5.8).
@@ -396,6 +398,17 @@ export function relayChat(): ChatEntry {
           clock,
           log,
         });
+        const pushes = new Pushes({
+          platform,
+          self,
+          reading: connection.reading,
+          outbox,
+          ring: (push) => connection.ring(push),
+          folder: (channel) => botState.folder(channel),
+          settled: (name) => inbound.settled(name),
+          waits: (name) => inbound.waits(name),
+          log,
+        });
         return new RelayProvider(
           self,
           outbox,
@@ -412,6 +425,7 @@ export function relayChat(): ChatEntry {
               sweeping?.abort();
               profile.stop();
               botState.stop();
+              pushes.stop();
               return connection.stop();
             },
             close: () => platform.erase(),
@@ -421,6 +435,7 @@ export function relayChat(): ChatEntry {
             models: (models) => profile.models(models),
             folders: (folders, root) => profile.folders(folders, root),
             state: botState,
+            pushes,
           },
           context.steady,
           clock,

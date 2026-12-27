@@ -7,13 +7,10 @@ import type { ChildProcess } from "node:child_process";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { dial, type Outcome } from "../support/scripted-device/link.ts";
 import { MAIN, relayChild as run } from "./child.ts";
-import { platform } from "./support.ts";
+import { DARWIN, platform } from "./support.ts";
 import type { person } from "./world.ts";
 
-export const DARWIN = {
-  skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
-};
-export { MAIN, run };
+export { DARWIN, MAIN, run };
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A started command: what it printed, and the code it exited with. It is killed after `limit` ms (none when 0). */

@@ -11,8 +11,8 @@ import type { Frame } from "../../src/protocol/frames.ts";
 import { answerName, decodeMessage, type Reference } from "../../src/protocol/messages.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
 import { start } from "../../src/relay/start.ts";
-import { type Device, relayOver, settle } from "./session.ts";
-import { entries, fakeSeam, platform, track } from "./support.ts";
+import { type Device, relayOver, results, settle } from "./session.ts";
+import { DARWIN, entries, fakeSeam, platform, track } from "./support.ts";
 import {
   channelled,
   epochEntry,
@@ -23,9 +23,7 @@ import {
   signedDeletion,
 } from "./world.ts";
 
-export const DARWIN = {
-  skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
-};
+export { DARWIN, results };
 export const MEMBER = 2;
 export const EPOCH = 3;
 export const MESSAGE = 4;
@@ -154,8 +152,6 @@ export async function world() {
   };
 }
 export type World = Awaited<ReturnType<typeof world>>;
-export const results = (d: Device) =>
-  d.sent.filter((f): f is Extract<Frame, { type: "result" }> => f.type === "result");
 export const items = (d: Device) => d.sent.filter((f): f is Item => f.type === "item");
 export const read = async (d: Device, from = 0) => {
   d.frame({ type: "read", from });

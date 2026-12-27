@@ -20,6 +20,7 @@ import {
 } from "../../../src/host/service/launchd.ts";
 import { loadedOn } from "../../../src/host/service/listing.ts";
 import type { Run } from "../../../src/host/service/seam.ts";
+import { MODES } from "../../support/files.ts";
 import { home, recordingRun } from "../../support/launch-agent.ts";
 
 const PROGRAM: Program = {
@@ -31,8 +32,6 @@ const PROGRAM: Program = {
 const UID = 501;
 const LABEL = labelOf(null);
 const DEV_LABEL = labelOf("dev");
-// Folder modes, and root ignores them: not on Windows, nor as root.
-const POSIX = { skip: process.platform === "win32" || process.getuid?.() === 0 };
 const RUNNING = `PID\tStatus\tLabel\n123\t0\tcom.apple.x\n4242\t0\t${LABEL}\n`;
 const STOPPED = `PID\tStatus\tLabel\n-\t78\t${LABEL}\n`;
 const ABSENT = "PID\tStatus\tLabel\n123\t0\tcom.apple.x\n";
@@ -292,7 +291,7 @@ test("install over a loaded job whose plist is gone says so and writes nothing",
   assert.ok(!existsSync(plistPath(path, null)));
 });
 
-test("a file install cannot write fails the action with Node's reason", POSIX, (t) => {
+test("a file install cannot write fails the action with Node's reason", MODES, (t) => {
   const path = home(t);
   mkdirSync(join(path, "Library"));
   // Empty, so the home's removal can still delete it.

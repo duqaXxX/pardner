@@ -6,6 +6,7 @@
 import type { DeviceRow, Events, Json, Prefs, Reading } from "../../../app/host-interface.ts";
 import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { NameShown, SectionShown } from "../../../src/protocol/index.ts";
+import type { NotifyToggles } from "../../../src/protocol/notify-toggles.ts";
 import type { Fixtures, PageWindow } from "../fake-host.ts";
 import type { Page } from "./page-driver.ts";
 
@@ -100,6 +101,7 @@ export const arrangement = (
     behind?: boolean;
     panels?: Hex;
     askBeside?: boolean;
+    notify?: NotifyToggles;
     notApplied?: boolean;
   } = {},
 ): Reading => ({
@@ -109,6 +111,7 @@ export const arrangement = (
     sections: sections as unknown as Json[],
     panels: flags.panels ?? null,
     askBeside: flags.askBeside ?? true,
+    ...(flags.notify && { notify: flags.notify }),
     current: flags.current ?? true,
     behind: flags.behind ?? false,
     notApplied: flags.notApplied ?? false,

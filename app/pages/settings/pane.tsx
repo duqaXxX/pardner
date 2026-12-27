@@ -1,6 +1,6 @@
 /**
- * What the Settings panes are made of: the header over each, and a row of one setting
- * with its segmented choice.
+ * What the Settings panes are made of: the header over each, a row of one setting
+ * with its segmented choice, and the lines under rows the person's devices share.
  */
 import { type ReactNode, useId } from "react";
 
@@ -75,3 +75,19 @@ const YES_NO = [
 export const YesNoRow = (props: Omit<Choice<boolean>, "options">) => (
   <ChoiceRow {...props} options={YES_NO} />
 );
+
+/** The lines under rows the person's devices share: why they cannot change yet, and why the last change was refused. */
+export function Notes({
+  line,
+  problem,
+}: {
+  line: string | undefined;
+  problem: string | undefined;
+}) {
+  return (
+    <>
+      {line !== undefined && <p className="pd-settings-note">{line}</p>}
+      {problem !== undefined && <p className="pd-settings-problem">{problem}</p>}
+    </>
+  );
+}

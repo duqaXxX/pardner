@@ -75,3 +75,12 @@ export function writeFileAtomic(path: string, content: string | Uint8Array): voi
     throw new RenamedOnly();
   }
 }
+
+/** Replaces `path` with `content`, whole. A file renamed whose directory could not be flushed holds it: that is written too. */
+export function writeWhole(path: string, content: string): void {
+  try {
+    writeFileAtomic(path, content);
+  } catch (error) {
+    if (!(error instanceof RenamedOnly)) throw error;
+  }
+}

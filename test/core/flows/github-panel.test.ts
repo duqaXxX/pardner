@@ -28,6 +28,7 @@ import { git, gitReading } from "../../support/git-layouts.ts";
 import * as texts from "../../support/github-host.ts";
 import { checksOf } from "../../support/github-host.ts";
 import { HAS_JQ } from "../../support/jq.ts";
+import { alive } from "../../support/processes.ts";
 import { githubWorld, REPO, refused, trustedRepo } from "./github-world.ts";
 import { PLAIN_NAMES } from "./messages-world.ts";
 
@@ -646,14 +647,6 @@ test("the runs go at once, each with 20 seconds, and a run that is out of time f
   assert.equal(panel.commits.length, 2, "the local commits are kept");
   const pids = gh.pids();
   assert.equal(pids.length, 6, "every run started");
-  const alive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   const gone = Date.now() + 10 * SECOND;
   while (pids.some(alive) && Date.now() < gone) await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(pids.filter(alive), [], "every child was killed at the limit");

@@ -14,6 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import type { Attention, HostApi } from "../../../host-interface.ts";
 import type { LinkStore } from "../../composer/view/hooks.ts";
 import { attentionOf } from "../../requests/board/board.ts";
@@ -25,7 +26,6 @@ import { Dot } from "../../shared/components/dot.tsx";
 import { Terms } from "../../shared/components/terms.tsx";
 import { Back } from "../../shared/icons.tsx";
 import { useOpened } from "../../shared/markdown/fold.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
 import { useNow } from "../../shared/now.ts";
 import { type Hex, refKey } from "../../shared/reading/ids.ts";
@@ -150,6 +150,8 @@ export function useAgentStack({
     },
     [reading, channel, thread],
   );
+  /** Returns to the thread; one function for the thread's life. */
+  const clear = useCallback(() => setStack([]), []);
   return {
     top,
     model,
@@ -161,8 +163,7 @@ export function useAgentStack({
     push: (content: AgentContent) => setStack((now) => [...now, content]),
     /** Returns to what launched the one on top. */
     back: () => setStack((now) => now.slice(0, -1)),
-    /** Returns to the thread. */
-    clear: () => setStack([]),
+    clear,
   };
 }
 

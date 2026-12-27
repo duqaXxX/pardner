@@ -9,6 +9,7 @@
 
 import type { ReactNode } from "react";
 import { createContext, memo, Profiler, type ProfilerOnRenderCallback, useContext } from "react";
+import { shownInProse } from "../../../src/notification/marks.ts";
 import type { OpenAgent } from "../panels/agent/content.ts";
 import {
   agentOpens,
@@ -20,7 +21,6 @@ import {
 import { CallImages, messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
 import { Note as NoteMark, Stopped } from "../shared/icons.tsx";
-import { shownInProse } from "../shared/markdown/marks.ts";
 import { Markdown } from "../shared/markdown/view.tsx";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import type { FileInfo, Message } from "../shared/reading/message.ts";

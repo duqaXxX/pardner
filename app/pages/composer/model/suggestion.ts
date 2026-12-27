@@ -2,7 +2,7 @@
  * The bot's guess at the next prompt, drawn in the empty field of the owner's session thread (step E1 design 3.2).
  * A guess is a bot's text: this module gives it as a string only, for a text node, never markup.
  */
-import { exceedsLimit, holdsHidden, shownInProse } from "../../shared/markdown/marks.ts";
+import { exceedsLimit, holdsHidden, shownInProse } from "../../../../src/notification/marks.ts";
 import { availabilityOf, sessionBot, type Where } from "./availability.ts";
 import type { Row } from "./rows.ts";
 

@@ -6,11 +6,13 @@
 import assert from "node:assert/strict";
 import { createECDH } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { decode, encode } from "../../../app/codec.ts";
 import type { Events, Phase } from "../../../app/host-interface.ts";
 import type {
   Built,
   DeviceRequest,
+  Queued,
   RecoveryReading,
   RelayConnection,
   RelayEvent,
@@ -25,7 +27,14 @@ import { createLink } from "../../../app/link/table.ts";
 import type { ToMain } from "../../../app/link-wire.ts";
 import type { Addon } from "../../../desktop/link-node/enclave.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { RECEIVE, SIGN, type View } from "../../../src/protocol/index.ts";
+import {
+  type PushRegistration,
+  type PushState,
+  RECEIVE,
+  type SendError,
+  SIGN,
+  type View,
+} from "../../../src/protocol/index.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
 import { testHost } from "../../support/link-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
@@ -90,6 +99,15 @@ export class FakeConnection {
   buildGate: Promise<void> | undefined;
   /** `stop` resolves once this does. */
   stopGate: Promise<void> | undefined;
+  /** What `pushState` gives: none while the link is not at rest. */
+  push: PushState | undefined;
+  /** Every registration asked to be set, `undefined` for a removal. */
+  readonly pushes: (PushRegistration | undefined)[] = [];
+  pushAnswer: Queued<SendError> = { is: "queued", name: fill(1, 16) };
+  /** Runs inside each `setPush`, before its answer. */
+  onPush: (() => void) | undefined;
+  withdrawals = 0;
+  withdrawn = false;
   /** Told at `start`, as a store's put-back mark is. */
   readonly atStart: RelayEvent[];
 
@@ -124,6 +142,18 @@ export class FakeConnection {
     this.onSubmit?.();
     return Promise.resolve(this.submitAnswers.shift() ?? this.submitAnswer);
   }
+  pushState() {
+    return Promise.resolve(this.push);
+  }
+  setPush(push: PushRegistration | undefined) {
+    this.pushes.push(push);
+    this.onPush?.();
+    return Promise.resolve(this.pushAnswer);
+  }
+  withdrawPush() {
+    this.withdrawals++;
+    return Promise.resolve(this.withdrawn);
+  }
   holdRecovery(identity: { id: Uint8Array; receiving: string }) {
     if (this.takesRecovery) this.held.push(identity);
     return Promise.resolve(this.takesRecovery);
@@ -152,6 +182,8 @@ export interface RigOptions {
   data?: string;
   /** The pairing with no controller beside it, for the hooks a test hangs itself. */
   alone?: boolean;
+  /** The push folder of the app group, which the iPhone alone has: `Rig.pushFolder`. */
+  push?: boolean;
 }
 
 function alone(env: LinkEnvironment): ReturnType<typeof createLink> {
@@ -180,9 +212,11 @@ export function rig(o: RigOptions = {}) {
   const failing: { connect?: Error } = {};
   const hub = new Hub((message) => said.push(message));
   const host = testHost(addon);
+  const pushFolder = join(dirname(data), "group", "io.example.app", "push");
   const env: LinkEnvironment = {
     host,
     data,
+    ...(o.push && { pushFolder, codec: { encode, decode } }),
     set: "dev",
     ownName: "mini",
     hub,
@@ -205,6 +239,7 @@ export function rig(o: RigOptions = {}) {
 
   return {
     data,
+    pushFolder,
     pairing,
     table,
     core,

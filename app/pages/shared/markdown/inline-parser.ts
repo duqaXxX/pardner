@@ -8,6 +8,7 @@
  * pages draw them. Checked against Foundation over `fixtures/inline-structure.json`.
  */
 
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
 import { trimEnds } from "../../../../src/text.ts";
 import { LINE_END } from "../text.ts";
 import { autolinkReader } from "./autolinks.ts";
@@ -16,7 +17,6 @@ import { isPunctuation, isSpace } from "./char-classes.ts";
 import { entityText } from "./entities.ts";
 import { foundationUrl } from "./foundation-url.ts";
 import { isKept } from "./links.ts";
-import { shown, shownInProse } from "./marks.ts";
 import { pointyReader } from "./raw-html.ts";
 import { spanText } from "./spans.ts";
 import type { Inline } from "./tree.ts";

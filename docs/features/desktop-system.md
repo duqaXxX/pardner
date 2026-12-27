@@ -93,10 +93,10 @@ The panel shows a spinner in place of its numbers meanwhile.
 
 ## The Electron app notifies a request that waits and work that has ended
 
-- Test suite: `test/desktop/window/notifications.window.ts`, `test/desktop/menu-panel/notifier.test.ts`, `test/desktop/menu-panel/plan.test.ts`, `test/desktop/menu-panel/page.window.ts`, `test/desktop/gate.test.ts`, `test/desktop/link/page-notification.window.ts`
+- Test suite: `test/desktop/window/notifications.window.ts`, `test/desktop/menu-panel/notifier.test.ts`, `test/desktop/menu-panel/plan.test.ts`, `test/core/flows/work-ended.test.ts`, `test/chat/relay/turn-end-out.test.ts`, `test/desktop/menu-panel/page.window.ts`, `test/desktop/gate.test.ts`, `test/desktop/link/page-notification.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: with real notifications, how macOS draws the banner and its buttons; `Allow` while another app is in front; a button on the locked screen after the lock command, sleep and the lid; what is left after a quit. None of this has been tried on the app yet
+- By hand: with real notifications, how macOS draws the banner; a press while another app is in front; what is left after a quit. None of this has been tried on the app yet
 
 ### Details
 
@@ -104,33 +104,36 @@ The panel shows a spinner in place of its numbers meanwhile.
 |---|---|---|
 | Title | The session's title | The session's title |
 | Subtitle | What it asks, the bot and the channel, as `Needs approval · <bot> · #<channel>` | The bot and the channel |
-| Body | The tool and its command or file (with what else the request holds said before a command or a file, and after a tool's name that stands alone), the command, the first question, or the session that holds the folder | `Done`, with the time from the turn's start to the bot's last reply when the bot says when the turn began |
-| Buttons | `Allow` and `Deny`, `Run` and `Don’t run`, or `Send anyway` and `Don’t send`; none for the other requests | None |
+| Body | The tool and its command or file (with what else the request holds said before a command or a file, and after a tool's name that stands alone), the command, the first question, or the session that holds the folder | `Done`, with how long the work took when the bot knows when it began |
 
 - A request is notified when it reaches the app while the app runs, one written while the connection was down
   included. What is already there at a start of the app, after `Retry`, a change of the relay's address or a restart of the
   link process raises nothing.
+- The bot says when a work has ended, and `Work done` notifies what it says: once, when nothing is left to run,
+  so after the answer, after the report of a background task and after a prompt sent while the session worked. It
+  comes too when the work ends on an error. A bot that is not updated says nothing, and then no `Work done` comes.
+- A work you end yourself gets none: `Stop` or `/stop`, moving the session to the terminal, and deleting the thread
+  or the channel.
 - A word of the bot (`/model`, `/effort`, `/advisor`, `/plan`, `/bypass-permissions`, `/status` and the rest)
-  notifies no `Work done`: no work of the agent ends with its answer. Neither do `/context`, `/usage` (also as
+  gets no `Work done`: no work of the agent ends with its answer. Neither do `/context`, `/usage` (also as
   `/cost` or `/stats`) and `/compact`, which report on the session or compact it. Any other command of the agent's
   own, a skill among them, does, and so does a `!command` you run, whose output the agent answers. One you decline
-  with `Don’t run` notifies none.
-- `Work done` comes at the answer, also for a turn that ran while the Mac was disconnected and whose answer the app
-  only reads afterwards. A session that was waiting for you and was answered elsewhere notifies nothing. When a background task outlives the turn, it waits for the message with which the bot
-  closes the work after the task's report, and none comes if the bot never writes that message
-  (see [the thread](desktop-thread.md)).
+  with `Don’t run` gets none. A run the agent starts by itself, a scheduled one among them, gets none.
+- `Work done` also comes for a turn that ran while the Mac was disconnected and whose end the app only reads
+  afterwards. A session that was waiting for you and that you answered elsewhere notifies nothing. A request that
+  ends with no answer of yours, as when the bot loses the agent's process or crashes, does not silence it.
 - A request's notification is removed once the request no longer waits, and when the Mac stops being paired. `Work
   done` stays until you clear it, you remove its person or the app quits.
-- A press on the notification brings the app forward on the thread.
-- A button answers the request from the notification, with nothing coming to the front, only when the app knows the Mac
-  is unlocked and the link is connected. At any other time it opens the thread and sends nothing. The app knows the Mac
-  is unlocked after an unlock, or after a click or a key in one of its windows.
-- An answer that is not sent or not delivered, and a reply the bot refuses, raise the notification again.
-- `Notifications`, `Waiting for you`, `Work done`, `Checks done` and `Updates` in [Settings](desktop-settings.md),
-  Notifications, say what is notified. With `Notifications` on, macOS is asked for the permission when the app starts;
-  with it off, at the first notification after you turn it on.
-- A request's notification that an app which crashed left behind is taken up at the start with `Notifications` on, and
-  else at the first notification, so that unpairing removes it.
+- A notification has no button. A press on it brings the app forward on the thread, where you answer on the card.
+  The board and the menu bar panel keep their answers.
+- A reply the bot refuses raises the notification again.
+- `Notifications`, `Waiting for you`, `Work done`, `Checks done` and `Updates` in [Settings](desktop-settings.md#the-electron-apps-notifications-pane-holds-your-choices-for-all-your-devices),
+  Notifications, say what is notified; all but `Updates` are the same on all your devices. macOS is asked for the
+  permission when the app starts with this Mac's own copy of `Notifications` on. With that copy off, it is asked when
+  `Notifications` turns on: you turn it on, or the app reads that it is on for all your devices. The permission is
+  the app's, so with more than one person in it, one person's switch is enough.
+- A request's notification that an app which crashed left behind is taken up at that same moment, so that unpairing
+  removes it.
 
 ## The Electron app notifies the end of a thread's checks
 
@@ -168,7 +171,7 @@ The panel shows a spinner in place of its numbers meanwhile.
 - What the app has seen is kept in memory. Checks that ended while the app was closed are not notified. Nor are those
   that ended while the app did not hold the thread, such as one marked `Done` and let go: opening it later notifies
   nothing for them.
-- The iPhone app gives no such notification. `Checks done` in Settings, Notifications, turns it off.
+- The iPhone app gives no such notification. `Checks done` in Settings, Notifications, turns it off on all your Macs.
 
 ## The Electron app notifies a newer version once for each new one
 
@@ -182,16 +185,20 @@ The panel shows a spinner in place of its numbers meanwhile.
 - When a bot has a newer version it can be updated to, one notification says `Update available`, with
   `A newer version is out: <version>. Open About in Settings to update.` (`Newer versions are out: <a>, <b>.` for
   more than one). A press on it brings the app forward on [About](desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot).
-- The notification is given at most once for each person in each launch of the app, at the first state that holds a
-  newer version: a version that a later check finds in the same launch raises nothing until the next launch. The Mac
-  keeps one string for each person, the newer versions it last notified, and notifies only when one is not in it: a version is notified once for each person, also after a
-  restart of the app. A bot that is not connected counts with the last version it said; one that is installing or
+- The notification is given at most once for each person in each launch of the app, the first time the app looks at a
+  newer version while `Notifications` and `Updates` are `Yes`. The app looks each time its main window reports what it has
+  read from the bots, and when it learns that `Notifications` is on, for example from the choice all your devices share.
+  Turning `Updates` to `Yes` while the app is open does not make it look: the notification comes with the main window's
+  next report. A version that a check finds after that first time raises nothing until the next launch. The Mac keeps one
+  string for each person, the newer versions it last notified, and notifies only when one is not in it: a version is
+  notified once for each person, also after a restart of the app. A bot that is not connected counts with the last
+  version it said; one that is installing or
   restarting, that runs a development pack, that cannot be updated from the app, that runs a copy that updates outside
   the chat or whose update the app's check finds too old raises nothing.
   A notification that a crashed run left on screen is replaced by the next one.
-- `Updates` in [Settings](desktop-settings.md#the-electron-apps-notifications-pane-keeps-which-notifications-this-mac-wants),
-  Notifications, is `Yes` by default and is off while `Notifications` is `No`. With `No` no update notification is shown,
-  and the dot and `Update` at the sidebar's foot remain.
+- `Updates` in [Settings](desktop-settings.md#the-electron-apps-notifications-pane-holds-your-choices-for-all-your-devices),
+  Notifications, is `Yes` by default, is this Mac's own and is off while `Notifications` is `No`. With `No` no update
+  notification is shown, and the dot and `Update` at the sidebar's foot remain.
 
 ## The Electron app has an application menu of its own
 

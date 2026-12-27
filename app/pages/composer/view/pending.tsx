@@ -5,8 +5,8 @@
  * own; the names and the failure lines reach the page as text nodes. `Dismiss` closes a failed or refused row.
  */
 import { useContext, useEffect, useMemo } from "react";
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
 import { Close } from "../../shared/icons.tsx";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
 import { thisDevice } from "../../shared/presence.ts";
 import { senderName } from "../../shared/reading/naming.ts";

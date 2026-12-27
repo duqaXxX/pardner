@@ -78,6 +78,7 @@ for (const name of [
   "deletion-space",
   "person",
   "field",
+  "push",
   "reply-host",
 ]) {
   test(`every case of ${name}.json passes on the joined script, platform on Node`, () => {

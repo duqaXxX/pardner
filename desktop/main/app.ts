@@ -29,7 +29,7 @@ import { createPersons, FIRST } from "../../app/main/persons.ts";
 import { createPersonsMenu, removeAsked } from "../../app/main/persons-menu.ts";
 import { personsPrefs } from "../../app/main/prefs-store.ts";
 import { installRouters, type Router } from "../../app/main/router.ts";
-import { readNoteId } from "../../app/note-id.ts";
+import { readNoteId } from "../../src/notification/note-id.ts";
 import { nodeDisk } from "../link-node/disk.ts";
 import { nodeTime } from "../link-node/time.ts";
 import manifest from "../package.json" with { type: "json" };
@@ -39,7 +39,7 @@ import { keepingDetached } from "./detached.ts";
 import { createMainHandlers, type MainTarget, prefsWriter, type System } from "./handlers.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
 import { type AppMenu, createAppMenu } from "./os/app-menu.ts";
-import { createLock, mayAnswer } from "./os/gate.ts";
+import { createLock } from "./os/gate.ts";
 import { createMenuBar, type MacAppearance, type MacPower, type TrayItem } from "./os/menu-bar.ts";
 import { UNHEARD } from "./os/menu-bar-look.ts";
 import { createNotifications, type NotificationMaker } from "./os/notifications.ts";
@@ -171,7 +171,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   protocol.registerSchemesAsPrivileged([
     { scheme: "app", privileges: { standard: true, secure: true } },
   ]);
-  // The lock as the app has heard it, which gates a notification's buttons (P10 design 4.6) and stills the menu bar item's arc.
+  // The lock as the app has heard it, which stills the menu bar item's arc (P10 design 4.6).
   const lock = createLock();
   app.on("web-contents-created", (_event, contents) => {
     lockContents(contents);
@@ -323,14 +323,6 @@ export async function start(options: Options = {}): Promise<Running | undefined>
       .then((all) => all.some((stored) => stored.notifications)),
     listed: (name) => persons.get(name) !== undefined,
     open: openNote,
-    // A button answers from the notification only where `mayAnswer` says so, through its person's link and with no switch; else it
-    // does what a press on the body does.
-    press: (name, id, button) => {
-      const router = persons.get(name)?.router;
-      if (router && mayAnswer(lock.get(), router.latest("link:light")))
-        router.deliver("notify:press", { id, button });
-      else openNote(name, id);
-    },
   });
   // The app's own update: the release app alone has one, and it is told to Settings through the versions.
   let appUpdate: Awaited<ReturnType<typeof startAppUpdate>>;

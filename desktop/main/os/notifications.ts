@@ -12,9 +12,9 @@
  * A quit needs nothing here: Electron removes what its run posted.
  */
 import type { NotificationConstructorOptions } from "electron";
-import { type ArgOf, type Events, localPerson, type Results } from "../../../app/host-interface.ts";
+import { type ArgOf, localPerson, type Results } from "../../../app/host-interface.ts";
 import { FIRST } from "../../../app/main/persons.ts";
-import { readNoteId } from "../../../app/note-id.ts";
+import { readNoteId } from "../../../src/notification/note-id.ts";
 import { UPDATES_NOTICE } from "../versions.ts";
 
 export type PostedOptions = NotificationConstructorOptions & { id: string };
@@ -28,7 +28,6 @@ export interface Posted {
   on(event: "click", listener: () => void): unknown;
   on(event: "close", listener: () => void): unknown;
   on(event: "failed", listener: () => void): unknown;
-  on(event: "action", listener: (details: { actionIndex: number }) => void): unknown;
 }
 
 /** What the app asks of Electron's `Notification`: a test run gives one that reaches nothing of macOS. */
@@ -37,13 +36,6 @@ export interface NotificationMaker {
   history(): Promise<Posted[]>;
   remove(ids: string[]): void;
 }
-
-/** The words of the two buttons of each kind that has them, as the card's. */
-const BUTTONS = {
-  permission: ["Allow", "Deny"],
-  shell: ["Run", "Don’t run"],
-  hold: ["Send anyway", "Don’t send"],
-} as const;
 
 interface Held {
   readonly id: string;
@@ -72,16 +64,14 @@ const ownerOf = (id: string): { person: string; own: string } => {
 export function createNotifications(deps: {
   maker: NotificationMaker;
   /**
-   * The `Notifications` switch at the app's start: with it on for any person, what macOS still shows is held then, and the
-   * permission asked. With it off, both wait for the first `show`.
+   * The persons' own `Notifications` switches on this Mac at the app's start: with one on, what macOS still shows is
+   * held then, and the permission asked. With it off, both wait for `enable` or the first `show`.
    */
   enabled: Promise<boolean>;
   /** Whether `person` is one of the app's. */
   listed(person: string): boolean;
-  /** A press on the body of `person`'s notification `id`. */
+  /** A press on `person`'s notification `id`. */
   open(person: string, id: string): void;
-  /** A press on one of its buttons. */
-  press(person: string, id: string, button: Events["notify:press"]["button"]): void;
 }) {
   const { maker } = deps;
   const held = new Map<string, Held>();
@@ -133,11 +123,6 @@ export function createNotifications(deps: {
       deps.open(person, own);
       later(remove);
     });
-    object.on("action", ({ actionIndex }) => {
-      if (actionIndex === 0 || actionIndex === 1)
-        deps.press(person, own, actionIndex === 0 ? "first" : "second");
-      later(remove);
-    });
   }
 
   // What macOS still shows from a run that ended without shutting down: held, so that a press finds its object and a
@@ -169,20 +154,11 @@ export function createNotifications(deps: {
     })
     .catch(() => {});
 
-  const show = ({ id, group, title, subtitle, body, buttons }: ArgOf<"notify:show">): void => {
+  const show = ({ id, group, title, subtitle, body }: ArgOf<"notify:show">): void => {
     drop(id);
     // Asked before the new one is shown, so that it is not among what is read.
     void read();
-    const object = maker.make({
-      id,
-      groupId: group,
-      title,
-      subtitle,
-      body,
-      ...(buttons && {
-        actions: BUTTONS[buttons].map((text) => ({ type: "button" as const, text })),
-      }),
-    });
+    const object = maker.make({ id, groupId: group, title, subtitle, body });
     hold(id, object, true);
     object.show();
   };
@@ -222,6 +198,13 @@ export function createNotifications(deps: {
             group: posted(person, note.group),
             subtitle: [name, note.subtitle].filter(Boolean).join(" · "),
           });
+        },
+        /**
+         * The switch their panel goes by, which every device of theirs shares, is on: what the start did not read is read now,
+         * once for the app.
+         */
+        enable(): void {
+          void read();
         },
         remove: (ids: readonly string[]): void => removeShown(ids.map((id) => posted(person, id))),
         delivered: (): Promise<string[]> =>

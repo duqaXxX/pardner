@@ -104,6 +104,9 @@ test("init takes an absolute data folder, one of the two sets and a name of 1 to
     refusedToLink({ ...init, ownName }, `ownName ${inspect(ownName)}`);
   assert.equal(isToLink({ ...init, ownName: "x".repeat(256) }), true);
   assert.equal(isToLink({ ...init, ownName: undefined }), true);
+  for (const pushFolder of ["", "/", "group", 1, null, {}])
+    refusedToLink({ ...init, pushFolder }, `pushFolder ${inspect(pushFolder)}`);
+  assert.equal(isToLink({ ...init, pushFolder: "/group/io.example.app/push" }), true);
   refusedToLink({ is: "init", set: "dev" }, "no data");
   refusedToLink({ is: "init", data: DATA }, "no set");
 });

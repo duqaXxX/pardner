@@ -55,6 +55,35 @@ test("relay init and relay serve parse, with an instance from the flag", () => {
   );
 });
 
+const pushFlags = [
+  ["--environment", "sandbox"],
+  ["--key", "keys/apns key.pem"],
+  ["--key-id", "KEY1234567"],
+  ["--team-id", "TEAM123456"],
+  ["--topic", "com.example.app"],
+];
+
+test("relay push-key hands what follows it on as typed, for the relay to read and to refuse", () => {
+  const given = (name: string | null, flags: string[]) => ({
+    kind: "relay",
+    action: "push-key",
+    instance: { name },
+    flags,
+  });
+  const flags = pushFlags.flat();
+  assert.deepEqual(parseArguments(["relay", "push-key", ...flags]), given(null, flags));
+  // `--instance` alone is the command line's, wherever it stands.
+  assert.deepEqual(
+    parseArguments(["relay", "push-key", "--topic", "b", "--instance", "mini", "now"]),
+    given("mini", ["--topic", "b", "now"]),
+  );
+  assert.deepEqual(
+    parseArguments(["relay", "push-key", "--key", "--listen"]),
+    given(null, ["--key", "--listen"]),
+  );
+  assert.equal(parseArguments(["relay", "push-key", "--instance", "Bad"]).kind, "invalid");
+});
+
 test("relay service parses its three actions, with an instance from the flag", () => {
   assert.deepEqual(
     parseArguments(["relay", "service", "install", "--listen", "127.0.0.1:7443"]),
@@ -96,7 +125,7 @@ test("PARDNER_INSTANCE does not apply to a relay, whatever it holds", () => {
 });
 
 test("relay refuses what it does not know", () => {
-  refused(["relay"], "relay needs init, serve or service");
+  refused(["relay"], "relay needs init, serve, push-key or service");
   refused(["relay", "service"], "relay service needs install, uninstall or list");
   refused(["relay", "service", "start"], "relay service needs install, uninstall or list");
   refused(["relay", "service", "install"], "relay service install needs --listen <host>:<port>");
@@ -216,6 +245,19 @@ test("serve passes the directory and the address", async (t) => {
     relayDirOf(null, home),
     "--listen",
     "127.0.0.1:0",
+  ]);
+});
+
+test("push-key passes the directory and its flags to the relay's entry", async (t) => {
+  const { home, host, output } = setup(t);
+  const flags = pushFlags.flat();
+  const invocation = parseArguments(["relay", "push-key", "--instance", "mini", ...flags]);
+  assert.equal(await answerRelay(invocation as never, output, host), 5);
+  assert.deepEqual(JSON.parse(readFileSync(join(home, "args.json"), "utf8")), [
+    "push-key",
+    "--dir",
+    relayDirOf("mini", home),
+    ...flags,
   ]);
 });
 

@@ -11,6 +11,7 @@ import {
   KIND_PROMPT,
   KIND_STATE,
 } from "../../../../src/protocol/kinds.ts";
+import { notifyToggles } from "../../../../src/protocol/notify-toggles.ts";
 import type { ProfileCard } from "../../../../src/protocol/profile.ts";
 import type { PendingCard } from "../../../host-interface.ts";
 import { type Channel, ChannelDraft, newChannel, readChannel } from "./channel.ts";
@@ -145,7 +146,7 @@ const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
 /** The references a list of `{ device, name }` names, as keys: an entry that is none is left out. */
-const keysOf = (value: unknown): Set<string> =>
+export const keysOf = (value: unknown): Set<string> =>
   new Set(
     listOf(value).flatMap((r) => {
       const device = isRecord(r) ? hexOf(r.device) : undefined;
@@ -391,14 +392,16 @@ function readSection(entry: unknown): Section | undefined {
   };
 }
 
-/** One `arrangement` effect: the sections, the Panels channel, `askBeside` and the three flags. */
+/** One `arrangement` effect: the sections, the Panels channel, `askBeside`, the notification toggles and the three flags. */
 export function takeArrangement(state: ReadingState, effect: unknown): ReadingState {
   const e = isRecord(effect) ? effect : {};
   const panels = readHex(e.panels);
+  const notify = notifyToggles(e.notify);
   const fresh: Arrangement = {
     ...(Array.isArray(e.sections) && { sections: e.sections.flatMap((s) => readSection(s) ?? []) }),
     ...(panels !== undefined && { panels }),
     askBeside: e.askBeside !== false,
+    ...(Object.keys(notify).length > 0 && { notify }),
     current: e.current === true,
     behind: e.behind === true,
     notApplied: e.notApplied === true,

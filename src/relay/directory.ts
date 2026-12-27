@@ -21,6 +21,7 @@ import type { NodePlatform } from "../platform-node/platform.ts";
 import { bytesEqual, Writer } from "../protocol/bytes.ts";
 import { relayKeyId } from "../protocol/ids.ts";
 import type { Platform } from "../protocol/platform.ts";
+import { PUSH_ENVIRONMENTS, type PushEnvironment } from "../protocol/push.ts";
 import { fileHeader, type Journal } from "./journal.ts";
 import type { Log } from "./log.ts";
 import type { Rounds, Seam } from "./round.ts";
@@ -28,7 +29,19 @@ import type { Rounds, Seam } from "./round.ts";
 // `O_EXLOCK` of macOS's `open(2)`, as `src/core/lock.ts` uses it; Node does not export it.
 const O_EXLOCK = 0x20;
 const MARK = "failed-closed";
-const KNOWN = new Set(["key.pem", "enrol", "journal", "seals", "blobs", MARK, `tmp-${MARK}`]);
+/** The file of the folder that holds the APNs key of `environment` (push design 7). */
+export const pushKeyFile = (environment: PushEnvironment) => `apns-${environment}.json`;
+const KNOWN = new Set([
+  "key.pem",
+  "enrol",
+  "journal",
+  "seals",
+  "blobs",
+  MARK,
+  `tmp-${MARK}`,
+  // The APNs keys of `push-key`, one per environment, a stopped store's half file included.
+  ...PUSH_ENVIRONMENTS.flatMap((e) => [pushKeyFile(e), `${pushKeyFile(e)}.tmp`]),
+]);
 // A rewrite that stopped before its rename leaves its copy under one of these names (start.ts removes it).
 const REWRITE = /^(journal|seals)\.tmp$/;
 const told = new Set<string>();
@@ -177,16 +190,16 @@ export function changed(dir: string, lockFd: number, journal: Journal): string |
 }
 
 /**
- * A signer over the relay key `pem`, which the platform holds under the name `relay-key` from now
- * on: the platform's own `sign`, so that the relay writes no signature code (design 3.3).
+ * A signer over the private P-256 key `pem`, the relay key or an APNs one, which the platform holds
+ * under `name` from now on: the platform's own `sign`, so that the relay writes no signature code (design 3.3).
  */
-export function relaySigner(platform: NodePlatform, pem: string | Buffer) {
+export function relaySigner(platform: NodePlatform, pem: string | Buffer, name = "relay-key") {
   const d = createPrivateKey(pem).export({ format: "jwk" }).d;
-  const imported = platform.importKey("relay-key", "sign", Buffer.from(d ?? "", "base64url"));
-  if (!imported.ok) throw new Error("the relay key cannot be used to sign");
+  const imported = platform.importKey(name, "sign", Buffer.from(d ?? "", "base64url"));
+  if (!imported.ok) throw new Error(`the key ${name} cannot be used to sign`);
   return (message: Uint8Array): Uint8Array => {
-    const signed = platform.sign("relay-key", message);
-    if (!signed.ok) throw new Error("the relay key cannot sign");
+    const signed = platform.sign(name, message);
+    if (!signed.ok) throw new Error(`the key ${name} cannot sign`);
     return signed.value;
   };
 }

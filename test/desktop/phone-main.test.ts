@@ -79,6 +79,9 @@ test("the phone may send the requests its screens use, and hears their events", 
       "persons:add",
       "persons:remove",
       "persons:tell",
+      "window:showing-thread",
+      "notify:delivered",
+      "notify:remove",
     ].sort(),
   );
   assert.deepEqual(
@@ -95,6 +98,7 @@ test("the phone may send the requests its screens use, and hears their events", 
       "prefs:changed",
       "persons:changed",
       "persons:not-removed",
+      "notify:open",
     ].sort(),
   );
   for (const event of WINDOWS.phone.hears) assert.ok(event in EVENT_METHODS, event);
@@ -434,6 +438,16 @@ test("the settings are read and written, and the app's return dials at once", as
   phone.returned();
   assert.equal(phone.posted.at(-1)?.is, "network-up");
   assert.ok(COMPOSER_PLACE);
+});
+
+test("the link's init names the push folder the shell gave, and none without one", () => {
+  for (const pushFolder of ["/group/io.example.app/push", undefined]) {
+    const phone = phoneShell(undefined, pushFolder === undefined ? {} : { pushFolder });
+    const init = phone.posted.find((message) => message.is === "init");
+    assert.ok(init?.is === "init");
+    assert.equal(init.pushFolder, pushFolder);
+    assert.equal("pushFolder" in init, pushFolder !== undefined);
+  }
 });
 
 test("app:info says the phone can scan where its shell says so", async () => {

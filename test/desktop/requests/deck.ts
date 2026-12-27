@@ -38,6 +38,7 @@ export const bash = (command: string) => ({
   type: "permission",
   toolName: "Bash",
   input: { command },
+  subject: { key: "command", is: "command", quiet: ["description", "timeout"] },
 });
 export const shell = (command: string) => ({ type: "shell", command, folder: "/work" });
 export const question = (text: string) => ({

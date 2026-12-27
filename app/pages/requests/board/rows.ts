@@ -3,16 +3,24 @@
  * and its time. Pure over the reading model; which buttons a row offers is the view's, which reads the request. What an
  * agent or a bot wrote comes out marked.
  */
+import { shownInProse } from "../../../../src/notification/marks.ts";
+import type { OwnerRequest } from "../../../../src/notification/owner-request.ts";
+import {
+  type Chip,
+  chipOf,
+  type Detail,
+  oneLine,
+  requestDetail,
+} from "../../../../src/notification/request-detail.ts";
 import type { WorkState } from "../../../../src/protocol/fields.ts";
+import { elapsed } from "../../../../src/text.ts";
 import type { Work } from "../../../host-interface.ts";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { boundFolder, type Channel } from "../../shared/reading/channel.ts";
 import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
-import { parseObject, refKey } from "../../shared/reading/ids.ts";
+import { refKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
-import { elapsed, endedWords, type Region, sessionName } from "../../shared/reading/naming.ts";
-import type { OwnerRequest } from "../../shared/reading/owner-request.ts";
+import { endedWords, type Region, sessionName } from "../../shared/reading/naming.ts";
 import {
   type AnswerGroup,
   isRunLine,
@@ -25,7 +33,6 @@ import {
   whyStopped,
 } from "../../shared/reading/thread.ts";
 import * as lines from "../../shared/rows/line.ts";
-import { commandLine, shownLine, THEN_BYPASS, toolSubject } from "../cards/text.ts";
 import { preview } from "./preview.ts";
 
 /** The run first: a session that waits or runs, whatever its thread's state; one that does neither is in the group of that state. */
@@ -35,75 +42,12 @@ export type Group = "waiting" | "running" | WorkState;
 export const isAtRest = (group: Group): group is WorkState =>
   group !== "waiting" && group !== "running";
 
-/** The words of a row's state. `Waiting for you` is a request this device cannot read, which still waits for the owner. */
-export type Chip =
-  | "Needs approval"
-  | "Asked you"
-  | "Asks to send"
-  | "Asks to take over"
-  | "Waiting for you"
-  | "Running"
-  | "Bot offline"
-  | "Queued"
-  | "Ended"
-  | "Interrupted"
-  | "Not run";
-
 /** The arc of a running session by its chip: it turns while it works, and stands still while it only waits to start or its bot is offline. */
 export const workOf = (chip: Chip): Work => (chip === "Running" ? "running" : "still");
 
 /** Whether the row draws the chip as a pill: only a state that adds to what its group and its icon say. */
 export const isPill = (chip: Chip): boolean =>
   chip !== "Running" && chip !== "Ended" && chip !== "Waiting for you";
-
-/** The detail of a row: `lead` in the line's own font, then `text`, in monospace when `monospaced`. */
-export interface Detail {
-  readonly lead?: string;
-  readonly text: string;
-  readonly monospaced: boolean;
-  readonly notice?: Notice;
-}
-
-/** What of a request its row and its notification do not draw: `fixed` is never cut, `names` (an agent's) is. */
-export interface Notice {
-  readonly fixed: string;
-  readonly names?: string;
-}
-
-/** A part of a detail in the order it is read: the dot is the joint between what is left out and the subject. */
-type DetailPart =
-  | { readonly is: "lead"; readonly text: string }
-  | { readonly is: "subject"; readonly text: string; readonly monospaced: boolean }
-  | { readonly is: "notice"; readonly notice: Notice }
-  | { readonly is: "dot" };
-
-/** A notice in one run of words: its fixed words, then the names of the fields it holds. */
-const noticeWords = ({ fixed, names }: Notice): string =>
-  names === undefined ? fixed : `${fixed}: ${names}`;
-
-/**
- * The parts of a detail in the order they are read, with their joints, for the row to draw: what is left out stands
- * before a command or a path, which is cut at its end, and after a tool's name that stands alone, which the names of its fields must
- * not push out of sight.
- */
-export function detailParts({ lead, text, monospaced, notice }: Detail): DetailPart[] {
-  const subject: DetailPart = { is: "subject", text, monospaced };
-  const first: DetailPart[] = lead === undefined ? [] : [{ is: "lead", text: lead }];
-  if (notice === undefined) return [...first, subject];
-  const left: DetailPart = { is: "notice", notice };
-  const dot: DetailPart = { is: "dot" };
-  return lead === undefined ? [subject, dot, left] : [...first, left, dot, subject];
-}
-
-/** The words of a detail in the order they are read, for a screen reader and a notification; the joint is not spoken. */
-export function detailWords(detail: Detail): string[] {
-  return detailParts(detail)
-    .map((part) => {
-      if (part.is === "dot") return undefined;
-      return part.is === "notice" ? noticeWords(part.notice) : part.text;
-    })
-    .filter((word): word is string => Boolean(word));
-}
 
 /** The turn's start (none when nothing says when it began), since when it has waited, or when it ended. */
 export type RowTime =
@@ -143,95 +87,6 @@ export interface Row extends Session {
 
 /** The title is semibold unless the session is at rest and was read. */
 export const isBold = (row: Row): boolean => !isAtRest(row.group) || row.unread;
-
-// `\v`, `\f` and U+0085 are marked as hidden by `shownLine`, so none of them breaks the line.
-const BREAK = /\r\n|[\n\r\u2028\u2029]/g;
-
-/** `text` as the row's one line: each line break written as `↵`, so that a second line cannot hide behind the first, then marked and cut. */
-export const oneLine = (text: string): string => shownLine(text.replace(BREAK, " \u21b5 "));
-
-/** The chip of a waiting session by what its request asks. */
-export function chipOf(owner: OwnerRequest | undefined): Chip {
-  switch (owner?.is) {
-    case "permission":
-    case "shell":
-      return "Needs approval";
-    case "question":
-      return "Asked you";
-    case "hold":
-      return "Asks to send";
-    case "terminal":
-      return "Asks to take over";
-    default:
-      return "Waiting for you";
-  }
-}
-
-/** The most names a notice holds, and the most characters drawn of each. */
-const NAMES = 3;
-const NAME_CHARACTERS = 40;
-const PLAIN = /^[\x20-\x7e]$/;
-
-// A field's name is an identifier: a line feed is `↵` and every other character beyond printable ASCII its number, so that none
-// hides, breaks the line or passes for the dot that joins two parts. Cut as drawn, with no number split.
-function fieldName(name: string): string {
-  let drawn = "";
-  for (const char of name) {
-    const code = () => (char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0");
-    const next = char === "\n" ? "\u21b5" : PLAIN.test(char) ? char : `[U+${code()}]`;
-    if (drawn.length + next.length > NAME_CHARACTERS) return `${drawn}\u2026`;
-    drawn += next;
-  }
-  return drawn;
-}
-
-/** The fields of a permission that its one line leaves out: all but the one `toolSubject` draws and those that change nothing of it. */
-function leftOut(plan: string | undefined, fields: Readonly<Record<string, unknown>>): string[] {
-  // A plan stands in place of the input, which the card does not draw either.
-  if (plan !== undefined) return ["plan"];
-  const unsaid =
-    typeof fields.command === "string"
-      ? ["command", "description", "timeout"]
-      : typeof fields.file_path === "string"
-        ? ["file_path", "offset", "limit"]
-        : [];
-  return Object.keys(fields).filter((key) => !unsaid.includes(key));
-}
-
-function noticeOf(
-  owner: Extract<OwnerRequest, { is: "permission" }>,
-  fields: Readonly<Record<string, unknown>>,
-  title: string,
-): Notice | undefined {
-  const names = leftOut(owner.plan, fields);
-  const bypass = title.endsWith(THEN_BYPASS) ? "then bypass" : undefined;
-  if (names.length === 0) return bypass === undefined ? undefined : { fixed: bypass };
-  const count = `+${names.length} more`;
-  const named = names.slice(0, NAMES).map(fieldName);
-  if (names.length > NAMES) named.push("\u2026");
-  return { fixed: bypass ? `${bypass} \u00b7 ${count}` : count, names: named.join(", ") };
-}
-
-/** A permission's tool, what it touches and what of it is not drawn, a command, a question's first text in curly quotes; any other request has none. `title` is the bot's title of the request. */
-export function requestDetail(
-  owner: OwnerRequest,
-  folder: string | undefined,
-  title: string,
-): Detail | undefined {
-  if (owner.is === "permission") {
-    const tool = shown(owner.toolName);
-    const subject = toolSubject(owner.input, folder);
-    const fields = parseObject(owner.input) ?? {};
-    const found = noticeOf(owner, fields, title);
-    const notice = found && { notice: found };
-    if (subject === undefined) return { text: tool, monospaced: false, ...notice };
-    const text = typeof fields.command === "string" ? commandLine(subject) : oneLine(subject);
-    return { lead: tool, text, monospaced: true, ...notice };
-  }
-  if (owner.is === "shell") return { text: commandLine(owner.command), monospaced: true };
-  const first = owner.is === "question" ? owner.questions[0] : undefined;
-  return first && { text: `\u201c${shownLine(first.text)}\u201d`, monospaced: false };
-}
 
 /** The newest line that runs, among those `among` takes. */
 export const runningLine = (

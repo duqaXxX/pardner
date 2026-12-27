@@ -170,6 +170,18 @@
       "op": "exporter-label",
       "text": "EXPORTER-blind-relay/1 binding",
       "output": "4558504f525445522d626c696e642d72656c61792f312062696e64696e67"
+    },
+    {
+      "name": "push",
+      "op": "label",
+      "text": "blind-relay/1 push",
+      "output": "12626c696e642d72656c61792f312070757368"
+    },
+    {
+      "name": "push-seal",
+      "op": "label",
+      "text": "blind-relay/1 push-seal",
+      "output": "17626c696e642d72656c61792f3120707573682d7365616c"
     }
   ]
 }

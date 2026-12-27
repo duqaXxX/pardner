@@ -1,6 +1,7 @@
 /**
  * What a connection may hold and for how long (design 4.4 and 4.6): counts by address, the pool of
- * connections without a proof with its eviction, the recovery pool, and each kind's lifetime. Pure bookkeeping on a clock the caller gives; nothing here touches a socket.
+ * connections without a proof with its eviction, the recovery pool, and each kind's lifetime; and how
+ * often a bot may ring (push design 7). Pure bookkeeping on a clock the caller gives; nothing here touches a socket.
  */
 import { randomInt } from "node:crypto";
 import { isIP } from "node:net";
@@ -10,6 +11,7 @@ const MINUTE = 60_000;
 /** The figures of 4.4 and 4.6: proposals, held as constants (design 2.2). */
 export const FIGURES = {
   rate: { fine: 30, coarse: 120, windowMs: MINUTE },
+  rings: { perDevice: 30, windowMs: MINUTE },
   unproven: { fine: 4, coarse: 16, all: 64 },
   recovery: { fine: 2, coarse: 4, all: 4 },
   unprovenMs: 10_000,
@@ -86,11 +88,12 @@ export class Limits {
   #f: typeof FIGURES;
   #draw: (n: number) => number;
   #rates = new Map<string, number[]>();
+  #rings = new Map<string, number[]>();
   #pool = new Set<Held>();
   #inPool = new Map<string, number>();
   #recovery = new Map<string, number>();
   #recovering = new Set<Held>();
-  #counts = { refused: 0, dropped: 0 };
+  #counts = { refused: 0, dropped: 0, rings: 0 };
 
   /** `figures` is replaced by a test that cannot wait ten seconds, `draw` (an index below `n`) by one that picks the victim. */
   constructor(
@@ -123,6 +126,19 @@ export class Limits {
       map.delete(key);
     }
   };
+  /**
+   * The times of each of `keys` in `map` after `since`, kept under it: the caller adds one to count it.
+   * Keys of `map` past their window are dropped first, once for all of `keys`: a key just read holds
+   * no time yet, and a second drop would take it away.
+   */
+  #within = (map: Map<string, number[]>, keys: string[], since: number) => {
+    this.#expire(map, (times) => (times.at(-1) ?? 0) <= since);
+    return keys.map((key) => {
+      const times = (map.get(key) ?? []).filter((t) => t > since);
+      this.#renew(map, key, times);
+      return times;
+    });
+  };
   #fits = (counts: Map<string, number>, w: Where, fine: number, coarse: number) =>
     (counts.get(w.fine) ?? 0) < fine &&
     (w.coarse === undefined || (counts.get(w.coarse) ?? 0) < coarse);
@@ -132,15 +148,24 @@ export class Limits {
     const now = this.#now();
     const w = whereOf(remote);
     const since = now - this.#f.rate.windowMs;
-    this.#expire(this.#rates, (times) => (times.at(-1) ?? 0) <= since);
-    const recent = (key: string) => (this.#rates.get(key) ?? []).filter((t) => t > since);
-    const [fine, coarse] = [recent(w.fine), w.coarse === undefined ? [] : recent(w.coarse)];
-    this.#renew(this.#rates, w.fine, fine);
-    if (w.coarse !== undefined) this.#renew(this.#rates, w.coarse, coarse);
+    const [fine = [], coarse = []] = this.#within(this.#rates, this.#keys(w), since);
     if (fine.length >= this.#f.rate.fine || coarse.length >= this.#f.rate.coarse)
       return this.drop();
     fine.push(now);
     coarse.push(now);
+    return true;
+  }
+
+  /** Whether a ring of the bot `device` is under its rate (counted when taken). */
+  ring(device: string): boolean {
+    const now = this.#now();
+    const since = now - this.#f.rings.windowMs;
+    const [times = []] = this.#within(this.#rings, [device], since);
+    if (times.length >= this.#f.rings.perDevice) {
+      this.#counts.rings++;
+      return false;
+    }
+    times.push(now);
     return true;
   }
 
@@ -240,9 +265,9 @@ export class Limits {
   }
 
   /** The counts since the last call, for the relay's line once a minute (section 7): never an address. */
-  take(): { refused: number; dropped: number } {
+  take(): { refused: number; dropped: number; rings: number } {
     const counts = this.#counts;
-    this.#counts = { refused: 0, dropped: 0 };
+    this.#counts = { refused: 0, dropped: 0, rings: 0 };
     return counts;
   }
 
@@ -258,7 +283,7 @@ export class Limits {
 
   /** How many keys the counts and the rates hold: what a test checks falls back to none. */
   get tracked(): number {
-    const maps = [this.#rates, this.#inPool, this.#recovery];
+    const maps = [this.#rates, this.#rings, this.#inPool, this.#recovery];
     return maps.reduce((n, map) => n + map.size, 0);
   }
 

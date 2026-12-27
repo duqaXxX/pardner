@@ -3,10 +3,11 @@
  * their headings): a row opens the thread and has no buttons, so that a command is read in full before it is
  * allowed.
  */
+import { detailWords } from "../../../src/notification/request-detail.ts";
 import { BoardBlank, NONE_NOTE } from "../requests/board/blank.tsx";
 import { OPEN_GROUPS } from "../requests/board/board.ts";
 import { HeadingWords, RowBot } from "../requests/board/heading.tsx";
-import { detailWords, isBold, isPill, type Row, workOf } from "../requests/board/rows.ts";
+import { isBold, isPill, type Row, workOf } from "../requests/board/rows.ts";
 import { type Section, useBoard, useListing, useTimeWords } from "../requests/board/sessions.ts";
 import { Counting } from "../shared/components/counting.tsx";
 import { Pill } from "../shared/components/pill.tsx";

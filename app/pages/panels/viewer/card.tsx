@@ -4,11 +4,11 @@
  * the card holds a thread with menus. A click on the scrim does nothing.
  */
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { shown } from "../../../../src/notification/marks.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { Button } from "../../shared/components/button.tsx";
 import { Dialog } from "../../shared/components/dialog.tsx";
 import { Sidebar } from "../../shared/icons.tsx";
-import { shown } from "../../shared/markdown/marks.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { useReadingState } from "../../shared/reading/use-reading.ts";
 import { CardArrows, useCardKeys } from "./card-keys.tsx";

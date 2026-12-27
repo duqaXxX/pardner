@@ -197,6 +197,22 @@ test("a channel whose folder was removed is still told: the last folder, its che
   assert.equal((await stateOf(source, w.channel, false))?.unbound, false, "a bind clears it");
 });
 
+test("the folder of a channel is the stored one, read with no check, also one whose folder was removed", async (t) => {
+  const w = await world(t);
+  const source = botStateSource({
+    state: w.state,
+    sessions: w.sessions,
+    agent: w.agent,
+    hosts: HOSTS,
+    usage: () => null,
+  });
+  assert.equal(source.folder("nobody"), undefined);
+  w.state.bind(w.channel, w.folder);
+  assert.equal(source.folder(w.channel), w.folder);
+  w.state.unbind(w.channel);
+  assert.equal(source.folder(w.channel), w.folder);
+});
+
 test("a channel not bound, or removed while its folder is checked, gives nothing", async (t) => {
   const w = await world(t);
   const source = botStateSource({

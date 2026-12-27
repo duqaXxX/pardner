@@ -1,7 +1,8 @@
 /**
  * A permission request of a bot against a real relay, from the app's side (P10 design 5): the menu bar's hidden panel
- * raises its notification, `Allow` on it answers the bot with nothing coming to the front, and the notification goes. The
- * bot is the daemon's relay chat module; the notification maker is a fake, so nothing reaches macOS.
+ * raises its notification, with no button, a press on it takes it away and brings the app forward on the card, and `Allow`
+ * there answers the bot. The bot is the daemon's relay chat module; the notification maker is a fake, so nothing reaches
+ * macOS.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -17,7 +18,7 @@ import { type Heard, light, phase, reading } from "./page-side.ts";
 
 const skip = enclaveAddon() === undefined && NO_ENCLAVE;
 
-test("a bot's permission request is notified, `Allow` reaches the bot and the notification goes", {
+test("a bot's permission request is notified, and a press on it opens the card whose `Allow` answers the bot", {
   skip,
   timeout: 600_000,
 }, async (t) => {
@@ -76,6 +77,7 @@ test("a bot's permission request is notified, `Allow` reaches the bot and the no
       callId: null,
       toolName: "Bash",
       input: { command: "ls -la" },
+      subject: { key: "command", is: "command", quiet: ["description", "timeout"] },
       title: null,
       description: null,
       plan: null,
@@ -102,19 +104,22 @@ test("a bot's permission request is notified, `Allow` reaches the bot and the no
   }
   const [raised] = notices?.made ?? [];
   assert.ok(raised);
-  assert.deepEqual(raised.buttons, ["Allow", "Deny"]);
+  assert.deepEqual(raised.buttons, []);
   assert.equal(raised.body, "Bash ls -la");
   assert.equal(raised.closed, false);
 
-  await app.press(raised.id, 0);
-  await b.until(() => b.answers.length === 1);
-  assert.deepEqual(b.answers, [["approval-1", { type: "permission", allow: true }]]);
+  await app.click(raised.id);
   await waitFor("the notification's removal", async () => {
     notices = await app.notices();
     return notices.log.includes(`close ${raised.number}`);
   });
   assert.deepEqual(notices?.log.slice(-2), [`remove ${raised.id}`, `close ${raised.number}`]);
-  assert.equal(notices?.made.length, 1, "nothing was raised again");
-  assert.equal(notices?.activated, 0, "nothing came to the front");
+  const allow = `[...document.querySelectorAll("button")].find((b) => b.textContent === "Allow")`;
+  await waitFor("the request's card", () => app.evaluate<boolean>(`${allow} !== undefined`));
+  assert.equal((await app.notices()).activated, 1, "the press brought the app forward");
+  await app.evaluate(`${allow}.click()`);
+  await b.until(() => b.answers.length === 1);
+  assert.deepEqual(b.answers, [["approval-1", { type: "permission", allow: true }]]);
+  assert.equal((await app.notices()).made.length, 1, "nothing was raised again");
   await app.close();
 });

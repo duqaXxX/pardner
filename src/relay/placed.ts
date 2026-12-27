@@ -2,6 +2,7 @@
  * The sequence index (design 3.9): where the record of each position is, and what it hashes to. Packed in columns, since the
  * relay keeps it for every item of its journal: 73 bytes for each, where an object with two arrays took about 600.
  */
+import { noBytes } from "../protocol/bytes.ts";
 import type { Bytes } from "../protocol/platform.ts";
 import { grown, ID_SIZE, Records } from "../protocol/records.ts";
 
@@ -21,7 +22,7 @@ const ZERO = new Uint8Array(32);
 export class PlacedList {
   #ids = new Records(ID_SIZE);
   #chains = new Records(ID_SIZE);
-  #kinds = new Uint8Array(0);
+  #kinds = noBytes();
   /** Where each record starts, then where the last one ends. */
   #offsets = new Float64Array(0);
 

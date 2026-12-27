@@ -21,12 +21,9 @@ import { dial } from "../support/scripted-device/link.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { relayChild as child } from "./child.ts";
 import { init, listeningOn } from "./process-support.ts";
-import { makeRelayDir, platform } from "./support.ts";
+import { DARWIN, makeRelayDir, platform } from "./support.ts";
 import { keyed, person } from "./world.ts";
 
-const DARWIN = {
-  skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
-};
 const POSIX = {
   skip: process.platform === "win32" ? "a signal kills the child on Windows" : false,
 };

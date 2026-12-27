@@ -7,10 +7,9 @@ import { test } from "node:test";
 import type { DeviceRow, DevicesState, Reading } from "../../../app/host-interface.ts";
 import type { RelayEvent } from "../../../app/link/connection.ts";
 import { Hub } from "../../../app/link/hub.ts";
-import { readNoteId } from "../../../app/pages/menu-panel/model/notes.ts";
 import { startNotifier } from "../../../app/pages/menu-panel/model/notifier.ts";
-import { createAnswers } from "../../../app/pages/requests/cards/store.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
+import { readNoteId } from "../../../src/notification/note-id.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";
 import { fill } from "../../relay/world.ts";
@@ -114,14 +113,8 @@ function chain(w: World) {
         },
         removeNotifications: () => Promise.resolve(undefined),
         deliveredNotifications: () => Promise.resolve([]),
-        showMain: () => Promise.resolve(undefined),
       },
       reading,
-      answers: createAnswers({
-        host: { send: () => Promise.reject(new Error("nothing is sent")) },
-        reading,
-        link,
-      }),
       link,
       prefs: () => ({
         notifications: true,
@@ -187,6 +180,9 @@ const request = (w: World, prompt: Put, thread = prompt) =>
   );
 const say = (w: World, prompt: Put, what: "tell" | "turn-end", thread = prompt) =>
   w.put(0, w.bot, TEXT, { say: what, markdown: "x" }, by(prompt, thread));
+/** The bot's mark that the work of `thread` has ended. */
+const endWork = (w: World, prompt: Put, thread = prompt) =>
+  w.put(0, w.bot, TEXT, { say: "turn-end", markdown: "", done: {} }, by(prompt, thread));
 
 /** A thread whose work ended: the start set does not ask it, the states do. */
 function ended(w: World): Put {
@@ -234,6 +230,7 @@ test("a turn that ran while the connection was lost is notified once when its an
   start(w, T);
   answer(w, T);
   say(w, T, "turn-end");
+  endWork(w, T);
   c.connect(600_000, from);
   c.x.all(600_001);
   await c.settle();
@@ -274,6 +271,7 @@ test("a page opened during the start or after it notifies only what is written f
       start(w, q, T);
       answer(w, q, T);
       say(w, q, "turn-end", T);
+      endWork(w, q, T);
     });
     c.x.all();
     await c.settle();

@@ -14,7 +14,7 @@ import { checkHead } from "../../src/protocol/proofs.ts";
 import { FrameReader, PartialBytes } from "../../src/relay/frames-in.ts";
 import { makeProof } from "../protocol/proof.ts";
 import { heapUsed } from "../support/heap.ts";
-import { type Device, hold, relayOver, settle } from "./session.ts";
+import { type Device, hold, relayOver, results, settle } from "./session.ts";
 import { entries, platform } from "./support.ts";
 import { addBody, channelled, fill, type Keyed, keyed, message, signedBy } from "./world.ts";
 
@@ -47,8 +47,6 @@ async function world() {
 }
 type World = Awaited<ReturnType<typeof world>>;
 
-const results = (d: Device) =>
-  d.sent.filter((f): f is Extract<Frame, { type: "result" }> => f.type === "result");
 const items = (d: Device) =>
   d.sent.filter((f): f is Extract<Frame, { type: "item" }> => f.type === "item");
 /** A `give seal` frame of `seal`, as the device sends it. */

@@ -110,8 +110,9 @@ channel's state, into each channel the bot is bound in, and into one whose folde
 (`usable`, `untrusted`, `missing` or `unreadable`), the channel's `defaults` (model, effort, mode, `plan: true` beside the mode `bypass` for plan with bypass after it, and `advisor` when one is set) and
 `working`, the roots (sender and name) of the threads where the agent works beyond what a prompt's
 own turn says (a background task that lives, a task that ended and waits for the turn that reports it, or a turn it started itself), at most 64. A channel whose folder was removed carries `unbound: true`, written only then and after `working`, with the last folder and its check; a JSON boolean is the only value a reader takes (`1` and `0` refuse the item), and a reader that does not know the field shows the bot as bound. A state may also carry `repository: true`, a JSON boolean written only when true and after `github`, read by the same rule: the folder is in a repository that no code host serves, so the app's channel shows its commits, while `github` stays false for an older reader. The core gives the writers a
-source through the optional `ChatProvider.botState` (`BotStateSource`: `usage`, `channels`, and
-`channel`, which hands a channel's state over in the step that read its stored folder) and tells
+source through the optional `ChatProvider.botState` (`BotStateSource`: `usage`, `channels`,
+`folder`, a channel's stored folder read at once with no check of it, and `channel`, which hands a
+channel's state over in the step that read its stored folder) and tells
 them when a bind, an `/unbind`, a defaults word, a usage read, a thread's work or the file a thread writes may have changed
 something.
 

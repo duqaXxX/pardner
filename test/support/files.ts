@@ -7,10 +7,13 @@ import type { Repository } from "../../src/agent/seam.ts";
 import { commitAt, git, gitInit } from "./git-layouts.ts";
 import { repositoryAt } from "./repositories.ts";
 
-/** Symbolic links and FIFOs are a POSIX matter. */
+/** Symbolic links, FIFOs and file modes are a POSIX matter. */
 export const POSIX = {
-  skip: process.platform === "win32" ? "links and FIFOs are read by POSIX rules" : false,
+  skip: process.platform === "win32" ? "links, FIFOs and file modes are POSIX matters" : false,
 };
+
+/** For a test that closes a folder by its mode: Windows has no modes, and root ignores them. */
+export const MODES = { skip: process.platform === "win32" || process.getuid?.() === 0 };
 
 /** The scratch folder of the running test, made fresh before it and removed after. */
 export function scratch(): { readonly dir: string } {

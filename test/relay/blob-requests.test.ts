@@ -10,7 +10,7 @@ import { mock, test } from "node:test";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { KIND_BUILD } from "../../src/protocol/kinds.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
-import { type Device, hold, relayOver, settle } from "./session.ts";
+import { type Device, hold, relayOver, results, settle } from "./session.ts";
 import { platform } from "./support.ts";
 import { channelled, fill, keyed, message } from "./world.ts";
 
@@ -61,8 +61,6 @@ async function world(limits: ConstructorParameters<typeof Blobs>[4] = {}) {
   };
   return { ...relay, epoch, me, bot, botConn, put, get, text, submit, blobs };
 }
-const results = (d: Device) =>
-  d.sent.filter((f): f is Extract<Frame, { type: "result" }> => f.type === "result");
 const chunks = (d: Device) =>
   d.sent.filter((f): f is Extract<Frame, { type: "blob" }> => f.type === "blob");
 

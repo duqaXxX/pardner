@@ -4,6 +4,7 @@
  * device's: they reach the page as React children and attribute values.
  */
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
 import { blank } from "../../../../src/text.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { viewerName } from "../../../viewer-name.ts";
@@ -12,7 +13,6 @@ import { Button } from "../../shared/components/button.tsx";
 import { CloseButton } from "../../shared/components/close-button.tsx";
 import { Dialog } from "../../shared/components/dialog.tsx";
 import { byteSize } from "../../shared/files/rules.ts";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
 import { NOT_SAVED_FILE } from "../../shared/sentences.ts";
 import { Sentence } from "../column/sentence.tsx";

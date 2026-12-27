@@ -12,6 +12,10 @@ import { Rounds, type Seam } from "../../src/relay/round.ts";
 
 export const platform = createNodePlatform();
 
+export const DARWIN = {
+  skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
+};
+
 /** A seam over the real `writeSync`, with every effect recorded and each one replaceable. */
 export function fakeSeam(over: Partial<Seam> = {}) {
   const stops: number[] = [];

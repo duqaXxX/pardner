@@ -58,6 +58,19 @@ answers and to its thread, and the files attached. On its own, it can also:
 - change which messages the app downloads or lets go of, by sending a header that is not the
   message's own.
 
+With an APNs key stored, a relay sends the iPhone its notifications. A bot encrypts each one's
+content for that phone and signs it, so the relay cannot read it, and the phone reads
+`Something is waiting` for one that was altered. The relay can hold a notification back, show an old
+one again, and send the phone a notification with words of its own, which can read as a bot's: so
+can anyone who holds that key and the phone's token. It learns which bot notified which token, when
+and of what size.
+
+A tap on a notification opens a thread only when the phone opens its encrypted content with its own
+key, so a relay's words choose no screen. A removal of a person on the iPhone withdraws its
+registration when the relay can be reached and takes away that person's notifications; with the
+relay out of reach the person is removed all the same, and the relay can go on sending the phone
+notifications that read `Something is waiting` until another of that person's devices removes it.
+
 Together with whoever holds an unlocked device of a person, a relay can hide that device's
 removal, so that the device goes on reading new messages and driving that person's bots.
 

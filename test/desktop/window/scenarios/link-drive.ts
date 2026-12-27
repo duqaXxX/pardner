@@ -7,7 +7,6 @@ import { writeFileSync } from "node:fs";
 import {
   app,
   BrowserWindow,
-  powerMonitor,
   session,
   type UtilityProcess,
   utilityProcess,
@@ -104,10 +103,9 @@ export default async function (running: Running, params: { record: string; print
         buttons: options.actions?.map((action) => action.text) ?? [],
       })),
     }),
-    // The unlock macOS tells of, then the press on a button of the notification `id`.
-    press: ({ id, button }: { id: string; button: number }) => {
-      powerMonitor.emit("unlock-screen");
-      made.findLast((one) => one.id === id)?.emit("action", { actionIndex: button });
+    // The press on the notification `id`.
+    click: ({ id }: { id: string }) => {
+      made.findLast((one) => one.id === id)?.emit("click", {});
     },
     chromium: () =>
       session.defaultSession.resolveHost("localhost").then(

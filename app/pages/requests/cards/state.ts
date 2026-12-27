@@ -3,22 +3,22 @@
  * button. And what a press and the call's end do to its entry. All pure: the answer store holds the entries and calls `host.send`.
  */
 
-import { KIND_PROMPT, KIND_REPLY } from "../../../../src/protocol/kinds.ts";
+import { commandLine, shown, shownInProse } from "../../../../src/notification/marks.ts";
+import type { OwnerRequest } from "../../../../src/notification/owner-request.ts";
+import { oneLine, toolSubject } from "../../../../src/notification/request-detail.ts";
+import { KIND_REPLY, threadBot } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, ChannelsState, Device, DevicesState, Sent } from "../../../host-interface.ts";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { isActiveBot, thisDevice } from "../../shared/presence.ts";
 import { boundFolder } from "../../shared/reading/channel.ts";
 import { answersOf, ownerRequest } from "../../shared/reading/derived.ts";
 import { parseObject, refOfKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import { requestWords } from "../../shared/reading/naming.ts";
-import type { OwnerRequest } from "../../shared/reading/owner-request.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import { reasonOf, type Thread } from "../../shared/reading/thread.ts";
 import { type Answer, type Controls, cardControls } from "./card.ts";
 import type { AnswerEntry } from "./entry.ts";
 import { notSentWords, SEND_FAILED } from "./not-sent.ts";
-import { commandLine, shownLine, toolSubject } from "./text.ts";
 
 /** What a card is drawn from: the reading, the request's message (kind 9), the two states of the link, and the card's entry. */
 export interface CardWorld {
@@ -125,10 +125,9 @@ const subjects = new WeakMap<OwnerRequest, { folder?: string; line?: string }>()
 function subjectLine(owner: OwnerRequest & { is: "permission" }, folder: string | undefined) {
   const held = subjects.get(owner);
   if (held && held.folder === folder) return held.line;
-  const subject = toolSubject(owner.input, folder);
+  const subject = toolSubject(owner, folder);
   // A command's characters are written as on the card that was answered, and its lines as on its row: the line shows no line feed.
-  const command = typeof parseObject(owner.input)?.command === "string";
-  const line = subject === undefined ? undefined : (command ? commandLine : shownLine)(subject);
+  const line = subject && (subject.is === "command" ? commandLine : oneLine)(subject.text);
   subjects.set(owner, { folder, line });
   return line;
 }
@@ -168,7 +167,7 @@ export function cardState(world: CardWorld): CardState {
   const done = thread && ended(world, thread);
   if (done) return done;
   // Controls only while the devices and the thread are read, and the request is the session's bot's, still one of them.
-  const bot = thread?.root?.kind === KIND_PROMPT ? thread.root.to : undefined;
+  const bot = thread?.root && threadBot(thread.root);
   const commands = bot === request.sender && isActiveBot(devices, bot);
   const controls = commands ? cardControls(ownerRequest(request), entry) : undefined;
   const asking = (notes: readonly string[]): CardState => ({
@@ -198,13 +197,6 @@ export function cardState(world: CardWorld): CardState {
 }
 
 const replyRef = (request: Message) => ({ device: request.sender, name: request.name });
-
-/** Whether the last answer to the card's request was not sent or not delivered, with no other on its way: what raises its notification again. */
-export function answerFailed(world: CardWorld): boolean {
-  if (cardState(world).is !== "open") return false;
-  const { send, aside } = world.entry;
-  return send?.is === "failed" || repliesOf(world).refused.some((item) => !aside.has(item.name));
-}
 
 /**
  * The entry as a press leaves it, marked in flight before `host.send` is called: the earlier failure is gone and the names of earlier attempts

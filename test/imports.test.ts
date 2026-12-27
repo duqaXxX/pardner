@@ -7,7 +7,9 @@
  * (or the host layer) that lists it in `LIBRARIES`. The host layer (`src/host/`: the machine the daemon is installed
  * on) imports none of the layers, and none of them imports it: the entry files above the layers
  * do. The code host layer (`src/code-host/`) imports none of the others either: the core and the
- * chat seam ask its contract. The apps' folders have a rule of their own (`appRefusal`), and so do the app's link (`app/link/`,
+ * chat seam ask its contract. The notification composer (`src/notification/`) imports its own files, `text.ts` and
+ * `values.ts` alone, and the types of the protocol's push note, so that it runs on any JavaScript host. The apps'
+ * folders have a rule of their own (`appRefusal`), and so do the app's link (`app/link/`,
  * P1 design 2.1: `linkRefusal`) and the Mac's process under it (`desktop/link-node/`: `linkNodeRefusal`).
  */
 import assert from "node:assert/strict";
@@ -80,6 +82,9 @@ export function refusal(file: string, specifier: string): string | null {
   const own = moduleOf(file);
   if (!specifier.startsWith(".")) {
     if (file.startsWith("protocol/")) return "the protocol package imports its own files alone";
+    if (file.startsWith("notification/")) {
+      return "the notification composer imports its own files, src/text.ts and src/values.ts alone";
+    }
     if (file.startsWith("platform-js/")) {
       return "the platform's composition imports its own files and the protocol package alone";
     }
@@ -120,6 +125,10 @@ export function refusal(file: string, specifier: string): string | null {
     !/^((relay|protocol|platform-node)\/|(requires|semver)\.ts$)/.test(target)
   ) {
     return "the relay imports its own files, the protocol package, its platform and what a release declares alone";
+  }
+  // It runs in the bot, in the page and in an iPhone extension's JavaScriptCore (push design 4).
+  if (file.startsWith("notification/") && !/^(notification\/|(text|values)\.ts$)/.test(target)) {
+    return "the notification composer imports its own files, src/text.ts and src/values.ts alone";
   }
   if (target.startsWith("relay/") && !file.startsWith("relay/")) {
     return "nothing outside the relay imports it";
@@ -166,7 +175,7 @@ export function refusal(file: string, specifier: string): string | null {
 // the bot and runs on any JavaScript host, and `src/values.ts`, `src/serial.ts` and
 // `src/relay-address.ts`, which import nothing and which any layer may use.
 const LINK_MAY =
-  /^(app\/link\/|app\/(codec|host-interface|join-code|link-wire|message-content|recovery-text|same-value|utf8)\.ts$|src\/(protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
+  /^(app\/link\/|app\/(codec|host-interface|join-code|link-wire|message-content|push\/(entry|open)|recovery-text|same-value|shape|shown-names|utf8)\.ts$|src\/(notification|protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
 
 /** `file`, a path under `app/link/` from the repository's root, may import `specifier`: null, or why not. */
 export function linkRefusal(file: string, specifier: string): string | null {
@@ -360,6 +369,24 @@ test("the protocol package imports its own files, and no built-in", () => {
   assert.ok(refusal("protocol/vectors.ts", "../platform-node/platform.ts"));
 });
 
+test("the notification composer imports its own files, src/text.ts and src/values.ts alone", () => {
+  const note = (specifier: string) => refusal("notification/notes.ts", specifier);
+  for (const allowed of ["./request-detail.ts", "../text.ts", "../values.ts"])
+    assert.equal(note(allowed), null, allowed);
+  for (const refused of [
+    "node:crypto",
+    "left-pad",
+    "../log.ts",
+    "../protocol/bytes.ts",
+    "../protocol/push.ts",
+    "../core/texts.ts",
+    "../agent/seam.ts",
+    "../../app/composer-rules.ts",
+    "../../app/pages/shared/reading/ids.ts",
+  ])
+    assert.ok(note(refused), refused);
+});
+
 test("the platform on Node imports node:crypto and the package, nothing else", () => {
   assert.equal(refusal("platform-node/primitives.ts", "node:crypto"), null);
   assert.equal(refusal("platform-node/platform.ts", "./primitives.ts"), null);
@@ -448,7 +475,7 @@ test("the shared dial imports node:crypto, node:tls and the protocol; the relay 
   assert.ok(refusal("protocol/ids.ts", "../relay-link/tls.ts"));
 });
 
-test("the app's link imports its own files, the contract, the pure helpers, the protocol, its platform and the shared values alone", () => {
+test("the app's link imports its own files, the contract, the pure helpers, the protocol, its platform, the notification composer and the shared values alone", () => {
   const link = (specifier: string) => linkRefusal("app/link/connection.ts", specifier);
   for (const allowed of [
     "./log.ts",
@@ -459,6 +486,11 @@ test("the app's link imports its own files, the contract, the pure helpers, the 
     "../codec.ts",
     "../utf8.ts",
     "../message-content.ts",
+    "../shown-names.ts",
+    "../push/entry.ts",
+    "../push/open.ts",
+    "../../src/notification/note-id.ts",
+    "../shape.ts",
     "../../src/protocol/index.ts",
     "../../src/platform-js/key-store.ts",
     "../../src/values.ts",
@@ -479,7 +511,6 @@ test("the app's link imports its own files, the contract, the pure helpers, the 
     "../../desktop/main/app.ts",
     "../../desktop/preload/index.ts",
     "../pages/shared/reading/index.ts",
-    "../shape.ts",
     "../../src/chat/relay/connection.ts",
     "../../src/relay/journal.ts",
     "../../src/core/state.ts",

@@ -16,6 +16,7 @@ import {
   randomBytes,
 } from "node:crypto";
 import type { Primitives } from "../platform-js/primitives.ts";
+import { noBytes } from "../protocol/bytes.ts";
 import { gcmOpen, gcmSeal } from "./aead.ts";
 
 const copy = (data: Uint8Array) => new Uint8Array(data);
@@ -49,7 +50,7 @@ export const nodePrimitives: Primitives = {
   sha256: (data) => copy(createHash("sha256").update(data).digest()),
   hmacSha256: (key, data) => view(createHmac("sha256", key).update(data).digest()),
   hkdfSha256: (ikm, info, length) =>
-    moved(new Uint8Array(hkdfSync("sha256", ikm, new Uint8Array(0), info, length))),
+    moved(new Uint8Array(hkdfSync("sha256", ikm, noBytes(), info, length))),
   random: (length) => moved(randomBytes(length)),
 
   p256Make() {

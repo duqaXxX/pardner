@@ -4,8 +4,8 @@
  * and diff lines are another device's text: they are React children and attribute values, marked.
  */
 import { memo, useMemo, useSyncExternalStore } from "react";
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
 import { Fold as FoldMark } from "../../shared/icons.tsx";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { botNameOf } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { useReadingValue } from "../../shared/reading/use-reading.ts";

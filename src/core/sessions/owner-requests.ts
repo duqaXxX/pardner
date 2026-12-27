@@ -264,7 +264,11 @@ export class OwnerRequests {
         messageId = await this.place.thread.ask(
           approvalId,
           request.type === "permission"
-            ? { ...request, plan: this.place.previews.plan(request.toolName, request.input) }
+            ? {
+                ...request,
+                plan: this.place.previews.plan(request.toolName, request.input),
+                subject: this.place.previews.subject(request.toolName, request.input),
+              }
             : request,
           title,
         );

@@ -56,6 +56,7 @@ function fakeSource() {
   const source: BotStateSource = {
     usage: () => o.usage,
     channels: () => [...o.channels.keys()],
+    folder: (channel) => o.channels.get(channel)?.folder,
     channel: async (channel, check, take) => {
       o.checks.push([channel, check]);
       await o.gate;
@@ -86,6 +87,28 @@ const stateBody = (item: { body: Record<string, unknown> } | undefined): BotChan
 };
 const usages = (r: Rig) => written(r, KIND_USAGE);
 const states = (r: Rig, channel: Bytes = r.talk.channel) => written(r, KIND_STATE, channel);
+
+test(
+  "the folder of a channel is the source's, read at once, none without one",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const b = botOn(r, { botState: true });
+    const { o, source } = fakeSource();
+    try {
+      const channel = hex(r.channel);
+      assert.equal(b.botState?.folder(channel), undefined, "before the core's source");
+      b.botState?.source(source);
+      assert.equal(b.botState?.folder(channel), undefined, "a channel bound to none");
+      o.channels.set(channel, STATE);
+      o.gate = new Promise(() => {}); // a check of the folder that has not answered
+      assert.equal(b.botState?.folder(channel), "/work/docs");
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
 
 test(
   "the usage is written into the space at the first rest, once a minute, a held change when the minute ends with what it is then; a change of the date alone, and a restart, write none",

@@ -41,7 +41,7 @@ may find a seam that needs a change: open an issue before writing one.
    `src/core/port.ts` alone. An agent also gives its words (`AgentWords`): what it is called,
    the prefix of its commands (`commandPrefix`), and the names of its own commands that start a new session, log in and log out, which the core
    answers itself, the shell lines that continue a session (null with no terminal) and open the agent to trust a folder,
-   and the commands of its terminal that a session does not offer, which the core answers too, the names a bot built on it may not carry (`brand`), and the tools its terminal shows in words or a preview of its own (`ToolVocabulary`, on the back end and the entry as `tools`; `NO_TOOL_WORDS` when it has none). The rules the core relies on beside the types, and which of them a conformance
+   and the commands of its terminal that a session does not offer, which the core answers too, the names a bot built on it may not carry (`brand`), and the tools its terminal shows in words or a preview of its own, and the inputs a permission of any tool shows, `subjects` (`ToolVocabulary`, on the back end and the entry as `tools`; `NO_TOOL_WORDS` when it has none). The rules the core relies on beside the types, and which of them a conformance
    check holds, are in [docs/architecture/module-contracts.md](docs/architecture/module-contracts.md), under "What an agent must do
    that the types do not say" and "What a chat must do that the types do not say".
 2. Declare the capabilities truthfully (`Capabilities`, `ChatCapabilities`). A capability left
@@ -162,8 +162,8 @@ npm ci
 npm run check
 ```
 
-`npm run check` runs Biome (`biome check .`), `tsc --noEmit` (again, apart, on `src/protocol/`
-and `src/platform-js/`), and the tests. They need Node 26.5.1 or
+`npm run check` runs Biome (`biome check .`), `tsc --noEmit` (again, apart, on `src/protocol/`,
+`src/platform-js/` and `src/notification/`), and the tests. They need Node 26.5.1 or
 later, the `engines` of `package.json` that the installed package needs too; CI runs the exact
 version in `.node-version`, and a test holds it at or above that floor. One job, `Other Node tests (macOS)`,
 runs `npm test` again on the floor itself, the version in `.node-version-floor`, which a test holds equal to it, and skips `test/desktop/`, whose code runs on Electron's Node. Node runs the tests
@@ -339,7 +339,8 @@ succeeded on it. The repository's rulesets let only the owner create a `v*` tag 
 delete one; a run that failed for a cause outside the tagged commit is re-run, and one that failed
 for a defect in it abandons that version for the next patch. The same tag runs
 `release-app.yml`, which builds and attests the app's zip; the owner's Mac signs and publishes the app's
-GitHub Release ([steps](docs/releasing-the-app.md)).
+GitHub Release ([steps](docs/releasing-the-app.md)). The tag also runs `release-ios.yml`, which archives the iPhone app
+unsigned; the owner's Mac signs the archive and sends it to TestFlight ([steps](docs/releasing-the-app.md#the-iphone-app)).
 
 `npm run build:npm` still assembles the package in `build/npm/pardner`
 (`.github/scripts/npm-package.mjs`): the built `dist`, a `package.json` with what an install needs

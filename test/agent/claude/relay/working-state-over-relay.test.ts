@@ -71,7 +71,10 @@ const names = (w: World, ...threads: string[]) =>
 
 const turnEnds = (w: World, count: number) =>
   w.b.until(
-    async () => (await w.read()).texts.filter((x) => x.body.say === "turn-end").length === count,
+    async () =>
+      // The lines under the replies: the mark of a work's end is a turn-end with none.
+      (await w.read()).texts.filter((x) => x.body.say === "turn-end" && x.body.markdown !== "")
+        .length === count,
   );
 
 /** What the app shows of `thread` after each message the relay holds. */

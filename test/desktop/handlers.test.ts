@@ -205,10 +205,12 @@ function harness(stageName?: () => string) {
     remove: (ids: readonly string[]) => void calls.push(["remove", ids]),
     delivered: async () => [NOTICE],
     access: () => answers.access,
+    enable: () => void calls.push(["enable"]),
   };
   const versions = {
     tell: (state: unknown) => void calls.push(["versions.tell", state]),
     act: (asked: unknown) => void calls.push(["versions.act", asked]),
+    master: (on: boolean) => void calls.push(["versions.master", on]),
   };
   const persons = {
     switchTo: async (person: string) => void calls.push(["persons.switchTo", person]),
@@ -289,6 +291,19 @@ test("the versions' messages go to the versions store", async () => {
     ["versions.tell", state],
     ["versions.act", { is: "update", bot: ID }],
   ]);
+});
+
+test("the panel's word on the master switch reaches the versions store, and on it the notifications; a state without it says nothing", async () => {
+  const { handlers, calls } = harness();
+  const panel: Sender = { id: 9, kind: "menu-panel", binding: null };
+  const state = { face: "idle", waiting: 0, canCreate: true } as const;
+  await handlers.panelState(panel, state);
+  await handlers.panelState(panel, { ...state, notifications: false });
+  await handlers.panelState(panel, { ...state, notifications: true });
+  assert.deepEqual(
+    calls.filter(([name]) => name === "versions.master" || name === "enable"),
+    [["versions.master", false], ["versions.master", true], ["enable"]],
+  );
 });
 
 test("the panel's state goes to the menu bar and the application menu, and a stored setting is followed", async () => {

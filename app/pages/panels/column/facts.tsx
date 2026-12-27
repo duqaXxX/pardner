@@ -1,7 +1,7 @@
 /** The lines a panel writes under its head's row: the Files panel's and the repository view's. */
 import type { ReactNode } from "react";
+import { shown } from "../../../../src/notification/marks.ts";
 import { ChevronDown } from "../../shared/icons.tsx";
-import { shown } from "../../shared/markdown/marks.ts";
 import { useNow } from "../../shared/now.ts";
 import { Cut } from "../../shared/rows/call.tsx";
 import { updatedWords } from "./words.ts";

@@ -54,8 +54,7 @@ The functions of this page:
 ### Details
 
 - Every person's link runs, and their requests and ended work are notified as for the person in use. With two
-  persons or more a notification says whose it is. A press on it switches to them and opens the thread; a button
-  that answers from the notification answers with no switch.
+  persons or more a notification says whose it is. A press on it switches to them and opens the thread.
 - A switch replaces the main window. The thread windows of the person left close, and open again, with no
   question, when you return to them. Their drafts are kept.
 - The menu bar item, the app's menu and the secure keyboard entry follow the person in use. The notification

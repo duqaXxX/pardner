@@ -12,7 +12,7 @@ import { keptOf, StoreWrites } from "../../protocol/app-store.ts";
 import type { HistorySeal } from "../../protocol/epochs.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import type { SubmitKind } from "../../protocol/kinds.ts";
-import { type Effect, Link, type Persist } from "../../protocol/link.ts";
+import { type Effect, Link, type Persist, type Ring } from "../../protocol/link.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
 import { dialRelay } from "../../relay-link/tls.ts";
@@ -120,6 +120,19 @@ export class Connection {
   /** Gives the relay a history seal this device made: its result code, or `undefined` as `submit` answers it. */
   giveSeal(seal: HistorySeal, sig: Bytes): Promise<number | undefined> {
     return this.#ask((now) => this.#link.giveSeal(seal, sig, now));
+  }
+
+  /**
+   * Has the relay send a push: its result code, `"busy"` when nothing was sent (the reading is not at rest), or
+   * `undefined` when the connection ended before the answer. A push is sent once, so only `"busy"` is asked again.
+   */
+  ring(push: Ring): Promise<number | "busy" | undefined> {
+    let busy = false;
+    return this.#ask((now) => {
+      const sent = this.#link.ring(push, now);
+      busy = sent === "busy";
+      return sent;
+    }).then((code) => (busy ? "busy" : code));
   }
 
   /**

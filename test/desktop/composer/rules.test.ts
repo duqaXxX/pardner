@@ -6,7 +6,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  endsNoWork,
   fitsAsPicture,
   isSendable,
   LIMITS,
@@ -251,7 +250,7 @@ test("a labelled message opens a thread unless the bot reads it as a word or a s
     assert.equal(startsThread(text, true), true, JSON.stringify(text));
 });
 
-test("a prompt ends no work exactly where the bot reads a word of its own in it, a settings word, or an upkeep command", () => {
+test("a mention opens no thread exactly where the bot reads a word of its own in it, or a settings word", () => {
   const own = Object.values(WORD).filter((word) => word !== SHELL_PREFIX);
   for (const word of [...own, "bypass"])
     for (const text of [
@@ -261,33 +260,10 @@ test("a prompt ends no work exactly where the bot reads a word of its own in it,
       `/${word}\nsome text`,
     ]) {
       const read = parseCommand(text);
-      assert.equal(endsNoWork(text, false), read?.kind !== "passthrough", JSON.stringify(text));
+      assert.equal(opensThread(text, false), read?.kind === "passthrough", JSON.stringify(text));
     }
   for (const text of ["/model", "/effort high", "/advisor\nopus"])
-    assert.equal(endsNoWork(text, false), true, JSON.stringify(text));
-  // The agent's commands that report on the session or compact it notify nothing, with or without arguments.
-  for (const text of [
-    "/context",
-    "/context all",
-    "/usage",
-    "/cost",
-    "/stats",
-    "/compact",
-    "/Compact keep the plan",
-  ])
-    assert.equal(endsNoWork(text, false), true, JSON.stringify(text));
-  // A shell command's output is answered by the agent, as is any other command of its own.
-  for (const text of [
-    "!ls",
-    "status",
-    "/review",
-    "/usage-credits",
-    "/ status",
-    "`/status`",
-    "/statusline",
-  ])
-    assert.equal(endsNoWork(text, false), false, JSON.stringify(text));
-  assert.equal(endsNoWork("/status", true), false, "with files the bot reads the text literally");
+    assert.equal(opensThread(text, false), false, JSON.stringify(text));
 });
 
 test("a mention opens a thread unless the bot answers it as its own word", () => {

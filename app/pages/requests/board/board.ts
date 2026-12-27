@@ -9,14 +9,14 @@ import { type BotsPresence, isAway } from "../../shared/presence.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { listedChannels, waiting as waitingIn } from "../../shared/reading/derived.ts";
 import type { BoardInputs } from "../../shared/reading/history.ts";
-import type { Hex } from "../../shared/reading/ids.ts";
+import { type Hex, placeKey } from "../../shared/reading/ids.ts";
 import { channelName, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { HistoryState } from "../../shared/reading/store.ts";
 import { isSession, type Thread } from "../../shared/reading/thread.ts";
 import { STATE_WORDS, stateView } from "../../shared/state/state.ts";
 import { sectionPath, treeOf } from "../../sidebar/model/tree.ts";
-import { placeKey, type ReadMarks } from "./read-marks.ts";
+import type { ReadMarks } from "./read-marks.ts";
 import { isAtRest, offlineSession, type Row, type Session, sessionOf } from "./rows.ts";
 
 export interface Board {

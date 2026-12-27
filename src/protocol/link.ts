@@ -4,7 +4,7 @@
  * the give-back on a connection of its own. Sans-I/O: the driver owns the socket, the timer and the
  * store, hands in each event with the time, and performs the returned effects in order.
  */
-import { bytesEqual, isBytes, sized, toHex } from "./bytes.ts";
+import { bytesEqual, isBytes, noBytes, sized, toHex } from "./bytes.ts";
 import type { DeviceKeys } from "./device-log.ts";
 import type { HistorySeal } from "./epochs.ts";
 import { decodeFrame, encodeFrame, type Frame, FrameCutter } from "./frames.ts";
@@ -31,6 +31,9 @@ const framable = (enrol: unknown): boolean => {
     return false;
   }
 };
+
+/** A push as a `ring` asks the relay to send it (push design 5): the frame but for its type and its request. */
+export type Ring = Omit<Extract<Frame, { type: "ring" }>, "type" | "request">;
 
 /** What a link is built from: the device, its stored state, and the constants tests shorten. */
 export interface LinkOptions {
@@ -85,7 +88,7 @@ export class Link {
   #conn = 0; // the one current connection; 0 when none
   #count = 0;
   #proven = false; // a proof was sent on it: the frames now decode and encode as proven
-  #binding: Bytes = new Uint8Array();
+  #binding: Bytes = noBytes();
   #enrolled = false; // the link told `enrolled`: the setter takes nothing more
   #enrol: Enrol | undefined; // dropped at the first `served` (entry 0 was placed) or a refusal 2 that followed it
   #carried = false; // the current connection sent it
@@ -304,6 +307,11 @@ export class Link {
     this.#send(frame(request), fx); // a frame past the limit throws before the request is added
     this.#reqs.add(now);
     return { request, effects: this.#finish(fx) };
+  }
+
+  /** Has the relay send a push (push design 5), as `giveSeal` gives a seal: its `result` is 0 or one of `RING_CODE`. */
+  ring(push: Ring, now: number): { request: number; effects: Effect[] } | "busy" {
+    return this.#request((request) => ({ type: "ring", request, ...push }), now);
   }
 
   /**
@@ -660,7 +668,7 @@ export class Link {
       case "give-back": // `#end` dials the upload
         return false;
       case "incarnation":
-        if (bytesEqual(this.#incarnation ?? new Uint8Array(), out.incarnation)) break;
+        if (bytesEqual(this.#incarnation ?? noBytes(), out.incarnation)) break;
         return this.#persist({ incarnation: out.incarnation }, fx);
       case "rest": {
         const k = this.reading.kept;

@@ -3,7 +3,7 @@
  * message window. It draws a choice and says what the person did; what a pick changes is the window's.
  */
 import { Fragment, useId } from "react";
-import { shownInProse } from "../../shared/markdown/marks.ts";
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import {
   ADVISOR_OFF,
   type SessionChoice,

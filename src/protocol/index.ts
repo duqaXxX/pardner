@@ -24,6 +24,7 @@ import {
   type PageAnswer,
   type PartHost,
   type ProfileAnswer,
+  type PushState,
   RECEIVE,
   type SearchAnswer,
   type SearchScope,
@@ -41,7 +42,13 @@ import { encodeUsage, type Usage } from "./bot-state.ts";
 import { bytesEqual, sized, toHex } from "./bytes.ts";
 import type { Deletion } from "./deletion.ts";
 import { buildAdd, buildRemove } from "./device-builders.ts";
-import { currentRecoveryId, type DeviceKeys, idKey, namedDevices } from "./device-log.ts";
+import {
+  activeDevices,
+  currentRecoveryId,
+  type DeviceKeys,
+  idKey,
+  namedDevices,
+} from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import { type FieldSlot, fieldSlot } from "./fields.ts";
 import { openBlob, SEAL_OVERHEAD } from "./files.ts";
@@ -50,7 +57,6 @@ import { type Held, isOpened } from "./gate.ts";
 import { deviceId } from "./ids.ts";
 import {
   type ITEM,
-  isWalkKind,
   KIND_ARRANGEMENT,
   KIND_CHANNEL_NAME,
   KIND_PROFILE,
@@ -72,6 +78,7 @@ import { type Draft, Run } from "./outbox.ts";
 import { checkPairingProof } from "./pairing-string.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { encodeProfile, type Profile, Profiles } from "./profile.ts";
+import type { PushRegistration } from "./push.ts";
 import type { Identity, Out, Stub } from "./reading.ts";
 import type { RecoverOptions } from "./recover.ts";
 import { fail, type Result } from "./result.ts";
@@ -96,6 +103,7 @@ export type {
   NameShown,
   PageAnswer,
   ProfileAnswer,
+  PushState,
   SearchAnswer,
   SearchScope,
   SectionShown,
@@ -119,7 +127,15 @@ export {
 // The person's name typed at setup, checked as kind 15 is read.
 export { checkPersonName } from "./profile.ts";
 export { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
-export type { AppOutbox, ArrangeAct, FieldSlot, OutboxView, SearchCandidate, SearchFilters };
+export type {
+  AppOutbox,
+  ArrangeAct,
+  FieldSlot,
+  OutboxView,
+  PushRegistration,
+  SearchCandidate,
+  SearchFilters,
+};
 export { EXPORTER_LABEL };
 
 /**
@@ -811,7 +827,8 @@ export class AppLink {
   #take(out: Extract<Out, { do: "message" }>): AppEffect[] {
     const h = out.message.header;
     // A message of this device read back leaves its outbox.
-    if (this.#outbox.readBack(h)) this.#names.cleared(h);
+    const cleared = this.#outbox.readBack(h);
+    if (cleared) this.#names.cleared(h, cleared);
     this.#names.see(out.position, h);
     const key = this.#link.reading.key(h.channel, h.epoch);
     // A conversation channel in the set shows nothing: its message is neither held for a key nor opened, so a hostile bot cannot grow `#waiting` or `#fileKeys` with it.
@@ -819,7 +836,7 @@ export class AppLink {
     if (!this.#readable(h.channel) && !this.#link.reading.channel(h.channel)?.space) {
       if (key && h.kind === KIND_CHANNEL_NAME) {
         const body = openMessage(this.#platform, key, out.message);
-        if (body.ok) this.#names.take(out.position, h, body.value.content); // as `#open`: a name that does not open is not taken
+        this.#names.take(out.position, h, body);
       }
       return [];
     }
@@ -987,9 +1004,8 @@ export class AppLink {
   // A message opened now for the first time; delivered again only when it reads (`again`).
   #open(message: Message, position: number, key: Bytes, again: boolean): AppEffect[] {
     const body = openMessage(this.#platform, key, message);
-    // Sections design 3.1, person profile design 3.1: a kind 15 or 17 body that does not open under a held key takes no part; it is not waited for.
-    if (!body.ok && isWalkKind(message.header.kind))
-      this.#names.take(position, message.header, undefined);
+    // Told before the returns below, which a body that does not open may take: its walk waits for it no longer.
+    if (!body.ok) this.#names.take(position, message.header, body);
     if (again && !body.ok) return [];
     // A message that waited for its key may have been covered by a deletion read since (design 3.6 point 1).
     const { channel, sender, name, re, thread } = message.header;
@@ -1017,7 +1033,7 @@ export class AppLink {
       this.#usageShown.touch(h.sender);
     }
     if (body.ok && h.kind >= KIND_CHANNEL_NAME && h.kind <= KIND_ARRANGEMENT) {
-      this.#names.take(position, h, body.value.content);
+      this.#names.take(position, h, body);
     }
     return r.channel(h.channel)?.space ? [] : [{ do: "deliver", out: view }];
   }
@@ -1076,6 +1092,55 @@ export class AppLink {
     const name = this.#names.set(kind, target, text);
     if (typeof name === "string") return name;
     return { name, effects: this.#view([], now) };
+  }
+
+  /**
+   * What this device's push registration and the iPhone's entry are made from (iPhone push design 5.2, 6): `undefined` unless
+   * the link is at rest and `loaded`, since before that it holds no name and no registration of its own.
+   */
+  pushState(): PushState | undefined {
+    const r = this.#link.reading;
+    const space = r.space();
+    if (!space || !this.#history.loaded || this.#link.state !== "rest" || !r.sendable)
+      return undefined;
+    return {
+      ...this.#names.push(),
+      bots: [...activeDevices(this.#platform, r.devices)].flatMap(([, device]) => {
+        if (device.kind !== "bot") return [];
+        const id = deviceId(this.#platform, device.signing, device.receiving);
+        const name = this.#names.device(id);
+        return [{ id, signing: device.signing, device: name, profile: this.#profiles.of(id) }];
+      }),
+      channels: r
+        .channels()
+        .flatMap((id) => (r.channel(id)?.space ? [] : [{ id, name: this.#names.channel(id) }])),
+    };
+  }
+
+  /**
+   * This device's push registration set or, with none, removed (iPhone push design 6): kept pending under its own message name
+   * beside the device's name, as `setName` keeps a rename. `not-ready` while there is no name to keep it beside.
+   */
+  setPush(
+    push: PushRegistration | undefined,
+    now: number,
+  ): { name: Bytes; effects: AppEffect[] } | SendError {
+    const name = this.#names.setPush(push);
+    if (typeof name === "string") return name;
+    return { name, effects: this.#view([], now) };
+  }
+
+  /**
+   * Whether the person's space has something on its way on this connection: the reading to rest and `loaded`, or a message of
+   * the space submitted and not answered. What waits its turn behind either goes after it; `false` when nothing will.
+   */
+  spaceMoving(): boolean {
+    const state = this.#link.state;
+    if (state === "proving" || state === "reading") return true;
+    if (state !== "rest") return false;
+    if (!this.#history.loaded) return this.#asks.flying > 0;
+    const space = this.#link.reading.space();
+    return !!space && this.#sender.busy(space);
   }
 
   /**

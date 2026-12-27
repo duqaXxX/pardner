@@ -8,11 +8,11 @@ import { inspect, relayPublicKey } from "../../src/relay/directory.ts";
 import { ExclusionFailed, type Exec } from "../../src/relay/exclusion.ts";
 import { InitFailed, init } from "../../src/relay/init.ts";
 import { fileHeader } from "../../src/relay/journal.ts";
+import { POSIX } from "../support/files.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { fakeSeam, platform } from "./support.ts";
 
 const noExec: Exec = () => {};
-const POSIX = { skip: process.platform === "win32" ? "POSIX file modes" : false };
 
 async function run(
   dir: string,

@@ -309,6 +309,87 @@ test("a chat with no root status has the stored word cleared", async () => {
   assert.equal(world.thread.ended, "error");
 });
 
+test("the work a crash cut is told ended, with no duration", async () => {
+  for (const rootStatus of [true, false]) {
+    const world = new World({ rootStatus });
+    const bare = world.another();
+    const asking = world.another();
+    world.state.setStatusPending(world.channel, world.ref.thread, "working");
+    world.openReply();
+    world.state.setStatusPending(world.channel, bare.thread, "working"); // nothing written yet
+    world.state.setStatusPending(world.channel, asking.thread, "waiting");
+    world.request("question", asking);
+    await world.repair();
+    assert.deepEqual(
+      world.chat.calls("workEnded").map((call) => [call.ref, call.args]),
+      [
+        [world.ref, [null]],
+        [bare, [null]],
+        [asking, [null]],
+      ],
+      `rootStatus ${rootStatus}`,
+    );
+    await world.repair(); // a second start has nothing left to tell
+    assert.equal(world.chat.calls("workEnded").length, 3);
+  }
+});
+
+test("a hold or a confirmation beside a turn's own request does not hide the work", async () => {
+  for (const beside of ["hold", "shell"] as const) {
+    for (const asked of ["question", "approval"] as const) {
+      const world = new World();
+      world.state.setStatusPending(world.channel, world.ref.thread, "waiting");
+      world.request(beside);
+      world.request(asked);
+      await world.repair();
+      assert.deepEqual(
+        world.chat.calls("workEnded").map((call) => [call.ref, call.args]),
+        [[world.ref, [null]]],
+        `${beside} beside ${asked}`,
+      );
+    }
+  }
+});
+
+test("a crash tells no end of work that ran none, was told or is taken up again", async (t) => {
+  t.mock.method(logger, "warning", () => {});
+  // A hold or a confirmation alone, or both: nothing was sent.
+  const held = new World();
+  held.state.setStatusPending(held.channel, held.ref.thread, "waiting");
+  held.request("hold");
+  await held.repair();
+  const confirming = new World();
+  confirming.state.setStatusPending(confirming.channel, confirming.ref.thread, "waiting");
+  confirming.request("shell");
+  confirming.request("hold");
+  await confirming.repair();
+  // An error shown, and told, before the crash.
+  const told = new World();
+  told.state.setStatusPending(told.channel, told.ref.thread, "working", "error");
+  await told.repair();
+  // A restart left a mark: the work goes on at this start.
+  const marked = new World();
+  marked.state.setStatusPending(marked.channel, marked.ref.thread, "working");
+  marked.state.setRestartMarks([
+    [marked.channel, marked.ref.thread, { tasks: "", prompts: [], origins: [], plan: null }],
+  ]);
+  await marked.repair();
+  // The chat did not show the error: the next start repairs, and tells then.
+  const refused = new World();
+  const root = refused.chat.rootOf(refused.ref);
+  assert.ok(root);
+  refused.state.setStatusPending(refused.channel, refused.ref.thread, "working");
+  refused.chat.refuse("showStatus", root.id);
+  await refused.repair();
+  // Ended before the crash.
+  const done = new World();
+  done.state.setStatusPending(done.channel, done.ref.thread, "done");
+  await done.repair();
+  for (const world of [held, confirming, told, marked, refused, done]) {
+    assert.deepEqual(world.chat.calls("workEnded"), []);
+  }
+});
+
 test("a status that is neither working nor waiting is cleared with nothing shown", async () => {
   const world = new World();
   world.state.setStatusPending(world.channel, world.ref.thread, "done");

@@ -5,9 +5,9 @@
  */
 import { type Dispatch, type ReactNode, type SetStateAction, useRef } from "react";
 import "../components/spinner.css";
+import { characters } from "../../../../src/notification/marks.ts";
 import { Failed, Background as Layers, RowChevron, Stopped } from "../icons.tsx";
 import { openBlocks, toggle, useOpen } from "../markdown/fold.ts";
-import { characters } from "../markdown/marks.ts";
 import { useNow } from "../now.ts";
 import type { LineKind } from "../reading/message.ts";
 import { runLine } from "../reading/naming.ts";

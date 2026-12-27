@@ -1,5 +1,5 @@
 /**
- * The notifications in the main process (P10 design 4.4 to 4.6 and the window tests of its section 5), in the running app
+ * The notifications in the main process (P10 design 4.4, 4.5 and the window tests of its section 5), in the running app
  * with a fake maker: nothing reaches macOS. The words of a notification and when one is raised have their tests in
  * `menu-panel/`.
  */
@@ -46,20 +46,14 @@ test("what macOS allows is undecided, then what the last delivery met", () => {
   assert.equal(got.failedGone, false, "a refused one is not delivered");
 });
 
-test("a notification carries its words, and the buttons of its kind", () => {
-  const buttons = (words: string[]) => words.map((text) => ({ type: "button", text }));
-  const [permission, shell, hold, none] = got.given;
-  assert.deepEqual(permission, {
+test("a notification carries its words, and no button", () => {
+  assert.deepEqual(got.given, {
     id: `${got.ids.channel}/${got.ids.thread}/${"01".repeat(48)}`,
     groupId: `${got.ids.channel}/${got.ids.thread}`,
     title: "fix the build",
     subtitle: "Allow? · build · #alpha",
     body: "Bash ls",
-    actions: buttons(["Allow", "Deny"]),
   });
-  assert.deepEqual(shell.actions, buttons(["Run", "Don’t run"]));
-  assert.deepEqual(hold.actions, buttons(["Send anyway", "Don’t send"]));
-  assert.equal("actions" in none, false);
 });
 
 test("an id shown again closes the old object before the new one is shown", () => {
@@ -98,49 +92,10 @@ const idOf = (n: number) =>
   `${"ab".repeat(32)}/${"cd".repeat(48)}/${n.toString(16).padStart(2, "0").repeat(48)}`;
 const target = () => ({ kind: "main", channel: got.ids.channel, thread: got.ids.thread });
 
-test("a press on the body activates the app and opens the thread", () => {
-  for (const press of [got.body, got.done, got.checks])
-    assert.deepEqual(press, { pressed: [], opened: [target()], activated: 1 });
+test("a press activates the app and opens the thread", () => {
+  for (const press of [got.body, got.done, got.checks, got.old])
+    assert.deepEqual(press, { opened: [target()], activated: 1 });
   assert.deepEqual(got.bodyClosed, { closed: true, kept: false });
-});
-
-/** A button that opened the app: nothing reached the panel. */
-const gated = () => ({ pressed: [], opened: [target()], activated: 1, closed: true });
-
-test("with the lock not known or locked a button opens the app, and nothing is sent", () => {
-  assert.deepEqual(got.presses.unknown, gated());
-  assert.deepEqual(got.presses.scripted, gated(), "a script's DOM events are no sign");
-  assert.deepEqual(got.presses.locked, gated());
-  assert.deepEqual(got.presses.moved, gated(), "a mouse move is no sign");
-});
-
-test("after a key, a click or an unlock a button goes to the panel, and nothing comes forward", () => {
-  assert.deepEqual(got.types, ["rawKeyDown", "mouseDown"]);
-  for (const [name, button] of [
-    ["keyed", "first"],
-    ["clickedIn", "second"],
-    ["unlocked", "first"],
-  ] as const) {
-    const press = got.presses[name];
-    assert.equal(press.activated, 0, name);
-    assert.deepEqual(press.opened, [], name);
-    assert.deepEqual(
-      press.pressed.map((p: { button: string }) => p.button),
-      [button],
-      name,
-    );
-    assert.equal(press.closed, true, `${name}: the notification is removed`);
-  }
-});
-
-test("a button with the link not connected opens the app", () => {
-  assert.deepEqual(got.presses.offline, gated());
-});
-
-test("a button of a notification the history held goes to the panel like any other", () => {
-  assert.equal(got.old.activated, 0);
-  assert.deepEqual(got.old.opened, []);
-  assert.deepEqual(got.old.pressed, [{ id: ADOPTED, button: "second" }]);
   assert.deepEqual(got.other.adopted, [false], "what is not ours is left where it is");
 });
 

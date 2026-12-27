@@ -1545,10 +1545,10 @@
       "proven": true
     },
     {
-      "name": "a result frame, code 13",
+      "name": "a result frame, code 16",
       "op": "frame",
       "reader": "device",
-      "bytes": "0000000644000000090d",
+      "bytes": "00000006440000000910",
       "fails": "decode",
       "proven": true
     }

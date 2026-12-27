@@ -1,0 +1,87 @@
+# Builds the iPhone app's archive when the owner pushes a `v*` tag, unsigned, and attests where it
+# came from. CI holds no Apple key and no certificate and uploads nothing to Apple: the archive is an
+# artifact of the run; the maintainer's Mac downloads it, verifies the attestation, signs it, checks
+# the signed app and sends it to TestFlight (`desktop/build/release-ios.ts`). The run's attempt is the
+# build number, so a re-run delivers a new build of the same version. GitHub runs this file as the
+# tagged commit holds it, so a failed run of a tag is re-run once its cause is fixed outside that
+# commit, or the version is abandoned and the next patch is tagged.
+name: Release iOS
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# Two tags never build at once, a running build is never cut, and a third tag does not cancel a
+# second one that waits.
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  build:
+    name: Build and attest the iPhone app
+    # The image `ci.yml` builds and tests the app on, pinned for its Xcode.
+    runs-on: macos-26
+    # A job's permissions replace the workflow's: each one it needs is listed.
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      # Full history, for the ancestry check below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # No cache anywhere in the job: a restored cache is a way into the app.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      # The refs reach the script through the environment, never interpolated into it.
+      - name: Check the tag and the commit
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-release-tag.sh
+
+      - run: npm ci
+
+      # `ios/build.sh` gives the app the version of `package.json`; the signing is the Mac's.
+      - name: Archive the app
+        env:
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: ios/build.sh archive -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/derived" -archivePath "$RUNNER_TEMP/Pardner.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$RUN_ATTEMPT"
+        timeout-minutes: 20
+
+      - name: Zip the archive
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          mkdir "$RUNNER_TEMP/release"
+          ditto -c -k --keepParent "$RUNNER_TEMP/Pardner.xcarchive" "$RUNNER_TEMP/release/Pardner-${version}-ios.xcarchive.zip"
+
+      # The attestation names this workflow, the tag and the commit; the Mac checks all three
+      # before it signs. `create-storage-record` needs a registry push, which a file does not make.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/Pardner-*-ios.xcarchive.zip
+          create-storage-record: false
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pardner-ios-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release/Pardner-*-ios.xcarchive.zip
+          if-no-files-found: error
+          retention-days: 7
+          # A re-run of the run uploads under the same name again.
+          overwrite: true

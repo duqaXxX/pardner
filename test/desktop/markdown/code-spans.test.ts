@@ -5,14 +5,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseBlocks } from "../../../app/pages/shared/markdown/block-parser.ts";
-import {
-  exceedsLimit,
-  STACK_LIMIT,
-  shown,
-  shownInProse,
-} from "../../../app/pages/shared/markdown/marks.ts";
 import { pieces, styled } from "../../../app/pages/shared/markdown/spans.ts";
 import { MOST_CHARACTERS, textOf } from "../../../app/pages/shared/markdown/tree.ts";
+import { exceedsLimit, STACK_LIMIT, shown, shownInProse } from "../../../src/notification/marks.ts";
 import { linear } from "../../support/linear-time.ts";
 
 const plain = (text: string) => ({ type: "plain", text });

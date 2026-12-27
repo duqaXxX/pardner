@@ -22,11 +22,15 @@ function scalarOf(blob: Uint8Array, use: KeyUse): Buffer {
   return Buffer.from(blob.subarray(1));
 }
 
+/** The blob of a key whose private scalar the caller has, as a vector's. */
+export const fakeBlob = (use: KeyUse, scalar: Uint8Array): Buffer =>
+  Buffer.concat([Buffer.from([TAG[use]]), scalar]);
+
 function made(use: KeyUse): Buffer {
   const ecdh = createECDH("prime256v1");
   ecdh.generateKeys();
   const sk = Buffer.concat([Buffer.alloc(32 - ecdh.getPrivateKey().length), ecdh.getPrivateKey()]);
-  return Buffer.concat([Buffer.from([TAG[use]]), sk]);
+  return fakeBlob(use, sk);
 }
 
 function publicOf(scalar: Buffer): Buffer {

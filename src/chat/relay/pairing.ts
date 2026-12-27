@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { ConfigError } from "../../core/port.ts";
 import { writeFileAtomic } from "../../platform-node/key-file.ts";
 import { createNodePlatform, type NodePlatform } from "../../platform-node/platform.ts";
+import { noBytes } from "../../protocol/bytes.ts";
 import { type DeviceKeys, encodeDevicePossession } from "../../protocol/device-log.ts";
 import { checkPairingName, encodePairingString } from "../../protocol/pairing-string.ts";
 import type { Bytes } from "../../protocol/platform.ts";
@@ -125,9 +126,8 @@ export function loadPairing(directory: string): Pairing {
     };
     // Each key holds the use its name says: `hpkeOpen` answers `no-such-key` for a key that does
     // not receive. Nothing is signed.
-    const none = new Uint8Array(0);
-    const asSigning = held.hpkeOpen(SIGN, none, none, none, none);
-    const asReceiving = held.hpkeOpen(RECEIVE, none, none, none, none);
+    const asSigning = held.hpkeOpen(SIGN, noBytes(), noBytes(), noBytes(), noBytes());
+    const asReceiving = held.hpkeOpen(RECEIVE, noBytes(), noBytes(), noBytes(), noBytes());
     const uses =
       !asSigning.ok &&
       asSigning.error === "no-such-key" &&

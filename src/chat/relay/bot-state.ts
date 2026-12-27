@@ -236,6 +236,11 @@ export class BotStateWriters implements BotStateSink {
     if (this.#o.reading.sendable) this.#decideAll();
   }
 
+  /** The folder `channel` is bound to, as stored; `undefined` for none, and before the core's source. */
+  folder(channel: string): string | undefined {
+    return this.#source?.folder(channel);
+  }
+
   /** The usage the source gives may have changed. */
   usageChanged(): void {
     this.#decideUsage();

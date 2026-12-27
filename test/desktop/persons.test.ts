@@ -36,6 +36,8 @@ interface Options {
   /** Every link starts at once, as on the Mac. */
   together?: boolean;
   unlisted?: string[];
+  /** Each half can leave (the iPhone's): this is run as it does, and what it answers is waited for. */
+  leaving?(name: string): Promise<void> | undefined;
   /** A removal's steps wait for what these answer, and fail where it rejects. */
   ending?(name: string): Promise<void> | undefined;
   unnotifying?(name: string): Promise<void> | undefined;
@@ -44,6 +46,8 @@ interface Options {
   seed?: Map<string, Uint8Array>;
   /** A locked phone from the start. */
   locked?: boolean;
+  /** The push folder of the app group, which the iPhone alone has. */
+  pushFolder?: string;
 }
 
 /** A data folder that holds `files`, and the set over it. */
@@ -126,12 +130,20 @@ function rig(files: string[] = [], state?: unknown, options: Options = {}) {
           did.push(`end ${name}`);
           await options.ending?.(name);
         },
+        ...(options.leaving && {
+          leave: async () => {
+            did.push(`leave ${name}`);
+            await options.leaving?.(name);
+            return () => void did.push(`stay ${name}`);
+          },
+        }),
       };
       made.set(name, half);
       return half;
     },
     ...(!options.bare && { swap }),
     ...(options.together && { together: true }),
+    ...(options.pushFolder !== undefined && { pushFolder: options.pushFolder }),
   });
   const half = (name: string) => {
     const found = made.get(name);
@@ -645,6 +657,7 @@ test("a removal deletes what is a numbered person's, in the design's order, and 
     "persons/2/drafts.json",
     "persons/2/windows.json",
     "persons/2/who.json",
+    "persons/2/push.json",
     "persons/2",
   ]);
   assert.deepEqual(
@@ -1088,4 +1101,157 @@ test("where the others wait for the first phase of the person in use, a person r
   r.half("1").tell();
   await tick();
   assert.deepEqual(forked(), ["fork 1", "fork 2", "fork 3"]);
+});
+
+// The iPhone's push folder, in the app group (iPhone push design 11.1).
+
+const PUSH = "/group/push";
+const DEVICE_1 = "a1".repeat(32);
+const DEVICE_2 = "b2".repeat(32);
+const inGroup = (device: string) =>
+  ["entry.json", "push.receive"].map((name) => `${PUSH}/${device}/${name}`);
+const marker = (device: string) => JSON.stringify({ version: 1, device });
+const groupFiles = (r: { disk: MemoryDisk }) =>
+  [...r.disk.files.keys()].filter((path) => path.startsWith(`${PUSH}/`)).sort();
+const removedPaths = (r: { disk: MemoryDisk }) =>
+  r.disk.did.filter((one) => one.is === "remove").map((one) => one.path);
+
+/** Two persons of an iPhone, each with their device's folder in the group; `second` is what the other one's `push.json` holds. */
+function phonePersons(second = marker(DEVICE_2), pushFolder: string | null = PUSH) {
+  const seed = new Map([
+    ["/data/push.json", bytes(marker(DEVICE_1))],
+    ["/data/persons/2/push.json", bytes(second)],
+    ...[DEVICE_1, DEVICE_2]
+      .flatMap(inGroup)
+      .map((path) => [path, new Uint8Array()] as [string, Uint8Array]),
+  ]);
+  return rig(TWO, file("1", ["1", "2"]), {
+    together: true,
+    seed,
+    ...(pushFolder !== null && { pushFolder }),
+  });
+}
+
+test("a removal deletes the person's folder of the app group before the push.json that names it, and no other", async () => {
+  for (const [person, gone, left, folder] of [
+    ["2", DEVICE_2, DEVICE_1, "/data/persons/2"],
+    ["1", DEVICE_1, DEVICE_2, "/data"],
+  ] as const) {
+    const r = phonePersons();
+    r.persons.start();
+    await r.persons.remove(person);
+    assert.deepEqual(groupFiles(r), inGroup(left), person);
+    const order = removedPaths(r);
+    assert.ok(order.includes(`${PUSH}/${gone}`), person);
+    assert.ok(order.indexOf(`${PUSH}/${gone}`) < order.indexOf(`${folder}/push.json`), person);
+  }
+});
+
+test("a folder of the group that cannot be removed keeps the removal, which is tried again", async () => {
+  const r = phonePersons();
+  r.persons.start();
+  r.disk.stuck.add(`${PUSH}/${DEVICE_2}`);
+  await assert.rejects(r.persons.remove("2"), /person 2/);
+  assert.equal(r.persons.list()[1]?.removing, true);
+  assert.ok(r.disk.files.has("/data/persons/2/push.json"), "it still names the folder");
+
+  const next = rig([], undefined, { together: true, seed: r.disk.files, pushFolder: PUSH });
+  next.persons.start();
+  for (let turn = 0; turn < 10; turn++) await tick();
+  assert.deepEqual(groupFiles(next), inGroup(DEVICE_1), "at the next start");
+  assert.ok(!next.disk.files.has("/data/persons/2/push.json"));
+
+  r.disk.stuck.clear();
+  await r.persons.remove("2");
+  assert.deepEqual(groupFiles(r), inGroup(DEVICE_1), "asked again");
+});
+
+test("a push.json that cannot be read is not taken for none: nothing of the person goes until it reads", async () => {
+  for (const answer of [
+    { is: "protected" },
+    { is: "failed", step: "read", code: "EIO" },
+  ] as const) {
+    const r = phonePersons();
+    r.persons.start();
+    const read = r.disk.read;
+    r.disk.read = (path) => (path === "/data/persons/2/push.json" ? answer : read(path));
+    const before = [...r.disk.files.keys()].filter((path) => path !== STATE);
+    await assert.rejects(r.persons.remove("2"), /person 2/, answer.is);
+    assert.deepEqual(
+      [...r.disk.files.keys()].filter((path) => path !== STATE),
+      before,
+      answer.is,
+    );
+    r.disk.read = read;
+    await r.persons.remove("2");
+    assert.deepEqual(groupFiles(r), inGroup(DEVICE_1), answer.is);
+  }
+});
+
+test("a push.json that names no device removes nothing of the group, and the person goes", async () => {
+  for (const text of ["", "no", marker("../.."), marker(DEVICE_2.toUpperCase()), marker("")]) {
+    const r = phonePersons(text);
+    r.persons.start();
+    await r.persons.remove("2");
+    assert.deepEqual(groupFiles(r), [...inGroup(DEVICE_1), ...inGroup(DEVICE_2)], text);
+    assert.ok(!r.disk.files.has("/data/persons/2/push.json"), text);
+  }
+});
+
+test("with no push folder, the Mac's case, a removal touches none", async () => {
+  const r = phonePersons(marker(DEVICE_2), null);
+  r.persons.start();
+  await r.persons.remove("2");
+  assert.deepEqual(groupFiles(r), [...inGroup(DEVICE_1), ...inGroup(DEVICE_2)]);
+});
+
+test("a person leaves after the switch away from them and before their removal is written down", async () => {
+  let written: unknown;
+  let release = () => {};
+  const r = rig(TWO, file("2", ["1", "2"]), {
+    together: true,
+    leaving: () => {
+      written = r.written();
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+  r.persons.start();
+  const removed = r.persons.remove("2");
+  await tick();
+  assert.deepEqual(r.did.slice(2), ["swap 2 1", "leave 2"], "nothing of theirs ends meanwhile");
+  assert.deepEqual(written, file("1", ["1", "2"]), "no removal is written down yet");
+  release();
+  await removed;
+  assert.deepEqual(r.did.slice(4), ["end 2", "unnotify 2"]);
+});
+
+test("a removal that cannot be written down puts the person back; one asked again does not leave twice", async () => {
+  const r = rig(TWO, file("1", ["1", "2"]), { together: true, leaving: () => undefined });
+  r.persons.start();
+  r.disk.broken.add(STATE);
+  await assert.rejects(r.persons.remove("2"), /could not be written down/);
+  assert.deepEqual(r.did.slice(2), ["leave 2", "stay 2"]);
+  r.disk.broken.clear();
+  r.disk.stuck.add("/data/persons/2/keys");
+  r.did.length = 0;
+  await assert.rejects(r.persons.remove("2"));
+  r.disk.stuck.clear();
+  await r.persons.remove("2");
+  assert.equal(r.did.filter((one) => one === "leave 2").length, 1);
+  assert.ok(!r.did.includes("stay 2"));
+});
+
+test("a switch or an add asked counts as a choice; a removal does not", async () => {
+  const r = rig(TWO, file("1", ["1", "2"]), { together: true });
+  r.persons.start();
+  const at = r.persons.chosen();
+  const switched = r.persons.switchTo("2");
+  assert.equal(r.persons.chosen(), at + 1);
+  await switched;
+  await r.persons.add();
+  assert.equal(r.persons.chosen(), at + 2);
+  await r.persons.remove("2");
+  assert.equal(r.persons.chosen(), at + 2);
 });

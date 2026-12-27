@@ -769,3 +769,163 @@ test("a probe at rest goes on a timer that fired early", { timeout: 300_000 }, a
   );
   assert.ok(clock.armed, "and the timer is armed again");
 });
+
+// MARK: the push registration taken back (iPhone push design 11.1)
+
+const registration = {
+  token: fill(5),
+  environment: "sandbox" as const,
+  topic: "io.example.app",
+  key: fill(4, 65),
+};
+
+/**
+ * A connection over a link that holds a registration: `withdrawPush` sets a name, `networkUp` performs the effects `answer`
+ * holds, and `event` is a call that brings nothing. `at` changes what the link reads and whether the space is moving.
+ */
+function withdrawing(at: Partial<{ state: object | undefined; moving: boolean }> = {}) {
+  const made = fill(1, 16);
+  const next = { effects: [] as AppEffect[] };
+  const now = {
+    state: { registration, pending: undefined, refused: false } as object | undefined,
+    moving: true,
+    ...at,
+  };
+  const link = scripted({
+    pushState: () => now.state,
+    setPush: () => ({ name: made, effects: [] }),
+    spaceMoving: () => now.moving,
+    networkUp: () => next.effects,
+  });
+  const { connection: c, events } = connection({ makeLink: link.makeLink });
+  c.start();
+  const answered = c.withdrawPush();
+  const event = (effects: AppEffect[] = []) => {
+    next.effects = effects;
+    c.networkUp();
+  };
+  /** The relay's answer to `name`. */
+  const answer = (code: number | "unanswered", name = made) =>
+    event([{ do: "device-name-answered", name, code }]);
+  const sets = () =>
+    link.calls.filter((call) => call.name === "setPush").map((call) => call.args[0]);
+  return { c, events, now, answered, event, answer, sets };
+}
+
+/** What `answered` holds by now: "waiting" while it holds nothing. */
+const settled = (answered: Promise<boolean>) =>
+  Promise.race([answered, Promise.resolve("waiting" as const)]);
+
+test("a registration is taken back with a name that holds none, `true` once the relay takes it", async () => {
+  const w = withdrawing();
+  assert.deepEqual(w.sets(), [undefined]);
+  w.answer(0, fill(2, 16));
+  assert.equal(await settled(w.answered), "waiting", "another name's answer is not this one's");
+  w.answer(0);
+  assert.equal(await w.answered, true);
+  assert.deepEqual(w.events, [], "the answer is the connection's own");
+});
+
+for (const code of [1, "unanswered"] as const) {
+  test(`a relay that answers ${code} did not take it`, async () => {
+    const w = withdrawing();
+    w.answer(code);
+    assert.equal(await w.answered, false);
+  });
+}
+
+test("a name nothing can take to the relay answers at once, as does one whose connection drops", async () => {
+  assert.equal(await withdrawing({ moving: false }).answered, false);
+  const w = withdrawing();
+  assert.equal(await settled(w.answered), "waiting");
+  w.now.moving = false;
+  w.event();
+  assert.equal(await w.answered, false);
+});
+
+test("with the reading not at rest the withdrawal waits, and queues the name once it is", async () => {
+  const w = withdrawing({ state: undefined });
+  w.event();
+  assert.equal(await settled(w.answered), "waiting");
+  assert.deepEqual(w.sets(), []);
+  w.now.state = { registration, pending: undefined, refused: false };
+  w.event();
+  w.event();
+  assert.deepEqual(w.sets(), [undefined], "queued once");
+  w.answer(0);
+  assert.equal(await w.answered, true);
+});
+
+test("behind a registration on its way the withdrawal waits its turn", async () => {
+  const ahead = fill(2, 16);
+  const pending = { name: ahead, registration };
+  const w = withdrawing({ state: { registration: undefined, pending, refused: false } });
+  assert.deepEqual(w.sets(), [undefined]);
+  w.answer(0, ahead);
+  assert.equal(await settled(w.answered), "waiting");
+  w.answer(0);
+  assert.equal(await w.answered, true);
+});
+
+// The pending name holds none, but the answer to it may have come already, or its registration was never read back.
+for (const [when, held] of [
+  ["a removal the relay answered and nobody read back", registration],
+  ["a first registration taken back before it was read back", undefined],
+] as const) {
+  test(`after ${when}, the withdrawal queues its own name and waits for that answer`, async () => {
+    const pending = { name: fill(2, 16), registration: undefined };
+    const w = withdrawing({ state: { registration: held, pending, refused: false } });
+    assert.deepEqual(w.sets(), [undefined]);
+    assert.equal(await settled(w.answered), "waiting");
+    w.answer(0);
+    assert.equal(await w.answered, true);
+  });
+}
+
+test("a connection that drops or stops while the withdrawal waits answers, with nothing queued", async () => {
+  const dropped = withdrawing({ state: undefined });
+  dropped.now.moving = false;
+  dropped.event();
+  assert.equal(await dropped.answered, false);
+  assert.deepEqual(dropped.sets(), []);
+  const stopped = withdrawing({ state: undefined });
+  await stopped.c.stop();
+  assert.equal(await stopped.answered, false);
+  assert.deepEqual(stopped.sets(), []);
+});
+
+test("a relay with no registration to take back answers at the rest the withdrawal waited for", async () => {
+  const w = withdrawing({ state: undefined });
+  w.now.state = { registration: undefined, pending: undefined, refused: false };
+  w.event();
+  assert.equal(await w.answered, false);
+  assert.deepEqual(w.sets(), []);
+});
+
+test("a stopped connection answers that nothing was taken", async () => {
+  const w = withdrawing();
+  await w.c.stop();
+  assert.equal(await w.answered, false);
+  assert.equal(await w.c.withdrawPush(), false);
+});
+
+test("with nothing to take back, and with a name the relay refuses, nothing is set", async () => {
+  const states = [
+    { state: undefined, moving: false },
+    { state: { registration: undefined, pending: undefined, refused: false } },
+    { state: { registration, pending: undefined, refused: true } },
+  ];
+  for (const at of states) {
+    const w = withdrawing(at);
+    assert.equal(await w.answered, false, JSON.stringify(at));
+    assert.deepEqual(w.sets(), []);
+  }
+});
+
+test("a registration that goes and was not read back yet is taken back too", async () => {
+  const pending = { name: fill(2, 16), registration };
+  const w = withdrawing({ state: { registration: undefined, pending, refused: false } });
+  assert.deepEqual(w.sets(), [undefined]);
+  w.answer(0);
+  assert.equal(await w.answered, true);
+});

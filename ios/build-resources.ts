@@ -1,8 +1,9 @@
 /**
  * What the iPhone app bundles of the shared code (iPhone app design, M9), written into `ios/built/`,
  * which the Xcode project copies into the app, or the folder given: the two context scripts, the
- * script of `window.host`, the phone's pages, the content policy they are served with and the licences
- * of the fonts.
+ * notification extension's script (in `push/`, which the extension copies too), the script of
+ * `window.host`, the phone's pages, the content policy they are served with and the licences of the
+ * fonts.
  */
 import { cpSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

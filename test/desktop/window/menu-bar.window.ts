@@ -91,6 +91,11 @@ test("the app's item turns while a session works, and stands at its first frame 
   });
 });
 
+test("a real key in a page of the app sets the arc turning after a lock, and a script's does not", () => {
+  // The scenario also waits for the turn after the real key: with none, it fails on that wait.
+  assert.deepEqual(live.keys, ["rawKeyDown", "keyUp"]);
+});
+
 test("the item's appearance is the Mac's under a forced theme, and its change and the Mac's sleep are listened to", () => {
   assert.deepEqual(live.system, {
     same: true,

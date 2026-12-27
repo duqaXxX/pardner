@@ -13,7 +13,7 @@ import * as texts from "../../../src/core/texts.ts";
 import { fill } from "../../../src/core/texts.ts";
 import { OWNER, SOMEONE } from "../../support/memory-chat.ts";
 import { call, type PlainAgent, question, say } from "../../support/plain-agent.ts";
-import { settledTurn } from "../../support/settle.ts";
+import { settledTurn, until } from "../../support/settle.ts";
 import { STATE_MODULES } from "../../support/state-modules.ts";
 import { AskingWorld } from "./asking-world.ts";
 
@@ -215,6 +215,31 @@ async function permissionAsked(world: AskingWorld) {
   const open = await world.asked(ref, "permission");
   return { ref, session, turn, open };
 }
+
+test("a permission carries the input its tool shows, as the agent declares it, or none", async (t) => {
+  const world = await AskingWorld.make(t);
+  const { ref, session } = world.thread();
+  (world.agent as PlainAgent).next(
+    call("run", { line: "ls", summary: "List" }, { permission: true }),
+    // A key another agent would declare names nothing here.
+    call("Shell", { command: "ls" }, { permission: true }),
+    say("Done."),
+  );
+  await session.submit("list the files");
+  const first = await world.asked(ref, "permission");
+  assert.deepEqual((first.request as ApprovalRequest).subject, {
+    key: "line",
+    is: "command",
+    quiet: ["summary"],
+  });
+  await world.answers(first.requestId, { type: "permission", allow: true });
+  await until("the next request", () =>
+    world.open(ref).some((r) => r.requestId !== first.requestId),
+  );
+  const second = await world.asked(ref, "permission");
+  assert.equal((second.request as ApprovalRequest).subject, null);
+  await world.answers(second.requestId, { type: "permission", allow: true });
+});
 
 test("an approval for the plan tool carries the plan text under the agent's own key", async (t) => {
   const world = await AskingWorld.make(t);

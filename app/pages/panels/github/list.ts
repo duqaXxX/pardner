@@ -3,13 +3,13 @@
  * plain values, no DOM. Titles, names, labels, branches and addresses are GitHub's text, as another device gives it.
  */
 
+import { shown } from "../../../../src/notification/marks.ts";
 import { type ReplyHost, readReplyHost } from "../../../../src/protocol/reply-host.ts";
 import type { GitItem, GitRepository } from "../../../../src/protocol/work-git.ts";
 import { isRecord } from "../../../../src/values.ts";
 import { MAX_MENU, type MenuItem } from "../../../host-interface.ts";
 import { flag, int, list as listOf, maybe, type Of, type Shape, text } from "../../../shape.ts";
 import { isKept } from "../../shared/markdown/links.ts";
-import { shown } from "../../shared/markdown/marks.ts";
 import { cutLabel } from "../../shared/menu-label.ts";
 import { dateTime, type Region } from "../../shared/reading/naming.ts";
 import { cutSha } from "../../shared/text.ts";

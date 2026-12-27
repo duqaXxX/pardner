@@ -23,7 +23,10 @@ const PANES: [PaneName, string][] = [
   ["Devices", "Every device that holds your keys."],
   ["Relay", "The relay this Mac talks to."],
   ["Bots", "Every bot that holds your keys."],
-  ["Notifications", "What Pardner tells you while you are in another app."],
+  [
+    "Notifications",
+    "What Pardner tells you while you are in another app. All but Updates apply to all your devices.",
+  ],
   ["About", "The versions of Pardner on this Mac, your bots and their relays."],
 ];
 

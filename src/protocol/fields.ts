@@ -120,6 +120,13 @@ function readCost(v: unknown): { at: number; cost: number } | null {
   return { at, cost };
 }
 
+/**
+ * The title a bot's text gives its thread (`say` `title`), which counts while no `title` field was read; `""` titles nothing, and
+ * `undefined` is a content that is no such text.
+ */
+export const titleSaid = (content: Record<string, unknown>): string | undefined =>
+  content.say === "title" && typeof content.markdown === "string" ? content.markdown : undefined;
+
 /** The value of `slot` in a field message's content, or `bad-input`. */
 export function readField(slot: FieldSlot, content: string): Result<FieldValue> {
   const json = jsonObject(content);

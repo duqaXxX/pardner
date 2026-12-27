@@ -51,8 +51,11 @@ import {
   encodePersonProfile,
   encodeProfile,
   readArrangement,
+  readName,
   readPersonProfile,
+  readPush,
 } from "../../src/protocol/profile.ts";
+import type { PushRegistration } from "../../src/protocol/push.ts";
 import { platform } from "../relay/support.ts";
 import {
   epochEntry,
@@ -3064,6 +3067,256 @@ test("names 4.1: a channel's rename is pending, kept in the store, and written i
   assert.deepEqual(storedNames(r), []);
 });
 
+/** A space whose sequence holds this device's kind 16 with a push registration (push design 5). */
+const registration = {
+  token: fill(3),
+  environment: "production" as const,
+  topic: "com.example.phone",
+  key: Uint8Array.of(4, ...fill(9), ...fill(9)),
+};
+const registered = () => {
+  const s = scene({ space: true });
+  const home = s.epoch();
+  s.wire.put(4, nameIn(s, s.channel, home, 16, encodeName(16, "Phone", registration), 3));
+  return { s, r: rig(s, {}, s.alice.first) };
+};
+/** The name and the registration of the last kind 16 the link queued for the space. */
+const queuedDevice = (s: Scene, r: Rig) => {
+  const queued = r.outWrites.flatMap((w) => itemsOf(w, s.channel)).findLast((i) => i.kind === 16);
+  return queued && [readName(16, queued.content), readPush(queued.content)];
+};
+const keptAs = (name: string) => [{ ok: true, value: name }, registration];
+
+test("push 5: a rename made once the reading is loaded keeps the registration", () => {
+  const { s, r } = registered();
+  r.connect();
+  rename(r, 16, undefined, "Renamed");
+  assert.deepEqual(queuedDevice(s, r), keptAs("Renamed"));
+});
+
+test("push 5: a rename made before the relay is reached keeps the registration, a second one over it too", () => {
+  const { s, r } = registered();
+  rename(r, 16, undefined, "Renamed", 1);
+  rename(r, 16, undefined, "Again", 2);
+  assert.deepEqual(
+    storedNames(r).map((n) => [n.pushUndecided, readPush(n.content)]),
+    [[true, undefined]],
+    "not decided before the read",
+  );
+  drive(s, r, r.connect(), 5);
+  assert.deepEqual(queuedDevice(s, r), keptAs("Again"));
+  assert.deepEqual(storedNames(r), [], "read back");
+});
+
+test("push 5: a rename made while the first pass's bodies are still being fetched keeps the registration", () => {
+  const { s, r } = registered();
+  r.answering(false);
+  const fx = r.connect();
+  assert.equal(r.link.loaded, false);
+  const renamed = rename(r, 16, undefined, "Renamed", 5);
+  r.serve([...fx, ...renamed], 5);
+  assert.deepEqual(queuedDevice(s, r), keptAs("Renamed"));
+});
+
+test("push 5: a restart keeps a rename's registration undecided until the reading is loaded", () => {
+  const { s, r } = registered();
+  rename(r, 16, undefined, "Renamed", 1);
+  const t = rig(s, { outbox: r.outWrites.at(-1) as AppOutbox }, s.alice.first);
+  drive(s, t, t.connect(), 5);
+  assert.deepEqual(queuedDevice(s, t), keptAs("Renamed"));
+});
+
+// The iPhone's push (iPhone push design 5.2, 6, 11.1): the registration set through the link, what it is judged on, and the
+// relay's answer to it.
+const setPush = (r: Rig, push: PushRegistration | undefined, now = 10) => {
+  const made = r.link.setPush(push, now);
+  assert.ok(typeof made === "object", `a registration is set, not ${made}`);
+  return { name: made.name, effects: r.settle(made.effects, now) };
+};
+const otherToken = { ...registration, token: fill(5) };
+const answersTo = (fx: AppEffect[]) =>
+  fxOf(fx, "device-name-answered").map(({ name, code }) => ({ name, code }));
+
+test("iPhone push 6: the registration is judged at rest and loaded alone, set over the name read back, and answered", () => {
+  const { s, r } = registered();
+  assert.equal(r.link.pushState(), undefined, "before the relay is reached");
+  r.answering(false);
+  const fx = r.connect();
+  assert.equal(r.link.pushState(), undefined, "at rest, not loaded");
+  r.serve(fx);
+  r.answering(true);
+  assert.deepEqual(r.link.pushState()?.registration, registration);
+  assert.equal(r.link.pushState()?.pending, undefined);
+  assert.equal(r.link.pushState()?.refused, false);
+
+  const set = setPush(r, otherToken);
+  assert.deepEqual(queuedDevice(s, r), [{ ok: true, value: "Phone" }, otherToken]);
+  assert.deepEqual(r.link.pushState()?.pending, { name: set.name, registration: otherToken });
+  assert.equal(r.link.spaceMoving(), true);
+  const answered = place(s, r, set.effects, 11);
+  assert.deepEqual(answersTo(answered), [{ name: set.name, code: 0 }]);
+  assert.equal(r.link.spaceMoving(), false);
+  assert.deepEqual(r.link.pushState()?.registration, otherToken, "read back");
+  assert.equal(r.link.pushState()?.pending, undefined);
+
+  // A removal is the same message with the name alone.
+  const gone = setPush(r, undefined, 20);
+  assert.deepEqual(queuedDevice(s, r), [{ ok: true, value: "Phone" }, undefined]);
+  assert.deepEqual(r.link.pushState()?.pending, { name: gone.name, registration: undefined });
+  place(s, r, gone.effects, 21);
+  assert.equal(r.link.pushState()?.registration, undefined);
+});
+
+test("iPhone push 6: a dropped connection answers the message in flight, and nothing is judged until the next rest", () => {
+  const { r } = registered();
+  r.connect();
+  const set = setPush(r, otherToken);
+  assert.deepEqual(answersTo(r.drop(50)), [{ name: set.name, code: "unanswered" }]);
+  assert.equal(r.link.spaceMoving(), false);
+  assert.equal(r.link.pushState(), undefined);
+  r.connect(3000);
+  assert.deepEqual(r.link.pushState()?.pending, { name: set.name, registration: otherToken });
+});
+
+test("iPhone push 6: a name the relay refused is told as refused until the next connection", () => {
+  const { s, r } = registered();
+  r.connect();
+  const set = setPush(r, otherToken);
+  const answered = r.give(results(set.effects, 1), 11);
+  assert.deepEqual(answersTo(answered), [{ name: set.name, code: 1 }]);
+  assert.equal(r.link.pushState()?.refused, true);
+  r.drop(50);
+  const again = r.connect(3000);
+  assert.equal(r.link.pushState()?.refused, false);
+  drive(s, r, again, 3001);
+  assert.deepEqual(r.link.pushState()?.registration, otherToken);
+});
+
+test("iPhone push 6: a registration set before the first name is read builds over the pending name, and none invents one", () => {
+  const { s, r } = spaceRig({ ownName: "Phone of mine" });
+  r.hold(true);
+  const fx = r.connect();
+  assert.equal(storedNames(r).length, 1, "the first name, held at the first rest");
+  const set = setPush(r, registration, 5);
+  r.hold(false);
+  const written = r.answer(true, 6); // the write the store held, then the one with the registration
+  assert.deepEqual(
+    r.outWrites.at(-1)?.names?.map((n) => [n.kind, readName(16, n.content), readPush(n.content)]),
+    [[16, { ok: true, value: "Phone of mine" }, registration]],
+  );
+  drive(s, r, [...fx, ...set.effects, ...written], 7);
+  assert.deepEqual(r.link.pushState()?.registration, registration);
+
+  const nameless = spaceRig();
+  nameless.r.connect();
+  assert.equal(nameless.r.link.setPush(registration, 5), "not-ready");
+  assert.deepEqual(storedNames(nameless.r), []);
+});
+
+test("iPhone push 6: over a rename that has not decided its registration, the name stays and the registration is set", () => {
+  const { s, r } = registered();
+  rename(r, 16, undefined, "Renamed", 1);
+  const set = setPush(r, otherToken, 2);
+  assert.deepEqual(
+    storedNames(r).map((n) => [n.pushUndecided, readName(16, n.content), readPush(n.content)]),
+    [[undefined, { ok: true, value: "Renamed" }, otherToken]],
+  );
+  assert.deepEqual(r.link.pushState(), undefined);
+  drive(s, r, [...set.effects, ...r.connect()], 5);
+  assert.deepEqual(r.link.pushState()?.registration, otherToken);
+});
+
+test("iPhone push 6: a rename made while a registration is pending keeps it, a removal too", () => {
+  const { s, r } = registered();
+  r.connect();
+  const set = setPush(r, otherToken);
+  const renamed = rename(r, 16, undefined, "Later", 12);
+  assert.deepEqual(queuedDevice(s, r), [{ ok: true, value: "Later" }, otherToken]);
+  drive(s, r, [...set.effects, ...renamed], 13);
+  assert.deepEqual(r.link.pushState()?.registration, otherToken);
+
+  const gone = setPush(r, undefined, 30);
+  const again = rename(r, 16, undefined, "Latest", 32);
+  drive(s, r, [...gone.effects, ...again], 33);
+  assert.equal(r.link.pushState()?.registration, undefined);
+});
+
+test("iPhone push 6: a new registration replaces the pending one unless it is built, and then follows it", () => {
+  const { s, r } = registered();
+  rename(r, 16, undefined, "Phone", 1); // the name a registration is kept beside, while nothing is read
+  setPush(r, otherToken, 1);
+  const last = { ...registration, token: fill(6) };
+  setPush(r, last, 2);
+  assert.equal(storedNames(r).length, 1);
+  assert.deepEqual(readPush(storedNames(r)[0]?.content ?? ""), last, "none was built");
+
+  const fx = r.connect();
+  assert.equal(itemsOf(r.outWrites.at(-1), s.channel).length, 1);
+  const next = setPush(r, otherToken, 5);
+  assert.equal(itemsOf(r.outWrites.at(-1), s.channel).length, 2, "the built one stays");
+  assert.equal(storedNames(r).length, 1, "one entry pending");
+  assert.equal(r.link.spaceMoving(), true, "the built one is on its way, this one behind it");
+  drive(s, r, [...fx, ...next.effects], 6);
+  assert.deepEqual(r.link.pushState()?.registration, otherToken);
+});
+
+test("iPhone push 11.1: the space moves while the reading is on its way, and while a message of it is submitted", () => {
+  const { s, r } = registered();
+  assert.equal(r.link.spaceMoving(), false, "before the relay is reached");
+  r.answering(false);
+  const fx = r.connect();
+  assert.equal(r.link.spaceMoving(), true, "at rest, the start set asked");
+  r.serve(fx);
+  r.answering(true);
+  assert.equal(r.link.spaceMoving(), false, "at rest and loaded, nothing submitted");
+
+  const set = setPush(r, otherToken);
+  const gone = setPush(r, undefined, 11);
+  const first = place(s, r, set.effects, 12);
+  assert.deepEqual(answersTo(first), [{ name: set.name, code: 0 }]);
+  assert.equal(r.link.spaceMoving(), true, "the one behind it follows");
+  assert.deepEqual(answersTo(place(s, r, first, 13)), [{ name: gone.name, code: 0 }]);
+  assert.equal(r.link.spaceMoving(), false);
+
+  // Answered 3, an epoch is behind: the message waits for the next rest.
+  const late = setPush(r, otherToken, 20);
+  r.give(results(late.effects, 3), 21);
+  assert.equal(r.link.spaceMoving(), false, "nothing of the space is submitted");
+
+  const reading = registered().r;
+  reading.connect(0, 0, (frames) => frames.slice(0, -1));
+  assert.equal(reading.link.spaceMoving(), true, "the first reading has not ended");
+});
+
+test("iPhone push 6: no registration is set once a write failed", () => {
+  const { r } = registered();
+  r.connect();
+  r.failOutboxWrites(() => true);
+  setPush(r, otherToken);
+  assert.equal(r.link.setPush(registration, 11), "not-ready");
+});
+
+test("iPhone push 5.2: the entry is made from the active bots with their signing keys and names, and the conversation channels", () => {
+  const { s, r } = registered();
+  const talk = addChannel(s, fill(9, 16));
+  s.wire.put(4, nameIn(s, talk.id, talk.epoch(), 14, encodeName(14, "general"), 5));
+  const unnamed = addChannel(s, fill(8, 16));
+  unnamed.epoch();
+  r.connect();
+  const state = r.link.pushState();
+  assert.deepEqual(state?.bots, [
+    { id: s.bot.id, signing: s.bot.keys.signing, device: undefined, profile: undefined },
+  ]);
+  assert.deepEqual(
+    state?.channels.map((c) => [toHex(c.id), c.name]).sort(),
+    [
+      [toHex(talk.id), "general"],
+      [toHex(unnamed.id), undefined],
+    ].sort(),
+    "the person's space is none of them",
+  );
+});
+
 test("names 4.3: an app with no kind 16 of its own takes the name it knows for itself, once", () => {
   const { s, r } = spaceRig({ ownName: "Mac one" });
   const fx = drive(s, r, r.connect(), 5);
@@ -3209,10 +3462,11 @@ test("names 4.1, review V1: a refused creation leaves no pending name for the ch
 // Sidebar sections design 3 to 3.2 (PR P, unit 2a): `arrange`, its gate, the pending kind 17 entry and the order it goes out in.
 type Act = Parameters<Rig["link"]["arrange"]>[0];
 const SECTION = (n: number) => n.toString(16).padStart(2, "0").repeat(16);
-/** A tree's content: `sections` are `[id, name, channels, parent]` (the parent's id, left out for top level); `base` the identity it was built over. */
+/** A tree's content: `sections` are `[id, name, channels, parent]` (the parent's id, left out for top level); `base` the identity it was built over; `carried` its other fields. */
 const treeOf = (
   base: { sender: Bytes; name: Bytes } | null,
   sections: [string, string, Bytes[], string?][],
+  carried: Arrangement["carried"] = Object.create(null),
 ) =>
   encodeArrangement({
     base: base && { sender: toHex(base.sender), name: toHex(base.name) },
@@ -3223,7 +3477,7 @@ const treeOf = (
       parent: parent ?? null,
       carried: Object.create(null),
     })),
-    carried: Object.create(null),
+    carried,
   });
 /** A kind 17 message of `by` in the space, sealed in `epoch`; its message name is `fill(120 + n)`. */
 function treeIn(s: Scene, epoch: { id: Bytes; key: Bytes }, by: Keyed, content: string, n: number) {
@@ -6665,4 +6919,251 @@ test("ORDER space: at one rest the channel being created is sent before the spac
     entryZeros(r.connect(2000)).map((e) => (bytesEqual(e.nonce, home) ? "space" : "channel")),
     ["channel", "space"],
   );
+});
+
+// The notification toggles every device shares (push design 6), told beside the sections.
+test("notify: the effect tells the toggles the arrangement holds, none while it holds none, and this device's change at once", () => {
+  const { r } = sectionsRig();
+  assert.equal(r.link.arrange({ type: "notify", done: false }, 5), "not-ready");
+  const first = r.connect();
+  assert.equal(lastArrangement(first)?.notify, undefined);
+  const work = queuedBy(r, NEW("Work"));
+  assert.ok(lastArrangement(work.effects) && !("notify" in lastArrangement(work.effects)!));
+  const off = queuedBy(r, { type: "notify", done: false, on: false });
+  assert.deepEqual(lastArrangement(off.effects)?.notify, { on: false, done: false });
+  assert.deepEqual(pendingTrees(r).at(-1)?.tree?.carried.notify, { on: false, done: false });
+  const on = queuedBy(r, { type: "notify", on: true });
+  assert.deepEqual(lastArrangement(on.effects)?.notify, { on: true, done: false });
+});
+
+test("notify: what another device wrote is told, and a change built over a tree that no longer stands does not count", () => {
+  const { s, r, home, other } = sectionsRig();
+  const noted = (notify: object, n: number) => {
+    const base = n > 1 ? { sender: other.id, name: fill(119 + n, 16) } : null;
+    return treeIn(s, home, other, treeOf(base, [], { notify }), n);
+  };
+  s.wire.put(4, noted({ done: false }, 1));
+  assert.deepEqual(lastArrangement(r.connect())?.notify, { done: false });
+  queuedBy(r, NEW("Work"));
+  r.drop(13);
+  s.wire.put(4, noted({ waiting: false }, 2));
+  assert.deepEqual(arrangementsOf(r.connect(60_000)).at(-1)?.notify, { waiting: false });
+});
+
+// The write a Mac makes by itself of what it holds off (push design 6): it fills what the link's tree lacks, and no person sees it.
+const OFF: Act = { type: "notify", done: false, onlyAbsent: true };
+const noted = (done: boolean) => treeOf(null, [], { notify: { done } });
+const unlined = (fx: AppEffect[]) => fx.every((e) => e.do !== "arrangement" || !e.notApplied);
+
+test("notify: a write for the absent alone leaves what the link's tree holds, and then stores nothing", () => {
+  const { s, r, home, other } = sectionsRig();
+  s.wire.put(4, treeIn(s, home, other, noted(true), 1)); // a Yes chosen on another Mac, which the page had not heard
+  r.connect();
+  assert.equal(r.link.arrange(OFF, 11), "nothing");
+  const both = queuedBy(r, { type: "notify", done: false, waiting: false, onlyAbsent: true }, 12);
+  assert.deepEqual(lastArrangement(both.effects)?.notify, { waiting: false, done: true });
+});
+
+test("notify: a write for the absent alone leaves the line of a lost change as it is", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const mine = queuedBy(r, NEW("Mine"), 11);
+  pushTree(s, r, treeIn(s, home, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1), 12);
+  assert.equal(lastArrangement(drive(s, r, mine.effects, 13))?.notApplied, true);
+  const own = queuedBy(r, OFF, 20);
+  assert.equal(lastArrangement(own.effects)?.notApplied, true, "the person has not seen it yet");
+});
+
+test("notify: a write for the absent alone that takes no part raises no line, the same value or another written first", () => {
+  for (const done of [false, true]) {
+    const { s, r, home, other } = sectionsRig();
+    r.connect();
+    const own = queuedBy(r, OFF, 11);
+    const heard = pushTree(s, r, treeIn(s, home, other, noted(done), 1), 12);
+    const placed = drive(s, r, own.effects, 13);
+    assert.deepEqual(storedNames(r), [], "read back");
+    assert.ok(unlined([...heard, ...placed]), `done: ${done}`);
+  }
+});
+
+test("notify: a write for the absent alone keeps its mark across a restart", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  queuedBy(r, OFF, 11);
+  const stored = r.outWrites.at(-1) as AppOutbox;
+  s.wire.put(4, treeIn(s, home, other, noted(false), 1));
+  const t = rig(s, { outbox: { ...stored, channels: [] } }, s.alice.first);
+  const fx = drive(s, t, t.connect(), 20);
+  assert.deepEqual(storedNames(t), [], "read back");
+  assert.ok(unlined(fx));
+});
+
+// The first entry is in flight and another tree is placed before it, so what was built over it is dropped. With the relay's
+// answer for it the next item is signed and sent at once; without, the next one waits unsigned and a later act takes its place.
+test("notify: what is built over a write for the absent alone that takes no part raises the line only when a person made it", () => {
+  const WAITING: Act = { type: "notify", waiting: false, onlyAbsent: true };
+  // Another toggle than `WAITING`, or the link would hold it and store nothing.
+  const ON: Act = { type: "notify", on: false, onlyAbsent: true };
+  const cases: [string, boolean, Act[], boolean][] = [
+    ["its own next write", true, [WAITING], false],
+    ["a person's act", true, [NEW("Mine")], true],
+    ["its own write in the place of its own unsent one", false, [WAITING, ON], false],
+    ["its own write in the place of a person's unsent one", false, [NEW("Mine"), ON], true],
+  ];
+  for (const [what, answered, next, line] of cases) {
+    const { s, r, home, other } = sectionsRig();
+    r.connect();
+    const own = queuedBy(r, OFF, 11);
+    if (answered) r.give(results(own.effects, 0), 12); // the relay holds it; not read back
+    for (const act of next) queuedBy(r, act, 13);
+    const heard = pushTree(s, r, treeIn(s, home, other, noted(true), 1), 14);
+    const [first] = only(own.effects, "submit");
+    assert.ok(first);
+    const from = s.wire.items.length;
+    s.wire.put(first.kind, { signed: first.signed, sig: first.sig });
+    const fx = r.give(s.wire.push(from), 15);
+    assert.deepEqual(storedNames(r), [], what);
+    assert.equal(!unlined([...heard, ...fx]), line, what);
+  }
+});
+
+// The page asks again only when what it is told changes, and an own write that is lost changes nothing: the one asked meanwhile
+// must not be answered from the write that is overtaken.
+test("notify: once another write overtakes its own, the next write for the absent alone is made over the standing tree", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const own = queuedBy(r, OFF, 11);
+  const theirs = treeOf(null, [], { notify: { waiting: false } });
+  const heard = pushTree(s, r, treeIn(s, home, other, theirs, 1), 12);
+  assert.deepEqual(lastArrangement(heard)?.notify, { waiting: false }, "it lacks `done` again");
+  const again = queuedBy(r, OFF, 13);
+  const placed = drive(s, r, [...own.effects, ...again.effects], 14);
+  assert.deepEqual(storedNames(r), [], "both read back");
+  assert.ok(unlined(placed));
+  const fresh = rig(s, {}, s.alice.first);
+  assert.deepEqual(lastArrangement(fresh.connect())?.notify, { waiting: false, done: false });
+});
+
+test("notify: a write for the absent alone never takes the place of a person's overtaken change", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  const own = queuedBy(r, OFF, 11); // in flight: what follows waits, unsigned
+  queuedBy(r, NEW("Mine"), 12);
+  pushTree(s, r, treeIn(s, home, other, noted(true), 1), 13);
+  queuedBy(r, { type: "notify", waiting: false, onlyAbsent: true }, 14);
+  const placed = drive(s, r, own.effects, 15);
+  assert.equal(lastArrangement(placed)?.notApplied, true, "the person's section is told as lost");
+});
+
+// Nor is a person's change built over its own overtaken writes: over one it would take no part, or be dropped with it.
+test("notify: a person's change made while its own write is overtaken is made over the standing tree", () => {
+  for (const answered of [false, true]) {
+    const { s, r, home, other } = sectionsRig();
+    r.connect();
+    const own = queuedBy(r, OFF, 11);
+    if (answered) r.give(results(own.effects, 0), 12); // the relay holds it; not read back
+    // Heard after an answer, the push brings a rest, which submits the own write again.
+    const heard = pushTree(s, r, treeIn(s, home, other, noted(true), 1), 13);
+    const mine = queuedBy(r, NEW("Mine"), 14);
+    const sent = [...(answered ? heard : own.effects), ...mine.effects];
+    const fx = [...heard, ...drive(s, r, sent, 15)];
+    assert.deepEqual(storedNames(r), [], `read back, answered: ${answered}`);
+    assert.ok(unlined(fx), `answered: ${answered}`);
+    const after = lastArrangement(rig(s, {}, s.alice.first).connect());
+    assert.deepEqual(
+      after?.sections?.map((x) => x.name),
+      ["Mine"],
+      `answered: ${answered}`,
+    );
+    assert.deepEqual(after?.notify, { done: true }, "the other Mac's Yes stands");
+  }
+});
+
+// The overtaken entry is still ahead of the person's until it is read back: theirs builds over the standing tree, so it counts.
+test("notify: a person's toggle made behind an overtaken own write is told at once", () => {
+  const { s, r, home, other } = sectionsRig();
+  r.connect();
+  queuedBy(r, OFF, 11);
+  pushTree(s, r, treeIn(s, home, other, noted(true), 1), 12);
+  const chosen = queuedBy(r, { type: "notify", waiting: false }, 13);
+  assert.deepEqual(lastArrangement(chosen.effects)?.notify, { waiting: false, done: true });
+});
+
+// The second own write is made over the standing tree, so it is not overtaken: what follows goes over it, or it would stand first
+// and the person's change would take no part.
+test("notify: once an own write is made over the standing tree, what follows is built over that one", () => {
+  const ON: Act = { type: "notify", on: false, onlyAbsent: true };
+  for (const between of [[], [ON]]) {
+    const { s, r, home, other } = sectionsRig();
+    r.connect();
+    const own = queuedBy(r, OFF, 11);
+    r.give(results(own.effects, 0), 12);
+    const theirs = treeOf(null, [[SECTION(1), "Theirs", []]]);
+    const heard = pushTree(s, r, treeIn(s, home, other, theirs, 1), 13);
+    r.give(results(heard, 0), 14);
+    const again = queuedBy(r, OFF, 15); // signed at once, and in flight
+    assert.equal(submitted(again.effects).length, 1, "control: it is signed");
+    const next = [...between, NEW("Mine")].map((act) => queuedBy(r, act, 16));
+    const [first] = only(own.effects, "submit");
+    assert.ok(first);
+    const from = s.wire.items.length;
+    s.wire.put(first.kind, { signed: first.signed, sig: first.sig });
+    const read = r.give(s.wire.push(from), 17);
+    const sent = [...again.effects, ...next.flatMap((x) => x.effects), ...read];
+    const fx = [...read, ...drive(s, r, sent, 18)];
+    assert.deepEqual(storedNames(r), [], `read back, between: ${between.length}`);
+    assert.ok(unlined(fx), `between: ${between.length}`);
+    const after = lastArrangement(rig(s, {}, s.alice.first).connect());
+    assert.deepEqual(
+      after?.sections?.map((x) => x.name),
+      ["Theirs", "Mine"],
+      `between: ${between.length}`,
+    );
+    assert.deepEqual(after?.notify, { done: false, ...(between.length && { on: false }) });
+  }
+});
+
+// An act made beside an overtaken own write goes over the standing tree, so that is the tree told: an act on the one the own write
+// holds would name sections no act can reach.
+test("notify: beside its own overtaken write the sections told are the standing tree's", () => {
+  const { s, r, home, other } = sectionsRig();
+  s.wire.put(4, treeIn(s, home, other, treeOf(null, [[SECTION(1), "A", []]]), 1));
+  r.connect();
+  queuedBy(r, OFF, 11);
+  const theirs = treeOf(idOf(other, 1), [[SECTION(2), "B", []]]);
+  const heard = pushTree(s, r, treeIn(s, home, other, theirs, 2), 12);
+  assert.deepEqual(
+    lastArrangement(heard)?.sections?.map((x) => x.name),
+    ["B"],
+  );
+});
+
+// The relay answers that the epoch ended, so the overtaken own write is unsigned again, ahead of what was made since over the
+// standing tree: the base is taken from the first of them that still builds over it.
+test("notify: with its overtaken own write unsigned again, what the person changes still counts", () => {
+  for (const [between, names] of [
+    [NEW("First"), ["Theirs", "First", "Second"]],
+    [OFF, ["Theirs", "Second"]],
+  ] as const) {
+    const { s, r, home, other } = sectionsRig();
+    r.connect();
+    const own = queuedBy(r, OFF, 11);
+    const theirs = treeOf(null, [[SECTION(1), "Theirs", []]]);
+    pushTree(s, r, treeIn(s, home, other, theirs, 1), 12);
+    queuedBy(r, between, 13);
+    r.give(results(own.effects, 4), 14);
+    const second = queuedBy(r, NEW("Second"), 15);
+    const from = s.wire.items.length;
+    s.epoch();
+    const opened = r.give(s.wire.push(from), 16);
+    const fx = drive(s, r, [...second.effects, ...opened], 17);
+    assert.deepEqual(storedNames(r), [], between.type);
+    assert.ok(unlined(fx), between.type);
+    const after = lastArrangement(rig(s, {}, s.alice.first).connect());
+    assert.deepEqual(
+      after?.sections?.map((x) => x.name),
+      names,
+      between.type,
+    );
+  }
 });

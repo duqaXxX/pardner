@@ -87,7 +87,7 @@ export interface Identity {
 /**
  * Who reads: the person it was paired for, its own id, the name of its receiving key, and the relay's pinned key; `recoveries` are the second identities, tried after the device's own.
  * `light` reads the first pass as stubs of the messages and takes each message by `ask` and its `got` (design 4.3). `active` takes a message only
- * from a sender active in the device log as read at its place, as an app does: the bot checks a prompt's sender itself.
+ * from a sender active in the device log as read at its place, as an app does: the bot checks the sender itself, of a prompt and of what it rings by (`Pushes`).
  */
 export interface Who {
   platform: Platform;
@@ -960,7 +960,7 @@ export class Reading {
  * brings a new array (the weak key), so a page of thousands of messages folds the log once and not once for each.
  */
 const actives = new WeakMap<readonly LoggedEntry[], Map<number, ReadonlyMap<string, unknown>>>();
-function activeAt(
+export function activeAt(
   platform: Platform,
   log: readonly LoggedEntry[],
   length: number,

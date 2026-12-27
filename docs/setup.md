@@ -559,6 +559,7 @@ The relay chat is in development. The first message is sent from the app, which
 
 - [Setup: a relay on this Mac](setup/relay.md)
 - [Setup: installing the app](setup/installing-the-app.md)
+- [Setup: the iPhone app on your own TestFlight](setup/iphone-app.md)
 - [Setup: the security checklist](setup/security-checklist.md)
 - [Setup: a second instance](setup/second-instance.md)
 - [Setup: using it](setup/using-it.md)

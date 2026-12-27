@@ -5,20 +5,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { notSentWords } from "../../../app/pages/requests/cards/not-sent.ts";
-import {
-  cutMarked,
-  foldsCommand,
-  LIMIT,
-  shownLine,
-  toolSubject,
-} from "../../../app/pages/requests/cards/text.ts";
+import { cutMarked, foldsCommand } from "../../../app/pages/requests/cards/text.ts";
 import {
   characters,
+  LIMIT,
   marked,
   shown,
   shownCommand,
   shownInProse,
-} from "../../../app/pages/shared/markdown/marks.ts";
+  shownLine,
+} from "../../../src/notification/marks.ts";
+import { readOwnerRequest } from "../../../src/notification/owner-request.ts";
+import { toolSubject } from "../../../src/notification/request-detail.ts";
 import { linear } from "../../support/linear-time.ts";
 
 const STACK = 30;
@@ -101,14 +99,20 @@ test("testTheSubjectOfAnEndedCardOfAHugeStackIsShort", () => {
 });
 
 test("testAPermissionsFileIsWrittenFromTheChannelsFolder", () => {
-  const input = JSON.stringify({ file_path: "/srv/example/project/src/a.md" });
-  assert.equal(toolSubject(input, "/srv/example/project"), "src/a.md");
-  assert.equal(toolSubject(input, undefined), "/srv/example/project/src/a.md");
-  const command = JSON.stringify({ command: "ls /srv/example/project/src", file_path: "b" });
-  assert.equal(toolSubject(command, "/srv/example/project"), "ls /srv/example/project/src");
-  assert.equal(toolSubject("{}", undefined), undefined);
-  assert.equal(toolSubject('{"command":1,"file_path":["a"]}', undefined), undefined);
-  assert.equal(toolSubject("not json", undefined), undefined);
+  const subject = (input: object, folder?: string) => {
+    const owner = readOwnerRequest(
+      JSON.stringify({ request: { type: "permission", toolName: "T", input } }),
+    );
+    assert.ok(owner?.is === "permission");
+    return toolSubject(owner, folder)?.text;
+  };
+  const file = { file_path: "/srv/example/project/src/a.md" };
+  assert.equal(subject(file, "/srv/example/project"), "src/a.md");
+  assert.equal(subject(file), "/srv/example/project/src/a.md");
+  const command = { command: "ls /srv/example/project/src", file_path: "b" };
+  assert.equal(subject(command, "/srv/example/project"), "ls /srv/example/project/src");
+  assert.equal(subject({}), undefined);
+  assert.equal(subject({ command: 1, file_path: ["a"] }), undefined);
 });
 
 test("the not sent words, by what the call answered", () => {

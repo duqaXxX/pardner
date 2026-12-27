@@ -68,6 +68,12 @@ test("nothing is pushed on a phone that is not paired, and a screen is not pushe
   assert.equal(pushed(nav, { ...thread }), nav);
 });
 
+test("a thread already under the screen is returned to, with what stood over it gone", () => {
+  const other: View = { ...thread, root: "other" };
+  const nav = paired(channel, thread, other);
+  assert.deepEqual(pushed(nav, { ...thread }).stack, [channel, thread]);
+});
+
 test("a form screen replaces a form screen, as main ends the one before", () => {
   const nav = pushed(pushed(paired(channel), form("start")), form("setup"));
   assert.deepEqual(nav.stack, [channel, form("setup")]);

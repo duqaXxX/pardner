@@ -3,11 +3,12 @@
  * take them, the report, the status and the details. Plain values, no DOM.
  */
 import { fenced } from "../../../../src/core/reply/words.ts";
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
+import { elapsed } from "../../../../src/text.ts";
 import { viewerName } from "../../../viewer-name.ts";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { isClosed } from "../../shared/reading/message.ts";
-import { dateTime, elapsed, preciseTime, type Region } from "../../shared/reading/naming.ts";
+import { dateTime, preciseTime, type Region } from "../../shared/reading/naming.ts";
 import { type Item, newThread, type Thread } from "../../shared/reading/thread.ts";
 import {
   headText,

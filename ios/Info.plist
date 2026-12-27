@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Export compliance, answered once for every build: the app uses the platform's cryptography alone. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<!-- The group of the app and the notification extension, one build setting of the project. -->
+	<key>PardnerAppGroup</key>
+	<string>$(PARDNER_APP_GROUP)</string>
 	<!-- The pages' ground, light and dark, from the launch on. -->
 	<key>UILaunchScreen</key>
 	<dict>

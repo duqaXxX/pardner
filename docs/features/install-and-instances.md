@@ -20,6 +20,7 @@ The functions of this page:
 - [An instance with its own Claude Code login: `CLAUDE_CONFIG_DIR` in its `.env`](#an-instance-with-its-own-claude-code-login-claude_config_dir-in-its-env)
 - [`pardner relay init` and `pardner relay serve` run the relay's own entry as a child: its exit code is returned, `SIGINT` is ignored by the parent, `SIGTERM` is forwarded, a signal death is 128 plus its number; a relay instance has its own folder and `PARDNER_INSTANCE` does not apply](#pardner-relay-init-and-pardner-relay-serve-run-the-relays-own-entry-as-a-child-its-exit-code-is-returned-sigint-is-ignored-by-the-parent-sigterm-is-forwarded-a-signal-death-is-128-plus-its-number-a-relay-instance-has-its-own-folder-and-pardner_instance-does-not-apply)
 - [`pardner relay service install`, `uninstall` and `list` run the relay as a LaunchAgent with `KeepAlive`: install refuses a folder `init` did not make, a folder a running relay holds and a loaded label, then prints where the log is; each listing shows its own kind of job only](#pardner-relay-service-install-uninstall-and-list-run-the-relay-as-a-launchagent-with-keepalive-install-refuses-a-folder-init-did-not-make-a-folder-a-running-relay-holds-and-a-loaded-label-then-prints-where-the-log-is-each-listing-shows-its-own-kind-of-job-only)
+- [`pardner relay push-key` stores one APNs key per environment, mode 600, in the relay's folder; a relay with one sends a bot's `ring` to Apple](#pardner-relay-push-key-stores-one-apns-key-per-environment-mode-600-in-the-relays-folder-a-relay-with-one-sends-a-bots-ring-to-apple)
 - [One daemon per instance](#one-daemon-per-instance)
 - [One daemon per chat identity: a second daemon on the same chat identity (for the relay chat, the same bot device), whatever its instance, refuses to start before it connects](#one-daemon-per-chat-identity-a-second-daemon-on-the-same-chat-identity-for-the-relay-chat-the-same-bot-device-whatever-its-instance-refuses-to-start-before-it-connects)
 - [The bot's profile: handle (`PARDNER_BOT_HANDLE`, or the host name), icon (`PARDNER_BOT_ICON`), the owner's card, account, models and effort levels, encrypted in the person's space, written at start, each new epoch and on a change (once a minute, a new card at once); a refusing relay stops nothing](#the-bots-profile-handle-pardner_bot_handle-or-the-host-name-icon-pardner_bot_icon-the-owners-card-account-models-and-effort-levels-encrypted-in-the-persons-space-written-at-start-each-new-epoch-and-on-a-change-once-a-minute-a-new-card-at-once-a-refusing-relay-stops-nothing)
@@ -140,6 +141,13 @@ The functions of this page:
 - Probe: n/a: LaunchAgent
 - Rests on:
 - By hand: Run on a Mac mini (macOS 27.2.1, 2026-11-19): install on a named instance, `listening on port <n>` in the log, a TLS 1.3 connection answered, each listing showing its own jobs, a second install refused, a `SIGTERM` restarted by launchd, uninstall
+
+## `pardner relay push-key` stores one APNs key per environment, mode 600, in the relay's folder; a relay with one sends a bot's `ring` to Apple
+
+- Test suite: `test/relay/push-keys.test.ts`, `test/relay/apns.test.ts`, `test/relay/ring.test.ts`, `test/relay/limits.test.ts`, `test/cli-relay.test.ts`
+- Probe: n/a: the relay has no SDK
+- Rests on:
+- By hand: none
 
 ## One daemon per instance
 

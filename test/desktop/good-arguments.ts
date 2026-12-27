@@ -40,6 +40,14 @@ export const GOOD: Record<string, unknown[]> = {
   "devices:inspect": [{ pairingString: "pairing" }],
   "devices:confirm-add": [{ token: "t" }],
   "devices:confirm-removal": [{ chosen: [ID], clicked: ID }],
+  "push:register": [
+    {
+      registration: { token: new Uint8Array(32), environment: "sandbox", topic: "io.example.app" },
+    },
+    {},
+  ],
+  "push:leave": [{ leaving: true }, { leaving: false }],
+  "push:read": [{ envelopes: [new Uint8Array(1)] }, { envelopes: [] }],
   "bots:set-note": [
     { bot: ID, name: "Bot", description: "d", avatar: new Uint8Array(2) },
     { bot: ID, avatar: "remove" },
@@ -103,6 +111,7 @@ export const GOOD: Record<string, unknown[]> = {
     { act: { is: "move-channel", channel: ID, section: SECTION, before: ID } },
     { act: { is: "panels", channel: ID } },
     { act: { is: "ask-beside", ask: false } },
+    { act: { is: "notify", done: false } },
   ],
   "files:fetch": [{ channel: ID, blob: ID }],
   "history:page": [{ channel: ID, root: REF }, { channel: ID }],
@@ -266,7 +275,7 @@ export const GOOD: Record<string, unknown[]> = {
   "persons:tell": [{}, { name: "Sam" }, { name: "Sam", picture: new Uint8Array([1, 2]) }],
   "panel:state": [{ face: "waiting", waiting: 2, canCreate: true }],
   "notify:show": [
-    { id: NOTICE, group: THREAD, title: "t", subtitle: "s", body: "b", buttons: "permission" },
+    { id: NOTICE, group: THREAD, title: "t", subtitle: "s", body: "b" },
     { id: DONE, group: THREAD, title: "t", subtitle: "", body: "Done" },
   ],
   "notify:remove": [{ ids: [NOTICE, DONE] }],

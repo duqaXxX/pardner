@@ -14,8 +14,10 @@ import {
   KEYS_FOLDER,
   LINK_FOLDER,
   leftBy,
+  namedDevice,
   PAIRING_FOLDER,
   PREFS_FILE,
+  PUSH_FILE,
   WHO_FILE,
   WINDOWS_FILE,
 } from "../link/path.ts";
@@ -36,7 +38,24 @@ const personFile = object({
 });
 
 /** A person's files, beside their stores' folders, in the order a removal takes them (persons design, P8). */
-const PERSON_FILES = [DRAFTS_FILE, WINDOWS_FILE, WHO_FILE];
+const PERSON_FILES = [DRAFTS_FILE, WINDOWS_FILE, WHO_FILE, PUSH_FILE];
+
+/**
+ * What `push.json` of a person's `folder` names: their device, whose push folder in the app group is theirs, or none where
+ * there is no such file or it does not read. Undefined while the file is there and cannot be read: it is not an absent one.
+ */
+export function pushDevice(
+  disk: Pick<Disk, "read">,
+  folder: string,
+): { device: string | undefined } | undefined {
+  let unread = false;
+  const device = namedDevice(folder, (path) => {
+    const marker = disk.read(path);
+    unread = marker.is === "failed" || marker.is === "protected";
+    return marker.is === "ok" ? marker.bytes : undefined;
+  });
+  return unread ? undefined : { device };
+}
 
 /** What the set asks of a person's half. */
 export interface PersonHalf {
@@ -51,6 +70,12 @@ export interface PersonHalf {
    * nothing of it writes any more, and is asked again where it rejected.
    */
   end(): Promise<void>;
+  /**
+   * Takes back what notifies this device of the person, before their removal is written down (iPhone push design 11.1):
+   * their link's push registration, on the iPhone alone. It never rejects: the person is removed whatever becomes of it.
+   * It answers what puts it back when the removal could not be written.
+   */
+  leave?(): Promise<() => void>;
   /** The app's own update, for the person's Settings; none where the app does not update itself. */
   appUpdate?(state: AppUpdate): void;
 }
@@ -60,9 +85,11 @@ export function createPersons<H extends PersonHalf>(deps: {
   disk: Pick<Disk, "list" | "read" | "writeAtomic" | "remove" | "removeTree">;
   /** The app's data folder, which is the first person's. */
   data: string;
+  /** The push folder of the app group, with a folder for each device id in it: the iPhone's alone. */
+  pushFolder?: string | undefined;
   /** Drops the first person's own settings, whose file stays for the common ones (persons design, P8, step 4). */
   forgetFirst(): Promise<void>;
-  /** Takes away every notification of a person, where a notification outlasts its app's windows (the Mac; P8, step 3). */
+  /** Takes away every notification of a person, where a notification outlasts its app's windows (P8, step 3). */
   unnotify?(person: string): Promise<void>;
   /** The list, the person in use or a removal changed: the persons' menu reads `list` again. */
   changed?(): void;
@@ -108,9 +135,10 @@ export function createPersons<H extends PersonHalf>(deps: {
   const { current: last, persons: kept, removing } = found ?? { persons: [], removing: [] };
   /** Whether the file's `removing` is still not known: it could not be read at the start, and not since. */
   let unread = found === undefined;
-  const numbers = [
-    ...new Set([...(numbered() ?? []), ...kept.filter((one) => one !== FIRST)]),
-  ].sort((a, b) => Number(a) - Number(b));
+  const folders = numbered();
+  const numbers = [...new Set([...(folders ?? []), ...kept.filter((one) => one !== FIRST)])].sort(
+    (a, b) => Number(a) - Number(b),
+  );
   const own = disk.list(data);
   // The data folder is a person once it holds a person's stores, while it is the only one, or once the file has named it. A
   // listing that fails says nothing of what it holds, and takes no one out of the list.
@@ -131,6 +159,8 @@ export function createPersons<H extends PersonHalf>(deps: {
   /** Whether every person's link has been started, the ones after the person in use included. */
   let linking = false;
   let asked = 0;
+  /** The switches and adds asked: `asked` orders the switches alone. */
+  let choices = 0;
   let stopped = false;
   let quitting = false;
   let update: AppUpdate | undefined;
@@ -218,12 +248,22 @@ export function createPersons<H extends PersonHalf>(deps: {
     deps.changed?.();
   }
 
-  /** Step 4 of a removal: what is a person's in their folder, then the folder, or for the first person their own settings. */
+  /**
+   * Step 4 of a removal: their device's folder in the app group, what is a person's in their folder, then that folder, or for
+   * the first person their own settings.
+   */
   async function erase(person: string): Promise<void> {
     const folder = folderOf(person);
     const done = (answer: { is: string }): void => {
       if (answer.is === "failed") throw new Error(`person ${person}: a file could not be deleted`);
     };
+    // Before `push.json` goes, which names that folder (iPhone push design 11.1).
+    if (deps.pushFolder !== undefined) {
+      const marked = pushDevice(disk, folder);
+      // A file that cannot be read is not an absent one: nothing of theirs goes until it reads.
+      if (marked === undefined) throw new Error(`person ${person}: a file could not be read`);
+      if (marked.device !== undefined) done(disk.removeTree(join(deps.pushFolder, marked.device)));
+    }
     for (const name of [KEYS_FOLDER, PAIRING_FOLDER, LINK_FOLDER])
       done(disk.removeTree(join(folder, name)));
     for (const name of PERSON_FILES) done(disk.remove(join(folder, name)));
@@ -278,8 +318,14 @@ export function createPersons<H extends PersonHalf>(deps: {
       removing.includes(person) ? undefined : halves.get(person),
     /** How many persons there are, those being removed left out. */
     size: (): number => staying().length,
+    /** The halves of the persons who may be switched to. */
+    staying: (): H[] => staying().map((one) => halves.get(one) as H),
     /** Whether the person in use stays: a recovery key is on their screen to be written down. */
     held,
+    /** How many switches and adds were asked so far: one that moved says that a person was chosen meanwhile. */
+    chosen: (): number => choices,
+    /** Whether the persons' folders could be listed at the start: else a person of the app may be in none of `all()`. */
+    whole: folders !== undefined,
     /**
      * Every person the menu lists, by number: those with a half, and those whose removal is not finished. `removing` marks one
      * that was left unfinished, never one that is running.
@@ -331,6 +377,7 @@ export function createPersons<H extends PersonHalf>(deps: {
      * place of resolves once it has been.
      */
     switchTo(person: string): Promise<void> {
+      choices++;
       const turn = ++asked;
       let taken = true;
       lastSwitch = inTurn(async () => {
@@ -345,6 +392,7 @@ export function createPersons<H extends PersonHalf>(deps: {
      * taken twice, and answers whether it made one.
      */
     add(): Promise<boolean> {
+      choices++;
       return inTurn(async () => {
         // First, so that the number is past those of the removals the file holds.
         readable();
@@ -380,10 +428,13 @@ export function createPersons<H extends PersonHalf>(deps: {
           if (current === person) return;
         }
         if (!left) {
+          // First, while their link still runs: nothing reaches this device once they are gone.
+          const stay = await halves.get(person)?.leave?.();
           // Written before anything of theirs ends, so that a cut is finished at the next start.
           removing.push(person);
           if (!write(true)) {
             removing.splice(removing.indexOf(person), 1);
+            stay?.();
             throw new Error(`person ${person}: the removal could not be written down`);
           }
         }

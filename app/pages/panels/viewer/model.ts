@@ -4,8 +4,8 @@
  * pairing. Names, paths and a bot's sentences are another device's text.
  */
 
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
 import { byteSize, showsFiles, titledImages } from "../../shared/files/rules.ts";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { type Hex, refKey } from "../../shared/reading/ids.ts";
 import type { FileInfo } from "../../shared/reading/message.ts";
 import {

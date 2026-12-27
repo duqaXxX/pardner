@@ -20,12 +20,9 @@ import { StorageFailed } from "../../src/relay/round.ts";
 import { SealsFile } from "../../src/relay/seals-file.ts";
 import { start } from "../../src/relay/start.ts";
 import { tempDirSync } from "../support/temp.ts";
-import { fakeSeam, makeRelayDir, openAppending, platform, track } from "./support.ts";
+import { DARWIN, fakeSeam, makeRelayDir, openAppending, platform, track } from "./support.ts";
 import { channelled, fill, keyed, person, signedBy } from "./world.ts";
 
-const DARWIN = {
-  skip: process.platform === "darwin" ? false : "the directory lock is the macOS mechanism",
-};
 const noExec: Exec = () => {};
 
 function deps(over: Parameters<typeof fakeSeam>[0] = {}, exec: Exec = noExec) {

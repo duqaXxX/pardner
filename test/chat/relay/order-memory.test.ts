@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import { Order } from "../../../src/chat/relay/order.ts";
 
 const order = () =>
@@ -74,4 +75,43 @@ test("a thread a reply wrote in keeps its tail, which overtaken reads, until its
   assert.equal(tracker.overtaken(ref, a), true);
   tracker.forget(ref);
   assert.equal(tracker.size, 0);
+});
+
+test("another sender's mark of a work's end takes no thread's tail: it draws no row", () => {
+  const thread = referenceOf("ab".repeat(48));
+  assert.ok(thread);
+  for (const [content, taken] of [
+    [{ say: "turn-end", markdown: "", done: { durationMs: 4000 } }, false],
+    [{ say: "turn-end", markdown: "4s" }, true],
+    // The app draws another sender's turn-end with no mark, whatever its text.
+    [{ say: "turn-end", markdown: "" }, true],
+    [{ say: "turn-end", markdown: "", done: true }, true],
+  ] as const) {
+    const tracker = new Order({
+      self: new Uint8Array(32),
+      open: () => JSON.stringify(content),
+      dropped: () => false,
+    });
+    const at = { channel: "aa".repeat(32), thread: "ab".repeat(48) };
+    const own = {};
+    const mine = Uint8Array.from([1]);
+    tracker.queued(at, mine, own);
+    tracker.take({
+      do: "message",
+      message: { header: { name: mine, sender: new Uint8Array(32), kind: 1 } },
+    } as never);
+    tracker.take({
+      do: "message",
+      message: {
+        header: {
+          name: Uint8Array.from([2]),
+          sender: new Uint8Array(32).fill(9),
+          channel: new Uint8Array(32).fill(0xaa),
+          thread,
+          kind: 1,
+        },
+      },
+    } as never);
+    assert.equal(tracker.last(at, own), !taken, JSON.stringify(content));
+  }
 });

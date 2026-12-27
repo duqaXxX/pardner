@@ -22,7 +22,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { bytesEqual, decode, Writer } from "../protocol/bytes.ts";
+import { bytesEqual, decode, noBytes, Writer } from "../protocol/bytes.ts";
 import { readTombstone, type Tombstone, writeTombstone } from "../protocol/deletion.ts";
 import { signedId } from "../protocol/ids.ts";
 import { ITEM } from "../protocol/kinds.ts";
@@ -49,7 +49,6 @@ export class DirectoryChanged extends Error {}
 const TAIL = 64;
 /** The most one read or one write of a scan or a rewrite covers (bar one record): no call depends on the size of the file. */
 export const PIECE = 4 * 1024 * 1024;
-const NONE = new Uint8Array(0);
 
 /** The header of the journal or of the seals file: `L(text)`, a length byte and ASCII, then the relay's key id. */
 export function fileHeader(file: "journal" | "seals", relay: Bytes): Bytes {
@@ -111,8 +110,8 @@ export class Chunk {
 /** An erased item, as it is read whether its bytes are still in the file or not. */
 const erased = (tombstone: Tombstone): Item => ({
   kind: ITEM.tombstone,
-  signed: NONE,
-  sig: NONE,
+  signed: noBytes(),
+  sig: noBytes(),
   tombstone,
 });
 
@@ -391,7 +390,7 @@ export class Journal {
    * file to what was written). A window ends with a record, so a short read means the file is not what the relay wrote.
    */
   *scan(positions: readonly number[], piece = PIECE): Generator<{ placed: Placed; item: Item }> {
-    let window = { start: 0, bytes: NONE as Uint8Array };
+    let window = { start: 0, bytes: noBytes() as Uint8Array };
     for (const [i, position] of positions.entries()) {
       const placed = this.placed.at(position) as Placed;
       const { offset, length } = placed;
@@ -460,7 +459,11 @@ export class Journal {
    */
   async #copy(dir: string, lock: number, goesOn: () => boolean, piece: number): Promise<boolean> {
     const tombstones = new Map(this.#erasing);
-    const made: Made = { length: 0, tail: NONE, offsets: new Float64Array(this.placed.length + 1) };
+    const made: Made = {
+      length: 0,
+      tail: noBytes(),
+      offsets: new Float64Array(this.placed.length + 1),
+    };
     const fd = openCopy(this.#rounds, dir, "journal");
     try {
       let done = 0;
@@ -516,7 +519,7 @@ export class Journal {
     // journal of many tombstones is not read once per run; `at` only moves forward, so a window is
     // never needed again once passed. A run fills the chunk to a piece and no more.
     const last = this.placed.startOf(end);
-    let window = { start: 0, bytes: NONE as Uint8Array };
+    let window = { start: 0, bytes: noBytes() as Uint8Array };
     const copy = function* (this: Journal, from: number, to: number) {
       for (let at = from; at < to; ) {
         if (chunk.full(1)) yield take();

@@ -27,6 +27,7 @@ import { agentLogPath } from "../../../src/host/service/launch-agent.ts";
 import { Launchd, logPath, plistFor } from "../../../src/host/service/launchd.ts";
 import { RELAY, RelayLaunchd, relayPlistFor } from "../../../src/host/service/relay.ts";
 import type { InstanceListing, Report, Run } from "../../../src/host/service/seam.ts";
+import { MODES } from "../../support/files.ts";
 import { type Call, recordingRun, home as temporaryHome } from "../../support/launch-agent.ts";
 
 const UID = 501;
@@ -41,8 +42,6 @@ const RELAY_PROGRAM = {
   entry: "/Us" + "ers/alice/lib/node_modules/pardner/dist/relay/main.js",
 };
 const NONE = "PID\tStatus\tLabel\n";
-// Folder modes, and root ignores them: not on Windows, nor as root.
-const POSIX = { skip: process.platform === "win32" || process.getuid?.() === 0 };
 
 interface Kind {
   name: string;
@@ -184,7 +183,7 @@ for (const kind of KINDS) {
 
   test(
     named("a folder it cannot write leaves the earlier file, and nothing is asked of it"),
-    POSIX,
+    MODES,
     (t) => {
       const h = home(t, kind);
       writeFileSync(h.plist, "earlier");
@@ -335,7 +334,7 @@ for (const kind of KINDS) {
 
   for (const target of ["dotfile", "missing"]) {
     for (const failing of ["plutil -lint", BOOTSTRAP]) {
-      test(named(`a link to ${target} comes back after ${failing} fails`), POSIX, (t) => {
+      test(named(`a link to ${target} comes back after ${failing} fails`), MODES, (t) => {
         const h = home(t, kind);
         writeFileSync(join(h.agents, "dotfile"), "linked to");
         symlinkSync(target, h.plist);
@@ -347,7 +346,7 @@ for (const kind of KINDS) {
     }
   }
 
-  test(named("a success replaces a link by a file and leaves what it named"), POSIX, (t) => {
+  test(named("a success replaces a link by a file and leaves what it named"), MODES, (t) => {
     const h = home(t, kind);
     writeFileSync(join(h.agents, "dotfile"), "linked to");
     symlinkSync("dotfile", h.plist);
@@ -430,7 +429,7 @@ for (const kind of KINDS) {
     );
   }
 
-  test(named("a put-back that fails says where the earlier file is kept"), POSIX, (t) => {
+  test(named("a put-back that fails says where the earlier file is kept"), MODES, (t) => {
     const h = home(t, kind);
     writeFileSync(h.plist, "earlier");
     const run = fake({ fail: [BOOTSTRAP], on: { [BOOTSTRAP]: () => chmodSync(h.agents, 0o500) } });
@@ -445,7 +444,7 @@ for (const kind of KINDS) {
     assert.equal(readFileSync(h.earlier, "utf8"), "earlier");
   });
 
-  test(named("a new file that cannot be removed is named after launchctl's words"), POSIX, (t) => {
+  test(named("a new file that cannot be removed is named after launchctl's words"), MODES, (t) => {
     const h = home(t, kind);
     const run = fake({ fail: [BOOTSTRAP], on: { [BOOTSTRAP]: () => chmodSync(h.agents, 0o500) } });
     const report = kind.install(h.path, run);
@@ -456,7 +455,7 @@ for (const kind of KINDS) {
 
   test(
     named("an earlier file that cannot be removed keeps the success and is named"),
-    POSIX,
+    MODES,
     (t) => {
       const h = home(t, kind);
       writeFileSync(h.plist, "earlier");
@@ -527,7 +526,7 @@ for (const kind of KINDS) {
     ["LaunchAgents", ["Library", "LaunchAgents"]],
     ["Library", ["Library"]],
   ] as const) {
-    test(named(`a ${what} folder that cannot be read is the listing's failure`), POSIX, (t) => {
+    test(named(`a ${what} folder that cannot be read is the listing's failure`), MODES, (t) => {
       const h = home(t, kind);
       chmodSync(join(h.path, ...folder), 0o000);
       const listing = kind.instances(h.path, fake());

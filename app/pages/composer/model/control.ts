@@ -3,8 +3,8 @@
  * row and of a board row, and the session settings. The prompt carries `control`, which the bot ignores in a thread and no device draws, so it
  * leaves no row but a failed one. The send is the page's `channels:send` with no draft: there is nothing for the store to hold.
  */
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import type { Outgoing } from "../../../composer-rules.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
 import { shownBot } from "../../shared/reading/naming.ts";
 import {

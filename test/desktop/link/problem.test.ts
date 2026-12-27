@@ -25,6 +25,7 @@ import { StoreBusy, StoreError } from "../../../app/link/store-disk.ts";
 import { RenamedOnly } from "../../../src/platform-js/key-files.ts";
 import { KeyStoreFault } from "../../../src/platform-js/key-store.ts";
 import { testHost } from "../../support/link-host.ts";
+import { freePort } from "../../support/tcp.ts";
 
 const HOST = testHost();
 
@@ -36,16 +37,6 @@ const failureOf = (act: () => unknown): unknown => {
   }
   return assert.fail("nothing was thrown");
 };
-
-/** A port of this machine nothing listens on. */
-async function closedPort(): Promise<number> {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, "close");
-  return port;
-}
 
 async function refusedBy(options: NetConnectOpts): Promise<unknown> {
   const socket = connect(options);
@@ -90,7 +81,7 @@ test("every error reads as a clause", async () => {
     new PairingStateRefused("the pairing state would not read back: no relay"),
     new LinkStoreMismatch("the link's store belongs to other keys or another relay"),
     new RenamedOnly(),
-    await refusedBy({ host: "127.0.0.1", port: await closedPort() }),
+    await refusedBy({ host: "127.0.0.1", port: await freePort() }),
     await tlsFailure(),
     missing(),
     new TypeError("x is not a function"),
@@ -141,7 +132,7 @@ test("the sentences are the frozen app's", () => {
 });
 
 test("a network error says what the connection met, never an address", async () => {
-  const port = await closedPort();
+  const port = await freePort();
   const refused = "the connection failed (connection refused)";
   assert.equal(reason(HOST, await refusedBy({ host: "127.0.0.1", port })), refused);
   // Two addresses of one name, both refused: Node gives one `AggregateError` of the two.

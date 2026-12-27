@@ -372,6 +372,7 @@ test("a start blocked by an install keeps the mark, and the thread says so", asy
   assert.equal(world.shown(stopped.ref).at(-1), texts.RESTARTING);
   assert.deepEqual(mark(world, stopped.ref)?.prompts, [stopped.cut]);
   assert.deepEqual(handled(world), []);
+  assert.equal(ends(world).length, 1, "the cut work has not ended");
 });
 
 test("/stop drops a prompt on its way, and says the work will not be resumed", async (t) => {
@@ -557,6 +558,7 @@ test("when plan cannot be put back, nothing is sent and the thread says both", a
   assert.equal(mark(world, stopped.ref), null);
   assert.deepEqual(world.shown(stopped.ref).slice(before), [PLAN_OFF, texts.NOT_RESUMED]);
   assert.deepEqual(handled(world), [[[stopped.cut], false]]);
+  assert.equal(ends(world).length, 1, "a resume that sent nothing ends no work");
 });
 
 test("a process lost between the plan switch and the send: nothing is sent, and one line", async (t) => {
@@ -675,6 +677,7 @@ test("a resumed turn the login failed with nothing done keeps its mark, at each 
     assert.deepEqual(mark(world, stopped.ref), kept, `start ${start}`);
     assert.deepEqual(handled(world).at(-1), [[stopped.cut], false], `start ${start}`);
     assert.equal(handled(world).length, start);
+    assert.equal(ends(world).length, 1, `start ${start}: the work goes on at the next one`);
     const said = world.shown(stopped.ref).slice(before).join("\n");
     assert.ok(said.includes("signin"), `the thread says how to log in: ${said}`);
     world.sessions.markCut();
@@ -691,6 +694,7 @@ test("a resumed turn the login failed with nothing done keeps its mark, at each 
   await world.says("go on", stopped.ref.thread);
   await world.settle();
   assert.equal(mark(world, stopped.ref), null);
+  assert.equal(ends(world).length, 2);
 });
 
 test("any other failed turn leaves no mark, so that none is resumed in a loop", async (t) => {
@@ -871,6 +875,58 @@ test("work given up while the failed turn's end is drawn is not given back", asy
     await world.settle();
     assert.equal(mark(world, stopped.ref), null, word);
   }
+});
+
+const ends = (world: MessagesWorld) => world.chat.calls("workEnded");
+
+test("work a restart takes up is told ended once, when the resumed turn ends, after the answer", async (t) => {
+  const agent = new PlainAgent();
+  const stopped = await cut(t, agent);
+  assert.equal(ends(stopped.first).length, 1, "the first prompt's end, none for the cut one");
+  const world = await stopped.start();
+  agent.next(say("Done."));
+  const before = world.chat.calls().length;
+  await caughtUp(world);
+  await until("told", () => ends(world).length === 2);
+  const calls = world.chat
+    .calls()
+    .slice(before)
+    .map((call) => call.call);
+  assert.ok(calls.indexOf("handled") < calls.indexOf("workEnded"), calls.join());
+});
+
+test("a resume that is refused tells no end", async (t) => {
+  for (const reason of ["no-device", "removed-device", "deleted"] as const) {
+    const agent = new PlainAgent();
+    const stopped = await cut(t, agent);
+    const world = await stopped.start();
+    stopped.first.chat.refusesResume = reason;
+    await caughtUp(world);
+    assert.equal(ends(world).length, 1, reason);
+  }
+});
+
+test("a restart drain that drops the resume prompt tells no end", async (t) => {
+  const agent = new PlainAgent();
+  const stopped = await cut(t, agent);
+  const world = await stopped.start();
+  const gate = new AsyncEvent();
+  t.after(() => gate.set());
+  const start = agent.start.bind(agent);
+  agent.start = async (options, requests) => {
+    await gate.wait();
+    return start(options, requests);
+  };
+  await world.inbound.caughtUp?.();
+  await world.settle();
+  const drained = world.sessions.drain(new AbortController().signal);
+  await world.settle();
+  gate.set();
+  await world.settle();
+  await world.clock.advance(60);
+  await drained;
+  await world.settle();
+  assert.equal(ends(world).length, 1);
 });
 
 test("what every thread did is told once the read-back is whole, so that a restart writes what changed", async (t) => {

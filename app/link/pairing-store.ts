@@ -12,7 +12,7 @@ import type { Bytes } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
 import type { PendingCard } from "../host-interface.ts";
 import { defined } from "../same-value.ts";
-import { join } from "./path.ts";
+import { isId, join } from "./path.ts";
 import {
   bytesOfHex,
   jsonObject,
@@ -149,8 +149,6 @@ const FIELDS = [
 /** The most a stored avatar holds; a larger file is no avatar of ours and is not read whole. */
 const AVATAR_LIMIT = 1 << 20;
 const CARDS_VERSION = 1;
-const isId = (name: string) => /^[0-9a-f]{64}$/.test(name);
-
 /** The file's text for a state, whole: `write` reads it back before it is kept. */
 export function encodePairing(state: PairingState): string {
   const { bots, ...rest } = state;

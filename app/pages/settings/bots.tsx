@@ -4,10 +4,10 @@
  * Until the device list is read, the bots whose profile the channels carry, with nothing to press.
  */
 import { useSyncExternalStore } from "react";
+import { shownInProse } from "../../../src/notification/marks.ts";
 import type { DeviceRow, DevicesState } from "../../host-interface.ts";
 import { Button } from "../shared/components/button.tsx";
 import { WithCommand } from "../shared/components/with-command.tsx";
-import { shownInProse } from "../shared/markdown/marks.ts";
 import { useNow } from "../shared/now.ts";
 import { activeBots, botLight, type Presence } from "../shared/presence.ts";
 import { apiBots, windows } from "../shared/reading/derived.ts";

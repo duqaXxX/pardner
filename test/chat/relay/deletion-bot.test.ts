@@ -14,7 +14,7 @@ import { KIND_DELETION } from "../../../src/protocol/outbox.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { fill, signedDeletion } from "../../relay/world.ts";
-import { botOn, hex, incarnation, rig, type Submit } from "./relay-rig.ts";
+import { botOn, heldDecisions, hex, incarnation, rig, type Submit } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 const line = (markdown = "x") => JSON.stringify({ say: "say", markdown });
@@ -64,34 +64,6 @@ function holding() {
     async (kind, signed, sig) =>
       hold.on && kind === 4 ? undefined : real(kind, signed, sig);
   return { hold, submit };
-}
-
-/**
- * Holds, until `release`, the end of every write of the store that records a decision of the reader's:
- * a hand-on waits behind such a write. The write itself lands, and the reading, whose writes record no
- * decision, goes on, so a test reads a deletion while the hand-on waits, however long that takes.
- */
-function heldDecisions(b: ReturnType<typeof botOn>) {
-  let release = () => {};
-  const released = new Promise<void>((resolve) => (release = resolve));
-  let count = 0;
-  const change = b.store.change.bind(b.store);
-  b.store.change = (edit) => {
-    let decides = false;
-    const written = change((saved, lists) =>
-      edit(saved, {
-        append: (kept) => lists.append(kept),
-        decide: (changes) => {
-          decides ||= changes.size > 0;
-          lists.decide(changes);
-        },
-      }),
-    );
-    if (!decides) return written;
-    count++;
-    return Promise.all([written, released]).then(() => {});
-  };
-  return { release, count: () => count };
 }
 
 /** alice's prompt, handed to the core: the thread it opens. */
@@ -189,7 +161,13 @@ test(
         true,
       );
       await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
-      assert.equal(b.queued().length, 1, "answered 12, it stays, and the item after it is sent");
+      // The relay holds it before the bot has read it back, which is what takes it out of the queue
+      await b.until(() => b.queued().length === 1);
+      assert.deepEqual(
+        b.queued().map((item) => hex(item.name)),
+        [hex(late)],
+        "answered 12, it stays, and the item after it is sent",
+      );
       assert.deepEqual([...b.store.saved.faults], [], "and the channel is not stopped");
       await erase(r, 9, [root]);
       await b.until(() => b.queued().length === 0);

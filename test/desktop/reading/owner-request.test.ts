@@ -1,13 +1,13 @@
 /** A request of the bot's as the cards read it: by type, from the body the bot wrote. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ownerRequest } from "../../../app/pages/shared/reading/derived.ts";
 import { readMessage } from "../../../app/pages/shared/reading/message.ts";
 import {
   indented,
   type OwnerRequest,
-  ownerRequestOf,
   readOwnerRequest,
-} from "../../../app/pages/shared/reading/owner-request.ts";
+} from "../../../src/notification/owner-request.ts";
 import { hexOf, messageView } from "./fixtures.ts";
 
 const request = (fields: unknown): OwnerRequest | undefined =>
@@ -27,6 +27,7 @@ test("the request's fields are read by type", () => {
     is: "permission",
     toolName: "Edit",
     input: '{\n  "n" : 1,\n  "path" : "a/b"\n}',
+    subject: null,
     description: "Edit a file",
   });
   const question = request({
@@ -149,10 +150,49 @@ test("a permission's input is indented JSON with its keys sorted, nested and emp
     is: "permission",
     toolName: "T",
     input: "{\n\n}",
+    subject: null,
     title: "t",
     description: "d",
     plan: "p",
   });
+});
+
+test("a permission's subject is the one the bot named; a message with no field is read as before it named one", () => {
+  const subject = (input: object, field: object = {}) => {
+    const read = request({ type: "permission", toolName: "T", input, ...field });
+    assert.ok(read?.is === "permission");
+    return read.subject;
+  };
+  const named = { key: "line", is: "command", quiet: ["summary"] };
+  assert.deepEqual(subject({ line: "ls", command: "no" }, { subject: named }), named);
+  // The bot said none, so no key is read here.
+  assert.equal(subject({ command: "ls" }, { subject: null }), null);
+  // An input that holds no text under the named key has no subject.
+  assert.equal(subject({ line: 1 }, { subject: named }), null);
+  assert.equal(subject({}, { subject: named }), null);
+  // A field that does not read names nothing, and is no older message.
+  for (const broken of [
+    "command",
+    {},
+    { key: "command", is: "url", quiet: [] },
+    { key: 1, is: "file", quiet: [] },
+    { key: "command", is: "command", quiet: "description" },
+    { key: "command", is: "command", quiet: [1] },
+    { key: "command", is: "command" },
+  ])
+    assert.equal(subject({ command: "ls" }, { subject: broken }), null, JSON.stringify(broken));
+  // An older bot: `command`, else `file_path`, and nothing else.
+  assert.deepEqual(subject({ command: "ls", file_path: "a" }), {
+    key: "command",
+    is: "command",
+    quiet: ["description", "timeout"],
+  });
+  assert.deepEqual(subject({ command: 1, file_path: "a" }), {
+    key: "file_path",
+    is: "file",
+    quiet: ["offset", "limit"],
+  });
+  assert.equal(subject({ notebook_path: "n" }), null);
 });
 
 /**
@@ -338,10 +378,10 @@ test("a message exposes its request", () => {
   };
   const message = readMessage(messageView({ kind: 9, text: body, re: [5, 6] }));
   assert.ok(message);
-  assert.deepEqual(ownerRequestOf(message), { is: "shell", command: "ls", folder: "." });
+  assert.deepEqual(ownerRequest(message), { is: "shell", command: "ls", folder: "." });
   const prompt = readMessage(messageView({ kind: 2, text: { text: "go" } }));
   assert.ok(prompt);
-  assert.equal(ownerRequestOf(prompt), undefined);
+  assert.equal(ownerRequest(prompt), undefined);
   const hold = readOwnerRequest(
     JSON.stringify({
       title: "x",

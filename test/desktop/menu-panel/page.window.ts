@@ -914,7 +914,8 @@ test("the panel's box names a bot with no valid login", async () => {
 // MARK: what the menu bar item is told
 
 test("the menu bar item is told the face, the count and whether a channel can be made, once for each change", async () => {
-  await load();
+  // The settings as the main process answers them, with the master switch the panel tells it.
+  await load({ prefs: { ...PREFS, notifications: false } as never });
   await tell(page, arrived);
   await frames(page);
   assert.deepEqual(await states(), [], "nothing before the gate is known");
@@ -924,19 +925,19 @@ test("the menu bar item is told the face, the count and whether a channel can be
     assert.deepEqual((await states()).at(-1), state);
   };
   await page.emit("link:phase", { is: "unpaired" });
-  await told({ face: "offline", waiting: 0, canCreate: false });
+  await told({ face: "offline", waiting: 0, canCreate: false, notifications: false });
   await page.emit("link:phase", { is: "paired" });
-  await told({ face: "idle", waiting: 0, canCreate: false });
+  await told({ face: "idle", waiting: 0, canCreate: false, notifications: false });
   await page.emit("link:devices", devices());
-  await told({ face: "idle", waiting: 0, canCreate: true });
+  await told({ face: "idle", waiting: 0, canCreate: true, notifications: false });
   const deck = new Deck();
   const root = deck.prompt("write the docs", ONE, 0);
   deck.start(root, ONE, 1);
   await deliver(deck);
-  await told({ face: "working", waiting: 0, canCreate: true });
+  await told({ face: "working", waiting: 0, canCreate: true, notifications: false });
   deck.waiting("fix the build", bash("ls"), ONE, 2, 5);
   await deliver(deck);
-  await told({ face: "waiting", waiting: 1, canCreate: true });
+  await told({ face: "waiting", waiting: 1, canCreate: true, notifications: false });
 
   const count = (await states()).length;
   deck.line({ id: "x", title: "Read", status: "in_progress" }, root, ONE, 6);
@@ -953,11 +954,11 @@ test("the menu bar item is told the face, the count and whether a channel can be
   assert.equal(await page.text(".pd-panel-header span"), "");
   assert.equal(await exists(".pd-panel-header .pd-spinner"), true);
   await tell(page, arrived);
-  await told({ face: "waiting", waiting: 2, canCreate: true });
+  await told({ face: "waiting", waiting: 2, canCreate: true, notifications: false });
   assert.equal(await exists(".pd-panel-header .pd-spinner"), false);
 
   await page.emit("link:light", "unreached");
-  await told({ face: "offline", waiting: 0, canCreate: true });
+  await told({ face: "offline", waiting: 0, canCreate: true, notifications: false });
 });
 
 // MARK: notifications
@@ -968,8 +969,7 @@ const NOTES: Fixtures = {
   removeNotifications: undefined,
   deliveredNotifications: [],
 };
-const raised = async () =>
-  (await calls(page, "showNotification")) as { id: string; buttons?: string }[];
+const raised = async () => (await calls(page, "showNotification")) as { body: string }[];
 /** The paired page with its start set read, so that what comes next is live. */
 const listening = async (fixtures: Fixtures) => {
   await paired(new Deck(), fixtures);
@@ -977,25 +977,15 @@ const listening = async (fixtures: Fixtures) => {
   await frames(page);
 };
 
-test("a request that reaches the hidden page is raised, and a press the main process sends answers it", async () => {
+test("a request that reaches the hidden page is raised", async () => {
   await listening(NOTES);
   await deliver(waiting(bash("ls")));
   await page.until("true");
   await frames(page);
-  const [note, ...more] = await raised();
-  assert.equal(more.length, 0);
-  assert.equal(note?.buttons, "permission");
-
-  const from = await mark();
-  await page.emit("notify:press", { id: note?.id as string, button: "second" });
-  await page.until(`document.querySelector(${literal(ANSWERS)}).disabled`);
-  const done = await asked(from);
   assert.deepEqual(
-    done.map(([method]) => method),
-    ["send"],
-    "nothing is shown or opened",
+    (await raised()).map(({ body }) => body),
+    ["Bash ls"],
   );
-  assert.deepEqual(message(done).answer, { type: "permission", allow: false });
 });
 
 test("with the switch off, and until the settings are read, nothing is raised", async () => {
@@ -1018,8 +1008,8 @@ test("with the switch off, and until the settings are read, nothing is raised", 
   await page.until("true");
   await frames(page);
   assert.deepEqual(
-    (await raised()).map(({ buttons }) => buttons),
-    ["shell"],
+    (await raised()).map(({ body }) => body),
+    ["make deploy"],
   );
 });
 

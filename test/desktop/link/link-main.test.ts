@@ -4,9 +4,10 @@
  * stores are open, the faults of a store that does not open, and the stop.
  */
 import assert from "node:assert/strict";
-import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { decode, encode } from "../../../app/codec.ts";
 import {
   type Channel,
   type LinkChannel,
@@ -23,7 +24,8 @@ import { fakeAddon } from "../../support/fake-enclave.ts";
 import { testHost } from "../../support/link-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { GOOD } from "../good-arguments.ts";
-import { until } from "./driver-rig.ts";
+import { fill, until } from "./driver-rig.ts";
+import { stored } from "./pairing-rig.ts";
 
 const CHANNELS = (Object.keys(REQUESTS) as Channel[]).filter(
   (channel): channel is LinkChannel => REQUESTS[channel].to === "link",
@@ -62,7 +64,8 @@ function served(t: TestContext, addon: () => Addon = () => fakeAddon()) {
   t.mock.method(console, "error", (...line: unknown[]) => printed.push(line));
   const data = join(tempDirSync("pardner-test-link-main-"), "data");
   const port = new FakePort();
-  serveLink({ ...nodeServices(addon), port: nodeLinkPort(port) });
+  // The codec as the phone's entry gives it: the Mac's link, with no push folder, makes no use of it.
+  serveLink({ ...nodeServices(addon), port: nodeLinkPort(port) }, { encode, decode });
   const init: ToLink = { is: "init", data, set: "dev", ownName: "mini" };
   const call = (id: number, channel: LinkChannel, window = 3) =>
     port.say({ is: "call", id, channel, window, argument: GOOD[channel]?.[0] });
@@ -119,8 +122,9 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
   port.say(init);
   for (const [index, channel] of CHANNELS.entries()) call(index + 1, channel);
   await until(() => port.answers().length === CHANNELS.length);
-  // The 41 of the design's 3.1, `link:sync` (3.3), the iPhone's `pairing:read-code` and the two of a bot's card.
-  assert.equal(CHANNELS.length, 45);
+  // The 41 of the design's 3.1, `link:sync` (3.3), the iPhone's `pairing:read-code`, the two of a bot's card and its three
+  // of the notifications.
+  assert.equal(CHANNELS.length, 48);
   const answered = Object.fromEntries(
     port.answers().map((a) => [CHANNELS[(a as { id: number }).id - 1], a]),
   );
@@ -151,6 +155,10 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
     "bots:set-note": "not-ready",
     "bots:set-card": "not-ready",
     "bots:card-settled": "not-ready",
+    // The Mac registers nothing, and has nothing to take back.
+    "push:register": undefined,
+    "push:leave": "left",
+    "push:read": [null],
     "pairing:recover": { refused: "relayKey" },
     "pairing:answer-devices": false,
     "pairing:answer-new-key": { refused: "notReady" },
@@ -279,5 +287,27 @@ test("a Mac with no Secure Enclave is told so and pairs nothing", async (t) => {
       advice: "Pardner cannot pair this computer: this Mac has no Secure Enclave.",
     },
   ]);
+  await stop(port);
+});
+
+test("init's push folder is the link's: pairing again removes this device's folder there", async (t) => {
+  const { port, data, init, call } = served(t);
+  const pushFolder = join(dirname(data), "group");
+  const device = fill(9);
+  const mine = join(pushFolder, Buffer.from(device).toString("hex"));
+  mkdirSync(mine, { recursive: true });
+  // A pairing whose keys are gone, which offers `Pair again`.
+  const stores = openStores(data, testHost());
+  stores.pairing.write(stored("paired", { device }));
+  stores.close();
+  writeFileSync(
+    join(data, "push.json"),
+    JSON.stringify({ version: 1, device: Buffer.from(device).toString("hex") }),
+  );
+  port.say({ ...init, pushFolder } as ToLink);
+  await until(() => port.has("ready"));
+  call(1, "pairing:pair-again");
+  await until(() => port.answers().length === 1);
+  assert.equal(existsSync(mine), false);
   await stop(port);
 });

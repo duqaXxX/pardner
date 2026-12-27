@@ -15,6 +15,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { shown } from "../../../../src/notification/marks.ts";
 import { isPicture, referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
 import { Button } from "../../shared/components/button.tsx";
@@ -34,7 +35,6 @@ import {
   Video,
   Warning,
 } from "../../shared/icons.tsx";
-import { shown } from "../../shared/markdown/marks.ts";
 import { availabilityOf, disabledLine } from "../model/availability.ts";
 import { envOf, isPicking, matches, mentionOff } from "../model/bots.ts";
 import { UNSENT_NOTICE } from "../model/notice.ts";

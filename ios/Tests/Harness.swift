@@ -12,7 +12,7 @@ final class Harness {
     let mainFaults = Recorder<Bool>()
     let paths = FakePaths()
 
-    init(enclave: (any EnclaveBackend)? = nil, flush: DiskFlush? = nil, scripts: ShellScripts? = nil, system: (any PhoneSystem)? = nil, scans: Bool = false) throws {
+    init(enclave: (any EnclaveBackend)? = nil, flush: DiskFlush? = nil, scripts: ShellScripts? = nil, system: (any PhoneSystem)? = nil, scans: Bool = false, push: PushInfo? = nil) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pardner-ios-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         dir = folder.resolvingSymlinksInPath().path
@@ -25,7 +25,7 @@ final class Harness {
         let mainFaults = mainFaults
         seams.mainFault = { mainFaults.append(true) }
         seams.paths = paths
-        let info = AppInfo(data: dir, set: "dev", version: "1.2.3", build: "7", deviceName: "iPhone", scans: scans)
+        let info = AppInfo(data: dir, set: "dev", version: "1.2.3", build: "7", deviceName: "iPhone", scans: scans, push: push)
         shell = Shell(info: info, scripts: scripts, seams: seams)
         shell.start()
     }

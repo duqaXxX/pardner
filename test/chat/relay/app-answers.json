@@ -11,7 +11,12 @@
         },
         "title": "Allow Edit of docs/setup.md?",
         "description": null,
-        "plan": null
+        "plan": null,
+        "subject": {
+          "key": "file_path",
+          "is": "file",
+          "quiet": ["offset", "limit"]
+        }
       },
       "answer": {
         "type": "permission",
@@ -28,7 +33,12 @@
         },
         "title": null,
         "description": null,
-        "plan": null
+        "plan": null,
+        "subject": {
+          "key": "file_path",
+          "is": "file",
+          "quiet": ["offset", "limit"]
+        }
       },
       "answer": {
         "type": "permission",

@@ -3,6 +3,7 @@
  * the owner's next prompt (step D2 design, 3.1 and 3.2; step E1 design, 3.1 and 3.2), and the account's usage line.
  */
 import { MAX_COST } from "../../../../src/protocol/bot-state.ts";
+import { titleSaid } from "../../../../src/protocol/fields.ts";
 import { formatFixed, formatUntil } from "../../../../src/text.ts";
 import { isRecord, jsonNumber } from "./ids.ts";
 
@@ -64,12 +65,17 @@ export const hasWindow = (usage: SessionUsage): boolean => !!usage.session || !!
 
 /** What the app takes from a kind 1 of the session's bot with `say` `turn-end` (or `footer`, the word a bot of an earlier release writes for the same message), `title`, `run` or `next`; whether it counts is the thread's to decide. */
 export type SessionText =
-  /** A work's end: its length, the session's line and the usage, each absent when absent or not of its shape. */
+  /**
+   * A turn's end: its length, the session's line and the usage, each absent when absent or not of its shape. With `done` it is the
+   * mark that a whole work has ended, which draws nothing and counts for nothing but the notification.
+   */
   | {
       readonly is: "turn-end";
       readonly duration?: string;
       readonly session?: string;
       readonly usage?: SessionUsage;
+      /** The work's length when the bot knows it. */
+      readonly done?: { readonly durationMs?: number };
     }
   /** The session's title; absent when empty. */
   | { readonly is: "title"; readonly title?: string }
@@ -77,6 +83,12 @@ export type SessionText =
   | { readonly is: "run"; readonly at: number }
   /** The bot's guess at the owner's next prompt, which has no `markdown`. */
   | { readonly is: "next"; readonly guess: string };
+
+/** A done mark's `done`: the length is left out unless it is a length. */
+function readDone(done: Record<string, unknown>): { readonly durationMs?: number } {
+  const durationMs = jsonNumber(done.durationMs);
+  return durationMs !== undefined && moment(durationMs) ? { durationMs } : {};
+}
 
 /** The session text of a kind 1's content, or `undefined` for any other. */
 export function readSessionText(o: Record<string, unknown>): SessionText | undefined {
@@ -91,12 +103,13 @@ export function readSessionText(o: Record<string, unknown>): SessionText | undef
         ...(markdown !== "" && { duration: markdown }),
         ...(typeof o.session === "string" && { session: o.session }),
         ...(usage && { usage }),
+        ...(isRecord(o.done) && { done: readDone(o.done) }),
       };
     }
-    case "title":
-      return markdown === undefined
-        ? undefined
-        : { is: "title", ...(markdown !== "" && { title: markdown }) };
+    case "title": {
+      const title = titleSaid(o);
+      return title === undefined ? undefined : { is: "title", ...(title !== "" && { title }) };
+    }
     case "run": {
       const at = jsonNumber(o.at);
       return at !== undefined && moment(at) ? { is: "run", at } : undefined;

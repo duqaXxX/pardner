@@ -8,7 +8,7 @@
  * The messages name no path: they reach a screen through the link's phase.
  */
 import { RenamedOnly } from "../../src/platform-js/key-files.ts";
-import { fromHex } from "../../src/protocol/bytes.ts";
+import { hexBytes } from "../../src/protocol/bytes.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
 import type { Code, Disk, Enclave, LinkHost, Read } from "./host.ts";
@@ -157,9 +157,6 @@ export function jsonObject(
 
 /** Exactly `size` bytes written in lowercase hexadecimal, as bytes, or `undefined`. */
 export function bytesOfHex(value: unknown, size?: number): Bytes | undefined {
-  if (typeof value !== "string" || value.length % 2 !== 0 || /[^0-9a-f]/.test(value)) {
-    return undefined;
-  }
-  if (size !== undefined && value.length !== size * 2) return undefined;
-  return fromHex(value);
+  const bytes = hexBytes(value);
+  return size === undefined || bytes?.length === size ? bytes : undefined;
 }

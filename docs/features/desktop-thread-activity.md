@@ -47,13 +47,9 @@ The functions of this page:
 - While a session runs and the relay says its bot is not connected, the row at the foot says `Bot offline`, with no task
   list and no `Stop`; the summary says `Bot offline` in a grey pill. Nothing changes while the app does not know who is
   connected, and a session that waits for you keeps its words.
-- A `Work done` notification comes at the answer of a prompt that is work
-  ([which prompts are not](desktop-system.md)), except when a background task outlives that turn: then it
-  comes once, at the message the bot writes to close the work after the turn that reports the task. If the bot never
-  writes that message, no notification comes for that work, also when the report is in the thread. None comes either if
-  the work is stopped (with `Stop`, or with `/stop` typed in the thread or at the top of the channel) or the bot is
-  removed in Devices meanwhile, or if the app restarts or reconnects from scratch while it waits. A new prompt the bot
-  takes meanwhile gets the notification of its own turn instead.
+- A `Work done` notification comes when the bot says the work has ended
+  ([what gets one](desktop-system.md)): after the answer, and after the report of a background task that outlives
+  it. The bot's words for it draw no row in the thread.
 - With tasks, a click on `N tasks ▾` lists each open task with its name and `Running · 12s`, counted each second.
   An agent shows its type, or `Agent`, over its task. A click on a task brings its line to the top of the column, which then stops following the end. Esc closes the
   list alone.

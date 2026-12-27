@@ -4,7 +4,7 @@
  * for what a real relay never does.
  */
 import assert from "node:assert/strict";
-import { createServer, type Socket } from "node:net";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Frame } from "../../src/protocol/frames.ts";
@@ -12,6 +12,7 @@ import { relayKeyId } from "../../src/protocol/ids.ts";
 import { chainLink } from "../../src/protocol/proofs.ts";
 import { fakeRelay } from "../support/scripted-device/fake-relay.ts";
 import { dial, type Link, NoConnection } from "../support/scripted-device/link.ts";
+import { muteServer } from "../support/tcp.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { DARWIN, init, portOf, run, watch } from "./process-support.ts";
 import { platform } from "./support.ts";
@@ -141,21 +142,19 @@ test("a frame is decoded in the link's state: one that crosses only after a proo
 test("no connection: a wrong key, an opener that is no hello, a handshake that fails or never answers", async () => {
   const fake = await fakeRelay(platform, () => {});
   const opener = await fakeRelay(platform, () => {}, { hello: false });
-  const held: Socket[] = [];
   const shut = createServer((s) => s.destroy()).listen(0, "127.0.0.1");
-  const mute = createServer((s) => held.push(s)).listen(0, "127.0.0.1");
+  const mute = await muteServer();
   try {
     const port = (s: typeof shut) => (s.address() as { port: number }).port;
     assert.equal(await refusedDial(dial(platform, fake.port, fill(7, 65), 1000)), "pin");
     assert.equal(await refusedDial(dial(platform, opener.port, opener.key, 1000)), "hello");
     assert.equal(await refusedDial(dial(platform, port(shut), fill(7, 65), 1000)), "handshake");
     const t0 = Date.now();
-    assert.equal(await refusedDial(dial(platform, port(mute), fill(7, 65), 300)), "handshake");
+    assert.equal(await refusedDial(dial(platform, mute.port, fill(7, 65), 300)), "handshake");
     assert.ok(Date.now() - t0 < 2000, "the patience ends the wait");
   } finally {
     fake.close();
     opener.close();
-    for (const s of held) s.destroy();
     shut.close();
     mute.close();
   }

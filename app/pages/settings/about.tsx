@@ -4,8 +4,8 @@
  * too: the keys it carries, the version its signature check offered, and the state the last try ended in. It is the one place an update
  * starts from, so the one place its blocks are shown.
  */
+import { shownInProse } from "../../../src/notification/marks.ts";
 import { Button } from "../shared/components/button.tsx";
-import { shownInProse } from "../shared/markdown/marks.ts";
 import { shownBot } from "../shared/reading/naming.ts";
 import { useReadingState } from "../shared/reading/use-reading.ts";
 import { NO_RELAY } from "../shared/sentences.ts";

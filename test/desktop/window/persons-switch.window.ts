@@ -28,9 +28,6 @@ test("a switch moves the screen, the menu bar and the thread windows from one pe
   assert.equal(first.exit.code, 0, JSON.stringify(first.result));
   const main = "app://main/";
   const threads = ["app://thread-frame/", "app://thread-frame/"];
-  const delivered = [
-    ["notify:press", { id: `${CHANNEL}/${"01".repeat(48)}/${"ef".repeat(48)}`, button: "first" }],
-  ];
   assert.deepEqual(first.result, {
     typing: { secure: true, mains: 1 },
     atSheet: { current: "1" },
@@ -46,7 +43,6 @@ test("a switch moves the screen, the menu bar and the thread windows from one pe
       windows: [main, ...threads],
       secure: [],
     },
-    answered: { current: "1", delivered },
     there: {
       subtitle: "Person 2 · build · #alpha",
       title: "3",

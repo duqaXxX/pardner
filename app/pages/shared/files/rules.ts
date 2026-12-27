@@ -2,8 +2,8 @@
  * What a page decides about a file before it draws it:
  * which bytes are an image, which names and messages ask for one, a text file's first lines and the words of a size.
  */
+import { characters, shown } from "../../../../src/notification/marks.ts";
 import { MAX_BOT_AVATAR, MAX_PICTURE } from "../../../host-interface.ts";
-import { characters, shown } from "../markdown/marks.ts";
 import type { Body, FileInfo } from "../reading/message.ts";
 import { LINE_END } from "../text.ts";
 

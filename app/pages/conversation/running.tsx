@@ -5,6 +5,7 @@
  * task's line draws it (the Mac's): the iPhone has no pointer to rest.
  */
 import { useRef, useState } from "react";
+import { elapsed } from "../../../src/text.ts";
 import { DetailWords } from "../requests/board/detail.tsx";
 import { runningDetail } from "../requests/board/rows.ts";
 import { Pill } from "../shared/components/pill.tsx";
@@ -13,13 +14,7 @@ import { useNow } from "../shared/now.ts";
 import { usePopoverNames } from "../shared/popover-names.ts";
 import { openTasks } from "../shared/reading/derived.ts";
 import { refKey } from "../shared/reading/ids.ts";
-import {
-  activityWords,
-  elapsed,
-  sessionName,
-  statePill,
-  taskWords,
-} from "../shared/reading/naming.ts";
+import { activityWords, sessionName, statePill, taskWords } from "../shared/reading/naming.ts";
 import type { Thread, WorkLine } from "../shared/reading/thread.ts";
 
 // React's types do not name HTML's interest invoker yet (@types/react 19.3.4).

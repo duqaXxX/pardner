@@ -5,20 +5,21 @@
  */
 
 import { BACKGROUND, fenced, STOPPED } from "../../../../src/core/reply/words.ts";
-import { foldedText, lineCount } from "../markdown/layout.ts";
 import {
   characters,
   exceedsCharacters,
   shown,
   shownCommand,
   shownInProse,
-} from "../markdown/marks.ts";
+} from "../../../../src/notification/marks.ts";
+import { elapsed } from "../../../../src/text.ts";
+import { foldedText, lineCount } from "../markdown/layout.ts";
 import { read } from "../markdown/read.ts";
 import { bodyText } from "../markdown/tree.ts";
 import { says } from "../match.ts";
 import { refKey } from "../reading/ids.ts";
 import { isClosed, type LineFields, type LinePreview } from "../reading/message.ts";
-import { elapsed, stateWords } from "../reading/naming.ts";
+import { stateWords } from "../reading/naming.ts";
 import type { Item, LineState, WorkLine } from "../reading/thread.ts";
 import { diffLines, numberedLine } from "./diff.ts";
 import { previewParts, titleParts } from "./tool-title.ts";

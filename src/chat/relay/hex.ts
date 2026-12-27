@@ -1,5 +1,5 @@
 /** Hex text and the sentence that tells the owner to pair again, shared by the pairing and the store. */
-import { toHex } from "../../protocol/bytes.ts";
+import { noBytes, toHex } from "../../protocol/bytes.ts";
 import type { Reference } from "../../protocol/messages.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 
@@ -8,7 +8,7 @@ export const AGAIN = "move the instance's .env away, then run setup again";
 
 export { toHex };
 export const fromHex = (text: unknown): Bytes =>
-  typeof text === "string" ? Uint8Array.from(Buffer.from(text, "hex")) : new Uint8Array(0);
+  typeof text === "string" ? Uint8Array.from(Buffer.from(text, "hex")) : noBytes();
 
 const ID = /^[0-9a-f]{64}(?:[0-9a-f]{2})+$/;
 

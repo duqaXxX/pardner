@@ -7,6 +7,7 @@
  * pre-release, and `release.yml` refuses one.
  */
 import { createHash, createPublicKey, type KeyObject, sign, verify } from "node:crypto";
+import { isP256 } from "../../src/platform-node/es256.ts";
 
 const MANIFEST_LABEL = "app-release/1 manifest";
 const KEY_ID_LABEL = "app-release/1 key-id";
@@ -66,9 +67,7 @@ function pointOf(spki: Uint8Array): { key: KeyObject; point: Buffer } {
   } catch {
     throw new RangeError("not a public key");
   }
-  const details = key.asymmetricKeyDetails;
-  if (key.asymmetricKeyType !== "ec" || details?.namedCurve !== "prime256v1" || spki.length !== 91)
-    throw new RangeError("not a P-256 public key");
+  if (!isP256(key) || spki.length !== 91) throw new RangeError("not a P-256 public key");
   const point = Buffer.from(spki.subarray(spki.length - 65));
   if (point[0] !== 4) throw new RangeError("not an uncompressed point");
   return { key, point };

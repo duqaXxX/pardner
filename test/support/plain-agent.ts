@@ -91,6 +91,10 @@ export const PLAIN_TOOLS: ToolVocabulary = Object.freeze({
   previews: Object.freeze({ change: "Modify" }),
   described: Object.freeze({ run: "summary" }),
   commanded: Object.freeze({ run: "line" }),
+  subjects: Object.freeze<ToolVocabulary["subjects"]>([
+    { key: "line", is: "command", quiet: ["summary"] },
+    { key: "target", is: "file", quiet: [] },
+  ]),
   files: Object.freeze({ look: "target", change: "target" }),
   plan: Object.freeze({
     tool: "propose",
@@ -117,6 +121,7 @@ export const PLAIN_WORDS: AgentWords = Object.freeze({
     panel: null,
     count: null,
   }),
+  upkeep: ["count"],
   goalClear: null,
   model: null,
   effort: null,

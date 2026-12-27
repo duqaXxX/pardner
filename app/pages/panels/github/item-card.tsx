@@ -4,10 +4,10 @@
  * is `item.ts`'s. A bot's name and everything GitHub holds are another device's text: React children and attribute values, marked.
  */
 import { memo, useMemo, useSyncExternalStore } from "react";
+import { shown, shownInProse } from "../../../../src/notification/marks.ts";
 import { numberMark } from "../../../composer-rules.ts";
 import { Pill } from "../../shared/components/pill.tsx";
 import { useAskToOpen } from "../../shared/markdown/link-question.tsx";
-import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { Markdown } from "../../shared/markdown/view.tsx";
 import { botNameOf, dateTime } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";

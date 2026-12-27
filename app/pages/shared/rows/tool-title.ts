@@ -1,15 +1,6 @@
 /** A call's path and title as a row draws them. */
 
-/** `path` from the channel's bound `folder` when it lies inside it (the folder itself is `.`); any other path, or no bind known (the root of the disk is none), as written. */
-export function relativePath(path: string, folder: string | undefined): string {
-  // By hand: a regex that cuts the last slashes of a long run backtracks quadratically.
-  let end = folder?.length ?? 0;
-  while (end > 0 && folder?.[end - 1] === "/") end--;
-  const base = folder?.slice(0, end);
-  // The slash after the folder is part of the test: `/a/bc` is not inside `/a/b`.
-  if (!base || !(path === base || path.startsWith(`${base}/`))) return path;
-  return path.slice(base.length).replace(/^\/+/, "") || ".";
-}
+import { relativePath } from "../../../../src/text.ts";
 
 export interface TitleParts {
   readonly verb: string;

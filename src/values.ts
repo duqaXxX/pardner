@@ -8,6 +8,37 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** U+FEFF, which a JSON text may start with: `JSON.parse` refuses it and the system's reader skips it. */
+const BYTE_ORDER_MARK = "\uFEFF";
+
+/** The deepest a non-empty list or object may sit in a body: the system's JSON reader refuses a body that nests further, and so does this one. */
+const MOST_LEVELS = 512;
+
+/** Whether a list or object that holds something sits deeper than `MOST_LEVELS` in `body`, walked without recursion so that a body nested a million levels deep cannot end the page. */
+function nestsTooDeep(body: unknown): boolean {
+  const pending: { value: unknown; level: number }[] = [{ value: body, level: 1 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { value, level } = next;
+    const children = Array.isArray(value) ? value : isRecord(value) ? Object.values(value) : [];
+    if (children.length === 0) continue;
+    if (level > MOST_LEVELS) return true;
+    for (const child of children)
+      if (Array.isArray(child) || isRecord(child)) pending.push({ value: child, level: level + 1 });
+  }
+  return false;
+}
+
+/** The object a JSON text holds, as the system's JSON reader gives it (a byte order mark skipped, a body nested past `MOST_LEVELS` refused); `undefined` for any other text, and for a value that is no object. */
+export function parseObject(text: unknown): Record<string, unknown> | undefined {
+  if (typeof text !== "string") return undefined;
+  try {
+    const json: unknown = JSON.parse(text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text);
+    return isRecord(json) && !nestsTooDeep(json) ? json : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether `value` is a whole number above zero, one a `number` holds exactly. */
 export function isPositiveInteger(value: unknown): value is number {
   return Number.isSafeInteger(value) && Number(value) > 0;

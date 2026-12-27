@@ -5,11 +5,10 @@
  * its own, held to the RFC's vector. A context seals or opens once, at sequence number 0, so the
  * number never advances and cannot overflow.
  */
-import { ascii, concat, uint } from "../protocol/bytes.ts";
+import { ascii, concat, isPublicKey, noBytes, uint } from "../protocol/bytes.ts";
 import type { Bytes } from "../protocol/platform.ts";
 import type { KeyPair, Primitives } from "./primitives.ts";
 
-const none = new Uint8Array(0);
 const kemSuite = concat([ascii("KEM"), uint(0x0010, 2)]);
 const hpkeSuite = concat([ascii("HPKE"), uint(0x0010, 2), uint(0x0001, 2), uint(0x0002, 2)]);
 
@@ -32,7 +31,7 @@ export function createHpke(primitives: Primitives) {
   /** HKDF-Expand. The result is key material in memory of its own. */
   function expand(prk: Bytes, info: Bytes, length: number): Bytes {
     const blocks: Bytes[] = [];
-    let last: Bytes = none;
+    let last: Bytes = noBytes();
     for (let i = 1; blocks.length * 32 < length; i++) {
       const previous = last;
       last = withConcat([previous, info, Uint8Array.of(i)], (joined) => hmac(prk, joined));
@@ -68,7 +67,7 @@ export function createHpke(primitives: Primitives) {
    * pseudorandom key and each rejected candidate are erased, on every path.
    */
   function deriveKeyPair(ikm: Bytes): KeyPair {
-    const prk = labeledExtract(kemSuite, none, "dkp_prk", ikm);
+    const prk = labeledExtract(kemSuite, noBytes(), "dkp_prk", ikm);
     try {
       for (let counter = 0; counter < 256; counter++) {
         const sk = labeledExpand(kemSuite, prk, "candidate", uint(counter, 1), 32);
@@ -92,7 +91,7 @@ export function createHpke(primitives: Primitives) {
   const generateKeyPair = (): KeyPair => primitives.p256Make();
 
   function sharedSecretOf(dh: Bytes, kemContext: Bytes): Bytes {
-    const prk = labeledExtract(kemSuite, none, "eae_prk", dh);
+    const prk = labeledExtract(kemSuite, noBytes(), "eae_prk", dh);
     try {
       return labeledExpand(kemSuite, prk, "shared_secret", kemContext, 32);
     } finally {
@@ -102,7 +101,7 @@ export function createHpke(primitives: Primitives) {
 
   /** DH on P-256; a public key is the 65-byte point starting with 4 and nothing else (RFC 9180, 7.1.1). */
   const diffieHellman = (sk: Bytes, pk: Bytes) => {
-    if (pk.length !== 65 || pk[0] !== 4) throw new Error("not an uncompressed point");
+    if (!isPublicKey(pk)) throw new Error("not an uncompressed point");
     return primitives.p256Agree(sk, pk); // throws on a point that is not on the curve
   };
 
@@ -119,10 +118,10 @@ export function createHpke(primitives: Primitives) {
 
   /** KeySchedule (RFC 9180, 5.1), base mode: the context, the secret, the AEAD key and base nonce. */
   function keySchedule(sharedSecret: Bytes, info: Bytes) {
-    const pskIdHash = labeledExtract(hpkeSuite, none, "psk_id_hash", none);
-    const infoHash = labeledExtract(hpkeSuite, none, "info_hash", info);
+    const pskIdHash = labeledExtract(hpkeSuite, noBytes(), "psk_id_hash", noBytes());
+    const infoHash = labeledExtract(hpkeSuite, noBytes(), "info_hash", info);
     const context = concat([Uint8Array.of(0), pskIdHash, infoHash]); // mode 0, base
-    const secret = labeledExtract(hpkeSuite, sharedSecret, "secret", none);
+    const secret = labeledExtract(hpkeSuite, sharedSecret, "secret", noBytes());
     return {
       context,
       secret,

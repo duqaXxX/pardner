@@ -62,6 +62,15 @@ export interface PhoneLinkHost extends Omit<LinkHost, "port"> {
   readonly port: TextPort;
 }
 
+/**
+ * The codec of the phone's two contexts (`../codec.ts`) as the link writes a file with it: the phone's entry gives it,
+ * and the Mac's link, which writes no value as text, has none.
+ */
+export interface Codec {
+  encode(value: unknown): string;
+  decode(text: string): unknown;
+}
+
 /** A `LinkPort` whose messages are each the codec's text of one, and the arrays it put beside it. */
 export interface TextPort {
   listen(receive: (text: string, beside: Uint8Array[]) => void): void;

@@ -5,11 +5,11 @@
  * index into `links`, never an address a page could navigate.
  */
 
+import { exceedsCharacters, shown } from "../../../../src/notification/marks.ts";
 import { parseBlocks } from "./block-parser.ts";
 import { type Block, claimMarker, type Item } from "./blocks.ts";
 import { htmlInlines, inlines } from "./inline-parser.ts";
 import { isKept } from "./links.ts";
-import { exceedsCharacters, shown } from "./marks.ts";
 import { hasWideDelimiterRow } from "./prescan.ts";
 import { uncommented } from "./raw-html.ts";
 import {

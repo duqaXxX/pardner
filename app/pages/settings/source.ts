@@ -10,6 +10,7 @@ import { startReading } from "../shared/reading/store.ts";
 import { heldValue } from "../shared/store.ts";
 import { showAppearance } from "../shared/theme.ts";
 import { useHeld } from "../shared/use-held.ts";
+import { actQueue } from "../sidebar/model/acts.ts";
 import { FIRST_LIGHT, type Light } from "../sidebar/model/light.ts";
 import { host } from "./host.ts";
 
@@ -67,7 +68,14 @@ export const updateApp = (): void => void host.actVersions({ is: "update-app" })
 export const storePref = (change: ArgOf<"prefs:set">): void =>
   void host.setPrefs(change).catch(() => {});
 
-/** What the link read, for the panes that show the profile and the bots: no message. */
+/** What the link read, for the panes that show the profile, the bots and what every device shares: no message. */
 export const reading = startReading(host, { messages: false });
 // A reading is told once: what this window opened late missed is asked again.
 void host.sync().catch(() => {});
+
+/** A pane's acts on the arrangement, one queue for each, held outside its component so that the line of a refusal lives through a change of pane. */
+export const arrangementActs = () =>
+  actQueue({
+    arrange: (argument) => host.arrange(argument),
+    current: () => reading.snapshot().reading.arrangement.current,
+  });

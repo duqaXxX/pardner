@@ -5,14 +5,15 @@
  * by `Inbound`; a request to the owner (kind 9) and its withdrawal or rewrite (kind 11) are written
  * here. A reply is written as parts (kind 4), each naming the answer its prompt gets when the core is
  * done with the prompt (`Inbound`, 3.8), and the turn's tool calls as lines (a text, then an edit when the
- * line changes); a work's end is a text of its own (`turn-end`), a session's title another (`title`), and the
- * running list draws nothing. Beside the title, the settings and a work's end go the thread's field messages
+ * line changes); a work's end is a text of its own (`turn-end`), and so is the mark that the work is done (no
+ * line, `done`), a session's title another (`title`), and the running list draws nothing. Beside the title, the settings and a work's end go the thread's field messages
  * (thread fields design 5), which the app holds whatever window of the thread it holds.
  */
 
 import { isDeepStrictEqual } from "node:util";
 import { getLogger } from "../../log.ts";
 import { wireDefaults } from "../../protocol/bot-state.ts";
+import { utf8Prefix } from "../../protocol/bytes.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { type FieldValue, fieldDraft, type WorkField } from "../../protocol/fields.ts";
 import { KIND_EDIT, KIND_PART, KIND_REQUEST, KIND_TEXT } from "../../protocol/kinds.ts";
@@ -50,6 +51,7 @@ import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import { codeSpan, markupSafe } from "./markup.ts";
 import type { Order } from "./order.ts";
 import { NOT_SENT, NOT_TAKEN_BY_RELAY, type Outbox, TOO_LARGE_FOR_RELAY } from "./outbox.ts";
+import type { PushSink } from "./push.ts";
 import { type Owner, ownerAlone, turnEndContent } from "./turn-end.ts";
 
 const logger = getLogger("pardner.chat.relay.provider");
@@ -102,20 +104,11 @@ const PART = 65_536;
 /** `text` in pieces of at most `PART` bytes of UTF-8, none cut inside a character. */
 export function splitParts(text: string): string[] {
   const pieces: string[] = [];
-  let from = 0;
-  let at = 0;
-  let bytes = 0;
-  for (const character of text) {
-    const size = Buffer.byteLength(character);
-    if (bytes + size > PART) {
-      pieces.push(text.slice(from, at));
-      from = at;
-      bytes = 0;
-    }
-    at += character.length;
-    bytes += size;
+  for (let rest = text; rest !== ""; ) {
+    const piece = utf8Prefix(rest, PART);
+    pieces.push(piece);
+    rest = rest.slice(piece.length);
   }
-  if (at > from) pieces.push(text.slice(from));
   return pieces;
 }
 
@@ -143,6 +136,8 @@ export interface Link {
   folders?(folders: readonly string[] | null, root: string): void;
   /** The writers of the bot's usage and its channels' state (paged-history design 4.8). */
   state?: BotStateSink;
+  /** The pushes to the owner's phones (push design 3), told of each request and each work's end once queued. */
+  pushes?: PushSink;
 }
 
 export class RelayProvider implements ChatProvider {
@@ -387,11 +382,14 @@ export class RelayProvider implements ChatProvider {
 
   /**
    * A text the app reads by its `say` alone (a scheduled run's line, a guess at the next prompt; step E1
-   * 3.1, 3.2), after what the thread's open replies hold. A refusal is logged, never thrown: the run's
-   * reply goes on.
+   * 3.1, 3.2; the mark that a work is done, a turn-end with no text), after what the thread's open replies
+   * hold. A refusal is logged, never thrown: the run's reply goes on. The text's name once queued.
    */
-  async #aside(ref: ThreadRef, content: { say: string } & Record<string, unknown>) {
-    await this.#quietly(
+  #aside(
+    ref: ThreadRef,
+    content: { say: string } & Record<string, unknown>,
+  ): Promise<Bytes | undefined> {
+    return this.#quietly(
       ref,
       content.say,
       async () => {
@@ -406,11 +404,13 @@ export class RelayProvider implements ChatProvider {
             name,
             content: text,
           });
-        // Only a scheduled run's line is a row: the app draws a guess at the next prompt apart.
+        // Only a scheduled run's line is a row: the app draws a guess at the next prompt apart, and no row
+        // for the mark, so neither is counted in the thread's order.
         const queued = await (content.say === "run"
           ? this.#order.row(ref, name, undefined, send)
           : send());
         if (!queued) throw new ChatError("relay_not_queued", { failure: "failed" });
+        return name;
       },
       undefined,
     );
@@ -451,6 +451,7 @@ export class RelayProvider implements ChatProvider {
       this.#inbound.waiting.delete(refKey({ device: this.#self, name }));
       throw new ChatError("relay_not_queued", { failure: "failed" });
     }
+    this.#link?.pushes?.request(ref, name, content, title);
     return toHex(name);
   }
 
@@ -801,10 +802,21 @@ export class RelayProvider implements ChatProvider {
     return {
       openReply: (_onOpen, prompt) => this.#reply(ref, prompt),
       written() {},
-      scheduledRun: (at) =>
-        this.#aside(ref, { say: "run", at, markdown: "Running scheduled task" }),
-      suggestNext: (next) =>
-        this.#aside(ref, { say: "next", next: Array.from(next).slice(0, NEXT_LIMIT).join("") }),
+      workEnded: async (durationMs) => {
+        const name = await this.#aside(ref, {
+          say: "turn-end",
+          markdown: "",
+          done: durationMs === null ? {} : { durationMs },
+        });
+        if (name) this.#link?.pushes?.done(ref, name, durationMs);
+      },
+      scheduledRun: async (at) => {
+        await this.#aside(ref, { say: "run", at, markdown: "Running scheduled task" });
+      },
+      suggestNext: async (next) => {
+        const cut = Array.from(next).slice(0, NEXT_LIMIT).join("");
+        await this.#aside(ref, { say: "next", next: cut });
+      },
       notice: async (markdown) => {
         await notice(markdown);
       },

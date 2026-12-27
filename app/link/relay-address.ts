@@ -3,6 +3,7 @@
  * `src/relay-address.ts` reads for the bot too, and a public key in hex.
  */
 import type { Primitives } from "../../src/platform-js/primitives.ts";
+import { isPublicKey } from "../../src/protocol/bytes.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { readAddress } from "../../src/relay-address.ts";
 import type { PairingState } from "./pairing-store.ts";
@@ -21,7 +22,7 @@ export function readRelay(
   const at = readAddress(address);
   if (!at) return "address";
   const key = readHex(relayKey, 65);
-  if (key?.[0] !== 4 || !crypto.p256OnCurve(key)) return "relayKey";
+  if (!isPublicKey(key) || !crypto.p256OnCurve(key)) return "relayKey";
   return { ...at, key };
 }
 

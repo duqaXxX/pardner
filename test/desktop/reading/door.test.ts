@@ -5,12 +5,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readMessage } from "../../../app/pages/shared/reading/message.ts";
-import { readOwnerRequest } from "../../../app/pages/shared/reading/owner-request.ts";
 import { readProfileModel } from "../../../app/pages/shared/reading/session-settings.ts";
 import {
   readSessionUsage,
   readUsageWindow,
 } from "../../../app/pages/shared/reading/session-text.ts";
+import { readOwnerRequest } from "../../../src/notification/owner-request.ts";
 import { defaultsOf } from "../../../src/protocol/bot-state.ts";
 import { settingsOf } from "../../../src/protocol/fields.ts";
 import { random } from "../../support/random.ts";

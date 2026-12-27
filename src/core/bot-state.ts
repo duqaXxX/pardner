@@ -132,6 +132,7 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
       return cache ? usageOf(cache) : null;
     },
     channels: () => state.channels(),
+    folder: (channel) => state.channel(channel)?.last,
     async channel(channel, check, take) {
       let fresh: Checked | undefined;
       for (;;) {

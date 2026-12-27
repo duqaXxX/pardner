@@ -10,7 +10,7 @@ import { type KeyStore, KeyStoreFault, type KeyUse } from "../../src/platform-js
 import { toHex, utf8Length } from "../../src/protocol/bytes.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { fail, ok, type Result } from "../../src/protocol/result.ts";
-import type { Code, Enclaved, LinkHost } from "./host.ts";
+import type { Code, Enclave, Enclaved, LinkHost } from "./host.ts";
 import { join } from "./path.ts";
 import { bytesRead, excluding, prepareStore, StoreError, type StoreFolder } from "./store-disk.ts";
 
@@ -24,10 +24,14 @@ const valid = (name: string) =>
 const fault = (what: string, code: Code) => new KeyStoreFault(`${what} (${code})`);
 
 /** The bytes the enclave gave, or its failure in its own sentence. */
-function given(outcome: Enclaved): Bytes {
+export function given(outcome: Enclaved): Bytes {
   if (outcome.is === "fault") throw new KeyStoreFault(outcome.message);
   return outcome.bytes;
 }
+
+/** An agreement as a key store answers it: a point off the curve opens nothing. */
+export const agreement = (outcome: ReturnType<Enclave["agree"]>): Result<Bytes> =>
+  outcome.is === "bad-peer" ? fail("open-failed") : ok(given(outcome));
 
 export class SecureEnclaveKeyStore implements KeyStore {
   readonly #folder: StoreFolder;
@@ -133,10 +137,8 @@ export class SecureEnclaveKeyStore implements KeyStore {
   agree(name: string, peer: Bytes): Result<Bytes> {
     this.#assertOpen();
     const blob = this.#blob(name, "receive");
-    if (!blob.ok) return blob;
-    const agreed = this.#host.enclave.agree(blob.value, peer);
     // The bytes are new memory the caller erases (`openWith`).
-    return agreed.is === "bad-peer" ? fail("open-failed") : ok(given(agreed));
+    return blob.ok ? agreement(this.#host.enclave.agree(blob.value, peer)) : blob;
   }
 
   /** `unlink`, then the folder is synced. A failed `unlink` is `io-failed` and the key stays; a failed sync after it is `io-failed` too: the key is gone from the folder, but its removal is not on the disk and it may reappear after a crash. */

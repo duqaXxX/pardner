@@ -683,8 +683,9 @@ export const PLAN_START_NOT_SET = naming(
   "Plan mode did not turn on at this thread's start, so bypass is off too. `/plan on` and " +
     "`/bypass-permissions on` turn them on.",
 );
-// Added to a plan card's title where approving the plan puts bypass in force.
-export const PLAN_THEN_BYPASS = " · then bypass";
+// Added to a plan card's title where approving the plan puts bypass in force. Written with the composer of notification text,
+// which reads a title for it.
+export { THEN_BYPASS as PLAN_THEN_BYPASS } from "../notification/request-detail.ts";
 // `/plan off` where bypass waited for the plan's approval: the owner's word puts it in force now.
 export const PLAN_OFF_TO_BYPASS = naming(
   "Plan mode is off and bypass is on: {agent} now works without asking.",

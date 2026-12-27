@@ -173,7 +173,9 @@ test("every request of the contract is answered, with a good argument, by some k
           answered.add(channel);
     }
   }
-  assert.deepEqual([...answered].sort(), Object.keys(REQUESTS).sort());
+  // The push requests are the main process's own: no window holds them.
+  const sent = Object.keys(REQUESTS).filter((channel) => !channel.startsWith("push:"));
+  assert.deepEqual([...answered].sort(), sent.sort());
 });
 
 test("a page holds nothing its kind may not send, and is refused what the router's arguments rules refuse", async () => {

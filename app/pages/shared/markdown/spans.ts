@@ -11,7 +11,7 @@ import {
   marked,
   type Rule,
   shownInProse,
-} from "./marks.ts";
+} from "../../../../src/notification/marks.ts";
 import type { Inline } from "./tree.ts";
 import { MOST_CHARACTERS } from "./tree.ts";
 

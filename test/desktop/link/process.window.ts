@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { prepareStore, StoreBusy } from "../../../app/link/store-disk.ts";
 import { nodeDisk } from "../../../desktop/link-node/disk.ts";
+import { alive } from "../../support/processes.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { runScenario, spawnScenario } from "../window/run.ts";
@@ -137,15 +138,6 @@ async function held(userData?: string) {
   const link = JSON.parse(readFileSync(ready, "utf8")) as { pid: number; piped: boolean };
   return { ...app, link, end };
 }
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 test("once the main process is killed, a new link can take the stores", {
   timeout: 600_000,

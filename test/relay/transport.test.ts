@@ -522,12 +522,12 @@ test("section 7: a length past the limit is a dropped connection, a frame that d
   await new Promise((resolve) => long.socket.once("secureConnect", resolve));
   long.socket.write(Buffer.from([0, 0, 0x10, 1, 0x0c]));
   await long.closed;
-  assert.deepEqual(limits.take(), { refused: 0, dropped: 1 });
+  assert.deepEqual(limits.take(), { refused: 0, dropped: 1, rings: 0 });
   const garbage = client(port);
   await new Promise((resolve) => garbage.socket.once("secureConnect", resolve));
   garbage.socket.write(Buffer.from([0, 0, 0, 2, 0x7f, 0]));
   await garbage.closed;
-  assert.deepEqual(limits.take(), { refused: 0, dropped: 0 });
+  assert.deepEqual(limits.take(), { refused: 0, dropped: 0, rings: 0 });
 });
 
 test("4.5 a read and a submit sent while a blob streams are read and answered before its last chunk, over real TLS (#153, F1)", async (t) => {

@@ -9,7 +9,13 @@
  */
 import type { AgentBackend } from "../../agent/seam.ts";
 import type { MessageId, ThreadSettings } from "../../chat/seam.ts";
-import { bareArgument, COMMAND_PREFIX, type Passthrough } from "../commands.ts";
+import {
+  bareArgument,
+  COMMAND_PREFIX,
+  commandWord,
+  type Passthrough,
+  settingWord,
+} from "../commands.ts";
 import { settingName } from "../models.ts";
 import { type Choice, DEFAULT, DEFAULT_CHOICE, effortLevels, modelEntry } from "../setup.ts";
 import * as texts from "../texts.ts";
@@ -31,19 +37,17 @@ export function defaultsWord(
   readonly word: string;
   readonly argument: string;
 } | null {
-  const [typed = "", ...rest] = command.text.split(" ");
-  const word = typed.toLowerCase();
+  const typed = commandWord(command.text);
   const { capabilities, words } = agent;
-  const kind =
-    capabilities.models && word === words.model
-      ? "model"
-      : capabilities.effortLevels.length > 0 && word === words.effort
-        ? "effort"
-        : capabilities.advisor && word === words.advisor
-          ? "advisor"
-          : null;
+  const kind = settingWord(typed.toLowerCase(), words);
   if (kind === null) return null;
-  const argument = bareArgument(bare, typed) ?? rest.join(" ");
+  const offered = {
+    model: capabilities.models,
+    effort: capabilities.effortLevels.length > 0,
+    advisor: capabilities.advisor,
+  };
+  if (!offered[kind]) return null;
+  const argument = bareArgument(bare, typed) ?? command.text.slice(typed.length + 1);
   return { kind, word: `${COMMAND_PREFIX}${typed}`, argument: argument.trim() };
 }
 

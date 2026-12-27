@@ -8,9 +8,12 @@ import assert from "node:assert/strict";
 import { decode, encode } from "../../app/codec.ts";
 import type { Read, WriteOptions } from "../../app/link/host.ts";
 import type { ToLink, ToMain } from "../../app/link-wire.ts";
-import type { MainHost, PageHost } from "../../app/main/host.ts";
+import type { AppNotifications, MainHost, PageHost } from "../../app/main/host.ts";
 import { startPhoneMain } from "../../app/main/phone.ts";
 import type { Piece, Posted } from "../../app/pages/phone/host.ts";
+import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { fromHex } from "../../src/protocol/bytes.ts";
+import { sealPush } from "../../src/protocol/push.ts";
 import { tick } from "./tick.ts";
 
 export type Answer = { is: "ok"; value: unknown } | { is: "refused"; message: string };
@@ -75,6 +78,38 @@ export class MemoryDisk implements MainDisk {
 }
 
 export const DATA = "/data";
+/** A push folder in an app group, for a shell that has one. */
+export const PUSH_FOLDER = "/group/io.example.app/push";
+
+const platform = createNodePlatform();
+let keys: Uint8Array | undefined;
+
+/**
+ * An envelope of a bot for the phone `device`, as `pushAddress` reads it; `name` fills its thread's name, over the channel
+ * `c3…` and the sender `d4…`. Only a link opens one, so the keys are anyone's.
+ */
+export function pushedTo(device: string, name = 0): Uint8Array {
+  if (keys === undefined) {
+    const signing = platform.makeKeyPair("bot", "sign");
+    const sealing = platform.makeKeyPair("phone", "receive");
+    assert.ok(signing.ok && sealing.ok);
+    keys = sealing.value;
+  }
+  const made = sealPush(
+    platform,
+    { id: new Uint8Array(32).fill(1), sign: "bot" },
+    { id: fromHex(device), key: keys },
+    {
+      channel: fromHex("c3".repeat(32)),
+      thread: { device: fromHex("d4".repeat(32)), name: new Uint8Array(16).fill(name) },
+      title: "t",
+      chip: "",
+      body: "b",
+    },
+  );
+  assert.ok(made.ok);
+  return made.value;
+}
 
 /** Starts the phone's main half; `before` sets the disk before it reads it. */
 export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info"]> = {}) {
@@ -87,8 +122,18 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
   const scans: ((answer: Parameters<Parameters<MainHost["system"]["scanCode"]>[0]>[0]) => void)[] =
     [];
   const readable: (() => void)[] = [];
+  /** The notifications iOS shows, which the test fills, and the identifiers taken away, in order. */
+  const shown: { identifier: string; envelope: Uint8Array }[] = [];
+  const removed: string[] = [];
+  const taps: ((envelope: Uint8Array) => void)[] = [];
+  const presented: ((thread: string) => boolean)[] = [];
+  const notified: ((told: AppNotifications) => void)[] = [];
+  let asked = 0;
   const returned: (() => void)[] = [];
-  /** What the link answers a call with: a send and a deletion are queued, and anything else is answered `undefined`. */
+  /**
+   * What the link answers a call with: a send and a deletion are queued, and anything else is answered `undefined`. A
+   * function answers by the call's argument.
+   */
   const queued = { is: "queued", name: "cd".repeat(16) };
   const answers = new Map<string, unknown>([
     ["channels:send", queued],
@@ -98,8 +143,14 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
   const unanswered = new Set<string>();
   let fromLink: (text: string, beside: Uint8Array[]) => void = () => {};
   /** Each link forked, in order: the data folder its `init` named, what it was posted, what it says, and whether it was killed. */
-  const links: { data: string; posted: ToLink[]; killed: boolean; say(message: ToMain): void }[] =
-    [];
+  const links: {
+    data: string;
+    posted: ToLink[];
+    killed: boolean;
+    say(message: ToMain): void;
+    /** The link's process ends, as after a fault. */
+    exit(): void;
+  }[] = [];
   let events: Parameters<PageHost["listen"]>[0] | undefined;
   const host: MainHost = {
     info: {
@@ -123,6 +174,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
         posted: [] as ToLink[],
         killed: false,
         say: (message: ToMain) => link.message(encode(message), []),
+        exit: () => link.exit(),
       };
       links.push(own);
       return {
@@ -134,9 +186,11 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
           // As the link: it says that it has stopped, and the client then kills it.
           if (message.is === "stop") setImmediate(() => own.say({ is: "stopped" }));
           if (message.is !== "call" || unanswered.has(message.channel)) return;
-          setImmediate(() =>
-            own.say({ is: "result", id: message.id, value: answers.get(message.channel) }),
-          );
+          const answer = answers.get(message.channel);
+          setImmediate(() => {
+            const value = typeof answer === "function" ? answer(message.argument) : answer;
+            own.say({ is: "result", id: message.id, value });
+          });
         },
         kill: () => {
           own.killed = true;
@@ -164,7 +218,17 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
       checkedLink: (url) => (/^https?:\/\//i.test(url) ? url.toLowerCase() : undefined),
       share: (text, close) => void shared.push({ text, close }),
       scanCode: (done) => void scans.push(done),
+      askNotifications: () => void asked++,
+      delivered: (done) => void setImmediate(() => done([...shown])),
+      removeDelivered: (identifiers) => {
+        removed.push(...identifiers);
+        for (let at = shown.length - 1; at >= 0; at--)
+          if (identifiers.includes(shown[at]?.identifier as string)) shown.splice(at, 1);
+      },
     },
+    onTap: (listener) => void taps.push(listener),
+    onPresent: (listener) => void presented.push(listener),
+    onNotifications: (listener) => void notified.push(listener),
     onReturn: (listener) => void returned.push(listener),
     onReadable: (listener) => void readable.push(listener),
   };
@@ -216,6 +280,20 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     opened,
     shared,
     scans,
+    /** What iOS says of the app's notifications, as the shell tells it. */
+    notified: (told: AppNotifications) => {
+      for (const listener of notified) listener(told);
+    },
+    shownByIOS: shown,
+    removedByIOS: removed,
+    /** A tap on a notification, as the shell tells it. */
+    tap: (envelope: Uint8Array) => {
+      for (const listener of taps) listener(envelope);
+    },
+    /** Whether the main context draws the thread of a notification iOS is about to show. */
+    presents: (thread: string): boolean => presented.some((listener) => listener(thread)),
+    /** How often iOS's request was asked for. */
+    asked: () => asked,
     answers,
     unanswered,
     say,
@@ -265,7 +343,11 @@ export async function typeDraft(
 }
 
 /** A phone whose data folder holds two persons, both links running, with a page open; `files` are there beside their keys. */
-export async function twoOnPhone(current = "1", files: Record<string, string> = {}) {
+export async function twoOnPhone(
+  current = "1",
+  files: Record<string, string> = {},
+  info: Partial<MainHost["info"]> = {},
+) {
   const disk = new MemoryDisk();
   for (const file of ["keys/a", "persons/2/keys/a"])
     disk.files.set(`${DATA}/${file}`, new Uint8Array());
@@ -278,7 +360,7 @@ export async function twoOnPhone(current = "1", files: Record<string, string> = 
         JSON.stringify({ version: 1, current, persons: ["1", "2"], removing: [] }),
       ),
     );
-  const phone = phoneShell(disk);
+  const phone = phoneShell(disk, info);
   const view = phone.open();
   const [inUse] = phone.links;
   assert.ok(inUse);

@@ -502,7 +502,6 @@ function run(steps: readonly Step[]): void {
       heads: new Map(),
       raised: new Set(),
       again: new Set(),
-      held: new Map(),
       checks: seen,
       stated: true,
     });
@@ -642,7 +641,6 @@ function toldAfter(writes: Writes): boolean {
     heads: new Map<string, number>(),
     raised: new Set<string>(),
     again: new Set<string>(),
-    held: new Map(),
     stated: true,
   };
   const before = deck.reading;
@@ -681,7 +679,6 @@ test("the pass leaves what it was given as it was", () => {
     heads: new Map<string, number>(),
     raised: new Set<string>(),
     again: new Set<string>(),
-    held: new Map(),
     checks: NOTHING_SEEN,
     stated: true,
   };
@@ -700,7 +697,6 @@ test("what was seen of a thread is forgotten once every open thread is on screen
     heads: new Map<string, number>(),
     raised: new Set<string>(),
     again: new Set<string>(),
-    held: new Map(),
     checks: NOTHING_SEEN,
     stated: true,
   };
@@ -722,7 +718,6 @@ test("a thread on screen that cannot be judged keeps what was seen of it", () =>
     heads: new Map<string, number>(),
     raised: new Set<string>(),
     again: new Set<string>(),
-    held: new Map(),
     checks: NOTHING_SEEN,
     stated: true,
   };
@@ -730,7 +725,7 @@ test("a thread on screen that cannot be judged keeps what was seen of it", () =>
   const channel = held.channels.get(ONE_ID);
   const thread = channel?.threads.get(keyOf(root));
   assert.ok(channel && thread);
-  const broken = Object.defineProperty({ ...thread }, "items", {
+  const broken = Object.defineProperty({ ...thread }, "requests", {
     get() {
       throw new Error("a thread that cannot be read");
     },

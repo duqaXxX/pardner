@@ -14,10 +14,18 @@
  * a refusal among them, is a union on the word `is`.
  */
 
+import type { Note } from "../src/notification/notes.ts";
 import { MODES } from "../src/protocol/bot-state.ts";
 import { MAX_NOTE, WORK_STATES, type WorkState } from "../src/protocol/fields.ts";
 import { MAX_BLOB, SEAL_OVERHEAD } from "../src/protocol/files.ts";
+import { NOTIFY_TOGGLES } from "../src/protocol/notify-toggles.ts";
 import { MAX_CHANNEL_NAME, MAX_ICON } from "../src/protocol/profile.ts";
+import {
+  isPushToken,
+  isPushTopic,
+  PUSH_ENVELOPE_MAX,
+  PUSH_ENVIRONMENTS,
+} from "../src/protocol/push.ts";
 import type { Entry } from "./composer-rules.ts";
 import type { JoinValues } from "./join-code.ts";
 import {
@@ -88,6 +96,10 @@ const ref = object({ device: id, name: hex(16) });
 const file = object({ bytes: bytes(MAX_FILE), type: text(255, 1), name: text(255, 1) });
 // A folder's name, which is how a subfolder holding a repository is named.
 const folderName = text(255, 1);
+// Every toggle of `NOTIFY_TOGGLES`, so that one added there is taken here too
+const notifyFlags = Object.fromEntries(
+  NOTIFY_TOGGLES.map((toggle) => [toggle, maybe(flag)]),
+) as Record<(typeof NOTIFY_TOGGLES)[number], ReturnType<typeof maybe<boolean>>>;
 const subject = object({ channel: id, thread: maybe(text(200)), repository: maybe(folderName) });
 /**
  * A thread that has its own window: its channel, and the thread's key as the pages hold it (`refKey` of its root). The fields of a thread
@@ -649,6 +661,25 @@ export const REQUESTS = {
     object({ chosen: list(id, 256), clicked: id }),
   ),
   "devices:handoff": toLink("handoff", null),
+
+  // The iPhone's notifications (iPhone push design 6, 9 and 11.1), asked by the phone's main process alone: no page has them.
+  // `push:register` gives the link what iOS told of the app's registration, none when notifications are refused. `push:leave`
+  // takes the registration back before the person is removed; `{leaving: false}`, when the removal did not happen.
+  // `push:read` opens the envelopes of notifications with this phone's key and names.
+  "push:register": toLink(
+    "pushRegister",
+    object({
+      registration: maybe(
+        object({
+          token: { is: isPushToken },
+          environment: word(...PUSH_ENVIRONMENTS),
+          topic: { is: isPushTopic },
+        }),
+      ),
+    }),
+  ),
+  "push:leave": toLink("pushLeave", object({ leaving: flag })),
+  "push:read": toLink("pushRead", object({ envelopes: list(bytes(PUSH_ENVELOPE_MAX), 4096) })),
   // The QR code of a join code's text, as PNG bytes: the main process draws it (`desktop/native/`)
   "devices:qr": toMain("deviceQr", object({ text: text(MAX_JOIN_CODE, 1) })),
   // An absent name or description clears it
@@ -715,6 +746,13 @@ export const REQUESTS = {
         object({ is: word("panels"), channel: id }),
         // Whether to ask before writing beside a thread at work (#682), one value for every device of the person
         object({ is: word("ask-beside"), ask: flag }),
+        // The notification toggles every device shares (push design 6), which the Mac alone writes; `onlyAbsent` is its own write
+        // of what it holds off, which fills only the toggles the link's tree holds no value of
+        object({
+          is: word("notify"),
+          ...notifyFlags,
+          onlyAbsent: maybe(flag),
+        }),
       ),
     }),
   ),
@@ -762,7 +800,7 @@ export const REQUESTS = {
   // A thread's window's Attach: the thread goes back to the main window and the window closes (#115)
   "window:attach": toMain("attachThread", null),
   // The main page's word of the thread it draws, in its column or beside a file, or of none: the app keeps that one in front when saved
-  // thread windows open after a full screen (#665)
+  // thread windows open after a full screen (#665). The iPhone's page says it too, of the thread on its screen (iPhone push design 10).
   "window:showing-thread": toMain(
     "showingThread",
     object({ thread: maybe(object(detachedThread)) }),
@@ -843,8 +881,12 @@ export const REQUESTS = {
       face: word("offline", "idle", "running", "working", "waiting"), // `running`: queued or offline sessions alone
       waiting: int(0, Number.MAX_SAFE_INTEGER),
       canCreate: flag, // whether `New Channel…` is on
+      // The master switch the panel goes by (push design 6), which gates the main process's `Updates` notification; absent until known
+      notifications: maybe(flag),
     }),
   ),
+  // The composer's `Note`: the type check fails on a field one of the two lacks or on a value this takes and a `Note` does not, and at
+  // the notifier's call on a `Note`'s value this does not take.
   "notify:show": toMain(
     "showNotification",
     object({
@@ -853,11 +895,10 @@ export const REQUESTS = {
       title: text(MAX_TEXT),
       subtitle: text(MAX_TEXT),
       body: text(MAX_TEXT),
-      buttons: maybe(word("permission", "shell", "hold")),
-    }),
+    } satisfies Record<keyof Note, Shape<unknown>>) satisfies Shape<Note>,
   ),
   "notify:remove": toMain("removeNotifications", object({ ids: list(noticeId, 4096) })),
-  // The ids the main process holds as delivered
+  // The ids the main process holds as delivered; the iPhone's are those iOS still shows of the person in use
   "notify:delivered": toMain("deliveredNotifications", null),
 
   // The versions the main window read from the bots, for Settings and the sidebar; an update the owner asks in Settings goes to the main
@@ -1051,6 +1092,11 @@ export interface Results {
       | { failed: string };
   };
   "devices:handoff": { relayAddress: string; relayKey: string; person: string } | null;
+  "push:register": undefined;
+  /** `taken`: the relay accepted the removal; `left`: it was not sent or not accepted. */
+  "push:leave": "taken" | "left";
+  /** For each envelope its notification's thread and name, in order; nothing for one that does not open. */
+  "push:read": ({ channel: string; thread: string; id: string } | null)[];
   "devices:qr": Uint8Array;
   "bots:set-note": "saved" | "not-ready" | "not-a-bot" | "not-saved";
   "bots:set-card": "saved" | "not-ready" | "not-a-bot" | "not-saved";
@@ -1391,8 +1437,8 @@ export interface Events {
   "prefs:changed": Prefs;
   // A place's draft changed other than by a page's typing: only the windows that asked for that place hear it, and the main process keeps nothing of it
   "composer:changed": { place: PlaceRef; state: DraftState };
-  // A button of a notification, for the menu panel to answer
-  "notify:press": { id: string; button: "first" | "second" };
+  // A tap on a notification of the iPhone, for its page to open the thread
+  "notify:open": { channel: string; thread: string };
   // The Edit menu's Undo and Redo, for a composer's field, which keeps its own history
   "window:edit": "undo" | "redo";
   // The Edit menu's Find…, for the main window, whose search field takes the keyboard
@@ -1427,7 +1473,7 @@ export const EVENT_METHODS = {
   "window:content-changed": "onContentChanged",
   "prefs:changed": "onPrefs",
   "composer:changed": "onComposerChanged",
-  "notify:press": "onNotificationPress",
+  "notify:open": "onNotificationOpen",
   "window:edit": "onEdit",
   "window:find": "onFind",
   "threads:detached": "onDetached",
@@ -1444,7 +1490,7 @@ export const EVENT_METHODS = {
  * main process keeps the last payload of each and tells it to a window once its page has loaded.
  * `link:reading` and `link:channels` are not (they carry message text, design 3.1), nor is
  * `window:content-changed` (an announcement to one window, which holds what it announces), nor
- * `notify:press` and `window:edit` and `window:find` (an act of the owner, done once), nor `persons:not-removed` (said once), nor
+ * `notify:open`, `window:edit` and `window:find` (an act of the owner, done once), nor `persons:not-removed` (said once), nor
  * `window:seen` (one page's own, which the main process says again after that page loads).
  */
 export const EVENT_STATE = {
@@ -1464,7 +1510,7 @@ export const EVENT_STATE = {
   "prefs:changed": true,
   // A draft's text, which the router's `last` map must never keep
   "composer:changed": false,
-  "notify:press": false,
+  "notify:open": false,
   "window:edit": false,
   "window:find": false,
   "threads:detached": true,
@@ -1620,10 +1666,10 @@ export const WINDOWS = {
   "menu-panel": {
     ...kind("app://menu-panel", "menu-panel", { width: 290, height: 480 }, true),
     may: names(
-      "panel:state notify:show notify:remove notify:delivered persons:tell",
+      "panel:state notify:show notify:remove notify:delivered sections:arrange persons:tell",
       `channels:send window:open window:show-main window:fit window:close prefs:get ${SYNC}` as const,
     ),
-    hears: names(`link:gate notify:press link:light link:present ${LIVE}` as const),
+    hears: names(`link:gate link:light link:present ${LIVE}` as const),
   },
   // A thread's own window (#115): the thread panel, so the main window's requests for a thread, fewer of them (`senderMayCall` narrows
   // some on the argument). It never drops the older history. Its height is set to the main window's as it opens, unless the size of a thread window is followed.
@@ -1660,9 +1706,11 @@ export const WINDOWS = {
       "composer:close-update composer:setup composer:start start:send",
       `setup:step window:open window:content window:close clipboard:write link:open prefs:get prefs:set ${SYNC}` as const,
       "persons:switch persons:add persons:remove persons:tell",
+      // The thread on screen, which a notification of it stays silent for, and the two calls of the stale rule (iPhone push design 10).
+      "window:showing-thread notify:delivered notify:remove",
     ),
     hears: names(
-      "link:phase composer:changed persons:changed persons:not-removed",
+      "link:phase composer:changed persons:changed persons:not-removed notify:open",
       `link:light link:present link:relay ${LIVE}` as const,
     ),
   },
@@ -1856,6 +1904,10 @@ function mayFromPhone(request: Channel, argument: unknown): boolean {
   );
 }
 
+/** The act a `sections:arrange` asks for. */
+const actOf = (argument: unknown): ArgOf<"sections:arrange">["act"]["is"] =>
+  (argument as ArgOf<"sections:arrange">).act.is;
+
 /** Whether a message to send carries a new thread's start: only the main process writes one, from `start:send`. */
 const carriesStart = (argument: unknown): boolean =>
   (argument as { message?: { start?: unknown } } | undefined)?.message?.start !== undefined;
@@ -1924,7 +1976,8 @@ function mayFromThread(binding: Binding | null, request: Channel, argument: unkn
  * `composer:setup`); of the forms, only a channel's settings open one, a set-up of their channel. `start:send` is a bound
  * form's: the message window is one, and the main process answers it only to the window it follows. No page's send carries a `start`.
  *
- * Of the acts on the arrangement, the Settings window sends `ask-beside` alone, its one row over it (#682).
+ * Of the acts on the arrangement, the Settings window sends `ask-beside` and `notify`, its rows over it (#682, push design 6); the
+ * menu panel sends `notify` alone, what its Mac holds off. The phone's page sends none.
  */
 export function senderMayCall(
   kind: WindowKind,
@@ -1952,7 +2005,8 @@ export function senderMayCall(
   const sends = request === "channels:send" || request === "composer:send";
   if (sends && carriesStart(argument)) return false;
   if (kind === "settings" && request === "sections:arrange")
-    return (argument as ArgOf<"sections:arrange">).act.is === "ask-beside";
+    return actOf(argument) === "ask-beside" || actOf(argument) === "notify";
+  if (kind === "menu-panel" && request === "sections:arrange") return actOf(argument) === "notify";
   if (kind === "phone") return mayFromPhone(request, argument);
   const setup = setupOf(kind, binding);
   if (setup)

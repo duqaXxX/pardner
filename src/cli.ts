@@ -51,6 +51,7 @@ import {
   type ServiceAction,
   type ServiceManager,
 } from "./host/service/seam.ts";
+import { holdsRelay } from "./platform-node/relay-folder.ts";
 import { sibling } from "./sibling.ts";
 import { errorCode, joined } from "./values.ts";
 import { changelogOf, installedVersion } from "./version.ts";
@@ -62,6 +63,8 @@ export const USAGE = [
   "       pardner update [--check] [--yes]",
   "       pardner relay init [--instance <name>]",
   "       pardner relay serve --listen <host>:<port> [--instance <name>]",
+  "       pardner relay push-key --environment <sandbox|production> --key <file>",
+  "                              --key-id <id> --team-id <id> --topic <bundle id> [--instance <name>]",
   "       pardner relay service <install --listen <host>:<port>|uninstall|list> [--instance <name>]",
   "       pardner --version | --help",
   "",
@@ -83,6 +86,7 @@ export type Invocation =
   | { kind: "update"; check: boolean; yes: boolean }
   | { kind: "relay"; action: "init" | "uninstall" | "list"; instance: Instance }
   | { kind: "relay"; action: "serve" | "install"; instance: Instance; listen: string }
+  | { kind: "relay"; action: "push-key"; instance: Instance; flags: string[] }
   | { kind: "invalid"; reason: string };
 
 type Invalid = Extract<Invocation, { kind: "invalid" }>;
@@ -109,7 +113,7 @@ function takeFlag(
     if (flag !== undefined) return invalid(`${name} is given twice`);
     const value = args[index + 1];
     if (value === undefined)
-      return invalid(`${name} needs a ${name === "--listen" ? "value" : "name"}`);
+      return invalid(`${name} needs a ${name === "--instance" ? "name" : "value"}`);
     flag = value;
     index += 1;
   }
@@ -117,12 +121,19 @@ function takeFlag(
 }
 
 /**
- * `relay`'s arguments after the word: `init`, `serve`, or `service` with `install`, `uninstall` or
+ * `relay`'s arguments after the word: `init`, `serve`, `push-key`, or `service` with `install`, `uninstall` or
  * `list`. The instance is the flag's alone (`PARDNER_INSTANCE` names one of the daemons), and
  * `--listen` is checked as the relay checks it, since a job that exits on a bad address would be
  * started again every 10 seconds.
  */
 function parseRelay(args: readonly string[], flag: string | undefined): Invocation {
+  const instance = flag === undefined ? DEFAULT_INSTANCE : parseInstanceName(flag);
+  // `push-key`'s flags are the relay's to read and to refuse (`src/relay/main.ts`, `parse`): handed on
+  // as typed, before `--listen` is looked for.
+  if (args[0] === "push-key") {
+    if ("refusal" in instance) return invalid(`--instance: ${instance.refusal}`);
+    return { kind: "relay", action: "push-key", instance, flags: args.slice(1) };
+  }
   const taken = takeFlag(args, "--listen");
   if ("kind" in taken) return taken;
   const [first, ...more] = taken.rest;
@@ -133,7 +144,7 @@ function parseRelay(args: readonly string[], flag: string | undefined): Invocati
     return invalid(
       service
         ? "relay service needs install, uninstall or list"
-        : "relay needs init, serve or service",
+        : "relay needs init, serve, push-key or service",
     );
   }
   if (rest.length > 0) return invalid(`unknown argument ${JSON.stringify(rest[0])}`);
@@ -143,7 +154,6 @@ function parseRelay(args: readonly string[], flag: string | undefined): Invocati
   if (action === "list" && flag !== undefined) {
     return invalid("relay service list takes no --instance: it lists every relay job");
   }
-  const instance = flag === undefined ? DEFAULT_INSTANCE : parseInstanceName(flag);
   if (action !== "serve" && action !== "install") {
     if (listen !== undefined) return invalid(`${words} takes no --listen`);
     if ("refusal" in instance) return invalid(`--instance: ${instance.refusal}`);
@@ -525,8 +535,8 @@ export const machineJobs = (): CopyJobs | null =>
   process.platform === "darwin" ? relayJobs(relayMachine()) : null;
 
 /**
- * Answers `pardner relay`: `init` and `serve` run the relay's own entry as a child and return its
- * exit status; the `service` actions go to the relay's job manager. 1 when either could not start.
+ * Answers `pardner relay`: `init`, `serve` and `push-key` run the relay's own entry as a child and
+ * return its exit status; the `service` actions go to the relay's job manager. 1 when either could not start.
  */
 export async function answerRelay(
   invocation: Extract<Invocation, { kind: "relay" }>,
@@ -539,7 +549,8 @@ export async function answerRelay(
     return 1;
   };
   try {
-    if (invocation.action === "init" || invocation.action === "serve") {
+    const { action } = invocation;
+    if (action === "init" || action === "serve" || action === "push-key") {
       // `init` makes the directory and not the folder it is in, `~/.local/share`: 0700 when made
       // here, and `~/.local` with the default mode.
       const parent = dirname(directory);
@@ -547,10 +558,13 @@ export async function answerRelay(
         mkdirSync(dirname(parent), { recursive: true });
         mkdirSync(parent, { mode: 0o700 });
       }
-      const args =
+      const own =
         "listen" in invocation
-          ? ["serve", "--dir", directory, "--listen", invocation.listen]
-          : ["init", "--dir", directory];
+          ? ["--listen", invocation.listen]
+          : "flags" in invocation
+            ? invocation.flags
+            : [];
+      const args = [action, "--dir", directory, ...own];
       return await runRelayChild(host.relayProgram(), args, output.err);
     }
     const manager = host.relayService(invocation.instance.name);
@@ -559,9 +573,8 @@ export async function answerRelay(
     if ("listen" in invocation) {
       const flag =
         invocation.instance.name === null ? "" : ` --instance ${invocation.instance.name}`;
-      // `key.pem` is what `init` writes: a folder without it is no relay, and a job on it would
-      // exit and be started again every 10 seconds.
-      if (!existsSync(join(directory, "key.pem"))) {
+      // A job on a folder with no relay would exit and be started again every 10 seconds.
+      if (!holdsRelay(directory)) {
         return refuse(`${directory} holds no relay: \`pardner relay init${flag}\` makes it.`);
       }
       if (directoryHeld(directory)) {

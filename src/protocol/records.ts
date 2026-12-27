@@ -1,6 +1,6 @@
 /** Fixed-size records in one buffer: what a device keeps for every position of the sequence, in memory and in its store's files in the same bytes. */
 
-import { plainView } from "./bytes.ts";
+import { noBytes, plainView } from "./bytes.ts";
 import type { Bytes } from "./platform.ts";
 
 /** `held`, or a copy with room for `length` elements and half as many again: appending costs no copy of the whole each time. */
@@ -17,7 +17,7 @@ export function grown<T extends Uint8Array | Uint32Array | Float64Array>(
 /** Records of `size` bytes, one after the other, only ever appended to: an id kept as an array of its own costs 256 bytes, one of these 32. */
 export class Records {
   readonly size: number;
-  #bytes: Bytes = new Uint8Array(0);
+  #bytes: Bytes = noBytes();
   #length = 0;
 
   constructor(size: number) {
@@ -25,7 +25,7 @@ export class Records {
   }
 
   /** The whole records of a file's `bytes`, `count` at most: what a store reads back. It takes the buffer over. */
-  static of(size: number, bytes: Bytes = new Uint8Array(0), count = Number.POSITIVE_INFINITY) {
+  static of(size: number, bytes: Bytes = noBytes(), count = Number.POSITIVE_INFINITY) {
     const records = new Records(size);
     records.#bytes = plainView(bytes);
     records.#length = Math.min(Math.floor(bytes.length / size), count);

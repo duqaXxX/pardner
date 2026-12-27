@@ -12,6 +12,7 @@ import type { Clock } from "../../clock.ts";
 import { fill } from "../../core/port.ts";
 import { getLogger } from "../../log.ts";
 import { isPrivate } from "../../private-folder.ts";
+import { utf8Prefix } from "../../protocol/bytes.ts";
 import { MAX_BLOB } from "../../protocol/files.ts";
 import { readImageList } from "../../protocol/image-list.ts";
 import type { MessageFile } from "../../protocol/messages.ts";
@@ -203,14 +204,7 @@ function fit(name: string, max: number): string {
   if (Buffer.byteLength(name) <= max) return name;
   let ext = extname(name);
   if (Buffer.byteLength(ext) >= max) ext = "";
-  let room = max - Buffer.byteLength(ext);
-  let stem = "";
-  for (const char of name.slice(0, name.length - ext.length)) {
-    room -= Buffer.byteLength(char);
-    if (room < 0) break;
-    stem += char;
-  }
-  return stem + ext;
+  return utf8Prefix(name.slice(0, name.length - ext.length), max - Buffer.byteLength(ext)) + ext;
 }
 
 /**
