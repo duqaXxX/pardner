@@ -1409,8 +1409,9 @@ export interface UpdatesWork {
 
 /**
  * What the Updates panel reads (`ChatInbound.panelUpdates`). No npm runs for it, so `newer` and
- * `checkedAt` are those of the last check (null before one). With work running, the titles of
- * `work` are read from the agent's list of sessions.
+ * `checkedAt` are those of the last check. An ask that comes while the first check runs is answered
+ * when it ends, so `checkedAt` is null only with no check made or under way. With work running, the
+ * titles of `work` are read from the agent's list of sessions.
  */
 export interface UpdatesPanel {
   /** The version this process runs. */

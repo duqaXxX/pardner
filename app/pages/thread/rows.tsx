@@ -226,11 +226,9 @@ function drawn(props: ReplyRowProps): ReactNode {
       );
     case "segment": {
       const { answer } = content;
-      const writing = !answer.done && answer.last;
       return (
-        <Block {...who} thread time={answer.time} joins={!showsHead} writing={writing}>
+        <Block {...who} thread time={answer.time} joins={!showsHead}>
           <AnswerSegment answer={answer} />
-          {writing && !showsHead && <Note>Writing…</Note>}
         </Block>
       );
     }

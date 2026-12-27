@@ -64,7 +64,7 @@ closesOnEscape(close);
 const root = pageRoot();
 void host.windowContent().then((content) => {
   if (content?.kind !== "table") return close();
-  const found = tableOf(content.text, content.piece);
+  const found = tableOf(content.text, content.piece, content.file);
   if (found === undefined) return close();
   document.title = titleOf(found.table);
   root.render(<TableWindow found={found} size={content.size} />);

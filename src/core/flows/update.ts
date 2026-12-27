@@ -594,14 +594,18 @@ export function updating(
     picked: (pick) => updates.track(() => click(pick)),
 
     async panelUpdates() {
+      // Asked of a bot just started: the answer is what its first check finds (#708).
+      await updates.firstCheck();
       const work = await panelWork();
       return { ...panelState(), ...(work !== undefined && { work }) };
     },
 
     async panelUpdate(expect, restart) {
+      // As the read: a press that waited while the bot was down is judged by what the first check finds.
+      await updates.firstCheck();
       // Only the newer version this bot knows, and only the one the owner was shown: a prompt that
-      // waited while the bot was down, or a `latest` that moved, installs nothing. No request
-      // names a version to install.
+      // waited while the bot was down installs nothing the owner was not shown, and neither does one
+      // after `latest` moved. No request names a version to install.
       const newer = updates.newer;
       if (expect === null || newer === null || expect !== newer) {
         return { ...panelState(), outcome: { kind: "stale" } };

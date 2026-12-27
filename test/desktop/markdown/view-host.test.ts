@@ -51,10 +51,13 @@ test("a host with tables asks for the table's window too, from a message's parag
   const { seen, host } = recording();
   const given = withTables(host);
   given.openTable?.("|a|", 2);
+  given.openTable?.("|a|", 1, true);
   openAddress(given, "https://example.com/");
   copyText(given, "x");
   assert.deepEqual(seen, [
     ["openWindow", { content: { kind: "table", text: "|a|", piece: 2, size: 14 } }],
+    // A table of a file's preview: its window reads the text as the preview did.
+    ["openWindow", { content: { kind: "table", text: "|a|", piece: 1, size: 14, file: true } }],
     ["openLink", { url: "https://example.com/" }],
     ["writeClipboard", { text: "x" }],
   ]);

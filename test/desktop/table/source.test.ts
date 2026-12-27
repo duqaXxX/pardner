@@ -10,6 +10,18 @@ import { markdownOf, tableOf, titleOf } from "../../../app/pages/table/source.ts
 import { linear } from "../../support/linear-time.ts";
 import { grid } from "./wide.ts";
 
+test("a table of a file's preview is found at the preview's piece, and its comments are not shown", () => {
+  // The comment above the table is a piece of a message, and none of a file.
+  const text = "<!-- c -->\n\n| a <!-- d --> b |\n|---|\n| x |";
+  assert.equal(tableOf(text, 0), undefined);
+  const file = tableOf(text, 0, true);
+  assert.ok(file);
+  assert.equal(titleOf(file.table), "a b");
+  const message = tableOf(text, 1);
+  assert.ok(message);
+  assert.equal(titleOf(message.table), "a <!-- d --> b");
+});
+
 /** The table of piece `piece` of `text`, which must be one. */
 function of(text: string, piece = 0): { table: Table; links: readonly string[] } {
   const found = tableOf(text, piece);

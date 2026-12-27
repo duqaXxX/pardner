@@ -51,7 +51,7 @@ whether the update lock is held now, asked without holding it. macOS: a shared l
 
 #### `core/updates.Updates`
 
-the state in memory: the latest version and when it was checked, why a check failed, whether the copy updates, and the phase of an update (`idle`, `installing`, `restarting`, `failed`). `check` runs one at a time, never rejects, and resolves false when the copy was being replaced by another process (the previous answer about the copy stands); `noticeDue` gives the version the owner is still to be told of (none for a copy that does not update or a daemon no service runs). `track` runs a click so that a stop can wait for it (`settled`) or end its install (`cancelInstall`); `endChecks` ends the questions to the registry
+the state in memory: the latest version and when it was checked, why a check failed, whether the copy updates, and the phase of an update (`idle`, `installing`, `restarting`, `failed`). `check` runs one at a time, never rejects, and resolves false when the copy was being replaced by another process (the previous answer about the copy stands); `firstCheck` waits for the first check while it is under way and starts none, so that the Updates panel's read and `update` of a daemon just started are answered from what that check found; `noticeDue` gives the version the owner is still to be told of (none for a copy that does not update or a daemon no service runs). `track` runs a click so that a stop can wait for it (`settled`) or end its install (`cancelInstall`); `endChecks` ends the questions to the registry
 ### A stop during an update
 
 `service stop` and `service uninstall` refuse while the instance's daemon runs and the update lock

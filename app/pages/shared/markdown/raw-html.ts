@@ -4,6 +4,42 @@
  * run at most once over the text for a kind that has no end in it.
  */
 
+import { trimEnds } from "../../../../src/text.ts";
+import { SPACES } from "../text.ts";
+
+/** Marks where a comment stood: no text the block parser hands on holds a NUL. */
+const GONE = "\0";
+
+/**
+ * Block HTML without its comments, as a browser shows it: a comment ends where HTML ends it, one with no end stays as written, and a
+ * line that held nothing else goes with it. Linear: the search stops at the first comment with no end.
+ * `pointyReader` ends a comment mid-sentence by another rule, as GFM 0.29 does: a block's ends at the first `-->` (4.6), while an
+ * inline one's text may neither start with `>` or `->` nor end with `-` (6.10).
+ */
+export function uncommented(html: string): string {
+  let out = "";
+  let from = 0;
+  for (let open = html.indexOf("<!--"); open >= 0; open = html.indexOf("<!--", from)) {
+    // `<!-->` and `<!--->` are whole comments.
+    const text = open + 4;
+    const short = html.startsWith(">", text) ? 1 : html.startsWith("->", text) ? 2 : 0;
+    const close = short ? -1 : html.indexOf("-->", text);
+    if (!short && close < 0) break;
+    out += html.slice(from, open) + GONE;
+    from = short ? text + short : close + 3;
+  }
+  return (out + html.slice(from))
+    .split("\n")
+    .flatMap((line) => {
+      if (!line.includes(GONE)) return [line];
+      const kept = line.replaceAll(GONE, "");
+      if (trimEnds(kept, SPACES) === "") return [];
+      // What followed a comment that opened the line starts it.
+      return [line.startsWith(GONE) ? kept.replace(/^[ \t]+/, "") : kept];
+    })
+    .join("\n");
+}
+
 const SPACE = "[ \\t\\v\\f\\r\\n]";
 const NAME = "[A-Za-z][A-Za-z0-9-]*";
 const VALUE = `(?:[^ \\t\\v\\f\\r\\n"'=<>\`]+|'[^']*'|"[^"]*")`;

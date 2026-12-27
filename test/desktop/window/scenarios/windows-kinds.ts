@@ -99,6 +99,7 @@ export default async function (running: Running) {
   const another = {
     bot: (await made(opening({ ...file, bot: OTHER }))).length,
     table: (await made(opening({ ...table, piece: 1 }))).length,
+    fileTable: (await made(opening({ ...table, file: true }))).length,
     relative: (await made(opening({ ...file, source: { is: "path", path: "../a b.txt" } }))).length,
   };
 

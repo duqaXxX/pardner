@@ -279,6 +279,14 @@ export class Updates {
     }
   }
 
+  /**
+   * Waits for the first check while it is under way, so that a reader says what it found rather
+   * than "not checked yet". Starts no check, and a later one is not waited for.
+   */
+  async firstCheck(): Promise<void> {
+    if (this.#checkedAt === null) await this.#checking;
+  }
+
   /** The state of a check, made once if none has run yet. */
   async current(): Promise<void> {
     if (this.#checkedAt === null || this.#checking !== null) await this.check();

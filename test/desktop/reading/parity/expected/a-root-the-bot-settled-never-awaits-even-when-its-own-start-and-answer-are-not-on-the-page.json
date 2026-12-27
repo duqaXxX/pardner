@@ -308,7 +308,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "a later part",
                     "position" : 11,
                     "ref" : {
@@ -548,7 +547,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "a later part",
                     "position" : 11,
                     "ref" : {

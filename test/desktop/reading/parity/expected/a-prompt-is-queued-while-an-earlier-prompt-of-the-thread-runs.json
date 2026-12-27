@@ -1415,7 +1415,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "done one",
                     "position" : 15,
                     "prompt" : {
@@ -1741,7 +1740,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "done one",
                     "position" : 15,
                     "prompt" : {

@@ -2,8 +2,11 @@
  * A thread's summary under the message that opened it: one button of the bot's mark, the dot of an unread reply, the replies, the last reply
  * and the state word; in a window that opens a task's line, `Running` is a button of its own beside it, with its list (`running.tsx`). The
  * session's title is not drawn here: the message above is drawn as it (`titled.tsx`). A screen reader hears it, as the name of the thread
- * the button opens.
+ * the button opens. The picture of a bot with a description opens its card: a button of its own laid over the picture, beside the line's
+ * button, since a button holds none. Every line stands in the same wrapper, so that its button is not made anew, and keeps the keyboard's
+ * focus, when a description arrives or goes.
  */
+import { useId } from "react";
 import { Avatar } from "../shared/avatar.tsx";
 import { Dot } from "../shared/components/dot.tsx";
 import { Pill } from "../shared/components/pill.tsx";
@@ -16,6 +19,7 @@ import {
 } from "../shared/reading/naming.ts";
 import { type Thread, threadState, type WorkLine } from "../shared/reading/thread.ts";
 import type { Sender } from "../shared/rows/sender.ts";
+import { cardText, WhoCard, WhoMark } from "../shared/rows/who-card.tsx";
 import { spokenSummary } from "./model.ts";
 import { Running } from "./running.tsx";
 
@@ -48,26 +52,43 @@ export function Summary({
   const state = threadState(thread);
   const word = bot && (away ? OFFLINE_STATE : statePill(state));
   const lists = bot && !away && state === "running" ? onTask : undefined;
+  const id = useId();
+  const card = bot && cardText(bot.bot, bot.description);
   return (
     <>
-      <button
-        type="button"
-        className="pd-summary"
-        aria-label={spokenSummary(thread, bot?.name, away, unread)}
-        aria-current={open || undefined}
-        onClick={onOpen}
-      >
-        {bot && <Avatar name={bot.markName} pictures={bot.pictures} bot size={18} />}
-        {unread && <Dot />}
-        <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
-        {last !== undefined && <span className="pd-summary-last">{last}</span>}
-        {word !== undefined && !lists && (
-          <Pill tone={state === "waiting" ? "wait" : away ? "neutral" : "running"}>
-            {state === "waiting" && <Dot waiting />}
-            {word}
-          </Pill>
+      <div className="pd-summary-line">
+        <button
+          type="button"
+          className="pd-summary"
+          aria-label={spokenSummary(thread, bot?.name, away, unread)}
+          aria-current={open || undefined}
+          onClick={onOpen}
+        >
+          {bot && <Avatar name={bot.markName} pictures={bot.pictures} bot size={18} />}
+          {unread && <Dot />}
+          <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
+          {last !== undefined && <span className="pd-summary-last">{last}</span>}
+          {word !== undefined && !lists && (
+            <Pill tone={state === "waiting" ? "wait" : away ? "neutral" : "running"}>
+              {state === "waiting" && <Dot waiting />}
+              {word}
+            </Pill>
+          )}
+        </button>
+        {bot && card !== undefined && (
+          <>
+            {/* The keyboard and a screen reader meet the line's button alone. */}
+            <WhoMark id={id} />
+            <WhoCard
+              id={id}
+              name={bot.name}
+              markName={bot.markName}
+              pictures={bot.pictures}
+              description={card}
+            />
+          </>
         )}
-      </button>
+      </div>
       {lists && <Running thread={thread} folder={folder} onOpen={onOpen} onTask={lists} />}
     </>
   );

@@ -524,7 +524,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Done.",
                     "position" : 12,
                     "prompt" : {
@@ -777,7 +776,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Done.",
                     "position" : 12,
                     "prompt" : {

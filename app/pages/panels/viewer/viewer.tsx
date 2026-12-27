@@ -4,6 +4,7 @@
  * device's: they reach the page as React children and attribute values.
  */
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { blank } from "../../../../src/text.ts";
 import type { HostApi } from "../../../host-interface.ts";
 import { viewerName } from "../../../viewer-name.ts";
 import { Avatar } from "../../shared/avatar.tsx";
@@ -153,11 +154,15 @@ export function FileViewer({
             onBroken={() => setBroken(file.bytes)}
           />
         )}
-        {content?.is === "markdown" && (
-          <div key={copy.count} className="pd-viewer-markdown scroll">
-            <FileMarkdown text={content.text} decision={content.read} />
-          </div>
-        )}
+        {content?.is === "markdown" &&
+          // A file that draws nothing says so: its empty card would read as a file that did not come.
+          (content.read.pieces.length === 0 && !blank(content.text) ? (
+            <p className="pd-viewer-status">Nothing in this file shows in the preview.</p>
+          ) : (
+            <div key={copy.count} className="pd-viewer-markdown scroll">
+              <FileMarkdown text={content.text} decision={content.read} />
+            </div>
+          ))}
         {content?.is === "text" && <Text key={copy.count} text={content.text} />}
         {file && content?.is === "other" && (
           <div className="pd-viewer-other">

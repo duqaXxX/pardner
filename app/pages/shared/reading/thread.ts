@@ -75,8 +75,6 @@ export interface AnswerGroup {
   readonly prompt?: Ref;
   /** An earlier segment of the same answer stands above it: no header of its own. */
   readonly continues: boolean;
-  /** The newest segment of its answer, where `Writing…` stands while the answer is not done. */
-  readonly last: boolean;
 }
 
 /** A line of a turn: a call or a task, with what its newest message says. */
@@ -554,8 +552,6 @@ export class ThreadDraft {
         const key = refKey(m.re);
         const held = this.#w.segments.get(key) ?? [];
         const previous = held.length > 0 ? items[held[held.length - 1] as number] : undefined;
-        if (previous?.item === "answer")
-          items[held[held.length - 1] as number] = { ...previous, last: false };
         this.#map("segments").set(key, [...held, items.length]);
         items.push({
           item: "answer",
@@ -565,7 +561,6 @@ export class ThreadDraft {
           markdown: body.markdown,
           done: false,
           continues: previous?.item === "answer",
-          last: true,
         });
         break;
       }
@@ -760,7 +755,6 @@ export class ThreadDraft {
         markdown,
         done: true,
         continues: false,
-        last: true,
         ...(m.re && { prompt: m.re }),
       });
       return;
@@ -788,9 +782,6 @@ export class ThreadDraft {
     items[indices[0] as number] = { ...first, markdown };
     for (const i of indices.slice(1).reverse()) items.splice(i, 1);
     this.#reindex();
-    const last = this.#w.segments.get(ref)?.at(-1);
-    const segment = last === undefined ? undefined : items[last];
-    if (last !== undefined && segment?.item === "answer") items[last] = { ...segment, last: true };
   }
 }
 

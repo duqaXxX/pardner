@@ -25,6 +25,7 @@ import { fill } from "../../protocol/sequence.ts";
 import { platform } from "../../relay/support.ts";
 import { STATE_MODULES } from "../../support/state-modules.ts";
 import { tempDirSync } from "../../support/temp.ts";
+import { tick } from "../../support/tick.ts";
 import { OWNER_ALONE } from "./inbound-rig.ts";
 import { inertOrder } from "./inert-order.ts";
 
@@ -43,7 +44,11 @@ const alone: Owner = {
 };
 
 /** A provider over an outbox that records its drafts; `answers` says what each queue gives, in turn. */
-function setup(answers: Array<boolean | Error> = [], queued: Draft[] = [], owner?: Owner) {
+function setup(
+  answers: Array<boolean | Error | Promise<boolean>> = [],
+  queued: Draft[] = [],
+  owner?: Owner,
+) {
   const outbox = {
     queue: async (_: unknown, draft: Draft) => {
       const answer = answers.shift() ?? true;
@@ -321,4 +326,198 @@ test("a turn-end message that was not queued writes no field", async () => {
   const w = setup([false]);
   await w.thread.openReply(() => {}).showTurnEnd(turnEnd({ folder: "/work/app", settings: PLAN }));
   assert.deepEqual(fields(w.queued), []);
+});
+
+/** The modes of the settings fields among `drafts`, in the order queued: the last is what the thread shows. */
+const modes = (drafts: Draft[]) =>
+  fields(drafts).flatMap(([slot, content]) => (slot === "settings" ? [content.settings.mode] : []));
+
+/** The fields among `drafts` in the order queued, a settings field as its mode: the app holds settings older than the work as behind. */
+const order = (drafts: Draft[]) =>
+  fields(drafts).map(([slot, content]) => (slot === "settings" ? content.settings.mode : slot));
+
+/** A turn-end message of `settings` whose write is under way, and the end of it. */
+async function ending(w: ReturnType<typeof setup>, settings: ThreadSettings = PLAN) {
+  const before = w.queued.length;
+  const shown = w.thread.openReply(() => {}).showTurnEnd(turnEnd({ settings }));
+  await tick();
+  assert.equal(w.queued.length, before + 1, "the message is being stored");
+  return shown;
+}
+
+test("a mode that changes while a turn-end message is stored stays in the settings field (#732)", async () => {
+  const store = Promise.withResolvers<boolean>();
+  const w = setup([store.promise]);
+  const shown = ending(w);
+  await tick();
+  await w.thread.settingsChanged?.(NORMAL);
+  store.resolve(true);
+  assert.equal(await shown, true);
+  assert.deepEqual(modes(w.queued), ["normal"]);
+});
+
+test("a mode that changes while a turn-end message or its settings field is stored is written again after the work field (#732)", async () => {
+  // What is held, and the fields in the order queued: the settings field of the turn-end message itself is the second write.
+  for (const [before, expected] of [
+    [[], ["normal", "work", "normal"]],
+    [[true], ["plan", "normal", "work", "normal"]],
+  ] as const) {
+    const store = Promise.withResolvers<boolean>();
+    const w = setup([...before, store.promise]);
+    const shown = w.thread
+      .openReply(() => {})
+      .showTurnEnd(turnEnd({ folder: "/work/app", settings: PLAN }));
+    await tick();
+    await w.thread.settingsChanged?.(NORMAL);
+    store.resolve(true);
+    assert.equal(await shown, true);
+    assert.deepEqual(order(w.queued), expected);
+  }
+});
+
+test("a mode that changed before a turn-end message, or after it, is written in that order", async () => {
+  const end = turnEnd({ folder: "/work/app", settings: PLAN });
+  const before = setup();
+  await before.thread.settingsChanged?.(NORMAL);
+  await before.thread.openReply(() => {}).showTurnEnd(end);
+  assert.deepEqual(order(before.queued), ["normal", "plan", "work"]);
+  const after = setup();
+  await after.thread.openReply(() => {}).showTurnEnd(end);
+  await after.thread.settingsChanged?.(NORMAL);
+  assert.deepEqual(order(after.queued), ["plan", "work", "normal"]);
+});
+
+test("a mode that changes while the reply writes what it held is not undone by the turn-end message, which carries no older settings", async () => {
+  const store = Promise.withResolvers<boolean>();
+  const w = setup([store.promise]);
+  const reply = w.thread.openReply(() => {});
+  await reply.text("The last words.");
+  const shown = reply.showTurnEnd(turnEnd({ settings: PLAN }));
+  await tick();
+  await w.thread.settingsChanged?.(NORMAL);
+  store.resolve(true);
+  assert.equal(await shown, true);
+  assert.deepEqual(modes(w.queued), ["normal"]);
+  const end = texts(w.queued).find((text) => text.say === "turn-end");
+  // A start reads the newest settings the bot wrote, a text's too: it comes after the field here.
+  assert.equal(end.settings, undefined);
+});
+
+test("the same settings told again while a turn-end message is stored still count as newer", async () => {
+  const store = Promise.withResolvers<boolean>();
+  const w = setup([true, true, store.promise]);
+  await w.thread.tell("Plan mode is off.", { settings: NORMAL });
+  const shown = ending(w);
+  await tick();
+  await w.thread.settingsChanged?.(NORMAL);
+  store.resolve(true);
+  await shown;
+  assert.deepEqual(modes(w.queued), ["normal"]);
+});
+
+test("a mode that changes while a text is stored stays in the settings field", async () => {
+  const store = Promise.withResolvers<boolean>();
+  const w = setup([store.promise]);
+  const told = w.thread.tell("Plan mode is on.", { settings: PLAN });
+  await tick();
+  await w.thread.settingsChanged?.(NORMAL);
+  store.resolve(true);
+  await told;
+  assert.deepEqual(modes(w.queued), ["normal"]);
+});
+
+test("a line built after newer settings were queued carries those, so a start reads none older than the field (#732)", async () => {
+  const store = Promise.withResolvers<boolean>();
+  const w = setup([store.promise]);
+  // The reply holds these words, which the line's call writes first: the mode changes while they are stored.
+  await w.thread.openReply(() => {}).text("Some words.");
+  const told = w.thread.tell("Plan mode is on.", { settings: PLAN, answers: root });
+  await tick();
+  await w.thread.settingsChanged?.(NORMAL);
+  store.resolve(true);
+  await told;
+  const line = texts(w.queued).find((text) => text.say === "tell");
+  assert.deepEqual(line, {
+    say: "tell",
+    markdown: "Plan mode is on.",
+    settings: NORMAL,
+    answers: root,
+  });
+  assert.deepEqual(modes(w.queued), ["normal"]);
+});
+
+test("a line whose settings were queued again while it waited still carries them, so the app can hide it (#732)", async () => {
+  const store = Promise.withResolvers<boolean>();
+  const w = setup([store.promise]);
+  // The reply holds these words, which the line's call writes first: the agent reports the same mode while they are stored.
+  await w.thread.openReply(() => {}).text("Some words.");
+  const told = w.thread.tell("Plan mode is on.", { settings: PLAN, answers: root });
+  await tick();
+  await w.thread.settingsChanged?.(PLAN);
+  store.resolve(true);
+  await told;
+  const line = texts(w.queued).find((text) => text.say === "tell");
+  assert.deepEqual(line, {
+    say: "tell",
+    markdown: "Plan mode is on.",
+    settings: PLAN,
+    answers: root,
+  });
+  assert.deepEqual(modes(w.queued), ["plan"]);
+});
+
+test("of two replies of a thread, the turn-end message handed over first writes no settings over the second's", async () => {
+  const store = Promise.withResolvers<boolean>();
+  const w = setup([store.promise]);
+  const first = ending(w, PLAN);
+  await tick();
+  await w.thread.openReply(() => {}).showTurnEnd(turnEnd({ settings: NORMAL }));
+  store.resolve(true);
+  await first;
+  assert.deepEqual(modes(w.queued), ["normal"]);
+});
+
+test("of two replies of a thread stored in turn, each writes its settings; the second refused leaves the first's", async () => {
+  for (const [second, expected] of [
+    [true, ["plan", "normal"]],
+    [false, ["plan"]],
+  ] as const) {
+    const one = Promise.withResolvers<boolean>();
+    const two = Promise.withResolvers<boolean>();
+    const w = setup([one.promise, two.promise]);
+    const first = ending(w, PLAN);
+    await tick();
+    const next = ending(w, NORMAL);
+    await tick();
+    one.resolve(true);
+    await first;
+    two.resolve(second);
+    await next;
+    assert.deepEqual(modes(w.queued), expected);
+  }
+});
+
+test("a turn-end message the store refuses or drops writes no settings over a mode that changed", async () => {
+  for (const end of ["refused", "dropped"]) {
+    const store = Promise.withResolvers<boolean>();
+    const w = setup([store.promise]);
+    const shown = ending(w);
+    await tick();
+    await w.thread.settingsChanged?.(NORMAL);
+    if (end === "refused") store.resolve(false);
+    else store.reject(new Error("the store"));
+    assert.equal(await shown, false, end);
+    assert.deepEqual(modes(w.queued), ["normal"], end);
+  }
+});
+
+test("a changed mode the store refuses leaves the turn-end message's settings to be written", async () => {
+  const store = Promise.withResolvers<boolean>();
+  const w = setup([store.promise, false]);
+  const shown = ending(w);
+  await tick();
+  await w.thread.settingsChanged?.(NORMAL);
+  store.resolve(true);
+  await shown;
+  assert.deepEqual(modes(w.queued), ["normal", "plan"], "the refused one, then the message's");
 });

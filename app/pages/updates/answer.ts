@@ -56,6 +56,8 @@ export interface UpdatesState {
   readonly declaration?: Declared;
   /** What runs in the bot now; none with nothing running, and for a bot older than the field. */
   readonly work?: Work;
+  /** The bot's first check of npm has not ended (`checkedAt: null`): it says nothing yet of a newer version. */
+  readonly unchecked?: true;
 }
 
 /** A thread whose work an update's restart would cut or wait for. */
@@ -207,6 +209,7 @@ function stateOf(value: unknown): UpdatesState | undefined {
     relays: relaysOf(value.relays),
     ...(value.declaration !== undefined && { declaration: declarationOf(value.declaration) }),
     ...(work !== undefined && { work }),
+    ...(value.checkedAt === null && { unchecked: true as const }),
   };
 }
 

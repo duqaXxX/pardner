@@ -86,6 +86,11 @@ answers `updates.json` and asks npm for nothing (with work running, it reads the
 | `work` | The work running now: `rows`, one per thread of every channel that a restart would wait for, each `{channel, thread, title, hold, call?}`, and `unsent`, the messages not sent yet; absent with none, once a stop is under way, and from the answer of a bot that predates it |
 | `declaration` | What `newer` declares it needs of the other parts, with the `version` it was read for: `{version, kind: "declared", requires}`, `{version, kind: "none"}` (the release declares nothing) or `{version, kind: "unknown"}` (it could not be read); absent when no version is newer or none was read yet, and from the answer of a bot that predates it (see [What a release declares](#what-a-release-declares)) |
 
+A read or an `update` that comes while the first check after a start is still running is answered when that check
+ends. The check has npm's own time limits, so with a registry that does not answer, the answer takes minutes. `checkedAt` is `null`
+only when no check has been made or is under way. The app takes such an answer as not checked yet: for the same
+installed version it keeps the newer version it knew, with its `declaration` and an `outside` block.
+
 The check is the one at start and every 6 hours, so `newer` can be hours old. The same check reads `declaration`
 with one more npm call, `npm view pardner@<newer> pardner --json`, once the latest version is known and is newer, and keeps the newer version back until that call ends, so that `newer` and `declaration` always appear together; it
 asks for an exact version only, reads npm's output only when npm ends well, and takes anything else (a release npm no

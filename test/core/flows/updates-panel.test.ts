@@ -14,6 +14,7 @@ import { Updates } from "../../../src/core/updates.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { call, hold, type PlainAgent, say } from "../../support/plain-agent.ts";
+import { tick } from "../../support/tick.ts";
 import { FAKE_BY_HAND, FakeUpdatesHost } from "../../support/updates.ts";
 import { MessagesWorld, PLAIN_NAMES } from "./messages-world.ts";
 
@@ -77,6 +78,79 @@ test("after a check it holds the newer version and when it was asked; a read ask
     [],
     "no npm for a read, however often it is asked",
   );
+});
+
+/** A host whose `latest` is not answered until `release`. */
+function slow() {
+  const host = new FakeUpdatesHost();
+  const answer = host.latest.bind(host);
+  let held = Promise.withResolvers<void>();
+  host.latest = async (signal) => {
+    const latest = await answer(signal);
+    await held.promise;
+    return latest;
+  };
+  return {
+    host,
+    release: () => held.resolve(),
+    holdAgain() {
+      held = Promise.withResolvers<void>();
+    },
+  };
+}
+
+test("a read that comes while the first check runs waits for its result, and starts none (#708)", async (t) => {
+  const { host, release } = slow();
+  const { world, updates, read } = await reading(t, host);
+  const checking = updates.check();
+  let answered = false;
+  const asked = read().finally(() => {
+    answered = true;
+  });
+  await tick();
+  assert.equal(answered, false, "nothing is known yet");
+  release();
+  const state = await asked;
+  assert.equal(state.newer, "0.3.1");
+  assert.equal(state.checkedAt, world.now);
+  await checking;
+  assert.equal(host.calls.filter((call) => call === "latest").length, 1);
+});
+
+test("an install asked while the first check runs waits for its result, and installs what was shown (#708)", async (t) => {
+  const { host, release } = slow();
+  const { updates, inbound } = await reading(t, host);
+  const checking = updates.check();
+  const asked = inbound.panelUpdate?.("0.3.1");
+  await tick();
+  release();
+  const answer = await asked;
+  assert.ok(answer !== undefined && "outcome" in answer);
+  assert.deepEqual(answer.outcome, { kind: "started" });
+  await checking;
+  await updates.settled(new AbortController().signal);
+  assert.deepEqual(
+    host.installs.map((install) => install.version),
+    ["0.3.1"],
+  );
+});
+
+test("a later check under way holds no read: it says what the last one found", async (t) => {
+  const { host, release, holdAgain } = slow();
+  const { updates, read } = await reading(t, host);
+  release();
+  await updates.check();
+  holdAgain();
+  host.newest = { version: "0.3.2" };
+  const checking = updates.check();
+  let answered: UpdatesPanel | undefined;
+  const asked = read().then((state) => {
+    answered = state;
+  });
+  await tick();
+  assert.equal(answered?.newer, "0.3.1", "answered with the check still under way");
+  release();
+  await Promise.all([asked, checking]);
 });
 
 test("the latest version that is not newer than the one that runs is no newer", async (t) => {
@@ -266,6 +340,10 @@ test("a read while the declaration is being read shows no newer version, and an 
     release = resolve;
   });
   const { updates, read, inbound } = await reading(t, host);
+  // A later check: the first one is what a read waits for.
+  host.newest = { version: "0.3.0" };
+  await updates.check();
+  host.newest = { version: "0.3.1" };
   const checking = updates.check();
   for (let turn = 0; turn < 100 && !host.calls.includes("declaration 0.3.1"); turn += 1) {
     await new Promise((resolve) => setImmediate(resolve));

@@ -11,6 +11,7 @@ import { htmlInlines, inlines } from "./inline-parser.ts";
 import { isKept } from "./links.ts";
 import { exceedsCharacters, shown } from "./marks.ts";
 import { hasWideDelimiterRow } from "./prescan.ts";
+import { uncommented } from "./raw-html.ts";
 import {
   type Body,
   type Bounds,
@@ -20,6 +21,12 @@ import {
   type Piece,
   TEXT_BOUNDS,
 } from "./tree.ts";
+
+/** How a reading draws: the characters of image addresses still to draw, and whether it reads a Markdown file, as GitHub shows it. */
+interface Drawing {
+  addresses: number;
+  file: boolean;
+}
 
 /** `inlines` opened by `…`, the sign of a block nested deeper than `DEEPEST`. */
 function opened(inlines: Inline[]): Inline[] {
@@ -46,7 +53,7 @@ function rowsOf(
   definitions: ReadonlyMap<string, string>,
   links: string[],
   room: number,
-  drawing: { addresses: number },
+  drawing: Drawing,
 ): Inline[][][] | "over" {
   const rows: Inline[][][] = [];
   let empty = 0;
@@ -70,6 +77,12 @@ function rowsOf(
   return rows;
 }
 
+/** Whether `block` stands in the list item `item`, or in one inside it. */
+function within(block: Block, item: Item): boolean {
+  for (let at = block.item; at; at = at.outer) if (at === item) return true;
+  return false;
+}
+
 /**
  * What `block` is drawn as, or undefined when it draws nothing (a paragraph or heading with no run). A code
  * span is `muted` with no ground in a list item (more depth than bars) and in a table cell, `ground` elsewhere.
@@ -80,15 +93,15 @@ function bodyOf(
   definitions: ReadonlyMap<string, string>,
   links: string[],
   room: number,
-  drawing: { addresses: number },
+  drawing: Drawing,
 ): Body | "over" | undefined {
   const data = block.depth > block.bars;
   const deep = block.depth > DEEPEST;
   switch (block.type) {
     case "paragraph": {
-      // Block HTML is drawn as written, never read as Markdown.
+      // Block HTML is drawn as written, never read as Markdown; a file's without its comments.
       const runs = block.html
-        ? htmlInlines(block.text)
+        ? htmlInlines(drawing.file ? uncommented(block.text) : block.text)
         : inlines(block.text, definitions, links, data, true, true, isKept, drawing);
       return runs.length === 0
         ? undefined
@@ -118,30 +131,47 @@ function bodyOf(
  * `text` through the bounds in order (at most `bounds.characters` Characters, no delimiter row of over
  * `WIDEST` cells, at most `bounds.pieces` drawn pieces, a table counting the cells of its grid, and at most
  * `bounds.addresses` characters of image addresses), then read as blocks and pieces; a bound that fails is `refused`.
- * Linear in the text: the bounds end the work early.
+ * Linear in the text: the bounds end the work early. A `file` is a Markdown file's preview, read as GitHub shows it:
+ * a single line break is a blank, an HTML comment is not drawn, and a list item of comments alone stays, empty.
  */
-export function parse(text: string, bounds: Bounds = TEXT_BOUNDS): Decision {
+export function parse(text: string, bounds: Bounds = TEXT_BOUNDS, file = false): Decision {
   if (exceedsCharacters(text, bounds.characters) || hasWideDelimiterRow(text))
     return { type: "refused" };
-  const { blocks, definitions } = parseBlocks(text);
+  const { blocks, definitions } = parseBlocks(text, file);
   const links: string[] = [];
   const pieces: Piece[] = [];
   const used = new Set<Item>();
-  const drawing = { addresses: bounds.addresses ?? Number.POSITIVE_INFINITY };
+  const drawing = { addresses: bounds.addresses ?? Number.POSITIVE_INFINITY, file };
   let drawn = 0;
-  for (const block of blocks) {
-    const body = bodyOf(block, definitions, links, bounds.pieces - drawn, drawing);
-    if (body === "over" || drawing.addresses < 0) return { type: "refused" };
-    if (!body) continue;
+  /** Adds the piece of `block`; false once the pieces are over their bound. */
+  const add = (block: Block, body: Body): boolean => {
     // A table counts the cells of its grid; the cost of building it is bounded by the text's size.
     drawn += body.type === "table" ? body.table.columns * body.table.rows.length : 1;
-    if (drawn > bounds.pieces) return { type: "refused" };
     pieces.push({
       depth: Math.min(block.depth, DEEPEST),
       bars: Math.min(block.bars, DEEPEST),
       marker: claimMarker(used, block.item),
       body,
     });
+    return drawn <= bounds.pieces;
+  };
+  // A file's comment in a list item that has drawn nothing yet: a later block of the item takes the marker, and with none
+  // the item is drawn empty, as GitHub keeps it.
+  let comment: Block | undefined;
+  /** Draws the item `comment` waits in, when no block of it was drawn. */
+  const keepItem = (): boolean => {
+    const held = comment;
+    comment = undefined;
+    return !held?.item || used.has(held.item) || add(held, { type: "paragraph", inlines: [] });
+  };
+  for (const block of blocks) {
+    if (comment?.item && !within(block, comment.item) && !keepItem()) return { type: "refused" };
+    const body = bodyOf(block, definitions, links, bounds.pieces - drawn, drawing);
+    if (body === "over" || drawing.addresses < 0) return { type: "refused" };
+    if (body) {
+      if (!add(block, body)) return { type: "refused" };
+    } else if (file && "text" in block && block.text.includes("<!--")) comment = block;
   }
-  return { type: "read", pieces, links };
+  if (!keepItem()) return { type: "refused" };
+  return { type: "read", pieces, links, ...(file && { file }) };
 }

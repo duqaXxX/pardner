@@ -9,14 +9,16 @@ import { FILE_BOUNDS, type Inline, type Table, textOf } from "../shared/markdown
 
 /**
  * The table and the addresses of its links, undefined where `piece` is no table of `text`. The window opens from a
- * message or from a file in the viewer, so the text is read up to a file's bounds, which read a message the same.
+ * message or from a file in the viewer, so the text is read up to a file's bounds, which read a message the same; a
+ * `file`'s is read as its preview reads it, which numbers the pieces otherwise.
  */
 export function tableOf(
   text: string,
   piece: number,
+  file?: boolean,
 ): { table: Table; links: readonly string[] } | undefined {
   // A message and a file are both refused past the bound of addresses, so a text that opened this window is read again within it.
-  const decision = parse(text, FILE_BOUNDS);
+  const decision = parse(text, FILE_BOUNDS, file);
   if (decision.type !== "read") return undefined;
   const body = decision.pieces[piece]?.body;
   return body?.type === "table" ? { table: body.table, links: decision.links } : undefined;

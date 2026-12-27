@@ -927,7 +927,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "A. ",
                     "position" : 13,
                     "ref" : {
@@ -1263,7 +1262,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "A. ",
                     "position" : 13,
                     "ref" : {
@@ -1372,7 +1370,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "B. ",
                     "position" : 14,
                     "ref" : {
@@ -1624,7 +1621,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "A. C.",
                     "position" : 13,
                     "ref" : {
@@ -1733,7 +1729,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "B. ",
                     "position" : 14,
                     "ref" : {
@@ -1990,7 +1985,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "A. C.",
                     "position" : 13,
                     "ref" : {
@@ -2099,7 +2093,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "B. ",
                     "position" : 14,
                     "ref" : {
@@ -2502,7 +2495,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "A. C.",
                     "position" : 13,
                     "ref" : {
@@ -2611,7 +2603,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "B. ",
                     "position" : 14,
                     "ref" : {

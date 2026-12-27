@@ -39,7 +39,7 @@ export function claimMarker(seen: Set<Item>, item: Item | null): string | null {
 }
 
 export type Block = Placed &
-  /** Lines joined by `\n`, leading blanks of each line and trailing blanks of the last dropped; the inline parser reads `  \n` and `\\\n` as hard breaks. Block HTML is a paragraph with `html` set, its lines as written: Foundation draws it as the source text, so the inline parser must not read it. */
+  /** Lines joined by `\n`, leading blanks of each line and trailing blanks of the last dropped; the inline parser reads `  \n` and `\\\n` as hard breaks. Block HTML is a paragraph with `html` set, its lines as written (a file's comment with no end is ended): Foundation draws it as the source text, so the inline parser must not read it. */
   (
     | { type: "paragraph"; text: string; html?: true }
     | { type: "heading"; level: number; text: string }

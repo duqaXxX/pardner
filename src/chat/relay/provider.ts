@@ -157,8 +157,13 @@ export class RelayProvider implements ChatProvider {
   #order: Order;
   /** The last title queued per thread, so a session object that gives the same words again writes nothing (D2 3.2). */
   #titles = new Map<string, string>();
-  /** The content of the last settings field queued per thread: one is written when they change, and the first after a start. */
-  #settings = new Map<string, string>();
+  /**
+   * The last settings field queued per thread, with the place of its settings in the order they were handed over: one is
+   * written when they change, the first after a start, and none of settings older than these (#732).
+   */
+  #settings = new Map<string, { value: FieldValue; content: string; at: number }>();
+  /** Counts the settings handed over, which orders them whatever the store is waited for in between. */
+  #handed = 0;
 
   constructor(
     self: Bytes,
@@ -202,6 +207,7 @@ export class RelayProvider implements ChatProvider {
     defaults?: ChannelDefaults,
     settings?: ThreadSettings,
     answers?: MessageId,
+    at?: number,
   ) {
     // A line that answers a top-level prompt names it (`re`), which is how the app draws it under that prompt.
     const reference = re ? referenceOf(re) : undefined;
@@ -229,31 +235,45 @@ export class RelayProvider implements ChatProvider {
       if (!queued) throw new ChatError("relay_not_queued", { failure: "failed" });
     }
     // Before the text's call resolves: a stop waits only on what is queued by then.
-    if (ref && settings) await this.#field(ref, { slot: "settings", settings });
+    if (ref && settings) await this.#field(ref, { slot: "settings", settings }, at);
     return toHex(first);
+  }
+
+  /** Whether settings handed over after `at` were queued in the thread: those of `at` would put older ones back. */
+  #outdated(ref: ThreadRef, at: number): boolean {
+    return (this.#settings.get(`${ref.channel}/${ref.thread}`)?.at ?? 0) > at;
   }
 
   /**
    * Queues the field message of `value` in the thread `ref` (thread fields design 4, 5), as any message and never a
-   * row of the thread; settings equal to the last queued for the thread write nothing. False when it was not
-   * queued, which is logged by the slot alone. Never rejects.
+   * row of the thread; settings equal to the last queued for the thread write nothing unless `again`, nor do settings
+   * older than those: `at` is their place among the settings handed over, the caller's when it waited since it got
+   * them. False when it was not queued, which is logged by the slot alone. Never rejects.
    */
-  async #field(ref: ThreadRef, value: FieldValue): Promise<boolean> {
+  async #field(
+    ref: ThreadRef,
+    value: FieldValue,
+    at = ++this.#handed,
+    again = false,
+  ): Promise<boolean> {
     const root = referenceOf(ref.thread);
     const draft = root ? fieldDraft(this.#platform, this.#self, root, value) : undefined;
     const key = `${ref.channel}/${ref.thread}`;
     const before = this.#settings.get(key);
     const content = draft?.ok ? draft.value.content : undefined;
     if (value.slot === "settings") {
-      if (content !== undefined && content === before) return true;
-      // Taken before the await, so two calls with the same settings write one.
-      if (content !== undefined) this.#settings.set(key, content);
+      if (this.#outdated(ref, at)) return true;
+      if (content !== undefined) {
+        // Taken before the await, so two calls with the same settings write one; the same again is newer all the same.
+        this.#settings.set(key, { value, content, at });
+        if (content === before?.content && !again) return true;
+      }
     }
     const queued =
       draft?.ok === true &&
       (await this.#outbox.queue(fromHex(ref.channel), draft.value).catch(() => false));
     if (queued) return true;
-    if (value.slot === "settings" && content !== undefined && this.#settings.get(key) === content)
+    if (value.slot === "settings" && this.#settings.get(key)?.content === content)
       before === undefined ? this.#settings.delete(key) : this.#settings.set(key, before);
     logger.warning(`could not queue the ${value.slot} field in ${ref.thread}`);
     return false;
@@ -586,14 +606,18 @@ export class RelayProvider implements ChatProvider {
       // A text of its own after what is still held; the flag keeps the first turn-end message drawn (seam). A turn-end message is no
       // part of `names`, so a refused one leaves the reply landed. A rejected queue keeps the flag: the draft is
       // held and the next pump sends it.
-      showTurnEnd: (turnEnd) =>
-        enqueue(async () => {
+      showTurnEnd: (turnEnd) => {
+        // Its settings are those of this call: one handed over while the message waits is newer.
+        const at = ++this.#handed;
+        return enqueue(async () => {
           await flush();
           // A reply whose end never landed takes no turn-end message (seam): refused at the queue, or taken and dropped.
           if (lost || !outbox.holds(names)) return false;
           if (turnEndShown) return true;
           turnEndShown = true;
-          const fields = turnEndContent(turnEnd, wall(), ownerAlone(owner, fromHex(ref.channel)));
+          // With a newer field already queued the message carries none: a start reads a text's settings too.
+          const told = this.#outdated(ref, at) ? { ...turnEnd, settings: undefined } : turnEnd;
+          const fields = turnEndContent(told, wall(), ownerAlone(owner, fromHex(ref.channel)));
           const content = JSON.stringify(fields);
           const name = random(16);
           const put = () =>
@@ -610,11 +634,19 @@ export class RelayProvider implements ChatProvider {
           // Its settings, and its session's line and cost when it has either. None for a forced end (no work): it still
           // has the folder's line but no cost, and would replace the last work's.
           if (turnEnd.settings)
-            await this.#field(ref, { slot: "settings", settings: turnEnd.settings });
-          if (turnEnd.work !== null && (fields.session !== undefined || fields.usage !== undefined))
+            await this.#field(ref, { slot: "settings", settings: turnEnd.settings }, at);
+          if (
+            turnEnd.work !== null &&
+            (fields.session !== undefined || fields.usage !== undefined)
+          ) {
             await this.#field(ref, { slot: "work", session: fields.session, usage: fields.usage });
+            // Newer settings may stand before the work's field, which the app reads as settings behind: again after it.
+            const newest = this.#settings.get(`${ref.channel}/${ref.thread}`);
+            if (newest && newest.at > at) await this.#field(ref, newest.value, newest.at, true);
+          }
           return true;
-        }),
+        });
+      },
       // At once, as the seam splits it: false when a part is still unread, and the core then waits in `waitLanded`.
       closeOut: async () => {
         // Closed first: a text that comes while the flush is written is queued behind it, never held.
@@ -641,7 +673,15 @@ export class RelayProvider implements ChatProvider {
     const text =
       (say: "say" | "tell") =>
       async (markdown: string, settings?: ThreadSettings, answers?: MessageId) => {
+        const at = ++this.#handed;
         await this.#flushed(ref);
+        // With a newer field already queued the line carries that one: a start reads a text's settings too, and the app
+        // hides the line that confirms a word only while the line's settings show the word in force.
+        const newest = this.#settings.get(`${ref.channel}/${ref.thread}`)?.value;
+        const told =
+          settings && this.#outdated(ref, at) && newest?.slot === "settings"
+            ? newest.settings
+            : settings;
         await this.#text(
           ref.channel,
           say,
@@ -650,8 +690,9 @@ export class RelayProvider implements ChatProvider {
           undefined,
           undefined,
           undefined,
-          settings,
+          told,
           answers,
+          at,
         );
       };
     // Resolves with the name of the text, which `withdraw` names in its edit; null when it was not queued.

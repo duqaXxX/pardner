@@ -172,9 +172,10 @@ function delimiterCells(line: string): number {
  * quote or list item past `MAX_NEST` levels; the blanks that open the first line left after a definition,
  * which Foundation's text keeps and this drops; and the `\v` and `\f` family: only a space and a tab are
  * blanks here, where Foundation also reads a vertical tab or form feed as one in some places (a table row, a
- * definition), so those inputs differ. They are recorded as the `gaps` of `fixtures/pieces.json`.
+ * definition), so those inputs differ. They are recorded as the `gaps` of `fixtures/pieces.json`. In a `file`, a comment that
+ * opens a block and has no end is given one.
  */
-export function parseBlocks(input: string): Blocks {
+export function parseBlocks(input: string, file = false): Blocks {
   const blocks: Block[] = [];
   const definitions = new Map<string, string>();
   const open: Container[] = [container(null, false)];
@@ -271,9 +272,15 @@ export function parseBlocks(input: string): Blocks {
         if (lines.length > 0)
           put(container, { type: "code", language: null, text: lines.join("\n") });
         break;
-      case "html":
-        put(container, { type: "paragraph", text: lines.join("\n"), html: true }, true);
+      case "html": {
+        // HTML ends such a comment where its input ends, so in a file it hides the rest of its container. Ended here, it is
+        // left out like any comment, also in a block joined to the HTML above.
+        const unended =
+          file && leaf.end?.source === "-->" && !lines.some((line) => line.includes("-->"));
+        const text = lines.join("\n") + (unended ? "-->" : "");
+        put(container, { type: "paragraph", text, html: true }, true);
         break;
+      }
       case "table": {
         let last = leaf.rows.length - 1;
         while (last >= 0 && leaf.rows[last]?.every((cell) => cell === "")) last--;

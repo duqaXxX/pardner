@@ -524,7 +524,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "One. ",
                     "position" : 12,
                     "ref" : {
@@ -767,7 +766,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "One. ",
                     "position" : 12,
                     "ref" : {
@@ -1042,7 +1040,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : false,
                     "markdown" : "One. ",
                     "position" : 12,
                     "ref" : {
@@ -1081,7 +1078,6 @@
                     "continues" : true,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Two.",
                     "position" : 14,
                     "ref" : {
@@ -1335,7 +1331,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "One. Two. Three.",
                     "position" : 12,
                     "prompt" : {

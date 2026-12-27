@@ -804,7 +804,6 @@
                     "continues" : false,
                     "done" : true,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "done",
                     "position" : 13,
                     "prompt" : {

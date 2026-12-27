@@ -127,10 +127,13 @@ function Row({
   links,
   foldKey,
   lead,
+  file,
 }: {
   entry: Entry;
   /** The whole text, which a table's window is opened from. */
   source: string;
+  /** The text is read as a Markdown file, and its table's window reads it the same. */
+  file: true | undefined;
   links: readonly string[];
   foldKey: string | undefined;
   lead?: ReactNode;
@@ -158,7 +161,7 @@ function Row({
           links={links}
           foldKey={foldKey === undefined ? undefined : codeKey(foldKey, entry.index)}
           lead={lead}
-          openTable={openTable && (() => openTable(source, entry.index))}
+          openTable={openTable && (() => openTable(source, entry.index, file))}
         />
       </div>
     </div>
@@ -218,6 +221,7 @@ export function Markdown({
                       key={entry.index}
                       entry={entry}
                       source={text}
+                      file={decision.file}
                       links={decision.links}
                       foldKey={foldKey}
                     />
@@ -230,6 +234,7 @@ export function Markdown({
               key={one.index}
               entry={one}
               source={text}
+              file={decision.file}
               links={decision.links}
               foldKey={foldKey}
               lead={joined && one.index === 0 ? lead : undefined}

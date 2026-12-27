@@ -36,8 +36,8 @@ The functions of this page:
 
 ### Details
 
-- A click on a thread's summary opens it in the window's right column, at its newest reply and with its task list
-  closed.
+- A click on a thread's summary, a described bot's picture aside, opens it in the window's right column, at its newest
+  reply and with its task list closed.
 - `Close the thread` and Esc close it, and the band under its message goes. A field, a tooltip, an alert and an
   open popover (the task list, a bot's card, a menu of the composer) take their own Esc first.
 - It also closes when another channel is chosen, when the thread is deleted and when it turns out to be a typed
@@ -241,7 +241,7 @@ The functions of this page:
 
 - A day word stands over the opening message and at each change of day. Under the opening message, `1 reply` or
   `N replies`, once a message or an answer has followed it. Calls are not counted.
-- A bot's reply has one head, with `Bot` beside its name and the time. An answer still being written says `Writing…`, until its whole text comes or the bot says it was cut.
+- A bot's reply has one head, with `Bot` beside its name and the time, also while it is being written.
 - The turn's length is a line of its own after the turn's last row, `Worked for 9s`, as the terminal writes it. It is
   small, muted, not clickable and not selectable, and it hangs on the text's column like a row with no head. It shows
   whenever the bot wrote a turn-end message with a length, also when a person's message stands inside the turn. A turn

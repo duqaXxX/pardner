@@ -524,7 +524,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Done.",
                     "position" : 12,
                     "ref" : {
@@ -765,7 +764,6 @@
                     "continues" : false,
                     "done" : false,
                     "item" : "answer",
-                    "last" : true,
                     "markdown" : "Done.",
                     "position" : 12,
                     "ref" : {
