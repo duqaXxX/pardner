@@ -23,6 +23,7 @@ import { worldOver } from "../requests/setup/world.ts";
 import { createFileStore } from "../shared/files/files.tsx";
 import { closeWindow } from "../shared/host.ts";
 import { keptChannels } from "../shared/kept-channels.ts";
+import { hearPrefs, prefsWriter } from "../shared/prefs.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
 import { startReading } from "../shared/reading/store.ts";
@@ -140,8 +141,14 @@ export function startPhone(pageHost: HostOf<"phone">) {
     go((now) => cut(now, (view) => "channel" in view && erased.has(view.channel)));
   });
 
-  // Each channel's ticked thread statuses, for as long as the page lives: a switch of person makes a new one.
+  // Each channel's ticked thread statuses, a setting of the person's which the main half holds for one launch and writes to no file
+  // (persons design, P6): the page a switch of person makes reads them again.
   const filters = held<NonNullable<Prefs["stateFilters"]>>({});
+  const settings = prefsWriter(host);
+  hearPrefs(host, (prefs) => {
+    // While one of its own writes is on its way, what it hears is older.
+    if (!settings.writing()) filters.put(prefs.stateFilters ?? {});
+  });
 
   // What an agent's view is drawn with (#617), one for the page's life: it asks in the Panels channel a Mac made.
   const agents: Agents = {
@@ -216,8 +223,9 @@ export function startPhone(pageHost: HostOf<"phone">) {
     stay: () => openSent.cancel(),
     /** Ticks `state` the other way in `channel`'s filter. */
     toggleState(channel: Hex, state: WorkState) {
-      const shown = shownStates(filters.get(), channel);
-      filters.put({ [channel]: [...toggled(shown, state)] });
+      const states = [...toggled(shownStates(filters.get(), channel), state)];
+      filters.put({ [channel]: states });
+      settings.write({ stateFilters: { [channel]: states } });
     },
     /** Takes away the first screen `gone` names, with what stands over it. */
     drop: (gone: (view: View) => boolean) => go((now) => cut(now, gone)),

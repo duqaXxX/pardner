@@ -223,9 +223,9 @@ go when you close them, attach a file or send.
   the way back.
 - With two persons or more, each row of the header's sheet has a `…` with `Remove from this iPhone…`; the sheet of a
   pairing screen has none. The app asks first: their keys and messages on this iPhone are deleted, with what was not
-  sent yet; this iPhone stays in their list of devices until another of their devices removes it; with no other
-  device, only their recovery key brings them back. A removal cut by the app being ended is finished at the next
-  launch.
+  sent yet; an iPhone paired with them stays in their list of devices until another of their devices removes it;
+  with no other device, only their recovery key brings them back. A removal cut by the app being ended is finished at
+  the next launch.
 - A switch loads the pages anew for the person you switch to, so that nothing the page of the person left sends
   can reach them. Drafts are kept for each person.
 - The app keeps each person's name and picture in `who.json` in their folder, left out of the backup, as the

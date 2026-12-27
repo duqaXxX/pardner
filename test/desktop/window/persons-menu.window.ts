@@ -203,7 +203,7 @@ test("Remove from this Mac asks first, saying what goes, and asks for the remova
     await page.eval(`[...document.querySelectorAll("dialog[open] p")].map((p) => p.textContent)`),
     [
       "Test's keys and messages on this Mac are deleted, with what was not sent yet.",
-      "This Mac stays in Test's list of devices until you remove it from another one. If Test has no other device, only the recovery key brings them back.",
+      "If this Mac was paired, it stays in Test's list of devices until you remove it from another one, and if Test has no other device, only the recovery key brings them back.",
     ],
   );
   await answer("Cancel");
@@ -214,6 +214,15 @@ test("Remove from this Mac asks first, saying what goes, and asks for the remova
   await answer("Remove");
   assert.deepEqual(await calls(page, "removePerson"), [{ person: "2" }]);
   assert.equal(await page.eval(`document.querySelector("dialog[open]")`), null, "no alert");
+});
+
+test("the removal of a person whose Mac was removed speaks of no list of devices", async () => {
+  await sidebar([SAM, { ...TEST, mark: "removed" }], { popMenu: "remove" });
+  await openMenu();
+  await page.click(more("2"));
+  await page.until(`document.querySelector("dialog[open]") !== null`);
+  assert.equal(await page.eval(`document.querySelectorAll("dialog[open] p").length`), 1);
+  await answer("Cancel");
 });
 
 test("a removal that fails is said", async () => {

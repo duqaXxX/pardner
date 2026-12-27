@@ -1316,6 +1316,21 @@ test("a thread opened from the sessions screen reads its channel with Done", asy
   await clean();
 });
 
+test("a page shows the statuses the person's settings already have ticked", async () => {
+  await open({
+    prefs: { ...PREFS, stateFilters: { [RATES]: ["active", "verify", "publish", "done"] } },
+  });
+  await page.emit("link:reading", {
+    is: "delivered",
+    views: [marked(RATES, 0x60, "done", 702)] as unknown[],
+  } as Reading);
+  await tap(".phone-section[aria-expanded]");
+  await tap(`[data-channel="${RATES}"]`);
+  await on("channel");
+  await until(block(RESTING));
+  await clean();
+});
+
 test("a channel hides its Done threads until Done is ticked, and reads them only then", async () => {
   await openAll();
   await page.emit("link:reading", {
@@ -1342,6 +1357,12 @@ test("a channel hides its Done threads until Done is ticked, and reads them only
   await page.click(done);
   await until(block(RESTING));
   await until(`main:not([inert]) ${STATUS}[data-marked]`);
+  // Kept with the person's settings, which the main half holds past this page: a switch of person makes a new one.
+  const written = (await calls(page, "setPrefs")) as { stateFilters?: unknown }[];
+  assert.deepEqual(
+    written.filter((change) => change.stateFilters),
+    [{ stateFilters: { [RATES]: ["active", "verify", "publish", "done"] } }],
+  );
   for (let i = 0; i < 10; i++) await frames(page);
   const after = await listAsks();
   assert.ok(
@@ -2536,7 +2557,7 @@ test("Remove from this iPhone… asks first, and only Remove removes", async () 
     buttons: ["Remove", "Cancel"],
     text: [
       "Test's keys and messages on this iPhone are deleted, with what was not sent yet.",
-      "This iPhone stays in Test's list of devices until you remove it from another one. If Test has no other device, only the recovery key brings them back.",
+      "If this iPhone was paired, it stays in Test's list of devices until you remove it from another one, and if Test has no other device, only the recovery key brings them back.",
     ],
   });
   await page.click("dialog[open] .phone-removal button:last-of-type");

@@ -810,11 +810,11 @@ export const REQUESTS = {
       notifyUpdates: maybe(flag),
       columns: maybe(object({ sidebar: maybe(int(0, 10_000)), panel: maybe(int(0, 10_000)) })),
       lastChannel: maybe(id),
-      read: maybe(read), // merged with what is held (`desktop/main/prefs.ts`)
+      read: maybe(read), // merged with what is held (`main/prefs-store.ts`)
       githubRepositories: maybe(picks), // replaced whole
       openUsage: maybe(list(id, 4096)), // replaced whole
       folds: maybe(folds), // merged channel by channel (`main/prefs-store.ts`)
-      stateFilters: maybe(stateFilters), // merged channel by channel; dropped at a launch (`desktop/main/prefs.ts`)
+      stateFilters: maybe(stateFilters), // merged channel by channel; held for one launch, never written (`main/prefs-store.ts`)
     }),
   ),
   "login-item:get": toMain("loginItem", null),
