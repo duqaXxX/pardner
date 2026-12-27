@@ -3,7 +3,16 @@
  * with `data-nav="<kind>:<id>"` inside a `data-row`, whose `…` button is a stop only while its item is. The stops are set on the elements,
  * after each render and as the focus moves, so that moving renders no row.
  */
-import { type FocusEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { chorded } from "../shared/chorded.ts";
 
 /** Where a menu popped from the keyboard opens: a point of the page, whole numbers from its top left. */
 export interface MenuPoint {
@@ -16,6 +25,10 @@ export function menuPoint(from: Element): MenuPoint {
   const box = (from.closest("[data-row]") ?? from).getBoundingClientRect();
   return { x: Math.max(0, Math.round(box.left)), y: Math.max(0, Math.round(box.bottom)) };
 }
+
+/** A click with no pointer behind it (Return or Space on a focused button) has no `detail`: the menu it asks for opens by its row. */
+export const byKeyboard = (event: MouseEvent<HTMLElement>): MenuPoint | undefined =>
+  event.detail === 0 ? menuPoint(event.currentTarget) : undefined;
 
 export interface ListActions {
   /** Folds or unfolds a section; nothing when it is so already. */
@@ -66,7 +79,7 @@ export function useListKeys(actions: ListActions) {
         const target = event.target as Element;
         // A key a control took already.
         if (event.defaultPrevented) return;
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (chorded(event)) return;
         const item = itemOf(target);
         if (!item) return;
         const [kind, id = ""] = (item.dataset.nav ?? "").split(":");

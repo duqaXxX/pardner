@@ -12,8 +12,8 @@
  * A quit needs nothing here: Electron removes what its run posted.
  */
 import type { NotificationConstructorOptions } from "electron";
-import type { ArgOf, Events, Results } from "../../../app/host-interface.ts";
-import { FIRST, isPersonName } from "../../../app/main/persons.ts";
+import { type ArgOf, type Events, localPerson, type Results } from "../../../app/host-interface.ts";
+import { FIRST } from "../../../app/main/persons.ts";
 import { readNoteId } from "../../../app/note-id.ts";
 import { UPDATES_NOTICE } from "../versions.ts";
 
@@ -64,7 +64,7 @@ const ownerOf = (id: string): { person: string; own: string } => {
   // A page's own id holds no colon, so what stands before the first one is a person's name.
   const colon = id.indexOf(":");
   const prefix = id.slice(0, Math.max(0, colon));
-  return isPersonName(prefix)
+  return localPerson.is(prefix)
     ? { person: prefix, own: id.slice(colon + 1) }
     : { person: FIRST, own: id };
 };
@@ -87,6 +87,8 @@ export function createNotifications(deps: {
   const held = new Map<string, Held>();
   // Whether the module was asked anything: its first use asks macOS for the permission.
   let used = false;
+  // The view of each person: once they are removed it shows nothing, and one made later under the number is another.
+  const views = new Map<string, { removed: boolean }>();
   let access: Results["notifications:access"] = "undecided";
 
   /** Forgets the object and closes it: one left open would answer for its id when that is shown again. */
@@ -208,8 +210,11 @@ export function createNotifications(deps: {
      * nothing while the app has one person.
      */
     view(person: string, named: () => string | undefined) {
+      const own = { removed: false };
+      views.set(person, own);
       return {
         show(note: ArgOf<"notify:show">): void {
+          if (own.removed) return;
           const name = named();
           show({
             ...note,
@@ -229,6 +234,16 @@ export function createNotifications(deps: {
         /** What the last delivery met: macOS documents no way to ask. */
         access: (): Results["notifications:access"] => access,
       };
+    },
+    /**
+     * For a removal (persons design, P8): takes away every notification of `person`, those an earlier run left included, and
+     * their view shows none from here on.
+     */
+    async removeAll(person: string): Promise<void> {
+      const view = views.get(person);
+      if (view) view.removed = true;
+      await read();
+      removeShown([...held.keys()].filter((id) => ownerOf(id).person === person));
     },
   };
 }

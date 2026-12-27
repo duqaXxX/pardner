@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { tooLarge } from "../../app/composer-rules.ts";
 import { MAX_FILE } from "../../app/host-interface.ts";
+import { leftBy } from "../../app/link/path.ts";
 import type { Chosen, Offered } from "../../app/main/composer-drafts.ts";
 import { Refusal } from "../../app/main/router.ts";
 import { typeOfFile } from "../../app/pages/composer/attachments/kinds.ts";
@@ -19,6 +20,13 @@ export async function writeAtomic(file: string, data: string | Uint8Array): Prom
     await rm(staged, { force: true });
     throw error;
   }
+}
+
+/** Removes what a `writeAtomic` of `file` that never ended left beside it. */
+export async function removeStaged(file: string): Promise<void> {
+  const folder = dirname(file);
+  for (const name of await readdir(folder))
+    if (leftBy(basename(file), name)) await rm(join(folder, name), { force: true });
 }
 
 /** Why a chosen file was not read: the words `readChosen` refuses with. */

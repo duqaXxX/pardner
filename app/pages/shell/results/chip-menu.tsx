@@ -6,6 +6,7 @@
  */
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Dot } from "../../shared/components/dot.tsx";
+import { menuStep } from "../../shared/components/menu-step.ts";
 import "../../shared/components/menu.css";
 import "./results.css";
 
@@ -69,12 +70,7 @@ export function ChipMenu({
   function onKeyDown(event: KeyboardEvent) {
     const all = entriesOf(root.current);
     const at = all.indexOf(document.activeElement as HTMLElement);
-    const to = {
-      ArrowDown: (at + 1) % all.length,
-      ArrowUp: (at - 1 + all.length) % all.length,
-      Home: 0,
-      End: all.length - 1,
-    }[event.key];
+    const to = menuStep(event.key, at, all.length);
     if (to !== undefined) all[to]?.focus();
     else if (event.key === "Tab")
       return close(); // the key goes on from the chip

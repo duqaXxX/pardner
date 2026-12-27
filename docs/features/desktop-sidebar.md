@@ -13,7 +13,8 @@ describes appears only once that Mac is paired by the Electron app's own link. A
 [the thread column](desktop-thread.md). The usage boxes at the sidebar's foot (`app/pages/shared/usage/`,
 with their refresh in `app/pages/usage/`) are described at the end of this page. The `Sessions`
 entry above the channels opens [the sessions board](desktop-requests.md#the-electron-app-lists-every-session-on-its-sessions-board).
-`Your profile` and `Settings…` open [the settings window](desktop-settings.md).
+A press on the person's row opens [the menu of persons](desktop-persons.md); its `Profile…`, and `Settings…`, open
+[the settings window](desktop-settings.md).
 
 The functions of this page:
 
@@ -46,8 +47,8 @@ The functions of this page:
   choice to the one above; a reconnection does not move it.
 - A launch opens on the [sessions board](desktop-requests.md). A window opened on a channel or a thread, by the menu bar
   panel or a notification, shows that instead, and with no channel the window says `No channels yet`.
-- The channel you last had on screen on this Mac is stored as one id in the app's settings file, with the column
-  widths, and each Mac has its own. A launch reads it behind the board: the start cover waits for that channel's first
+- The channel you last had on screen on this Mac is stored as one id in the settings file of the person in use, and
+  each Mac has its own. A launch reads it behind the board: the start cover waits for that channel's first
   page, or for the first page of the one with the lowest id when the pairing no longer holds it or the settings are not
   read in time.
 - The list is one tab stop: the arrows, Home and End move among its rows and headers.
@@ -55,8 +56,9 @@ The functions of this page:
   under it. A subsection starts 2 points under what precedes it, and a top-level section 8 points under the one before.
 - With no channel the window says `No channels yet`, with what to do next once the device list is read
   and no channel is being made.
-- The row at the foot shows the person's picture and name, or `Set your name`. A picture is drawn only when it is
-  a PNG or a JPEG, and every name reaches the page as text.
+- The row at the foot shows the person's picture and name, or `Set your name`, and after the name what waits for
+  the other persons of the app, if anything. A picture is drawn only when it is a PNG or a JPEG, and every name
+  reaches the page as text.
 - The bottom right of the foot shows the app's version, and the commit of a development app, `0.19.0 (dev abc1234)`.
   When a bot, or the app itself, can be updated from the app, a dot with `Update` stands beside it
   and opens [Settings, About](desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot).

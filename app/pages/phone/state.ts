@@ -13,6 +13,8 @@ import { shownStates, toggled } from "../conversation/state-filter.ts";
 import { startAgentSweep } from "../panels/agent/sweep.ts";
 import type { Agents } from "../panels/agent/view.tsx";
 import { namedChannel } from "../panels/exchange/panels-channel.ts";
+import { startPersons } from "../persons/model.ts";
+import { tellPerson } from "../persons/tell.ts";
 import { boardInputs } from "../requests/board/board.ts";
 import { startFolds } from "../requests/board/folds.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
@@ -24,7 +26,7 @@ import { keptChannels } from "../shared/kept-channels.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
 import { startReading } from "../shared/reading/store.ts";
-import { held } from "../shared/store.ts";
+import { held, heldValue } from "../shared/store.ts";
 import { followPrefs } from "../shared/theme.ts";
 import { createOpenSent } from "../shell/open-sent.ts";
 import { followAppLink, type LinkState } from "../shell/state.ts";
@@ -76,6 +78,11 @@ export function startPhone(pageHost: HostOf<"phone">) {
   });
   const link = held<LinkState>({ phase: { is: "starting" }, light: FIRST_LIGHT, reachable: false });
   followAppLink(host, link.put);
+  const persons = startPersons(host);
+  tellPerson(host, reading, link, () => link.get().phase.is === "paired");
+  /** Who could not be removed, as the main half told the page that took the place of the one that asked. */
+  const unremoved = heldValue<string | undefined>(undefined);
+  host.onNotRemoved(unremoved.put);
   const marks = startReadMarks(host);
   const folds = startFolds(host);
   const answers = createAnswers({ host, reading, link, device: "iPhone" });
@@ -133,7 +140,7 @@ export function startPhone(pageHost: HostOf<"phone">) {
     go((now) => cut(now, (view) => "channel" in view && erased.has(view.channel)));
   });
 
-  // Each channel's ticked thread statuses, for as long as the app runs.
+  // Each channel's ticked thread statuses, for as long as the page lives: a switch of person makes a new one.
   const filters = held<NonNullable<Prefs["stateFilters"]>>({});
 
   // What an agent's view is drawn with (#617), one for the page's life: it asks in the Panels channel a Mac made.
@@ -187,6 +194,8 @@ export function startPhone(pageHost: HostOf<"phone">) {
 
   return {
     host,
+    persons,
+    unremoved,
     // What a thread's status is written through, and where a pick on its way is read.
     states: { host, link, marks },
     answers,

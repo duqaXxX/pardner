@@ -18,7 +18,7 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     /** The camera can scan a QR code (`qr:scan`). */
     readonly scans?: boolean;
   };
-  readonly disk: Pick<Disk, "read" | "writeAtomic" | "remove" | "list">;
+  readonly disk: Pick<Disk, "read" | "writeAtomic" | "remove" | "list" | "removeTree">;
   /**
    * A new link context. A message is the codec's text of it and the arrays of bytes beside that
    * text, which `post` copies before it returns. `exit` comes at most once, never after `kill`.
@@ -68,4 +68,9 @@ export interface PageHost {
     ): void;
   }): void;
   send(view: number, event: string, text: string): void;
+  /**
+   * Ends the view on screen and makes another (persons design, P3): `gone` for it, then `opened` with the next number,
+   * both after the call. With no view yet it does nothing.
+   */
+  renew(): void;
 }

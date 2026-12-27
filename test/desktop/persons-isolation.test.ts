@@ -12,7 +12,14 @@ import { createPhoneScreens, type PhoneScreens } from "../../app/main/phone-scre
 import { DEFAULT_PREFS } from "../../app/main/prefs-store.ts";
 import { type Ipc, installRouters } from "../../app/main/router.ts";
 import { FakeProcess } from "../support/link-process.ts";
-import { MemoryDisk, phoneShell, typeDraft } from "../support/phone-shell.ts";
+import {
+  MemoryDisk,
+  phoneShell,
+  switched,
+  switching,
+  twoOnPhone,
+  typeDraft,
+} from "../support/phone-shell.ts";
 import { tick } from "../support/tick.ts";
 import { ID, OTHER } from "./good-arguments.ts";
 
@@ -92,30 +99,6 @@ test("a main half says when its link has told its first phase that says somethin
   assert.equal(phased, true);
 });
 
-/** A phone whose data folder holds two persons, both links running, with a page open. */
-async function twoOnPhone(current = "1") {
-  const disk = new MemoryDisk();
-  for (const file of ["keys/a", "persons/2/keys/a"])
-    disk.files.set(`/data/${file}`, new Uint8Array());
-  if (current !== "1")
-    disk.files.set(
-      "/data/person.json",
-      new TextEncoder().encode(
-        JSON.stringify({ version: 1, current, persons: ["1", "2"], removing: [] }),
-      ),
-    );
-  const phone = phoneShell(disk);
-  const view = phone.open();
-  const [inUse] = phone.links;
-  assert.ok(inUse);
-  assert.equal(phone.links.length, 1, "the other waits for the first phase");
-  inUse.say({ is: "event", event: "link:phase", payload: { is: "paired" } });
-  await tick();
-  const other = phone.links[1];
-  assert.ok(other, "the other person's link was not forked");
-  return { phone, disk, view, inUse, other };
-}
-
 test("on the phone each link runs over its person's folder, the person in use first", async () => {
   const first = await twoOnPhone();
   assert.deepEqual(
@@ -140,11 +123,13 @@ test("on the phone the page's requests reach the link of the person in use alone
     other.posted.map((message) => message.is),
     ["init"],
   );
-  const heard = phone.sent.length;
+  // But for the menu's rows, which mark the other person (P7).
+  const told = () => phone.sent.filter((one) => one.event !== "persons:changed").length;
+  const heard = told();
   other.say({ is: "event", event: "link:phase", payload: { is: "unpaired" } });
   other.say({ is: "event", event: "link:light", payload: "connected" });
   other.say({ is: "event", event: "link:reading", payload: { is: "reset" } });
-  assert.equal(phone.sent.length, heard);
+  assert.equal(told(), heard);
   // A page that loads again is told the state of the person in use, never the other's.
   phone.page().loaded(view);
   assert.deepEqual(phone.heard("link:phase").at(-1), { is: "paired" });
@@ -182,8 +167,7 @@ test("on the phone the settings of a numbered person are in their own file, the 
   const { phone, disk } = await twoOnPhone("2");
   await phone.request("prefs:set", { appearance: "Dark" });
   await phone.request("prefs:set", { notifications: false });
-  const stored = (path: string) =>
-    JSON.parse(new TextDecoder().decode(disk.files.get(path))) as Record<string, unknown>;
+  const stored = (path: string) => disk.json(path) as Record<string, unknown>;
   assert.equal(stored("/data/prefs.json").appearance, "Dark");
   assert.equal(stored("/data/prefs.json").notifications, true);
   assert.equal(stored("/data/persons/2/prefs.json").notifications, false);
@@ -192,4 +176,131 @@ test("on the phone the settings of a numbered person are in their own file, the 
     appearance: "Dark",
     notifications: false,
   });
+});
+
+/** The calls a link was posted, by their channel. */
+const asked = (link: { posted: ReturnType<typeof phoneShell>["posted"] }) =>
+  link.posted.flatMap((message) => (message.is === "call" ? [message.channel] : []));
+
+test("on the phone a switch makes a new view for the new person, who is written once it has loaded", async () => {
+  const { phone, disk, inUse, other } = await twoOnPhone();
+  inUse.say({ is: "event", event: "link:phase", payload: { is: "paired" } });
+  other.say({ is: "event", event: "link:phase", payload: { is: "removed" } });
+  const { made, view } = await switching(phone, "2");
+  await tick();
+  assert.equal(view, 2);
+  assert.equal(
+    (disk.json("/data/person.json") as { current: string }).current,
+    "1",
+    "not on screen yet",
+  );
+  phone.page().loaded(view);
+  await made;
+  assert.equal((disk.json("/data/person.json") as { current: string }).current, "2");
+  assert.deepEqual(phone.heard("link:phase", view), [{ is: "removed" }]);
+  assert.deepEqual(await phone.request("link:sync"), { is: "ok", value: undefined });
+  assert.deepEqual([asked(inUse), asked(other)], [[], ["link:sync"]]);
+});
+
+test("on the phone a request the old view sends during a switch reaches its own person, never the next", async () => {
+  const { phone, view, inUse, other } = await twoOnPhone();
+  // Asked and not yet made: the old view is still on screen, and still its person's.
+  const made = phone.main.persons.switchTo("2");
+  await tick();
+  await phone.request("link:sync", undefined, { view });
+  assert.deepEqual([asked(inUse), asked(other)], [["link:sync"], []]);
+  // Made: the old view is gone, and nothing takes what it says.
+  const next = phone.renewed();
+  phone.page().loaded(next);
+  await made;
+  assert.deepEqual(await phone.request("link:sync", undefined, { view }), {
+    is: "refused",
+    message: "refused: link:sync (wrong sender)",
+  });
+  assert.deepEqual([asked(inUse), asked(other)], [["link:sync"], []]);
+});
+
+test("on the phone what the person left is still owed to the old view reaches nothing of the new one", async () => {
+  const { phone, view, inUse, other } = await twoOnPhone();
+  phone.unanswered.add("link:sync");
+  const pending = phone.request("link:sync");
+  const call = inUse.posted.find((message) => message.is === "call");
+  assert.ok(call?.is === "call");
+  const next = await switched(phone, "2");
+  const told = () => phone.sent.filter((one) => one.event !== "persons:changed").length;
+  const heard = told();
+  // The replay the old view asked for, what its person's link says next, and the answer it waits for.
+  inUse.say({ is: "event", event: "link:reading", payload: { is: "reset" }, to: view });
+  inUse.say({ is: "event", event: "link:phase", payload: { is: "removed" } });
+  inUse.say({ is: "event", event: "link:light", payload: "connected" });
+  inUse.say({ is: "result", id: call.id, value: undefined });
+  assert.equal(told(), heard);
+  assert.deepEqual(await pending, { is: "ok", value: undefined });
+  // A load of the new view tells it its own person's state alone.
+  other.say({ is: "event", event: "link:phase", payload: { is: "paired" } });
+  phone.page().loaded(next);
+  assert.deepEqual(phone.heard("link:phase", next).at(-1), { is: "paired" });
+  assert.deepEqual(phone.heard("link:light", next), []);
+});
+
+test("on the phone a set-up's screen ends with the view a switch takes away, and its message waits in its person's draft", async () => {
+  const { phone, disk, inUse, other } = await twoOnPhone();
+  await typeDraft(phone, PLACE, "do it", OTHER);
+  await phone.request("composer:setup", { place: PLACE, bot: OTHER });
+  await phone.request("setup:step", { step: "started" });
+  const draft = async () => {
+    const answer = await phone.request("composer:draft", { place: PLACE });
+    assert.ok(answer.is === "ok");
+    const { text, held } = answer.value as { text: string; held?: true };
+    return { text, held };
+  };
+  assert.equal((await draft()).held, true);
+  await switched(phone, "2");
+  // The new person's page is given no screen and no draft of the other's, and a step it tells is no one's.
+  assert.deepEqual(await phone.request("window:content"), { is: "ok", value: null });
+  assert.deepEqual(await draft(), { text: "", held: undefined });
+  await phone.request("setup:step", { step: "done" });
+  await tick();
+  assert.deepEqual([asked(inUse), asked(other)], [[], []]);
+  assert.equal(disk.files.has("/data/persons/2/drafts.json"), false);
+  await switched(phone, "1");
+  assert.deepEqual(await draft(), { text: "do it", held: undefined });
+});
+
+test("on the phone a new view that ends before it loads leaves the switch waiting for the next one", async () => {
+  const { phone, disk, view } = await twoOnPhone();
+  const { made, view: next } = await switching(phone, "2");
+  // A load of the view being left, told late, is not the new one's.
+  phone.page().loaded(view);
+  await tick();
+  assert.equal((disk.json("/data/person.json") as { current: string }).current, "1");
+  phone.page().gone(next);
+  const after = phone.open();
+  await made;
+  assert.equal((disk.json("/data/person.json") as { current: string }).current, "2");
+  assert.deepEqual(await phone.request("link:sync", undefined, { view: after }), {
+    is: "ok",
+    value: undefined,
+  });
+});
+
+test("on the phone a switch asked before the page is there is made by the first view that loads", async () => {
+  const disk = new MemoryDisk();
+  for (const file of ["keys/a", "persons/2/keys/a"])
+    disk.files.set(`/data/${file}`, new Uint8Array());
+  const phone = phoneShell(disk);
+  const made = phone.main.persons.switchTo("2");
+  await tick();
+  // The shell has no view to renew yet: the one it opens next is the new person's.
+  phone.open();
+  await made;
+  assert.equal((disk.json("/data/person.json") as { current: string }).current, "2");
+  await phone.request("link:sync");
+  assert.deepEqual(
+    phone.links.map((link) => [link.data, asked(link)]),
+    [
+      ["/data", []],
+      ["/data/persons/2", ["link:sync"]],
+    ],
+  );
 });

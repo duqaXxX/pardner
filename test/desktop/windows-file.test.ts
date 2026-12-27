@@ -833,3 +833,36 @@ test("what a return was asked to do after its windows is dropped when its person
   await settled();
   assert.deepEqual(done, []);
 });
+
+test("the end of a removed person's file waits for the writes asked, and neither writes nor removes after it", async () => {
+  const r = rig();
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  await settled();
+  r.opened([host(1, 1)]);
+  r.hold();
+  r.keeper.away();
+  let ended = false;
+  const ending = r.keeper.end().then(() => {
+    ended = true;
+  });
+  await settled();
+  assert.equal(ended, false, "the save of the switch is on its way");
+  r.release();
+  await ending;
+  assert.deepEqual(r.log, ["read", "write 1"]);
+  // What their link and windows still tell: a pairing that ends, a quit, a main window, a return.
+  r.keeper.pairing(false);
+  r.keeper.pairing(true);
+  r.keeper.shown();
+  r.keeper.back();
+  r.keeper.quitting();
+  r.keeper.away();
+  await r.keeper.leaving();
+  for (let turn = 0; turn < 3; turn++) {
+    r.release();
+    await settled();
+  }
+  assert.deepEqual(r.log, ["read", "write 1"]);
+  assert.deepEqual(r.restored, []);
+});

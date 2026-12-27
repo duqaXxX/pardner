@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import JavaScriptCore
+import WebKit
 import XCTest
 
 /// A shell with a data folder of its own, a recorded log and a path source the test drives.
@@ -128,6 +129,29 @@ func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ what: Strin
         if Date() > limit { return XCTFail("timed out waiting for \(what)", file: file, line: line) }
         Thread.sleep(forTimeInterval: 0.005)
     }
+}
+
+/// `waitUntil` for the main actor, which a sleep of the thread would hold: the condition, or what makes it true, runs there.
+@MainActor
+func eventually(_ what: String, seconds: Double = 20, file: StaticString = #filePath, line: UInt = #line,
+                _ condition: () async -> Bool) async throws {
+    let limit = Date().addingTimeInterval(seconds)
+    while !(await condition()) {
+        if Date() > limit { return XCTFail("timed out waiting for \(what)", file: file, line: line) }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+/// Ends the process of the view's page as a crash does, once it has one.
+@MainActor
+func endProcess(of web: WKWebView, file: StaticString = #filePath, line: UInt = #line) async throws {
+    XCTAssertTrue(web.responds(to: NSSelectorFromString("_webProcessIdentifier")), file: file, line: line)
+    let process = { web.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0 }
+    try await eventually("a process", file: file, line: line) { process() > 0 }
+    // Never 0, which would end the whole process group of the tests.
+    guard process() > 0 else { return }
+    XCTAssertNotEqual(process(), getpid(), file: file, line: line)
+    kill(process(), SIGKILL)
 }
 
 /// Values appended from any thread.

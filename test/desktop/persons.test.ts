@@ -36,6 +36,14 @@ interface Options {
   /** Every link starts at once, as on the Mac. */
   together?: boolean;
   unlisted?: string[];
+  /** A removal's steps wait for what these answer, and fail where it rejects. */
+  ending?(name: string): Promise<void> | undefined;
+  unnotifying?(name: string): Promise<void> | undefined;
+  forgetting?(): Promise<void> | undefined;
+  /** The disk as it is found, in place of the files named. */
+  seed?: Map<string, Uint8Array>;
+  /** A locked phone from the start. */
+  locked?: boolean;
 }
 
 /** A data folder that holds `files`, and the set over it. */
@@ -44,8 +52,12 @@ function rig(files: string[] = [], state?: unknown, options: Options = {}) {
   for (const file of files) disk.files.set(`/data/${file}`, new Uint8Array());
   if (state !== undefined)
     disk.files.set(STATE, bytes(typeof state === "string" ? state : JSON.stringify(state)));
+  for (const [path, held] of options.seed ?? []) disk.files.set(path, held);
   for (const folder of options.unlisted ?? []) disk.unreadable.add(folder);
+  disk.locked = options.locked ?? false;
   const did: string[] = [];
+  /** Who was in use at each word that the list, the person in use or a removal changed. */
+  const changes: string[] = [];
   const made = new Map<string, Fake>();
   const shows: (() => void)[] = [];
   const failing = { swap: false, shown: false };
@@ -72,6 +84,16 @@ function rig(files: string[] = [], state?: unknown, options: Options = {}) {
   const persons = createPersons<Fake>({
     disk,
     data: "/data",
+    forgetFirst: async () => {
+      did.push("forget first");
+      await options.forgetting?.();
+    },
+    unnotify: async (name) => {
+      did.push(`unnotify ${name}`);
+      await options.unnotifying?.(name);
+    },
+    changed: () => void changes.push(persons.current().name),
+    late: (one) => void did.push(`late ${one.name}`),
     half(name, folder, inUse) {
       let tell = () => {};
       let stopped = () => {};
@@ -100,6 +122,10 @@ function rig(files: string[] = [], state?: unknown, options: Options = {}) {
           };
         },
         appUpdate: (update) => void did.push(`update ${name} ${update.done}`),
+        end: async () => {
+          did.push(`end ${name}`);
+          await options.ending?.(name);
+        },
       };
       made.set(name, half);
       return half;
@@ -115,16 +141,14 @@ function rig(files: string[] = [], state?: unknown, options: Options = {}) {
   return {
     disk,
     did,
+    changes,
     made,
     persons,
     half,
     failing,
     names: () => [...persons.all()].map((one) => one.name),
     current: () => persons.current().name,
-    written: (): unknown => {
-      const file = disk.files.get(STATE);
-      return file === undefined ? undefined : JSON.parse(new TextDecoder().decode(file));
-    },
+    written: (): unknown => disk.json(STATE),
     step,
     /** The oldest swap held takes and its new window is on screen. */
     async show() {
@@ -193,8 +217,10 @@ test("person.json names who is in use; missing, unreadable or naming no one list
   const persons = createPersons<PersonHalf & { name: string }>({
     disk,
     data: "/data",
+    forgetFirst: async () => {},
     half: (name) => ({
       name,
+      end: async () => {},
       router: { latest: () => undefined },
       phased: new Promise<void>(() => {}),
       fork: () => ({ networkUp: () => {}, stop: async () => {} }),
@@ -208,14 +234,16 @@ test("a name in removing is made no half, never switched to, and no new person t
     ["keys/a", "persons/2/keys/a", "persons/3/keys/a"],
     file("3", ["1", "2", "3"], ["3", "5"]),
   );
+  // Their removal cannot be finished, so that the names stay.
+  for (const folder of ["3", "5"]) r.disk.stuck.add(`/data/persons/${folder}/keys`);
   r.persons.start();
   r.half("1").tell();
-  await tick();
+  for (let turn = 0; turn < 5; turn++) await tick();
   assert.deepEqual(r.names(), ["1", "2"]);
   assert.equal(r.current(), "1");
   await r.persons.switchTo("3");
   assert.equal(r.current(), "1");
-  assert.deepEqual(r.did, ["fork 1", "fork 2"]);
+  assert.deepEqual(r.did, ["unnotify 3", "unnotify 5", "fork 1", "fork 2"]);
   await r.persons.add();
   assert.equal(r.current(), "6");
   assert.deepEqual(r.written(), file("6", ["1", "2", "6"], ["3", "5"]));
@@ -509,4 +537,555 @@ test("the app's own update is told to every person, and to one added after it", 
   assert.deepEqual(r.did, ["update 1 9.9.9", "update 2 9.9.9"]);
   await r.persons.add();
   assert.ok(r.did.includes("update 3 9.9.9"), String(r.did));
+});
+
+test("the menu's list has every person by number, those being removed too, and is told of each change", async () => {
+  const r = rig(
+    ["keys/a", "persons/2/keys/a", "persons/3/keys/a"],
+    file("1", ["1", "2", "3"], ["2"]),
+  );
+  assert.deepEqual(r.persons.list(), [
+    { person: "1", folder: "/data", current: true, removing: false },
+    { person: "2", folder: "/data/persons/2", current: false, removing: true },
+    { person: "3", folder: "/data/persons/3", current: false, removing: false },
+  ]);
+  assert.deepEqual(r.changes, []);
+  await r.persons.switchTo("3");
+  assert.deepEqual(r.changes, ["3"]);
+  assert.equal(await r.persons.add(), true);
+  // Once the row is there, and again once they are on screen.
+  assert.deepEqual(r.changes, ["3", "3", "4"]);
+});
+
+test("add answers that it made no one", async () => {
+  const r = rig(["keys/a"], undefined, { unlisted: ["/data/persons"] });
+  assert.equal(await r.persons.add(), false);
+  assert.deepEqual(r.changes, []);
+});
+
+test("a switch another one takes the place of resolves once that one has been made", async () => {
+  const r = rig([...TWO, "persons/3/keys/a"], file("1", ["1", "2", "3"]), { held: true });
+  const settled: string[] = [];
+  const first = r.persons.switchTo("2").then(() => settled.push("to 2"));
+  await tick();
+  const second = r.persons.switchTo("3").then(() => settled.push(`first to 3: ${r.current()}`));
+  const third = r.persons.switchTo("3").then(() => settled.push(`second to 3: ${r.current()}`));
+  await r.show();
+  await tick();
+  assert.deepEqual(settled, ["to 2"], "the one queued and passed over waits for the last");
+  await r.show();
+  await Promise.all([first, second, third]);
+  assert.deepEqual(settled.sort(), ["first to 3: 3", "second to 3: 3", "to 2"]);
+});
+
+// Removing a person (persons design, P8).
+
+const UUID = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f";
+/** What the app and the link keep of a person in their folder, and what a write that never ended leaves beside it. */
+const OF_PERSON = [
+  "keys/a.sign",
+  "keys/.tmp-ab",
+  "pairing/pairing.json",
+  "pairing/avatars/ab",
+  "link/link.json",
+  "drafts.json",
+  "drafts.json.tmp",
+  "windows.json",
+  "windows.json.tmp",
+  `windows.json.${UUID}.tmp`,
+  "who.json",
+  "who.json.tmp",
+  "prefs.json.tmp",
+];
+/** What no removal touches: the common settings, the app's update, and the other persons. */
+const OF_NO_ONE = ["updates/result", "updates/ab/Pardner.zip", "Local State"];
+const ofPerson = (folder: string) => OF_PERSON.map((one) => `${folder}${one}`);
+const files = (r: { disk: MemoryDisk }) =>
+  [...r.disk.files.keys()]
+    .filter((path) => path !== STATE)
+    .map((path) => path.slice("/data/".length))
+    .sort();
+const THREE = [
+  "prefs.json",
+  ...OF_NO_ONE,
+  ...ofPerson(""),
+  ...ofPerson("persons/2/"),
+  "persons/2/prefs.json",
+  ...ofPerson("persons/3/"),
+  "persons/3/prefs.json",
+];
+const without = (list: string[], gone: string[]) =>
+  list.filter((one) => !gone.includes(one)).sort();
+const OF_SECOND = [...ofPerson("persons/2/"), "persons/2/prefs.json"];
+/** The first person's own: their folders and files, but not the common settings, whose file stays. */
+const OF_FIRST = ofPerson("");
+const removals = (r: { disk: MemoryDisk }) =>
+  r.disk.did.filter((one) => one.is === "remove").map((one) => one.path.slice("/data/".length));
+/** A promise and the hand that settles it. */
+const latch = () => {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open, opened };
+};
+
+test("a removal deletes what is a numbered person's, in the design's order, and nothing else", async () => {
+  const r = rig(THREE, file("1", ["1", "2", "3"]), { together: true });
+  r.persons.start();
+  await r.persons.remove("2");
+  assert.deepEqual(files(r), without(THREE, OF_SECOND));
+  assert.deepEqual(r.written(), file("1", ["1", "3"]));
+  assert.deepEqual(r.names(), ["1", "3"]);
+  assert.deepEqual(r.did.slice(3), ["end 2", "unnotify 2"], "no switch: they were not in use");
+  assert.deepEqual(removals(r), [
+    "persons/2/keys",
+    "persons/2/pairing",
+    "persons/2/link",
+    "persons/2/drafts.json",
+    "persons/2/windows.json",
+    "persons/2/who.json",
+    "persons/2",
+  ]);
+  assert.deepEqual(
+    r.persons.list().map((row) => row.person),
+    ["1", "3"],
+  );
+  assert.equal(r.persons.get("2"), undefined);
+  assert.equal(r.persons.size(), 2);
+});
+
+test("the first person's removal takes their own files and temporaries, and never the folder", async () => {
+  const r = rig(THREE, file("2", ["1", "2", "3"]), { together: true });
+  r.persons.start();
+  await r.persons.remove("1");
+  assert.deepEqual(files(r), without(THREE, OF_FIRST));
+  assert.deepEqual(r.written(), file("2", ["2", "3"]));
+  assert.deepEqual(r.did.slice(3), ["end 1", "unnotify 1", "forget first"]);
+  assert.ok(!removals(r).includes(""), "the data folder stays");
+  // A person who pairs there later, with an older app, is the first again.
+  assert.deepEqual(rig([...files(r), "keys/new"], r.written()).names(), ["1", "2", "3"]);
+  assert.deepEqual(rig(files(r), r.written()).names(), ["2", "3"]);
+});
+
+test("the person in use is left for the first other one before anything of theirs goes", async () => {
+  for (const [current, other] of [
+    ["1", "2"],
+    ["3", "1"],
+  ] as const) {
+    const r = rig(THREE, file(current, ["1", "2", "3"]), { together: true });
+    r.persons.start();
+    await r.persons.remove(current);
+    assert.equal(r.current(), other);
+    assert.deepEqual(r.did.slice(3, 5), [`swap ${current} ${other}`, `end ${current}`]);
+    assert.deepEqual((r.written() as { current: string }).current, other);
+  }
+});
+
+test("a name being removed is written before anything of theirs ends, and nothing of them runs while it does", async () => {
+  const ending = latch();
+  const r = rig(THREE, file("1", ["1", "2", "3"]), { ending: () => ending.opened });
+  r.persons.start();
+  const removing = r.persons.remove("2");
+  await tick();
+  assert.deepEqual(r.written(), file("1", ["1", "2", "3"], ["2"]));
+  assert.equal(files(r).length, THREE.length, "no file goes while the half has not ended");
+  assert.equal(r.persons.get("2"), undefined, "a press on their notification finds no one");
+  assert.equal(r.persons.size(), 2);
+  assert.deepEqual(r.persons.list()[1], {
+    person: "2",
+    folder: "/data/persons/2",
+    current: false,
+    removing: false,
+  });
+  // Their link had not started: it never does.
+  r.half("1").tell();
+  await tick();
+  assert.ok(!r.did.includes("fork 2"), String(r.did));
+  // A switch asked meanwhile is made after the removal, and finds no one.
+  const switched = r.persons.switchTo("2");
+  r.changes.length = 0;
+  ending.open();
+  await removing;
+  await switched;
+  assert.equal(r.current(), "1");
+  assert.ok(r.changes.length > 0, "the menu is told");
+});
+
+test("one person is never removed, and a removal is checked again when its turn comes", async () => {
+  const alone = rig(["keys/a", "prefs.json"]);
+  await alone.persons.remove("1");
+  assert.deepEqual(files(alone), ["keys/a", "prefs.json"]);
+  assert.equal(alone.written(), undefined);
+  assert.deepEqual(alone.did, []);
+
+  const r = rig(TWO, file("1", ["1", "2"]));
+  await r.persons.remove("9");
+  assert.deepEqual(r.did, []);
+  const first = r.persons.remove("2");
+  const second = r.persons.remove("1");
+  await Promise.all([first, second]);
+  assert.deepEqual(r.names(), ["1"]);
+  assert.deepEqual(files(r), ["keys/a"]);
+  assert.deepEqual(r.written(), file("1", ["1"]));
+  await r.persons.remove("2");
+  assert.deepEqual(r.did, ["end 2", "unnotify 2"], "a second ask does nothing");
+});
+
+test("two removals in a row take each their own person", async () => {
+  const r = rig(THREE, file("3", ["1", "2", "3"]), { together: true });
+  r.persons.start();
+  await Promise.all([r.persons.remove("2"), r.persons.remove("3")]);
+  assert.deepEqual(r.names(), ["1"]);
+  assert.equal(r.current(), "1");
+  assert.deepEqual(
+    files(r),
+    without(THREE, [...OF_SECOND, ...ofPerson("persons/3/"), "persons/3/prefs.json"]),
+  );
+  assert.deepEqual(r.written(), file("1", ["1"]));
+});
+
+test("a recovery key on screen refuses the removal that needs a switch, and no other", async () => {
+  const r = rig(THREE, file("1", ["1", "2", "3"]));
+  r.half("1").phase = { is: "sheet", context: "setup" };
+  await r.persons.remove("1");
+  assert.deepEqual(r.did, []);
+  assert.deepEqual(r.written(), file("1", ["1", "2", "3"]));
+  await r.persons.remove("2");
+  assert.deepEqual(r.did, ["end 2", "unnotify 2"]);
+  assert.equal(r.current(), "1");
+});
+
+test("a removal whose switch does not take ends before anything is written", async () => {
+  const state = file("1", ["1", "2", "3"]);
+  const failed = rig(THREE, state);
+  failed.failing.swap = true;
+  await assert.rejects(failed.persons.remove("1"), /did not load/);
+  const late = rig(THREE, state, {
+    preparing: () => {
+      late.half("1").phase = { is: "sheet", context: "setup" };
+    },
+  });
+  await late.persons.remove("1");
+  const quit = rig(THREE, state, { preparing: () => quit.persons.quitting() });
+  await quit.persons.remove("1");
+  for (const r of [failed, late, quit]) {
+    assert.equal(r.current(), "1");
+    assert.deepEqual(r.written(), state);
+    assert.equal(files(r).length, THREE.length);
+    assert.ok(!r.did.some((one) => one.startsWith("end")), String(r.did));
+    assert.deepEqual(r.names(), ["1", "2", "3"]);
+  }
+});
+
+test("a quit that was asked, or made, starts no removal", async () => {
+  for (const quit of ["asked", "made"] as const) {
+    const r = rig(THREE, file("1", ["1", "2", "3"]));
+    if (quit === "asked") r.persons.quitting();
+    else await r.persons.stop();
+    await r.persons.remove("2");
+    assert.deepEqual(r.did, [], quit);
+    assert.equal(files(r).length, THREE.length);
+    assert.deepEqual(r.written(), file("1", ["1", "2", "3"]));
+  }
+});
+
+test("a removal cut after any step is finished at the next start, before any link is forked", async () => {
+  for (const [person, state] of [
+    ["2", file("1", ["1", "2", "3"])],
+    // The first person, in use: the switch is made first.
+    ["1", file("1", ["1", "2", "3"])],
+  ] as const) {
+    /** The disk as a crash would find it: after each write and removal, and at each step that is not the disk's. */
+    const cuts: { at: string; files: Map<string, Uint8Array> }[] = [];
+    let r: ReturnType<typeof rig>;
+    const cut = (at: string) => void cuts.push({ at, files: new Map(r.disk.files) });
+    r = rig(THREE, state, {
+      together: true,
+      ending: async () => cut("the half ends"),
+      unnotifying: async () => cut("the notifications go"),
+      forgetting: async () => cut("the settings go"),
+    });
+    for (const step of ["writeAtomic", "remove", "removeTree"] as const) {
+      const made = r.disk[step] as (...args: unknown[]) => unknown;
+      r.disk[step] = ((...args: unknown[]) => {
+        const answer = made(...args);
+        cut(`${step} ${String(args[0])}`);
+        return answer;
+      }) as never;
+    }
+    r.persons.start();
+    await r.persons.remove(person);
+    const done = files(r);
+    const listed = r.written() as { persons: string[] };
+    // From the write of `removing` on: before it, the person is still whole.
+    const from = cuts.findIndex(({ files }) =>
+      new TextDecoder().decode(files.get(STATE)).includes(`"removing":["${person}"]`),
+    );
+    assert.ok(from >= 0 && cuts.length - from > 8, `${cuts.length} cuts from ${from}`);
+    for (const { at, files: found } of cuts.slice(from)) {
+      const again = rig([], undefined, { together: true, seed: found });
+      again.persons.start();
+      for (let turn = 0; turn < 20; turn++) await tick();
+      assert.deepEqual(files(again), done, `${person} cut at ${at}`);
+      assert.deepEqual((again.written() as { persons: string[] }).persons, listed.persons, at);
+      assert.deepEqual((again.written() as { removing: string[] }).removing, [], at);
+      const forked = again.did.filter((one) => one.startsWith("fork"));
+      assert.deepEqual(forked.sort(), listed.persons.map((one) => `fork ${one}`).sort(), at);
+      const first = again.did.findIndex((one) => one.startsWith("fork"));
+      assert.ok(
+        !again.did.slice(first).some((one) => !one.startsWith("fork")),
+        `finished before any link: ${again.did}`,
+      );
+      assert.ok(!again.did.includes(`end ${person}`), "no half is made of them");
+    }
+  }
+});
+
+test("a removal left at the start is listed as running until it has failed", async () => {
+  const unnotifying = latch();
+  const r = rig(THREE, file("1", ["1", "2", "3"], ["2"]), {
+    together: true,
+    unnotifying: () => unnotifying.opened,
+  });
+  r.persons.start();
+  await tick();
+  assert.equal(r.persons.list()[1]?.removing, false, "it is running");
+  assert.deepEqual(r.did, ["unnotify 2"], "no link is forked before it is over");
+  r.disk.stuck.add("/data/persons/2/keys");
+  r.changes.length = 0;
+  unnotifying.open();
+  for (let turn = 0; turn < 5; turn++) await tick();
+  assert.equal(r.persons.list()[1]?.removing, true, "it could not be finished");
+  assert.ok(r.changes.length > 0);
+  assert.deepEqual(r.did, ["unnotify 2", "fork 1", "fork 3"], "the others start all the same");
+});
+
+test("a step that fails keeps the row, and the removal is tried again when asked and at the next start", async () => {
+  for (const broken of [
+    "/data/persons/2/keys",
+    "/data/persons/2/pairing",
+    "/data/persons/2/link",
+    "/data/persons/2/drafts.json",
+    "/data/persons/2/windows.json",
+    "/data/persons/2/who.json",
+    "/data/persons/2",
+  ]) {
+    const r = rig(THREE, file("2", ["1", "2", "3"]), { together: true });
+    r.persons.start();
+    r.disk.stuck.add(broken);
+    r.changes.length = 0;
+    await assert.rejects(r.persons.remove("2"), /person 2/, broken);
+    assert.deepEqual(r.persons.list()[1], {
+      person: "2",
+      folder: "/data/persons/2",
+      current: false,
+      removing: true,
+    });
+    // The name leaves `persons` with `removing`, once everything of theirs has gone.
+    assert.deepEqual(r.written(), file("1", ["1", "2", "3"], ["2"]));
+    assert.ok(r.changes.length > 0, "the menu is told");
+    assert.equal(r.persons.get("2"), undefined);
+    await r.persons.switchTo("2");
+    assert.equal(r.current(), "1");
+
+    const next = rig([], undefined, { together: true, seed: r.disk.files });
+    next.persons.start();
+    for (let turn = 0; turn < 10; turn++) await tick();
+    assert.deepEqual(files(next), without(THREE, OF_SECOND), `${broken}: at the next start`);
+
+    r.disk.stuck.clear();
+    await r.persons.remove("2");
+    assert.deepEqual(files(r), without(THREE, OF_SECOND), `${broken}: asked again`);
+    assert.deepEqual(r.written(), file("1", ["1", "3"]));
+  }
+});
+
+test("a half that does not end, or notifications that do not go, delete no file, and the next ask begins them again", async () => {
+  for (const step of ["ending", "unnotifying", "forgetting"] as const) {
+    let fails = true;
+    const r = rig(THREE, file("2", ["1", "2", "3"]), {
+      [step]: async () => {
+        if (fails) throw new Error("no");
+      },
+    });
+    const person = step === "forgetting" ? "1" : "2";
+    await assert.rejects(r.persons.remove(person), new RegExp(`no|person ${person}`), step);
+    assert.equal(r.persons.list().find((row) => row.person === person)?.removing, true, step);
+    if (step !== "forgetting") assert.equal(files(r).length, THREE.length, step);
+    fails = false;
+    r.did.length = 0;
+    await r.persons.remove(person);
+    assert.equal(
+      r.did.includes(`end ${person}`),
+      step === "ending",
+      "a half that ended is not ended again",
+    );
+    assert.ok(!r.persons.list().some((row) => row.person === person), step);
+  }
+});
+
+test("a removal that cannot be written down is refused, and the person stays as they were", async () => {
+  const r = rig(THREE, file("1", ["1", "2", "3"]));
+  r.disk.broken.add(STATE);
+  await assert.rejects(r.persons.remove("2"));
+  assert.deepEqual(r.did, []);
+  assert.equal(files(r).length, THREE.length);
+  assert.ok(r.persons.get("2"));
+  assert.equal(r.persons.list()[1]?.removing, false);
+});
+
+test("a person.json that cannot be read is never written over, and no removal is made while it cannot", async () => {
+  const state = file("1", ["1", "2", "3"], ["3"]);
+  const found = rig([...TWO, "persons/3/keys/a"], state).disk.files;
+  for (const how of ["failed", "protected"] as const) {
+    const r = rig([], undefined, {
+      seed: found,
+      ...(how === "protected" ? { locked: true } : { unlisted: [STATE] }),
+    });
+    const stored = r.disk.files.get(STATE);
+    await r.persons.switchTo("2");
+    assert.equal(r.current(), "2", how);
+    assert.equal(r.disk.files.get(STATE), stored, how);
+    await assert.rejects(r.persons.remove("1"), how);
+    assert.ok(!r.did.some((one) => one.startsWith("end")), String(r.did));
+    assert.equal(r.disk.files.get(STATE), stored, how);
+
+    r.disk.locked = false;
+    r.disk.unreadable.clear();
+    await r.persons.switchTo("1");
+    assert.deepEqual(r.written(), file("1", ["1", "2", "3"], ["3"]), `${how}: kept`);
+    await r.persons.switchTo("3");
+    assert.equal(r.current(), "1", "it is a name being removed");
+    assert.equal(r.persons.list()[2]?.removing, true);
+    assert.equal(r.persons.get("3"), undefined);
+    await r.persons.remove("3");
+    assert.deepEqual(r.written(), file("1", ["1", "2"]), how);
+  }
+});
+
+test("a person added while person.json cannot be read is not taken for one that was being removed", async () => {
+  // Their folder is gone already, and the name alone was left to be taken out.
+  const r = rig(["keys/a"], file("1", ["1"], ["2"]), { unlisted: [STATE] });
+  await r.persons.add();
+  assert.equal(r.current(), "2");
+  r.disk.unreadable.clear();
+  await r.persons.switchTo("1");
+  await r.persons.switchTo("2");
+  assert.equal(r.current(), "2");
+  assert.deepEqual(r.written(), file("2", ["1", "2"]));
+});
+
+test("a person added and never set up is removed, though no folder of theirs was made", async () => {
+  const r = rig(["keys/a"], file("1", ["1", "3"]));
+  await r.persons.remove("3");
+  assert.deepEqual(r.names(), ["1"]);
+  assert.deepEqual(files(r), ["keys/a"]);
+  assert.deepEqual(r.written(), file("1", ["1"]));
+});
+
+test("a removal that fails says whose it was, and nothing of the disk's own words", async () => {
+  const r = rig(THREE, file("2", ["1", "2", "3"]), {
+    forgetting: async () => {
+      throw new Error(`EACCES: ${"/Us" + "ers/alice/data/prefs.json"}`);
+    },
+  });
+  await assert.rejects(r.persons.remove("1"), (error: Error) => {
+    assert.match(error.message, /person 1/);
+    assert.ok(!error.message.includes("/"), error.message);
+    return true;
+  });
+  const unlisted = rig(THREE, file("2", ["1", "2", "3"]));
+  unlisted.disk.unreadable.add("/data");
+  await assert.rejects(unlisted.persons.remove("1"), /person 1/);
+  assert.equal(unlisted.persons.list()[0]?.removing, true);
+});
+
+test("a switch that was made does not wait for one asked while it was being made", async () => {
+  const r = rig([...TWO, "persons/3/keys/a"], file("1", ["1", "2", "3"]), { held: true });
+  let made = false;
+  const first = r.persons.switchTo("2").then(() => {
+    made = true;
+  });
+  // The swap has begun: this one does not take the first one's place.
+  await r.step();
+  const second = r.persons.switchTo("3");
+  await r.step();
+  await tick();
+  assert.equal(made, true, "the switch to 2 is answered before the switch to 3 is made");
+  // And it does not fail with it.
+  r.failing.shown = true;
+  const rejected = assert.rejects(second, /did not show/);
+  await r.show();
+  await rejected;
+  await first;
+});
+
+test("a person the file names and no folder holds stays listed after a start that could not read the file", async () => {
+  // The third was added and never set up: a row with no folder.
+  const r = rig(TWO, file("1", ["1", "2", "3"]), { unlisted: [STATE] });
+  assert.deepEqual(r.names(), ["1", "2"]);
+  r.disk.unreadable.clear();
+  await r.persons.switchTo("2");
+  assert.deepEqual(r.names(), ["1", "2", "3"]);
+  assert.deepEqual(r.written(), file("2", ["1", "2", "3"]));
+});
+
+test("every write of person.json is flushed while a removal is unfinished, since a damaged file says no removal", async () => {
+  const r = rig([...TWO, "persons/3/keys/a"], file("1", ["1", "2", "3"], ["3"]), {
+    unnotifying: () => Promise.reject(new Error("not now")),
+  });
+  r.persons.start();
+  r.half("1").tell();
+  await tick();
+  r.disk.did.length = 0;
+  await r.persons.switchTo("2");
+  const writes = r.disk.did.filter((one) => one.is === "write" && one.path === STATE);
+  assert.deepEqual(
+    writes.map((one) => one.options?.durable),
+    [true],
+  );
+});
+
+test("the menu is told when a removal left unfinished starts to run again", async () => {
+  let release = () => {};
+  let gate: Promise<void> | undefined;
+  const r = rig(TWO, file("1", ["1", "2"]), { unnotifying: () => gate });
+  r.disk.stuck.add("/data/persons/2/keys");
+  await assert.rejects(r.persons.remove("2"));
+  r.disk.stuck.clear();
+  gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const told = r.changes.length;
+  const again = r.persons.remove("2");
+  await tick();
+  assert.equal(r.persons.list()[1]?.removing, false, "it runs again");
+  assert.equal(r.changes.length, told + 1, "and the menu has been told");
+  release();
+  await again;
+});
+
+test("a person named by a file that reads late gets their link, once the others have theirs", async () => {
+  const r = rig(TWO, file("1", ["1", "2", "3"]), { unlisted: [STATE], together: true });
+  r.persons.start();
+  r.disk.unreadable.clear();
+  await r.persons.switchTo("2");
+  assert.deepEqual(
+    r.did.filter((one) => one.startsWith("fork") || one.startsWith("late")),
+    ["fork 1", "fork 2", "fork 3", "late 3"],
+  );
+});
+
+test("where the others wait for the first phase of the person in use, a person read late waits with them", async () => {
+  const r = rig(TWO, file("1", ["1", "2", "3"]), { unlisted: [STATE] });
+  const forked = () => r.did.filter((one) => one.startsWith("fork"));
+  r.persons.start();
+  r.disk.unreadable.clear();
+  // Waits for the turn: the write `start()` queued reads the file again and makes person 3.
+  await r.persons.switchTo("1");
+  assert.deepEqual(forked(), ["fork 1"]);
+  r.half("1").tell();
+  await tick();
+  assert.deepEqual(forked(), ["fork 1", "fork 2", "fork 3"]);
 });

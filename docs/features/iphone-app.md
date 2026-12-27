@@ -22,6 +22,7 @@ The functions of this page:
 - [The iPhone app sets up a bot in a channel and shows the channel's settings](#the-iphone-app-sets-up-a-bot-in-a-channel-and-shows-the-channels-settings)
 - [The iPhone app attaches files and formats a message](#the-iphone-app-attaches-files-and-formats-a-message)
 - [The iPhone app keeps your unsent drafts](#the-iphone-app-keeps-your-unsent-drafts)
+- [The iPhone app adds, switches and removes persons](#the-iphone-app-adds-switches-and-removes-persons)
 
 ## The iPhone app joins your relay as an added device
 
@@ -185,8 +186,9 @@ opens it. `Cancel`, or a tap above the sheet, closes it and keeps the message in
 
 ### Details
 
-The composer's unsent text is in one file on the iPhone, unreadable while the phone is locked and
-left out of the backup. A draft leaves it when sent or cleared, or when the pairing ends. A message
+The composer's unsent text is in one file for each person on the iPhone, unreadable while the phone
+is locked and left out of the backup. A draft leaves it when sent or cleared, when the pairing ends,
+or when the person is removed. A message
 that waits for a bot to be set up counts as unsent.
 
 The bytes of a file are never written. The text of a message with files, with its mention, stays in
@@ -197,3 +199,35 @@ that held files when the app ended says the same. A message shown as `Not sent.`
 back in the field gets no such notice. If you were typing as that text came back, it goes in front of
 what you typed, and a `Send` pressed at that moment sends nothing. The words stay while you type, and
 go when you close them, attach a file or send.
+
+## The iPhone app adds, switches and removes persons
+
+- Test suite: `test/desktop/phone-persons.test.ts`, `test/desktop/persons-isolation.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet on an iPhone with two persons: add one and pair them, switch both ways, look at the sheet with VoiceOver, remove one, and end the app during a removal
+
+### Details
+
+- One iPhone holds several persons, each with their own relay and pairing, and shows one of them at a time. What
+  differs from having one person is in
+  [Limits of the relay chat: several persons](../limits/relay-chat-persons.md).
+- The picture of the person in use stands at the right of the list's header. A tap opens a sheet with every
+  person, their picture and name, a check on the one in use, and `Add person…`. A person with no name read is
+  `Person 2`, by number. A tap on another person switches to them.
+- A person can have a second line: `Not set up`, `This iPhone was removed`, `Keys missing`,
+  `Something went wrong`, or `Not removed` for a removal that did not end. A person with `Not removed` cannot be
+  switched to.
+- `Add person…` makes the next person, switches to them and shows the pairing's first screen. While the app holds
+  another person, the pairing screens have the picture at their top, and its sheet lists the persons alone: that is
+  the way back.
+- With two persons or more, each row of the header's sheet has a `…` with `Remove from this iPhone…`; the sheet of a
+  pairing screen has none. The app asks first: their keys and messages on this iPhone are deleted, with what was not
+  sent yet; this iPhone stays in their list of devices until another of their devices removes it; with no other
+  device, only their recovery key brings them back. A removal cut by the app being ended is finished at the next
+  launch.
+- A switch loads the pages anew for the person you switch to, so that nothing the page of the person left sends
+  can reach them. Drafts are kept for each person.
+- The app keeps each person's name and picture in `who.json` in their folder, left out of the backup, as the
+  [Electron app does](desktop-persons.md#the-electron-apps-menu-of-persons-adds-switches-and-removes-them).
+

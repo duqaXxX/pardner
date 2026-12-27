@@ -14,6 +14,7 @@ import type {
   Prefs,
 } from "../../host-interface.ts";
 import type { OpenPanel } from "../panels/column/side.ts";
+import { startPersons } from "../persons/model.ts";
 import { startFolds } from "../requests/board/folds.ts";
 import { startReadMarks } from "../requests/board/read-marks.ts";
 import { createReveal, type RevealRequest, type RevealTarget } from "../shared/column/reveal.ts";
@@ -359,6 +360,7 @@ export function startShell(host: HostOf<"main">, appearance: (prefs: Prefs) => v
     thread,
     threadWindows,
     reading,
+    persons: startPersons(host),
     layout: startLayout(host, appearance),
     source: sidebarSource(reading),
     /** What the channel on screen tells the older history, whose first page the start cover waits for. */

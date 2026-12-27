@@ -4,6 +4,7 @@
  */
 import { useState, useSyncExternalStore } from "react";
 import { PairingScreens } from "../pairing/screens/pairing.tsx";
+import { FailureAlert, notRemoved, usePersonActions } from "../persons/menu.tsx";
 import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions, type Deletions } from "../shared/deletion/deletions.ts";
 import type { History } from "../shared/reading/history.ts";
@@ -13,6 +14,7 @@ import { ChannelScreen } from "./channel.tsx";
 import { FormScreenOf, SettingsScreen } from "./forms.tsx";
 import { ChannelList } from "./list.tsx";
 import { type View, viewKey } from "./nav.ts";
+import { PhonePersons } from "./persons.tsx";
 import { SessionsScreen } from "./sessions.tsx";
 import type { Phone } from "./state.ts";
 import { ThreadScreen } from "./thread.tsx";
@@ -39,10 +41,12 @@ function Screens({
   phone,
   stack,
   uncovered,
+  actions,
 }: {
   phone: Phone;
   stack: readonly View[];
   uncovered: boolean;
+  actions: ReturnType<typeof usePersonActions>;
 }) {
   // The one deletion model of a pairing: a question or a failure of one is never shown in the next.
   const [deletions] = useState(() =>
@@ -64,7 +68,7 @@ function Screens({
           {view ? (
             <Screen phone={phone} view={view} deletions={deletions} />
           ) : (
-            <ChannelList phone={phone} />
+            <ChannelList phone={phone} actions={actions} />
           )}
         </main>
       ))}
@@ -91,13 +95,33 @@ export function App({ phone }: { phone: Phone }) {
   );
   const launched = useOnce(started);
   const uncovered = useOnce(paired && read);
+  const persons = useSyncExternalStore(phone.persons.subscribe, phone.persons.get);
+  const unremoved = useSyncExternalStore(phone.unremoved.subscribe, phone.unremoved.get);
+  // Held here, so that the alert of one that fails stands outside the screens, whichever is on top when it comes.
+  const actions = usePersonActions(phone.host);
   // The pairing screens' phone form takes `Scan QR code` in the join form, `Share…` under the pairing string and the device's own name.
-  if (!paired && launched)
-    return <PairingScreens host={phone.host} link={phone.link} device="iPhone" />;
   return (
     <>
-      {paired && <Screens phone={phone} stack={stack} uncovered={uncovered} />}
-      <StartCover done={uncovered} />
+      {!paired && launched ? (
+        <PairingScreens
+          host={phone.host}
+          link={phone.link}
+          device="iPhone"
+          head={<PhonePersons rows={persons} host={phone.host} />}
+        />
+      ) : (
+        <>
+          {paired && (
+            <Screens phone={phone} stack={stack} uncovered={uncovered} actions={actions} />
+          )}
+          <StartCover done={uncovered} />
+        </>
+      )}
+      {actions.alert}
+      <FailureAlert
+        failure={unremoved === undefined ? undefined : notRemoved(unremoved)}
+        onClose={() => phone.unremoved.put(undefined)}
+      />
     </>
   );
 }

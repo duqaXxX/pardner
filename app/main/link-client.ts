@@ -30,6 +30,11 @@ export interface LinkClient {
   networkUp(): void;
   /** Ends the link for good: it is asked to stop, and killed when it does not within 5 s. */
   stop(): Promise<void>;
+  /**
+   * Resolves once the last process forked has ended, which comes after `stop` has returned: until then it may still write. The
+   * phone's context tells no exit after a kill, so nothing there waits for this.
+   */
+  exited(): Promise<void>;
 }
 
 const FIRST_DELAY = 1000;
@@ -131,6 +136,8 @@ export function createLinkClient(deps: {
   const pending = new Map<number, Pending>();
   let calls = 0;
   let child: LinkProcess | undefined;
+  /** Resolved by the exit of the last process forked. */
+  let gone = Promise.resolve();
   let exits: number[] = [];
   let delay = FIRST_DELAY;
   /** Cancels the fork that waits. */
@@ -166,8 +173,12 @@ export function createLinkClient(deps: {
     next.on("message", (message) => {
       if (child === next) hear(next, message);
     });
-    next.on("exit", () => {
-      if (child === next) ended();
+    // One listener: the phone's process keeps the last one alone.
+    gone = new Promise((resolve) => {
+      next.on("exit", () => {
+        resolve();
+        if (child === next) ended();
+      });
     });
     // An `error` nothing listens to is thrown in the main process; the `exit` that follows it is what counts.
     next.on("error", () => {});
@@ -273,5 +284,6 @@ export function createLinkClient(deps: {
       });
       return stopping;
     },
+    exited: () => gone,
   };
 }

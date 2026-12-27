@@ -1,3 +1,4 @@
+import Observation
 import WebKit
 
 /// The page view joined to the main context (design M4). A request of the page goes to the router
@@ -6,10 +7,11 @@ import WebKit
 /// loaded next registers as a new view. A request's large arrays come before it in pieces, joined
 /// here. The owner holds it.
 @MainActor
+@Observable
 final class PageBridge {
     private let shell: Shell
     private(set) var page: PageView!
-    /// The view's id as the router knows it: a new one for each process of the page.
+    /// The view's id as the router knows it: a new one for each process of the page, and each new view.
     private(set) var view = 0
 
     /// The arrays of each hand-over under way, by the page's number for it, with how much of each is in.
@@ -27,14 +29,14 @@ final class PageBridge {
     static func make(shell: Shell, folder: URL, policy: String, script: String, store: WKContentRuleListStore = .default(),
                      now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) async throws -> PageBridge {
         let bridge = PageBridge(shell: shell)
-        bridge.page = try await PageView.make(folder: folder, policy: policy,
-                                              script: PageScript(source: script, handler: PageRequests(bridge)), store: store, now: now)
-        // The view holds these strongly (`PageView.processEnded`): the bridge is captured weakly.
-        bridge.page.processEnded = { [weak bridge] in bridge?.ended() }
-        // The main queue keeps the order of the events, which tasks of the main actor do not promise.
-        shell.connectPage { [weak bridge] view, event, text in
+        bridge.hold(try await PageView.make(folder: folder, policy: policy,
+                                            script: PageScript(source: script, handler: PageRequests(bridge)), store: store, now: now))
+        // The main queue keeps the order of the events and of a new view, which tasks of the main actor do not promise.
+        shell.connectPage(send: { [weak bridge] view, event, text in
             DispatchQueue.main.async { MainActor.assumeIsolated { bridge?.send(view, event, text) } }
-        }
+        }, renew: { [weak bridge] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { bridge?.renew() } }
+        })
         bridge.opened()
         return bridge
     }
@@ -83,6 +85,22 @@ final class PageBridge {
                 }
             }
         }
+    }
+
+    private func hold(_ made: PageView) {
+        // The view holds these strongly (`PageView.processEnded`): the bridge is captured weakly.
+        made.processEnded = { [weak self] in self?.ended() }
+        page = made
+    }
+
+    /// Another web view in place of this one, for a switch of person (persons design, P3): a request carries the number of
+    /// the current view, not of the page that sent it, so a page loaded again in the same one could reach the next person.
+    private func renew() {
+        // Off the screen first: with the old `PageView` let go, its web view has none of the delegates of the lockdown.
+        page.webView.removeFromSuperview()
+        hold(page.again())
+        ended()
+        page.load()
     }
 
     /// Joins one piece into its array. False for no piece, one out of turn, or one past what may be held.

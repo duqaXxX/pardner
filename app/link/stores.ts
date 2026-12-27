@@ -7,7 +7,7 @@ import type { LinkHost } from "./host.ts";
 import { type KeyHost, SecureEnclaveKeyStore } from "./key-store.ts";
 import { type LinkIdentity, LinkStore } from "./link-store.ts";
 import { PairingStore } from "./pairing-store.ts";
-import { join, KEYS_FOLDER, PAIRING_FOLDER } from "./path.ts";
+import { join, KEYS_FOLDER, LINK_FOLDER, PAIRING_FOLDER } from "./path.ts";
 import { excluding } from "./store-disk.ts";
 
 export interface Stores {
@@ -38,7 +38,7 @@ export function openStores(data: string, host: KeyHost & Pick<LinkHost, "log">):
     keys.close();
     throw error;
   }
-  const link = join(data, "link");
+  const link = join(data, LINK_FOLDER);
   return {
     available,
     keys,

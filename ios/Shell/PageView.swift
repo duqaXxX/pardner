@@ -37,6 +37,8 @@ final class PageView: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Told every time the page's process ends, before any load: what spoke to the old page is the
     /// owner's to end.
     var processEnded: (() -> Void)?
+    /// Another view made as this one was, with nothing loaded and nothing this one kept.
+    let again: @MainActor () -> PageView
     private let now: @MainActor () -> ContinuousClock.Instant
     private var lastEnd: ContinuousClock.Instant?
     /// The process ended twice in a short time, and nothing was loaded since.
@@ -56,6 +58,7 @@ final class PageView: NSObject, WKNavigationDelegate, WKUIDelegate {
     private init(folder: URL, policy: String, rules: WKContentRuleList, proxy: NWEndpoint, script: PageScript?,
                  now: @escaping @MainActor () -> ContinuousClock.Instant) {
         self.now = now
+        again = { PageView(folder: folder, policy: policy, rules: rules, proxy: proxy, script: script, now: now) }
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(PageScheme(folder: folder, policy: policy), forURLScheme: PageScheme.scheme)
         let data = WKWebsiteDataStore.nonPersistent()

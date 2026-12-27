@@ -529,7 +529,8 @@ test("the events that carry state are marked, the reading, the channels and the 
       .sort(),
     [
       ...["link:devices", "link:gate", "link:light", "link:phase"],
-      ...["link:present", "link:relay", "prefs:changed", "threads:detached", "versions:changed"],
+      ...["link:present", "link:relay", "persons:changed", "prefs:changed", "threads:detached"],
+      "versions:changed",
     ],
   );
   // Message text is not kept by the main process (design 3.1): the channels' state carries the

@@ -44,3 +44,10 @@
 .pd-button:focus-visible {
   outline-offset: 2px;
 }
+
+/* The one look of an action that deletes: a deleting dialog's, and a button that says so itself. */
+.pd-dialog-destructive .pd-button-prominent,
+.pd-button-prominent[data-destructive] {
+  background: var(--color-del-text);
+  color: var(--color-bg);
+}

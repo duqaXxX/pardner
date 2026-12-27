@@ -173,6 +173,8 @@ export function createWindows(options: {
      * else the window of its kind as it stands. Nothing is navigated and no window made.
      */
     front(asked: MainTarget | Extract<Content, { kind: "settings" }>): void;
+    /** The person is being removed (persons design, P8): every window of theirs goes, the panel included. */
+    end(): void;
     /** The person is in use: what the app has one of is told from their windows. */
     takeOver(): void;
     /**
@@ -566,6 +568,10 @@ export function createWindows(options: {
       const ids = pages.ids().filter((id) => id !== panel);
       // The main window last: it hears the others end. A `destroy` sends no `close`, which would keep the thread windows' list.
       pages.end([...ids.filter((id) => id !== main), ...ids.filter((id) => id === main)]);
+      threads.dropClosed();
+    },
+    end() {
+      pages.end(pages.ids());
       threads.dropClosed();
     },
     front(asked) {

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  type ArgOf,
   type Content,
   type DetachedThread,
   type Held,
@@ -16,7 +17,7 @@ import { composerHandlers } from "../../app/main/composer-handlers.ts";
 import type { Setups } from "../../app/main/composer-setup.ts";
 import type { Starts } from "../../app/main/composer-start.ts";
 import type { ComposerWindows } from "../../app/main/composer-windows.ts";
-import { formHandlers, systemHandlers } from "../../app/main/page-handlers.ts";
+import { formHandlers, personsHandlers, systemHandlers } from "../../app/main/page-handlers.ts";
 import { type PrefsStore, storingPrefs } from "../../app/main/prefs-store.ts";
 import { type MainHandlers, Refusal, type Router } from "../../app/main/router.ts";
 import { checkedLink, safeName } from "./checks.ts";
@@ -166,6 +167,13 @@ export function createMainHandlers(deps: {
   menuBar: Pick<MenuBar, "state" | "shown" | "hidePanel">;
   /** The application menu, whose `New Channel…` follows the panel's state. */
   appMenu: Pick<AppMenu, "canCreate" | "appearance">;
+  /** The app's persons, as a page of one of them asks: `tell` is the page's own person's. */
+  persons: {
+    switchTo(person: string): Promise<void>;
+    add(): Promise<boolean>;
+    remove(person: string): Promise<void>;
+    tell(who: ArgOf<"persons:tell">): void;
+  };
   /** The notifications the menu panel's page asks for, its person's own. */
   notifications: PersonNotifications;
   /** The versions the main window read, told to Settings. */
@@ -174,7 +182,8 @@ export function createMainHandlers(deps: {
   stageName?: () => string;
   // `shareText` and `scanCode` are the iPhone's: the router answers them on no window of the Mac.
 }): Omit<MainHandlers, "appInfo" | "shareText" | "scanCode"> {
-  const { windows, system, previews, pictures, qrCode, prefs, drafts, setups, starts } = deps;
+  const { windows, system, previews, pictures, qrCode, prefs, drafts, setups, starts, persons } =
+    deps;
   const { menuBar, appMenu, notifications, versions } = deps;
   const storePrefs = prefsWriter(deps);
   const stageName = deps.stageName ?? (() => `.${randomBytes(4).toString("hex")}.tmp`);
@@ -338,6 +347,7 @@ export function createMainHandlers(deps: {
     showNotification: (_from, note) => {
       notifications.show(note);
     },
+    ...personsHandlers(persons),
     removeNotifications: (_from, { ids }) => {
       notifications.remove(ids);
     },

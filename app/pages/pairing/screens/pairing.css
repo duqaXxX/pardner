@@ -11,6 +11,11 @@
   -webkit-app-region: drag;
 }
 
+/* A press on a drag region closes no popover: while the persons' menu is open, the screen is not one. */
+.pd-gate:has(.pd-persons:popover-open) {
+  -webkit-app-region: no-drag;
+}
+
 .pd-gate-body {
   display: flex;
   flex: 1;

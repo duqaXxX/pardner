@@ -146,6 +146,11 @@ export function keepThreadWindows(deps: {
   back(after?: () => void): void;
   /** `will-quit`: no save after it in this quit, and the one asked is what the quit waits for. */
   leaving(): Promise<void>;
+  /**
+   * The person is being removed (persons design, P8): the file is neither written nor removed from here on, and this resolves
+   * once what was asked before has ended.
+   */
+  end(): Promise<void>;
 } {
   const { file, windows, ask } = deps;
   let held = false;
@@ -164,15 +169,17 @@ export function keepThreadWindows(deps: {
   let asking = false;
   let quit = false;
   let left = false;
+  let ended = false;
   // The writes and the deletes one after another, so that the last one asked is what stays.
   const inOrder = serial();
   // The last one asked, which a quit waits on: it never rejects.
   let last: Promise<void> = Promise.resolve();
   const then = (work: () => Promise<void>) => {
-    last = inOrder(work).catch((error) => {
-      const code = errorCode(error) ?? "failed";
-      console.error(`pardner: the thread windows were not saved: ${code}`);
-    });
+    if (!ended)
+      last = inOrder(work).catch((error) => {
+        const code = errorCode(error) ?? "failed";
+        console.error(`pardner: the thread windows were not saved: ${code}`);
+      });
     return last;
   };
 
@@ -304,6 +311,12 @@ export function keepThreadWindows(deps: {
     },
     leaving() {
       left = true;
+      return last;
+    },
+    end() {
+      ended = true;
+      // Nothing is asked or opened for them any more either.
+      quit = true;
       return last;
     },
   };

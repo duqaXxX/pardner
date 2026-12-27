@@ -23,6 +23,7 @@ import {
   type TabList,
   type TabStatus,
 } from "../../host-interface.ts";
+import { chorded } from "../shared/chorded.ts";
 import { Dot } from "../shared/components/dot.tsx";
 import { ThreadSign } from "../shared/components/thread-sign.tsx";
 import { Cross, Menu } from "../shared/icons.tsx";
@@ -169,7 +170,7 @@ export function Strip({ host, store }: { host: HostOf<"thread-frame">; store: St
       End: tabs.length - 1,
     }[event.key];
     const id = tabs[at]?.id;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (chorded(event)) return;
     if (target === undefined && event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     if (target === undefined) return id === undefined ? undefined : ask(host.selectTab({ id }));

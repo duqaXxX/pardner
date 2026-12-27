@@ -1,11 +1,11 @@
 /**
  * The phone's main process (iPhone app design, M1, M2, M5): for each person of the app (persons design, P2) the router, the link's
  * client, the composer's main half, the settings and the drafts' file over a `MainHost`, with the handlers of every request of the
- * window kind `phone`; and the routers' window over the one page, which is the person's in use.
+ * window kind `phone`; the persons' menu; and the routers' window over the one page, which is the person's in use.
  */
 import { decode, encode } from "../codec.ts";
 import type { Scanned } from "../host-interface.ts";
-import { join } from "../link/path.ts";
+import { DRAFTS_FILE, join, PREFS_FILE } from "../link/path.ts";
 import { utf8Decode, utf8Encode } from "../utf8.ts";
 import type { Drafts } from "./composer-drafts.ts";
 import { composerHandlers } from "./composer-handlers.ts";
@@ -15,18 +15,19 @@ import { createDraftsFile } from "./drafts-file.ts";
 import type { MainHost, PageHost } from "./host.ts";
 import { textLink } from "./link-port.ts";
 import { createMainHalf } from "./main-half.ts";
-import { formHandlers, systemHandlers } from "./page-handlers.ts";
+import { formHandlers, personsHandlers, systemHandlers } from "./page-handlers.ts";
 import { createPersons } from "./persons.ts";
+import { createPersonsMenu, removeAsked } from "./persons-menu.ts";
 import { createPhoneScreens, type PhoneScreens } from "./phone-screens.ts";
-import { createPrefsStore, type PrefsStore, personsPrefs, storingPrefs } from "./prefs-store.ts";
+import { createPrefsStore, type FileStore, personsPrefs, storingPrefs } from "./prefs-store.ts";
 import { Refusal, type Router, routeAmong } from "./router.ts";
 
 /** The composer's main half, as the drafts' file and the screens reach it. */
 type Flows = { drafts: Drafts; setups: Setups; starts: Starts };
 
 /** The settings file in a person's folder, written as the Mac writes it: atomically, with no drive flush. */
-function prefsOf({ disk }: MainHost, folder: string): PrefsStore {
-  const path = join(folder, "prefs.json");
+function prefsOf({ disk }: MainHost, folder: string): FileStore {
+  const path = join(folder, PREFS_FILE);
   return createPrefsStore({
     async read() {
       const read = disk.read(path);
@@ -43,16 +44,21 @@ function prefsOf({ disk }: MainHost, folder: string): PrefsStore {
 
 /**
  * The page as the routers' window (M4): each view of it is registered with the person in use when it is opened, told their events
- * as the codec's text and answered. A request's sender is the view and the origin the shell read off its frame.
+ * as the codec's text and answered. A request's sender is the view and the origin the shell read off its frame. It answers what a
+ * switch calls once another person is in use: a new view, resolved once one has loaded.
  */
 function listenToPage(
   page: PageHost,
   current: () => { router: Router; screens: PhoneScreens },
   routers: () => Iterable<Router>,
-): void {
+): () => Promise<void> {
   const views = new Map<number, { screens: PhoneScreens; loaded(): void; destroyed(): void }>();
+  let newest = 0;
+  /** The switch waiting for its view: each one opened after `after` is the new person's. */
+  let switching: { after: number; shown(): void } | undefined;
   page.listen({
     opened(view) {
+      newest = view;
       const { router, screens } = current();
       const on = { screens, loaded: () => {}, destroyed: () => {} };
       views.set(view, on);
@@ -71,7 +77,12 @@ function listenToPage(
         "phone",
       );
     },
-    loaded: (view) => views.get(view)?.loaded(),
+    loaded(view) {
+      views.get(view)?.loaded();
+      if (switching === undefined || view <= switching.after) return;
+      switching.shown();
+      switching = undefined;
+    },
     gone(view) {
       const on = views.get(view);
       on?.destroyed();
@@ -94,6 +105,11 @@ function listenToPage(
       );
     },
   });
+  return () =>
+    new Promise((shown) => {
+      switching = { after: newest, shown };
+      page.renew();
+    });
 }
 
 /** One person's main half over their `folder`, with no link yet: `fork` starts it. */
@@ -102,13 +118,16 @@ function phoneHalf(
   settingsOf: ReturnType<typeof personsPrefs>,
   name: string,
   folder: string,
+  /** The persons' menu, and what their page asks of the set. */
+  menu: ReturnType<typeof createPersonsMenu>,
+  asks: Omit<Parameters<typeof personsHandlers>[0], "tell">,
 ) {
   const { set, deviceName, version, build, scans } = host.info;
   // The drafts' file and the screens are made with the main half, which they then reach.
   let flows: Flows;
   const file = createDraftsFile({
     disk: host.disk,
-    path: join(folder, "drafts.json"),
+    path: join(folder, DRAFTS_FILE),
     drafts: () => flows.drafts,
   });
   const half = createMainHalf<PhoneScreens>(
@@ -118,6 +137,7 @@ function phoneHalf(
   );
   flows = half;
   const { main, link, router, windows, drafts, setups, starts, forkLink, phased } = half;
+  const { end } = half;
   const prefs = settingsOf(router, name, () => prefsOf(host, folder));
   const storePrefs = storingPrefs(prefs, router);
   const writeText = (text: string) =>
@@ -136,6 +156,7 @@ function phoneHalf(
     main,
     composerHandlers(drafts, setups, starts),
     formHandlers({ windows, setups, isSetup: (from) => windows.isSetup(from.id) }),
+    personsHandlers({ ...asks, tell: (who) => menu.tell(name, who) }),
     systemHandlers({
       writeText,
       checkedLink: (url) => host.system.checkedLink(url),
@@ -161,6 +182,16 @@ function phoneHalf(
   // Read before the link says anything, so that a phase that ends the pairing finds the drafts to drop (M7, M10).
   file.open();
   return {
+    /**
+     * For a removal (persons design, P8, step 2). The set switches away first, so their screens have ended with their view.
+     */
+    end: () =>
+      end({
+        writers: () => [prefs.end(), file.end()],
+        // No exit is told after a kill here: the link's context ends on the contexts' thread before anything submitted
+        // later, so what follows waits one turn of the timer.
+        exited: () => new Promise<void>((resolve) => host.timer(0, () => resolve())),
+      }),
     main,
     link,
     drafts,
@@ -182,6 +213,7 @@ function phoneHalf(
           ...(deviceName !== "" && { ownName: deviceName.slice(0, 256) }),
         },
         startingKeeps: true,
+        told: (phase) => menu.phase(name, phase),
       }),
   };
 }
@@ -189,14 +221,38 @@ function phoneHalf(
 /** Wires a main half for each person, listens to the page and forks the links; call it once. */
 export function startPhoneMain(host: MainHost) {
   const { data } = host.info;
-  const settingsOf = personsPrefs(prefsOf(host, data));
+  const common = prefsOf(host, data);
+  const settingsOf = personsPrefs(common);
+  // Made by the page's listener, which needs the set.
+  let renewView: () => Promise<void>;
+  // Its rows ask the set when they are drawn, after it is made.
+  const menu = createPersonsMenu({ disk: host.disk, persons: () => persons });
+  const asks: Parameters<typeof phoneHalf>[5] = {
+    switchTo: (person) => persons.switchTo(person),
+    add: () => persons.add(),
+    // The page of the person in use is gone once another is on screen: a failure after that is told to the one in its place.
+    remove: (person) =>
+      removeAsked(persons, person, menu.label(person), (label) =>
+        persons.current().router.deliver("persons:not-removed", label),
+      ),
+  };
   const persons = createPersons({
     disk: host.disk,
     data,
-    half: (name, folder) => phoneHalf(host, settingsOf, name, folder),
+    forgetFirst: () => common.forgetOwn(),
+    changed: () => menu.changed(),
+    half: (name, folder) => phoneHalf(host, settingsOf, name, folder, menu, asks),
+    // The new view is the person's in use when it is opened, so they are taken first. What the one left had on screen ends
+    // with the old view, as at a reload.
+    async swap(_, __, take) {
+      if (take()) await renewView();
+    },
   });
-  listenToPage(host.page, persons.current, () => [...persons.all()].map((one) => one.router));
+  renewView = listenToPage(host.page, persons.current, () =>
+    [...persons.all()].map((one) => one.router),
+  );
   persons.start();
+  menu.changed();
   host.onReturn(() => persons.networkUp());
   host.onReadable(() => {
     for (const { file } of persons.all()) file.readable();

@@ -25,8 +25,8 @@ The functions of this page:
 
 - Closing the main window (the red button or Command-W) closes every thread window with it, a window of tabs with all its
   tabs, and attaches none. The app keeps running in the menu bar. A quit closes the thread windows too, without attaching.
-- The quit saves the thread windows open then, or those the main window's close took, in `windows.json` of the app's data
-  folder: for each window its place and size (as before a zoom or full screen), its threads in order and the one shown, by
+- The quit saves the thread windows open then, or those the main window's close took, in `windows.json` of the person's
+  folder in the app's data folder: for each window its place and size (as before a zoom or full screen), its threads in order and the one shown, by
   id, with no message text.
 - At the next start, once the main window shows and the Mac is paired, the app asks once, with `Reopen` and
   `Start without them`, counting threads: `Reopen 3 thread windows?` for three (`Reopen 1 thread window?` for one). It asks

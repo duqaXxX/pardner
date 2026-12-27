@@ -1,7 +1,7 @@
 import XCTest
 
 /// The daily flow of the built app in a simulator (iPhone app design, section 8): pair, read, write,
-/// answer a request, stop, go to the background and back. The relay, the bot and the other device are
+/// answer a request, stop, go to the background and back, then add a second person and remove them. The relay, the bot and the other device are
 /// on the Mac (`test/support/phone-e2e.ts`, which runs this test). The pages' web view is in Lockdown
 /// Mode and is read through accessibility alone, by the labels the pages give.
 final class DailyFlowTests: XCTestCase {
@@ -89,6 +89,27 @@ final class DailyFlowTests: XCTestCase {
         write("back on the phone", in: web)
         press(web.buttons["Send"])
         _ = try await harness.ask("heard", ["text": "back on the phone"])
+
+        // A second person of the app (persons design, P7 and P8): added, left for the first one and removed, with no relay
+        // of their own. Each switch loads a new web view.
+        press(web.buttons["Back"])
+        // The picture opens a dialog, which the tree holds as no `Button` (iOS 26.0).
+        let persons = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Persons")).firstMatch
+        press(persons)
+        press(web.buttons["Add person…"])
+        // Their pairing screen, and at its top the way back.
+        need(web.buttons["I already use Pardner on another device"])
+        press(persons)
+        // The name the harness gave the first person.
+        press(web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Alice")).firstMatch)
+        need(web.buttons[channel])
+        press(persons)
+        press(web.buttons["Actions for Person 2"])
+        press(web.buttons["Remove from this iPhone…"])
+        press(web.buttons["Remove"])
+        press(persons)
+        need(web.buttons["Add person…"])
+        gone(web.buttons["Actions for Person 2"])
         // The harness fails a run whose test did not come here.
         _ = try await harness.ask("done")
     }

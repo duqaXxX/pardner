@@ -8,9 +8,10 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Prefs, REQUESTS } from "../../app/host-interface.ts";
-import { personsPrefs } from "../../app/main/prefs-store.ts";
+import { createPrefsStore, personsPrefs } from "../../app/main/prefs-store.ts";
 import { createPrefs, DEFAULT_PREFS } from "../../desktop/main/prefs.ts";
 import { tempDirSync } from "../support/temp.ts";
+import { tick } from "../support/tick.ts";
 
 /** A data folder that does not exist yet, as at a first start. */
 const fresh = () => join(tempDirSync("pardner-test-prefs-"), "data");
@@ -647,4 +648,96 @@ test("the read marks are each person's: one person's marks are no one else's", a
   assert.deepEqual((await one.get()).read, mine);
   assert.deepEqual(stored(data).read, mine);
   assert.deepEqual(stored(second).read, theirs);
+});
+
+test("a person's own settings are dropped in the writes' turn, and the common ones stay, in memory and in the file", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  const prefs = createPrefs(file);
+  const common = {
+    appearance: "Dark",
+    menuBarItem: false,
+    githubPanel: false,
+    columns: { sidebar: 240 },
+  } as const;
+  const own = { notifications: false, lastChannel: "ab".repeat(32), updateNotified: "1.2.0" };
+  const asked = prefs.set({ ...common, ...own });
+  // Asked behind the write, which it must not undo.
+  await Promise.all([asked, prefs.forgetOwn()]);
+  const left = { ...DEFAULT_PREFS, ...common };
+  assert.deepEqual(await prefs.get(), left);
+  assert.deepEqual(stored(folder), left);
+  assert.deepEqual(await createPrefs(file).get(), left, "a restart");
+});
+
+// A removal (persons design, P8).
+
+/** A settings file in memory whose writes end when `release` is called. */
+function slowFile() {
+  const writes: string[] = [];
+  const held: (() => void)[] = [];
+  return {
+    writes,
+    release: () => {
+      for (const end of held.splice(0)) end();
+    },
+    read: async () => Promise.reject(new Error("no file")),
+    write: (text: string) =>
+      new Promise<void>((resolve) =>
+        held.push(() => {
+          writes.push(text);
+          resolve();
+        }),
+      ),
+  };
+}
+
+test("the end of a person's settings waits for the changes asked, and takes no other", async () => {
+  for (const name of ["1", "2"]) {
+    const files = [slowFile(), slowFile()] as const;
+    const personOf = personsPrefs(createPrefsStore(files[0]));
+    const told: unknown[] = [];
+    const other = personOf({ deliver: () => {} }, "9", () => createPrefsStore(slowFile()));
+    const theirs = personOf({ deliver: (_, next) => void told.push(next) }, name, () =>
+      createPrefsStore(files[1]),
+    );
+    const own = name === "1" ? files[0] : files[1];
+    const asked = theirs.set({ notifications: false });
+    let ended = false;
+    const ending = theirs.end().then(() => {
+      ended = true;
+    });
+    await tick();
+    assert.equal(ended, false, `${name}: a write is queued`);
+    own.release();
+    await Promise.all([asked, ending]);
+    assert.equal(own.writes.length, 1);
+    await assert.rejects(theirs.set({ notifications: true }), name);
+    await assert.rejects(theirs.set({ appearance: "Dark" }), name);
+    await tick();
+    assert.equal(files[0].writes.length + files[1].writes.length, 1, name);
+    // A common change of another is not told to a person who is gone.
+    const common = other.set({ appearance: "Dark" });
+    await tick();
+    files[0].release();
+    await common;
+    assert.deepEqual(told, [], name);
+  }
+});
+
+test("dropping the first person's own settings takes what a write that never ended left of their file", async () => {
+  const data = fresh();
+  const file = join(data, "prefs.json");
+  const prefs = createPrefs(file);
+  await prefs.set({ appearance: "Dark", lastChannel: "ab".repeat(32) });
+  const uuid = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f";
+  for (const name of [`prefs.json.${uuid}.tmp`, `windows.json.${uuid}.tmp`, "person.json.tmp"])
+    writeFileSync(join(data, name), "{}");
+  await prefs.forgetOwn();
+  assert.deepEqual(readdirSync(data).sort(), [
+    "person.json.tmp",
+    "prefs.json",
+    `windows.json.${uuid}.tmp`,
+  ]);
+  assert.deepEqual(stored(data), { ...DEFAULT_PREFS, appearance: "Dark" });
 });

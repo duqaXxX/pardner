@@ -432,6 +432,55 @@ test("a stop of a link that is down ends at once, and its waiting restart with i
   assert.equal(r.processes.length, 1);
 });
 
+for (const by of ["stopped", "patience"] as const)
+  test(`\`exited\` waits for the process to end, which comes after a \`stop\` ended by ${by}`, async (t) => {
+    const r = rig(t);
+    let ended = false;
+    const stopping = r.client.stop();
+    if (by === "stopped") r.link.say({ is: "stopped" });
+    else r.advance(5000);
+    await stopping;
+    const exited = r.client.exited().then(() => {
+      ended = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(ended, false, "the process has been told to end, and has not");
+    r.link.exit();
+    await exited;
+  });
+
+test("`exited` of a link that is down resolves at once", async (t) => {
+  const r = rig(t);
+  r.link.exit();
+  // The restart is waiting: no process runs.
+  await r.client.stop();
+  await r.client.exited();
+});
+
+test("`exited` of a process that ended while it stopped resolves at once", async (t) => {
+  const r = rig(t);
+  const stopping = r.client.stop();
+  r.link.exit();
+  await stopping;
+  await r.client.exited();
+});
+
+test("`exited` is the last process's, after a restart", async (t) => {
+  const r = rig(t);
+  r.restartsAfter(1000);
+  let ended = false;
+  void r.client.stop();
+  r.link.say({ is: "stopped" });
+  const exited = r.client.exited().then(() => {
+    ended = true;
+  });
+  r.processes[0]?.exit();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ended, false);
+  r.link.exit();
+  await exited;
+});
+
 test("a fatal error of the process is heard, so that the main process does not throw it", (t) => {
   const r = rig(t);
   assert.doesNotThrow(() => r.link.emit("error", "FatalError", "somewhere", "a report"));

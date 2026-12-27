@@ -38,15 +38,20 @@ final class PageBridgeTests: XCTestCase {
     }
 
     /// A main context that answers each request with the arguments it was given, twice, and tells each
-    /// loaded view one event; `seen` holds what it was told.
+    /// loaded view one event; `seen` holds what it was told. `test:renew` asks for a new view, and
+    /// `test:hold` keeps its reply until `test:release`.
     private let echo = """
     var seen = [];
+    var held;
     mainHost.page.listen({
       opened: (view) => seen.push("opened " + view),
       loaded: (view) => { seen.push("loaded " + view); mainHost.page.send(view, "link:light", '"told ' + view + '"'); },
       gone: (view) => seen.push("gone " + view),
       request: (from, channel, args, reply) => {
         seen.push([from.view, String(from.origin), channel].join(" "));
+        if (channel === "test:renew") mainHost.page.renew();
+        if (channel === "test:hold") return void (held = reply);
+        if (channel === "test:release") held({ is: "ok", text: '"late"' });
         if (channel === "link:sync") mainHost.page.send(from.view, "link:light", JSON.stringify("\\u2603 </script> \\u2028 ' \\" \\\\"));
         if (channel === "pairing:retry") return reply({ is: "refused", message: "refused: pairing:retry (test)" });
         const answer = channel === "app:info" ? JSON.stringify(seen.join()) : args;
@@ -75,15 +80,24 @@ final class PageBridgeTests: XCTestCase {
     }
 
     private func until(_ what: String, _ bridge: PageBridge, _ body: String, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let limit = Date().addingTimeInterval(30)
-        while await (try? js(bridge, body)) as? Bool != true {
-            if Date() > limit { return XCTFail("timed out waiting for \(what)", file: file, line: line) }
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        try await eventually(what, seconds: 30, file: file, line: line) { await (try? js(bridge, body)) as? Bool == true }
     }
 
     private func refusal(_ bridge: PageBridge, _ call: String) async throws -> String {
         try await js(bridge, "return await \(call).then(() => 'answered', (error) => error.message)") as? String ?? "<not a string>"
+    }
+
+    /// A request of the page as `bridge.js` posts it, not waited for.
+    private func post(_ bridge: PageBridge, _ channel: String) async throws {
+        try await js(bridge, "void window.webkit.messageHandlers.host.postMessage({ channel: '\(channel)', args: '[]' })")
+    }
+
+    /// The main context asks for a new view, as a switch of person does; returns once its page is loaded and told.
+    private func renew(_ bridge: PageBridge) async throws {
+        let next = bridge.view + 1
+        try await post(bridge, "test:renew")
+        try await eventually("the new view", seconds: 30) { bridge.view >= next }
+        try await until("the new page", bridge, "return (await window.host.appInfo()).includes('loaded \(next)')")
     }
 
     // MARK: the bridge alone
@@ -180,6 +194,109 @@ final class PageBridgeTests: XCTestCase {
                                            ("https", "phone", 0, true), ("", "", 0, true), ("about", "phone", 0, true)] {
             XCTAssertNil(PageBridge.origin(scheme: scheme, host: host, port: port, mainFrame: main), "\(scheme)://\(host):\(port) \(main)")
         }
+    }
+
+    // MARK: a new view, for another person (persons design, P3)
+
+    func testARenewMakesANewViewWithTheNextNumberAndNothingTheOldOneKept() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        let old = bridge.page.webView
+        let keep = "localStorage.setItem('kept', 'x'); sessionStorage.setItem('kept', 'x'); window.here = 1"
+        let kept = "return [localStorage.getItem('kept'), sessionStorage.getItem('kept'), window.here ?? null].filter((one) => one !== null).length"
+        try await js(bridge, keep)
+        let before = try await js(bridge, kept) as? Int
+        XCTAssertEqual(before, 3)
+
+        try await renew(bridge)
+
+        XCTAssertEqual(bridge.view, 2)
+        XCTAssertFalse(bridge.page.webView === old)
+        let after = try await js(bridge, kept) as? Int
+        XCTAssertEqual(after, 0)
+        // Made as the first one was: a store of its own that keeps nothing, and Lockdown Mode.
+        let configuration = bridge.page.webView.configuration
+        XCTAssertFalse(configuration.websiteDataStore === old.configuration.websiteDataStore)
+        XCTAssertFalse(configuration.websiteDataStore.isPersistent)
+        XCTAssertTrue(configuration.defaultWebpagePreferences.isLockdownModeEnabled)
+        // The old target ends before the new one is there, and from then on every request is the new number's.
+        let seen = (try await js(bridge, "return await window.host.appInfo()") as? String ?? "").components(separatedBy: ",")
+        let gone = try XCTUnwrap(seen.firstIndex(of: "gone 1"), "\(seen)")
+        XCTAssertEqual(Array(seen[gone...].prefix(2)), ["gone 1", "opened 2"])
+        XCTAssertFalse(seen[gone...].contains { $0.hasPrefix("1 ") }, "\(seen)")
+        XCTAssertTrue(seen[gone...].contains("2 app://phone app:info"), "\(seen)")
+    }
+
+    /// Its `PageView` is gone with the lockdown's delegates, and the app's screen puts the new view in its place only later.
+    func testTheViewARenewLetsGoIsOffScreen() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        // Stands for the app's screen.
+        let screen = NSView()
+        let old = bridge.page.webView
+        screen.addSubview(old)
+        try await renew(bridge)
+        XCTAssertNil(old.superview)
+    }
+
+    func testAMessageOfTheViewARenewLetGoIsRefused() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        let old = bridge.page.webView
+        try await renew(bridge)
+        // What the old page still runs can post: a request and the word of its load.
+        for body in ["{ channel: 'test:late', args: '[]' }", "{ loaded: true }"] {
+            let why = try await old.callAsyncJavaScript(
+                "return await window.webkit.messageHandlers.host.postMessage(\(body)).then(() => 'answered', (error) => error.message)",
+                arguments: [:], contentWorld: .page) as? String
+            XCTAssertEqual(why, "refused: wrong shape", body)
+        }
+        let seen = try await js(bridge, "return await window.host.appInfo()") as? String ?? ""
+        XCTAssertFalse(seen.contains("test:late"), seen)
+        XCTAssertEqual(seen.components(separatedBy: "loaded ").count, 3, seen) // one of each view
+    }
+
+    func testAnEventForTheViewARenewLetGoReachesNeitherPage() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        let old = bridge.page.webView
+        let listen = "window.heard = []; window.host.onLight((light) => window.heard.push(light))"
+        try await js(bridge, listen)
+        try await renew(bridge)
+        try await js(bridge, listen)
+        // Both go by the main queue, in turn: the second is heard after the first was looked at.
+        harness.shell.sendToPage(1, "link:light", "\"of the old view\"")
+        harness.shell.sendToPage(2, "link:light", "\"of this one\"")
+        try await until("the event", bridge, "return window.heard.includes('of this one')")
+        let new = try await js(bridge, "return window.heard.includes('of the old view')") as? Bool
+        XCTAssertEqual(new, false)
+        let left = try await old.callAsyncJavaScript("return window.heard.filter((one) => one.startsWith('of ')).length", arguments: [:], contentWorld: .page) as? Int
+        XCTAssertEqual(left, 0)
+    }
+
+    func testTheViewARenewLetGoIsFreedAndALateReplyToItGoesNowhere() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        weak var old: WKWebView?
+        old = bridge.page.webView
+        try await post(bridge, "test:hold")
+        try await renew(bridge)
+        try await eventually("the old view freed") { old == nil }
+        try await post(bridge, "test:release")
+        let seen = try await js(bridge, "return await window.host.appInfo()") as? String
+        XCTAssertTrue(seen?.contains("test:release") == true, seen ?? "nil")
+    }
+
+    func testThePageOfANewViewWhoseProcessEndsIsRegisteredAgain() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        try await renew(bridge)
+        try await endProcess(of: bridge.page.webView)
+        try await until("the page of a new process", bridge, """
+        const seen = await window.host.appInfo();
+        return seen.includes('gone 2,opened 3') && seen.includes('loaded 3')
+        """)
+        XCTAssertEqual(bridge.view, 3)
     }
 
     // MARK: a large array, handed over in pieces
@@ -298,6 +415,15 @@ final class PageBridgeTests: XCTestCase {
         try await expect(bridge, naming(1), refused: false)
     }
 
+    /// Both pages number their hand-overs from 1: one person's file is never the next one's (persons design, P3).
+    func testTheViewARenewMakesFindsNoPieceTheOldOneHandedOver() async throws {
+        let harness = try shell(main: echo)
+        let bridge = try await bridge(harness)
+        try await expect(bridge, piece(1, size: 3), refused: false)
+        try await renew(bridge)
+        try await expect(bridge, naming(1), refused: true, "after a renew")
+    }
+
     func testAPageThatLoadsAgainOrWhoseProcessEndsDropsTheHeldPieces() async throws {
         let harness = try shell(main: echo)
         let bridge = try await bridge(harness)
@@ -308,7 +434,7 @@ final class PageBridgeTests: XCTestCase {
         try await expect(bridge, naming(1), refused: true, "after a load")
 
         try await expect(bridge, piece(1, size: 3), refused: false)
-        kill(try XCTUnwrap(bridge.page.webView.value(forKey: "_webProcessIdentifier") as? Int32), SIGKILL)
+        try await endProcess(of: bridge.page.webView)
         try await until("the page of a new process", bridge, "return typeof window.host === 'object' && (await window.host.appInfo()).includes('loaded 2')")
         try await expect(bridge, naming(1), refused: true, "after the process ended")
     }
@@ -340,10 +466,7 @@ final class PageBridgeTests: XCTestCase {
         let bridge = try await bridge(harness)
         try await isShowing(bridge)
         try await js(bridge, "window.here = 1")
-        let process = { bridge.page.webView.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0 }
-        XCTAssertNotEqual(process(), getpid())
-        XCTAssertGreaterThan(process(), 0)
-        kill(process(), SIGKILL)
+        try await endProcess(of: bridge.page.webView)
         try await until("the page of a new process", bridge, "return window.here === undefined && typeof window.host === 'object'")
         try await isShowing(bridge)
         XCTAssertEqual(bridge.view, 2)
@@ -358,7 +481,7 @@ final class PageBridgeTests: XCTestCase {
             held = bridge
             view = bridge.page.webView
         }
-        for _ in 0..<500 where held != nil || view != nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await eventually("the bridge and its view freed") { held == nil && view == nil }
         XCTAssertNil(held, "the bridge is held by its view's handler or callbacks")
         XCTAssertNil(view)
     }

@@ -74,9 +74,10 @@ with an entry for each byte (probed on macOS 27, 2026-12-26). The page therefore
 of 64 KiB or more of a request first, in base64 pieces of 3 MiB, one at a time. `PageBridge` joins
 them and delivers the arrays with the request. It takes pieces from the main frame of the pages'
 origin alone and in their order, holds at most 300 MiB of them, and drops what it holds when the
-page loads again or its process ends. While a hand-over is under way, the composer's requests
-(`composer:*` and `start:send`) wait until its request is posted, so that a Send does not overtake
-an attach; every other request goes at once, a Stop and an approval's answer among them. An answer
+page loads again, its process ends or a switch of person makes a new view. While a hand-over is under way, the composer's requests
+(`composer:*` and `start:send`) and the persons' (`persons:*`) wait until its request is posted, so
+that a Send does not overtake an attach and a switch of person loses no file; every other request
+goes at once, a Stop and an approval's answer among them. An answer
 to the page carries its bytes in the text, as base64.
 
 A long press on a picture must not offer `Save to Photos`, which ends an app that has no usage
@@ -101,7 +102,8 @@ listeners on the Mac and need a network interface with an IPv4 address, for WebR
 ## The test in the simulator
 
 `UITests/DailyFlowTests.swift` drives the built app: it pairs with the three values typed, reads,
-writes, allows a command on its card, stops a turn, and goes to the background and back. It needs a
+writes, allows a command on its card, stops a turn, goes to the background and back, and adds a second
+person, goes back to the first and removes the second. It needs a
 relay, a bot and a second device, which `test/support/phone-e2e.ts` runs on the Mac before it starts
 the test. The bot is the daemon with the tests' own agent, so no Claude token is used. Run it on an
 Apple silicon Mac:

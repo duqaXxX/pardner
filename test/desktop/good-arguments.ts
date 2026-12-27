@@ -261,6 +261,9 @@ export const GOOD: Record<string, unknown[]> = {
     { is: "update", bot: ID, restart: "cancel" },
     { is: "update-app" },
   ],
+  "persons:switch": [{ person: "2" }],
+  "persons:remove": [{ person: "1" }],
+  "persons:tell": [{}, { name: "Sam" }, { name: "Sam", picture: new Uint8Array([1, 2]) }],
   "panel:state": [{ face: "waiting", waiting: 2, canCreate: true }],
   "notify:show": [
     { id: NOTICE, group: THREAD, title: "t", subtitle: "s", body: "b", buttons: "permission" },

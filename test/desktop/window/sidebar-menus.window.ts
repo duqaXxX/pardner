@@ -215,6 +215,8 @@ test("a menu closed with no choice does nothing", async () => {
 
 const SECTION_MENU = (on: boolean) => [item("rename", "Rename…", on), item("remove", "Remove", on)];
 const SECTION_MORE = `${headerOf(W)} [aria-label="Section actions"]`;
+// The one menu the sidebar draws is the persons' (`persons-menu.window.ts`); the rows' and the `+`'s are the system's.
+const NO_PAGE_MENU = "[role=menu]:not(.pd-persons)";
 
 test("a section's header and its … pop one native menu, Rename… and Remove", async () => {
   await show(page, FILLED);
@@ -232,7 +234,7 @@ test("a section's header and its … pop one native menu, Rename… and Remove",
   await page.click(SECTION_MORE);
   const [, second] = await called(page, "popMenu", 2);
   assert.deepEqual(second, { items: SECTION_MENU(true) });
-  assert.equal(await count(page, "[role=menu]"), 0, "the page draws no menu of its own");
+  assert.equal(await count(page, NO_PAGE_MENU), 0, "the page draws no menu of its own");
   assert.deepEqual(await log(page), [`fold:${W}`], "the … folded nothing: the hover's click did");
   await give(page, { current: false });
   await page.click(SECTION_MORE);
@@ -263,7 +265,7 @@ test("the + pops New Channel… and New Section…, each off until it can be don
   const [asked] = await called(page, "popMenu");
   assert.deepEqual(asked, { items: ADD_MENU(true, true) });
   assert.ok(REQUESTS["menu:pop"].arg.is(asked), "the router takes it");
-  assert.equal(await count(page, "[role=menu]"), 0, "the page draws no menu of its own");
+  assert.equal(await count(page, NO_PAGE_MENU), 0, "the page draws no menu of its own");
   assert.deepEqual(await called(page, "openWindow"), [
     { content: { kind: "form", form: { is: "create" } } },
   ]);

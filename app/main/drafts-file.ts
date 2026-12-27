@@ -37,6 +37,8 @@ export function createDraftsFile(deps: {
   const { disk, path } = deps;
   // Until the file is read, or known to be none of the app's, it is not written: a write would lose what it holds.
   let unread = true;
+  /** The person is being removed: nothing is read or written from here on. */
+  let ended = false;
   /** The drafts the file holds, none for no file; undefined when that is not known. */
   let held: readonly SavedDraft[] | undefined;
 
@@ -48,7 +50,7 @@ export function createDraftsFile(deps: {
 
   /** Writes what the drafts now are, when that is not what the file holds. */
   function save(): void {
-    if (unread) return;
+    if (unread || ended) return;
     const drafts = deps.drafts().saved();
     if (sameValue(drafts, held)) return;
     if (drafts.length === 0) {
@@ -71,7 +73,7 @@ export function createDraftsFile(deps: {
 
   /** Reads the file once it can be read. */
   function open(): void {
-    if (!unread) return;
+    if (!unread || ended) return;
     const got = disk.read(path);
     // A locked phone, or a disk that fails now: read again at the next `readable`.
     if (got.is === "protected" || got.is === "failed") return;
@@ -90,6 +92,10 @@ export function createDraftsFile(deps: {
   return {
     open,
     save,
+    /** For a removal (persons design, P8): a read would put the drafts back in memory, and a write on the disk. */
+    end(): void {
+      ended = true;
+    },
     /** Protected data is readable, or the app became active: a file not read yet is, and one not written is. */
     readable(): void {
       open();

@@ -27,7 +27,8 @@ The functions of this page:
 
 ### Details
 
-`Settings…` at the sidebar's foot opens `General`, and the person's row opens `Profile`. In the application menu,
+`Settings…` at the sidebar's foot opens `General`, and `Profile…` in the menu of the person's row opens
+`Profile`. In the application menu,
 `Settings…` opens `General`, `Devices…` opens `Devices` and `About Pardner` opens `About`. The panes are `General`,
 `Profile`, `Devices`, `Relay`, `Bots`, `Notifications` and `About`. The app has one such window: asked again while it is
 open, it comes forward and shows the pane asked for. It opens 900 by 720 points, so that three bots show whole in

@@ -2,7 +2,8 @@
  * The main half as every app wires it (iPhone app design, M1): the router's two tables, the
  * composer's drafts, set-ups and starts, and the link's client with what follows its phases and
  * wraps its requests. An app gives what differs: its windows, then, once it has them,
- * its link's process, its clock and its own wrappers. Its handlers are its own: it adds them to `main`.
+ * its link's process, its clock and its own wrappers, and at a removal what else ends. Its handlers
+ * are its own: it adds them to `main`.
  */
 
 import type { Device, Phase, PlaceRef } from "../host-interface.ts";
@@ -32,6 +33,8 @@ export type LinkWiring = Omit<Parameters<typeof createLinkClient>[0], "router"> 
     banner(bot: string): HeldUpdate | undefined;
     onTold(listener: () => void): void;
   };
+  /** Told each phase the link tells, once the router, the drafts and the windows have it; none once a removal has begun. */
+  told?(phase: Phase): void;
   /** The app's own wrappers of the link's requests, over the client's. */
   wrapped?(link: LinkInterface): Partial<LinkInterface>;
 };
@@ -52,6 +55,9 @@ export function createMainHalf<W extends MainWindows>(
   const windows = windowsOf(router);
   // The versions of the link's wiring, which say a bot's update; the phone gives none.
   let updates: LinkWiring["versions"];
+  let forked: ReturnType<typeof createLinkClient> | undefined;
+  // Set for a removal: a phase of their link is heard no more. Their pages' `tell` is refused by the persons' menu.
+  let removed = false;
   // The composer's drafts live here, in memory (P7 plan 5.5). Their send goes to the link as the page's own `channels:send` would.
   const drafts = createDrafts({
     router,
@@ -74,12 +80,12 @@ export function createMainHalf<W extends MainWindows>(
   });
 
   /** Forks the link and fills its table; call it once. */
-  function forkLink({ versions, wrapped, ...client }: LinkWiring) {
+  function forkLink({ versions, wrapped, told: heard, ...client }: LinkWiring) {
     updates = versions;
     // The update's words a place holds are judged again at each state of the versions.
     versions?.onTold(() => drafts.judgeUpdates());
     const follow = followingPhases(router, drafts, windows, versions);
-    const forked = createLinkClient({
+    forked = createLinkClient({
       ...client,
       // The drafts and the windows follow the phase; a link process coming back is no pairing ending.
       router: {
@@ -91,6 +97,7 @@ export function createMainHalf<W extends MainWindows>(
         deliverTo: router.deliverTo,
         publishPhase(phase, restart) {
           follow(phase, restart);
+          if (!removed) heard?.(phase);
           if (phase.is !== "starting") told();
         },
       },
@@ -105,5 +112,41 @@ export function createMainHalf<W extends MainWindows>(
     return forked;
   }
 
-  return { main, link, router, windows, drafts, setups, starts, forkLink, phased };
+  /**
+   * Ends the half for a removal (persons design, P8, step 2): `writers` ends what of the app writes for the person, each in
+   * the call, and answers what says when it has; `dropped` ends what of theirs the app still shows; `exited` says when the
+   * stopped link has ended.
+   */
+  async function end({
+    writers,
+    dropped,
+    exited,
+  }: {
+    writers(): readonly unknown[];
+    dropped?(): void;
+    exited(link: typeof forked): Promise<unknown> | undefined;
+  }): Promise<void> {
+    removed = true;
+    // First, so that nothing below starts a write of theirs.
+    const written = Promise.all(writers());
+    // As at the end of a pairing: a send the stop cuts puts no text back.
+    drafts.phase({ is: "unpaired" });
+    dropped?.();
+    await written;
+    await forked?.stop();
+    await exited(forked);
+  }
+
+  return {
+    main,
+    link,
+    router,
+    windows,
+    drafts,
+    setups,
+    starts,
+    forkLink,
+    phased,
+    end,
+  };
 }

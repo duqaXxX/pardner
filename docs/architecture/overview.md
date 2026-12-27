@@ -261,11 +261,14 @@ under "The page and the main context".
 On the Mac, `desktop/link-node/` gives `LinkHost` over Node, and each link is a utility process
 whose entry is `desktop/link-node/main.ts`. Each app wires one main half and one link for each
 person through `createPersons` (`app/main/persons.ts`), and each half is made by `createMainHalf`
-(`app/main/main-half.ts`). The first person's files are in the data folder itself, every other
-person's in `persons/<n>/` under it, and `person.json` in the data folder says who is in use and
-names every person. The Mac starts every link at once; the iPhone, whose links share one thread
-with the main context, starts the person in use first. The desktop's main process builds no
-`MainHost`: it gives `createMainHalf` its windows, the clock and timers of
+(`app/main/main-half.ts`), which also ends it for a removal: each app gives what else writes for the person, what it
+still shows of them and when the link has ended. The first person's files are in the data folder itself, every other
+person's in `persons/<n>/` under it, and `person.json` in the data folder says who is in use, names every person and
+the removals not finished. Each folder can hold `who.json`, the name and picture the persons' menu shows. A removal
+writes the person's name in `person.json` first, ends their half and their link, takes their notifications away and then
+deletes their files. A start finishes a removal that was cut before it forks any link. The Mac starts every link at
+once; the iPhone, whose links share one thread with the main context, starts the person in use first. The desktop's
+main process builds no `MainHost`: it gives `createMainHalf` its windows, the clock and timers of
 `desktop/link-node/time.ts` and the process it forks.
 
 A switch of person on the Mac is `swap` in `desktop/main/app.ts`. The new person's main window is made
@@ -278,6 +281,14 @@ the person is added, and stays loaded, hidden, so that its page goes on reading 
 the secure keyboard entry follow the person in use alone. With two persons or more a notification
 says whose it is, and a press on it switches to that person; a button that answers from the
 notification goes through that person's link, with no switch.
+
+A switch of person on the iPhone is the `swap` in `app/main/phone.ts`. The phone has one page, and each web view of it belongs
+to the person in use when it is opened, so a switch makes another web view (`page.renew()` of `MainHost`). The old view and
+the screens it drew end as at a reload, and the shell takes the old view off the screen and refuses what its page still
+posts. The new person is written to `person.json` once the new view has loaded. The phone's page tells the main context
+each person's name and picture, and asks it to add, switch or remove a person, from the picture in the list's header. A
+removal of theirs there also waits one turn of a timer after the link's context is ended, which tells no exit, before
+their files are deleted.
 
 A page reaches its main process through `window.host`, which holds one method for each message of its
 window's kind and no other, as `WINDOWS` in `app/host-interface.ts` lists them. The Mac's preload and the

@@ -112,6 +112,8 @@ function two(seed: Parameters<typeof fakeNotifications>[0] = {}) {
   return {
     asked,
     names,
+    view: module.view,
+    removeAll: module.removeAll,
     first: module.view("1", () => names[0]),
     second: module.view("2", () => names[1]),
     /** The objects made since the module was. */
@@ -177,4 +179,74 @@ test("with a name, a notification says whose it is first in its subtitle", () =>
     r.objects().map((one) => one.options.subtitle),
     ["s", "Person 2 · s", "Person 2"],
   );
+});
+
+const DONE = `done/${"ab".repeat(32)}/${"cd".repeat(48)}/0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f`;
+
+test("a removal takes away every notification of its person, `Work done` included, and no other's", async () => {
+  log.length = 0;
+  const r = two({ history: [`2:${DONE}`, DONE] });
+  r.first.show(NOTE);
+  r.second.show(NOTE);
+  r.second.show({ ...NOTE, id: UPDATES_NOTICE });
+  await turn();
+  await r.removeAll("2");
+  assert.deepEqual((await r.first.delivered()).sort(), [DONE, ID].sort());
+  assert.deepEqual(await r.second.delivered(), []);
+  const taken = log.filter((line) => line.startsWith("remove")).join(" ");
+  assert.deepEqual(
+    [`2:${DONE}`, `2:${ID}`, `2:${UPDATES_NOTICE}`].filter((id) => !taken.includes(id)),
+    [],
+  );
+  assert.deepEqual(
+    r.objects().flatMap((one) => (one.closed && !one.id.startsWith("2:") ? [one.id] : [])),
+    [],
+  );
+});
+
+test("after a removal nothing of that person's is shown, and one added later under the number is", async () => {
+  const r = two();
+  await r.removeAll("2");
+  const from = r.objects().length;
+  r.second.show(NOTE);
+  assert.equal(r.objects().length, from);
+  r.view("2", () => undefined).show(NOTE);
+  assert.equal(r.objects().length, from + 1);
+});
+
+test("the first person's removal takes the ids with no prefix, and leaves the second's", async () => {
+  const r = two({ history: [ID, `2:${ID}`] });
+  await r.removeAll("1");
+  assert.deepEqual(await r.first.delivered(), []);
+  assert.deepEqual(await r.second.delivered(), [ID]);
+});
+
+test("with the notifications off since the start, a removal still takes away what an earlier run left", async () => {
+  log.length = 0;
+  const off = createNotifications({
+    maker: fakeNotifications({ history: [`2:${ID}`] }),
+    enabled: Promise.resolve(false),
+    listed: () => true,
+    open: () => {},
+    press: () => {},
+  });
+  await off.removeAll("2");
+  assert.deepEqual(
+    log.filter((line) => line.startsWith("remove")),
+    [`remove 2:${ID}`],
+  );
+});
+
+test("a notification still being shown is taken away as soon as it is on screen", async () => {
+  const r = two();
+  fake.shows = false;
+  r.second.show(NOTE);
+  const shown = r.objects().at(-1);
+  log.length = 0;
+  await r.removeAll("2");
+  assert.equal(shown?.closed, false);
+  shown?.emit("show");
+  await turn();
+  assert.equal(shown?.closed, true);
+  fake.shows = true;
 });

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MenuItemConstructorOptions } from "electron";
+import type { PersonRow } from "../../app/host-interface.ts";
 import { createAppMenu, type MenuActions } from "../../desktop/main/os/app-menu.ts";
 
 function harness(fail = false) {
@@ -20,6 +21,8 @@ function harness(fail = false) {
     find: () => void done.push(["find"]),
     arrange: (window) => void done.push(["arrange", window]),
     tabs: (action, window) => void done.push(["tabs", action, window]),
+    person: (name) => void done.push(["person", name]),
+    addPerson: () => void done.push(["addPerson"]),
   };
   const menu = createAppMenu({ set: (template) => void drawn.push(template), actions });
   const items = (of: MenuItemConstructorOptions): MenuItemConstructorOptions[] =>
@@ -60,7 +63,16 @@ test("the menu is Swift's, with no Reload, zoom of the page or developer tools",
   assert.deepEqual(outline(drawn.at(-1) ?? []), [
     [
       "Pardner",
-      ["about", "Settings… Command+,", "services", "hide", "hideOthers", "unhide", "quit"],
+      [
+        "about",
+        "Settings… Command+,",
+        "Person",
+        "services",
+        "hide",
+        "hideOthers",
+        "unhide",
+        "quit",
+      ],
     ],
     ["File", ["New Channel… Command+N", "Devices… Shift+Command+D", "close"]],
     [
@@ -295,4 +307,80 @@ test("Merge All Thread Windows is on for two thread windows or more", () => {
   };
   assert.equal(item("Merge All Thread Windows").enabled, false, "none at the start");
   assert.deepEqual([0, 1, 2, 3, 5, 9].map(on), [false, false, true, true, true, true]);
+});
+
+const ROWS: PersonRow[] = [
+  { person: "1", name: "Sam", current: true },
+  { person: "2", name: "Test", waiting: 2 },
+  { person: "3", mark: "not-set-up" },
+  { person: "4", name: "Gone", mark: "not-removed" },
+];
+
+test("an ampersand in a person's name is doubled, or the menu drops it", () => {
+  const { menu, item, items } = harness();
+  menu.persons([{ person: "1", name: "R&D && co", waiting: 1 }]);
+  assert.equal(items(item("Person"))[0]?.label, "R&&D &&&& co (1)");
+});
+
+test("the Person submenu lists every person with a check on the one in use and what waits, then Add Person…", () => {
+  const { menu, item, items } = harness();
+  const listed = () =>
+    items(item("Person")).map((one) => [one.label, one.type, one.checked, one.enabled]);
+  assert.deepEqual(listed(), [["Add Person…", undefined, undefined, undefined]], "none told yet");
+  menu.persons(ROWS);
+  assert.deepEqual(listed(), [
+    ["Sam", "radio", true, true],
+    ["Test (2)", "radio", false, true],
+    ["Person 3", "radio", false, true],
+    // A person whose removal is not finished is never switched to.
+    ["Gone", "radio", false, false],
+    ["Add Person…", undefined, undefined, undefined],
+  ]);
+  assert.equal(
+    items(item("Person")).some((one) => one.type === "separator"),
+    false,
+  );
+});
+
+test("a press on a person asks for the switch and draws the check back, which moves with the rows alone", () => {
+  const { menu, done, drawn, press, item, items } = harness();
+  menu.persons(ROWS);
+  const before = drawn.length;
+  press("Test (2)");
+  press("Add Person…");
+  assert.deepEqual(done, [["person", "2"], ["addPerson"]]);
+  // macOS has moved the mark already, and a switch can be refused: the menu shows who is in use.
+  assert.equal(drawn.length, before + 1);
+  assert.deepEqual(
+    items(item("Person")).map((one) => one.checked),
+    [true, false, false, false, undefined],
+  );
+  menu.persons([
+    { person: "1", name: "Sam", waiting: 1 },
+    { person: "2", name: "Test", current: true },
+  ]);
+  assert.deepEqual(
+    items(item("Person")).map((one) => [one.label, one.checked]),
+    [
+      ["Sam (1)", false],
+      ["Test", true],
+      ["Add Person…", undefined],
+    ],
+  );
+});
+
+test("the menu is built again for what the persons' submenu shows alone", () => {
+  const { menu, drawn } = harness();
+  menu.persons(ROWS);
+  assert.equal(drawn.length, 2);
+  menu.persons(ROWS.map((row) => ({ ...row })));
+  // A new picture and another mark change no item of the menu.
+  menu.persons(
+    ROWS.map((row) =>
+      row.person === "3" ? { ...row, mark: "removed" } : { ...row, picture: new Uint8Array([1]) },
+    ),
+  );
+  assert.equal(drawn.length, 2);
+  menu.persons(ROWS.map((row) => (row.person === "3" ? { ...row, name: "Ada" } : row)));
+  assert.equal(drawn.length, 3);
 });

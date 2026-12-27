@@ -4,7 +4,15 @@
  * Electron's are imported: what draws the menu and what a press does are the caller's.
  */
 import type { BaseWindow, MenuItemConstructorOptions } from "electron";
-import type { Content, Events, Prefs } from "../../../app/host-interface.ts";
+import {
+  type Content,
+  type Events,
+  type PersonRow,
+  type Prefs,
+  personLabel,
+  staying,
+} from "../../../app/host-interface.ts";
+import { sameValue } from "../../../app/same-value.ts";
 
 type Appearance = Prefs["appearance"];
 
@@ -16,6 +24,8 @@ interface MenuState {
   appearance: Appearance;
   /** How many thread windows are open: `Arrange Thread Windows` is on for two to four of them. */
   threadWindows: number;
+  /** What the `Person` submenu shows of each person. */
+  persons: { person: string; label: string; current: boolean; removing: boolean }[];
 }
 
 /** What the Window menu's tab items ask of the window in front (#571, D6): the next or the previous tab, the nth (from 1), the shown one in a window of its own, every thread window in one. */
@@ -33,6 +43,10 @@ export interface MenuActions {
   arrange(window: BaseWindow | undefined): void;
   /** A tab item of the Window menu, with the window in front. */
   tabs(action: TabAction, window: BaseWindow | undefined): void;
+  /** Switches to a person of the persons' submenu. */
+  person(person: string): void;
+  /** `Add Person…` of the persons' submenu. */
+  addPerson(): void;
 }
 
 export interface AppMenu {
@@ -40,6 +54,8 @@ export interface AppMenu {
   canCreate(on: boolean): void;
   appearance(value: Appearance): void;
   threadWindows(count: number): void;
+  /** The persons of the app, for their submenu. */
+  persons(rows: PersonRow[]): void;
 }
 
 /** Sets the application menu at once, and again at each change of what turns one of its items on, off or checked. */
@@ -53,6 +69,7 @@ export function createAppMenu(options: {
     canCreate: false,
     appearance: "System",
     threadWindows: 0,
+    persons: [],
   };
   const creating = () => state.paired && state.canCreate;
 
@@ -99,7 +116,7 @@ export function createAppMenu(options: {
     click: (_item, window) => actions.tabs(action, window),
   });
 
-  const draw = () =>
+  const draw = (): void =>
     set([
       {
         label: "Pardner",
@@ -115,6 +132,28 @@ export function createAppMenu(options: {
             kind: "settings",
             pane: "General",
           }),
+          // The persons' menu again, for the keyboard (persons design, P7).
+          {
+            label: "Person",
+            submenu: [
+              ...state.persons.map(
+                ({ person, label, current, removing }): MenuItemConstructorOptions => ({
+                  label,
+                  type: "radio",
+                  checked: current,
+                  // A person whose removal is not finished is never switched to.
+                  enabled: !removing,
+                  // macOS has moved the mark already, and a switch can be refused: the menu is drawn again, and the mark moves with
+                  // the rows.
+                  click: () => {
+                    actions.person(person);
+                    draw();
+                  },
+                }),
+              ),
+              { label: "Add Person…", click: () => actions.addPerson() },
+            ],
+          },
           { role: "services" },
           { role: "hide" },
           { role: "hideOthers" },
@@ -195,7 +234,7 @@ export function createAppMenu(options: {
 
   const change = (next: Partial<MenuState>) => {
     const names = Object.keys(next) as (keyof MenuState)[];
-    if (names.every((name) => state[name] === next[name])) return;
+    if (names.every((name) => sameValue(state[name], next[name]))) return;
     Object.assign(state, next);
     draw();
   };
@@ -205,5 +244,15 @@ export function createAppMenu(options: {
     canCreate: (on) => change({ canCreate: on }),
     appearance: (value) => change({ appearance: value }),
     threadWindows: (count) => change({ threadWindows: count }),
+    persons: (rows) =>
+      change({
+        persons: rows.map((row) => ({
+          person: row.person,
+          // A menu reads `&` in a label as an accelerator's mark, on macOS too: `&&` is the character.
+          label: `${personLabel(row).replaceAll("&", "&&")}${row.waiting ? ` (${row.waiting})` : ""}`,
+          current: row.current === true,
+          removing: !staying(row),
+        })),
+      }),
   };
 }

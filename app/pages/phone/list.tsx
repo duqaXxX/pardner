@@ -2,7 +2,7 @@
  * The channel list, the phone's first screen: what waits, runs and is to verify across the channels,
  * then the sidebar's sections and channels, each with its sessions that wait or run.
  */
-import { useState, useSyncExternalStore } from "react";
+import { type ComponentProps, useState, useSyncExternalStore } from "react";
 import { unreadChannels } from "../requests/board/board.ts";
 import type { Row } from "../requests/board/rows.ts";
 import { useBoard, useTimeWords } from "../requests/board/sessions.ts";
@@ -30,6 +30,7 @@ import {
   waitingSum,
 } from "../sidebar/model/tree.ts";
 import { linkWarning } from "../updates/together.ts";
+import { PhonePersons } from "./persons.tsx";
 import { Mark } from "./sessions.tsx";
 import type { Phone } from "./state.ts";
 
@@ -51,7 +52,14 @@ function Under({ row, bot, onOpen }: { row: Row; bot: string; onOpen(): void }) 
 }
 
 /** The first screen: the channels by section, with their running and waiting sessions, and the tiles into the sessions screen. */
-export function ChannelList({ phone }: { phone: Phone }) {
+export function ChannelList({
+  phone,
+  actions,
+}: {
+  phone: Phone;
+  /** What the persons' sheet adds and removes with. */
+  actions: ComponentProps<typeof PhonePersons>["actions"];
+}) {
   const side = useSyncExternalStore(phone.source.subscribe, phone.source.get);
   const board = useBoard(phone, usePresence(phone.link));
   const { reading, history } = useSyncExternalStore(
@@ -60,6 +68,7 @@ export function ChannelList({ phone }: { phone: Phone }) {
   );
   const { light, relay, channels } = useSyncExternalStore(phone.link.subscribe, phone.link.get);
   const warning = linkWarning(relay);
+  const persons = useSyncExternalStore(phone.persons.subscribe, phone.persons.get);
   /** The open sections: closed at each start, as the desktop's sidebar. */
   const [open, setOpen] = useState<readonly string[]>([]);
   const tree = treeOf(side.channels, side.arrangement.sections);
@@ -126,6 +135,7 @@ export function ChannelList({ phone }: { phone: Phone }) {
           aria-label={lightWord(light)}
           style={{ background: `var(${lightColour(light, warning !== undefined)})` }}
         />
+        <PhonePersons rows={persons} host={phone.host} actions={actions} />
       </header>
       {warning !== undefined && (
         <p className="phone-warning" data-value="link-warning">

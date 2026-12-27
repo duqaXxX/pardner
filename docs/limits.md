@@ -136,6 +136,7 @@ What it writes is text, and the rows of the pages below are what a reader of tho
 - [Limits of the relay chat: the app](limits/relay-chat-app.md)
 - [Limits of the relay chat: the app's menus, windows and notifications](limits/relay-chat-system.md)
 - [Limits of the relay chat: the message search](limits/relay-chat-search.md)
+- [Limits of the relay chat: several persons](limits/relay-chat-persons.md)
 - [Limits of the relay chat: the iPhone app](limits/relay-chat-iphone.md)
 
 ## Done on the machine
@@ -156,7 +157,7 @@ it they cannot be done.
 | What | In the terminal | With pardner | Looked into |
 |---|---|---|---|
 | Who can use it | Whoever sits at the machine | The owner alone: the bot obeys the person it was paired with and nobody else | none |
-| Unsent drafts in the iPhone app | Not measured for a process that ends with text in its input | The app keeps unsent text in one file on the phone, unreadable while locked and left out of the backup, so it survives iOS ending the app. It leaves when sent or cleared, or when the pairing ends. A message waiting for a set-up is in it, and a refused one back in the composer. A message with files stays until the relay holds it or you dismiss its row; files are never written | none |
+| Unsent drafts in the iPhone app | Not measured for a process that ends with text in its input | Unsent text is in one file for each person, unreadable while the phone is locked and left out of the backup: it survives iOS ending the app. It leaves when sent or cleared, at the end of the pairing or with its person. A message waiting for a set-up is in it, and a refused one back in the composer. A message with files stays until the relay holds it or you dismiss its row; files are never written | none |
 | Where it runs | macOS, Linux and Windows | macOS, as a LaunchAgent in your login session | none |
 | A shell command you type | `! <command>` runs at once | `!<command>` runs only after a click on **Run** under it: one more step for each command, and no guard against someone who holds the owner's account in the chat, since the click passes the same owner check as the message. `PARDNER_SHELL=off` turns the word off for an instance | none |
 | Permission modes | Every mode Claude Code has | Bypass on or off for a thread; any other mode is the one your Claude Code settings start in | none |
@@ -192,7 +193,7 @@ The column shows the columns that fit whole, from the left, with a fade at the r
 
 ### Being told when a session waits or ends
 
-The app raises a notification for a request that reaches it live, with the session's title and its command (macOS keeps the text, the title and the command included, in its notification centre until the notification is removed, as an answer or an unpairing does for a request; a `Work done` and an `Update available` (the newer versions it names) stay until you clear them), and for the end of the work a prompt started. Only while Pardner runs, on each Mac that runs it: two Macs paired to the same person raise their own, and an answer from one reaches the other as the bot's verdict, which removes the other's. A command may be cut by macOS (the thread and the menu bar panel show it whole). Allow, Deny, Run, Don't run, Send anyway and Don't send need the Mac unlocked.
+The app raises a notification for a request that reaches it live, with the session's title and its command (macOS keeps the text, the title and the command included, in its notification centre until the notification is removed, as an answer or an unpairing does for a request; a `Work done` and an `Update available` (the newer versions it names) stay until you clear them or remove the person they were posted for), and for the end of the work a prompt started. Only while Pardner runs, on each Mac that runs it: two Macs paired to the same person raise their own, and an answer from one reaches the other as the bot's verdict, which removes the other's. A command may be cut by macOS (the thread and the menu bar panel show it whole). Allow, Deny, Run, Don't run, Send anyway and Don't send need the Mac unlocked.
 
 ### Selecting text in a formatted answer
 

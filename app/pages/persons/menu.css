@@ -1,0 +1,95 @@
+/* The persons' menu over the person's row, and that row on a pairing screen. */
+
+.pd-persons {
+  --button-icon-color: var(--color-muted);
+  --button-icon-hover: var(--color-raised);
+  --focus-ring: var(--color-brand);
+  width: 280px;
+  max-height: calc(100vh - 2 * var(--space-header-height));
+  padding: 4px;
+  position-area: block-start span-inline-end;
+  -webkit-app-region: no-drag;
+}
+
+.pd-persons:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The row is highlighted whole, its `…` included. */
+.pd-persons-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-radius: var(--radius-control);
+}
+
+.pd-persons-row:focus-within {
+  background: var(--color-select);
+}
+
+.pd-persons-person {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-gap);
+  min-width: 0;
+}
+
+.pd-persons .pd-persons-person:focus {
+  background: transparent;
+}
+
+.pd-persons-tick {
+  flex: none;
+  width: 15px;
+}
+
+.pd-persons-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pd-persons-mark {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.pd-persons-mark[data-bad] {
+  color: var(--color-del-text);
+}
+
+.pd-persons-more {
+  flex: none;
+  opacity: 0;
+}
+
+.pd-persons-row:is(:hover, :focus-within) .pd-persons-more {
+  opacity: 1;
+}
+
+/* Under the names, past the tick's column. */
+.pd-persons-entry {
+  flex: none;
+  min-height: 30px;
+  padding-left: calc(var(--space-preview-pad-x) + 15px + var(--space-gap));
+}
+
+/* A pairing screen's foot, out of the region that moves the window. */
+.pd-persons-foot {
+  display: flex;
+  flex: none;
+  padding: 0 12px 12px;
+  -webkit-app-region: no-drag;
+}
+
+.pd-persons-gate {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  min-width: 0;
+  border-radius: var(--radius-control);
+  font-weight: 600;
+}

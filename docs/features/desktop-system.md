@@ -119,7 +119,7 @@ The panel shows a spinner in place of its numbers meanwhile.
   closes the work after the task's report, and none comes if the bot never writes that message
   (see [the thread](desktop-thread.md)).
 - A request's notification is removed once the request no longer waits, and when the Mac stops being paired. `Work
-  done` stays until you clear it or the app quits.
+  done` stays until you clear it, you remove its person or the app quits.
 - A press on the notification brings the app forward on the thread.
 - A button answers the request from the notification, with nothing coming to the front, only when the app knows the Mac
   is unlocked and the link is connected. At any other time it opens the thread and sends nothing. The app knows the Mac
@@ -143,9 +143,9 @@ The panel shows a spinner in place of its numbers meanwhile.
 - When a bot has a newer version it can be updated to, one notification says `Update available`, with
   `A newer version is out: <version>. Open About in Settings to update.` (`Newer versions are out: <a>, <b>.` for
   more than one). A press on it brings the app forward on [About](desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot).
-- The notification is given at most once for each launch of the app, at the first state that holds a newer version: a
-  version that a later check finds in the same launch raises nothing until the next launch. The Mac keeps one string,
-  the newer versions it last notified, and notifies only when one is not in it: a version is notified once, also after a
+- The notification is given at most once for each person in each launch of the app, at the first state that holds a
+  newer version: a version that a later check finds in the same launch raises nothing until the next launch. The Mac
+  keeps one string for each person, the newer versions it last notified, and notifies only when one is not in it: a version is notified once for each person, also after a
   restart of the app. A bot that is not connected counts with the last version it said; one that is installing or
   restarting, that runs a development pack, that cannot be updated from the app, that runs a copy that updates outside
   the chat or whose update the app's check finds too old raises nothing.
@@ -165,12 +165,14 @@ The panel shows a spinner in place of its numbers meanwhile.
 
 | Menu | Items |
 |---|---|
-| `Pardner` | `About Pardner` (opens Settings, About; the system's panel before the Mac is paired), `Settings…` (Command-comma), Services, Hide, Hide Others, Show All, Quit |
+| `Pardner` | `About Pardner` (opens Settings, About; the system's panel before the Mac is paired), `Settings…` (Command-comma), `Person` with the persons of the app and `Add Person…`, Services, Hide, Hide Others, Show All, Quit |
 | `File` | `New Channel…` (Command-N), `Devices…` (Shift-Command-D), `Close` (Command-W) |
 | `Edit` | Undo, Redo, Cut, Copy, Paste, Select All, `Find…` (Command-F) |
 | `View` | `Appearance` with `System`, `Light` and `Dark`, Enter Full Screen |
 | `Window` | Minimize, Zoom, `Arrange Thread Windows`, `Select Next Tab`, `Select Previous Tab`, `Move Tab to New Window`, `Merge All Thread Windows` (the tab items and their keys are in [the thread window's tabs](desktop-thread-tabs.md)), Bring All to Front, the main window and each thread's window |
 
+- `Person` lists every person with a check on the one in use and the number of what waits for each of the others;
+  it works whether or not the Mac is paired ([several persons](desktop-persons.md)).
 - There is no Reload, no zoom of the page and no developer tools.
 - `Settings…` and `Devices…` are off unless the Mac is paired. `New Channel…` also needs the device list to be read; with
   a form already open it brings that form forward.

@@ -67,8 +67,13 @@ export function installHost(
     const beside: Uint8Array[] = [];
     const text = encode(args, beside);
     // The composer's requests arrive in the order they were made, or a Send would overtake the file it
-    // is to hold. Every other goes at once, a Stop and an approval's answer among them.
-    const waits = queued > 0 && (channel.startsWith("composer:") || channel === "start:send");
+    // is to hold. A persons' request waits too: a switch would end the view whose pieces are on their
+    // way. Every other goes at once, a Stop and an approval's answer among them.
+    const waits =
+      queued > 0 &&
+      (channel.startsWith("composer:") ||
+        channel.startsWith("persons:") ||
+        channel === "start:send");
     if (!beside.length && !waits) return post({ channel, args: text });
     // One hand-over at a time: the shell never holds the arrays of two.
     queued++;

@@ -100,6 +100,29 @@ const about = maybe(subject); // a panel request's subject
 export const address = text(255, 1);
 export const relayKey = text(200, 1);
 export const person = text(256, 1);
+/** A person as the persons' menu lists them (persons design, P2 and P7). */
+export interface PersonRow {
+  /** Their name inside the app, which `persons:switch` and `persons:remove` take. */
+  person: string;
+  /** Their name and picture, as this device last read them; absent where it never did. */
+  name?: string;
+  picture?: Uint8Array;
+  /** The person in use. */
+  current?: true;
+  /** What their row says under the name: they are not set up, or something is wrong. */
+  mark?: "not-set-up" | "removed" | "keys-missing" | "fault" | "not-removed";
+  /** What waits for a person not in use, on the Mac; absent for none. */
+  waiting?: number;
+}
+/** What a person is called in a menu: their name, else their number. */
+export const personLabel = ({ person, name }: Pick<PersonRow, "person" | "name">): string =>
+  name ?? `Person ${person}`;
+/** Whether a person is one to switch to: one whose removal did not end is not. */
+export const staying = ({ mark }: Pick<PersonRow, "mark">): boolean => mark !== "not-removed";
+/** Said where no person can be added, by the menu's page and by the app's own menu. */
+export const NOT_ADDED = "Pardner cannot add a person now.";
+/** What is said of a removal that did not end, before the person's name; said by a page or, once it is gone, by the app. */
+export const NOT_REMOVED = "Pardner could not remove";
 const inChannel = object({ channel: id });
 const inPlace = object({ channel: id, root: maybe(ref), open: maybe(flag) }); // `open`: the channel read without its `Done` threads
 const pictureUpTo = (most: number) => maybe(union(word("remove"), bytes(most))); // absent keeps it
@@ -125,6 +148,8 @@ const matching = (pattern: RegExp): Shape<string> => ({
   is: (v): v is string => typeof v === "string" && pattern.test(v),
 });
 const THREAD = "[0-9a-f]{64}/[0-9a-f]{96}"; // `<channel>/<thread key>`
+/** A person's name inside the app (persons design, P1): a number that counts from 1 and that JavaScript holds exactly. */
+export const localPerson = matching(/^[1-9]\d{0,8}$/);
 const threadPath = matching(new RegExp(`^${THREAD}$`));
 const read = object({ floor: time, marks: record(time, MAX_MARKS, threadPath) });
 // The GitHub panel's picks: by `<channel>/<bot>`, the name of the subfolder whose repository the owner chose.
@@ -562,6 +587,16 @@ export const REQUESTS = {
   "agent:sweep": toMain("agentSweep", null),
   "agent:swept": toMain("agentSwept", null),
 
+  // The persons of the app (persons design, P2, P7 and P8). A switch is made in turn with any other; `persons:add` answers whether
+  // one was made; `persons:tell` gives the name and picture of the person whose page sends it, which the menu keeps.
+  "persons:switch": toMain("switchPerson", object({ person: localPerson })),
+  "persons:add": toMain("addPerson", null),
+  "persons:remove": toMain("removePerson", object({ person: localPerson })),
+  "persons:tell": toMain(
+    "tellPerson",
+    object({ name: maybe(codePoints(64, 1)), picture: maybe(bytes(MAX_PICTURE)) }),
+  ),
+
   // Pairing: a first device, a joining one, a recovery
   "pairing:set-up": toLink(
     "setUp",
@@ -949,6 +984,10 @@ export type Scanned =
 
 /** The answer to each request. */
 export interface Results {
+  "persons:switch": undefined;
+  "persons:add": boolean;
+  "persons:remove": undefined;
+  "persons:tell": undefined;
   // The sweep still to do, `before` being this start of the app; null once one is done
   "agent:sweep": { before: number } | null;
   "agent:swept": undefined;
@@ -1322,6 +1361,9 @@ export type Reading =
 /** Every event, by channel: the type of its payload. */
 export interface Events {
   "link:phase": Phase; // the main window's alone: the first screens
+  "persons:changed": PersonRow[]; // every person of the app, for the persons' menu
+  // The person in use could not be removed, by their name, for the phone's page that took their place; the Mac says it itself
+  "persons:not-removed": string;
   "link:gate": "paired" | "starting" | "not-ready"; // what the menu panel needs of the phase
   "link:light": "connected" | "reconnecting" | "unreached" | "other-key" | "ended";
   "link:present": string[] | null; // the bots the relay says are connected; null when not known
@@ -1362,6 +1404,8 @@ export interface Events {
 /** The method of `window.host` that listens to each event; it returns the call that stops listening. */
 export const EVENT_METHODS = {
   "link:phase": "onPhase",
+  "persons:changed": "onPersons",
+  "persons:not-removed": "onNotRemoved",
   "link:gate": "onGate",
   "link:light": "onLight",
   "link:present": "onPresent",
@@ -1389,11 +1433,13 @@ export const EVENT_METHODS = {
  * main process keeps the last payload of each and tells it to a window once its page has loaded.
  * `link:reading` and `link:channels` are not (they carry message text, design 3.1), nor is
  * `window:content-changed` (an announcement to one window, which holds what it announces), nor
- * `notify:press` and `window:edit` and `window:find` (an act of the owner, done once), nor
+ * `notify:press` and `window:edit` and `window:find` (an act of the owner, done once), nor `persons:not-removed` (said once), nor
  * `window:seen` (one page's own, which the main process says again after that page loads).
  */
 export const EVENT_STATE = {
   "link:phase": true,
+  "persons:changed": true,
+  "persons:not-removed": false,
   "link:gate": true,
   "link:light": true,
   "link:present": true,
@@ -1492,10 +1538,12 @@ export const WINDOWS = {
       "search:candidates search:open search:stop window:open dialog:open dialog:save",
       "emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell agent:sweep agent:swept",
       "window:content prefs:get menu:pop clipboard:write link:open window:showing-thread",
+      "persons:switch persons:add persons:remove",
       `${DRAFTS} ${MESSAGES} ${SYNC}` as const,
     ),
     hears: names(
       "link:phase window:content-changed composer:changed window:edit window:find versions:ask versions:changed threads:detached",
+      "persons:changed",
       `link:light link:present link:relay ${LIVE}` as const,
     ),
   },
@@ -1561,7 +1609,7 @@ export const WINDOWS = {
   "menu-panel": {
     ...kind("app://menu-panel", "menu-panel", { width: 290, height: 480 }, true),
     may: names(
-      "panel:state notify:show notify:remove notify:delivered",
+      "panel:state notify:show notify:remove notify:delivered persons:tell",
       `channels:send window:open window:show-main window:fit window:close prefs:get ${SYNC}` as const,
     ),
     hears: names(`link:gate notify:press link:light link:present ${LIVE}` as const),
@@ -1599,8 +1647,12 @@ export const WINDOWS = {
       "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
       "composer:close-update composer:setup composer:start start:send",
       `setup:step window:open window:content window:close clipboard:write link:open prefs:get prefs:set ${SYNC}` as const,
+      "persons:switch persons:add persons:remove persons:tell",
     ),
-    hears: names(`link:phase composer:changed link:light link:present link:relay ${LIVE}` as const),
+    hears: names(
+      "link:phase composer:changed persons:changed persons:not-removed",
+      `link:light link:present link:relay ${LIVE}` as const,
+    ),
   },
   // The host of the thread windows (#571, point 6): its own page is the strip of tabs, and each thread is a view over it (`desktop/main/tab-groups.ts`).
   // It is the size of a thread's window. It asks for its own tabs (`tab-groups.ts` checks that each id is one of this window's) and hears their list.

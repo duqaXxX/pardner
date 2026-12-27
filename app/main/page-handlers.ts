@@ -1,9 +1,9 @@
 /**
  * The requests both apps answer alike, beside the composer's (`composer-handlers.ts`): those of a window
- * or a screen that holds a form, and those that hand something of a page to the system. Each app gives
- * what differs: where its forms are and what its system does.
+ * or a screen that holds a form, those of the persons' menu, and those that hand something of a page to the
+ * system. Each app gives what differs: where its forms are, whose page asks and what its system does.
  */
-import type { Content, Held, Results } from "../host-interface.ts";
+import type { ArgOf, Content, Held, Results } from "../host-interface.ts";
 import type { Setups } from "./composer-setup.ts";
 import { type MainHandlers, Refusal, type Sender } from "./router.ts";
 
@@ -64,6 +64,23 @@ export function systemHandlers(system: {
       const href = system.checkedLink(url);
       if (href === undefined) throw new Refusal("link:open", "not allowed");
       await system.openInBrowser(href);
+    },
+  } satisfies Partial<MainHandlers>;
+}
+
+/** The persons' menu's requests from a page of one person: `tell` is that person's. */
+export function personsHandlers(persons: {
+  switchTo(person: string): Promise<void>;
+  add(): Promise<boolean>;
+  remove(person: string): Promise<void>;
+  tell(who: ArgOf<"persons:tell">): void;
+}) {
+  return {
+    switchPerson: (_, { person }) => persons.switchTo(person).then(() => undefined),
+    addPerson: () => persons.add(),
+    removePerson: (_, { person }) => persons.remove(person).then(() => undefined),
+    tellPerson: (_, who) => {
+      persons.tell(who);
     },
   } satisfies Partial<MainHandlers>;
 }

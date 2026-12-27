@@ -49,8 +49,9 @@ final class Shell: @unchecked Sendable { // sound: the state below the locks is 
     private let protectedData = OSAllocatedUnfairLock(initialState: true)
     private let stopped = OSAllocatedUnfairLock(initialState: false)
     let locks = StoreLocks()
-    /// What sends an event to the page's view; none until a view is joined (`PageBridge`).
-    private let pageOutlet = OSAllocatedUnfairLock<(@Sendable (Int, String, String) -> Void)?>(initialState: nil)
+    private typealias PageOutlet = (send: @Sendable (Int, String, String) -> Void, renew: @Sendable () -> Void)
+    /// What sends an event to the page's view and makes another; none until a view is joined (`PageBridge`).
+    private let pageOutlet = OSAllocatedUnfairLock<PageOutlet?>(initialState: nil)
     private(set) var hosts: [ContextHost] = []
 
     init(info: AppInfo, scripts: ShellScripts?, seams: ShellSeams = ShellSeams()) {
@@ -126,12 +127,16 @@ final class Shell: @unchecked Sendable { // sound: the state below the locks is 
         submit { [self] in for host in hosts where host.kind == .main { host.call(\.readableListeners) } }
     }
 
-    func connectPage(_ send: @escaping @Sendable (_ view: Int, _ event: String, _ text: String) -> Void) {
-        pageOutlet.withLock { $0 = send }
+    func connectPage(send: @escaping @Sendable (_ view: Int, _ event: String, _ text: String) -> Void, renew: @escaping @Sendable () -> Void) {
+        pageOutlet.withLock { $0 = (send, renew) }
     }
 
     func sendToPage(_ view: Int, _ event: String, _ text: String) {
-        pageOutlet.withLock { $0 }?(view, event, text)
+        pageOutlet.withLock { $0 }?.send(view, event, text)
+    }
+
+    func renewPage() {
+        pageOutlet.withLock { $0 }?.renew()
     }
 
     /// Kept by the app from `UIApplication`'s notifications, read by the disk on the contexts' thread.

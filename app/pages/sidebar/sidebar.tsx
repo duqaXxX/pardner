@@ -14,7 +14,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { ChannelsState, HostApi } from "../../host-interface.ts";
+import type { ChannelsState, HostApi, PersonRow } from "../../host-interface.ts";
+import { type PersonsHost, PersonsMenu } from "../persons/menu.tsx";
 import { Avatar } from "../shared/avatar.tsx";
 import { Button } from "../shared/components/button.tsx";
 import { Dialog } from "../shared/components/dialog.tsx";
@@ -50,7 +51,9 @@ import "./sidebar.css";
 
 export interface SidebarProps {
   source: SidebarSource;
-  host: Pick<HostApi, "arrange" | "popMenu" | "openWindow">;
+  host: Pick<HostApi, "arrange" | "openWindow"> & PersonsHost;
+  /** Every person of the app, as `persons:changed` last said: the menu of the person's row. */
+  persons: readonly PersonRow[];
   /** The device list is read: `link:devices` has rows. */
   ready: boolean;
   /** What `link:channels` last said, none before it spoke. */
@@ -381,11 +384,14 @@ export function Sidebar(props: SidebarProps) {
       <div className="pd-side-foot">
         {foot}
         <div className="pd-side-user">
-          <button
-            type="button"
+          <PersonsMenu
+            rows={props.persons}
+            host={host}
+            label="Persons and profile"
             className="pd-side-profile"
-            aria-label="Your profile"
-            onClick={() => void host.openWindow({ content: { kind: "settings", pane: "Profile" } })}
+            onProfile={() =>
+              void host.openWindow({ content: { kind: "settings", pane: "Profile" } })
+            }
           >
             <Avatar
               name={personName ?? ""}
@@ -402,7 +408,7 @@ export function Sidebar(props: SidebarProps) {
             >
               {personName ?? "Set your name"}
             </bdi>
-          </button>
+          </PersonsMenu>
           <Tooltip text="Settings…">
             <Button
               kind="icon"

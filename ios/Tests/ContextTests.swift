@@ -259,9 +259,11 @@ final class ContextTests: XCTestCase {
     func testTheMainHostHoldsWhatTheMainHalfNeeds() throws {
         let (harness, main) = try forked()
         XCTAssertEqual(main.value("mainHost.info") as? [String: String], ["data": harness.dir, "set": "dev", "version": "1.2.3", "build": "7", "deviceName": "iPhone"])
-        XCTAssertEqual(main.strings("Object.keys(mainHost.disk).sort()"), ["list", "read", "remove", "writeAtomic"])
+        XCTAssertEqual(main.strings("Object.keys(mainHost.disk).sort()"), ["list", "read", "remove", "removeTree", "writeAtomic"])
         XCTAssertEqual(main.strings("Object.keys(mainHost).sort()"), ["disk", "forkLink", "info", "monotonic", "onReadable", "onReturn", "page", "system", "timer"])
-        XCTAssertEqual(main.strings("Object.keys(mainHost.page).sort()"), ["listen", "send"])
+        XCTAssertEqual(main.strings("Object.keys(mainHost.page).sort()"), ["listen", "renew", "send"])
+        // With no view joined there is none to renew.
+        main.run("mainHost.page.renew()")
         XCTAssertEqual(main.strings("Object.keys(mainHost.system).sort()"), ["checkedLink", "openExternal", "scanCode", "share", "writeText"])
         XCTAssertTrue(main.bool("typeof linkHost === 'undefined' && mainHost.monotonic() > 0"))
         main.run("mainHost.disk.writeAtomic(dir + '/prefs.json', ascii('{}'))")

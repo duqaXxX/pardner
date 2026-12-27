@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { chorded } from "../shared/chorded.ts";
 import { Button } from "../shared/components/button.tsx";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { useReadingState } from "../shared/reading/use-reading.ts";
@@ -216,7 +217,7 @@ function usePageKeys(press: (() => void) | undefined): void {
         model.back();
         return;
       }
-      if (event.key !== "Enter" || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== "Enter" || chorded(event)) return;
       if (event.repeat) event.preventDefault();
       // A focused button is pressed by its own Return.
       else if (!(event.target instanceof HTMLButtonElement)) {

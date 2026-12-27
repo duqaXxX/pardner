@@ -1,4 +1,5 @@
 import { Fragment, type KeyboardEvent, type ReactNode } from "react";
+import { chorded } from "../chorded.ts";
 import { useAskToOpen } from "./link-question.tsx";
 import type { Inline } from "./tree.ts";
 
@@ -25,7 +26,7 @@ export function Link({ address, children }: { address: string; children: ReactNo
   const ask = useAskToOpen();
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (chorded(event)) return;
     event.preventDefault();
     if (!event.repeat) ask(address);
   };

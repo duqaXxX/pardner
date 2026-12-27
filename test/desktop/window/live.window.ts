@@ -78,13 +78,13 @@ test("the app's own window: the built page, a locked-down engine, the main windo
 // How many names `window.host` holds in each window, its methods and its events (#696). Every window of the Mac held the whole
 // contract before, 121 names; a number that grows is a right a window gained.
 const NAMES: Record<WindowKind, number> = {
-  main: 80,
+  main: 84,
   thread: 45,
-  phone: 45,
+  phone: 51,
   settings: 31,
   composer: 26,
   form: 22,
-  "menu-panel": 19,
+  "menu-panel": 20,
   issue: 14,
   file: 11,
   table: 7,

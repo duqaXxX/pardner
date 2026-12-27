@@ -4,6 +4,7 @@
  * plain functions the events use (which key the card is asked about, which clipboard part wins, where a drop lands). The page's
  * events and the DOM are `input.ts`; this file is tested in Node with a fake event source.
  */
+import { chorded } from "../../shared/chorded.ts";
 import { exceedsLimit, showHidden } from "../../shared/markdown/marks.ts";
 import {
   ATOM,
@@ -108,7 +109,7 @@ export function keyAsked(e: KeyInfo, st: FieldState): FieldKey | undefined {
     repeat: e.repeat,
     empty: isBlank(st.doc),
   };
-  const bare = !e.metaKey && !e.ctrlKey && !e.altKey;
+  const bare = !chorded(e);
   if (e.key === "Enter" && !e.ctrlKey && !e.altKey) return { key: "Enter", ...flags };
   if (ASKED.has(e.key) && bare) return { key: e.key as FieldKey["key"], ...flags };
   if (e.key === "ArrowRight" && bare && !e.shiftKey && flags.empty)

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { decode, encode } from "../../app/codec.ts";
 import { EVENT_METHODS, type HostApi, REQUESTS, WINDOWS } from "../../app/host-interface.ts";
 import { installHost, type Piece, type Posted } from "../../app/pages/phone/host.ts";
-import { phoneShell } from "../support/phone-shell.ts";
+import { phoneShell, shellPost } from "../support/phone-shell.ts";
 import { tick } from "../support/tick.ts";
 import { OTHER } from "./good-arguments.ts";
 
@@ -92,13 +92,7 @@ test("an event reaches each listener of it, decoded, until the listener is remov
 test("the page's requests reach the main half, and its events come back to the page", async () => {
   const phone = phoneShell();
   const view = phone.open();
-  const { target } = installed(async ({ channel, args }) => {
-    const answer = await new Promise<{ is: string; text?: string; message?: string }>((reply) =>
-      phone.page().request({ view, origin: "app://phone" }, channel, args, reply, []),
-    );
-    if (answer.is !== "ok") throw new Error(answer.message);
-    return answer.text ?? "";
-  });
+  const { target } = installed(shellPost(phone, view));
   const heard: unknown[] = [];
   target.host.onPrefs((prefs) => heard.push(prefs.lastChannel));
   await target.host.setPrefs({ lastChannel: OTHER });
@@ -177,19 +171,25 @@ test("a large array is handed over in pieces of 3 MiB, one at a time, and then t
   assert.equal(await done, undefined);
 });
 
-test("the composer's requests wait behind a hand-over, and every other goes at once", async () => {
+test("the composer's and the persons' requests wait behind a hand-over, and every other goes at once", async () => {
   const { target, said, answer } = held();
   const place = { channel: OTHER };
   void target.host.send(withFiles(65_536));
   const set = target.host.setDraft({ place, generation: 1, text: "a" });
   void target.host.appInfo();
   void target.host.sendStart({});
+  void target.host.switchPerson({ person: "2" });
   void target.host.acknowledgeUndelivered({ channel: OTHER, names: [] });
   await tick();
   assert.deepEqual(said(), ["app:info", "channels:acknowledge", "piece 1.0@0"]);
   await answer(2);
   // The request that was handed over is on its way, not answered, and what waited follows it.
-  assert.deepEqual(said().slice(3), ["channels:send", "composer:set", "start:send"]);
+  assert.deepEqual(said().slice(3), [
+    "channels:send",
+    "composer:set",
+    "start:send",
+    "persons:switch",
+  ]);
   await answer(4);
   assert.equal(await set, undefined);
   void target.host.draft({ place });
