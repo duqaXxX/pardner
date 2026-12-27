@@ -28,5 +28,8 @@ notifications are the Electron app's alone, so the rows about them are too.
 | A display unplugged under a full screen thread window, or a quit while one leaves zoom or full screen | Not a terminal feature | Its saved place may be wrong | none |
 | What waits for a person not in use, on the iPhone | Not a terminal feature | Nothing shows it: no count and no notification. You see it when you switch to them. Their links run only while the app is open | [#679](https://github.com/duqaXxX/pardner/issues/679) |
 | A link that does not answer at an iPhone's launch | Not a terminal feature | If the link of the person in use never says whether it is paired, the other persons' links are not started in that run. Closing and opening the app tries again | none |
-| An iPhone's backup restored on another iPhone | Not a terminal feature | The list keeps every person, each `Not set up`, and the sheet of a pairing screen removes none. Pair one of them again, then pair or remove the others | none |
+| Adding or removing a person from a pairing screen | Not a terminal feature | The menu of persons there only switches. Switch to a paired person, or pair one first when none is paired. On a Mac, `Add Person…` stays in the app's menu | none |
+| Files attached to unsent drafts, on an iPhone with several persons | Not a terminal feature | Every person's stay in the app's memory, after a switch too, so large files left unsent add up. [What is lost when iOS ends the app](relay-chat-iphone.md) | none |
+| A relay that cannot be reached for a person not in use, on a Mac | Not a terminal feature | Their row says nothing about it and its waiting count goes, so no number does not mean nothing waits. Nothing is notified for them until the relay is reached again | none |
+| An iPhone's backup restored on another iPhone | Not a terminal feature | The list keeps every person, each `Not set up`. Pair one of them again, then pair or remove the others | none |
 

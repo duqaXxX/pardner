@@ -34,8 +34,8 @@ The functions of this page:
   key is on screen to be written down, and the sheet covers the row.
 - With two persons or more, each row of the sidebar's menu has a `…` with `Remove from this Mac…`; the menu of a
   pairing screen has none. The app asks first: their keys and messages on this Mac are deleted, with what was not
-  sent yet; this Mac stays in their list of devices until another of their devices removes it; with no other device,
-  only their recovery key brings them back.
+  sent yet; a Mac paired with them stays in their list of devices until another of their devices removes it; with no
+  other device, only their recovery key brings them back.
 - The keyboard: the arrows, Home and End move among the entries, Return chooses, the right arrow opens a row's
   `…`, and Escape closes and gives the focus back to the row. The app's menu has the same persons under
   `Pardner`, `Person`, with `Add Person…`.

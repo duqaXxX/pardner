@@ -76,11 +76,14 @@ export const RemovalText = ({ row, device }: { row: PersonRow; device: Device })
       <bdi>{personLabel(row)}</bdi>'s keys and messages on this {device} are deleted, with what was
       not sent yet.
     </p>
-    <p>
-      This {device} stays in <bdi>{personLabel(row)}</bdi>'s list of devices until you remove it
-      from another one. If <bdi>{personLabel(row)}</bdi> has no other device, only the recovery key
-      brings them back.
-    </p>
+    {/* One removed from another device is in no list, and has that other device. */}
+    {row.mark !== "removed" && (
+      <p>
+        If this {device} was paired, it stays in <bdi>{personLabel(row)}</bdi>'s list of devices
+        until you remove it from another one, and if <bdi>{personLabel(row)}</bdi> has no other
+        device, only the recovery key brings them back.
+      </p>
+    )}
   </>
 );
 
