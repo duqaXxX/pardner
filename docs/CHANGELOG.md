@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+- `npm test` no longer writes `pardner-suite-passed` in the checkout's git dir (nothing you see changes). The file named the tree a whole run had passed on, for a pre-push hook that would then skip the suite. That hook has run no tests since 2026-11-30, and nothing else read the file.
 - A thread no longer shows `Writing…` while the bot answers, in the desktop app and in the iPhone app (issue #558). The row above the composer says that the bot is working.
 - In the line under a message, a click or a tap on the picture of a bot that has a description opens its card (issue #711). The rest of the line opens the thread, as before.
 - The preview of a Markdown file in the desktop app reads as on GitHub (issue #726): a single line break inside a paragraph is a space, and HTML comments are not shown. Messages keep their line breaks.

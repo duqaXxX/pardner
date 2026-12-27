@@ -1,6 +1,6 @@
 /**
- * `repoUnder` builds a repository for the session tests. A git hook (the pre-push that runs this
- * suite from a linked worktree) hands every git it starts an absolute `GIT_DIR`, and `git init`
+ * `repoUnder` builds a repository for the session tests. A git hook that runs this suite from a
+ * linked worktree hands every git it starts an absolute `GIT_DIR`, and `git init`
  * then re-initialises that repository instead of making the new one (git 2.54.0, 2026-10-11).
  */
 import assert from "node:assert/strict";
