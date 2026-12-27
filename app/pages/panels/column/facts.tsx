@@ -1,4 +1,4 @@
-/** The lines a panel writes under its head's row: the Files panel's and the GitHub panel's. */
+/** The lines a panel writes under its head's row: the Files panel's and the repository view's. */
 import type { ReactNode } from "react";
 import { ChevronDown } from "../../shared/icons.tsx";
 import { shown } from "../../shared/markdown/marks.ts";
@@ -8,7 +8,7 @@ import { updatedWords } from "./words.ts";
 import "./column.css";
 
 /** `Updated …`, drawn again each minute while there is a list. */
-function Age({ readAt }: { readAt: number }) {
+export function Age({ readAt }: { readAt: number }) {
   const now = useNow(60_000);
   return <span className="pd-files-age">{updatedWords(readAt, now)}</span>;
 }

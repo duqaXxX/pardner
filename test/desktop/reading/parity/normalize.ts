@@ -47,7 +47,7 @@ const object = <V, O>(map: ReadonlyMap<string, V>, value: (v: V) => O): Record<s
 
 /** A message as the oracle writes it: what the page holds beyond the record (`item`, the answer name) left out. */
 export function messageJson(m: Message): Json {
-  const { item: _item, answerName: _answerName, ...rest } = m;
+  const { item: _item, answerName: _answerName, panelChannel: _panelChannel, ...rest } = m;
   return rest;
 }
 

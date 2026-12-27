@@ -191,7 +191,6 @@ export const GOOD: Record<string, unknown[]> = {
   "prefs:set": [
     {
       appearance: "Dark",
-      githubPanel: true,
       menuBarItem: false,
       notifications: true,
       notifyWaiting: true,
@@ -325,12 +324,6 @@ export const GOOD: Record<string, unknown[]> = {
   ],
   "composer:dismiss": [{ place: COMPOSER_PLACE, entry: "e1" }],
   "file:preview": [{ name: "a.pdf", bytes: new Uint8Array(3) }],
-  "composer:move": [
-    {
-      from: { channel: ID, thread: "t", panel: true },
-      to: { channel: ID, panel: true },
-    },
-  ],
   "composer:tick": [
     {
       place: { channel: ID, panel: true },
@@ -358,8 +351,8 @@ export const GOOD: Record<string, unknown[]> = {
     },
   ],
   "composer:address": [
-    { place: { channel: ID, panel: true }, source: { bot: ID, folder: "/w" }, label: ID },
-    { place: { channel: ID, thread: "t", panel: true }, source: { bot: ID } },
+    { place: { channel: ID, panel: true }, label: ID },
+    { place: { channel: ID, thread: "t", panel: true }, label: ID },
   ],
   "composer:settled": [{ place: COMPOSER_PLACE, entries: ["e1", "e2"] }],
   "composer:close-update": [{ place: COMPOSER_PLACE }],

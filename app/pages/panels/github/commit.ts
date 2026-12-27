@@ -14,9 +14,11 @@ import {
   type GithubCommit,
   type GithubList,
   holding,
+  type ListRepository,
   optional,
   parsed,
   repositoryPage,
+  webRepository,
   whole,
   words,
 } from "./list.ts";
@@ -59,7 +61,6 @@ export function readCommit(bytes: Uint8Array): GithubCommitDetail | undefined {
 
 export const COMMIT_WORDS = {
   update: "Update the bot to read a commit here.",
-  off: "The GitHub panel is turned off in Settings. Turn it on to read a commit.",
   firstParent: "Changes against the first parent.",
   messageCut: "This message is cut.",
   fileCut: "This file's diff is cut.",
@@ -137,8 +138,8 @@ export interface CommitCard {
   subscribe(listener: () => void): () => void;
   /** Opens `commit` among the commits of `list`, which a later list never reorders; one the list does not hold opens nothing. */
   open(commit: GithubCommit, list: GithubList, place: PanelPlace): void;
-  /** Opens `commit` of `repository` alone: a thread's Git view names one. */
-  openAlone(commit: GithubCommit, repository: string, place: PanelPlace): void;
+  /** Opens `commit` of the repository `of` alone: a thread's Git view names one. */
+  openAlone(commit: GithubCommit, of: ListRepository, place: PanelPlace): void;
   /** To the previous (-1) or the next (1) commit; the ends stay where they are. */
   move(step: -1 | 1): void;
   /** Turns the fold of file `file` over. */
@@ -147,7 +148,7 @@ export interface CommitCard {
   readAgain(): void;
   /** The commit shown, once the bot answered for its hash. */
   detail(): GithubCommitDetail | undefined;
-  note(on: boolean): CardNote | undefined;
+  note(): CardNote | undefined;
   close(): void;
 }
 
@@ -211,16 +212,17 @@ export function createCommitCard(exchange: Pick<Exchange, "panel">): CommitCard 
   return {
     get: () => shot,
     subscribe,
-    open(commit, { commits, repository }, place) {
+    open(commit, list, place) {
+      const { commits } = list;
       const at = commits.indexOf(commit);
       if (at < 0) return;
       close();
-      opened = { commits, repository, place };
+      opened = { commits, repository: webRepository(list), place };
       load(at);
     },
-    openAlone(commit, repository, place) {
+    openAlone(commit, of, place) {
       close();
-      opened = { commits: [commit], repository, place, alone: true };
+      opened = { commits: [commit], repository: webRepository(of), place, alone: true };
       load(0);
     },
     move: (step) => load(index + step),

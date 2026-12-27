@@ -308,6 +308,40 @@ test("a github request is served for about and answered with its JSON as github.
   );
 });
 
+test("the lists of a repository on no known code host go as commits.json, and a relay that refuses them is answered naming no host", async () => {
+  const answer = {
+    repository: "gitlab.com/alice/demo",
+    host: null,
+    prs: [],
+    issues: [],
+    commits: [],
+    errors: [],
+  };
+  const content = { text: "/github", open: true, panel: "github", about: ABOUT };
+  const taken = rig();
+  taken.panels.run = async () => answer;
+  taken.prompt(content);
+  await taken.feed();
+  await taken.echo();
+  await wait();
+  const [sent] = answers(taken);
+  assert.equal(sent?.draft.files?.[0]?.name, "commits.json");
+  assert.equal(JSON.parse(sent?.draft.content ?? "{}").panel, "github");
+
+  const r = rig();
+  r.files.says = "refused";
+  r.panels.run = async () => answer;
+  r.prompt(content);
+  await r.feed();
+  await r.echo();
+  await wait();
+  const [refusal] = answers(r);
+  assert.match(
+    JSON.parse(refusal?.draft.content ?? "{}").markdown,
+    /^The commits could not be shared: .+\.$/,
+  );
+});
+
 test("an issue request hands its title, text and the owner's name to the core and answers the number and address", async () => {
   const r = rig();
   r.panels.run = async () => ({ number: 4, url: "https://github.com/o/r/issues/4" });

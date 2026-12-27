@@ -1,0 +1,53 @@
+/* The `Repositories` page: its header, the tabs that stay, and the groups that scroll. Its rows, tabs and filter are `github.css`'s. */
+
+/* Its button stands at the right, and its name over the groups' margin. */
+.pd-overview-header.pd-all-header {
+  justify-content: space-between;
+  padding: 0 var(--space-margin);
+}
+
+/* The strip moves the window; its button is a button. */
+.pd-all-header button {
+  -webkit-app-region: no-drag;
+}
+
+.pd-all {
+  flex: 1;
+  min-height: 0;
+}
+
+.pd-all > .pd-all-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 16px;
+}
+
+.pd-all-group {
+  max-width: 960px;
+}
+
+/* The repository and its channels, and how old the group's list is, which takes a line of its own where there is no room. */
+.pd-all-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 14px 12px 4px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pd-all-head h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The composer stands in the list's own margins. */
+.pd-all-group .pd-panel-composer {
+  margin: 0 -8px;
+}

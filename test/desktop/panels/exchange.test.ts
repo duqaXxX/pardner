@@ -266,24 +266,14 @@ test("a view learns that the profile came, and asks then", async (t) => {
   await r.requests(1);
 });
 
-test("a new issue is asked of a bot that lists `github`, and the GitHub words need the setting", async (t) => {
-  const r = exchangeRig(t, { githubPanel: false });
+test("a new issue is asked of a bot that lists `github`", async (t) => {
+  const r = exchangeRig(t);
   r.profile(["github", "commit", "github-item", "issue-templates", "files"]);
-  for (const word of ["github", "commit", "github-item", "issue-templates", "issue"] as const) {
-    const github = panel(r, word);
-    github.follow(PLACE);
-    github.refresh();
-  }
-  await turns();
-  assert.equal(r.sent.length, 0);
-  panel(r, "files").follow(PLACE);
-  await r.requests(1);
-  r.githubPanel = true;
   const issue = panel(r, "issue");
   issue.use(PLACE);
   assert.equal(issue.snapshot().served, true);
   issue.refresh({ title: "T", body: "" });
-  await r.requests(2);
+  await r.requests(1);
 });
 
 test("a refresh replaced while the channel is resolved queues nothing", async (t) => {

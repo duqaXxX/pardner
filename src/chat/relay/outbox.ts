@@ -105,6 +105,11 @@ const LIST_LOST = {
   usage: texts.USAGE_ANSWER_LOST,
   "issue-templates": texts.PANEL_HOST_LIST_LOST,
 } as const;
+/**
+ * The name of the blob of a `github` answer whose repository is on no known code host. It holds the commits alone, and the sentences
+ * that take its place name no host: the name is all a stored answer says of it.
+ */
+export const COMMITS_BLOB = "commits.json";
 /** Whether `panel` (the `panel` of an answer's body) is one whose answer is a list or a result, with its own refusal texts. */
 export const isListPanel = (panel: unknown): panel is ListPanel =>
   panel === "files" ||
@@ -117,9 +122,19 @@ export const isListPanel = (panel: unknown): panel is ListPanel =>
   panel === "updates" ||
   panel === "update" ||
   panel === "usage";
-/** `refusedText` for a panel's answer, which has no file name the owner knows; `hosts` names the code hosts. */
-export const listRefusedText = (hosts: string, code: number | undefined, panel: ListPanel) =>
-  fill(LIST_REFUSED[panel], { error: reasonOf(code), host: hosts });
+/**
+ * `refusedText` for a panel's answer in the blob `file`, which has no file name the owner knows; `hosts` names the code hosts.
+ */
+export const listRefusedText = (
+  hosts: string,
+  code: number | undefined,
+  panel: ListPanel,
+  file: string,
+) =>
+  fill(file === COMMITS_BLOB ? texts.PANEL_COMMITS_LIST_REFUSED : LIST_REFUSED[panel], {
+    error: reasonOf(code),
+    host: hosts,
+  });
 
 /** Why a message goes without its file: the copy is gone (`lost`, the file's name), or the relay refused it (`refused`). */
 type Without =
@@ -141,10 +156,12 @@ function withoutFile(item: OutboxItem, why: Without, hosts: string): OutboxItem 
   const text =
     "lost" in why
       ? isListPanel(panel)
-        ? fill(LIST_LOST[panel], { host: hosts })
+        ? fill(why.lost === COMMITS_BLOB ? texts.PANEL_COMMITS_LIST_LOST : LIST_LOST[panel], {
+            host: hosts,
+          })
         : lostText(why.lost)
       : isListPanel(panel)
-        ? listRefusedText(hosts, why.refused.code, panel)
+        ? listRefusedText(hosts, why.refused.code, panel, why.refused.name)
         : refusedText(why.refused.name, why.refused.code);
   const content = JSON.stringify({
     ...rest,
@@ -362,8 +379,8 @@ export class Outbox {
   }
 
   /** `refusedText` for a panel's answer, which has no file name the owner knows. */
-  listRefusedText(code: number | undefined, panel: ListPanel): string {
-    return listRefusedText(this.#o.hosts, code, panel);
+  listRefusedText(code: number | undefined, panel: ListPanel, file: string): string {
+    return listRefusedText(this.#o.hosts, code, panel, file);
   }
 
   /** `withoutFile`, logging an image text it drops (no content: the file's count says enough). */

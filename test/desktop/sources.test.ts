@@ -715,8 +715,6 @@ export const svgOutsideIcons: Rule = (path, source) =>
 
 /** The rules that still write a shared declaration, as `<stylesheet under app/pages> <selector>: <which>`. */
 const STILL_WRITTEN = [
-  "composer/view/composer.css .pd-send-to-pick select: reset",
-  "composer/view/composer.css .pd-send-to-pick:has(select:focus-visible): ring",
   "panels/files/files.css .pd-files-field input: reset",
   "panels/github/card-frame.css .pd-github-card-line > *: cut",
   "phone/phone.css .phone-screen .pd-card[data-quiet]: reset",

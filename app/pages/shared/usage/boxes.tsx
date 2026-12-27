@@ -14,6 +14,7 @@ import type { ReadingStore } from "../reading/store.ts";
 import { type UsageBox, type UsageRow, usageBoxes, usageRows } from "../reading/usage-box.ts";
 import { useReadingState } from "../reading/use-reading.ts";
 import { Cut } from "../rows/call.tsx";
+import { unheard } from "../store.ts";
 import { usageBots } from "./bots.ts";
 import type { UsageRefresh } from "./refresh.ts";
 import "./boxes.css";
@@ -106,7 +107,6 @@ const Head = ({
   </div>
 );
 
-const unheard = () => () => {};
 const unchanged = () => unheard;
 
 /** A box for each account of the listed bots, and nothing when none has told its usage. */

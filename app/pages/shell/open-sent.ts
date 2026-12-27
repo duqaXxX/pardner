@@ -51,13 +51,13 @@ export function createOpenSent({ reading, thread }: OpenSentDeps) {
         look();
       };
     },
-    /** The channel on screen, none on the sessions board. */
+    /** The channel on screen, none on the sessions board and on `Repositories`. */
     screen(channel: Hex | undefined) {
       if (channel === shown) return;
       shown = channel;
       end();
     },
-    /** Whether the column draws the Files or GitHub panel. */
+    /** Whether the column draws the Files panel. */
     panel(drawn: boolean) {
       paneled = drawn;
     },

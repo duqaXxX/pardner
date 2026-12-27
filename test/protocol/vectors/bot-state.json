@@ -818,6 +818,60 @@
    "fails": "bad-input"
   },
   {
+   "name": "a state of a folder whose repository no module serves",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":true}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":true}"
+  },
+  {
+   "name": "a state with a GitHub remote and a repository",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":true,\"repository\":true}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":true,\"repository\":true}"
+  },
+  {
+   "name": "repository false is read as none and not written",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":false}",
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "repository as the number 1",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":1}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "repository as the number 0",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":0}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "repository as the text true",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":\"true\"}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "repository as null",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":null}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "repository as an object",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":{}}",
+   "fails": "bad-input"
+  },
+  {
+   "name": "repository as an array",
+   "op": "state-read",
+   "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":[true]}",
+   "fails": "bad-input"
+  },
+  {
    "name": "a state with a key it does not know",
    "op": "state-read",
    "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"later\":[1]}",
@@ -1474,6 +1528,38 @@
     },
     "working": [],
     "github": false
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+  },
+  {
+   "name": "a state of a folder whose repository no module serves",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [],
+    "repository": true
+   },
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":true}"
+  },
+  {
+   "name": "a state with repository false writes no flag",
+   "op": "state-encode",
+   "inputs": {
+    "folder": "/work/docs",
+    "state": "usable",
+    "defaults": {
+     "model": "default",
+     "effort": "default",
+     "mode": "normal"
+    },
+    "working": [],
+    "repository": false
    },
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
   },

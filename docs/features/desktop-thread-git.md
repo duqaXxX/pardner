@@ -20,7 +20,7 @@ The functions of this page:
 
 ### Details
 
-- The head of every thread has a Git icon, after those of Files and GitHub where the column has them: in the main
+- The head of every thread has a Git icon, after that of Files where the column has it: in the main
   window, in a thread's own window and beside a viewed file. Its tooltip and its name say the whole account, as in
   `Git: 7 commits · pull request #42 checks running · 2 issues`, or `Git: nothing recorded`. It adds `not pushed` to
   the commits when none of them is, and counts over three pull requests in place of naming them.
@@ -37,21 +37,24 @@ The functions of this page:
   the time go under the title.
 - It lists the newest 30 commits and the newest 30 pull requests and issues, with a line for the rest. While GitHub
   cannot be read, a line says that the states are as last read. Files not committed are not listed.
-- The icon again, Esc from anywhere in the panel, the thread's summary or a notification, the search, Files, GitHub, a
-  task of the activity row and a sent message all go back to the conversation, which is as it was. Over Files, GitHub
-  or an agent's view, the icon shows the Git view in their place.
+- The icon again, Esc from anywhere in the panel, the thread's summary or a notification, the search, Files, a task of
+  the activity row and a sent message all go back to the conversation, which is as it was. Over Files or an agent's
+  view, the icon shows the Git view in their place.
 - While the view is shown the thread is not on screen: its replies stay unread.
 
 | A press on | In the main window's column | In a thread's own window, or beside a viewed file |
 |---|---|---|
-| A pull request or an issue of the repository the channel's GitHub panel reads | Its card, alone | Its page, after `Open this link?` |
+| A pull request or an issue of a repository the channel's view serves | Its card, alone | Its page, after `Open this link?` |
 | One of another repository | Its page, after `Open this link?` | The same |
-| A commit of the repository the panel reads | Its card, alone | Nothing |
+| A commit of a repository the channel's view serves, with or without a code host | Its card, alone | Nothing |
 | A commit of another repository | Nothing | Nothing |
 
-- A card opened here is [the GitHub panel's](desktop-github.md), with no arrows and no position. While the
-  `GitHub panel` setting is off it says so. Closing it puts the keyboard focus back on the row that opened it, so a
-  second Esc leaves the view.
+- [The channel's view](desktop-github.md) serves the repository of the channel's folder, or those of its direct
+  subfolders. A commit's card needs the commit in the channel's own clone of the repository.
+
+- A card opened here is [the `GitHub` tab's](desktop-github.md), with no arrows and no position. Closing it puts the
+  keyboard focus back on the row that opened it, so a second Esc leaves the view.
 - A pull request or an issue the bot holds no address for has one made from its number on `github.com`; on another
-  host its row does nothing.
+  host its row does nothing. A card of a repository that is not on `github.com` says its host's words, and has a page
+  button only where the bot gave an address.
 - A thread of a bot of an earlier release reads as having nothing recorded. The iPhone app has no Git view.

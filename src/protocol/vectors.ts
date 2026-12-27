@@ -9,7 +9,7 @@ import {
   type Usage,
   type WorkingRoot,
 } from "./bot-state.ts";
-import { decode, fromHex, isBytes, type Reader, toHex, Writer } from "./bytes.ts";
+import { decode, fromHex, isBytes, jsonObject, type Reader, toHex, Writer } from "./bytes.ts";
 import {
   Covered,
   checkDeletion,
@@ -102,6 +102,7 @@ import {
   runningHash,
 } from "./proofs.ts";
 import { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
+import { readReplyHost } from "./reply-host.ts";
 import type { Result } from "./result.ts";
 import { Usages } from "./usages.ts";
 
@@ -977,6 +978,13 @@ function botStateCase(c: Case): string {
   }
 }
 
+/** A `reply-host.json` case: the `host` of the reply `c.text`, written as JSON, "absent" for a reply with none. */
+function replyHostCase(c: Case): string {
+  const r = readReplyHost(jsonObject(c.text ?? "")?.host);
+  if (!r.ok) return `error:${r.error}`;
+  return r.value === undefined ? "absent" : JSON.stringify(r.value);
+}
+
 /** A `Names` holding the messages `c.values` list, in their order (a value with no `content` is a header the device could not open). */
 function namesFrom(c: Case): Names {
   const names = new Names();
@@ -1140,6 +1148,8 @@ function outcome(
     case "state-encode":
     case "state-working":
       return botStateCase(c);
+    case "reply-host-read":
+      return replyHostCase(c);
     case "name-read":
     case "name-encode":
     case "name-shown":
@@ -1342,6 +1352,7 @@ const STRUCTURES = [
   "deletion",
   "person",
   "field",
+  "reply-host",
 ];
 
 /**

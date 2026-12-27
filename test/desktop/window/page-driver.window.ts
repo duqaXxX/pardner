@@ -102,7 +102,6 @@ test("a page is held to its window kind: its host has that kind's methods alone"
   await page.emit("link:phase", { is: "paired" });
   await page.emit("prefs:changed", {
     appearance: "Dark",
-    githubPanel: false,
     menuBarItem: true,
     notifications: true,
     notifyWaiting: true,

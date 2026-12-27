@@ -35,8 +35,6 @@ export const ISSUE_WORDS = {
   update: "Update the bot to create issues from here.",
   /** A template was chosen, then the bot stopped serving them: nothing was sent, since the bot would make a blank issue of it. */
   templatesGone: "The bot no longer reads templates. Choose Blank issue or update the bot.",
-  /** The GitHub panel's setting went off while the window was open: nothing was sent. */
-  off: "The GitHub panel is turned off in Settings. Turn it on to create issues.",
 } as const;
 
 export const ISSUE_PANEL_WORDS: PanelWords = {
@@ -106,13 +104,11 @@ export function createIssueForm({
   exchange,
   place,
   person,
-  githubPanel,
 }: {
   exchange: Pick<Exchange, "panel">;
   place: PanelPlace;
   /** The owner's person name, which the issue's last line names. */
   person: () => string | undefined;
-  githubPanel: () => boolean;
 }): IssueForm {
   const issue = exchange.panel<IssueOpened>({
     word: "issue",
@@ -268,11 +264,7 @@ export function createIssueForm({
       issue.refresh(own);
       if (!isWaiting(issue.snapshot())) {
         // Nothing was asked: the form says why instead of waiting for an answer that cannot come.
-        const notice = !githubPanel()
-          ? ISSUE_WORDS.off
-          : issue.snapshot().served === false
-            ? ISSUE_WORDS.update
-            : ISSUE_WORDS.notSent;
+        const notice = issue.snapshot().served === false ? ISSUE_WORDS.update : ISSUE_WORDS.notSent;
         return put({ notice });
       }
       put({ started: true });

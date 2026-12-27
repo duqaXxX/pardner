@@ -15,7 +15,7 @@ import type {
   ThreadRef,
 } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
-import type { CodeHost, Place } from "../../code-host/seam.ts";
+import { type CodeHost, type Place, toldWords } from "../../code-host/seam.ts";
 import { getLogger } from "../../log.ts";
 import { serial, tracked } from "../../serial.ts";
 import { errorName } from "../../values.ts";
@@ -176,13 +176,11 @@ export class DoneTeller {
     );
     const all = repositories.flatMap((repository) => repository.items);
     const items = newest(all, (a, b) => b.touched - a.touched, ITEMS_TOLD);
-    // The folder is walked only when a repository could be one of the panel's.
-    const hosted = repositories.some(
-      ({ place }) => place !== null && this.#deps.reads.hostOf(place) !== null,
-    );
-    const serving = hosted
-      ? await this.#served(thread.channel)
-      : { repositories: [], keeps: false };
+    // Any repository of the register may be one of the panel's: with none, the folder is not walked.
+    const serving =
+      repositories.length > 0
+        ? await this.#served(thread.channel)
+        : { repositories: [], keeps: false };
     const told: DoneRepository[] = [];
     for (const repository of repositories) {
       const kept = new Set(repository.commits);
@@ -227,15 +225,14 @@ export class DoneTeller {
     const { reads } = this.#deps;
     const words = place === null ? undefined : reads.hostOf(place)?.words;
     // An item is asked by number, so of the same repository whichever its clone; a commit is read
-    // from the channel's own clone.
-    const found =
-      place === null
-        ? undefined
-        : repositories.find(
-            (each) =>
-              reads.keyOf(each.place) === reads.keyOf(place) &&
-              (each.key === folder || commits.length === 0),
-          );
+    // from the channel's own clone, which with no code host is all there is to read.
+    const found = repositories.find((each) =>
+      place === null || words === undefined
+        ? each.key === folder
+        : each.host !== null &&
+          reads.keyOf(each.place) === reads.keyOf(place) &&
+          (each.key === folder || commits.length === 0),
+    );
     // Of two clones, the one that was told with one of these commits.
     const was =
       earlier.length === 1
@@ -248,9 +245,7 @@ export class DoneTeller {
     return {
       name,
       ...(place !== null && { domain: place.host }),
-      ...(words !== undefined && {
-        host: { name: words.name, change: words.change, sign: words.sign },
-      }),
+      ...(words !== undefined && { host: toldWords(words) }),
       ...(served?.panel && { panel: true as const }),
       ...(served?.subfolder !== undefined && { subfolder: served.subfolder }),
       ...(stale !== undefined && { stale: stale === null ? {} : { at: stale * 1000 } }),

@@ -7,8 +7,8 @@ and its messages, the selection and the menus, and the deletion.
 
 What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The open thread stands beside it in
-[the thread column](desktop-thread.md), and the header's Files button in [files](desktop-files.md), its GitHub button in
-[GitHub](desktop-github.md). The composer is described in [the composer](desktop-composer.md). A file in a message opens
+[the thread column](desktop-thread.md), and the header's Files button in [files](desktop-files.md). The channel's
+[GitHub](desktop-github.md) view is a tab over the column. The composer is described in [the composer](desktop-composer.md). A file in a message opens
 in the viewer, described in [files](desktop-files.md).
 
 The functions of this page:
@@ -106,7 +106,7 @@ The functions of this page:
 - A `Done` thread that is shown is dimmed.
 - The button shows a dot when a thread it hides has a reply you have not read. A `Done` thread has none.
 - A thread you open from the sessions board or from a search result, and the channel opened on it by `Go to #channel`
-  (on the board or in a thread's own window) or the menu bar panel's `#channel`, tick its status for that channel.
+  (on the board, the `Repositories` page or a thread's own window) or the menu bar panel's `#channel`, tick its status for that channel.
 - The choice is each channel's own and lasts while the app runs, a closed window included; a launch goes back to
   `Active`, `To verify` and `To publish`.
 - While `Done` is not ticked, the app does not download the channel's `Done` threads. Ticking it shows a spinner while

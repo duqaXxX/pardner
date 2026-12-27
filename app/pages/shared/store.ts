@@ -8,6 +8,9 @@
 /** Hears a change until the answer is called, as `useSyncExternalStore` takes it. */
 export type Subscribe = (listener: () => void) => () => void;
 
+/** A subscription that hears nothing: for a component that has no source to listen to. */
+export const unheard: Subscribe = () => () => {};
+
 /** Calls each listener that `skip` lets through, also after one threw; then throws the first error. */
 export function callEach(listeners: readonly (() => void)[], skip = () => false): void {
   let failed: { error: unknown } | undefined;

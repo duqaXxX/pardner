@@ -733,7 +733,7 @@ test("a channel with no record, a folder that is gone, and one outside git are r
     refused(await inbound.panelGithub?.({ channel: "ab".repeat(16) })),
     texts.PANEL_NO_FOLDER,
   );
-  assert.equal(refused(await panel()), texts.GITHUB_NO_REMOTE, "a folder in no repository");
+  assert.equal(refused(await panel()), texts.NOT_A_REPOSITORY, "a folder in no repository");
   rmSync(work, { recursive: true });
   assert.equal(refused(await panel()), texts.PANEL_FOLDER_GONE);
   assert.deepEqual(gh.calls(), [], "gh never ran");
@@ -1095,9 +1095,9 @@ test("the repository gh is told is origin's host, owner and name, in every form 
 
 test("an origin written as a shorthand that the repository's insteadOf expands resolves to the repository it stands for", async (t) => {
   const gh = fakeGh(t, OK);
-  const { agent, work, panel, listed } = await githubWorld(t);
+  const { agent, work, listed } = await githubWorld(t);
   trustedRepo(agent, work, "gh:alice/demo");
-  assert.equal(refused(await panel()), texts.GITHUB_NO_REMOTE, "unexpanded, the host reads `gh`");
+  assert.equal((await listed()).host, null, "unexpanded, the host reads `gh`");
   assert.deepEqual(gh.calls(), []);
   git(work, "config", "url.https://github.com/.insteadOf", "gh:");
   const answer = await listed();
@@ -1106,9 +1106,9 @@ test("an origin written as a shorthand that the repository's insteadOf expands r
   assert.deepEqual(repos, Array(6).fill(REPO));
 });
 
-test("an origin that names no repository gh could be told refuses the panel and the issue with the no-remote sentence, and gh never runs", async (t) => {
+test("an origin that names no repository gh could be told lists no requests or issues, refuses the issue with the no-remote sentence, and gh never runs", async (t) => {
   const gh = fakeGh(t, OK);
-  const { agent, work, panel, issue } = await githubWorld(t);
+  const { agent, work, listed, issue } = await githubWorld(t);
   trustedRepo(agent, work);
   for (const remote of [
     "/srv/git/demo.git",
@@ -1135,11 +1135,14 @@ test("an origin that names no repository gh could be told refuses the panel and 
     "https://github.com.evil.example/alice/demo",
   ]) {
     git(work, "remote", "set-url", "origin", remote);
-    assert.equal(refused(await panel()), texts.GITHUB_NO_REMOTE, remote);
+    const answer = await listed();
+    assert.deepEqual([answer.host, answer.prs, answer.issues], [null, [], []], remote);
+    // No credential of the URL is in the name the answer gives.
+    assert.ok(!JSON.stringify(answer).includes("tk-cred"), remote);
     assert.equal(refused(await issue("A title")), texts.GITHUB_NO_REMOTE, remote);
   }
   git(work, "remote", "remove", "origin");
-  assert.equal(refused(await panel()), texts.GITHUB_NO_REMOTE, "no origin at all");
+  assert.equal((await listed()).host, null, "no origin at all");
   assert.equal(refused(await issue("A title")), texts.GITHUB_NO_REMOTE);
   assert.deepEqual(gh.calls(), []);
 });

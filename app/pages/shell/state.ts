@@ -212,7 +212,7 @@ function startLink(host: HostOf<"main">, choice: ReturnType<typeof threadChoice>
   return { get: state.get, subscribe: state.subscribe };
 }
 
-/** The repository the owner picked in the GitHub panel of a channel and a bot, as this Mac keeps it: a subfolder's name. */
+/** The repository the owner picked in the repository view of a channel and a bot, as this Mac keeps it: a subfolder's name. */
 export interface RepositoryPicks {
   of(channel: string, bot: string): string | undefined;
   subscribe(listener: () => void): () => void;
@@ -221,8 +221,8 @@ export interface RepositoryPicks {
 }
 
 /**
- * This Mac's column widths, its appearance, whether the GitHub panel is offered, the channel last on screen, the
- * repositories picked in the GitHub panel and the usage boxes left open, with the sidebar's sections open in this window, which are
+ * This Mac's column widths, its appearance, the channel last on screen, the repositories picked in the repository view
+ * and the usage boxes left open, with the sidebar's sections open in this window, which are
  * never written: every section is closed when the window opens. `remember`
  * writes nothing before the first read of the settings (as `startReadMarks` does): a write in flight when it lands would make `heard`
  * skip the file's widths. A width settled before that read still can.
@@ -231,31 +231,19 @@ export function startLayout(
   host: Pick<HostApi, "prefs" | "setPrefs" | "onPrefs">,
   appearance: (prefs: Prefs) => void,
 ) {
-  // The GitHub switch is off until the settings are read, so that no button the owner turned off is drawn for a moment.
   const state = held<
-    Pick<
-      Prefs,
-      | "columns"
-      | "githubPanel"
-      | "lastChannel"
-      | "githubRepositories"
-      | "openUsage"
-      | "stateFilters"
-    > & {
+    Pick<Prefs, "columns" | "lastChannel" | "githubRepositories" | "openUsage" | "stateFilters"> & {
       open: readonly string[];
     }
   >({
     open: [],
     columns: {},
-    githubPanel: false,
   });
   let resizing = false;
   let read = false;
   const { write, writing } = prefsWriter(host);
   const heard = (prefs: Prefs) => {
     appearance(prefs);
-    // Settings alone writes it, so what is heard is the newest.
-    state.put({ githubPanel: prefs.githubPanel });
     // While the page writes or a drag is on, what is heard of its widths is older than its own, or their echo.
     if (!resizing && !writing()) state.put({ columns: prefs.columns });
     const first = !read;

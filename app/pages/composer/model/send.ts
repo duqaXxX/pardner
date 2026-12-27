@@ -89,7 +89,7 @@ export function plan(context: Context, draft: Draft): Plan {
   const refuse = (notice: string): Plan => ({ is: "refused", notice });
   // The panel's own composer never sends text to the channel's people: it goes to the bot it was addressed to.
   let { label } = draft;
-  if (place.panel && place.thread === undefined) {
+  if (place.panel) {
     if (context.addressed !== undefined && isActiveBot(context.devices, context.addressed))
       label = context.addressed;
     if (label === undefined)

@@ -2,10 +2,11 @@
  * `ChatInbound.panelGithub`, `panelIssue` and the rest of the channel's repository panel: the lists,
  * an item, the issue templates, a new issue and a commit. The change requests and issues are asked
  * of the code host module that recognises the repository's `origin` (`code-host/seam.ts`) and
- * translated here to the chat seam's types; the commits are git's. git and the host's program run
- * only in a repository the agent trusts (`strictVerdictBy`): the one holding the channel's folder,
- * with the program in that folder and never above it, or, for a folder in no repository, one in a
- * direct subfolder of it. Nothing of an issue's text is logged.
+ * translated here to the chat seam's types; the commits are git's, and are all there is of a
+ * repository no module recognises or with no `origin`. git and the host's program run only in a
+ * repository the agent trusts (`strictVerdictBy`): the one holding the channel's folder, with the
+ * program in that folder and never above it, or, for a folder in no repository, one in a direct
+ * subfolder of it. Nothing of an issue's text is logged.
  */
 import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -25,13 +26,15 @@ import {
   answered,
   type CodeHost,
   eitherOf,
+  type HostOrigin,
   type HostRun,
   hostNames,
-  type Place,
-  recognisedBy,
+  originOn,
   stopsEveryRequest,
+  toldWords,
 } from "../../code-host/seam.ts";
 import type { Logger } from "../../log.ts";
+import { unhostedName } from "../../remote-url.ts";
 import { strip } from "../../text.ts";
 import { checksWords, errorCode, errorName, isPositiveInteger } from "../../values.ts";
 import { TIMED_OUT, within } from "../../waiting.ts";
@@ -43,7 +46,7 @@ import { Semaphore } from "../sessions/tasks.ts";
 import * as texts from "../texts.ts";
 import { fill, type Named, named } from "../texts.ts";
 import { type GitRead, RUN_SECONDS, readGit, runGit } from "../turn-end.ts";
-import { ORIGIN_URL } from "../work/git.ts";
+import { originUrl } from "../work/git.ts";
 import { COMMIT_HASH } from "../work/register.ts";
 import { commitDetail, HEAD_BYTES, LIST_BYTES, PATCH_BYTES, type Read } from "./commit-detail.ts";
 import { placeOf } from "./files-panel.ts";
@@ -95,7 +98,7 @@ async function defaultBranch(
  * them (the log has what the branch read left), so that a log that takes too long leaves the
  * branch and `name`, the repository's, in the answer.
  */
-async function readLocal(deps: FlowDeps, repository: Repository, name: string) {
+async function readLocal(deps: FlowDeps, repository: Repository, name: string | null) {
   const clock = deps.clock ?? monotonicClock;
   const failed = (branch: string | null) => ({
     repository: name,
@@ -153,8 +156,15 @@ async function readLocal(deps: FlowDeps, repository: Repository, name: string) {
 
 /** A refusal as the sentences hold it: a text that names the agent or a host is filled by `said`. */
 type Reason = { readonly refusal: string | Named };
-/** A trusted repository and the place on a code host its `origin` names. */
-type Origin = { repository: Repository; host: CodeHost; place: Place };
+/** A trusted repository and what its `origin` is: with no host, git alone is read. */
+type Origin = { repository: Repository } & HostOrigin;
+/** One a code host serves. */
+type Hosted = Extract<Origin, { host: CodeHost }>;
+/** What a request takes of a folder's origin: any repository, or one a code host serves. */
+type Take<T extends Origin> = (origin: Origin | Reason) => T | Reason;
+const anyRepository: Take<Origin> = (origin) => origin;
+const onHost: Take<Hosted> = (origin) =>
+  "refusal" in origin || origin.host !== null ? origin : { refusal: texts.PANEL_NO_REMOTE };
 
 /** What a sentence of the panel that is of no one host takes of them all. */
 const hostWords = (hosts: readonly CodeHost[]) => ({
@@ -164,12 +174,13 @@ const hostWords = (hosts: readonly CodeHost[]) => ({
 });
 
 /**
- * The trusted repository that holds `folder` and the place its `origin` names on the first code
- * host that recognises it, or why not. A repository the agent has not trusted is never run in
+ * The trusted repository that holds `folder` and what its `origin` names, or why none is read. A
+ * repository the agent has not trusted is never run in
  * (design 4, Trust); the host's program is told the repository of `origin`, the one the header and
  * the commits name, never one it would pick by itself (a fork's `upstream`). The panel and the
- * channel's state (`hasHostedRemote`) both read it here, so that the icon shows exactly when the
- * panel would list. `left` is the repository's time, which the root check of a subfolder shares.
+ * channel's state (`repositoryKinds`) both read it here, so that the view shows exactly when the
+ * panel would list. No host is asked over the network. `left` is the repository's time, which the
+ * root check of a subfolder shares.
  */
 async function originOf(
   deps: Pick<FlowDeps, "agent" | "clock" | "hosts">,
@@ -197,10 +208,12 @@ async function originOf(
     return { refusal: texts.PANEL_UNTRUSTED };
   }
   const repository = verdict === null ? null : usable(verdict.trusted);
-  if (repository === null) return { refusal: texts.PANEL_NO_REMOTE };
+  if (repository === null) return { refusal: texts.PANEL_NOT_A_REPOSITORY };
   let url: string | null | typeof TIMED_OUT;
   try {
-    url = await within(clock, left(), (signal) => runGit(repository, ORIGIN_URL, signal));
+    url = await within(clock, left(), (signal) =>
+      originUrl((args) => runGit(repository, args, signal)),
+    );
   } catch (error) {
     log.warning(`could not read the origin: ${errorName(error)}`);
     return { refusal: texts.PANEL_ORIGIN_UNREAD };
@@ -209,9 +222,7 @@ async function originOf(
     log.warning("could not read the origin: timed out");
     return { refusal: texts.PANEL_ORIGIN_UNREAD };
   }
-  if (url === null) return { refusal: texts.PANEL_NO_REMOTE };
-  const recognised = recognisedBy(deps.hosts, url);
-  return recognised === null ? { refusal: texts.PANEL_NO_REMOTE } : { repository, ...recognised };
+  return { repository, ...originOn(deps.hosts, url) };
 }
 
 /**
@@ -291,45 +302,48 @@ const unreadBy = ({ refusal }: Reason): boolean =>
   refusal === texts.PANEL_ORIGIN_UNREAD ||
   refusal === texts.PANEL_ROOT_UNREAD;
 
-type Subfolder = { readonly subfolder: string; readonly origin: Origin };
+type Subfolder<T extends Origin> = { readonly subfolder: string; readonly origin: T };
 
 /**
  * The repositories of the panel among `names`, the candidates of `folder`: those that are a
- * trusted repository whose `origin` a code host recognises, in `names`' order, `GIT_CHAINS` asked
- * at once. When none is, why not: the refusal of the first that says more than "no remote".
- * With `first` it answers as soon as one is found. A name still waiting for its turn by then, or
+ * trusted repository `take` takes, in `names`' order, `GIT_CHAINS` asked at once. When none is, why
+ * not: the refusal of the first that says more than "no remote" or "no repository", else "no remote"
+ * where one has none. `enough` is told of each one as it is
+ * found, and once it answers true so does the walk. A name still waiting for its turn by then, or
  * when `signal` is aborted, is not asked. `failed` is told of each name that could not be read.
  */
-async function subfolderRepositories(
+async function subfolderRepositories<T extends Origin>(
   deps: Pick<FlowDeps, "agent" | "clock" | "hosts">,
   folder: string,
   names: readonly string[],
   log: Logger,
+  take: Take<T>,
   {
-    first = false,
+    enough = () => false,
     signal,
     failed,
-  }: { first?: boolean; signal?: AbortSignal; failed?: () => void } = {},
-): Promise<readonly [Subfolder, ...Subfolder[]] | Reason> {
+  }: { enough?: (found: T) => boolean; signal?: AbortSignal; failed?: () => void } = {},
+): Promise<readonly [Subfolder<T>, ...Subfolder<T>[]] | Reason> {
   const gate = new Semaphore(GIT_CHAINS);
-  const origins: (Origin | Reason)[] = [];
-  let enough = false;
+  const origins: (T | Reason)[] = [];
+  let done = false;
   await new Promise<void>((resolve, reject) => {
     const asked = names.map((name, at) =>
       gate.run(async () => {
-        if (enough || signal?.aborted) return;
-        const origin = await subfolderOrigin(deps, folder, name, log);
+        if (done || signal?.aborted) return;
+        const origin = take(await subfolderOrigin(deps, folder, name, log));
         origins[at] = origin;
-        if ("refusal" in origin && unreadBy(origin)) failed?.();
-        if (first && !("refusal" in origin)) {
-          enough = true;
+        if ("refusal" in origin) {
+          if (unreadBy(origin)) failed?.();
+        } else if (enough(origin)) {
+          done = true;
           resolve();
         }
       }),
     );
     Promise.all(asked).then(() => resolve(), reject);
   });
-  const found: Subfolder[] = [];
+  const found: Subfolder<T>[] = [];
   const reasons: Reason[] = [];
   names.forEach((subfolder, at) => {
     const origin = origins[at];
@@ -339,19 +353,18 @@ async function subfolderRepositories(
   });
   const [head, ...rest] = found;
   if (head !== undefined) return [head, ...rest];
+  const says = (text: string | Named) => reasons.find(({ refusal }) => refusal === text);
   return (
-    reasons.find(({ refusal }) => refusal !== texts.PANEL_NO_REMOTE) ?? {
-      refusal: texts.PANEL_NO_REMOTE,
-    }
+    reasons.find(
+      ({ refusal }) =>
+        refusal !== texts.PANEL_NO_REMOTE && refusal !== texts.PANEL_NOT_A_REPOSITORY,
+    ) ??
+    says(texts.PANEL_NO_REMOTE) ?? { refusal: texts.PANEL_NOT_A_REPOSITORY }
   );
 }
 
 /** A repository the panel of a folder serves; `subfolder` names one that is not the folder's own. */
-export interface PanelRepository {
-  readonly repository: Repository;
-  readonly place: Place;
-  readonly subfolder?: string;
-}
+export type PanelRepository = Origin & { readonly subfolder?: string };
 
 /** What `panelRepositories` found; `unread` when a read failed or took too long, so that one may be missing. */
 export interface PanelFound {
@@ -360,17 +373,17 @@ export interface PanelFound {
 }
 
 /**
- * The repositories the panel serves in `folder`: the one the agent trusts that holds it, whose
- * `origin` a code host recognises, else, for a folder in no repository, those of its direct
- * subfolders, with `first` the one found first. None for any refusal, for subfolders that gave none
- * in `RUN_SECONDS` and for an error, which it logs by its class alone, through the caller's `log`. It
- * never runs a host's program, and it never throws.
+ * The repositories the panel serves in `folder`: the one the agent trusts that holds it, else, for
+ * a folder in no repository, those of its direct subfolders, `enough` ending the walk as
+ * `subfolderRepositories` says. None for any refusal, for subfolders not all read in `RUN_SECONDS`
+ * and for an error, which it logs by its class alone, through the caller's `log`. It never runs a
+ * host's program, and it never throws.
  */
 export async function panelRepositories(
   deps: Pick<FlowDeps, "agent" | "clock" | "hosts">,
   folder: string,
   log: Logger,
-  { first = false }: { first?: boolean } = {},
+  enough: (found: Origin) => boolean = () => false,
 ): Promise<PanelFound> {
   let unread = false;
   const failed = () => {
@@ -378,37 +391,49 @@ export async function panelRepositories(
   };
   try {
     const own = await originOf(deps, folder, log);
-    if (!("refusal" in own)) return { repositories: [own], unread };
+    if (!("refusal" in own)) {
+      enough(own);
+      return { repositories: [own], unread };
+    }
     if (unreadBy(own)) failed();
     // One limit for the walk and every subfolder: the channel's state waits for this answer.
     const found = await within(deps.clock ?? monotonicClock, RUN_SECONDS, async (signal) => {
       const names = await candidates(folder, failed);
       if (names.length === 0) return [];
-      const options = { first, signal, failed };
-      const below = await subfolderRepositories(deps, folder, names, log, options);
+      const options = { enough, signal, failed };
+      const below = await subfolderRepositories(deps, folder, names, log, anyRepository, options);
       return "refusal" in below
         ? []
         : below.map(({ subfolder, origin }) => ({ ...origin, subfolder }));
     });
     if (found !== TIMED_OUT) return { repositories: found, unread };
-    log.warning("could not tell whether the folder has a code host remote: timed out");
+    log.warning("could not tell which repositories the folder has: timed out");
   } catch (error) {
-    log.warning(`could not tell whether the folder has a code host remote: ${errorName(error)}`);
+    log.warning(`could not tell which repositories the folder has: ${errorName(error)}`);
   }
   return { repositories: [], unread: true };
 }
 
-/** Whether the panel serves a repository in `folder` (`panelRepositories`), true at the first one found. */
-export async function hasHostedRemote(
+/**
+ * What the channel's state says of the repositories the panel serves in `folder` (code host design
+ * 4.4): whether a code host serves one (`hosted`), and whether one has none (`unhosted`). The walk
+ * of the subfolders ends once both are found; what it had found stands when it takes too long.
+ */
+export async function repositoryKinds(
   deps: Pick<FlowDeps, "agent" | "clock" | "hosts">,
   folder: string,
   log: Logger,
-): Promise<boolean> {
-  return (await panelRepositories(deps, folder, log, { first: true })).repositories.length > 0;
+): Promise<{ readonly hosted: boolean; readonly unhosted: boolean }> {
+  const kinds = { hosted: false, unhosted: false };
+  await panelRepositories(deps, folder, log, ({ host }) => {
+    kinds[host === null ? "unhosted" : "hosted"] = true;
+    return kinds.hosted && kinds.unhosted;
+  });
+  return { ...kinds };
 }
 
 /** The folder the host's program runs in and the repository a request is about, or the sentence that says why not. */
-type Located = ({ folder: string } & Origin) | Refusal;
+type Located<T extends Origin> = ({ folder: string } & T) | Refusal;
 
 const said = (deps: FlowDeps, { refusal }: Reason): Refusal => ({
   refusal: fill(
@@ -418,8 +443,12 @@ const said = (deps: FlowDeps, { refusal }: Reason): Refusal => ({
 });
 
 /** The repository holding the channel's own folder `folder`, with the program run in that folder. */
-async function ownRepository(deps: FlowDeps, folder: string): Promise<Located> {
-  const origin = await originOf(deps, folder, logger);
+async function ownRepository<T extends Origin>(
+  deps: FlowDeps,
+  folder: string,
+  take: Take<T>,
+): Promise<Located<T>> {
+  const origin = take(await originOf(deps, folder, logger));
   return "refusal" in origin ? said(deps, origin) : { folder, ...origin };
 }
 
@@ -450,19 +479,25 @@ async function channelFolder(
  * subfolders, `about.repository` names one of the walk's candidates and that one alone is looked at;
  * anywhere else it names nothing and is refused. No path is built from the request's string.
  */
-async function located(deps: FlowDeps, about: PanelAbout): Promise<Located> {
+async function located<T extends Origin>(
+  deps: FlowDeps,
+  about: PanelAbout,
+  take: Take<T>,
+): Promise<Located<T>> {
   const place = await channelFolder(deps, about);
   if ("refusal" in place) return place;
   const { names } = place;
   if (about.repository === undefined) {
-    if (names.length === 0) return ownRepository(deps, place.folder);
+    if (names.length === 0) return ownRepository(deps, place.folder, take);
     // Naming one would help only where one counts; otherwise the answer is why none does.
-    const found = await subfolderRepositories(deps, place.folder, names, logger, { first: true });
+    const found = await subfolderRepositories(deps, place.folder, names, logger, take, {
+      enough: () => true,
+    });
     return said(deps, "refusal" in found ? found : { refusal: texts.PANEL_NO_REPOSITORY_NAMED });
   }
   const name = names.find((candidate) => candidate === about.repository);
   if (name === undefined) return said(deps, { refusal: texts.PANEL_REPOSITORY_GONE });
-  const origin = await subfolderOrigin(deps, place.folder, name, logger);
+  const origin = take(await subfolderOrigin(deps, place.folder, name, logger));
   // The program runs in the root that was checked against the entry, whatever the entry is by now.
   return "refusal" in origin ? said(deps, origin) : { folder: origin.repository.root, ...origin };
 }
@@ -470,8 +505,8 @@ async function located(deps: FlowDeps, about: PanelAbout): Promise<Located> {
 /**
  * What the lists are of: `located` for the channel's own repository, whatever `about.repository`
  * says (a pick kept from before a rebind), and in a folder whose repositories are in its subfolders
- * the one named, or the first when none of them has that name. `subfolders` is what the answer says
- * of the latter.
+ * the one named, or when none of them has that name the first a code host serves, else the first.
+ * `subfolders` is what the answer says of the latter.
  */
 async function locatedLists(
   deps: FlowDeps,
@@ -482,10 +517,13 @@ async function locatedLists(
   const place = await channelFolder(deps, about);
   if ("refusal" in place) return place;
   const { names } = place;
-  if (names.length === 0) return ownRepository(deps, place.folder);
-  const found = await subfolderRepositories(deps, place.folder, names, logger);
+  if (names.length === 0) return ownRepository(deps, place.folder, anyRepository);
+  const found = await subfolderRepositories(deps, place.folder, names, logger, anyRepository);
   if ("refusal" in found) return said(deps, found);
-  const chosen = found.find(({ subfolder }) => subfolder === about.repository) ?? found[0];
+  const chosen =
+    found.find(({ subfolder }) => subfolder === about.repository) ??
+    found.find(({ origin }) => origin.host !== null) ??
+    found[0];
   return {
     folder: chosen.origin.repository.root,
     ...chosen.origin,
@@ -504,10 +542,24 @@ const runIn = (deps: FlowDeps, folder: string): HostRun => ({
 });
 
 /** Why a request about issues cannot be served by this repository; null when it has them. */
-async function withoutIssues({ host, place }: Origin, run: HostRun): Promise<Refusal | null> {
+async function withoutIssues({ host, place }: Hosted, run: HostRun): Promise<Refusal | null> {
   const offers = await host.capabilities(place, run);
   if ("failed" in offers) return { refusal: offers.sentence };
   return offers.ok.issues ? null : { refusal: texts.PANEL_NO_ISSUES };
+}
+
+/** The error of the commits that could not be read; none when they were. */
+const commitErrors = ({ commits }: Awaited<ReturnType<typeof readLocal>>) =>
+  "error" in commits ? [{ source: "commits" as const, message: commits.error }] : [];
+
+/** What the answer holds of git, for any repository: the name, the default branch, when it was read and the commits. */
+function ofGit(deps: FlowDeps, local: Awaited<ReturnType<typeof readLocal>>) {
+  return {
+    repository: local.repository,
+    defaultBranch: local.branch,
+    readAt: Math.floor(deps.now() * 1000),
+    commits: "rows" in local.commits ? local.commits.rows : [],
+  };
 }
 
 /** `ChatInbound.panelGithub`: the open pull requests, the open and the closed issues and the latest commits of the channel's repository, or of one in a subfolder of its folder. */
@@ -515,6 +567,19 @@ export function panelGithub(deps: FlowDeps) {
   return async (about: PanelAbout): Promise<GithubPanel | Refusal> => {
     const found = await locatedLists(deps, about);
     if ("refusal" in found) return found;
+    if (found.host === null) {
+      const { place } = found;
+      const name = place === null ? null : unhostedName(place.host, place.path);
+      const local = await readLocal(deps, found.repository, name);
+      return {
+        ...ofGit(deps, local),
+        prs: [],
+        issues: [],
+        errors: commitErrors(local),
+        host: null,
+        ...found.subfolders,
+      };
+    }
     const { folder, repository, host, place } = found;
     const run = runIn(deps, folder);
     const [offers, { changes, issues, closed }, local] = await Promise.all([
@@ -552,11 +617,9 @@ export function panelGithub(deps: FlowDeps) {
       failed("issues", "failed" in issues ? issues.sentence : issues.ok.failed);
       failed("closed", "failed" in closed ? closed.sentence : undefined);
     }
-    failed("commits", "error" in local.commits ? local.commits.error : undefined);
+    errors.push(...commitErrors(local));
     return {
-      repository: local.repository,
-      defaultBranch: local.branch,
-      readAt: Math.floor(deps.now() * 1000),
+      ...ofGit(deps, local),
       prs:
         "ok" in changes
           ? changes.ok.map((row) => ({
@@ -570,8 +633,12 @@ export function panelGithub(deps: FlowDeps) {
       ...(open?.total !== undefined && open.failed === undefined && { openIssues: open.total }),
       // Present when the search answered, empty or not: an app reads its absence with no error as a bot that reads none.
       ...(done !== undefined && { closedIssues: done }),
-      commits: "rows" in local.commits ? local.commits.rows : [],
       errors,
+      host: {
+        ...toldWords(host.words),
+        // What it offers that could not be read may be there: its sentence stands on the Issues tab.
+        issues: hasIssues || "failed" in offers,
+      },
       ...found.subfolders,
     };
   };
@@ -629,7 +696,7 @@ const finished = (read: GitRead | null): Read | null =>
 export function panelCommit(deps: FlowDeps) {
   return async (about: PanelAbout, sha: string): Promise<GithubCommitDetail | Refusal> => {
     if (!COMMIT_HASH.test(sha)) return { refusal: texts.COMMIT_NOT_A_COMMIT };
-    const found = await located(deps, about);
+    const found = await located(deps, about, anyRepository);
     if ("refusal" in found) return found;
     const { repository } = found;
     const revision = `${sha}^{commit}`;
@@ -691,7 +758,7 @@ export function panelGithubItem(deps: FlowDeps) {
     if ((item !== "issue" && item !== "pull") || !isPositiveInteger(number)) {
       return said(deps, { refusal: texts.PANEL_ITEM_NOT_AN_ITEM });
     }
-    const found = await located(deps, about);
+    const found = await located(deps, about, onHost);
     if ("refusal" in found) return found;
     const { folder, host, place } = found;
     const run = runIn(deps, folder);
@@ -732,7 +799,7 @@ function openedBy(by: string | undefined): string {
  */
 export function panelIssueTemplates(deps: FlowDeps) {
   return async (about: PanelAbout): Promise<IssueTemplates | Refusal> => {
-    const found = await located(deps, about);
+    const found = await located(deps, about, onHost);
     if ("refusal" in found) return found;
     const run = runIn(deps, found.folder);
     const none = await withoutIssues(found, run);
@@ -768,7 +835,7 @@ export function panelIssue(deps: FlowDeps) {
     if (template === undefined && answered(answers)) {
       return { refusal: texts.ISSUE_ANSWERS_MISMATCH };
     }
-    const found = await located(deps, about);
+    const found = await located(deps, about, onHost);
     if ("refusal" in found) return found;
     if (length > found.host.titleLimit) return badTitle(found.host.titleLimit);
     const run = runIn(deps, found.folder);

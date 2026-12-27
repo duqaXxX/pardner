@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { gitView } from "../../../app/pages/panels/git/content.ts";
 import { CARD_CACHE, createCardReader } from "../../../app/pages/panels/github/card-reader.ts";
 import {
   COMMIT_WORDS,
@@ -20,9 +21,11 @@ import {
   showsCommitter,
   summaryWords,
 } from "../../../app/pages/panels/github/commit.ts";
+import { itemAddress } from "../../../app/pages/panels/github/item.ts";
 import type { GithubCommit, GithubList } from "../../../app/pages/panels/github/list.ts";
 import { createGithubModel } from "../../../app/pages/panels/github/model.ts";
 import { diffLine, gitLine } from "../../../app/pages/shared/rows/diff.ts";
+import type { DoneRepository } from "../../../src/protocol/work-done.ts";
 import { answerFile, BOT, exchangeRig, fileBytes, PLACE, SHOWN, until } from "./rig.ts";
 
 const bytes = (value: unknown) =>
@@ -229,6 +232,13 @@ test("a commit's page is built from a well formed repository and a hash alone", 
 
 // MARK: the card
 
+test("a commit of a repository no code host knows has no page", (t) => {
+  const { card } = rig(t);
+  const shown = { ...list(1), host: null };
+  card.open(shown.commits[0] as GithubCommit, shown, PLACE);
+  assert.equal(card.get()?.page, undefined);
+});
+
 function rig(t: TestContext, panels?: string[]) {
   const r = exchangeRig(t);
   if (panels) r.profile(panels);
@@ -262,16 +272,69 @@ async function answer({ r, card }: Rig, n: number, value: unknown): Promise<void
     files: [answerFile(0xb1 + n, "commit.json")],
   });
   await until(
-    () => r.calls("fetchFile").length > reads && card.note(true)?.is !== "waiting",
+    () => r.calls("fetchFile").length > reads && card.note()?.is !== "waiting",
     `the answer ${n}`,
   );
 }
 
-const note = ({ card }: Rig, on = true) => card.note(on);
+const note = ({ card }: Rig) => card.note();
 const shownSha = ({ card }: Rig) => card.detail()?.sha;
 const position = ({ card }: Rig) => `${(card.get()?.index ?? -1) + 1} of ${card.get()?.count}`;
 const folds = ({ card }: Rig, count: number) =>
   Array.from({ length: count }, (_, at) => card.isOpen(at));
+
+/** The repository of a thread's `done` on github.com. */
+const DEMO: DoneRepository = { name: "o/demo", domain: "github.com", commits: [], items: [] };
+
+test("a card opened from a thread's Git view builds no github.com address for a repository elsewhere", (t) => {
+  const forge = { name: "Forge", change: "merge request", sign: "!" };
+  for (const [what, elsewhere] of [
+    ["another code host", { domain: "forge.example", host: forge }],
+    ["a host no module knows", { domain: "git.example.com" }],
+    [
+      "GitHub's words for another domain",
+      { domain: "github.example.com", host: { ...forge, name: "GitHub", sign: "#" } },
+    ],
+    ["no origin", {}],
+  ] as const) {
+    const { model, card } = rig(t);
+    const repository = { name: "o/demo", commits: [], items: [], ...elsewhere };
+    model.openLoneCommit({ sha: hash(1), time: 0 }, repository, PLACE);
+    assert.equal(card.get()?.page, undefined, what);
+    model.openLoneItem({ is: "pull", number: 4 }, repository, PLACE);
+    const shot = model.item.get();
+    assert.ok(shot);
+    assert.equal(shot.repository, "o/demo", `${what}: a reference of it is still known`);
+    assert.equal(itemAddress(shot, undefined), undefined, what);
+    assert.equal(shot.host?.sign, elsewhere.domain === "forge.example" ? "!" : undefined, what);
+    // A reference of it opens alone too, and its card is of the same repository.
+    model.item.openReference({ is: "issue", number: 5 });
+    assert.equal(itemAddress(model.item.get() ?? shot, undefined), undefined, what);
+    model.item.close();
+    card.close();
+  }
+});
+
+test("a commit on gitlab.com pressed in a thread's Git view has no address on github.com", (t) => {
+  // As the bot tells a repository on no known code host that the channel's view serves.
+  const told: DoneRepository = {
+    name: "alice/demo",
+    domain: "gitlab.com",
+    panel: true,
+    commits: [{ sha: hash(1), time: 0 }],
+    items: [],
+  };
+  const done = { commits: 1, items: 0, issues: 0, repositories: [told] };
+  const section = gitView(done, true, Date.now()).sections[0];
+  const row = section?.commits[0]?.rows[0];
+  assert.ok(section && row);
+  assert.deepEqual(row.opens, { is: "card" });
+  const { model, card } = rig(t);
+  t.after(() => card.close());
+  model.openLoneCommit(row.commit, section.repository, PLACE);
+  assert.ok(card.get());
+  assert.equal(card.get()?.page, undefined);
+});
 
 test("a commit a thread's Git view names opens alone: no list, no author, and one card of the two stands", async (t) => {
   const made = rig(t);
@@ -279,7 +342,7 @@ test("a commit a thread's Git view names opens alone: no list, no author, and on
   t.after(() => card.close());
   const time = Date.parse("2026-12-04T10:00:00Z");
   const open = () =>
-    model.openLoneCommit({ sha: hash(1), subject: "Add a retry", time }, "o/demo", PLACE);
+    model.openLoneCommit({ sha: hash(1), subject: "Add a retry", time }, DEMO, PLACE);
   open();
   assert.deepEqual(card.get(), {
     place: PLACE,
@@ -297,7 +360,7 @@ test("a commit a thread's Git view names opens alone: no list, no author, and on
   await asked(made, 0, 1);
   await answer(made, 0, detail(1));
   assert.equal(shownSha(made), hash(1));
-  model.openLoneItem({ is: "issue", number: 4 }, "o/demo", PLACE);
+  model.openLoneItem({ is: "issue", number: 4 }, DEMO, PLACE);
   assert.equal(card.get(), undefined);
   open();
   assert.equal(model.item.get(), undefined);
@@ -348,7 +411,7 @@ test("the answer fills the card, and the request and the bot's messages are dele
   const made = opened(t);
   await answer(made, 0, detail(0));
   assert.deepEqual(made.card.detail(), detail(0));
-  assert.equal(made.card.note(true), undefined);
+  assert.equal(made.card.note(), undefined);
   await until(() => made.r.deleted().has(made.r.ref(0).name), "deleted");
 });
 
@@ -363,7 +426,7 @@ test("an answer of another hash fills nothing, and is kept under its own", async
   });
   made.card.move(1);
   assert.equal(shownSha(made), hash(1), "one of the card's commits was kept");
-  assert.equal(made.card.note(true), undefined);
+  assert.equal(made.card.note(), undefined);
   assert.equal(made.r.sent.length, 1, "and it asks nothing");
 });
 
@@ -399,7 +462,7 @@ test("a commit already read is shown at once and asks nothing, and the wait left
   await asked(made, 1, 1);
   card.move(-1);
   assert.equal(shownSha(made), hash(0));
-  assert.equal(card.note(true), undefined, "the commit is shown, not a wait");
+  assert.equal(card.note(), undefined, "the commit is shown, not a wait");
   await r.echo(1);
   await until(() => r.deleted().has(r.ref(1).name), "the given up request is deleted");
   assert.equal(r.sent.length, 2);
@@ -441,7 +504,7 @@ test("a commit the list does not hold opens nothing", (t) => {
   const { r, card } = rig(t);
   card.open(entry(7), list(3), PLACE);
   assert.equal(card.get(), undefined);
-  assert.equal(card.note(true), undefined);
+  assert.equal(card.note(), undefined);
   assert.equal(r.sent.length, 0);
 });
 
@@ -476,44 +539,13 @@ test("a bot without commit is asked nothing and the card says to update it", (t)
   assert.equal(note(made), undefined);
 });
 
-test("with the setting off a move says so, nothing is sent, and turned on it can read again", async (t) => {
-  const r = exchangeRig(t);
-  const model = createGithubModel(r.exchange);
-  const card = model.commit;
-  const shown = list(3);
-  card.open(shown.commits[0] as GithubCommit, shown, PLACE);
-  await r.requests(1);
-  r.githubPanel = false;
-  card.move(1);
-  assert.deepEqual(card.note(false), { is: "off" });
-  assert.equal(r.sent.length, 1, "nothing was sent for the commit shown");
-  await r.echo(0);
-  await until(
-    () => r.calls("deleteMessages").length > 0,
-    "the request of the commit left is given up",
-  );
-  r.githubPanel = true;
-  assert.deepEqual(card.note(true), {
-    is: "sentence",
-    words: "The request could not be sent. Read again.",
-    again: true,
-  });
-  card.readAgain();
-  assert.deepEqual(card.note(true), { is: "waiting" });
-  await r.requests(2);
-  assert.equal(
-    COMMIT_WORDS.off,
-    "The GitHub panel is turned off in Settings. Turn it on to read a commit.",
-  );
-});
-
 test("a refusal is the bot's words with no Read again; a restart offers it", async (t) => {
   const made = opened(t);
   const { r, card } = made;
   await asked(made, 0, 0);
   await r.echo(0);
   r.reply(0, { content: { markdown: "git could not find this commit.", panel: "commit" } });
-  await until(() => card.note(true)?.is === "sentence", "refused");
+  await until(() => card.note()?.is === "sentence", "refused");
   assert.deepEqual(note(made), {
     is: "sentence",
     words: "git could not find this commit.",
@@ -523,7 +555,7 @@ test("a refusal is the bot's words with no Read again; a restart offers it", asy
   await asked(made, 1, 1);
   await r.echo(1);
   r.reply(1, { kind: 6, content: { reason: "restart" } });
-  await until(() => card.note(true)?.is === "sentence", "cut");
+  await until(() => card.note()?.is === "sentence", "cut");
   assert.deepEqual(note(made), {
     is: "sentence",
     words: "Mini restarted before it answered. Read again.",
@@ -534,7 +566,7 @@ test("a refusal is the bot's words with no Read again; a restart offers it", asy
   assert.deepEqual(note(made), { is: "waiting" });
   await r.echo(2);
   r.reply(2, { kind: 7, content: {} });
-  await until(() => card.note(true)?.is === "sentence", "not read");
+  await until(() => card.note()?.is === "sentence", "not read");
   assert.deepEqual(note(made), {
     is: "sentence",
     words: "Mini could not read the request. Read again.",
@@ -563,7 +595,7 @@ test("closing drops what was read and the request that waits", async (t) => {
   card.close();
   assert.equal(card.get(), undefined);
   assert.equal(card.detail(), undefined);
-  assert.equal(card.note(true), undefined);
+  assert.equal(card.note(), undefined);
   assert.ok(told > 0);
   await r.echo(1);
   await until(() => r.deleted().has(r.ref(1).name), "the request is deleted");
@@ -594,9 +626,9 @@ test("another channel or bot of the panel closes the card; another thread does n
   const made = rig(t);
   const { model, card } = made;
   const shown = list(3);
-  model.follow(PLACE, undefined);
+  model.follow(PLACE);
   card.open(shown.commits[0] as GithubCommit, shown, PLACE);
-  model.follow(PLACE, "ab12", { reload: true });
+  model.follow(PLACE, { reload: true });
   assert.ok(card.get(), "the same place");
   made.r.devices();
   model.follow({ ...PLACE, bot: BOT.replaceAll("03", "07") }, undefined);

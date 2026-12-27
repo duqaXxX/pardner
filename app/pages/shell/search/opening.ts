@@ -56,7 +56,7 @@ export interface OpeningDeps {
   rows(channel: Hex): readonly Drawn[];
   /** Where the channel's pages with `Done` stand: every message at or above it is held. None before its first page. */
   floor(channel: Hex): number | undefined;
-  /** The channel the centre column shows: none on the board or with nothing chosen. */
+  /** The channel the centre column shows: none on an overview or with nothing chosen. */
   shown(): Hex | undefined;
   /** Whether no result was opened after `opening` (`ResultsStore.isLatest`). */
   isLatest(opening: Opening): boolean;

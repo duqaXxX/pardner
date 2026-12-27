@@ -37,6 +37,9 @@ import { ThreadList, type ThreadListProps } from "./list.tsx";
 import type { NoteSources } from "./note.tsx";
 import "./panel.css";
 
+/** What stands in the replies' place: an agent, which has no composer under it, or the thread's Git view, which has one. */
+export type Away = "agent" | "git";
+
 /** The thread the window has open, head to composer; `onClose` is the head's close button. */
 export function ThreadPanel({
   menus,
@@ -115,8 +118,8 @@ export function ThreadPanel({
   live?: boolean;
   /** Raised by each opening of a thread, with a row to show or without: a shown agent or the Git view then returns to it. */
   opened?: number;
-  /** Told while an agent or the Git view is shown, and the thread's replies are so not on screen. */
-  onAway?: ((away: boolean) => void) | undefined;
+  /** Told which of the two is shown, while the thread's replies are so not on screen. */
+  onAway?: ((away: Away | undefined) => void) | undefined;
   /** The thread's composer: a send from it goes back from the Git view to the conversation. */
   sends?: Pick<Controller, "get" | "subscribe"> | undefined;
   /** The cards a row of the Git view opens: the main window's column alone has them. */
@@ -162,11 +165,11 @@ export function ThreadPanel({
     for (const open of body.current?.querySelectorAll<HTMLElement>(":popover-open") ?? [])
       open.hidePopover();
   }, [covered]);
-  const away = shown || git;
+  const away: Away | undefined = shown ? "agent" : git ? "git" : undefined;
   useLayoutEffect(() => {
     if (!away) return;
-    onAway?.(true);
-    return () => onAway?.(false);
+    onAway?.(away);
+    return () => onAway?.(undefined);
   }, [away, onAway]);
   // The rows are memoised: one function for the panel's life, which closes the search that would stand where the agent does.
   const searching = useRef(search);
@@ -274,7 +277,7 @@ export function ThreadPanel({
           menus={menus}
           reveal={reveal}
           target={target}
-          kept={search?.list !== undefined || away}
+          kept={search?.list !== undefined || away !== undefined}
           onOpenAgent={agents ? openAgent : undefined}
         />
         {!shown && (

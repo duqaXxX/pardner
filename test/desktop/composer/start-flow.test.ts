@@ -21,6 +21,7 @@ const THREAD = { channel: ID, thread: `${BOT}${"01".repeat(16)}` };
 const COMPOSER: Sender = { id: 2, kind: "composer", binding: null };
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
 const CHOICE: StartChoice = { model: "opus", effort: "high", mode: "plan" };
+const ITEM = { is: "path", path: "/w/a.ts" } as const;
 
 type Answer = Results["window:open"];
 type Written = Extract<Outgoing, { is: "text" | "prompt" }>;
@@ -100,6 +101,62 @@ test("the ask opens the message window of the place's channel and bot, and answe
 
 test("a place with a thread is refused: a thread's message opens no thread", async () => {
   await assert.rejects(ask(rig(), THREAD), /refused: composer:start/);
+});
+
+/** A thread's draft with a text and an item ticked from a list of `BOT`'s. */
+function ticked(drafts: Drafts, text = "fix it") {
+  drafts.tick(MAIN, { place: THREAD, source: { bot: BOT }, item: ITEM, on: true });
+  typed(drafts, THREAD, text);
+}
+
+test("a thread's composer that asks for a new thread has the window send its draft as a prompt to the ticked items' bot", async () => {
+  const r = rig();
+  ticked(r.drafts);
+  assert.deepEqual(await r.starts.ask(COMPOSER, { place: THREAD, bot: BOT, newThread: true }), {
+    is: "opened",
+  });
+  assert.deepEqual(r.opened, [{ kind: "form", form: { is: "start", channel: ID, bot: BOT } }]);
+  assert.deepEqual(r.starts.send(r.form(), { choice: CHOICE }), { is: "sent" });
+  await turn();
+  const [message] = r.sent as Extract<Written, { is: "prompt" }>[];
+  assert.deepEqual(
+    [message?.is, message?.bot, message?.thread, message?.text, message?.start],
+    ["prompt", BOT, undefined, "fix it\n\nFiles: /w/a.ts", CHOICE],
+  );
+  const state = stateOf(r.drafts, THREAD);
+  assert.deepEqual([state.text, state.refs, state.held], ["", undefined, undefined]);
+  assert.deepEqual(
+    state.entries.map((entry) => [entry.label, entry.elsewhere]),
+    [[BOT, true]],
+  );
+});
+
+test("a thread's draft whose items were unticked under the open window sends nothing", async () => {
+  const r = rig();
+  ticked(r.drafts);
+  await r.starts.ask(COMPOSER, { place: THREAD, bot: BOT, newThread: true });
+  r.drafts.tick(MAIN, { place: THREAD, source: { bot: BOT }, item: ITEM, on: false });
+  assert.deepEqual(
+    r.starts.send(r.form(), {}),
+    { is: "no-items" },
+    "a thread's draft names no one",
+  );
+  // Another bot's items in their place are none of this bot's either.
+  r.drafts.tick(MAIN, { place: THREAD, source: { bot: OTHER }, item: ITEM, on: true });
+  assert.deepEqual(r.starts.send(r.form(), {}), { is: "no-items" });
+  assert.equal(r.sent.length, 0);
+});
+
+test("a thread's message the send's check refuses at the window goes back to the thread's draft with no mention", async () => {
+  const r = rig();
+  ticked(r.drafts);
+  await r.starts.ask(COMPOSER, { place: THREAD, bot: BOT, newThread: true });
+  assert.deepEqual(
+    r.starts.send(r.form(), { choice: { ...CHOICE, model: "x".repeat(MAX_CONTENT) } }).is,
+    "refused",
+  );
+  const state = stateOf(r.drafts, THREAD);
+  assert.deepEqual([state.text, state.label], ["fix it", undefined]);
 });
 
 test("the ask of the open window of this channel and bot raises it, and the window then sends the draft of the composer that asked last", async () => {

@@ -5,6 +5,7 @@
 import type { ArgOf } from "../../../host-interface.ts";
 import { readNoteId, requestNoteId } from "../../../note-id.ts";
 import { chipOf, detailWords, requestDetail } from "../../requests/board/rows.ts";
+import { boundFolder } from "../../shared/reading/channel.ts";
 import { ownerRequest } from "../../shared/reading/derived.ts";
 import type { Message } from "../../shared/reading/message.ts";
 import { busy, channelName, elapsed, shownBot, shownTitle } from "../../shared/reading/naming.ts";
@@ -47,8 +48,7 @@ export function requestNote(
   request: Message,
 ): Note {
   const owner = ownerRequest(request);
-  const bound = reading.channels.get(place.channel)?.bound;
-  const folder = thread.bot === undefined ? undefined : bound?.get(thread.bot)?.bind.folder;
+  const folder = boundFolder(reading.channels.get(place.channel), thread.bot);
   const asked = request.body.is === "request" ? request.body.title : "";
   const detail = owner && requestDetail(owner, folder, asked);
   const buttons = buttonsOf(owner);

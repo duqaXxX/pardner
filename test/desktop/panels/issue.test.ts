@@ -56,23 +56,17 @@ const SERVES_NO_TEMPLATES = SERVED.filter((word) => word !== "issue-templates");
 /** The channel the fixture's requests are about. */
 const ABOUT = { channel: "ab".repeat(32), bot: BOT };
 
-function formRig(t: TestContext, options: { person?: string; githubPanel?: boolean } = {}) {
-  const r = exchangeRig(t, options);
-  let githubPanel = options.githubPanel ?? true;
+function formRig(t: TestContext, options: { person?: string } = {}) {
+  const r = exchangeRig(t);
   const make = () =>
     createIssueForm({
       exchange: r.exchange,
       place: ABOUT,
       person: () => options.person,
-      githubPanel: () => githubPanel,
     });
   return {
     r,
     make,
-    set githubPanel(value: boolean) {
-      githubPanel = value;
-      r.githubPanel = value;
-    },
   };
 }
 
@@ -352,15 +346,11 @@ test("a text past what one message holds is refused before anything is sent, wit
   await r.requests(1);
 });
 
-test("the setting turned off, or a bot that no longer serves GitHub, stops Create with its sentence and nothing sent", async (t) => {
+test("a bot that no longer serves GitHub stops Create with its sentence and nothing sent", async (t) => {
   const rig = formRig(t);
   rig.r.profile(SERVES_NO_TEMPLATES);
   const form = rig.make();
   ready(form, "Idea");
-  rig.githubPanel = false;
-  form.create();
-  assert.deepEqual(form.get().phase, { is: "refused", sentence: ISSUE_WORDS.off });
-  rig.githubPanel = true;
   rig.r.profile(["files"]);
   form.create();
   assert.deepEqual(form.get().phase, { is: "refused", sentence: ISSUE_WORDS.update });
@@ -393,13 +383,14 @@ function mainRig(t: TestContext) {
     github,
   });
   t.after(opener.stop);
-  github.list.use(PLACE);
+  github.all.of(PLACE.channel).use(PLACE);
   return { r, github, opener };
 }
 
 /** An issue request of `sender` in the Panels channel, as the New issue window writes it, and the bot's answer with its file. */
-function issueRequest(r: ExchangeRig, sender: string, name: string) {
-  const prompt = r.view(sender, name, 2, PANELS, recorded("a blank issue").request, {
+function issueRequest(r: ExchangeRig, sender: string, name: string, channel = PLACE.channel) {
+  const request = { ...JSON.parse(recorded("a blank issue").request), about: { channel } };
+  const prompt = r.view(sender, name, 2, PANELS, JSON.stringify(request), {
     to: fromHex(BOT),
   });
   const re = { device: fromHex(sender), name: fromHex(name) };
@@ -427,8 +418,8 @@ const githubAsks = (r: ExchangeRig) => r.sent.filter((one) => one.panel === "git
 
 test("New issue opens the window with the Panels channel, the place and the repository", async (t) => {
   const { r, opener } = mainRig(t);
-  opener.open(PLACE, "alice/demo");
-  opener.open({ ...PLACE, thread: "t" }, "x".repeat(257));
+  opener.open(PLACE, "alice/demo", "GitHub");
+  opener.open({ ...PLACE, thread: "t" }, "x".repeat(257), "x".repeat(257));
   await until(() => r.calls("openWindow").length === 2, "the windows asked");
   assert.deepEqual(r.calls("openWindow"), [
     {
@@ -438,6 +429,7 @@ test("New issue opens the window with the Panels channel, the place and the repo
         bot: BOT,
         about: { channel: PLACE.channel },
         repository: "alice/demo",
+        host: "GitHub",
       },
     },
     // A name longer than the content takes leaves the hint's own words.
@@ -455,18 +447,68 @@ test("New issue opens the window with the Panels channel, the place and the repo
 test("with no Panels channel, New issue opens nothing and the panel says why", async (t) => {
   const { r, github, opener } = mainRig(t);
   r.arrangement(null, false);
-  opener.open(PLACE, undefined);
-  await until(() => github.list.snapshot().sentence !== undefined, "the sentence");
+  opener.open(PLACE, undefined, "Forge");
+  await until(() => github.all.of(PLACE.channel).snapshot().sentence !== undefined, "the sentence");
   assert.equal(
-    github.list.snapshot().sentence,
+    github.all.of(PLACE.channel).snapshot().sentence,
     "Pardner is still reading your channels. Try again in a moment.",
   );
   assert.equal(r.calls("openWindow").length, 0);
 });
 
+/** A channel the view moves to, of a bot with no profile: nothing is asked for it. */
+const ELSEWHERE = { channel: hexOf(9, 32), bot: hexOf(9, 32) };
+
+test("with no Panels channel, the sentence goes to the list of New issue's channel after the view has moved", async (t) => {
+  const { r, github, opener } = mainRig(t);
+  // No bot serves the lists, so that the only sentence is New issue's.
+  r.profile(["files"]);
+  r.arrangement(null, false);
+  opener.open(PLACE, undefined, "Forge");
+  github.follow(ELSEWHERE);
+  const said = (channel: string) => github.all.of(channel).snapshot().sentence;
+  await until(
+    () => (said(PLACE.channel) ?? said(ELSEWHERE.channel)) !== undefined,
+    "the sentence, on either list",
+  );
+  assert.equal(said(ELSEWHERE.channel), undefined, "said on the channel the view moved to");
+  assert.match(said(PLACE.channel) ?? "", /still reading your channels/);
+});
+
+test("an issue's answer reads its channel's list again after the view has moved, and leaves that view's filter", async (t) => {
+  const { r, github, opener } = mainRig(t);
+  github.follow(PLACE);
+  await until(() => githubAsks(r) === 1, "the list asked");
+  opener.open(PLACE, undefined, "Forge");
+  await until(() => r.calls("openWindow").length === 1, "the window asked");
+  github.follow(ELSEWHERE);
+  github.setFilter("closed");
+  const { prompt, answer } = issueRequest(r, MAC, hexOf(0x61, 16));
+  r.deliver(prompt, answer);
+  await until(() => githubAsks(r) === 2, "the list asked again");
+  assert.equal(github.get().filter, "closed");
+});
+
+test("an issue's answer reads only the list of the channel it was asked from", async (t) => {
+  const { r, github, opener } = mainRig(t);
+  // Another channel of the same bot, its New issue window opened too: the answer names one of the two.
+  const second = { channel: hexOf(9, 32), bot: BOT };
+  github.follow(PLACE);
+  github.follow(second);
+  await until(() => githubAsks(r) === 2, "both lists asked");
+  opener.open(PLACE, undefined, "Forge");
+  opener.open(second, undefined, "Forge");
+  await until(() => r.calls("openWindow").length === 2, "the windows asked");
+  const { prompt, answer } = issueRequest(r, MAC, hexOf(0x61, 16), second.channel);
+  r.deliver(prompt, answer);
+  await until(() => githubAsks(r) > 2, "the list asked again");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(githubAsks(r), 3, "a channel the issue was not asked from was read again");
+});
+
 test("the list is read again after an issue's answer, even when its deletion comes right after it, once", async (t) => {
   const { r, opener } = mainRig(t);
-  opener.open(PLACE, undefined);
+  opener.open(PLACE, undefined, "Forge");
   await until(() => r.calls("openWindow").length === 1, "the window asked");
   const { prompt, answer, deletion } = issueRequest(r, MAC, hexOf(0x61, 16));
   r.deliver(prompt);
@@ -493,7 +535,7 @@ test("a restart before the answer reads the list again; another device's issue, 
     () => [...(panels()?.values() ?? [])].some((one) => one.answer.is === "file"),
     "the early answer",
   );
-  opener.open(PLACE, undefined);
+  opener.open(PLACE, undefined, "Forge");
   await until(() => r.calls("openWindow").length === 1, "the window asked");
   const other = issueRequest(r, hexOf(7, 32), hexOf(0x63, 16));
   r.deliver(other.prompt, other.answer);

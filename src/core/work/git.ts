@@ -13,6 +13,22 @@ export type Run = (args: readonly string[]) => Promise<string | null>;
 /** Reads the URL `origin` names, `url.<base>.insteadOf` applied as git does when it connects. */
 export const ORIGIN_URL: readonly string[] = ["remote", "get-url", "origin"];
 
+/** `origin` could not be read, which is no sign that there is none. */
+export class OriginUnread extends Error {
+  override name = "OriginUnread";
+}
+
+/** What `origin` names (`ORIGIN_URL`), or null in a repository with none; throws `OriginUnread` when it could not be read. */
+export async function originUrl(run: Run): Promise<string | null> {
+  const url = await run(ORIGIN_URL);
+  if (url !== null) return url;
+  // The repository's own config, by which git takes a remote as its own: `git remote` also
+  // lists an `origin` the global config says something of, in a repository that has none.
+  const keys = await run(["config", "--local", "--includes", "--name-only", "--list"]);
+  if (keys === null || keys.split("\n").includes("remote.origin.url")) throw new OriginUnread();
+  return null;
+}
+
 /**
  * The branch checked out in the work tree `run` is on; null with `HEAD` detached, or no answer. The
  * Files panel asks `rev-parse` instead, which names no branch before the first commit.

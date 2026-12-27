@@ -5,6 +5,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createBotCards } from "../bot-card/model.ts";
 import type { Agents } from "../panels/agent/view.tsx";
+import { flagsGithub } from "../panels/column/side.ts";
 import { mainExchange } from "../panels/exchange/exchange.ts";
 import { createFilesModel } from "../panels/files/model.ts";
 import { createGithubModel } from "../panels/github/model.ts";
@@ -20,17 +21,21 @@ import { createUsageRefresh } from "../usage/model.ts";
 import type { createOpenSent } from "./open-sent.ts";
 import type { LinkState, Shell } from "./state.ts";
 
-/** Whether this Mac is paired, the board's flag, and the deletion model and panels' parts of the pairing; it runs no effect. */
+/** A page of the window that takes the conversation's place: the sessions board, or `Repositories`. */
+export type Overview = "sessions" | "repositories";
+
+/** Whether this Mac is paired, the overview up, and the deletion model and panels' parts of the pairing; it runs no effect. */
 export function usePairingScope(shell: Shell, link: LinkState) {
-  const { host, layout, pages, reading } = shell;
+  const { host, pages, reading } = shell;
   // The one deletion model of a pairing: a question or a failure of one is never shown in the next.
   const newDeletions = () => createDeletions({ host, loadThread: (pages as History).loadThread });
   const [deletions, setDeletions] = useState(newDeletions);
   // The panels' requests and the file viewer of a pairing: what they hold goes with it.
   const newPanels = () => {
-    const githubPanel = () => layout.get().githubPanel;
-    const exchange = mainExchange({ host, reading, link: shell.link, githubPanel });
-    const github = createGithubModel(exchange);
+    const exchange = mainExchange({ host, reading, link: shell.link });
+    const github = createGithubModel(exchange, ({ channel, bot }) =>
+      flagsGithub(reading.snapshot().reading, channel, bot),
+    );
     // The bots' versions, asked through the same exchange; what is read is told to the main process, for Settings and the notification.
     const updates = createUpdates({
       exchange,
@@ -64,16 +69,16 @@ export function usePairingScope(shell: Shell, link: LinkState) {
   const [panels, setPanels] = useState(newPanels);
   // A link whose process starts again says `starting`: a paired window stays as it is, with its light amber (plan 9).
   const [paired, setPaired] = useState(false);
-  const [onBoard, setOnBoard] = useState(false);
+  const [overview, setOverview] = useState<Overview>();
   if (link.phase.is !== "starting" && paired !== (link.phase.is === "paired")) {
     setPaired(!paired);
     if (paired) {
       setDeletions(newDeletions());
       setPanels(newPanels());
-      setOnBoard(false);
+      setOverview(undefined);
     }
   }
-  return { deletions, panels, paired, onBoard, setOnBoard };
+  return { deletions, panels, paired, overview, setOverview };
 }
 
 /** The panels' parts of one pairing. */

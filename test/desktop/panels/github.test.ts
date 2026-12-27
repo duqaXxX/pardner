@@ -1,5 +1,5 @@
 /**
- * The GitHub panel's rules (P8 plan 4): the bot's blob, the pills and the
+ * The repository view's rules (P8 plan 4): the bot's blob, the pills and the
  * lines of a row, the words, the address a number opens and the page of a repository; and what the
  * panel keeps while it is not drawn over the exchange, with the cases that are not the
  * exchange's own (`exchange.test.ts`) nor a card's. Synthetic content.
@@ -18,6 +18,7 @@ import {
   type GithubList,
   type GithubPull,
   githubDate,
+  hostOf,
   issueFilters,
   issueLine,
   issuePills,
@@ -26,12 +27,18 @@ import {
   pullPills,
   readGithub,
   repositoryPage,
+  webRepository,
 } from "../../../app/pages/panels/github/list.ts";
 import { createGithubModel, keptAt } from "../../../app/pages/panels/github/model.ts";
 import {
-  GITHUB_WORDS,
+  changeNoun,
+  changesTitle,
+  listWords,
   NO_FILTERED,
   named,
+  noChanges,
+  openOn,
+  readOnly,
   showingWords,
 } from "../../../app/pages/panels/github/words.ts";
 import { dateTime } from "../../../app/pages/shared/reading/naming.ts";
@@ -152,6 +159,65 @@ test("bytes that are no list read as none", () => {
   ];
   for (const value of bad) assert.equal(readGithub(bytes(value)), undefined, JSON.stringify(value));
   assert.equal(readGithub(new Uint8Array([0x7b, 0xff, 0x7d])), undefined, "not UTF-8");
+});
+
+const FORGE = { name: "Forge", change: "merge request", sign: "!", issues: false };
+const GITHUB = { name: "GitHub", change: "pull request", sign: "#", issues: true };
+
+const hosted = (more: Record<string, unknown> = {}) => readGithub(bytes(list(more))) as GithubList;
+
+test("a bot of before `host` is read with GitHub's words, and a repository no module knows with none", () => {
+  assert.deepEqual(hostOf(hosted()), GITHUB);
+  assert.equal(hostOf(hosted({ host: null })), null);
+  assert.deepEqual(hostOf(hosted({ host: FORGE })), FORGE);
+  assert.deepEqual(
+    hostOf(hosted({ host: { ...FORGE, later: 1 } })),
+    FORGE,
+    "a field of a later bot is left out",
+  );
+  assert.deepEqual(hostOf(hosted({ host: { ...FORGE, name: "F\u202Eorge", sign: "\u200B!" } })), {
+    ...FORGE,
+    name: "F[U+202E]orge",
+    sign: "[U+200B]!",
+  });
+});
+
+test("a host that is no host's words is no list", () => {
+  for (const host of [
+    "GitHub",
+    7,
+    {},
+    { ...FORGE, name: 1 },
+    { ...FORGE, change: null },
+    { ...FORGE, sign: undefined },
+    { ...FORGE, issues: "no" },
+  ])
+    assert.equal(readGithub(bytes(list({ host }))), undefined, JSON.stringify(host));
+});
+
+test("the panel says the host's words, GitHub's as they were", () => {
+  assert.equal(changesTitle(GITHUB), "Pull requests");
+  assert.equal(noChanges(GITHUB), "No open pull requests.");
+  assert.equal(
+    readOnly(GITHUB),
+    "Pull requests and commits open read-only. Change them on GitHub.",
+  );
+  assert.equal(changesTitle(FORGE), "Merge requests");
+  assert.equal(noChanges(FORGE), "No open merge requests.");
+  assert.equal(readOnly(FORGE), "Merge requests and commits open read-only. Change them on Forge.");
+});
+
+test("a change request's number carries the host's mark, an issue's stays with #", () => {
+  const now = at("2026-12-02T08:05:00Z");
+  assert.match(pullLine(pull(), now, REGION, "!"), /^!18 · opened by ada · /);
+  assert.match(issueLine(issue(), now, REGION), /^#7 · opened by bob · /);
+});
+
+test("a page is built on github.com for GitHub's repositories alone", () => {
+  assert.equal(webRepository(hosted()), "o/demo");
+  assert.equal(webRepository(hosted({ host: GITHUB })), "o/demo");
+  assert.equal(webRepository(hosted({ host: null })), undefined);
+  assert.equal(webRepository(hosted({ host: FORGE })), undefined);
 });
 
 test("the tab lists the open issues, whatever the case of the word", () => {
@@ -405,15 +471,13 @@ test("the bot's machine is read as the bot's name, whatever the name holds", () 
 test("the header's, the issues' end and the failures' words", () => {
   assert.equal(NO_BOT_HERE, "No bot is set up here");
   assert.equal(showingWords(250, 1412), "Showing the 250 newest of 1412 open issues.");
-  assert.equal(GITHUB_WORDS.notSent, "The request could not be sent. Refresh to try again.");
+  const words = listWords(() => "GitHub");
+  assert.equal(words.notSent, "The request could not be sent. Refresh to try again.");
   assert.equal(
-    GITHUB_WORDS.restarted("mini"),
+    words.restarted("mini"),
     "mini restarted before sending the GitHub lists. Refresh to ask again.",
   );
-  assert.equal(
-    GITHUB_WORDS.notRead("mini"),
-    "mini could not read the request. Refresh to ask again.",
-  );
+  assert.equal(words.notRead("mini"), "mini could not read the request. Refresh to ask again.");
 });
 
 // MARK: the issues' filter
@@ -513,12 +577,12 @@ async function read(
     content: { markdown: "", panel: "github" },
     files: [answerFile(0xb1 + n, "github.json")],
   });
-  await until(() => model.list.snapshot().step === "done", `the answer ${n}`);
+  await until(() => model.all.of(PLACE.channel).snapshot().step === "done", `the answer ${n}`);
 }
 
 test("the request is a top level github prompt of the Panels channel, about the channel alone", async (t) => {
   const rig = modelRig(t);
-  rig.model.follow(PLACE, "ab12", { reload: true });
+  rig.model.follow(PLACE, { reload: true });
   await rig.r.requests(1);
   const [request] = rig.r.sent;
   assert.equal(request?.text, "/github");
@@ -526,78 +590,62 @@ test("the request is a top level github prompt of the Panels channel, about the 
   assert.deepEqual(request?.about, { channel: SHOWN });
   assert.equal(request?.thread, undefined);
   await read(rig);
-  assert.deepEqual(rig.model.list.snapshot().value, RECORDED);
+  assert.deepEqual(rig.model.all.of(PLACE.channel).snapshot().value, RECORDED);
 });
 
-test("nothing is asked of a bot that does not serve github, nor with the setting off", (t) => {
+test("nothing is asked of a bot that does not serve github", (t) => {
   const old = modelRig(t);
   old.r.profile(["files"]);
-  old.model.follow(PLACE, undefined, { reload: true });
-  old.model.list.refresh();
-  assert.equal(old.model.list.snapshot().served, false);
-  assert.equal(old.model.list.snapshot().step, "idle");
+  old.model.follow(PLACE, { reload: true });
+  old.model.all.of(PLACE.channel).refresh();
+  assert.equal(old.model.all.of(PLACE.channel).snapshot().served, false);
+  assert.equal(old.model.all.of(PLACE.channel).snapshot().step, "idle");
   assert.equal(old.r.sent.length, 0);
-
-  const off = modelRig(t, { githubPanel: false });
-  off.model.follow(PLACE, undefined, { reload: true });
-  off.model.list.refresh();
-  assert.equal(off.model.list.snapshot().step, "idle");
-});
-
-test("another thread of the channel asks nothing and moves the picker; the owner's pick stays", async (t) => {
-  const { r, model } = modelRig(t);
-  model.follow(PLACE, "ab12");
-  assert.equal(model.get().target, "ab12", "the picker starts on the open thread");
-  model.pick(undefined);
-  model.follow(PLACE, "ab12");
-  assert.equal(model.get().target, undefined);
-  model.follow(PLACE, "cd34");
-  assert.equal(model.get().target, "cd34");
-  model.follow(PLACE, undefined);
-  assert.equal(model.get().target, undefined);
-  await r.requests(1);
 });
 
 test("the panel shown again asks again; another channel or bot forgets the lists and the tab", async (t) => {
   const rig = modelRig(t);
   const { r, model } = rig;
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await read(rig);
   model.setTab("commits");
-  model.follow(PLACE, "ab12", { reload: true });
+  model.follow(PLACE, { reload: true });
   await r.requests(2);
   assert.equal(model.get().tab, "commits");
-  assert.ok(model.list.snapshot().value, "the old list stays while the new one is asked");
-  assert.equal(keptAt(model.get(), PLACE, "ab12"), model.get());
-  assert.equal(keptAt(model.get(), BOB, "ab12").tab, "pulls");
+  assert.ok(
+    model.all.of(PLACE.channel).snapshot().value,
+    "the old list stays while the new one is asked",
+  );
+  assert.equal(keptAt(model.get(), PLACE), model.get());
+  assert.equal(keptAt(model.get(), BOB).tab, "pulls");
   r.devices();
-  model.follow(BOB, undefined);
-  assert.equal(model.list.snapshot().value, undefined);
+  model.follow(BOB);
+  assert.equal(model.all.of(PLACE.channel).snapshot().value, undefined);
   assert.equal(model.get().tab, "pulls");
 });
 
-test("the issues' filter stays over the tabs and a thread, and starts on Open when the panel appears and on another bot", async (t) => {
+test("the issues' filter stays over the tabs, and starts on Open when the panel appears and on another bot", async (t) => {
   const { r, model } = modelRig(t);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await r.requests(1);
   assert.equal(model.get().filter, "open");
   model.setFilter("closed");
   model.setTab("commits");
   model.setTab("issues");
-  model.follow(PLACE, "ab12");
+  model.follow(PLACE);
   assert.equal(model.get().filter, "closed");
-  assert.equal(keptAt(model.get(), BOB, "ab12").filter, "open");
-  model.follow(PLACE, "ab12", { reload: true });
+  assert.equal(keptAt(model.get(), BOB).filter, "open");
+  model.follow(PLACE, { reload: true });
   assert.equal(model.get().filter, "open", "the panel appears again");
   assert.equal(model.get().tab, "issues", "the tab is kept, as before");
   model.setFilter("progress");
-  model.follow(BOB, undefined);
+  model.follow(BOB);
   assert.equal(model.get().filter, "open");
 });
 
 test("after an issue was created the filter is Open, where the new issue is listed; another place's leaves it", async (t) => {
   const { r, model } = modelRig(t);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await r.requests(1);
   model.setFilter("closed");
   model.refreshed(BOB);
@@ -608,17 +656,18 @@ test("after an issue was created the filter is Open, where the new issue is list
 
 test("with no bot nothing is asked", (t) => {
   const { r, model } = modelRig(t);
-  model.follow(undefined, undefined, { reload: true });
-  assert.equal(model.list.snapshot().step, "idle");
+  model.follow(undefined, { reload: true });
+  model.refresh();
+  assert.equal(model.all.of(PLACE.channel).snapshot().step, "idle");
   assert.equal(r.sent.length, 0);
 });
 
 test("a list that cannot be read keeps the old one and says so", async (t) => {
   const rig = modelRig(t);
   const { r, model } = rig;
-  model.follow(PLACE, undefined);
+  model.follow(PLACE);
   await read(rig);
-  model.list.refresh();
+  model.all.of(PLACE.channel).refresh();
   await r.requests(2);
   await r.echo(1);
   r.answers.fetch = [fileBytes("not json")];
@@ -626,9 +675,12 @@ test("a list that cannot be read keeps the old one and says so", async (t) => {
     content: { markdown: "", panel: "github" },
     files: [answerFile(0xc2, "github.json")],
   });
-  await until(() => model.list.snapshot().step === "failed", "unreadable");
-  assert.equal(model.list.snapshot().sentence, "The GitHub lists could not be read.");
-  assert.deepEqual(model.list.snapshot().value, RECORDED);
+  await until(() => model.all.of(PLACE.channel).snapshot().step === "failed", "unreadable");
+  assert.equal(
+    model.all.of(PLACE.channel).snapshot().sentence,
+    "The GitHub lists could not be read.",
+  );
+  assert.deepEqual(model.all.of(PLACE.channel).snapshot().value, RECORDED);
 });
 
 test("the list is asked again from outside only while the panel is still about that place", async (t) => {
@@ -636,12 +688,78 @@ test("the list is asked again from outside only while the panel is still about t
   const { r, model } = rig;
   model.refreshed(PLACE);
   assert.equal(r.sent.length, 0, "a panel never shown has nothing to ask again");
-  model.follow(PLACE, undefined);
+  model.follow(PLACE);
   await read(rig);
   model.refreshed(BOB);
-  assert.equal(model.list.snapshot().step, "done");
+  assert.equal(model.all.of(PLACE.channel).snapshot().step, "done");
   // The thread of a form's place is no part of the lists' place.
   model.refreshed({ ...PLACE, thread: "ab12" });
   await r.requests(2);
   assert.ok(SERVED.includes("github"));
+});
+
+test("the lists' failures name the repository's host, and none where no host is known", () => {
+  for (const [name, lists] of [
+    ["Forge", "the Forge lists"],
+    [null, "the lists"],
+  ] as const) {
+    const words = listWords(() => name);
+    assert.equal(words.unreadable, `T${lists.slice(1)} could not be read.`);
+    assert.equal(
+      words.restarted("mini"),
+      `mini restarted before sending ${lists}. Refresh to ask again.`,
+    );
+  }
+  assert.equal(listWords(() => "GitHub").unreadable, "The GitHub lists could not be read.");
+});
+
+test("a card's noun and its button take the host's words, GitHub's as they were", () => {
+  assert.equal(changeNoun(GITHUB), "pull request");
+  assert.equal(openOn(GITHUB), "Open on GitHub");
+  assert.equal(changeNoun(FORGE), "merge request");
+  assert.equal(openOn(FORGE), "Open on Forge");
+  assert.equal(changeNoun(null), "change request");
+  assert.equal(openOn(null), "Open in the browser");
+});
+
+/** The bot answers request `n` with bytes that are no list, and the model says so. */
+async function unreadable({ r, model }: ReturnType<typeof modelRig>, n: number): Promise<string> {
+  await r.requests(n + 1);
+  await r.echo(n);
+  r.answers.fetch = [fileBytes("not json")];
+  r.reply(n, {
+    content: { markdown: "", panel: "github" },
+    files: [answerFile(0xc1 + n, "github.json")],
+  });
+  await until(() => model.all.of(PLACE.channel).snapshot().step === "failed", "unreadable");
+  return model.all.of(PLACE.channel).snapshot().sentence ?? "";
+}
+
+test("the model names the host of the lists it holds: in its tab's name and in a list it cannot read", async (t) => {
+  for (const [host, name, sentence] of [
+    [undefined, "GitHub", "The GitHub lists could not be read."],
+    [GITHUB, "GitHub", "The GitHub lists could not be read."],
+    [FORGE, "Forge", "The Forge lists could not be read."],
+    [null, null, "The lists could not be read."],
+  ] as const) {
+    const rig = modelRig(t);
+    assert.equal(rig.model.hostName(PLACE), undefined, "none before an answer");
+    rig.model.follow(PLACE);
+    await read(rig, 0, list(host === undefined ? {} : { host }));
+    assert.equal(rig.model.hostName(PLACE), name, String(name));
+    rig.model.all.of(PLACE.channel).refresh();
+    assert.equal(await unreadable(rig, 1), sentence);
+  }
+});
+
+test("before an answer the lists are GitHub's where the bot's state says so, and of no host where it does not", async (t) => {
+  for (const [hosted, sentence] of [
+    [true, "The GitHub lists could not be read."],
+    [false, "The lists could not be read."],
+  ] as const) {
+    const r = exchangeRig(t);
+    const model = createGithubModel(r.exchange, () => hosted);
+    model.follow(PLACE);
+    assert.equal(await unreadable({ r, model }, 0), sentence);
+  }
 });

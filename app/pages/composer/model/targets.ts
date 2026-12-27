@@ -1,36 +1,23 @@
 /**
- * The picks of the panels' `Send to`: a new thread, which is no pick, and the
- * sessions of the panel's bot.
+ * Where the ticks of a panel about one bot go: the open thread, or a new one.
  */
 import type { DevicesState } from "../../../host-interface.ts";
-import { shownInProse } from "../../shared/markdown/marks.ts";
 import { isActiveBot } from "../../shared/presence.ts";
 import { sessions } from "../../shared/reading/derived.ts";
-import { threadTitle } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 
-export interface Target {
-  /** The thread's key. */
-  readonly key: string;
-  readonly title: string;
-}
-
-/** The threads of `channel` a message of the panel can go to: the sessions of its `bot` when it is the person's own, newest first. */
-export function panelTargets(
+/**
+ * The open `thread` when it is a session of `bot` and that bot is the person's own, else none, for a new thread: the items of one bot's
+ * folder mean nothing to another bot, and a thread that went is never sent to.
+ */
+export function panelTarget(
   reading: ReadingState,
   devices: DevicesState | undefined,
   channel: string,
   bot: string,
-): Target[] {
+  thread: string | undefined,
+): string | undefined {
   const read = reading.channels.get(channel);
-  if (!read || !isActiveBot(devices, bot)) return [];
-  return sessions(read)
-    .filter((thread) => thread.bot === bot)
-    .map((thread) => ({ key: thread.key, title: shownInProse(threadTitle(thread)) || "Thread" }));
+  if (!read || !isActiveBot(devices, bot)) return undefined;
+  return sessions(read).some((one) => one.key === thread && one.bot === bot) ? thread : undefined;
 }
-
-/** The picked thread while the picker offers it, else a new thread (none): a thread that went is never sent to. */
-export const chosenTarget = (
-  key: string | undefined,
-  targets: readonly Target[],
-): string | undefined => targets.find((target) => target.key === key)?.key;

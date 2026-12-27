@@ -11,7 +11,6 @@ import type { Page } from "./page-driver.ts";
 
 export const PREFS: Prefs = {
   appearance: "Light",
-  githubPanel: true,
   menuBarItem: true,
   notifications: true,
   notifyWaiting: true,

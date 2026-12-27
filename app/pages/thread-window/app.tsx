@@ -35,7 +35,7 @@ import { onReaderInput } from "../shell/opening.ts";
 import { realClock } from "../shell/search/clock.ts";
 import { markRow } from "../shell/search/opening.ts";
 import { openThread } from "../shell/state.ts";
-import { ThreadPanel } from "../thread/panel.tsx";
+import { type Away, ThreadPanel } from "../thread/panel.tsx";
 import { ReadsDrawn, useThreadWiring } from "../thread/wiring.tsx";
 import { Grip } from "./grip.tsx";
 import { markOf, statusOf, workingOf } from "./mark.ts";
@@ -133,21 +133,20 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   const [gate] = useState(() =>
     namedChannel(host, reading, "Open an agent from the main window once."),
   );
-  // The window's own exchange and viewer: it has no GitHub panel.
+  // The window's own exchange and viewer: it has no repository view.
   const [panels] = useState(() => {
     const exchange = createExchange({
       host,
       reading,
       link: shell.link,
       gate,
-      githubPanel: () => false,
     });
     return { exchange, viewer: createViewer(exchange) };
   });
   const { viewer } = panels;
   const [agents] = useState((): Agents => ({ host, link: shell.link, marks: shell.marks, gate }));
   // Whether the thread gives its place to an agent or to its Git view: its replies are then not on screen.
-  const [away, setAway] = useState(false);
+  const [away, setAway] = useState<Away>();
   useEffect(() => {
     // A window that ends runs no React cleanup: what the viewer asked is let go as the page goes.
     const stop = () => {
@@ -193,7 +192,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   const heldIn = (read: ReadingState) => read.channels.get(channel)?.threads.get(thread);
   const mark = useReadingValue(reading, (read) => {
     const held = heldIn(read);
-    return held && markOf(read, channel, held, !seen || away, shell.marks, outbox);
+    return held && markOf(read, channel, held, !seen || away !== undefined, shell.marks, outbox);
   });
   const work = useReadingValue(reading, (read) => {
     const held = heldIn(read);

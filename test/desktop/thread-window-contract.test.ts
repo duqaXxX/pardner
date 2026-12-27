@@ -66,7 +66,8 @@ test("a thread's window may send this list and no other request", () => {
       "clipboard:write",
       ...["composer:attach", "composer:close-update", "composer:dismiss", "composer:draft"],
       "composer:remove",
-      ...["composer:send", "composer:set", "composer:settled", "dialog:open", "dialog:save"],
+      ...["composer:send", "composer:set", "composer:settled", "composer:tick", "dialog:open"],
+      "dialog:save",
       ...["emoji:show", "file:preview", "file:preview-close", "files:fetch", "history:floor"],
       ...["history:page", "link:open", "link:sync", "menu:pop", "prefs:get", "prefs:set"],
       ...["tabs:join", "tabs:report", "window:attach", "window:close"],
@@ -156,6 +157,27 @@ test("a thread's window stores the read marks and no other setting", () => {
   assert.equal(senderMayCall("main", null, "prefs:set", { appearance: "Dark" }), true);
 });
 
+test("a thread's window opens no new thread from its composer: its send is the thread's", () => {
+  const send = {
+    place: { channel: ID, thread: KEY },
+    generation: 0,
+    message: { is: "prompt", channel: ID, bot: "cd".repeat(32), text: "x" },
+    files: [],
+    newThread: true,
+  };
+  assert.equal(REQUESTS["composer:send"].arg.is(send), true);
+  assert.equal(may("composer:send", send), false);
+  assert.equal(senderMayCall("main", null, "composer:send", send), true);
+  assert.equal(senderMayCall("composer", null, "composer:send", send), true);
+  const reply = {
+    ...send,
+    newThread: false,
+    message: { ...send.message, thread: { device: "cd".repeat(32), name: "ef".repeat(16) } },
+  };
+  assert.equal(REQUESTS["composer:send"].arg.is(reply), true);
+  assert.equal(may("composer:send", reply), true);
+});
+
 test("a thread's window asks of the main window its own thread's conversation, and nothing else", () => {
   const ask = (argument: unknown, binding = bindingOf(THREAD)) =>
     senderMayCall("thread", binding, "window:show-main", argument);
@@ -175,6 +197,27 @@ test("a thread's window asks of the main window its own thread's conversation, a
     assert.equal(ask(bad), false, JSON.stringify(bad));
   }
   assert.equal(ask(own, null), false, "a window held to no thread");
+});
+
+// The ticks are the main window's: a thread's composer shows them as chips, and its one act on them is to remove one.
+test("a thread's window only unticks, and only in its own thread's draft", () => {
+  const tick = (on: boolean, more: object = {}, binding = bindingOf(THREAD)) => {
+    const argument = {
+      place: { channel: ID, thread: KEY, ...more },
+      source: { bot: ID },
+      item: { is: "path", path: "/w/a.ts" },
+      on,
+    };
+    assert.equal(REQUESTS["composer:tick"].arg.is(argument), true, JSON.stringify(argument));
+    return senderMayCall("thread", binding, "composer:tick", argument);
+  };
+  assert.equal(tick(false), true);
+  assert.equal(tick(true), false, "no tick of its own");
+  assert.equal(tick(false, { channel: OTHER }), false);
+  assert.equal(tick(false, { thread: `${"ab".repeat(32)}${"01".repeat(16)}` }), false);
+  assert.equal(tick(false, { thread: undefined }), false, "the channel's own place");
+  assert.equal(tick(false, { panel: true }), false, "a new thread's draft");
+  assert.equal(tick(false, {}, null), false, "a window held to no thread");
 });
 
 // Its own `window:show-main` is the one way to the main window: `window:open` of the main window's content asks the same, unbound.
@@ -199,10 +242,10 @@ test("a thread's window opens no main window by `window:open`, on any conversati
 
 // A call's path is asked in the thread's channel, and its composer is a thread's: no first mention, no panel's items. Of a channel it
 // asks only whether the person is alone in it, before a shown agent asks in the Panels channel (#617).
-test("a thread's window touches no channel and no section, and sends no set-up, start or panel's item", () => {
+test("a thread's window touches no channel and no section, and sends no set-up, start or address", () => {
   for (const request of [
     ...["channels:create", "channels:own-alone-named", "sections:arrange"],
-    ...["composer:tick", "composer:address", "composer:setup", "composer:start"],
+    ...["composer:address", "composer:setup", "composer:start"],
   ] as Channel[]) {
     assert.ok(GOOD[request]?.length, request);
     for (const argument of GOOD[request] ?? []) {

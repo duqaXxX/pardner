@@ -38,7 +38,7 @@ closed when the start returns (`ThreadSession.connect`).
   Claude Code's own record (`projects["<path>"].hasTrustDialogAccepted` in `~/.claude.json`) by its
   rules, without running git: a repository's root decides, a trusted parent does not cover it, and
   outside a repository a trusted folder covers its subdirectories. The daemon's own git (turn-end message,
-  `/status`, `/diff`, the app's Files and GitHub panels) runs only in a repository whose key is trusted
+  `/status`, `/diff`, the app's Files panel and GitHub view) runs only in a repository whose key is trusted
   (`trust.trustedRepository`).
   An untrusted folder starts nothing, and the reply says to open `claude` there in the terminal
   once and accept the dialog; `/bind` runs the same checks (`directory.checkDirectory`: missing,

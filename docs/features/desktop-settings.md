@@ -53,7 +53,6 @@ so a write that fails leaves the choice as it was. The last row is one choice fo
 | Row | Choices, the first one the default | What it changes |
 |---|---|---|
 | `Appearance` | `System`, `Light`, `Dark` | Every window of the app, with the menus and panels macOS draws for it |
-| `GitHub panel` | `Yes`, `No` | Whether the [GitHub panel](desktop-github.md) is offered |
 | `Menu bar item` | `Yes`, `No` | Shows the menu bar item or removes it |
 | `Start at login` | `No`, `Yes` | Whether macOS starts the app at login |
 | `Ask before sending while another thread is at work in the same folder` | `Yes`, `No` | Whether a bot [holds a message](threads-and-sessions.md#same-folder-hold-a-message-to-an-idle-session-asks-send-anyway-while-another-live-session-in-the-same-folder-is-working-stop-and-a-restart-cancel-the-wait) and asks first |

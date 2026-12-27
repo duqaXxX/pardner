@@ -74,7 +74,6 @@ const ANSWERS: Fixtures = {
   setDraft: { kept: true, generation: 1 },
   addressDraft: undefined,
   tickDraft: undefined,
-  moveDraft: undefined,
   settled: undefined,
   aloneIn: true,
   deleteMessages: { is: "queued", name: hexOf(0xee, 16) },
@@ -201,7 +200,7 @@ function talkWithBot() {
 
 const SERVED = ["files", "github", "commit", "github-item"];
 
-/** The window with the GitHub panel shown, the lists answered, on its tab `tab` (1 pull requests, 2 issues). */
+/** The window with the repository view shown, the lists answered, on its tab `tab` (1 pull requests, 2 issues). */
 async function listed(tab = 2, list: object = LIST, panels: string[] = SERVED) {
   named = 0x10;
   await page.load("index.html", {
@@ -226,7 +225,7 @@ async function listed(tab = 2, list: object = LIST, panels: string[] = SERVED) {
   await page.until(has(".pd-block"));
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
   await page.eval("document.fonts.ready.then(() => true)");
-  await page.click('.pd-channel-header [aria-label="GitHub pull requests, issues and commits"]');
+  await page.click('.pd-centre-tabs [data-tab="repository"]');
   await waitFor("the list's request", async () => (await sends()).length >= 1, 10_000);
   await answers(list, { answer: { markdown: "", panel: "github" } });
   await page.until(has(".pd-github-row"));
@@ -341,6 +340,37 @@ test("a pull request's card draws its checks, files and reviews, and the checks'
     false,
     "no address stands in an attribute",
   );
+});
+
+test("another code host's change requests are called and numbered its way, on their card and in an issue's references", async () => {
+  const host = { name: "Forge", change: "merge request", sign: "!", issues: true };
+  // A second request, so that the card has a neighbour.
+  const prs = [...RECORDED.prs, { ...RECORDED.prs[0], number: 19 }];
+  await listed(1, { ...LIST, host, prs });
+  await open();
+  await requests(1);
+  assert.deepEqual(await texts(TITLE), ["!18 Add a --version flag"]);
+  assert.deepEqual(await texts(BAR_BUTTON), ["Open on Forge"]);
+  assert.equal(await count(page, `${CARD} [aria-label="Close the merge request"]`), 1);
+  assert.equal(await count(page, NEXT("merge request")), 1);
+  await answers(pullDetail({ changedFiles: 3 }));
+  await page.until(has(REFS));
+  assert.deepEqual(await texts(REFS), ["Closes:#7"], "an issue keeps #");
+  assert.ok((await texts(MUTED)).includes("2 more files · Open on Forge"));
+  assert.doesNotMatch(
+    await page.eval<string>(`document.querySelector(${literal(CARD)}).outerHTML`),
+    />[^<]*(GitHub|[Pp]ull request)|aria-label="[^"]*(GitHub|[Pp]ull request)/,
+  );
+  await page.press("Escape");
+  await page.until(gone(CARD));
+  await page.click(`.pd-selector[aria-label="List"] button:nth-child(2)`);
+  await frames(page);
+  await open();
+  await requests(2);
+  assert.deepEqual(await texts(TITLE), ["#7 Crash on start"]);
+  await answers(issueDetail());
+  await page.until(has(REFS));
+  assert.deepEqual(await texts(REFS), ["Closed by:!9"]);
 });
 
 test("an empty body says so, from the list and from the answer", async () => {
@@ -621,18 +651,6 @@ test("the wait of a pending check is armed with the card and goes with it, the c
   await page.until(has(".pd-gate"));
   await frames(page);
   assert.equal(await armed(), 0);
-});
-
-test("the setting turned off leaves the card, and a move says the panel is off", async () => {
-  await listed();
-  await open();
-  await requests(1);
-  await page.emit("prefs:changed", { ...PREFS, githubPanel: false });
-  await frames(page);
-  await page.press("Right");
-  await says(NOTE, "The GitHub panel is turned off in Settings. Turn it on to read this card.");
-  assert.equal(await count(page, `${NOTE} button`), 0);
-  assert.equal((await itemSends()).length, 1);
 });
 
 /** Each row of the header's lines: its height, its children's tops, and which of them are cut short. */

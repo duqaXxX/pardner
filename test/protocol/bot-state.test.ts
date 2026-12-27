@@ -312,6 +312,27 @@ test("a state of a folder with a GitHub remote carries github true; only a JSON 
     assert.equal(readState(state({ github: flag })).ok, false, JSON.stringify(flag));
 });
 
+test("a state of a folder whose repository has no module carries repository true, beside github; only a JSON boolean reads", () => {
+  const read = readState(state({ repository: true }));
+  assert.ok(read.ok);
+  assert.equal(read.value.repository, true);
+  assert.equal("github" in read.value, false, "github keeps its meaning");
+  assert.equal(encodeState(read.value), state({ repository: true }));
+  assert.ok(
+    encodeState({ ...STATE, unbound: true, github: true, repository: true }).endsWith(
+      ',"unbound":true,"github":true,"repository":true}',
+    ),
+  );
+  for (const none of [{}, { repository: false }]) {
+    const plain = readState(state(none));
+    assert.ok(plain.ok);
+    assert.equal("repository" in plain.value, false, JSON.stringify(none));
+  }
+  assert.equal(encodeState({ ...STATE, repository: false }), state(), "false is not written");
+  for (const flag of [1, 0, "true", null, {}, [true]])
+    assert.equal(readState(state({ repository: flag })).ok, false, JSON.stringify(flag));
+});
+
 test("readState gives the roots of working sorted and once, as encodeState writes them", () => {
   const a = { sender: sender(1), name: name(1) };
   const b = { sender: sender(2), name: name(1) };

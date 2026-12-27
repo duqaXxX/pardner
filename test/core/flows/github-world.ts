@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { GithubPanel, PanelAbout } from "../../../src/chat/seam.ts";
+import { type Behavior, fakeGh } from "../../support/fake-gh.ts";
 import { commitAt, git, gitInit } from "../../support/git-layouts.ts";
 import { MessagesWorld, WithFolderTrust } from "./messages-world.ts";
 
@@ -83,4 +84,37 @@ export function trustedRepo(
   git(work, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
   agent.trusted.add(work);
   return { first, second };
+}
+
+/**
+ * `githubWorld` for a channel whose folder holds its repositories in subfolders, gh answering `lists`. `repo` makes one on disk at
+ * `path`, its `origin` being `origin` (none with null), trusted unless told otherwise; `listed` asks for the lists of the subfolder
+ * `repository` names.
+ */
+export async function subfolderWorld(
+  t: Parameters<typeof githubWorld>[0],
+  lists: Record<string, Behavior> = { "*": { stdout: "[]" } },
+) {
+  const gh = fakeGh(t, lists);
+  const made = await githubWorld(t);
+  const { agent, inbound, about } = made;
+  const repo = (path: string, origin: string | null, trusted = true): string => {
+    gitInit(path);
+    if (origin !== null) git(path, "remote", "add", "origin", origin);
+    if (trusted) agent.trusted.add(realpathSync(path));
+    return path;
+  };
+  const naming = (repository?: string): PanelAbout =>
+    repository === undefined ? about : { ...about, repository };
+  const panel = async (repository?: string) => {
+    const answer = await inbound.panelGithub?.(naming(repository));
+    assert.ok(answer);
+    return answer;
+  };
+  const listed = async (repository?: string): Promise<GithubPanel> => {
+    const answer = await panel(repository);
+    assert.equal(refused(answer), null);
+    return answer as GithubPanel;
+  };
+  return { ...made, gh, repo, naming, panel, listed };
 }

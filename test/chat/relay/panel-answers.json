@@ -149,7 +149,13 @@
             "subject": "a.txt"
           }
         ],
-        "errors": []
+        "errors": [],
+        "host": {
+          "name": "GitHub",
+          "change": "pull request",
+          "sign": "#",
+          "issues": true
+        }
       }
     },
     {
@@ -238,7 +244,13 @@
             "source": "issues",
             "message": "gh failed (exit 1): HTTP 502: bad gateway"
           }
-        ]
+        ],
+        "host": {
+          "name": "GitHub",
+          "change": "pull request",
+          "sign": "#",
+          "issues": true
+        }
       }
     },
     {

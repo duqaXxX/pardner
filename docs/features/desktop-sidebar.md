@@ -12,7 +12,8 @@ describes appears only once that Mac is paired by the Electron app's own link. A
 [conversation](desktop-conversation.md), and `Delete Channel…` asks before it deletes. A thread opens in
 [the thread column](desktop-thread.md). The usage boxes at the sidebar's foot (`app/pages/shared/usage/`,
 with their refresh in `app/pages/usage/`) are described at the end of this page. The `Sessions`
-entry above the channels opens [the sessions board](desktop-requests.md#the-electron-app-lists-every-session-on-its-sessions-board).
+entry above the channels opens [the sessions board](desktop-requests.md#the-electron-app-lists-every-session-on-its-sessions-board),
+and `Repositories` under it opens [the page of their repositories](desktop-github.md#the-repositories-page-lists-them-for-every-channel).
 A press on the person's row opens [the menu of persons](desktop-persons.md); its `Profile…`, and `Settings…`, open
 [the settings window](desktop-settings.md).
 

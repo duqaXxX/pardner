@@ -39,18 +39,18 @@ import {
   HELD_FIRST,
   inFront,
   isCommand,
-  isPicture,
   isSendable,
   LIMITS,
   type Outgoing,
-  otherSource,
+  opensFrom,
   type Piece,
   placeKey,
   putBack,
   refusal,
   restoreAfterFailure,
+  rowTicked,
   sameItem,
-  sameSource,
+  sharesSource,
   TOO_MANY_FILES,
   UNTYPED,
   uniqueNames,
@@ -123,6 +123,8 @@ const unheard = ({ replaced, generation: now }: Slot, generation: number) =>
 interface Kept {
   entry: Omit<Entry, "files">;
   files: Held[];
+  /** A thread's draft whose message opens another thread: its text and ticked items as written, which a failure gives back. */
+  own?: Pick<Slot, "text" | "refs">;
 }
 
 /** A first mention taken out of the draft while its bot's set-up works (plan 5.6): the draft's own fields, kept until it is sent or given back. */
@@ -130,6 +132,8 @@ interface Withheld {
   text: string;
   label: string;
   files: Held[];
+  /** A thread's ticked items, which tell its bot: a channel's are lines of `text` already. */
+  refs?: Slot["refs"];
 }
 
 /**
@@ -213,9 +217,9 @@ export interface Drafts {
    */
   rewritten(place: PlaceRef): void;
   /**
-   * Takes the draft out of the place for the bot's first set-up, only if its label is that bot and it can be sent
-   * (text beyond blanks, or a file the message carries, and a body within the frame). Nothing is held twice: a message already held stays,
-   * and a thread's composer holds none (a set-up is asked at a channel's top level alone). Whether it took the draft's message.
+   * Takes the draft out of the place for the bot's first set-up, only if it is for that bot (`botOf`) and it can be sent
+   * (text beyond blanks, or a file the message carries, and a body within the frame). Nothing is held twice: a message already held stays.
+   * A thread's draft is held for the new thread it opens. Whether it took the draft's message.
    */
   hold(place: PlaceRef, bot: string): boolean;
   /**
@@ -227,8 +231,11 @@ export interface Drafts {
   refusalOf(place: PlaceRef, start?: StartChoice): string | undefined;
   /** The held message returns to the draft, as it was into an empty one, else in front of it; none held, no change. */
   putBack(place: PlaceRef): void;
-  /** The label of the place's draft: the bot a message there is for; none for a place no call made and for a draft with no label. */
-  labelOf(place: PlaceRef): string | undefined;
+  /**
+   * The bot a new thread from the place's draft is for: its mention, or in a thread's draft the bot of its ticked items. None for a
+   * place no call made and for a draft that names none.
+   */
+  botOf(place: PlaceRef): string | undefined;
   /**
    * The held message goes to its bot as the prompt it was, by the path of a send, with its own files and not the new draft's. With `start`
    * (the message window's choice) the prompt carries it. The composer's own window closes, as after a send,
@@ -247,15 +254,11 @@ export interface Drafts {
    */
   pick(from: Sender, arg: { place: PlaceRef; files: Offered[] }): Promise<PickedFile[]>;
   /**
-   * The Files panel's `Send to`, between two panel places of one channel: the text and the images go together, into a draft that holds no
-   * text and no image, when the source holds a text or an image; the other files go into a draft that holds none; the ticked items always
-   * go, in place of the target's of another bot or folder. Both get a new generation, so that a late `set` of either field writes nothing back, and
-   * both are told. Labels, sends in flight and a held message stay.
+   * Ticks or unticks an item of a panel place's or a thread's draft. In a panel place one from another bot or folder takes the place
+   * of those held; a thread takes the items of every list of one bot, so only another bot's does.
    */
-  move(from: Sender, arg: ArgOf<"composer:move">): Results["composer:move"];
-  /** Ticks or unticks an item of a panel place's draft; one from another bot or folder takes the place of those held. */
   tick(from: Sender, arg: ArgOf<"composer:tick">): Results["composer:tick"];
-  /** The panel place is about `source`: items of another bot or folder go, and `label` becomes the draft's. */
+  /** `label` becomes the panel place's draft's; its ticked items stay. */
   address(from: Sender, arg: ArgOf<"composer:address">): Results["composer:address"];
   /** The owner closed the words over a place's field: the notice of the files not sent, else the update's. */
   closeUpdate(from: Sender, arg: ArgOf<"composer:close-update">): Results["composer:close-update"];
@@ -265,7 +268,7 @@ export interface Drafts {
   forget(place: PlaceRef): void;
   /** Drops every place of a channel. */
   forgetChannel(channel: string): void;
-  /** Drops the places that answer in a thread, the panel's own included. */
+  /** Drops the places that answer in a thread. */
   forgetThread(channel: string, thread: string): void;
   /**
    * The unsent text of each place, for the phone's file (iPhone app design, M10): the draft's, with a message held for a set-up in
@@ -321,10 +324,11 @@ export function followingPhases(
 }
 
 const keyOf = placeKey;
-const normal = ({ channel, thread, panel }: PlaceRef): PlaceRef => ({
+const normal = ({ channel, thread, panel, bot }: PlaceRef): PlaceRef => ({
   channel,
   ...(thread !== undefined && { thread }),
   ...(panel && { panel: true }),
+  ...(bot !== undefined && { bot }),
 });
 const held = (files: readonly Held[]) =>
   files.reduce((sum, file) => sum + file.bytes.byteLength + (file.thumbnail?.byteLength ?? 0), 0);
@@ -439,6 +443,13 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     if (items.length === 0) delete draft.refs;
     else draft.refs = { source, items };
   };
+  /** Items a message took from a thread's draft join it again, before those of the same bot ticked since; another bot's, ticked since, go. */
+  const refsBack = (draft: Slot, { source, items }: NonNullable<Slot["refs"]>) => {
+    const { refs } = draft;
+    const since = refs && sharesSource(false, refs.source, source) ? refs.items : [];
+    const added = since.filter((one) => !items.some((item) => sameItem(item, one)));
+    tickedOn(draft, source, [...items, ...added]);
+  };
   const live = (where: Where, kept: Kept) =>
     places.get(keyOf(where.ref)) === where && where.entries.includes(kept);
 
@@ -459,13 +470,15 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   };
 
   /**
-   * A call that queued nothing gives its text and label back: only into an empty draft with no label. The files are released on the answer,
-   * the images with them; the draft's own files, attached after the send, stay. Whether it gave them back.
+   * A call that queued nothing gives its text and label back: only into an empty draft with no label; a thread's draft that was to open
+   * another thread takes its ticked items back with its text. The files are released on the answer, the images with them; the draft's own
+   * files, attached after the send, stay. Whether it gave them back.
    */
   function restore(where: Where, kept: Kept): boolean {
     const { draft, ref } = where;
     const before = { ...draft };
-    const after = restoreAfterFailure(before, kept.entry, {
+    const written = kept.own ? { ...kept.entry, text: kept.own.text } : kept.entry;
+    const after = restoreAfterFailure(before, written, {
       thread: ref.thread !== undefined,
       panel: ref.panel === true,
     });
@@ -480,6 +493,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     draft.text = after.text;
     if (after.label === undefined) delete draft.label;
     else draft.label = after.label;
+    if (kept.own?.refs) refsBack(draft, kept.own.refs);
     // Restores in a row, the page having heard of none, leave it as far behind as the first did.
     const generation = draft.replaced?.generation ?? draft.generation;
     const replaced = { generation, label: after.label };
@@ -585,7 +599,12 @@ export function createDrafts(deps: DraftsDeps): Drafts {
   };
 
   /** The draft's text with the ticked items' lines, as the field has it. */
-  const composedOf = (draft: Slot) => composedWith(draft.text, draft.refs?.items ?? []);
+  const composedOf = (draft: Pick<Slot, "text" | "refs">) =>
+    composedWith(draft.text, draft.refs?.items ?? []);
+
+  /** `Drafts.botOf` of a place that was made. */
+  const botOf = ({ ref, draft }: Where) =>
+    ref.thread === undefined ? draft.label : draft.refs?.source.bot;
 
   /** The place's call is made: its row stands for it until the link answers. The caller has already moved the files and the text into `files` and `message`. */
   function launch(
@@ -593,15 +612,20 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     from: Sender,
     message: Extract<Outgoing, { is: "text" | "prompt" }>,
     files: Held[],
+    written: Pick<Slot, "text" | "refs">,
   ) {
+    // A thread's place sends a message out of its thread only to open another.
+    const elsewhere = where.ref.thread !== undefined && message.thread === undefined;
     const kept: Kept = {
       entry: {
         id: `e${++serial}`,
         text: message.text,
         ...(message.is === "prompt" && { label: message.bot }),
         phase: "calling",
+        ...(elsewhere && { elsewhere }),
       },
       files,
+      ...(elsewhere && { own: { text: written.text, refs: written.refs } }),
     };
     where.entries.push(kept);
     delete where.update;
@@ -647,8 +671,10 @@ export function createDrafts(deps: DraftsDeps): Drafts {
     const joined = putBack(held, draft);
     draft.text = joined.text;
     draft.files = [...joined.files];
-    if (joined.label === undefined) delete draft.label;
-    else draft.label = joined.label;
+    // A thread's draft takes no mention: its items come back, over any of another bot ticked since.
+    if (where.ref.thread === undefined && joined.label !== undefined) draft.label = joined.label;
+    else delete draft.label;
+    if (held.refs) refsBack(draft, held.refs);
     advance(draft);
     delete where.held;
     where.moves++;
@@ -734,13 +760,17 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       return true;
     },
 
-    send(from, { place, generation, message, files: ids, refs = [] }) {
+    send(from, { place, generation, message, files: ids, refs = [], newThread = false }) {
       // A word of the daemon needs no draft, and a message of another channel or thread is no one's: all are the page's mistake.
       const thread =
         message.thread === undefined ? undefined : `${message.thread.device}${message.thread.name}`;
+      // A thread's composer that opens a thread sends a prompt with none; every other message is its place's own.
+      const misplaced = newThread
+        ? !opensFrom(place, newThread) || thread !== undefined || message.is !== "prompt"
+        : thread !== place.thread;
       if (
         message.channel !== place.channel ||
-        thread !== place.thread ||
+        misplaced ||
         (message.is === "prompt" && (message.control || message.start !== undefined))
       )
         throw new Refusal("composer:send", "wrong shape");
@@ -787,6 +817,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         from,
         assembled,
         files.map((file, i) => ({ ...file, name: names[i] as string })),
+        draft,
       );
       return { is: "sent", entry: kept.entry.id, generation: where.draft.generation };
     },
@@ -849,17 +880,16 @@ export function createDrafts(deps: DraftsDeps): Drafts {
 
     hold(place, bot) {
       const where = places.get(keyOf(place));
-      if (where === undefined || where.held !== undefined || where.ref.thread !== undefined)
-        return false;
+      if (where === undefined || where.held !== undefined) return false;
       const { draft } = where;
       const read = readable(draft);
-      if (draft.label !== bot || read === undefined) return false;
-      // The ticked items go with the message as its lines, so a message put back holds them in its text.
-      where.held = {
-        text: read.composed,
-        label: bot,
-        files: draft.files,
-      };
+      if (botOf(where) !== bot || read === undefined) return false;
+      // A channel's ticked items go with the message as its lines, so a message put back holds them in its text. A thread's stay
+      // items, which tell the bot of a later try.
+      where.held =
+        where.ref.thread === undefined
+          ? { text: read.composed, label: bot, files: draft.files }
+          : { text: draft.text, label: bot, files: draft.files, refs: draft.refs };
       where.draft = fresh();
       where.moves++;
       tell(where);
@@ -884,15 +914,16 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (where?.held !== undefined) giveBack(where, where.held);
     },
 
-    labelOf(place) {
-      return places.get(keyOf(place))?.draft.label;
+    botOf(place) {
+      const where = places.get(keyOf(place));
+      return where && botOf(where);
     },
 
     sendHeld(from, place, options) {
       const where = places.get(keyOf(place));
       const { held } = where ?? {};
       if (where === undefined || held === undefined) return false;
-      const made = assemble(held.text, held.files, true, options?.start);
+      const made = assemble(composedOf(held), held.files, true, options?.start);
       // The held message was checked when it was taken out: a refusal here is a state that moved since, and the message is not lost.
       const files =
         made.is === "made"
@@ -916,7 +947,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
         return false;
       }
       delete where.held;
-      launch(where, from, message, files);
+      launch(where, from, message, files, held);
       return true;
     },
 
@@ -1014,53 +1045,18 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       });
     },
 
-    move(from, { from: source, to }) {
-      if (!source.panel || !to.panel || source.channel !== to.channel)
-        throw new Refusal("composer:move", "wrong shape");
-      if (keyOf(source) === keyOf(to)) return;
-      // A place no call made holds nothing to move, and makes no draft of the other.
-      const left = known(from, source);
-      if (left === undefined) return;
-      const taken = at(from, to);
-      const [here, there] = [left.draft, taken.draft];
-      // The text and the images are one message: they go together into a draft that holds neither, and the other files into a draft that
-      // holds none.
-      const hasImage = (draft: Slot) => draft.files.some(isPicture);
-      const text = there.text === "" && !hasImage(there) && (here.text !== "" || hasImage(here));
-      const chips = !there.files.some((file) => !isPicture(file));
-      const going = new Set(here.files.filter((file) => (isPicture(file) ? text : chips)));
-      there.files = [...there.files, ...going];
-      here.files = here.files.filter((file) => !going.has(file));
-      if (text) {
-        there.text = here.text;
-        here.text = "";
-      }
-      // Each item is added to the target, in turn.
-      if (here.refs) {
-        const { source, items } = here.refs;
-        const kept = there.refs && sameSource(there.refs.source, source) ? there.refs.items : [];
-        const added = items.filter((item) => !kept.some((one) => sameItem(one, item)));
-        tickedOn(there, source, [...kept, ...added]);
-        delete here.refs;
-      }
-      advance(here);
-      advance(there);
-      // A pick that is reading for the draft that was left adds no file to it.
-      if (text || going.size > 0) left.moves++;
-      tell(left);
-      tell(taken);
-    },
-
     tick(from, { place, source, item, on }) {
-      if (!place.panel) throw new Refusal("composer:tick", "wrong shape");
+      if (!place.panel && place.thread === undefined)
+        throw new Refusal("composer:tick", "wrong shape");
       // An untick in a place no call made takes nothing, and makes no draft.
       const where = on ? at(from, place) : known(from, place);
       if (where === undefined) return;
       const { draft } = where;
       const { refs } = draft;
       if (on) {
-        const kept = refs && sameSource(refs.source, source) ? refs.items : [];
-        if (kept.some((one) => sameItem(one, item))) return;
+        if (rowTicked(place.panel === true, refs, source, item)) return;
+        const kept =
+          refs && sharesSource(place.panel === true, refs.source, source) ? refs.items : [];
         tickedOn(draft, source, [...kept, item]);
       } else if (refs) {
         tickedOn(
@@ -1072,17 +1068,11 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       tell(where);
     },
 
-    address(from, { place, source, label }) {
-      if (!place.panel || (label !== undefined && place.thread !== undefined))
-        throw new Refusal("composer:address", "wrong shape");
-      const where = label !== undefined ? at(from, place) : known(from, place);
-      if (where === undefined) return;
-      const { draft } = where;
-      const stale = draft.refs !== undefined && otherSource(draft.refs.source, source);
-      const named = label !== undefined && label !== draft.label;
-      if (!stale && !named) return;
-      if (stale) delete draft.refs;
-      if (named) draft.label = label;
+    address(from, { place, label }) {
+      if (!place.panel) throw new Refusal("composer:address", "wrong shape");
+      const where = at(from, place);
+      if (label === where.draft.label) return;
+      where.draft.label = label;
       tell(where);
     },
 

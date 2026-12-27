@@ -1,8 +1,8 @@
 /**
  * The bot's own state, given to a chat that tells its app (paged-history design 4.8): the usage the
- * daemon holds, and for each bound channel its folder, the bind check's word, whether the folder has a
- * GitHub remote, its defaults and the threads working beyond a prompt's own turn. The core reads; the chat decides what to write
- * and when (`ChatProvider.botState`).
+ * daemon holds, and for each bound channel its folder, the bind check's word, what repositories the
+ * folder has, its defaults and the threads working beyond a prompt's own turn. The core reads; the
+ * chat decides what to write and when (`ChatProvider.botState`).
  */
 
 import type { AgentBackend } from "../agent/seam.ts";
@@ -13,7 +13,7 @@ import { getLogger } from "../log.ts";
 import { errorName } from "../values.ts";
 import { TIMED_OUT, within } from "../waiting.ts";
 import { stateOf } from "./flows/bind.ts";
-import { hasHostedRemote } from "./flows/host-panel.ts";
+import { repositoryKinds } from "./flows/host-panel.ts";
 import { isCancelled } from "./flows/talk.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import { DEFAULT_CHOICE } from "./setup.ts";
@@ -40,6 +40,7 @@ interface Checked {
   readonly folder: string;
   readonly word: ReturnType<typeof stateOf>;
   readonly github: boolean;
+  readonly repository: boolean;
 }
 
 /** The usage as the bot tells it, from what `cache` holds now; null while it has nothing to say. */
@@ -62,7 +63,7 @@ export function usageOf(cache: UsageCache): BotUsage | null {
 /** The source a chat that tells its app the bot's state is given. */
 export function botStateSource(deps: BotStateDeps): BotStateSource {
   const { state, sessions } = deps;
-  // The last word the bind check gave for each channel's folder, with whether it has a remote on a code host; the check is made again only when asked for or when the folder is another.
+  // The last word the bind check gave for each channel's folder, with the repositories it has; the check is made again only when asked for or when the folder is another.
   const checked = new Map<string, Checked>();
   // The checks started for each channel: one that a later check overtook is not told, whatever it found, as it found the folder before.
   const started = new Map<string, number>();
@@ -87,9 +88,13 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
         }
         const word = stateOf(answer);
         // Git runs only in a folder a session can start in, and never for a channel with no folder.
-        const github =
-          word === "usable" && bound ? await hasHostedRemote(deps, folder, logger) : false;
-        return started.get(channel) === mine ? { folder, word, github } : undefined;
+        const { hosted, unhosted } =
+          word === "usable" && bound
+            ? await repositoryKinds(deps, folder, logger)
+            : { hosted: false, unhosted: false };
+        return started.get(channel) === mine
+          ? { folder, word, github: hosted, repository: unhosted }
+          : undefined;
       } catch (error) {
         if (!isCancelled(error))
           logger.warning(
@@ -147,8 +152,9 @@ export function botStateSource(deps: BotStateDeps): BotStateSource {
             folder: record.last,
             unbound: record.directory === null,
             state: known.word,
-            // A cached check outlives `/unbind` (the last folder is kept), but the icon goes with the folder.
+            // A cached check outlives `/unbind` (the last folder is kept), but the view goes with the folder.
             github: record.directory !== null && known.github,
+            repository: record.directory !== null && known.repository,
             defaults: record.defaults ?? DEFAULT_CHOICE,
             working: sessions
               .sessionsOf(channel)

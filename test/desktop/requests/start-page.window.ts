@@ -18,7 +18,6 @@ import { ALICE, CHANNEL_ID, devices, KNOWN, MINI, MINI_ID, MODELS } from "./setu
 
 const PREFS: Prefs = {
   appearance: "Light",
-  githubPanel: false,
   menuBarItem: true,
   notifications: true,
   notifyWaiting: true,

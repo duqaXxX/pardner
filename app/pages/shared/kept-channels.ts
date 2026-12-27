@@ -1,6 +1,6 @@
 /**
- * Which channels this device still keeps something of by channel: a fold of the sessions board, a picked repository of the GitHub
- * panel, a usage box left open.
+ * Which channels this device still keeps something of by channel: a fold of the sessions board, a picked repository of the
+ * repository view, a usage box left open.
  */
 import type { Phase } from "../../host-interface.ts";
 import type { Hex } from "./reading/ids.ts";

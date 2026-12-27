@@ -407,6 +407,9 @@ test("a reference of this repository opens the other kind's card, another opens 
   assert.equal(referenceLabel(of("o/DEMO"), "o/demo"), "#4");
   assert.equal(referenceLabel(of(""), "o/demo"), "#4");
   assert.equal(referenceLabel(of("a\u{202E}b/c"), "o/demo"), "a[U+202E]b/c#4");
+  // A change request's number is written with its host's sign.
+  assert.equal(referenceLabel(of("o/demo"), "o/demo", "!"), "!4");
+  assert.equal(referenceLabel(of("other/tools"), "o/demo", "!"), "other/tools!4");
 });
 
 test("a check row says its mark, tone, time and address, and is read in words", () => {
@@ -471,19 +474,37 @@ test("the item's page is the answer's, else the copy's, else built from a well f
   const item = { is: "issue", number: 4 } as const;
   const answered = read(detail("issue", 4, { url: "https://github.com/o/demo/issues/4?a" }));
   const copy = issue(4);
-  assert.equal(itemAddress({ item, repository: "o/demo", issue: copy }, answered), answered.url);
+  assert.equal(itemAddress({ item, web: "o/demo", issue: copy }, answered), answered.url);
   const http = read(detail("issue", 4, { url: "http://github.com/o/demo/issues/4" }));
-  assert.equal(itemAddress({ item, repository: "o/demo", issue: copy }, http), copy.url);
+  assert.equal(itemAddress({ item, web: "o/demo", issue: copy }, http), copy.url);
   assert.equal(
-    itemAddress({ item, repository: "o/demo" }, undefined),
+    itemAddress({ item, web: "o/demo" }, undefined),
     "https://github.com/o/demo/issues/4",
   );
   assert.equal(
-    itemAddress({ item: { is: "pull", number: 9 }, repository: "o/demo" }, undefined),
+    itemAddress({ item: { is: "pull", number: 9 }, web: "o/demo" }, undefined),
     "https://github.com/o/demo/pull/9",
   );
-  assert.equal(itemAddress({ item, repository: "o/.." }, undefined), undefined);
+  assert.equal(itemAddress({ item, web: "o/.." }, undefined), undefined);
   assert.equal(itemAddress({ item }, undefined), undefined);
+});
+
+test("a card builds a page on github.com for a repository of GitHub alone", (t) => {
+  const forge = { name: "Forge", change: "merge request", sign: "!", issues: true };
+  for (const [host, page] of [
+    [undefined, "https://github.com/o/demo/issues/99"],
+    [null, undefined],
+    [forge, undefined],
+  ] as const) {
+    const made = rig(t);
+    // An item the list does not hold has no address of its own until the bot answers.
+    const shown = list(host === undefined ? {} : { host });
+    made.model.openItem({ is: "issue", number: 99 }, shown, PLACE);
+    const shot = made.card.get();
+    assert.ok(shot);
+    assert.equal(itemAddress(shot, undefined), page, JSON.stringify(host));
+    assert.equal(shot.repository, "o/demo", "its references are still judged by the name");
+  }
 });
 
 // MARK: the card
@@ -531,7 +552,7 @@ async function answer({ r, card }: Rig, n: number, value: unknown): Promise<void
     () =>
       r.calls("fetchFile").length > reads &&
       r.deleted().size > gone &&
-      card.note(true)?.is !== "waiting",
+      card.note()?.is !== "waiting",
     `the answer ${n}`,
   );
 }
@@ -546,7 +567,7 @@ const body = ({ card }: Rig) => card.detail()?.body;
 test("the request names the item, about the channel alone, and the answer fills the card", async (t) => {
   const made = opened(t);
   const { r, card } = made;
-  assert.deepEqual(card.note(true), { is: "waiting" });
+  assert.deepEqual(card.note(), { is: "waiting" });
   assert.equal(card.detail(), undefined);
   assert.equal(position(made), "1 of 2");
   assert.equal(card.get()?.readAt, 1_700_000_000_000);
@@ -560,7 +581,7 @@ test("the request names the item, about the channel alone, and the answer fills 
   assert.deepEqual(request?.about, { channel: SHOWN });
   await answer(made, 0, detail("issue", 4, { body: "Fuller" }));
   assert.equal(body(made), "Fuller");
-  assert.equal(card.note(true), undefined);
+  assert.equal(card.note(), undefined);
   assert.equal(
     card.get()?.issue?.body,
     "Copy 4",
@@ -575,11 +596,11 @@ test("an answer of another kind or number is never shown", async (t) => {
   const unreadable = { is: "sentence", words: "The card could not be read.", again: true };
   await answer(made, 0, detail("pull", 4));
   assert.equal(card.detail(), undefined);
-  assert.deepEqual(card.note(true), unreadable);
+  assert.deepEqual(card.note(), unreadable);
   card.readAgain();
   await answer(made, 1, detail("issue", 5));
   assert.equal(card.detail(), undefined);
-  assert.deepEqual(card.note(true), unreadable);
+  assert.deepEqual(card.note(), unreadable);
   card.move(1);
   await asked(made, 2, "issue", 5);
 });
@@ -597,7 +618,7 @@ test("a move asks for the next, one already read asks nothing, and the ends stay
   assert.equal(position(made), "2 of 2");
   card.move(-1);
   assert.equal(shownNumber(made), 4, "held: shown at once");
-  assert.equal(card.note(true), undefined);
+  assert.equal(card.note(), undefined);
   assert.equal(r.sent.length, 2);
 });
 
@@ -698,7 +719,7 @@ test("a card opened alone has no list around it, and a reference of it opens alo
     const shot = card.get();
     return [shot?.issue, shot?.position, shot?.readAt, shot?.repository];
   };
-  card.openAlone({ is: "issue", number: 4 }, "o/demo", PLACE);
+  card.openAlone({ is: "issue", number: 4 }, { repository: "o/demo" }, PLACE);
   assert.deepEqual(card.get()?.item, { is: "issue", number: 4 });
   assert.deepEqual(alone(), [undefined, undefined, undefined, "o/demo"]);
   await until(() => r.sent.at(-1)?.number === 4, "it asks");
@@ -721,7 +742,7 @@ test("the cache holds eight items, and closing drops it and the request", async 
   await asked(made, 10, "issue", 5);
   card.close();
   assert.equal(card.get(), undefined);
-  assert.equal(card.note(true), undefined);
+  assert.equal(card.note(), undefined);
   await r.echo(10);
   await until(() => r.deleted().has(r.ref(10).name), "the request of the closed card is deleted");
   made.model.openItem({ is: "issue", number: 6 }, list({ issues: [issue(6)] }), PLACE);
@@ -730,7 +751,7 @@ test("the cache holds eight items, and closing drops it and the request", async 
 
 test("a bot without github-item is asked nothing, and the card says nothing", (t) => {
   const made = opened(t, list(), ["files", "github"]);
-  assert.deepEqual(made.card.note(true), { is: "update" });
+  assert.deepEqual(made.card.note(), { is: "update" });
   assert.equal(made.r.sent.length, 0);
 });
 
@@ -740,7 +761,7 @@ test("a profile not read yet is a wait, and the card asks when it comes", async 
   const model = createGithubModel(r.exchange);
   t.after(() => model.item.close());
   model.openItem({ is: "issue", number: 7 }, list(), unread);
-  assert.equal(model.item.note(true), undefined, "no send failure for a profile that is not read");
+  assert.equal(model.item.note(), undefined, "no send failure for a profile that is not read");
   assert.equal(r.sent.length, 0);
   r.fake.emit("link:reading", {
     is: "profile",
@@ -763,7 +784,7 @@ test("a bot updated while the card is open is asked for the item shown, once", a
   r.profile([...SERVED, "later"]);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(r.sent.length, 1, "a bot that already served it is not a change");
-  assert.deepEqual(card.note(true), { is: "waiting" });
+  assert.deepEqual(card.note(), { is: "waiting" });
 });
 
 test("a bot that comes to serve the card again asks nothing for a detail held or a refusal", async (t) => {
@@ -781,30 +802,9 @@ test("a bot that comes to serve the card again asks nothing for a detail held or
   await asked(made, 1, "issue", 5);
   await r.echo(1);
   r.reply(1, { content: { markdown: "gh could not read this.", panel: "github-item" } });
-  await until(() => card.note(true)?.is === "sentence", "the bot refused");
+  await until(() => card.note()?.is === "sentence", "the bot refused");
   await again();
   assert.equal(r.sent.length, 2, "the bot's refusal stands");
-});
-
-test("with the setting off a move asks nothing and the card says so", async (t) => {
-  const made = opened(t);
-  const { r, card } = made;
-  await asked(made, 0, "issue", 4);
-  r.githubPanel = false;
-  card.move(1);
-  const off = { is: "off" };
-  assert.deepEqual(card.note(false), off);
-  await r.echo(0);
-  await until(() => r.deleted().has(r.ref(0).name), "the request of the item left is given up");
-  assert.equal(r.sent.length, 1);
-  r.githubPanel = true;
-  assert.deepEqual(card.note(true), {
-    is: "sentence",
-    words: "The request could not be sent. Read again.",
-    again: true,
-  });
-  card.readAgain();
-  await asked(made, 1, "issue", 5);
 });
 
 test("Refresh drops the cards held besides the one shown", async (t) => {
@@ -825,7 +825,7 @@ test("one card at a time, and a change of place closes the item card", async (t)
   const made = rig(t);
   const { model, card } = made;
   const shown = list();
-  model.follow(PLACE, undefined);
+  model.follow(PLACE);
   model.openCommit(shown.commits[0] as never, shown, PLACE);
   model.openItem({ is: "issue", number: 4 }, shown, PLACE);
   assert.equal(model.commit.get(), undefined, "an item closes the commit card");
@@ -833,9 +833,7 @@ test("one card at a time, and a change of place closes the item card", async (t)
   model.openCommit(shown.commits[0] as never, shown, PLACE);
   assert.equal(card.get(), undefined, "and the reverse");
   model.openItem({ is: "issue", number: 4 }, shown, PLACE);
-  model.follow(PLACE, "thread");
-  assert.ok(card.get(), "another thread is the same place");
-  model.follow({ ...PLACE, bot: "8".repeat(64) }, undefined);
+  model.follow({ ...PLACE, bot: "8".repeat(64) });
   assert.equal(card.get(), undefined);
 });
 
@@ -870,7 +868,7 @@ test("a pending check asks again every 15 seconds, and a finished one ends it", 
   tick(1);
   await asked(made, 1, "pull", 18);
   assert.equal(body(made), "First", "the last answer stays while the new one travels");
-  assert.equal(card.note(true), undefined);
+  assert.equal(card.note(), undefined);
   tick();
   tick();
   await turns();
@@ -891,7 +889,7 @@ test("a failed recheck keeps the last answer, and the next one asks again", asyn
   await asked(made, 1, "pull", 18);
   await answer(made, 1, { not: "a card" });
   assert.equal(body(made), "First");
-  assert.equal(card.note(true), undefined, "a failure shows only with no answer to show");
+  assert.equal(card.note(), undefined, "a failure shows only with no answer to show");
   tick();
   await asked(made, 2, "pull", 18);
   assert.equal(r.sent.length, 3);

@@ -1,5 +1,5 @@
 /**
- * What a card of the GitHub panel reads as its arrows move it (the request half
+ * What a card of the repository view reads as its arrows move it (the request half
  * of the cards): the detail of the entry shown, asked through one panel of the exchange, the last 8 read while the card is open, and what stands
  * where a detail is missing. No DOM.
  */
@@ -26,8 +26,8 @@ export const requestWords = (unreadable: string): PanelWords => ({
 
 /** What stands where the detail of the entry shown will be: each card says it in its own words. */
 export type CardNote =
-  /** The bot does not serve the card; `off`: the setting is off. */
-  | { readonly is: "update" | "waiting" | "off" }
+  /** The bot does not serve the card. */
+  | { readonly is: "update" | "waiting" }
   /** `again`: whether reading again may help, which it does not after the bot's own refusal. */
   | { readonly is: "sentence"; readonly words: string; readonly again: boolean };
 
@@ -47,8 +47,8 @@ export interface CardRules<V> extends PanelSpec<V> {
 
 export interface CardReader<V> {
   detail(): V | undefined;
-  /** What stands in place of the detail; none once it is held. `on` is the `GitHub panel` setting. */
-  note(on: boolean): CardNote | undefined;
+  /** What stands in place of the detail; none once it is held. */
+  note(): CardNote | undefined;
   /** The card shows the entry `key` of `place`: asked unless held, and the request of the entry left is replaced or given up. */
   show(place: PanelPlace, key: string): void;
   readAgain(): void;
@@ -103,7 +103,7 @@ export function createCardReader<V>(
   });
 
   function ask(key: string): void {
-    // With the setting off no request is made, and the one of the entry left must not stay as the wait for the entry shown.
+    // A request that cannot be made must not leave the one of the entry left as the wait for the entry shown.
     panel.cancel();
     panel.refresh(fields(key));
     const state = panel.snapshot();
@@ -114,11 +114,10 @@ export function createCardReader<V>(
 
   return {
     detail: () => (asked === undefined ? undefined : cache.get(asked)),
-    note(on) {
+    note() {
       if (asked === undefined || cache.has(asked)) return undefined;
       const said = saidOf(panel.snapshot());
       if (said?.is === "update" || said?.is === "waiting") return said;
-      if (!on) return { is: "off" };
       return said && { is: "sentence", words: said.words, again: !said.refused };
     },
     show(place, key) {
@@ -135,7 +134,7 @@ export function createCardReader<V>(
       if (asked !== undefined) ask(asked);
     },
     recheck() {
-      // The exchange asks nothing of a bot that does not serve the card, nor with the setting off.
+      // The exchange asks nothing of a bot that does not serve the card.
       if (asked !== undefined && !isWaiting(panel.snapshot())) panel.refresh(fields(asked));
     },
     dropOthers() {

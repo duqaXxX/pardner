@@ -382,9 +382,30 @@ test("two repositories of one name are told apart by their hosts", () => {
     ),
     ["github.com/example/shop", "lab.example/example/shop", "example/other"],
   );
+  // A host with no dot and a path of one part is written as the channel's view names it.
+  assert.deepEqual(
+    names(
+      repository({ domain: "myalias", name: "demo", items }),
+      repository({ domain: "lab.example", name: "demo", items }),
+    ),
+    ["myalias:demo", "lab.example/demo"],
+  );
   // Two clones of one repository have one name and one host.
   assert.deepEqual(
     names(repository({ domain: "github.com", items }), repository({ domain: "github.com", items })),
     ["example/shop", "example/shop"],
   );
+});
+
+test("a host's words that a bot sends are written with their hidden code points marked, in the account and in the view", () => {
+  const host = { name: "Fo\u202Erge", change: "merge\u202E request", sign: "\u202E!" };
+  const marked = "merge[U+202E] request";
+  const some = done([repository({ host, items: [pull(5, { own: undefined })] })]);
+  assert.equal(gitAccount(some), `Git: ${marked} [U+202E]!5`);
+  const many = done([
+    repository({ host, items: [1, 2, 3, 4].map((n) => pull(n, { own: undefined })) }),
+  ]);
+  assert.equal(gitAccount(many), `Git: 4 ${marked}s`);
+  const view = gitView(some, false, NOW, REGION);
+  assert.equal(view.sections[0]?.changes?.rows[0]?.label, "[U+202E]!5");
 });

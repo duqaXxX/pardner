@@ -75,11 +75,6 @@ export function GeneralPane() {
         onChoose={(appearance) => storePref({ appearance })}
       />
       <YesNoRow
-        label="GitHub panel"
-        value={prefs?.githubPanel}
-        onChoose={(githubPanel) => storePref({ githubPanel })}
-      />
-      <YesNoRow
         label="Menu bar item"
         value={prefs?.menuBarItem}
         onChoose={(menuBarItem) => storePref({ menuBarItem })}

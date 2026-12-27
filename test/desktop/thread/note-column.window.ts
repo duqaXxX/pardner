@@ -1,5 +1,5 @@
 /**
- * The thread's note in the main window's side column, on the app's own shell: a field that stays with the head over Files and GitHub, one kept
+ * The thread's note in the main window's side column, on the app's own shell: a field that stays with the head over Files, one kept
  * under a card over the window and shown again after it, a send that fails while a panel is in the thread's place, and the field of a thread that is changed for another. The panels are stand-ins
  * (`window/pages/side.tsx`); the field's own rules are `note.window.ts`'s. Synthetic content.
  */

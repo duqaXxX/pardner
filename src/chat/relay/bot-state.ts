@@ -378,6 +378,7 @@ function stateContent(state: BotChannelState): string | undefined {
     working: state.working.map(rootOf),
     ...(state.unbound && { unbound: true }),
     ...(state.github && { github: true }),
+    ...(state.repository && { repository: true }),
   });
 }
 

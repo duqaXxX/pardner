@@ -20,13 +20,16 @@ import {
 import { createComposers } from "../../../app/pages/composer/view/composers.ts";
 import { opensComposer } from "../../../app/pages/composer/view/expand.ts";
 import { linkStore } from "../../../app/pages/composer/view/hooks.ts";
+import { shownBot } from "../../../app/pages/shared/reading/naming.ts";
 import { fakeHost } from "../fake-host.ts";
 import {
   CHANNEL_ID,
   CHANNEL_PLACE,
   conversation,
   devices,
+  id,
   MINE,
+  MINI,
   shows,
   threadPlace,
 } from "./rig.ts";
@@ -49,12 +52,14 @@ test("a place is opened as the content that names it, and the content names the 
     CHANNEL_PLACE,
     threadPlace(MINE),
     { channel: CHANNEL_ID, panel: true },
+    { channel: CHANNEL_ID, panel: true, bot: MINE.slice(0, 64) },
     { channel: CHANNEL_ID, thread: MINE, panel: true },
   ]) {
     const content = composerContent(place);
     assert.equal(content.kind, "composer");
     assert.equal(content.panel, place.panel === true);
     assert.equal(content.thread, place.thread);
+    assert.equal(content.bot, "bot" in place ? place.bot : undefined);
     // One window for each place: the main process keys it as the page keys its draft.
     assert.equal(placeKey(composerPlace(content) ?? { channel: "" }), placeKey(place));
   }
@@ -84,6 +89,10 @@ test("the window's title is the Swift window's: the channel's name, the thread's
   assert.equal(
     windowTitle({ channel: CHANNEL_ID, panel: true }, reading),
     "Message from the panel",
+  );
+  assert.equal(
+    windowTitle({ channel: CHANNEL_ID, panel: true, bot: id(MINI) }, reading),
+    `Message to ${shownBot(id(MINI), reading)}`,
   );
   // A thread of the panel is the panel's own composer.
   assert.equal(

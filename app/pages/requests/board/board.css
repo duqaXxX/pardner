@@ -1,21 +1,7 @@
 /*
- * The sessions board and the sidebar's entry: the header, the groups in a list at most 960 wide, each channel's
- * heading with its rows 8 apart and standing in from it, the entry above the sidebar's sections. The rows are `row.css`'s.
+ * The sessions board: the header's summary, the groups in a list at most 960 wide, each channel's heading with its rows 8 apart and
+ * standing in from it. The header is `overview-header.css`'s and the rows are `row.css`'s.
  */
-.pd-board-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 100%;
-  padding: 0 24px;
-  white-space: nowrap;
-}
-
-.pd-board-header h1 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-}
 
 .pd-board-summary {
   flex: 1;
@@ -166,51 +152,4 @@ button.pd-board-place-line:focus-visible {
   color: var(--color-brand-ink);
   font-size: 13px;
   font-weight: 600;
-}
-
-/* The entry above the sidebar's sections, as high as a channel's row. */
-.pd-board-entry {
-  display: flex;
-  align-items: center;
-  gap: var(--space-gap);
-  width: 100%;
-  height: var(--space-row-height);
-  padding: 0 calc(var(--space-gap) + 2px);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-side-text);
-  font-size: 14px;
-  text-align: left;
-}
-
-.pd-board-entry:hover {
-  background: color-mix(in srgb, var(--color-side-raised) 50%, transparent);
-}
-
-.pd-board-entry[aria-current] {
-  background: var(--color-side-raised);
-  font-weight: 600;
-}
-
-.pd-board-entry:focus-visible {
-  outline-offset: -2px;
-}
-
-.pd-board-entry svg {
-  flex: none;
-  width: 15px;
-  fill: none;
-  stroke: var(--color-side-muted);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
-.pd-board-entry[aria-current] svg {
-  stroke: var(--color-side-brand-text);
-}
-
-.pd-board-entry-name {
-  flex: 1;
-  min-width: 0;
 }

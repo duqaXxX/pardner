@@ -9,6 +9,7 @@ import { SEAL_OVERHEAD } from "../src/protocol/files.ts";
 import { PY_SPACE, prefix } from "../src/text.ts";
 import {
   type ArgOf,
+  type DraftState,
   MAX_FILE,
   MAX_FILES,
   type PlaceRef,
@@ -17,7 +18,7 @@ import {
   type TickedSource,
 } from "./host-interface.ts";
 import { showHidden } from "./pages/shared/markdown/marks.ts";
-import { cutSha, LINE_END } from "./pages/shared/text.ts";
+import { capital, cutSha, LINE_END } from "./pages/shared/text.ts";
 
 const MIB = 1024 * 1024;
 
@@ -50,8 +51,12 @@ export const UNTYPED = "application/octet-stream";
  * What names a place: a list, not a joined string, since a thread's key is a page's text, which may hold any separator. The store of
  * drafts and the windows each keep a table by it, so that a window and a draft are of one place.
  */
-export const placeKey = ({ channel, thread, panel }: PlaceRef): string =>
-  JSON.stringify([channel, thread ?? null, panel === true]);
+export const placeKey = ({ channel, thread, panel, bot }: PlaceRef): string =>
+  JSON.stringify([channel, thread ?? null, panel === true, bot ?? null]);
+
+/** Whether a message that opens a thread is asked of `place` this way: a channel's place opens one by itself, a thread's only as `newThread`. */
+export const opensFrom = (place: PlaceRef, newThread: boolean): boolean =>
+  (place.thread !== undefined) === newThread;
 
 // What the bot reads as a word or a shell command (`parseCommand` of `src/core/commands.ts`): after the blanks it strips (`PY_SPACE`), `!`
 // with or without a command after it, or `/` followed by a character that is no such blank. `/` alone and `/ text` are prompts, and
@@ -204,6 +209,8 @@ export interface Entry {
   readonly name?: string;
   /** A word of the daemon's (`/stop`, a session word): its row is drawn only when it failed. */
   readonly control?: boolean;
+  /** A thread's composer sent it to a new thread: it is the channel's message, and its own composer draws it only if it failed. */
+  readonly elsewhere?: boolean;
   readonly files?: readonly { name: string; type: string }[];
 }
 
@@ -221,27 +228,53 @@ export const blank = (text: string) => /^\p{White_Space}*$/u.test(text);
 const itemKey = (item: TickedItem): string => {
   if (item.is === "path") return JSON.stringify([item.is, item.path]);
   if (item.is === "commit") return JSON.stringify([item.is, item.sha, item.subject, item.in]);
-  return JSON.stringify([item.is, item.number, item.title, item.url]);
+  return JSON.stringify([item.is, item.number, item.title, item.url, item.sign, item.change]);
 };
 /** Whether two ticked items are one: the same kind, saying the same. */
 export const sameItem = (one: TickedItem, other: TickedItem): boolean =>
   itemKey(one) === itemKey(other);
 
-/** The same bot and the same list: its folder, or the repository for the GitHub panel. */
-export const sameSource = (one: TickedSource, other: TickedSource): boolean =>
-  one.bot === other.bot && one.folder === other.folder;
+/**
+ * Whether the items a draft holds of `held` are of the list on `now`: a panel place's draft holds one list's, of its bot and folder (the
+ * repository for the repository view), and a thread's reply holds the lists of one bot together. A tick on another source takes their
+ * place.
+ */
+export const sharesSource = (panel: boolean, held: TickedSource, now: TickedSource): boolean =>
+  held.bot === now.bot && (!panel || held.folder === now.folder);
 
-/** Whether items ticked on `held` do not go with a panel about `now`: another bot's, or another folder's once the list says one. */
-export const otherSource = (held: TickedSource, now: TickedSource): boolean =>
-  held.bot !== now.bot || (now.folder !== undefined && held.folder !== now.folder);
+/** Whether the row of `item` on the list of `source` is ticked by what a draft holds: never by an item of another source. */
+export const rowTicked = (
+  panel: boolean,
+  refs: DraftState["refs"],
+  source: TickedSource,
+  item: TickedItem,
+): boolean =>
+  refs !== undefined &&
+  sharesSource(panel, refs.source, source) &&
+  refs.items.some((one) => sameItem(one, item));
 
-/** What a chip names: the file's own name, `PR #18`, `Issue #4`, or the commit's short sha. */
+/** Whether a new thread's draft ticks a pull request or an issue of the list of `source`: the rows the `Repositories` page draws. */
+export const ticksListed = (refs: DraftState["refs"], source: TickedSource): boolean =>
+  refs !== undefined &&
+  sharesSource(true, refs.source, source) &&
+  refs.items.some((one) => one.is === "pull" || one.is === "issue");
+
+/** What stands before the number of a pull request or of an issue: the code host's sign for a change request (`!` on some), `#` for an issue. */
+export const numberMark = (is: "pull" | "issue", sign = "#"): string =>
+  is === "pull" ? sign : "#";
+
+/**
+ * What a chip names: the file's own name, `PR #18`, `Issue #4`, or the commit's short sha. The change request of a host that is not
+ * GitHub is its sign and number alone, `!18`, since no host gives a short word.
+ */
 export function referenceName(item: TickedItem): string {
   switch (item.is) {
     case "path":
       return item.path.split("/").filter(Boolean).at(-1) ?? item.path;
-    case "pull":
-      return `PR #${item.number}`;
+    case "pull": {
+      const number = `${numberMark(item.is, item.sign)}${item.number}`;
+      return item.change === undefined ? `PR ${number}` : number;
+    }
     case "issue":
       return `Issue #${item.number}`;
     case "commit":
@@ -281,8 +314,9 @@ function itemLine(item: Exclude<TickedItem, { is: "path" }>): string {
     const at = titled(`${head} in`, item.in);
     return titled(flat(item.subject).trim() === "" ? at : `${at}:`, item.subject);
   }
-  const head = item.is === "pull" ? "Pull request" : "Issue";
-  return titled(`${head} #${item.number}`, item.title) + (item.url === "" ? "" : `: ${item.url}`);
+  const head = item.is === "pull" ? capital(item.change ?? "pull request") : "Issue";
+  const number = `${numberMark(item.is, item.sign)}${item.number}`;
+  return titled(`${head} ${number}`, item.title) + (item.url === "" ? "" : `: ${item.url}`);
 }
 
 /**
@@ -362,12 +396,9 @@ export function untouched(
   return field.text === "" && (field.label === undefined || field.label === own);
 }
 
-/** `label` where the app writes it into the field itself, in the panel's composer of a channel: no choice of the owner's. */
-export function appLabel(
-  where: { thread: boolean; panel: boolean },
-  label: string | undefined,
-): string | undefined {
-  return where.panel && !where.thread ? label : undefined;
+/** `label` where the app writes it into the field itself, in a panel's composer: no choice of the owner's. */
+export function appLabel(where: { panel: boolean }, label: string | undefined): string | undefined {
+  return where.panel ? label : undefined;
 }
 
 /**

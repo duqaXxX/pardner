@@ -44,7 +44,7 @@ function settings(stored: Prefs = PREFS) {
 test("the widths stored come in with no section open, and the appearance is shown", async () => {
   const { layout, themes } = settings({ ...PREFS, columns: { sidebar: 300 } });
   await turn();
-  assert.deepEqual(layout.get(), { open: [], columns: { sidebar: 300 }, githubPanel: true });
+  assert.deepEqual(layout.get(), { open: [], columns: { sidebar: 300 } });
   assert.deepEqual(themes, ["Light"]);
 });
 
@@ -57,17 +57,6 @@ test("the open sections are this page's alone: nothing is written, a change hear
   assert.deepEqual(layout.get().open, ["a", "b"]);
   assert.deepEqual(writes, []);
   assert.deepEqual(settings().layout.get().open, []);
-});
-
-test("the GitHub panel's switch is off until it is read, and follows it also while this window writes", async () => {
-  const { layout, writes, hear } = settings();
-  assert.equal(layout.get().githubPanel, false, "no button for a moment before it is read");
-  await turn();
-  assert.equal(layout.get().githubPanel, true);
-  layout.remember(ONE);
-  hear({ ...PREFS, githubPanel: false });
-  assert.deepEqual(layout.get(), { open: [], columns: {}, githubPanel: false, lastChannel: ONE });
-  assert.equal(writes.length, 0, "the write is on its way");
 });
 
 test("two choices made while the first write is in flight are written one at a time in order", async () => {
@@ -233,7 +222,7 @@ test("nothing is written before the first read of the settings, and what is chos
   );
   assert.deepEqual(
     layout.get(),
-    { open: [], columns: { sidebar: 300 }, githubPanel: true, lastChannel: TWO },
+    { open: [], columns: { sidebar: 300 }, lastChannel: TWO },
     "the file's widths are kept, not dropped by a write in flight",
   );
 });

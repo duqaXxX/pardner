@@ -1,0 +1,46 @@
+/* The entry above the sidebar's sections, as high as a channel's row. */
+.pd-side-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-gap);
+  width: 100%;
+  height: var(--space-row-height);
+  padding: 0 calc(var(--space-gap) + 2px);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-side-text);
+  font-size: 14px;
+  text-align: left;
+}
+
+.pd-side-entry:hover {
+  background: color-mix(in srgb, var(--color-side-raised) 50%, transparent);
+}
+
+.pd-side-entry[aria-current] {
+  background: var(--color-side-raised);
+  font-weight: 600;
+}
+
+.pd-side-entry:focus-visible {
+  outline-offset: -2px;
+}
+
+.pd-side-entry svg {
+  flex: none;
+  width: 15px;
+  fill: none;
+  stroke: var(--color-side-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.pd-side-entry[aria-current] svg {
+  stroke: var(--color-side-brand-text);
+}
+
+.pd-side-entry-name {
+  flex: 1;
+  min-width: 0;
+}

@@ -151,6 +151,7 @@ test("the channels are the bound ones; a channel's state is its folder, the bind
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
     github: false,
+    repository: false,
   });
   w.state.setDefaults(w.channel, { model: "small", effort: "high", mode: "plan" });
   assert.deepEqual((await stateOf(source, w.channel, false))?.defaults, {
@@ -182,6 +183,7 @@ test("a channel whose folder was removed is still told: the last folder, its che
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
     github: false,
+    repository: false,
   });
   rmSync(last, { recursive: true });
   assert.equal(
@@ -680,6 +682,7 @@ test("a channel's folder in a trusted repository whose origin is on GitHub tells
     defaults: { model: "default", effort: "default", mode: "normal" },
     working: [],
     github: true,
+    repository: false,
   });
 });
 
@@ -702,6 +705,52 @@ test("an untrusted repository, another host, no origin and no repository tell gi
   assert.equal(await told(), false, "another host");
   git(w.folder, "remote", "remove", "origin");
   assert.equal(await told(), false, "no origin");
+});
+
+test("a trusted repository whose origin no module knows, or with none, tells repository true and github false", async (t) => {
+  const w = await trusting(t);
+  const source = sourceOf(w);
+  const told = async () => {
+    const state = await stateOf(source, w.channel, true);
+    return [state?.github, state?.repository];
+  };
+  assert.deepEqual(await told(), [false, false], "not a repository");
+  gitInit(w.folder);
+  const agent = w.agent as WithFolderTrust;
+  assert.deepEqual(await told(), [false, false], "a repository the agent has not trusted");
+  agent.trusted.add(w.folder);
+  assert.deepEqual(await told(), [false, true], "no origin");
+  git(w.folder, "remote", "add", "origin", "https://gitlab.com/alice/demo.git");
+  assert.deepEqual(await told(), [false, true], "another host");
+  git(w.folder, "remote", "set-url", "origin", "/srv/git/demo.git");
+  assert.deepEqual(await told(), [false, true], "a path");
+  git(w.folder, "remote", "set-url", "origin", GITHUB);
+  assert.deepEqual(await told(), [true, false], "GitHub");
+});
+
+test("a folder of repositories in subfolders says what each is: github, repository or both", async (t) => {
+  const w = await trusting(t);
+  const source = sourceOf(w);
+  const told = async () => {
+    const state = await stateOf(source, w.channel, true);
+    return [state?.github, state?.repository];
+  };
+  repository(w, join(w.folder, "lab"), "https://gitlab.com/alice/demo.git");
+  assert.deepEqual(await told(), [false, true], "one of no host");
+  repository(w, join(w.folder, "demo"), GITHUB);
+  assert.deepEqual(await told(), [true, true], "one of each");
+  rmSync(join(w.folder, "lab"), { recursive: true, force: true });
+  assert.deepEqual(await told(), [true, false], "one on GitHub");
+});
+
+test("after /unbind the state says no repository either", async (t) => {
+  const w = await trusting(t);
+  repository(w, w.folder, null);
+  const source = sourceOf(w);
+  assert.equal((await stateOf(source, w.channel, true))?.repository, true);
+  w.state.unbind(w.channel);
+  const unbound = await stateOf(source, w.channel, false);
+  assert.deepEqual([unbound?.unbound, unbound?.repository], [true, false]);
 });
 
 test("an agent with no record of trust tells github false, with no git run", async (t) => {
@@ -860,7 +909,7 @@ test("a git that hangs holds the kind 8 for the 20 seconds it has, then github i
   );
 });
 
-test("a lookup that throws logs its class under the bot-state logger; a git that cannot be run reads as no origin and logs nothing", async (t) => {
+test("a lookup that throws logs its class under the bot-state logger, and a git that cannot be run is a failed read, never a repository with no host", async (t) => {
   const w = await trusting(t);
   repository(w, w.folder, GITHUB);
   const lines: string[] = [];
@@ -887,9 +936,9 @@ test("a lookup that throws logs its class under the bot-state logger; a git that
   });
   const unrun = await stateOf(source, w.channel, true);
   process.env.PATH = earlier;
-  assert.deepEqual([unrun?.state, unrun?.github], ["usable", false]);
-  // `runGit` reads a git that does not start, or exits non-zero, as no origin: nothing to log.
-  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.deepEqual([unrun?.state, unrun?.github, unrun?.repository], ["usable", false, false]);
+  assert.equal(lines.length, 2, lines.join("\n"));
+  assert.match(lines[1] ?? "", /could not read the origin: OriginUnread/);
   assert.ok(
     lines.every((l) => !l.includes("the words of the failure")),
     "the class alone",

@@ -51,11 +51,18 @@ The functions of this page:
 
 ### Details
 
-- The composer at the panel's foot is a draft of its own. `Send to` picks `New thread` or one of the bot's sessions,
-  and starts on the open thread.
+- With one of the bot's sessions open, the composer at the panel's foot is that thread's own, and the ticks go into
+  the reply you are writing there. With no thread open, or with a thread that is not the bot's, it is a draft of its
+  own for that bot, and its message starts a new thread.
 - A ticked file is a chip over the field, and its absolute path on the bot's machine goes under the message's text,
   as `Files: …`. A path is sent as it is on disk, except that a line break in it becomes a blank, a character you cannot see is written as its number, `[U+200B]`, and an `@` that starts a word is sent as `\@`. A message that starts with `/` or `!` takes no ticked file.
-- Moving `Send to` moves the ticks, and the typed text with its images into a draft that holds no text and no image, and the other files into a draft that holds none. A draft with only images moves them.
+- A new thread's draft holds the ticks of one list, of one bot and one folder or repository. Showing the draft drops
+  none: they stay as chips and go with the message. A list of another folder shows no row of them ticked, and a tick of
+  one of its rows takes their place. A thread's composer keeps the ticks of every list of its bot.
+- A thread's composer that holds ticked items also has `Send in a new thread`, which sends the draft to a new thread
+  of the same bot, as a message to the channel would: the bot's set-up or the new thread's window opens first where it
+  would ([composer](desktop-composer.md#the-electron-apps-composer-hands-a-task-to-a-bot-you-mention)). A thread's own
+  window has no such button.
 - What the panel sent and has not been delivered is listed at its foot.
 
 ## The Electron app shows a file in a viewer over the window

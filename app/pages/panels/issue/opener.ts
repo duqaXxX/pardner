@@ -12,12 +12,15 @@ import { type PanelPlace, samePlace } from "../exchange/exchange.ts";
 import type { PanelsGate } from "../exchange/panels-channel.ts";
 import type { GithubModel } from "../github/model.ts";
 
-/** The longest repository name a window's content takes: a longer one leaves the hint's own words. */
-const MOST_REPOSITORY = 256;
+/** The longest name, of a repository or of its code host, a window's content takes: a longer one leaves the hint's own words. */
+const MOST_NAME = 256;
 
 export interface IssueOpener {
-  /** Opens the New issue window for `place`, whose hint names `repository`. Without a Panels channel the panel says why. */
-  open(place: PanelPlace, repository: string | undefined): void;
+  /**
+   * Opens the New issue window for `place`; its hint names `repository`, one on GitHub, and `code`, the name of the repository's code
+   * host. Without a Panels channel the lists of the place's channel say why.
+   */
+  open(place: PanelPlace, repository: string | undefined, code: string | undefined): void;
   stop(): void;
 }
 
@@ -33,9 +36,9 @@ export function issueOpener({
   reading: Pick<ReadingStore, "snapshot" | "subscribe">;
   link: LinkStore;
   gate: Pick<PanelsGate, "target">;
-  github: Pick<GithubModel, "list" | "refreshed">;
+  github: Pick<GithubModel, "say" | "refreshed">;
 }): IssueOpener {
-  /** The places a window was opened for: an answer names its bot, not the channel it was about. */
+  /** The places a window was opened for: an answer names its bot, its request the channel, and neither the repository. */
   const opened: PanelPlace[] = [];
   /** The requests whose answer was seen, so that each is read for once. */
   const seen = new Set<string>();
@@ -49,7 +52,9 @@ export function issueOpener({
         if (seen.has(key) || prompt.panel !== "issue" || prompt.sender !== mac) continue;
         if (answer.is !== "file" && answer.is !== "cut") continue;
         seen.add(key);
-        for (const place of opened) if (place.bot === prompt.to) github.refreshed(place);
+        for (const place of opened)
+          if (place.bot === prompt.to && place.channel === prompt.panelChannel)
+            github.refreshed(place);
       }
     }
   }
@@ -57,14 +62,15 @@ export function issueOpener({
   look();
 
   return {
-    open(place, repository) {
+    open(place, repository, code) {
       void gate.target().then((target) => {
         if (stopped) return;
-        if (target.is !== "channel") return github.list.say(target.sentence);
+        if (target.is !== "channel") return github.say(place, target.sentence);
         // A place asked again keeps its one entry.
         if (!opened.some((one) => samePlace(one, place))) opened.push(place);
         const { channel, thread, bot, repository: folder } = place;
-        const kept = repository !== undefined && repository.length <= MOST_REPOSITORY;
+        const kept = (name: string | undefined): name is string =>
+          name !== undefined && name.length <= MOST_NAME;
         const content = {
           kind: "issue" as const,
           channel: target.channel,
@@ -74,7 +80,8 @@ export function issueOpener({
             ...(thread !== undefined && { thread }),
             ...(folder !== undefined && { repository: folder }),
           },
-          ...(kept && { repository }),
+          ...(kept(repository) && { repository }),
+          ...(kept(code) && { host: code }),
         };
         // A window the system could not make leaves nothing to say.
         host.openWindow({ content }).catch(() => {});

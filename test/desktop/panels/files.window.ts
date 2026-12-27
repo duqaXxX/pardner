@@ -45,7 +45,7 @@ const NOTE = `${CELL} .pd-files-note`;
 const FILTER = `${CELL} [aria-label="Filter files"]`;
 const ROW = `${CELL} .pd-files-row`;
 const REFRESH = `${CELL} [aria-label="Refresh"]`;
-const SEND_TO = `${CELL} select[aria-label="Send to"]`;
+const COMPOSER = `${CELL} .pd-composer-card`;
 const PANELS_ID = hexOf(0x50, 32);
 
 const DRAFT: DraftState = {
@@ -63,7 +63,6 @@ const ANSWERS: Fixtures = {
   setDraft: { kept: true, generation: 1 },
   addressDraft: undefined,
   tickDraft: undefined,
-  moveDraft: undefined,
   settled: undefined,
   aloneIn: true,
   deleteMessages: { is: "queued", name: hexOf(0xee, 16) },
@@ -228,7 +227,7 @@ test("the panel asks the bot once and draws the header, the filter and the tree 
   assert.deepEqual(await texts(`${META} .pd-files-name-of`), ["demo"]);
   assert.deepEqual(await texts(`${META} .pd-files-machine`), ["On Mini's machine"]);
   assert.deepEqual(await texts(`${META} .pd-files-age`), []);
-  assert.equal(await count(page, SEND_TO), 1, "the composer is there while the list loads");
+  assert.equal(await count(page, COMPOSER), 1, "the composer is there while the list loads");
 
   const [request] = await sends();
   assert.deepEqual(
@@ -304,7 +303,7 @@ test("with no bot set up the panel says so, asks nothing and has no composer; a 
   await says(NOTE, "No files read yet.");
   assert.deepEqual(await texts(`${META} .pd-files-machine`), ["No bot is set up here"]);
   assert.equal(await page.eval(`document.querySelector(${literal(REFRESH)}).disabled`), true);
-  assert.equal(await count(page, SEND_TO), 0);
+  assert.equal(await count(page, COMPOSER), 0);
   assert.equal((await sends()).length, 0);
   const from = talk.views.length;
   talk.put(8, BOT, {
@@ -316,7 +315,7 @@ test("with no bot set up the panel says so, asks nothing and has no composer; a 
   await tell(page, delivered(talk, from));
   await requests(1);
   await says(NOTE, "Waiting for Mini…");
-  assert.equal(await count(page, SEND_TO), 1);
+  assert.equal(await count(page, COMPOSER), 1);
 });
 
 test("a bot that does not serve the panel is not asked until its profile says it does", async () => {
@@ -442,7 +441,7 @@ test("a cut list says so under its last row", async () => {
   );
 });
 
-test("the list, the filter, the folders and the pick stay through the thread's side; another thread starts fresh", async () => {
+test("the list, the filter and the folders stay through the thread's side; another thread starts fresh", async () => {
   const talk = await listed();
   await page.click(folder("src"));
   await page.click(FILTER);
@@ -461,23 +460,25 @@ test("the list, the filter, the folders and the pick stay through the thread's s
   await page.until(has(row("README.md")));
   assert.deepEqual(await tree(), [">src", "-README.md"]);
   assert.equal(await page.eval(`document.querySelector(${literal(FILTER)}).value`), "");
-  assert.equal(
-    await page.eval(`document.querySelector(${literal(SEND_TO)}).value`),
-    keyOf(talk.prompt),
-  );
+  // The foot is the open thread's own composer, which the covered thread then does not draw: a place has one field.
+  assert.equal(await count(page, ".pd-side-column .pd-composer-card"), 1);
+  assert.equal(await count(page, COMPOSER), 1);
+  await page.click(box("README.md"));
+  await waitFor("the tick", async () => (await calls(page, "tickDraft")).length === 1);
+  assert.deepEqual(((await calls(page, "tickDraft")) as ArgOf<"composer:tick">[])[0]?.place, {
+    channel: CHANNEL_ID,
+    thread: keyOf(talk.prompt),
+  });
 
   await page.click(folder("src"));
   await page.click(FILTER);
   await page.type("ts");
-  await page.eval(
-    `(() => { const s = document.querySelector(${literal(SEND_TO)}); s.value = ""; s.dispatchEvent(new Event("change", { bubbles: true })); })()`,
-  );
   await page.click(`${PANEL} .pd-thread-head [data-view="files"]`);
   await page.until(gone(BODY));
+  assert.equal(await count(page, ".pd-side-column .pd-composer-card"), 1, "the thread has it back");
   await page.click(FILES);
   await page.until(has(row("src/a.ts")));
   assert.equal(await page.eval(`document.querySelector(${literal(FILTER)}).value`), "ts");
-  assert.equal(await page.eval(`document.querySelector(${literal(SEND_TO)}).value`), "");
   await page.eval(`void (document.querySelector(${literal(FILTER)}).select())`);
   await page.press("Backspace");
   await page.until(has(row("README.md")));
@@ -487,7 +488,7 @@ test("the list, the filter, the folders and the pick stay through the thread's s
 
 test("a box ticks the file's absolute path into the panel's draft, which draws it ticked", async () => {
   await listed();
-  const place: PlaceRef = { channel: CHANNEL_ID, panel: true };
+  const place: PlaceRef = { channel: CHANNEL_ID, panel: true, bot: hexOf(BOT, 32) };
   await page.click(box("README.md"));
   await waitFor("the tick", async () => (await calls(page, "tickDraft")).length === 1, 10_000);
   const source = { bot: hexOf(BOT, 32), folder: "/work/demo" };
@@ -513,6 +514,25 @@ test("a box ticks the file's absolute path into the panel's draft, which draws i
   assert.deepEqual((await calls(page, "tickDraft"))[1], { place, source, item, on: false });
 });
 
+test("a file ticked on another folder's list keeps its chip, and no row of this one shows it ticked", async () => {
+  await listed();
+  const place: PlaceRef = { channel: CHANNEL_ID, panel: true, bot: hexOf(BOT, 32) };
+  // A list of the folder above holds the same file under the same absolute path.
+  const source = { bot: hexOf(BOT, 32), folder: "/work" };
+  const item = { is: "path" as const, path: "/work/demo/README.md" };
+  await page.emit("composer:changed", {
+    place,
+    state: { ...DRAFT, label: hexOf(BOT, 32), refs: { source, items: [item] } },
+  });
+  await page.until(has(`${CELL} .pd-ref-chip`));
+  await frames(page);
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(box("README.md"))}).checked`),
+    false,
+  );
+  assert.deepEqual(await texts(`${CELL} .pd-ref-chip .pd-ref-name`), ["README.md"]);
+});
+
 test("a click on a name opens the viewer, which asks for the file by its absolute path", async () => {
   await listed();
   await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
@@ -528,6 +548,27 @@ test("a click on a name opens the viewer, which asks for the file by its absolut
   await page.press("Escape");
   await page.until(gone(".pd-viewer-card"));
   assert.equal(await count(page, BODY), 1, "the panel stays under the card");
+});
+
+test("a file opened with the thread beside it: the card draws the thread's composer, which the panel's foot gives up", async () => {
+  const talk = await listed();
+  await page.click(`.pd-block[data-message="${keyOf(talk.prompt)}"] .pd-summary`);
+  await page.until(has(`${PANEL} .pd-thread-head`));
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await page.click(FILES);
+  await requests(2);
+  await answers(undefined, { name: 0xac });
+  await page.until(has(row("README.md")));
+  assert.equal(await count(page, COMPOSER), 1);
+  await page.click(nameButton("README.md"));
+  await page.until(has(".pd-viewer-thread .pd-composer-card"));
+  await frames(page);
+  // A place has one field.
+  assert.equal(await count(page, COMPOSER), 0);
+  assert.equal(await count(page, ".pd-viewer-card .pd-composer-card"), 1);
+  await page.press("Escape");
+  await page.until(gone(".pd-viewer-card"));
+  await page.until(has(COMPOSER));
 });
 
 test("hostile names are text: no element, the hidden code points as their numbers", async () => {

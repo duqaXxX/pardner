@@ -18,6 +18,7 @@ import {
   NEW_START,
   NO_MESSAGE,
   NOW_COMMAND,
+  noItems,
   noMention,
   type StartState,
   type StartTarget,
@@ -33,6 +34,7 @@ export interface StartDoor {
 /** The line of an answer that sent nothing and brings none of its own. */
 const LINES = {
   "no-mention": noMention,
+  "no-items": noItems,
   "now-command": () => NOW_COMMAND,
   "no-message": () => NO_MESSAGE,
 };

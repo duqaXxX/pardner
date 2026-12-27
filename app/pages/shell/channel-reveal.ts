@@ -16,17 +16,17 @@ const listed = (reading: ReadingState, { channel, root }: ThreadChoice): boolean
   return held?.timeline.some((position) => messageAt(held, position)?.key === root) ?? false;
 };
 
-/** For a `target` with `inChannel`: leaves the board, and sends the channel to the thread's message once its list has it. */
+/** For a `target` with `inChannel`: brings the conversation up, and sends the channel to the thread's message once its list has it. */
 export function useChannelReveal({
   target,
   reading,
-  setOnBoard,
+  toConversation,
   reveal,
   unhide,
 }: {
   target: LinkState["target"];
   reading: ReadingStore;
-  setOnBoard(on: boolean): void;
+  toConversation(): void;
   reveal: Reveal;
   /** Has the channel's filter show the thread; true when it was hidden, and is drawn only after this commit. */
   unhide(thread: ThreadChoice): boolean;
@@ -37,7 +37,7 @@ export function useChannelReveal({
     setSeen(target);
     const root = target?.inChannel ? target.thread : undefined;
     setWanted(target && root !== undefined ? { channel: target.channel, root } : undefined);
-    if (target?.inChannel) setOnBoard(false);
+    if (target?.inChannel) toConversation();
   }
   const there = useSyncExternalStore(
     reading.subscribe,

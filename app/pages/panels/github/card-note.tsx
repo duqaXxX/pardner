@@ -1,5 +1,5 @@
 /**
- * What a card of the GitHub panel says where the bot's answer is not there yet: a commit's card and an item's. A bot's name and its
+ * What a card of the repository view says where the bot's answer is not there yet: a commit's card and an item's. A bot's name and its
  * sentence are another device's text.
  */
 import { Button } from "../../shared/components/button.tsx";
@@ -8,19 +8,19 @@ import { waitingWords } from "../exchange/exchange.ts";
 import type { CardNote as Standing } from "./card-reader.ts";
 
 /**
- * The line of `note` and its `Read again`, in a `row` of their own where one is given. `words` are the card's own lines: with none
- * for an old bot (`update`) nothing is drawn for one.
+ * The line of `note` and its `Read again`, in a `row` of their own where one is given. `update` is the card's own line for an old
+ * bot: with none nothing is drawn for one.
  */
 export function CardNote({
   note,
-  words,
+  update,
   bot,
   className,
   row,
   onAgain,
 }: {
   note: Standing;
-  words: { readonly off: string; readonly update?: string };
+  update?: string;
   bot: string;
   /** The class of the line. */
   className: string;
@@ -32,7 +32,7 @@ export function CardNote({
       ? shownInProse(note.words)
       : note.is === "waiting"
         ? waitingWords(bot)
-        : words[note.is];
+        : update;
   if (line === undefined) return null;
   const drawn = (
     <>

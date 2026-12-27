@@ -66,7 +66,7 @@ The functions of this page:
   tag take a line below. The window's own title, which the Window menu lists, is the session's title, the channel and the bot; a
   session title longer than 80 characters is cut there.
 - The window does what the column does: the head with its status and note, the replies, requests, the activity row with Stop and
-  its tasks, and [the composer](desktop-composer.md). Its head has no magnifier, no Files or GitHub icon and no close button. Its `…`
+  its tasks, and [the composer](desktop-composer.md). Its head has no magnifier, no Files icon and no close button. Its `…`
   menu is always there: `Status` for a session, `Attach`, then `Delete Thread…` when a device of the person wrote the opening message. A file or a call's path opens in the file viewer over the window, and a
   window opened from it (a reply, a table, a file, the composer) opens on its screen.
 - A new thread window opens at the size and on the screen of the thread window you used last, 20 points down and right
@@ -121,13 +121,13 @@ The functions of this page:
 
 - The head has two rows. The first holds the session's title on one line, once the bot has sent one, cut to fit
   and whole in its tooltip, then buttons named by their tooltips: the tag of a status but `Active`, the magnifier of
-  [the thread's search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel), the pencil of [the note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread), `Session details`, the icons of
-  [Files](desktop-files.md) and [GitHub](desktop-github.md) (main window only) and of [Git](desktop-thread-git.md), `…`, close. A row with
-  no room puts the tag and the board's `Go to` below it.
+  [the thread's search](desktop-search.md#the-electron-app-searches-one-thread-from-its-panel), the pencil of [the note](#the-electron-apps-thread-column-keeps-a-note-on-a-thread), `Session details`, the icon of
+  [Files](desktop-files.md) (main window only) and of [Git](desktop-thread-git.md), `…`, close. A row with
+  no room puts the tag and `Go to` below it.
 - `…` (`Thread actions`) offers, for a session, `Status`,
   then [`Detach`](#the-electron-app-gives-a-thread-a-window-of-its-own) and, when a device of the person wrote the
   opening message, `Delete Thread…`.
-- The Files or GitHub icon shows that view under the head, and reads as pressed. A second press goes back to the
+- The Files icon shows that view under the head, and reads as pressed. A second press goes back to the
   conversation, as does the magnifier, opening its search.
 - The second row is the bot's session line, with 12 points of room under it, in the bot's order: the mode, the model,
   the branch, `Context N%` with a bar, the tokens. The row is its own tooltip. The lines added and removed stand
@@ -192,7 +192,7 @@ The functions of this page:
   on it.
 - A note that cannot be sent, or that the relay refuses, comes back in the field under `Not saved.`, without taking the
   keyboard. Leaving it untouched hides it behind a dot on the pencil and sends nothing. `Cmd+Enter` sends it again, and so does changing the text and leaving.
-- A field kept open by its own line (too long, or another note saved meanwhile) stays over Files and GitHub, and
+- A field kept open by its own line (too long, or another note saved meanwhile) stays over Files, and
   hides under a file or a GitHub item opened over the window. A click that opens one of these is a click outside, so
   a field that can be saved is saved and closed first.
 - While the newest note cannot be read on this Mac, the thread has no pencil there; a field already open says
@@ -405,7 +405,7 @@ The functions of this page:
   [iPhone app](iphone-app.md#the-iphone-app-shows-a-channel-and-a-thread-and-writes-and-stops-there) shows the same view
   in its thread screen. The step of an agent's end or reply, the
   `Resumed` step and the steps of a typed word's answer in the conversation do not open it.
-- The head keeps its buttons. In place of the thread's title and session line it has, unless Files or GitHub is shown,
+- The head keeps its buttons. In place of the thread's title and session line it has, unless Files is shown,
   `‹`, then
   `<type> · <task>` (the type, or `Agent`), then one line with `Status` (with a spinner while the agent runs), `Model`,
   `Effort`, `Duration`, the tokens and the calls, and `Details`, which opens `Agent type`, `Start`, `End` and `Folder`.
@@ -431,7 +431,7 @@ The functions of this page:
   app asks the bot again after each answer while the view is on screen, the bot holds the request until the record
   changes, and the app counts a running agent's duration itself. What is written after the end shows too, and so does
   an agent that is started again. One resumed in a terminal is followed, and reads as ended while it works. In the
-  main window, under `Files`, `GitHub` or a card the view asks nothing, and asks again when you come back. A tab of a thread's window that
+  main window, under `Files` or a card the view asks nothing, and asks again when you come back. A tab of a thread's window that
   is not the one shown keeps asking until you leave the view or close the tab.
 - Once an agent has finished, a later request that fails says nothing: the transcript stays as it is, and opening the
   agent again asks anew.

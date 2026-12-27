@@ -17,8 +17,6 @@ import type { LinkStore } from "./hooks.ts";
 
 export interface ComposersDeps {
   host: PartHost & Pick<HostApi, "onComposerChanged">;
-  /** Moves what one place's draft holds to another's in the main process; only the main window moves a draft. */
-  move?: HostApi["moveDraft"];
   world(): World;
   changes(listener: () => void): () => void;
   frame(run: () => void): () => void;
@@ -28,13 +26,15 @@ export interface ComposersDeps {
   sends?: boolean;
   /** Opens the place's window: the small composer's Control-G, its window button and the stub's `Show`. */
   expand?: (place: Place) => void;
+  /** This window can open a thread from a thread's composer: it may ask a set-up and the message window. A thread's own window may not. */
+  newThread?: boolean;
   /** Opens a channel's settings window, for a bare `/bind`; a window that may not open one has none and shows a notice. */
   openSettings?: (channel: string) => void;
   /** The device a refusal's line names; the Mac where none. */
   device?: Device;
   /**
-   * Hears a send of a channel's own composer that opens a thread, when it starts; what it gives back is told once how it ended: the
-   * message's name, or nothing when it was not queued.
+   * Hears a send of a channel's own composer or of a thread's that opens a thread, when it starts; what it gives back is told once how it
+   * ended: the message's name, or nothing when it was not queued.
    */
   sending?: (channel: string) => (name: string | undefined) => void;
 }
@@ -64,8 +64,6 @@ export interface Composers {
   /** The field's part of a place, made once and mounted on each field the card shows. */
   part(place: Place): FieldPart;
   readonly stop: Stopper;
-  /** The panel's `Send to`: what the draft of `from` holds goes to that of `to`, both panel places. */
-  hand(from: Place, to: Place): void;
   /** Opens the place's window with the draft the page has typed set first, so that the window reads it; none where the page opens no window. */
   readonly expand: ((place: Place) => void) | undefined;
   /** The pairing ended: every controller is closed and forgotten; the registry stays for the next. */
@@ -85,6 +83,8 @@ function followSends(controller: Controller, sending: NonNullable<ComposersDeps[
       // Judged now: the entry's files are emptied once the call has answered.
       if (
         entry.phase === "calling" &&
+        // A thread's composer sends out of its thread only to open another.
+        (controller.place.thread === undefined || entry.elsewhere) &&
         entry.label !== undefined &&
         opensThread(entry.text, (entry.files?.length ?? 0) > 0)
       )
@@ -124,12 +124,11 @@ export function createComposers(deps: ComposersDeps): Composers {
       if (!place.panel || place.channel !== channel) continue;
       for (const entry of get().entries) {
         if (entry.name !== undefined) names.add(entry.name);
-        if (entry.phase === "calling")
-          calling.push({ ...(place.thread !== undefined && { thread: place.thread }), entry });
+        if (entry.phase === "calling") calling.push(entry);
       }
     }
     // Names only join the set, so its size says whether it changed.
-    const key = JSON.stringify([names.size, calling.map((call) => call.entry.id)]);
+    const key = JSON.stringify([names.size, calling.map((entry) => entry.id)]);
     if (
       told.get(channel)?.key === key ||
       (names.size === 0 && !told.has(channel) && calling.length === 0)
@@ -150,6 +149,7 @@ export function createComposers(deps: ComposersDeps): Composers {
         world: deps.world,
         changes: deps.changes,
         frame,
+        ...(deps.newThread && { newThread: true }),
         ...(deps.openSettings && { openSettings: deps.openSettings }),
         ...(deps.device && { device: deps.device }),
       });
@@ -159,8 +159,7 @@ export function createComposers(deps: ComposersDeps): Composers {
       else {
         const claimed = told.get(channel);
         if (claimed) controller.claim(claimed.claims);
-        if (place.thread === undefined && deps.sending)
-          controller.subscribe(followSends(controller, deps.sending));
+        if (deps.sending) controller.subscribe(followSends(controller, deps.sending));
       }
     }
     return controller;
@@ -206,14 +205,6 @@ export function createComposers(deps: ComposersDeps): Composers {
     part,
     expand,
     stop: stopper,
-    hand(from, to) {
-      const [source, target] = [placeKey(from), placeKey(to)];
-      if (source === target) return;
-      // What either field typed since its last frame is main's first: the move is of main's drafts.
-      controllers.get(source)?.flush();
-      controllers.get(target)?.flush();
-      void deps.move?.({ from, to }).catch(() => {});
-    },
     drop() {
       for (const controller of controllers.values()) controller.close();
       controllers.clear();

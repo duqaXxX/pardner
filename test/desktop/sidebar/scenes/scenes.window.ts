@@ -257,9 +257,11 @@ test("1,000 channels and 64 sections: drawn within the limit, a delivery that ch
   await page.until(
     `document.activeElement.closest("[data-channel]")?.dataset.channel === ${literal(last)}`,
   );
-  // The sessions board's entry is the first item of the keys, above the sections.
+  // The sessions board's entry and the `Repositories` one are the first items of the keys, above the sections.
   await page.press("Home");
   await page.until(`document.activeElement.matches('[data-nav="board:"]')`);
+  await page.press("Down");
+  await page.until(`document.activeElement.matches('[data-nav="repositories:"]')`);
   await page.press("Down");
   await page.until(
     `document.activeElement.closest("[data-section]")?.dataset.section === ${literal(sectionId(1))}`,

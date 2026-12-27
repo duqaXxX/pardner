@@ -229,17 +229,17 @@ test("a launch opens on the sessions board, and no channel is drawn once the cov
   await uncovered();
   assert.match(await page.eval<string>("window.lifted"), /^Sessions/);
   assert.equal(await count(BOARD_HEADER), 1);
-  assert.equal(await count(".pd-board-entry[aria-current]"), 1);
+  assert.equal(await count(".pd-side-entry[aria-current]"), 1);
   assert.equal(await chosen(page), null, "no channel row is the chosen one");
 });
 
 test("the keyboard's ring on the Sessions entry is the sidebar's brand colour, inside the entry", async () => {
   await three();
-  await tabTo(page, ".pd-board-entry");
-  assert.equal(await page.style(".pd-board-entry", "outline-style"), "solid");
-  assert.equal(await page.style(".pd-board-entry", "outline-offset"), "-2px");
+  await tabTo(page, ".pd-side-entry");
+  assert.equal(await page.style(".pd-side-entry", "outline-style"), "solid");
+  assert.equal(await page.style(".pd-side-entry", "outline-offset"), "-2px");
   assert.equal(
-    await page.style(".pd-board-entry", "outline-color"),
+    await page.style(".pd-side-entry", "outline-color"),
     await computed(page, "color", "var(--color-side-brand)"),
   );
 });

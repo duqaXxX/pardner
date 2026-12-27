@@ -1,4 +1,4 @@
-// The test entry of the main window's side column: the app's own shell, with stand-ins in place of the Files panel, the GitHub panel and
+// The test entry of the main window's side column: the app's own shell, with stand-ins in place of the Files panel and
 // GitHub's card. The test raises and drops the card with a `stand-card` event.
 import "./problems.ts";
 import { useEffect, useState } from "react";
@@ -36,7 +36,7 @@ function StandIn({ name, at }: { name: string; at: PanelAt }) {
 
 const standIn = (name: string) => (at: PanelAt) => <StandIn name={name} at={at} />;
 
-const slots: SideSlots = { files: standIn("files"), github: standIn("github") };
+const slots: SideSlots = { files: standIn("files") };
 const covered: SideSlots = { ...slots, card: <div className="stand-card">a card</div> };
 
 const shell = startShell(window.host, showAppearance);

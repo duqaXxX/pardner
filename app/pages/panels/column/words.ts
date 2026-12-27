@@ -1,5 +1,5 @@
 /**
- * The words the head and the body of the Files and GitHub panels share. A repository and a folder are another device's text: the
+ * The words the head and the body of the Files panel and the repository view share. A repository and a folder are another device's text: the
  * caller marks them for their hidden code points.
  */
 import { agoWithinDay, dateTime, type Region } from "../../shared/reading/naming.ts";

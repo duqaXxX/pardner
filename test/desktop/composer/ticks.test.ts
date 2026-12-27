@@ -1,6 +1,6 @@
 /**
- * What a panel's ticks add to a composer and the panel's own composer (P8 plan 4, "Ticked items"):
- * the items held beside the draft and written into the message, the `Send to` move, the bot a new thread is
+ * What the ticks of the Files panel and of the channel's code view add to a composer, and the panel's own composer for a new thread:
+ * the items held beside the draft and written into the message, the thread's draft that takes them, the bot a new thread is
  * addressed to, a command with ticks, and whose pending rows each composer draws. The store is the real one and so are the controllers;
  * the link's answers are the test's. Synthetic content.
  */
@@ -11,6 +11,9 @@ import {
   type Outgoing,
   referenceLines,
   referenceName,
+  rowTicked,
+  sameItem,
+  ticksListed,
 } from "../../../app/composer-rules.ts";
 import type {
   ChannelsState,
@@ -27,13 +30,16 @@ import { createDrafts } from "../../../app/main/composer-drafts.ts";
 import { Refusal, type Sender } from "../../../app/main/router.ts";
 import { MAX_CONTENT } from "../../../app/message-content.ts";
 import { SENT_THREW } from "../../../app/pages/composer/model/failure.ts";
-import { chosenTarget, panelTargets } from "../../../app/pages/composer/model/targets.ts";
+import { panelTarget } from "../../../app/pages/composer/model/targets.ts";
 import { createComposers } from "../../../app/pages/composer/view/composers.ts";
 import type { Controller } from "../../../app/pages/composer/view/controller.ts";
 import { placeholderOf, rowsOf } from "../../../app/pages/composer/view/hint.ts";
 import type { ReadingState } from "../../../app/pages/shared/reading/reading.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
+  ALICE,
+  BOB,
+  BOBS_BOT,
   CHANNEL_ID,
   conversation,
   devices,
@@ -51,8 +57,6 @@ const MAIN: Sender = { id: 1, kind: "main", binding: null };
 const CHANNEL = { channel: CHANNEL_ID };
 const PANEL = { channel: CHANNEL_ID, panel: true };
 const THREAD = { channel: CHANNEL_ID, thread: MINE };
-const THREAD_PANEL = { channel: CHANNEL_ID, thread: MINE, panel: true };
-const OTHER_THREAD_PANEL = { channel: CHANNEL_ID, thread: `${id(1)}${hexOf(2, 16)}`, panel: true };
 const mini = id(MINI);
 const studio = id(STUDIO);
 
@@ -74,7 +78,7 @@ type Written = Extract<Outgoing, { is: "text" | "prompt" }>;
  * The real store and the real controllers of one window, over a link whose answers the test gives. `late`: an event reaches the page
  * a turn after the call that made it, after the calls the page has already made, as over the IPC.
  */
-function rig({ late = false } = {}) {
+function rig({ late = false, newThread = true } = {}) {
   const calls: { message: Written; answer(value: Sent | Error): void }[] = [];
   const listeners = new Set<(heard: { place: PlaceRef; state: DraftState }) => void>();
   const closed: PlaceRef[] = [];
@@ -98,8 +102,11 @@ function rig({ late = false } = {}) {
         });
       }),
   });
+  // The sends the window follows to open the thread they start, each told once how it ended.
+  const followed: (string | undefined)[] = [];
+  const following: string[] = [];
   const asked: { place: PlaceRef; bot: string }[] = [];
-  const moved: { from: PlaceRef; to: PlaceRef }[] = [];
+  const started: { place: PlaceRef; bot: string; newThread?: boolean }[] = [];
   // Each method runs the store at the call, as the IPC keeps a page's calls in order.
   const host = {
     draft: async (arg: Parameters<HostApi["draft"]>[0]) => clone(drafts.draft(MAIN, clone(arg))),
@@ -108,17 +115,16 @@ function rig({ late = false } = {}) {
     tickDraft: async (arg: Parameters<HostApi["tickDraft"]>[0]) => drafts.tick(MAIN, clone(arg)),
     addressDraft: async (arg: Parameters<HostApi["addressDraft"]>[0]) =>
       drafts.address(MAIN, clone(arg)),
-    moveDraft: async (arg: Parameters<HostApi["moveDraft"]>[0]) => {
-      moved.push(arg);
-      return drafts.move(MAIN, clone(arg));
-    },
     askSetup: async (arg: Parameters<HostApi["askSetup"]>[0]) => {
       asked.push(arg);
       // What the set-up window's `started` step does in the main process.
       drafts.hold(arg.place, arg.bot);
       return { is: "opened" as const };
     },
-    askStart: async () => ({ is: "opened" as const }),
+    askStart: async (arg: Parameters<HostApi["askStart"]>[0]) => {
+      started.push(arg);
+      return { is: "opened" as const };
+    },
     dismiss: async (arg: Parameters<HostApi["dismiss"]>[0]) => drafts.dismiss(MAIN, clone(arg)),
     settled: async (arg: Parameters<HostApi["settled"]>[0]) => drafts.settled(MAIN, clone(arg)),
     removeFile: async (arg: Parameters<HostApi["removeFile"]>[0]) => drafts.remove(MAIN, arg),
@@ -144,7 +150,11 @@ function rig({ late = false } = {}) {
   const linked = new Set<() => void>();
   const composers = createComposers({
     host,
-    move: host.moveDraft,
+    newThread,
+    sending: (channel) => {
+      following.push(channel);
+      return (name) => void followed.push(name);
+    },
     world: () => world,
     changes: (listener) => {
       linked.add(listener);
@@ -160,9 +170,11 @@ function rig({ late = false } = {}) {
     host,
     composers,
     calls,
+    following,
+    followed,
     asked,
+    started,
     closed,
-    moved,
     world,
     state: (place: PlaceRef) => drafts.draft(MAIN, { place }),
     frame: () => {
@@ -231,6 +243,39 @@ test("the files are one line of paths, then each pull request, issue and commit 
     ]),
     "Files: /w/a, /w/b\nCommit 0123456 Fix it\nIssue #4 A b c: https://github.com/o/d/issues/4\nPull request #18",
   );
+});
+
+test("a pull request ticked on another code host is named by its sign and number, and written with the host's word", () => {
+  const pull: TickedItem = {
+    is: "pull",
+    number: 18,
+    title: "T",
+    url: "",
+    sign: "!",
+    change: "merge request",
+  };
+  const issue: TickedItem = { is: "issue", number: 4, title: "T", url: "" };
+  assert.equal(referenceName(pull), "!18");
+  assert.equal(referenceName(issue), "Issue #4");
+  assert.equal(referenceLines([pull, issue]), "Merge request !18 T\nIssue #4 T");
+  // A host whose sign is GitHub's still has its own word, and no `PR`.
+  assert.equal(referenceName({ ...pull, sign: "#" }), "#18");
+  assert.equal(referenceLines([{ ...pull, sign: "#" }]), "Merge request #18 T");
+  // Both are another device's text, written like the rest of the line.
+  assert.equal(
+    referenceLines([{ ...pull, sign: "\n\u200B!", change: "merge\n@\u200Brequest" }]),
+    "Merge \\@[U+200B]request  [U+200B]!18 T",
+  );
+});
+
+test("two ticked pull requests that differ in their host's sign or word alone are two", () => {
+  const pull: TickedItem = { is: "pull", number: 18, title: "T", url: "u" };
+  const other: TickedItem = { ...pull, sign: "!", change: "merge request" };
+  assert.equal(sameItem(pull, { ...pull }), true);
+  assert.equal(sameItem(other, { ...other }), true);
+  assert.equal(sameItem(pull, other), false);
+  assert.equal(sameItem(other, { ...other, sign: "#" }), false);
+  assert.equal(sameItem(other, { ...other, change: "change" }), false);
 });
 
 test("a U+FFFC in a path, a title or a subject is left out of the lines, and so out of the message and of the field it comes back to", () => {
@@ -318,7 +363,7 @@ test("a chip names the file, the pull request or issue by its number, and the co
 
 // The items of a draft
 
-test("an item is held once, removed by its own value, and a place that is no panel takes none", async () => {
+test("an item is held once, removed by its own value, and a channel's composer takes none", async () => {
   const r = rig();
   const c = await r.of(PANEL);
   await r.tick(c, path("/w/a.ts"));
@@ -329,52 +374,301 @@ test("an item is held once, removed by its own value, and a place that is no pan
   await r.tick(c, path("/w/a.ts"), HERE, false);
   assert.deepEqual(refsOf(c), []);
   assert.equal(r.state(PANEL).refs, undefined);
-  for (const place of [CHANNEL, THREAD])
-    assert.throws(
-      () => r.drafts.tick(MAIN, { place, source: HERE, item: path("/w/a"), on: true }),
-      Refusal,
-    );
+  assert.throws(
+    () => r.drafts.tick(MAIN, { place: CHANNEL, source: HERE, item: path("/w/a"), on: true }),
+    Refusal,
+  );
+});
+
+test("a thread's composer takes the items of its bot's folder and of its repository together, and another bot's take their place", async () => {
+  const r = rig();
+  const c = await r.of(THREAD);
+  const pull = ITEMS[1] as TickedItem;
+  await r.tick(c, path("/w/a.ts"));
+  await r.tick(c, pull, { bot: mini, folder: "o/d" });
+  assert.deepEqual(refsOf(c), [path("/w/a.ts"), pull]);
+  assert.equal(c.get().label, undefined, "a reply goes to the thread's bot: no label");
+  await r.tick(c, pull, { bot: mini, folder: "o/d" }, false);
+  assert.deepEqual(refsOf(c), [path("/w/a.ts")]);
+  await r.tick(c, path("/p/b.ts"), { bot: studio, folder: "/p" });
+  assert.deepEqual(refsOf(c), [path("/p/b.ts")]);
+});
+
+test("an item ticked in a thread just before Return, not yet heard, goes with the reply", async () => {
+  const r = rig({ late: true });
+  const c = await r.of(THREAD);
+  r.type(c, "Review");
+  c.tick(HERE, path("/w/a.ts"), true);
+  await r.send(c);
+  assert.deepEqual(
+    r.calls.map((call) => [call.message.text, call.message.thread !== undefined]),
+    [["Review\n\nFiles: /w/a.ts", true]],
+  );
+  assert.equal(r.state(THREAD).refs, undefined);
+});
+
+test("a panel's ticks go to the open thread when it is a session of the panel's bot, the person's own, and else to a new thread", () => {
+  const reading = conversation();
+  const threadOf = (sender: number, at: number) => `${id(sender)}${hexOf(at, 16)}`;
+  const target = (bot: string, thread: string | undefined, list = devices()) =>
+    panelTarget(reading, list, CHANNEL_ID, bot, thread);
+  assert.equal(target(mini, MINE), MINE);
+  assert.equal(target(studio, MINE), undefined, "a thread of another of the person's bots");
+  assert.equal(target(id(GONE), threadOf(ALICE, 2)), undefined, "a removed bot");
+  assert.equal(target(id(BOBS_BOT), threadOf(BOB, 3)), undefined, "another person's bot");
+  assert.equal(target(mini, undefined), undefined, "no thread is open");
+  assert.equal(target(mini, threadOf(ALICE, 9)), undefined, "a thread that went");
+  assert.equal(panelTarget(reading, undefined, CHANNEL_ID, mini, MINE), undefined);
+  assert.equal(panelTarget(reading, devices(), id(0x77), mini, MINE), undefined);
+});
+
+// Send in a new thread
+
+test("a thread's composer sends its draft and ticked items to a new thread, to the items' bot, and draws a row for it only when it fails", async () => {
+  const r = rig();
+  const c = await r.of(THREAD);
+  r.type(c, "Review");
+  await r.tick(c, path("/w/a.ts"));
+  await c.sendNew();
+  await turn();
+  assert.deepEqual(
+    r.calls.map(({ message }) => [
+      message.is,
+      message.is === "prompt" && message.bot,
+      message.thread,
+      message.text,
+    ]),
+    [["prompt", mini, undefined, "Review\n\nFiles: /w/a.ts"]],
+  );
+  assert.deepEqual([c.get().text, refsOf(c), r.state(THREAD).refs], ["", [], undefined]);
+  // The message is the channel's: the channel's composer draws it on its way, the thread's does not.
+  assert.deepEqual(r.rows(c), []);
+  r.calls[0]?.answer(new Error("gone"));
+  await turn();
+  assert.deepEqual(
+    [c.get().text, refsOf(c)],
+    ["Review", [path("/w/a.ts")]],
+    "a failure gives the draft back as it was",
+  );
+  assert.equal(c.get().label, undefined, "a thread's draft takes no mention");
+  assert.deepEqual(
+    r.rows(c).map((row) => row.status.is),
+    ["not-sent"],
+  );
+  // Tried again, it is still a new thread for the same bot.
+  await c.sendNew();
+  await turn();
+  assert.deepEqual(
+    r.calls.map(({ message }) => [
+      message.is === "prompt" && message.bot,
+      message.thread,
+      message.text,
+    ]),
+    [
+      [mini, undefined, "Review\n\nFiles: /w/a.ts"],
+      [mini, undefined, "Review\n\nFiles: /w/a.ts"],
+    ],
+  );
+});
+
+test("a new thread's send that failed keeps what was ticked since beside its own items, and takes the place of another bot's", async () => {
+  for (const [source, since, back] of [
+    [HERE, path("/w/b.ts"), [path("/w/a.ts"), path("/w/b.ts")]],
+    [{ bot: studio, folder: "/p" }, path("/p/b.ts"), [path("/w/a.ts")]],
+  ] as const) {
+    const r = rig();
+    const c = await r.of(THREAD);
+    r.type(c, "Review");
+    await r.tick(c, path("/w/a.ts"));
+    await c.sendNew();
+    await turn();
+    await r.tick(c, since, source);
+    r.calls[0]?.answer(new Error("gone"));
+    await turn();
+    assert.deepEqual([c.get().text, refsOf(c)], ["Review", back]);
+    assert.equal(r.drafts.botOf(THREAD), mini);
+  }
+});
+
+test("a new thread the message window sent and the link did not take gives the draft back as it was", async () => {
+  const r = rig();
+  r.world.channels = { outboxes: {}, undelivered: {}, faulted: [], unreadable: [] };
+  const c = await r.of(THREAD);
+  r.type(c, "Review");
+  await r.tick(c, path("/w/a.ts"));
+  await c.sendNew();
+  await turn();
+  // What the message window's Send does in the main process.
+  assert.equal(r.drafts.hold(THREAD, mini), true);
+  assert.equal(r.drafts.sendHeld(MAIN, THREAD), true);
+  await turn();
+  r.calls[0]?.answer(new Error("gone"));
+  await turn();
+  assert.deepEqual([c.get().text, refsOf(c)], ["Review", [path("/w/a.ts")]]);
+  assert.equal(r.drafts.botOf(THREAD), mini);
+});
+
+test("a new thread from a thread's composer is followed, to be opened as one from the channel's is", async () => {
+  const r = rig();
+  const c = await r.of(THREAD);
+  r.type(c, "Review");
+  await r.tick(c, path("/w/a.ts"));
+  await c.sendNew();
+  await turn();
+  assert.deepEqual(r.following, [CHANNEL_ID]);
+  r.calls[0]?.answer({ is: "queued", name: NAME_A });
+  await turn();
+  assert.deepEqual(r.followed, [NAME_A]);
+  // A reply stays in its thread: there is nothing to follow.
+  r.type(c, "More");
+  await r.send(c);
+  r.calls[1]?.answer({ is: "queued", name: NAME_B });
+  await turn();
+  assert.deepEqual([r.following.length, r.followed.length], [1, 1]);
+});
+
+test("a new thread is offered to a thread's composer alone, in a window that can open one, and needs a ticked item", async () => {
+  const r = rig();
+  const [channel, panel, thread] = [await r.of(CHANNEL), await r.of(PANEL), await r.of(THREAD)];
+  assert.deepEqual([channel.sendsNew, panel.sendsNew, thread.sendsNew], [false, false, true]);
+  r.type(thread, "Review");
+  await thread.sendNew();
+  await turn();
+  assert.equal(r.calls.length, 0, "no item, no bot to mention");
+  assert.equal(thread.get().text, "Review");
+
+  const own = rig({ newThread: false });
+  const there = await own.of(THREAD);
+  assert.equal(there.sendsNew, false);
+  await own.tick(there, path("/w/a.ts"));
+  await there.sendNew();
+  await turn();
+  assert.equal(own.calls.length, 0);
+});
+
+test("a new thread from a thread's composer opens the message window, as a channel's labelled message does", async () => {
+  const r = rig();
+  r.world.channels = { outboxes: {}, undelivered: {}, faulted: [], unreadable: [] };
+  const c = await r.of(THREAD);
+  r.type(c, "Review");
+  await r.tick(c, path("/w/a.ts"));
+  await c.sendNew();
+  await turn();
+  assert.deepEqual([...r.asked, ...r.started], [{ place: THREAD, bot: mini, newThread: true }]);
+  assert.equal(r.calls.length, 0, "the message window's Send sends it");
+  assert.equal(c.get().text, "Review", "the draft stays until then");
 });
 
 test("an untick in a place no call made makes no draft", () => {
   const r = rig();
   r.drafts.tick(MAIN, { place: PANEL, source: HERE, item: path("/w/a"), on: false });
-  r.drafts.address(MAIN, { place: PANEL, source: HERE });
   assert.equal(r.drafts.stats().places, 0);
+});
+
+test("each bot's new thread has its own draft: what one bot's view wrote and ticked never goes to another bot", async () => {
+  const r = rig();
+  const [atStudio, atMini] = [
+    { ...PANEL, bot: studio },
+    { ...PANEL, bot: mini },
+  ];
+  const view = await r.of(atStudio);
+  view.address(studio);
+  await turn();
+  r.type(view, "Review", studio);
+  await r.tick(view, path("/p/b.ts"), { bot: studio, folder: "/p" });
+  const files = await r.of(atMini);
+  assert.notEqual(files, view);
+  files.address(mini);
+  await turn();
+  await r.tick(files, path("/w/a.ts"));
+  assert.deepEqual(
+    [files.get().text, files.get().label, refsOf(files)],
+    ["", mini, [path("/w/a.ts")]],
+  );
+  assert.deepEqual(
+    [view.get().text, view.get().label, refsOf(view)],
+    ["Review", studio, [path("/p/b.ts")]],
+  );
+  await r.send(view);
+  assert.deepEqual(
+    r.calls.map(({ message }) => [message.is === "prompt" && message.bot, message.text]),
+    [[studio, "Review\n\nFiles: /p/b.ts"]],
+  );
+  assert.deepEqual(refsOf(files), [path("/w/a.ts")], "the other bot's draft stays");
 });
 
 test("a tick from another bot or folder takes the place of the items held", async () => {
   const r = rig();
   const c = await r.of(PANEL);
-  await r.tick(c, path("/w/a.ts"));
-  await r.tick(c, path("/p/b.ts"), { bot: studio, folder: "/p" });
-  assert.deepEqual(refsOf(c), [path("/p/b.ts")]);
+  const b = path("/p/b.ts");
+  for (const source of [
+    { bot: mini, folder: "/p" },
+    { bot: studio, folder: "/w" },
+    { bot: mini },
+  ]) {
+    await r.tick(c, path("/w/a.ts"));
+    await r.tick(c, b, source);
+    assert.deepEqual(c.get().refs, { source, items: [b] }, JSON.stringify(source));
+  }
+  // The item held, ticked again on another source, is that source's from here on.
+  await r.tick(c, b, HERE);
+  assert.deepEqual(c.get().refs, { source: HERE, items: [b] });
 });
 
-test("addressing drops the items of another bot or folder; a list not read yet says no folder", async () => {
-  const r = rig();
-  const c = await r.of(PANEL);
-  const count = async (bot: string, folder?: string) => {
-    c.address(bot, folder);
-    await turn();
-    return refsOf(c).length;
+test("a row is ticked by an item of its own source alone: a panel's list is its bot and folder, a thread's its bot", () => {
+  const item = path("/w/a.ts");
+  const refs = { source: HERE, items: [item] };
+  for (const [panel, source, ticked] of [
+    [true, HERE, true],
+    [true, { bot: mini, folder: "/p" }, false],
+    [true, { bot: mini }, false],
+    [true, { bot: studio, folder: "/w" }, false],
+    [false, { bot: mini, folder: "o/d" }, true],
+    [false, { bot: studio, folder: "/w" }, false],
+  ] as const)
+    assert.equal(rowTicked(panel, refs, source, item), ticked, JSON.stringify([panel, source]));
+  assert.equal(rowTicked(true, refs, HERE, path("/w/b.ts")), false, "another item of the source");
+  assert.equal(rowTicked(true, undefined, HERE, item), false, "nothing held");
+});
+
+test("a draft ticks a list's rows by its pull requests and issues of that list alone", () => {
+  const pull: TickedItem = {
+    is: "pull",
+    number: 18,
+    title: "Fix",
+    url: "https://github.com/o/d/pull/18",
   };
-  await r.tick(c, path("/w/a.ts"));
-  assert.equal(await count(mini, "/w"), 1, "the same bot and folder");
-  assert.equal(await count(mini), 1, "no folder: the bot alone judges");
-  assert.equal(await count(mini, "/other"), 0, "another folder");
-  await r.tick(c, path("/w/a.ts"));
-  assert.equal(await count(studio, "/w"), 0, "another bot, though its folder is spelled the same");
+  const commit: TickedItem = { is: "commit", sha: "abc1234", subject: "Fix" };
+  const listed = { bot: mini, folder: "o/d" };
+  assert.equal(ticksListed({ source: listed, items: [commit, pull] }, listed), true);
+  assert.equal(
+    ticksListed({ source: listed, items: [commit] }, listed),
+    false,
+    "no row of the page",
+  );
+  assert.equal(ticksListed({ source: HERE, items: [pull] }, listed), false, "another list's");
+  assert.equal(ticksListed(undefined, listed), false, "nothing held");
 });
 
-test("a thread's panel composer drops the items of another bot too, and takes no label", async () => {
+test("a thread's reply takes the items of one bot's lists together, and another bot's take their place", async () => {
   const r = rig();
-  const c = await r.of(THREAD_PANEL);
+  const c = await r.of(THREAD);
   await r.tick(c, path("/w/a.ts"));
-  c.address(studio, "/w");
+  await r.tick(c, path("/p/b.ts"), { bot: mini, folder: "o/d" });
+  assert.deepEqual(refsOf(c), [path("/w/a.ts"), path("/p/b.ts")]);
+  await r.tick(c, path("/s/c.ts"), { bot: studio, folder: "/w" });
+  assert.deepEqual(refsOf(c), [path("/s/c.ts")]);
+});
+
+test("addressing a panel's composer drops no item", async () => {
+  const r = rig();
+  const atMini = { ...PANEL, bot: mini };
+  const c = await r.of(atMini);
+  await r.tick(c, path("/w/a.ts"));
+  c.address(mini);
   await turn();
-  assert.deepEqual(refsOf(c), []);
-  assert.equal(c.get().label, undefined);
+  assert.deepEqual([c.get().label, refsOf(c)], [mini, [path("/w/a.ts")]]);
+  assert.deepEqual(r.state(atMini).refs, { source: HERE, items: [path("/w/a.ts")] });
 });
 
 // The panel's composer
@@ -481,7 +775,7 @@ test("a message too long with its lines is not sent and keeps its items", async 
 });
 
 test("a command takes no ticked items: nothing is sent and the text and the chips stay", async () => {
-  for (const place of [PANEL, THREAD_PANEL]) {
+  for (const place of [PANEL, THREAD]) {
     for (const tick of ITEMS) {
       // The bot strips the blanks of `PY_SPACE` before it looks for a word or a `!`, so a command behind a blank is one.
       for (const command of [
@@ -622,7 +916,7 @@ test("a first mention from the panel is held, with its lines", async () => {
 test("an item ticked while a message is held keeps the composer's window open when it goes", async () => {
   const r = rig();
   r.drafts.tick(MAIN, { place: PANEL, source: HERE, item: path("/w/a.ts"), on: true });
-  r.drafts.address(MAIN, { place: PANEL, source: HERE, label: mini });
+  r.drafts.address(MAIN, { place: PANEL, label: mini });
   assert.equal(r.drafts.hold(PANEL, mini), true);
   r.drafts.tick(MAIN, { place: PANEL, source: HERE, item: path("/w/b.ts"), on: true });
   r.drafts.sendHeld(MAIN, PANEL);
@@ -678,86 +972,23 @@ test("a panel composer never addressed and with no label sends nothing", async (
 
 test("the placeholder asks for a request about the selected items", async () => {
   const r = rig();
-  const c = await r.of(THREAD_PANEL);
-  assert.match(placeholderOf(THREAD_PANEL, c.get(), r.world), /^Reply/);
+  const c = await r.of(THREAD);
+  assert.match(placeholderOf(THREAD, c.get(), r.world), /^Reply/);
   await r.tick(c, path("/w/a.ts"));
   assert.equal(
-    placeholderOf(THREAD_PANEL, c.get(), r.world),
+    placeholderOf(THREAD, c.get(), r.world),
     "Write your request about the selected items",
   );
 });
 
-// Send to
-
-test("the items, the text and the files follow the picker into a draft that holds none", async () => {
-  const r = rig();
-  const a = await r.of(PANEL);
-  const b = await r.of(THREAD_PANEL);
-  a.address(mini);
-  attach(r, PANEL, "x.txt");
-  await turn();
-  await r.tick(a, path("/w/a.ts"));
-  // Typed and moved before the next frame: the text is set first.
-  a.edit({ read: () => shows({ text: "Look at this", label: mini }) });
-  r.composers.hand(PANEL, THREAD_PANEL);
-  await turn();
-  assert.equal(b.get().text, "Look at this");
-  assert.deepEqual(
-    b.get().files.map((file) => file.name),
-    ["x.txt"],
-  );
-  assert.deepEqual(refsOf(b), [path("/w/a.ts")]);
-  assert.deepEqual(b.get().refs?.source, HERE);
-  assert.deepEqual([a.get().text, a.get().files, refsOf(a)], ["", [], []]);
-  b.address(mini, "/other");
-  await turn();
-  assert.deepEqual(refsOf(b), [], "the source went with the items");
-});
-
-test("the items join those of the same source, and replace those of another; the target's text and files stay", async () => {
-  const r = rig();
-  const a = await r.of(PANEL);
-  const b = await r.of(THREAD_PANEL);
-  r.type(b, "already here");
-  attach(r, THREAD_PANEL, "y.txt");
-  r.type(a, "Look at this");
-  attach(r, PANEL, "x.txt");
-  await turn();
-  await r.tick(b, path("/w/b.ts"));
-  await r.tick(a, path("/w/a.ts"));
-  await r.tick(a, path("/w/b.ts"));
-  r.composers.hand(PANEL, THREAD_PANEL);
-  await turn();
-  assert.deepEqual(refsOf(b), [path("/w/b.ts"), path("/w/a.ts")]);
-  assert.deepEqual(refsOf(a), []);
-  assert.equal(b.get().text, "already here");
-  assert.equal(a.get().text, "Look at this");
-  await r.tick(a, path("/p/c.ts"), { bot: studio, folder: "/p" });
-  r.composers.hand(PANEL, THREAD_PANEL);
-  await turn();
-  assert.deepEqual(refsOf(b), [path("/p/c.ts")]);
-});
-
-test("handing over with nothing ticked leaves the target's items, and to the same place changes nothing", async () => {
-  const r = rig();
-  const a = await r.of(PANEL);
-  const b = await r.of(THREAD_PANEL);
-  await r.tick(b, path("/w/b.ts"));
-  r.composers.hand(PANEL, THREAD_PANEL);
-  await turn();
-  assert.deepEqual(refsOf(b), [path("/w/b.ts")]);
-  r.composers.hand(THREAD_PANEL, THREAD_PANEL);
-  await turn();
-  assert.deepEqual(refsOf(b), [path("/w/b.ts")]);
-  assert.equal(r.moved.length, 1);
-  assert.deepEqual(a.get().text, "");
-});
-
-test("the panel's draft is not the channel's nor the thread's", async () => {
+test("a panel's draft is not the channel's nor another bot's panel's", async () => {
   const r = rig();
   assert.notEqual(r.composers.of(CHANNEL), r.composers.of(PANEL));
   assert.equal(r.composers.of(PANEL), r.composers.of(PANEL));
-  assert.notEqual(r.composers.of(THREAD), r.composers.of(THREAD_PANEL));
+  assert.notEqual(
+    r.composers.of({ ...PANEL, bot: mini }),
+    r.composers.of({ ...PANEL, bot: studio }),
+  );
 });
 
 test("a drop takes the items with the draft", async () => {
@@ -777,7 +1008,7 @@ test("a drop takes the items with the draft", async () => {
 async function lateRig() {
   const r = rig({ late: true });
   const c = await r.of(PANEL);
-  c.address(mini, "/w");
+  c.address(mini);
   await turn();
   await r.tick(c, path("/w/a.ts"));
   await turn();
@@ -801,43 +1032,6 @@ test("an item unticked just before Return, not yet heard, is not sent", async ()
   const { r, c } = await lateRig();
   r.type(c, "Review", mini);
   c.tick(HERE, path("/w/a.ts"), false);
-  await r.send(c);
-  assert.deepEqual(
-    r.calls.map((call) => call.message.text),
-    ["Review"],
-  );
-});
-
-test("a send just after the panel changed folder carries none of the old folder's items", async () => {
-  const { r, c } = await lateRig();
-  r.type(c, "Review", mini);
-  c.address(mini, "/other");
-  await r.send(c);
-  assert.deepEqual(
-    r.calls.map((call) => call.message.text),
-    ["Review"],
-  );
-});
-
-test("a send just after the panel changed bot goes to the new one with none of the old items", async () => {
-  const { r, c } = await lateRig();
-  r.type(c, "Review", mini);
-  c.address(studio, "/w");
-  await r.send(c);
-  assert.deepEqual(
-    r.calls.map((call) => [call.message.text, (call.message as { bot?: string }).bot]),
-    [["Review", studio]],
-  );
-});
-
-test("a folder changed before the tick on the old one was heard leaves no item of it in the message", async () => {
-  const r = rig({ late: true });
-  const c = await r.of(PANEL);
-  c.address(mini, "/w");
-  await turn();
-  r.type(c, "Review", mini);
-  c.tick(HERE, path("/w/a.ts"), true);
-  c.address(mini, "/other");
   await r.send(c);
   assert.deepEqual(
     r.calls.map((call) => call.message.text),
@@ -912,7 +1106,7 @@ test("the store answers stale for items written on a draft that holds none", () 
 test("another window's tick between the page's read and its send leaves the text and the new chips, and sends nothing", async () => {
   const r = rig();
   const c = await r.of(PANEL);
-  c.address(mini, "/w");
+  c.address(mini);
   await turn();
   await r.tick(c, path("/w/a.ts"));
   // Typed and not yet set: the frame has not run.
@@ -942,7 +1136,7 @@ test("another window's tick between the page's read and its send leaves the text
 test("a panel's send whose draft cannot be read sends nothing, says so and keeps the text", async () => {
   const r = rig();
   const c = await r.of(PANEL);
-  c.address(mini, "/w");
+  c.address(mini);
   await turn();
   r.type(c, "Review", mini);
   r.host.draft = () => Promise.reject(new Error("gone"));
@@ -962,7 +1156,7 @@ const listed = (name: string, text: string, over: Partial<OutboxItem> = {}) =>
 async function panelSend(r: ReturnType<typeof rig>, place: PlaceRef = PANEL, text = "Review") {
   const panel = await r.of(place);
   panel.address(mini);
-  r.type(panel, text, place.thread === undefined ? mini : undefined);
+  r.type(panel, text, mini);
   await r.send(panel);
   return panel;
 }
@@ -980,18 +1174,6 @@ test("the panel's message is not drawn by the channel's composer, before and aft
     r.rows(panel).map((row) => row.status),
     [{ is: "sending" }],
   );
-});
-
-test("a thread's composer leaves the panel's reply to the panel", async () => {
-  const r = rig();
-  const thread = await r.of(THREAD);
-  await panelSend(r, THREAD_PANEL);
-  const [device, name] = [MINE.slice(0, 64), MINE.slice(64)];
-  r.outbox([listed(NAME_A, "Review", { thread: { device, name } })]);
-  assert.equal(r.rows(thread).length, 0);
-  r.calls[0]?.answer({ is: "queued", name: NAME_A });
-  await turn();
-  assert.equal(r.rows(thread).length, 0);
 });
 
 test("a composer made after the panel's send leaves its message to the panel", async () => {
@@ -1049,24 +1231,6 @@ test("the channel's own message with the same text stays in the channel while th
   );
 });
 
-test("a refused New thread message is kept for when New thread is picked again, and drawn nowhere else", async () => {
-  const r = rig();
-  const channel = await r.of(CHANNEL);
-  const fresh = await panelSend(r);
-  const other = await r.of(OTHER_THREAD_PANEL);
-  r.composers.hand(PANEL, OTHER_THREAD_PANEL);
-  r.calls[0]?.answer({ is: "queued", name: NAME_B });
-  await turn();
-  const refused = listed(NAME_B, "Review", { state: "refused" });
-  r.outbox([refused], [refused]);
-  assert.deepEqual(r.rows(other), []);
-  assert.deepEqual(r.rows(channel), []);
-  assert.deepEqual(
-    r.rows(fresh).map((row) => [row.status.is, row.text]),
-    [["not-delivered", "Review"]],
-  );
-});
-
 test("the pairing's end forgets what the panels queued", async () => {
   const r = rig();
   await panelSend(r);
@@ -1076,24 +1240,4 @@ test("the pairing's end forgets what the panels queued", async () => {
   r.outbox([listed(NAME_A, "Review")]);
   const channel = r.composers.of(CHANNEL);
   assert.equal(r.rows(channel).length, 1);
-});
-
-// The picker's list
-
-test("the picker offers the sessions of the panel's bot when it is the person's own, newest first", () => {
-  const reading = conversation();
-  assert.deepEqual(panelTargets(reading, devices(), CHANNEL_ID, mini), [
-    { key: MINE, title: "one" },
-  ]);
-  assert.deepEqual(panelTargets(reading, devices(), CHANNEL_ID, id(GONE)), [], "a removed bot");
-  assert.deepEqual(panelTargets(reading, devices(), CHANNEL_ID, id(9)), [], "another's bot");
-  assert.deepEqual(panelTargets(reading, undefined, CHANNEL_ID, mini), [], "no device list yet");
-  assert.deepEqual(panelTargets(reading, devices(), id(0x77), mini), [], "no such channel");
-});
-
-test("a pick the picker no longer offers falls back to a new thread", () => {
-  const targets = [{ key: "a", title: "A" }];
-  assert.equal(chosenTarget("a", targets), "a");
-  assert.equal(chosenTarget("gone", targets), undefined);
-  assert.equal(chosenTarget(undefined, targets), undefined);
 });

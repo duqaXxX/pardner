@@ -7,7 +7,7 @@ type in, the tools under it, the bot list, the files of the message, the message
 
 What this page describes appears only once a Mac is
 [paired](desktop-pairing.md) by the Electron app's own link. The composer at the Files panel's foot is described in
-[files](desktop-files.md), and the GitHub panel's in [GitHub](desktop-github.md).
+[files](desktop-files.md), and the one at the GitHub view's foot in [GitHub](desktop-github.md).
 
 The functions of this page:
 
@@ -76,7 +76,8 @@ The functions of this page:
   from one). A place has one window: asking again raises it.
 - The window holds the same draft as the small composer, with its files and its tools. Return makes a new line and
   Command-Return sends (the hint says `⌘Return to send`); there is no window button in it. Its title is `Message` and
-  the channel's name, `Message in thread` or `Message from the panel`.
+  the channel's name, `Message in thread`, or, for a composer of the Files panel or the
+  `GitHub` tab, `Message to` and the bot's name.
 - While the window is open the small composer shows `Writing in a window.` and `Show`, which raises the window, also
   in a main window opened later. When the window closes, the small composer shows what was written in it.
 - Closing the window by hand keeps the draft. A send closes the window.
@@ -123,7 +124,7 @@ The functions of this page:
   break ends the name there, so a name with a space in it cannot be typed over two lines. This happens only in the first
   line, and not after an Escape on that `@`.
 - A second mention while a bot is named replaces the label, by a pick or a Space; a name typed at the start does not
-  replace it. The Files panel's composer keeps its own bot.
+  replace it. The composer of the Files panel and of the GitHub view for a new thread keeps its own bot.
 - `Mention a bot` in the tools' row types an `@` at the caret, with a space before it when the character before the
   caret is not a space, so inside a word (`fi|x`) it splits the word. It is off in a thread, with a selection, in a code
   block or while an input method composes, and when you have no bot. It is on with a text and with a bot named.
@@ -149,8 +150,15 @@ The functions of this page:
   needs its first set-up gets the set-up window alone. The window has a place of its own: a set-up or a channel's
   settings left open does not hold it back. A second send of the same channel and bot raises the open window, and its
   `Send` is from then on that composer's; a send for another channel or bot opens its window in place of the open one,
-  whose message stays in its field. The Files and GitHub panels' composer, sending
+  whose message stays in its field. The composer of the Files panel and of the GitHub view, sending
   to `New thread`, gets the window too.
+- A thread's composer that holds ticked items, in the main window or in that composer's own window, also has
+  `Send in a new thread`. It sends the draft to a new thread of the bot the items came from, as a message to the channel
+  would, so the bot's set-up or `Send Message` opens first where it would, and the window says
+  `No item of mini is ticked anymore.` if you untick them meanwhile. A send that fails gives the text and
+  the ticked items back to the thread's field when that field is empty; otherwise the message stays in its failed row,
+  the items written as lines. A set-up that fails, or whose window you close, always gives them back, in front of what
+  you typed since. A thread's own window has no such button.
 - A bot of an older release, which does not read a thread's start, shows the controls off with `Update mini to choose
   these settings.`, and `Send` sends no start: the thread starts with the channel's defaults.
 - A bot that has not reported the channel's defaults shows the controls off with `mini has not reported this channel's
@@ -162,13 +170,13 @@ The functions of this page:
   Send this one when the set-up is done.` while the same composer holds a message for a bot being set up.
   If the draft was edited into a word or a shell command while the window was open, nothing is sent and the window says
   `The message is now a command: send it from the composer.`, since a word would change the channel and not this thread.
-- The thread a mention opens comes up beside the conversation by itself, once your message is sent and read back, and
-  takes the place of the thread that was open. The caret stays where it was. It also comes up after the bot's first
+- The thread a mention or `Send in a new thread` opens comes up beside the conversation by itself, once your message is
+  sent and read back, and takes the place of the thread that was open. The caret stays where it was. It also comes up after the bot's first
   set-up, and with the bot offline it shows your message waiting. A command of the agent's own, a skill and a
   `!command` open one too; a word the bot answers itself does not. Nothing opens when the send fails, when you have
-  moved to another channel or to the sessions board, when the Files or GitHub panel is open, or when, while the message
+  moved to another channel or to the sessions board, when the Files panel is open, or when, while the message
   is on its way, you open or close a thread yourself or press, type, scroll or drop something in the right column. A send
-  to `New thread` from those panels opens nothing.
+  to `New thread` from the Files panel or the GitHub view opens nothing.
   No setting turns this off.
 - `@mini /bind` with no folder is not sent to the bot, whether or not the bot is set up in the channel. The composer opens
   `Channel Settings…`, the window the sidebar opens, where the bot's `Set up…` or `Change…` shows the folder list, and the

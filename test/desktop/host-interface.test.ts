@@ -1087,18 +1087,6 @@ test("a thread's state is channels:send's, one of four values, and the main wind
     );
 });
 
-test("composer:move is the main window's alone, between two places", () => {
-  const move = REQUESTS["composer:move"];
-  assert.equal(move.to, "main");
-  assert.equal(move.as, "moveDraft");
-  const argument = { from: { channel: ID, panel: true }, to: COMPOSER_PLACE };
-  assert.equal(move.arg.is(argument), true);
-  for (const bad of [{ from: argument.from }, { to: argument.to }, { ...argument, extra: 1 }])
-    assert.equal(move.arg.is(bad), false, JSON.stringify(bad));
-  for (const kind of Object.keys(WINDOWS) as WindowKind[])
-    assert.equal(senderMayCall(kind, OWN, "composer:move", argument), kind === "main", kind);
-});
-
 test("a ticked item is one of four shapes, and its source a bot with a folder or none", () => {
   const tick = REQUESTS["composer:tick"].arg;
   assert.equal(REQUESTS["composer:tick"].as, "tickDraft");
@@ -1110,6 +1098,27 @@ test("a ticked item is one of four shapes, and its source a bot with a folder or
     on: true,
   };
   assert.equal(tick.is(argument), true);
+  // A change request of a host that is not GitHub carries that host's word and sign.
+  const merge = {
+    is: "pull",
+    number: 4,
+    title: "T",
+    url: "u",
+    sign: "!",
+    change: "merge request",
+  };
+  assert.equal(tick.is({ ...argument, item: merge }), true);
+  assert.equal(tick.is({ ...argument, item: { ...merge, sign: 1 } }), false);
+  assert.equal(tick.is({ ...argument, item: { ...merge, change: 1 } }), false);
+  // A new thread's draft is one for each bot, in the place a tick names and in the content its window is opened with.
+  for (const [bot, ok] of [
+    [ID, true],
+    ["mini", false],
+  ] as const) {
+    assert.equal(tick.is({ ...argument, place: { ...argument.place, bot } }), ok, bot);
+    const content = { kind: "composer", channel: ID, panel: true, bot };
+    assert.equal(REQUESTS["window:open"].arg.is({ content }), ok, bot);
+  }
   const items = [
     { is: "path", path: "" },
     { is: "path" },
@@ -1137,11 +1146,10 @@ test("a ticked item is one of four shapes, and its source a bot with a folder or
   for (const source of [{}, { bot: "mini" }, { bot: ID, repository: "o/d" }])
     assert.equal(tick.is({ ...argument, source }), false, JSON.stringify(source));
   const address = REQUESTS["composer:address"].arg;
-  const heard = { place: argument.place, source: argument.source };
-  assert.equal(address.is(heard), true);
-  assert.equal(address.is({ ...heard, label: ID }), true);
-  assert.equal(address.is({ ...heard, label: "mini" }), false);
+  assert.equal(address.is({ place: argument.place, label: ID }), true);
+  assert.equal(address.is({ place: argument.place, label: "mini" }), false);
   assert.equal(address.is({ place: argument.place }), false);
+  assert.equal(address.is({ place: argument.place, label: ID, source: argument.source }), false);
 });
 
 const COMPOSER = [
@@ -1158,13 +1166,8 @@ const COMPOSER = [
   "composer:start",
 ] as const;
 
-/** A thread's composer makes no first mention and draws no panel's item. */
-const NOT_A_THREADS: readonly string[] = [
-  "composer:tick",
-  "composer:address",
-  "composer:setup",
-  "composer:start",
-];
+/** A thread's composer makes no first mention and addresses no draft. */
+const NOT_A_THREADS: readonly string[] = ["composer:address", "composer:setup", "composer:start"];
 /** The phone has no panel, so no item to tick and none to address. */
 const NOT_A_PHONES: readonly string[] = ["composer:tick", "composer:address"];
 
@@ -1185,9 +1188,11 @@ test("the composer's messages are the main process's, sent by the main and compo
       for (const good of GOOD[channel] ?? [])
         assert.equal(
           senderMayCall(kind, kind === "issue" ? OWN : null, channel, good),
-          // The phone's page sends no panel's request by its composer (`phone-main.test.ts`).
+          // The phone's page sends no panel's request by its composer (`phone-main.test.ts`), and a thread's window ticks
+          // nothing but in the thread it is bound to (`thread-window-contract.test.ts`).
           sender &&
-            !(kind === "phone" && "panel" in ((good as { message?: object }).message ?? {})),
+            !(kind === "phone" && "panel" in ((good as { message?: object }).message ?? {})) &&
+            !(kind === "thread" && channel === "composer:tick"),
           `${kind} ${channel}`,
         );
     }

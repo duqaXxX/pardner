@@ -18,15 +18,16 @@ import { A, commitsLogged, head, World } from "./world.ts";
 const LIMIT = { timeout: 120_000 };
 
 /**
- * The recorder's own runs of git from here on (`runGit` alone turns `core.fsmonitor` off): the
- * subcommand of each, and the most that ran at once.
+ * The recorder's own runs of git from here on, those for what it tells a thread included: `runGit` turns `core.fsmonitor` off, and
+ * the recorder's alone carry `NO_FETCH`'s variables, unlike the walk that finds what the channel's view serves, which has its own
+ * `GIT_CHAINS`. The subcommand of each, and the most that ran at once.
  */
 function watchedGit(t: TestContext) {
   const log = join(tempDirSync("pardner-test-git-runs-"), "runs");
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
   shimGit(
     t,
-    `case "$*" in *core.fsmonitor=false*) echo "start $5" >> '${log}'; '${real}' "$@"; code=$?; echo end >> '${log}'; exit $code;; esac`,
+    `case "$GIT_NO_LAZY_FETCH:$*" in 1:*core.fsmonitor=false*) echo "start $5" >> '${log}'; '${real}' "$@"; code=$?; echo end >> '${log}'; exit $code;; esac`,
   );
   const lines = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const runs = () => lines().flatMap((line) => (line.startsWith("start ") ? [line.slice(6)] : []));
@@ -118,10 +119,13 @@ test(
       terminal(commit("first"), join(folder, `r${n}`), anHourAgo());
     }
     world.open(folder, A);
+    // The first telling walks the folder for the channel's view and keeps what it found. Walked
+    // here, so that the subjects told afterwards are read while the repositories are.
+    await world.sh(A, "git -C r0 commit -q --allow-empty -m walked", folder);
     const seen = watchedGit(t);
     // Each its own message: the same commit in two repositories would be one hash.
     await world.sh(A, "for r in r*; do git -C $r commit -q --allow-empty -m $r; done", folder);
-    assert.equal(world.hashes(A).length, 12);
+    assert.equal(world.hashes(A).length, 13);
     assert.ok(seen.runs().length >= 36, "every repository is read");
     assert.ok(seen.most() <= GIT_CHAINS, `${seen.most()} at once`);
   },

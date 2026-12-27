@@ -84,7 +84,7 @@ export interface Reply {
 
 export function exchangeRig(
   t: TestContext,
-  options: { retryMs?: number; githubPanel?: boolean; deletes?: "at-close" } = {},
+  options: { retryMs?: number; deletes?: "at-close" } = {},
 ) {
   const fake = fakeHost({
     aloneIn: true,
@@ -133,12 +133,10 @@ export function exchangeRig(
   };
   const reading = startReading(host, { messages: true, pages: host });
   const link = linkStore(host);
-  let githubPanel = options.githubPanel ?? true;
   const exchange = mainExchange({
     host,
     reading,
     link,
-    githubPanel: () => githubPanel,
     retryMs: options.retryMs ?? 1,
     ...(options.deletes && { deletes: options.deletes }),
   });
@@ -318,9 +316,6 @@ export function exchangeRig(
     undelivered,
     calls,
     deleted,
-    set githubPanel(value: boolean) {
-      githubPanel = value;
-    },
     /** Waits until `count` requests were handed to the link and their answers to the send taken. */
     async requests(count: number): Promise<void> {
       await until(() => sent.length === count, `request ${count}`);

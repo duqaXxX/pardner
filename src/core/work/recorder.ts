@@ -20,9 +20,8 @@ import { basename, isAbsolute } from "node:path";
 import type { AgentBackend, Repository, SessionEvent } from "../../agent/seam.ts";
 import type { ChatProvider, ThreadRef } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
-import { type CodeHost, type Place, recognisedBy } from "../../code-host/seam.ts";
+import { type CodeHost, originOn, type Place } from "../../code-host/seam.ts";
 import { getLogger } from "../../log.ts";
-import { remotePlace } from "../../remote-url.ts";
 import { serial, tracked } from "../../serial.ts";
 import { shellCalls } from "../../shell-commands.ts";
 import { strip } from "../../text.ts";
@@ -46,6 +45,7 @@ import {
   type LogEntry,
   localBranch,
   ORIGIN_URL,
+  originUrl,
   REMOTE_BRANCHES,
   type Run,
 } from "./git.ts";
@@ -90,10 +90,6 @@ export interface RecorderDeps {
 
 class GitTimedOut extends Error {
   override name = "GitTimedOut";
-}
-
-class OriginUnread extends Error {
-  override name = "OriginUnread";
 }
 
 /** A git process of a thread that has ended. */
@@ -501,33 +497,26 @@ export class WorkRecorder {
     const main = items.find(({ root }) => root === key) ?? (await this.#workTree(key));
     if (main === null) return;
     const git = this.#git(main.here);
-    const url = await git(ORIGIN_URL);
-    // A read that failed is no origin that is gone, which would drop the stored place.
-    if (url === null) {
-      // The repository's own config, by which git takes a remote as its own: `git remote` also
-      // lists an `origin` the global config says something of, in a repository that has none.
-      const keys = await git(["config", "--local", "--includes", "--name-only", "--list"]);
-      if (keys === null || keys.split("\n").includes("remote.origin.url")) throw new OriginUnread();
-    }
+    // A read that failed is no origin that is gone, which would drop the stored place: it throws.
+    const url = await originUrl(git);
     const read = url === null ? await this.#ofTheirChannel(key, items) : items;
     if (items.length > 0 && read.length === 0) return;
     const added = await this.#attributed(read);
     const recorded = this.#commits(key);
-    const served = url === null ? null : recognisedBy(this.#deps.hosts, strip(url));
+    const origin = originOn(this.#deps.hosts, url);
     let pushed: ReadonlyMap<string, [ThreadRef, string[]]> = new Map();
     if (added.length > 0 || recorded.length > 0) {
       const before = this.#placed.get(key);
       const { standing, placed } = await this.#standing(git, recorded, added, before);
-      const place = served?.place ?? (url === null ? null : remotePlace(strip(url)));
-      pushed = this.#record(key, place, added, standing);
+      pushed = this.#record(key, origin.place, added, standing);
       if (placed === null) this.#placed.delete(key);
       else this.#placed.set(key, placed);
       await this.#link(git, key);
     }
-    if (served === null || this.#stopped) return;
+    if (origin.host === null || this.#stopped) return;
     for (const { thread, process } of read) {
       if (process.command === "push" && process.code === 0) {
-        this.#reads.pushed(thread, served.host, served.place);
+        this.#reads.pushed(thread, origin.host, origin.place);
       }
     }
     for (const [thread, hashes] of pushed.values()) {

@@ -10,7 +10,7 @@ import { type TestContext, test } from "node:test";
 import type { GithubPanel, PanelAbout } from "../../../src/chat/seam.ts";
 import { githubHost } from "../../../src/code-host/github/module.ts";
 import type { CodeHost } from "../../../src/code-host/seam.ts";
-import { hasHostedRemote } from "../../../src/core/flows/host-panel.ts";
+import { repositoryKinds } from "../../../src/core/flows/host-panel.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { getLogger } from "../../../src/log.ts";
 import { PLAIN_PATH, PLAIN_REMOTE, PLAIN_ROW, PlainHost } from "../../support/plain-host.ts";
@@ -214,12 +214,16 @@ test("a commit of a plain host's repository is read with git alone", async (t) =
 });
 
 test("the panel's own sentences name the host and its program", async (t) => {
-  const { world, agent, hosts, work, panel } = await plainWorld(
+  const { world, agent, hosts, work, panel, listed, issue } = await plainWorld(
     t,
     "https://elsewhere.example/a/b.git",
   );
-  assert.equal(refused(await panel()), "This folder has no Plain remote.");
-  assert.equal(await hasHostedRemote({ agent, hosts }, work, log), false);
+  assert.equal((await listed()).host, null);
+  assert.equal(refused(await issue()), "This folder has no Plain remote.");
+  assert.deepEqual(await repositoryKinds({ agent, hosts }, work, log), {
+    hosted: false,
+    unhosted: true,
+  });
   agent.trusted.delete(work);
   assert.match(refused(await panel()) ?? "", /so pardner runs no git or plain-cli in it/);
   assert.equal(world.deps.hosts, hosts);
@@ -228,11 +232,12 @@ test("the panel's own sentences name the host and its program", async (t) => {
 test("each repository is served by the first host that recognises its origin, and none by no host", async (t) => {
   const both = [githubHost()];
   const served = await plainWorld(t, PLAIN_REMOTE, both);
-  assert.equal(await hasHostedRemote(served, served.work, log), true);
+  assert.equal((await repositoryKinds(served, served.work, log)).hosted, true);
   assert.equal((await served.listed()).repository, PLAIN_PATH);
 
   const unknown = await plainWorld(t, "https://elsewhere.example/a/b.git", both);
-  assert.equal(refused(await unknown.panel()), "This folder has no GitHub or Plain remote.");
+  assert.equal((await unknown.listed()).host, null);
+  assert.equal(refused(await unknown.issue()), "This folder has no GitHub or Plain remote.");
 
   // The first of the list that answers: a later host of the same URL is never asked.
   const first = new PlainHost();

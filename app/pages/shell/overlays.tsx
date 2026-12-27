@@ -1,5 +1,5 @@
 /**
- * The cards over the main window: the file viewer's, with the file's own thread beside it, and the GitHub panel's commit and item
+ * The cards over the main window: the file viewer's, with the file's own thread beside it, and the repository view's commit and item
  * cards, or a test page's card in their place. `useOverlays` answers which is up and closes them with their channel; `Overlays`
  * draws it.
  */
@@ -23,13 +23,17 @@ export type MainPanelOf = (
 ) => ReturnType<Wiring["panelOf"]> &
   Pick<ComponentProps<typeof ThreadPanel>, "agents" | "opened" | "onDetach">;
 
-/** Which card is over the window, the thread beside the viewer's file, and whether the window is `covered`; a card goes with its channel. */
+/**
+ * Which card is over the window, the thread beside the viewer's file, and whether the window is `covered`; a card goes with its
+ * channel, or with the `Repositories` page, whose cards are of any channel.
+ */
 export function useOverlays({
   reading,
   threadWindows,
   panels,
   shown,
   at,
+  anyChannel,
   slots,
 }: {
   reading: Shell["reading"];
@@ -37,8 +41,10 @@ export function useOverlays({
   panels: Panels;
   /** The channel on screen, which the viewer's card is of. */
   shown: Hex | undefined;
-  /** The channel the column is on, which the GitHub panel's cards are of. */
+  /** The channel the column is on, which the repository view's cards are of. */
   at: Hex | undefined;
+  /** The `Repositories` page is up: a card opened over it is of whichever channel's group. */
+  anyChannel: boolean;
   slots: SideSlots | undefined;
 }) {
   const { viewer } = panels;
@@ -67,24 +73,21 @@ export function useOverlays({
     home && viewedThread !== undefined && !viewed?.threadHidden
       ? { channel: home.channel, thread: viewedThread }
       : undefined;
-  // The GitHub panel's card open, of the channel on the column from the render itself: the close below runs after it.
+  // The repository view's card open, of the channel on the column from the render itself: the close below runs after it.
   const { commit, item } = panels.github;
-  const committing = useSyncExternalStore(commit.subscribe, () => {
-    const card = commit.get();
-    // With no card and no channel both sides would be `undefined`.
-    return card !== undefined && card.place.channel === at;
-  });
-  const itemShown = useSyncExternalStore(item.subscribe, () => {
-    const card = item.get();
-    return card !== undefined && card.place.channel === at;
-  });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the cleanup runs when the column's channel changes
+  // With no card and no channel both sides would be `undefined`.
+  const ofColumn = (card: { place: { channel: Hex } } | undefined): boolean =>
+    card !== undefined && (anyChannel || card.place.channel === at);
+  const committing = useSyncExternalStore(commit.subscribe, () => ofColumn(commit.get()));
+  const itemShown = useSyncExternalStore(item.subscribe, () => ofColumn(item.get()));
+  const cardsOf = anyChannel ? "every channel" : at;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the cleanup runs when the column's channel changes, or the page is left
   useLayoutEffect(
     () => () => {
       commit.close();
       item.close();
     },
-    [commit, item, at],
+    [commit, item, cardsOf],
   );
   // A slot written as `shown && <Card />` is no card while `shown` is false.
   const covered = viewed !== undefined || committing || itemShown || Boolean(slots?.card);
@@ -97,7 +100,6 @@ export function Overlays({
   panels,
   reading,
   host,
-  githubPanel,
   composers,
   stores,
   mainPanelOf,
@@ -107,11 +109,10 @@ export function Overlays({
   panels: Panels;
   reading: Shell["reading"];
   host: Shell["host"];
-  githubPanel: ComponentProps<typeof CommitCard>["on"];
   composers: Wiring["composers"];
   stores: Wiring["stores"];
   mainPanelOf: MainPanelOf;
-  /** A test page's card, in the GitHub panel's place. */
+  /** A test page's card, in the repository view's place. */
   slot: ReactNode;
 }) {
   const { viewer } = panels;
@@ -136,9 +137,9 @@ export function Overlays({
       }
     />
   ) : committing ? (
-    <CommitCard card={commit} reading={reading} on={githubPanel} />
+    <CommitCard card={commit} reading={reading} />
   ) : itemShown ? (
-    <ItemCard card={item} reading={reading} on={githubPanel} />
+    <ItemCard card={item} reading={reading} />
   ) : (
     slot
   );

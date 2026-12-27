@@ -10,7 +10,6 @@ import { WEB_PREFERENCES } from "../../../../desktop/main/window.ts";
 export default async function ({ router, window }: Running) {
   const prefs: Prefs = {
     appearance: "Dark",
-    githubPanel: false,
     menuBarItem: true,
     notifications: true,
     notifyWaiting: true,

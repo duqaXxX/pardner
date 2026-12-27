@@ -382,20 +382,23 @@ export interface ChannelState {
   readonly working: ReadonlySet<string>;
   /** The bot removed the channel's folder (`/unbind`): `bind.folder` is the last one it had, and the bot is not set up here until a `/bind`. */
   readonly unbound: boolean;
-  /** The bot found a GitHub remote for the folder, or for a repository in a direct subfolder of a folder in none: the GitHub icon shows only then. A bot that does not write the field says no. */
+  /** The bot found a GitHub remote for the folder, or for a repository in a direct subfolder of a folder in none: the GitHub view shows only then. A bot that does not write the field says no. */
   readonly github: boolean;
+  /** The folder's repository, or one in a direct subfolder, has no code host: its commits alone show. A bot that does not write the field says no. */
+  readonly repository: boolean;
 }
 
 function readChannelState(content: string): ChannelState | undefined {
   const read = readState(content);
   if (!read.ok) return undefined;
-  const { folder, state, defaults, working, unbound, github } = read.value;
+  const { folder, state, defaults, working, unbound, github, repository } = read.value;
   return {
     bind: { folder, state },
     defaults,
     working: new Set(working.map(({ sender, name }) => refKey({ device: sender, name }))),
     unbound: unbound === true,
     github: github === true,
+    repository: repository === true,
   };
 }
 
@@ -451,6 +454,8 @@ export interface Message {
   readonly open: boolean;
   /** A kind 2 whose content has a string `panel`: a panel's request, which no screen draws from any sender. */
   readonly panel?: string;
+  /** The channel a panel's request says it was asked from (`about.channel`), which its own channel, the Panels one, does not. */
+  readonly panelChannel?: string;
   /** A kind 5 that names the time the file it carries was last changed, on the bot's clock. */
   readonly modified?: number;
   /** A field message of its thread, opened or not: it holds a value of the thread and is read as no other message is. */
@@ -590,6 +595,10 @@ function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
   }
 }
 
+/** The channel a panel's request names in its `about`. */
+const aboutChannel = (about: unknown): string | undefined =>
+  isRecord(about) && typeof about.channel === "string" ? about.channel : undefined;
+
 /** The link's tag of a field message, with the value of `content`; `undefined` for a tag that names no slot. */
 function readFieldTag(tag: unknown, content: string | undefined): MessageField | undefined {
   if (!isRecord(tag)) return undefined;
@@ -645,6 +654,7 @@ export function readMessage(view: unknown): Message | undefined {
   const opened = fields ?? (channelState && {});
   const modified = k === KIND_ANSWER ? jsonNumber(fields?.modified) : undefined;
   const field = readFieldTag(view.field, bytes);
+  const panelChannel = k === KIND_PROMPT && fields?.panel ? aboutChannel(fields.about) : undefined;
   return {
     item: "message",
     position: position as number,
@@ -671,6 +681,7 @@ export function readMessage(view: unknown): Message | undefined {
     ...(answers && { answers }),
     open: k === KIND_PROMPT && fields?.open === true,
     ...(k === KIND_PROMPT && typeof fields?.panel === "string" && { panel: fields.panel }),
+    ...(panelChannel !== undefined && { panelChannel }),
     ...(modified !== undefined && { modified }),
     ...(field && { field }),
   };

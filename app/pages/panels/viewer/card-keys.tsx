@@ -67,7 +67,8 @@ export const CardArrows = ({
   previous,
   next,
 }: {
-  noun: "file" | "commit" | "issue" | "pull request";
+  /** `file`, `commit`, `issue` or a code host's word for a change request. */
+  noun: string;
   previous: Move;
   next: Move;
 }) => (

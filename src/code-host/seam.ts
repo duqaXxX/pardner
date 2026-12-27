@@ -8,6 +8,7 @@
  */
 import type { Clock } from "../clock.ts";
 import type { ModuleWords } from "../module-setup.ts";
+import { remotePlace } from "../remote-url.ts";
 
 /** A repository on a host: the path has any depth, since a GitLab group can hold groups. */
 export interface Place {
@@ -464,6 +465,23 @@ export function recognisedBy(
   }
   return null;
 }
+
+/**
+ * What an `origin` is: the host that recognises it and the place it names there, or no host and the place it names all the same,
+ * null for one that names no host and for a repository with no `origin`.
+ */
+export type HostOrigin =
+  | { readonly host: CodeHost; readonly place: Place }
+  | { readonly host: null; readonly place: Place | null };
+
+/** What the `origin` at `remoteUrl` (null with none) is among `hosts`. */
+export function originOn(hosts: readonly CodeHost[], remoteUrl: string | null): HostOrigin {
+  if (remoteUrl === null) return { host: null, place: null };
+  return recognisedBy(hosts, remoteUrl) ?? { host: null, place: remotePlace(remoteUrl) };
+}
+
+/** The words of a host that the app is told, beside the panel's lists and a thread's work. */
+export const toldWords = ({ name, change, sign }: HostWords) => ({ name, change, sign });
 
 /** `words` of the modules a bot has, for a sentence that is of no one repository: each once, joined with `or`. */
 export const eitherOf = (words: readonly string[]): string => [...new Set(words)].join(" or ");

@@ -4,30 +4,43 @@
  * draft, of the key that sends, and of a first mention held for its bot's set-up. Pure: the views draw these words as text.
  */
 import type { Content } from "../../../host-interface.ts";
-import { channelName } from "../../shared/reading/naming.ts";
+import { shownInProse } from "../../shared/markdown/marks.ts";
+import { channelName, shownBot } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { Place } from "./place.ts";
 
 type ComposerContent = Extract<Content, { kind: "composer" }>;
 
 /** The content that opens the window of `place`: the main process keeps one window for each. */
-export const composerContent = ({ channel, thread, panel }: Place): ComposerContent => ({
+export const composerContent = ({ channel, thread, panel, bot }: Place): ComposerContent => ({
   kind: "composer",
   channel,
   ...(thread !== undefined && { thread }),
   panel: panel === true,
+  ...(bot !== undefined && { bot }),
 });
 
 /** The place a window was opened for; none for a window of another kind, which the page then closes. */
 export function composerPlace(content: Content | undefined): Place | undefined {
   if (content?.kind !== "composer") return undefined;
-  const { channel, thread, panel } = content;
-  return { channel, ...(thread !== undefined && { thread }), ...(panel && { panel }) };
+  const { channel, thread, panel, bot } = content;
+  return {
+    channel,
+    ...(thread !== undefined && { thread }),
+    ...(panel && { panel }),
+    ...(bot !== undefined && { bot }),
+  };
 }
 
-/** The window's title: the panel's own composer, a thread's, or the channel's name. */
-export function windowTitle({ channel, thread, panel }: Place, reading: ReadingState): string {
-  if (panel === true) return "Message from the panel";
+/** The window's title: a panel composer's bot, a thread's, or the channel's name. */
+export function windowTitle(place: Place, reading: ReadingState): string {
+  const { channel, thread, panel, bot } = place;
+  if (panel === true) {
+    // Two bots may have a window each in one channel: the title says which is which.
+    return bot === undefined
+      ? "Message from the panel"
+      : `Message to ${shownInProse(shownBot(bot, reading))}`;
+  }
   return thread === undefined ? `Message ${channelName(channel, reading)}` : "Message in thread";
 }
 

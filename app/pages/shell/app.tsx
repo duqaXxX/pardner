@@ -1,11 +1,13 @@
 /**
  * The main window (P3, unit S5): the pairing's screens until this Mac is paired, then the start cover over the frame with the sidebar and its usage
  * boxes, the other-key bar, the shown channel's conversation under its header, or the empty window, the right column beside it, and the
- * deletion's alerts. The right column draws the open thread's panel, or the Files or the GitHub panel over it (`panels/column/side.ts`);
- * the Files and GitHub panels (P8) are the shell's own, with what each keeps for each pairing, and so are the GitHub panel's cards.
+ * deletion's alerts. The right column draws the open thread's panel, or the Files panel over it (`panels/column/side.ts`); the centre
+ * column the conversation or the channel's repository (`centre.tsx`). The Files panel and the repository view (P8) are the shell's own,
+ * with what each keeps for each pairing, and so are the repository view's cards.
  * The thread's requests are answered by their cards, on the window's answer store; what a thread's panel needs around it is wired by
- * `thread/wiring.tsx`, which a thread's own window shares. The sessions board takes the conversation's place while
- * it is on (a flag of the window, never saved, on at a launch with no target): the column is then on the chosen thread of any channel. A part that comes later takes one
+ * `thread/wiring.tsx`, which a thread's own window shares. An overview, the sessions board or the `Repositories` page, takes the
+ * conversation's place while it is up (the window's, never saved; the board at a launch with no target): the column is then on the
+ * chosen thread of any channel. A part that comes later takes one
  * import and one slot here. The composer's parts (P7) stand in the conversation's and
  * the panel's slots, each drawn from the controller of its place, and Stop is the composer's too. The file viewer's card (P8) is the
  * shell's own, over one exchange for each pairing. What the window holds for a pairing, and that pairing's life, is `pairing-scope.ts`,
@@ -22,6 +24,12 @@ import { PairingScreens } from "../pairing/screens/pairing.tsx";
 import { startAgentSweep } from "../panels/agent/sweep.ts";
 import type { SideSlots } from "../panels/column/column.tsx";
 import { afterButton } from "../panels/column/side.ts";
+import { GithubPanel } from "../panels/github/panel.tsx";
+import {
+  RepositoriesEntry,
+  RepositoriesHeader,
+  RepositoriesPage,
+} from "../panels/github/repositories-page.tsx";
 import { PersonsFoot } from "../persons/menu.tsx";
 import { boardInputs } from "../requests/board/board.ts";
 import { SessionsEntry } from "../requests/board/entry.tsx";
@@ -38,12 +46,14 @@ import { asksPairAgain } from "../sidebar/model/light.ts";
 import { shownChannel } from "../sidebar/model/selection.ts";
 import { channelOrder, creatingLine, treeOf } from "../sidebar/model/tree.ts";
 import { Sidebar } from "../sidebar/sidebar.tsx";
+import type { Away } from "../thread/panel.tsx";
 import { ReadsDrawn, useThreadWiring } from "../thread/wiring.tsx";
 import type { Subject } from "../thread-window/state.ts";
 import { linkWarning } from "../updates/together.ts";
 import { anyUpdate } from "../updates/view.ts";
 import { Bar } from "./bar/bar.tsx";
 import { useSearch } from "./bar/search.ts";
+import { CentreTabs, useCentre } from "./centre.tsx";
 import { useChannelReveal } from "./channel-reveal.ts";
 import { useChoice } from "./choice.ts";
 import { useColumn } from "./column.ts";
@@ -52,7 +62,7 @@ import { createOpenSent } from "./open-sent.ts";
 import { useOpening } from "./opening.ts";
 import { OtherKeyBar } from "./other-key.tsx";
 import { Overlays, useOverlays } from "./overlays.tsx";
-import { usePairingEnd, usePairingScope, usePanelsLife } from "./pairing-scope.ts";
+import { type Overview, usePairingEnd, usePairingScope, usePanelsLife } from "./pairing-scope.ts";
 import { ResultsHeader } from "./results/header.tsx";
 import { ResultsList } from "./results/list.tsx";
 import { RightColumn } from "./right-column.tsx";
@@ -60,7 +70,7 @@ import type { Shell, ThreadChoice } from "./state.ts";
 import { useUnread } from "./unread.ts";
 import "./shell.css";
 
-/** `slots`, a test page's, stands in for the shell's own panels, and raises a card in GitHub's place. */
+/** `slots`, a test page's, stands in for the shell's own panel, and raises a card in GitHub's place. */
 export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const { host, layout, source, pages, reading, thread } = shell;
   const search = useSearch(host, reading);
@@ -72,7 +82,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const {
     open: openSections,
     columns,
-    githubPanel,
     lastChannel,
     githubRepositories,
     openUsage,
@@ -99,7 +108,16 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     ended: link.phase.is === "paired" && side.startEnded,
   });
   const shown = shownChannel(choice, side.channels);
-  const { deletions, panels, paired, onBoard, setOnBoard } = usePairingScope(shell, link);
+  const { deletions, panels, paired, overview, setOverview } = usePairingScope(shell, link);
+  // Another page than a channel's stands in the centre.
+  const onOverview = overview !== undefined;
+  const centre = useCentre(reading, shown, onOverview);
+  const { leave } = centre;
+  /** Brings the channel's conversation up, over an overview and over the repository view. */
+  const toConversation = useCallback(() => {
+    setOverview(undefined);
+    leave();
+  }, [setOverview, leave]);
 
   // What an earlier run left of its agent views' exchanges and its card requests, deleted once per run of the app.
   useEffect(
@@ -110,25 +128,25 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const stateFilters = useSyncExternalStore(layout.subscribe, () => layout.get().stateFilters);
   // What the column hides is not read either, so the history follows the filter.
   const showsDone = shown !== undefined && shownStates(stateFilters, shown).includes("done");
-  // On the board no history call follows `shown` (a channel arriving or a deletion moves it): the board's own pages are asked instead,
-  // and leaving it shows the channel again, also the one that was left.
+  // On an overview no history call follows `shown` (a channel arriving or a deletion moves it): the board's own pages are asked
+  // instead, and leaving it shows the channel again, also the one that was left.
   useEffect(() => {
-    if (paired && !onBoard) pages?.show(shown, showsDone);
-  }, [pages, paired, shown, onBoard, showsDone]);
+    if (paired && !onOverview) pages?.show(shown, showsDone);
+  }, [pages, paired, shown, onOverview, showsDone]);
   useEffect(() => {
-    if (!paired || !onBoard || !pages) return;
+    if (!paired || !onOverview || !pages) return;
     pages.setBoard(() => boardInputs(reading.snapshot()));
     pages.showBoard();
     return () => pages.setBoard(undefined);
-  }, [pages, paired, onBoard, reading]);
+  }, [pages, paired, onOverview, reading]);
 
-  useEffect(() => (onBoard ? undefined : thread.follow(choice)), [thread, choice, onBoard]);
+  useEffect(() => (onOverview ? undefined : thread.follow(choice)), [thread, choice, onOverview]);
   // The thread a mention opens comes up by itself, unless the person goes elsewhere first.
   const [openSent] = useState(() => createOpenSent({ reading, thread }));
-  useEffect(() => openSent.screen(onBoard ? undefined : shown), [openSent, shown, onBoard]);
+  useEffect(() => openSent.screen(onOverview ? undefined : shown), [openSent, shown, onOverview]);
   const held = useSyncExternalStore(thread.subscribe, thread.get);
   const { threadWindows } = shell;
-  // A thread opened from the board, from a search result, by `Go to #channel` or by the menu bar panel's `#channel` is shown by its
+  // A thread opened from an overview, from a search result, by `Go to #channel` or by the menu bar panel's `#channel` is shown by its
   // channel: its state is ticked there.
   const unhide = useCallback(
     ({ channel, root }: { channel: Hex; root: string }): boolean => {
@@ -142,12 +160,23 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     },
     [reading, layout, stateFilters, link.channels],
   );
-  useChannelReveal({ target: link.target, reading, setOnBoard, reveal: shell.reveal, unhide });
-  /** The thread head's `Go to #channel` on the board: the channel at the session's message, one its filter hides shown too. */
+  useChannelReveal({
+    target: link.target,
+    reading,
+    toConversation,
+    reveal: shell.reveal,
+    unhide,
+  });
+  /** A press on a session's row, of the board or of a thread's label over a repository's lists: the thread takes the column. */
+  const openSession = (held: ThreadChoice) => {
+    unhide(held);
+    thread.choose(held);
+  };
+  /** The thread head's `Go to #channel` on an overview: the channel at the session's message, one its filter hides shown too. */
   const goToChannel = (held: ThreadChoice) => {
     unhide(held);
     choose(held.channel);
-    setOnBoard(false);
+    toConversation();
     shell.reveal.to(held);
   };
   useOpening({
@@ -158,9 +187,9 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     reveal: shell.reveal,
     thread,
     shown,
-    onBoard,
+    onOverview,
     choose,
-    setOnBoard,
+    toConversation,
     unhide,
     filter: (channel) => ({
       shown: shownStates(stateFilters, channel),
@@ -170,10 +199,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const panel = useSyncExternalStore(thread.subscribe, thread.panel);
   const target = useSyncExternalStore(thread.subscribe, thread.target);
   const opened = useSyncExternalStore(thread.subscribe, thread.opened);
-  // Whether the column's thread gives its place to an agent: its replies are then not on screen.
-  const [away, setAway] = useState(false);
-  // The channel the column is on: the shown one, or on the board the chosen thread's own.
-  const at = onBoard ? held?.channel : shown;
+  // What the column's thread gives its replies' place to, an agent or its Git view: they are then not on screen.
+  const [away, setAway] = useState<Away>();
+  // The channel the column is on: the shown one, or on an overview the chosen thread's own.
+  const at = onOverview ? held?.channel : shown;
   const { viewer } = panels;
   const {
     answers,
@@ -195,27 +224,34 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     deletions,
     marks: shell.marks,
     sending: openSent.sending,
-    move: host.moveDraft,
+    newThread: true,
   });
   const { versions, appWord } = usePanelsLife(host, panels, paired);
-  const cards = useOverlays({ reading, threadWindows, panels, shown, at, slots });
+  const cards = useOverlays({
+    reading,
+    threadWindows,
+    panels,
+    shown,
+    at,
+    anyChannel: overview === "repositories",
+    slots,
+  });
   const { beside, covered } = cards;
   const columnState = useColumn({
     shell,
     search,
     threadSearch,
     link,
-    githubPanel,
     slots,
     openSent,
     paired,
-    onBoard,
+    onOverview,
     shown,
     held,
     at,
     panel,
     covered,
-    away,
+    away: away !== undefined,
   });
   const { open, offered, column, show, columnShown, inColumn, onScreen, placed } = columnState;
   // The thread drawn, beside a file or else in the column: the app keeps it in front when saved thread windows open after a full screen.
@@ -242,8 +278,8 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     onDetach: () => detach(place.channel, place.thread),
   });
 
-  const first = useMemo(
-    () => channelOrder(treeOf(side.channels, side.arrangement.sections))[0],
+  const order = useMemo(
+    () => channelOrder(treeOf(side.channels, side.arrangement.sections)),
     [side.channels, side.arrangement.sections],
   );
   usePairingEnd({ files, answers, composers, openSent, thread, paired });
@@ -256,10 +292,22 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     [reading, deletions],
   );
 
+  // An overview opens from the sidebar. The Files panel belongs to a channel: the column turns back to the thread.
+  const openOverview = (next: Overview) => {
+    thread.show(undefined);
+    results.leaveList();
+    setOverview(next);
+  };
+  // An agent stands where the thread's composer is: a tick that went there chooses the thread again, which brings it back (design 6.4).
+  // The Git view has its composer under it, and stays.
+  const onThreadTick = () => {
+    if (away === "agent" && column === "thread" && held) thread.choose(held);
+  };
+
   // The cover does not come back at a reconnection or at another pairing. As it goes, a launch takes the sessions board, in the same
   // render so that no channel is drawn first: not one opened on a target, and not one with no channel.
   const uncovered = useOnce(paired && side.startEnded, () => {
-    if (link.target === undefined && shown !== undefined) setOnBoard(true);
+    if (link.target === undefined && shown !== undefined) setOverview("sessions");
   });
 
   if (!paired)
@@ -273,6 +321,11 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
 
   const rows = link.devices?.rows ?? [];
   const ready = rows.length > 0;
+  // The search's list takes the column whole, with no view's button over it.
+  const viewed =
+    !listed.isListed && shown !== undefined && centre.bot !== undefined
+      ? { channel: shown, bot: centre.bot }
+      : undefined;
   const faulted = shown !== undefined && (link.channels?.faulted.includes(shown) ?? false);
   const unreadable = shown !== undefined && (link.channels?.unreadable.includes(shown) ?? false);
   return (
@@ -301,8 +354,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 field={field}
                 reading={reading}
               />
-            ) : onBoard ? (
+            ) : overview === "sessions" ? (
               <BoardHeader store={reading} />
+            ) : overview === "repositories" ? (
+              <RepositoriesHeader model={panels.github} />
             ) : shown === undefined ? undefined : (
               <ChannelHeader
                 channel={shown}
@@ -337,24 +392,26 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               {...(link.channels && { channels: link.channels })}
               open={openSections}
               onOpen={layout.openSections}
-              {...(shown !== undefined && !onBoard && { chosen: shown })}
-              {...(choice !== undefined && !onBoard && uncovered && { picked: choice })}
+              {...(shown !== undefined && !onOverview && { chosen: shown })}
+              {...(choice !== undefined && !onOverview && uncovered && { picked: choice })}
               unread={unread}
               board={
                 <SessionsEntry
                   store={reading}
-                  chosen={onBoard}
-                  onOpen={() => {
-                    // The Files and GitHub panels belong to a channel: the board turns back to the thread.
-                    thread.show(undefined);
-                    results.leaveList();
-                    setOnBoard(true);
-                  }}
+                  chosen={overview === "sessions"}
+                  onOpen={() => openOverview("sessions")}
+                />
+              }
+              repositories={
+                <RepositoriesEntry
+                  chosen={overview === "repositories"}
+                  onOpen={() => openOverview("repositories")}
                 />
               }
               onChoose={(id) => {
                 results.leaveList();
-                setOnBoard(false);
+                // A channel chosen brings its conversation, also the one already on screen.
+                toConversation();
                 choose(id);
               }}
               onDelete={deleteChannel}
@@ -384,7 +441,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 column={columnState}
                 at={at}
                 side={column}
-                onBoard={onBoard}
+                onOverview={onOverview}
                 onGoTo={goToChannel}
                 onUse={openSent.cancel}
                 target={target}
@@ -400,17 +457,64 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
           }
           composer={
             shown !== undefined &&
-            !onBoard &&
+            !onOverview &&
             !listed.isListed && (
               <PlaceComposer composers={composers} stores={stores} place={{ channel: shown }} />
             )
+          }
+          tabs={
+            viewed && (
+              <CentreTabs
+                model={panels.github}
+                {...viewed}
+                hosted={centre.hosted}
+                open={centre.open}
+                onShow={centre.show}
+              />
+            )
+          }
+          view={
+            viewed && centre.open ? (
+              <GithubPanel
+                channel={viewed.channel}
+                thread={open}
+                filesShown={column === "files"}
+                openCommit={panels.github.openCommit}
+                openItem={panels.github.openItem}
+                model={panels.github}
+                reading={reading}
+                composers={composers}
+                stores={stores}
+                host={host}
+                picks={layout.picks}
+                newIssue={panels.issue.open}
+                onThreadTick={onThreadTick}
+                onOpenThread={(root) => openSession({ channel: viewed.channel, root })}
+              />
+            ) : undefined
           }
           // A card over the window takes its own Escape.
           onClosePanel={covered ? undefined : thread.close}
         >
           {listed.isListed ? (
             <ResultsList search={search.search} results={results} reading={reading} />
-          ) : onBoard ? (
+          ) : overview === "repositories" ? (
+            <RepositoriesPage
+              channels={order}
+              model={panels.github}
+              reading={reading}
+              composers={composers}
+              stores={stores}
+              host={host}
+              picks={layout.picks}
+              presence={presence}
+              column={at}
+              thread={open}
+              filesShown={column === "files"}
+              onThreadTick={onThreadTick}
+              onOpenThread={(channel, root) => openSession({ channel, root })}
+            />
+          ) : overview === "sessions" ? (
             <SessionsBoard
               states={notes}
               menu={menus.host}
@@ -423,14 +527,11 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               onScreen={onScreen ? placed : undefined}
               presence={presence}
               online={link.light === "connected"}
-              first={first}
-              onOpen={(row) => {
-                unhide({ channel: row.channel, root: row.thread });
-                thread.choose({ channel: row.channel, root: row.thread });
-              }}
+              first={order[0]}
+              onOpen={(row) => openSession({ channel: row.channel, root: row.thread })}
               onShow={(id) => {
                 choose(id);
-                setOnBoard(false);
+                setOverview(undefined);
               }}
             />
           ) : shown === undefined ? (
@@ -474,7 +575,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
         panels={panels}
         reading={reading}
         host={host}
-        githubPanel={githubPanel}
         composers={composers}
         stores={stores}
         mainPanelOf={mainPanelOf}

@@ -1,6 +1,6 @@
 /**
  * A thread's Git view (code host design 6.1), in the conversation's place: the change requests, the issues and the commits of the thread,
- * as `content.ts` reads them from its `work` field. A row opens the card of the GitHub panel where the window has one, else asks to open
+ * as `content.ts` reads them from its `work` field. A row opens the card of the channel's GitHub view where the window has one, else asks to open
  * the item's page. Titles, subjects and names are git's and the code host's text, as another device gives it.
  */
 import { type ReactNode, useLayoutEffect, useSyncExternalStore } from "react";
@@ -11,13 +11,13 @@ import { LinkQuestion, useAskToOpen } from "../../shared/markdown/link-question.
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import type { PanelPlace } from "../exchange/exchange.ts";
+import { panelItem } from "../github/list.ts";
 import type { GithubModel } from "../github/model.ts";
 import {
   type CommitRow,
   type Group,
   gitView,
   type ItemRow,
-  panelItem,
   type RowOpens,
   type Section,
 } from "./content.ts";
@@ -120,7 +120,7 @@ function Repository({
     return opens && cards && at ? () => card(cards, at) : undefined;
   };
   const item = ({ opens, item: done }: ItemRow) =>
-    press(opens, (cards, at) => cards.openLoneItem(panelItem(done), repository.name, at));
+    press(opens, (cards, at) => cards.openLoneItem(panelItem(done), repository, at));
   return (
     <div className="pd-git-repository">
       {name !== undefined && (
@@ -142,7 +142,7 @@ function Repository({
           key={group.heading}
           group={group}
           press={({ opens, commit }) =>
-            press(opens, (cards, at) => cards.openLoneCommit(commit, repository.name, at))
+            press(opens, (cards, at) => cards.openLoneCommit(commit, repository, at))
           }
         >
           {CommitCells}

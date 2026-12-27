@@ -1,7 +1,7 @@
 /**
  * The main window's side column in a window (P8 plan 4, "The side column"), with the icons of its head (#618, decision 14) and the
  * buttons of the channel's header: real mouse and
- * keys. The Files and GitHub panels and the viewer's card are stand-ins (`window/pages/side.tsx`); the column's own rules are `side.test.ts`'s.
+ * keys. The Files panel and the viewer's card are stand-ins (`window/pages/side.tsx`); the column's own rules are `side.test.ts`'s.
  * Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -46,16 +46,14 @@ const BODY = `${THREAD} .pd-thread-body`;
 const HEAD = `${PANEL} .pd-thread-head`;
 const TITLE = `${HEAD} .pd-thread-title`;
 /** The head's icon of a view. */
-const ICON = (view: "files" | "github") => `${HEAD} [data-view="${view}"]`;
+const ICON = (view: "files") => `${HEAD} [data-view="${view}"]`;
 const LIST = `${THREAD} .pd-list`;
 const FIELD = `${THREAD} .pd-composer-field [contenteditable]`;
 const FILES = '.pd-channel-header [aria-label="Files on the bot machine"]';
-const GITHUB = '.pd-channel-header [aria-label="GitHub pull requests, issues and commits"]';
 /** The close button of a thread's head, and of a view with no thread. */
 const CLOSE_THREAD = `${HEAD} [aria-label="Close the thread"]`;
 const CLOSE_VIEW = `${HEAD} [aria-label="Close the panel"]`;
 const FILES_LABEL = "Files on the bot machine";
-const GITHUB_LABEL = "GitHub pull requests, issues and commits";
 const ENTRY = '[data-nav="board:"]';
 // After the talk's own channel by id, so that adding it does not move the window to it.
 const OTHER = "ee".repeat(32);
@@ -181,39 +179,13 @@ test("the Files button shows its panel and closes it, and goes back to the threa
   await showing("thread");
 });
 
-test("the GitHub button, icon and panel are there while the setting is on and the folder has a GitHub remote", async () => {
+test("a folder with a GitHub remote adds no icon to the column, whose one view is Files", async () => {
   const talk = new Talk();
-  state(talk, false);
+  state(talk, true);
   await open(talk);
   assert.deepEqual(await buttons(), [FILTER, FILES_LABEL, "Channel actions"]);
-  await arrives(talk, () => state(talk, true));
-  await page.until(has(GITHUB));
-  assert.deepEqual(await buttons(), [FILTER, FILES_LABEL, GITHUB_LABEL, "Channel actions"]);
   await openThread(talk.prompt);
-  assert.deepEqual(await icons(), [
-    ["files", "false"],
-    ["github", "false"],
-  ]);
-  await page.click(GITHUB);
-  await showing("github");
-  // The setting turned off while it shows closes the column, and on brings it back.
-  await page.emit("prefs:changed", { ...MARKS, githubPanel: false });
-  await showing(null);
-  assert.equal(await count(page, GITHUB), 0);
-  await page.emit("prefs:changed", MARKS);
-  await showing("github");
-  await arrives(talk, () => state(talk, false));
-  await showing(null);
-  assert.equal(await count(page, GITHUB), 0);
-  await page.click(FILES);
-  await showing("files");
-  assert.deepEqual(await icons(), [["files", "true"]]);
-  await arrives(talk, () => state(talk, true));
-  await page.until(has(ICON("github")));
-  await page.click(ICON("github"));
-  await showing("github");
-  await page.click(GITHUB);
-  await showing("thread");
+  assert.deepEqual(await icons(), [["files", "false"]]);
 });
 
 // MARK: the head's icons (#618, decision 14)
@@ -227,10 +199,9 @@ const headButtons = () =>
 /** Each name with the same words as its tooltip. */
 const named = (...labels: string[]) => labels.map((label) => [label, label]);
 
-test("Files and GitHub open and close from the head's icons, by pointer and keyboard, the shown one marked, and no selector is left", async () => {
+test("Files opens and closes from the head's icon, by pointer and keyboard, marked while shown, and no selector is left", async () => {
   const talk = new Talk();
   talk.say("title", "Fix the turn-end message");
-  state(talk, true);
   await open(talk);
   await openThread(talk.prompt);
   assert.equal(await count(page, `${PANEL} .pd-selector`), 0);
@@ -240,7 +211,6 @@ test("Files and GitHub open and close from the head's icons, by pointer and keyb
       "Search in this thread",
       "Note",
       FILES_LABEL,
-      GITHUB_LABEL,
       "Git: nothing recorded",
       "Thread actions",
       "Close the thread",
@@ -251,10 +221,8 @@ test("Files and GitHub open and close from the head's icons, by pointer and keyb
   await page.click(ICON("files"));
   await showing("files");
   assert.equal(await count(page, `${PANEL} .pd-selector`), 0);
-  assert.deepEqual(await icons(), [
-    ["files", "true"],
-    ["github", "false"],
-  ]);
+  assert.deepEqual(await icons(), [["files", "true"]]);
+  assert.equal(await titled(), "Fix the turn-end message");
   const colour = (name: string, property: string) =>
     computed(page, property, `var(--color-${name})`);
   assert.equal(
@@ -263,16 +231,8 @@ test("Files and GitHub open and close from the head's icons, by pointer and keyb
   );
   assert.equal(await page.style(ICON("files"), "color"), await colour("brand-text", "color"));
   assert.notEqual(await page.style(ICON("files"), "background-color"), idle);
-  assert.equal(await page.style(ICON("github"), "background-color"), idle);
-  // The other view's icon takes its place, and its own goes back to the conversation.
-  await page.click(ICON("github"));
-  await showing("github");
-  assert.deepEqual(await icons(), [
-    ["files", "false"],
-    ["github", "true"],
-  ]);
-  assert.equal(await titled(), "Fix the turn-end message");
-  await page.click(ICON("github"));
+  // Its own icon goes back to the conversation.
+  await page.click(ICON("files"));
   await showing("thread");
 
   // By the keyboard: the icon keeps the focus, so a second Return goes back.
@@ -285,18 +245,14 @@ test("Files and GitHub open and close from the head's icons, by pointer and keyb
   }
 });
 
-test("with no thread open the head is the view's name, its icons and close, and the pressed icon closes the column", async () => {
+test("with no thread open the head is the view's name, its icon and close, and the pressed icon closes the column", async () => {
   const talk = new Talk();
-  state(talk, true);
   await open(talk);
-  await page.click(GITHUB);
-  await showing("github");
-  assert.equal(await titled(), "GitHub");
-  assert.deepEqual(await headButtons(), named(FILES_LABEL, GITHUB_LABEL, "Close the panel"));
-  assert.equal(await count(page, `${HEAD} .pd-session`), 0);
-  await page.click(ICON("files"));
+  await page.click(FILES);
   await showing("files");
   assert.equal(await titled(), "Files");
+  assert.deepEqual(await headButtons(), named(FILES_LABEL, "Close the panel"));
+  assert.equal(await count(page, `${HEAD} .pd-session`), 0);
   await page.eval(`void document.querySelector(${literal(ICON("files"))}).focus()`);
   await key(page, "Enter");
   await showing(null);
@@ -348,12 +304,11 @@ test("the thread stays mounted under a panel, hidden and inert, its head over it
   assert.equal(await page.style(BODY, "visibility"), "visible");
 });
 
-const typed = () => page.eval<string>(`document.querySelector('${FIELD}').textContent`);
 /** A press of the header's Files button that moves no focus, as VoiceOver's or a shortcut's would. */
 const toggle = () => page.eval(`void document.querySelector('${FILES}').click()`);
 const within = () => page.eval<boolean>(`document.activeElement?.closest('${BODY}') !== null`);
 
-test("the hidden composer loses the keyboard, Tab does not reach it, and it has it back on return", async () => {
+test("under a panel the thread loses the keyboard, Tab does not reach it, and its draft is back on return", async () => {
   const talk = new Talk();
   await open(talk);
   await openThread(talk.prompt);
@@ -367,7 +322,8 @@ test("the hidden composer loses the keyboard, Tab does not reach it, and it has 
   await waitFor("the keyboard leaves", async () => !(await within()));
   await page.type("y");
   await key(page, "Enter");
-  assert.equal(await typed(), "a", "typing went into the hidden composer");
+  // The covered thread draws no composer: a place has one field, which the panel over it draws.
+  assert.equal(await page.eval(has(FIELD)), false);
   assert.deepEqual(await calls(page, "send"), [], "Return sent into the thread nobody sees");
   for (let n = 0; n < 30; n++) {
     await page.press("Tab");
@@ -375,6 +331,7 @@ test("the hidden composer loses the keyboard, Tab does not reach it, and it has 
   }
   await toggle();
   await showing("thread");
+  await page.until(`document.querySelector('${FIELD}')?.textContent === "a"`);
   await page.click(FIELD);
   assert.equal(await within(), true);
   await page.type("z");
@@ -679,7 +636,7 @@ test("the head stands whole under the channel's header, its icons in the same pl
   await openThread(talk.prompt);
   const header = await rect(page, "#pd-header");
   const places: unknown[] = [];
-  for (const view of [undefined, "files", "github"] as const) {
+  for (const view of [undefined, "files"] as const) {
     if (view !== undefined) await page.click(ICON(view));
     await showing(view ?? "thread");
     await frames(page);
@@ -689,7 +646,7 @@ test("the head stands whole under the channel's header, its icons in the same pl
       await rect(page, TITLE),
       await headBoxes(),
     ];
-    assert.equal(boxes.length, 7, `${view}: search, note, Files, GitHub, Git, menu and close`);
+    assert.equal(boxes.length, 6, `${view}: search, note, Files, Git, menu and close`);
     assert.ok(head.top >= header.bottom, `${view}: under the header`);
     assert.ok(title.width >= 40, `${view}: the title is still to be read, ${title.width}px`);
     assert.ok((boxes[0]?.left ?? 0) >= title.right, `${view}: the title ends before the icons`);
@@ -697,7 +654,7 @@ test("the head stands whole under the channel's header, its icons in the same pl
     for (const box of boxes) assert.equal(box.height, 26);
     places.push(boxes);
   }
-  assert.deepEqual(places, [places[0], places[0], places[0]]);
+  assert.deepEqual(places, [places[0], places[0]]);
   await page.resize(1400, 900);
 });
 
@@ -826,7 +783,7 @@ test("where row 1 has no room the status tag takes a line under it, and the titl
   await open(talk);
   await page.resize(942, 560);
   await openThread(talk.prompt);
-  await assertPlacesUnder(["tag"], 7);
+  await assertPlacesUnder(["tag"], 6);
   await page.resize(1400, 900);
   await assertOneRow(["tag"]);
 });
@@ -892,14 +849,14 @@ async function openOnBoard(
   await page.click(".pd-board [data-place] .pd-board-title");
   await showing("thread");
   await page.until(has(`${HEAD} .pd-state`));
-  await page.until(has(ICON("github")));
+  await page.until(has(ICON("files")));
   await page.eval("document.fonts.ready.then(() => true)");
 }
 
 test("on the board's narrow panel `Go to` and the status tag take a line under row 1, whole (#618)", async () => {
   await page.resize(942, 560);
   await openOnBoard("releases-and-payments");
-  await assertPlacesUnder(["go", "tag"], 7);
+  await assertPlacesUnder(["go", "tag"], 6);
   await page.resize(1600, 900);
   await assertOneRow(["go", "tag"]);
   await page.resize(1400, 900);

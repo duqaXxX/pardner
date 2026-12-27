@@ -237,6 +237,61 @@ test(
 );
 
 test(
+  "a repository with no code host is one the view serves: the channel's own clone, or a subfolder's",
+  LIMIT,
+  async () => {
+    const world = new World("files");
+    const channel = join(world.root, "projects");
+    mkdirSync(channel);
+    // One with a bare `origin` on disk, one with none, and one of a host no module knows.
+    const path = world.repo(join("projects", "path"));
+    const lone = world.repo(join("projects", "lone"), { origin: false });
+    const lab = world.repo(join("projects", "lab"));
+    git(lab, "config", "remote.origin.pushurl", git(lab, "remote", "get-url", "origin"));
+    git(lab, "config", "remote.origin.url", "https://elsewhere.example/x/y.git");
+    const other = world.repo("elsewhere");
+    world.open(channel, A);
+    // A file of its own for each, or two commits of one second would be one commit.
+    for (const [at, repo] of [path, lone, lab, other].entries()) {
+      await world.sh(A, commit(`a${at}`), repo);
+    }
+    const told = Object.fromEntries(
+      last(world).repositories.map(({ name, panel, subfolder, host }) => [
+        name,
+        [panel, subfolder, host],
+      ]),
+    );
+    assert.deepEqual(told, {
+      path: [true, "path", undefined],
+      lone: [true, "lone", undefined],
+      "x/y": [true, "lab", undefined],
+      elsewhere: [undefined, undefined, undefined],
+    });
+  },
+);
+
+test(
+  "a channel bound to a repository with no code host serves it, and not another clone of it",
+  LIMIT,
+  async () => {
+    const world = new World("files");
+    const repo = world.repo("app", { origin: false });
+    const clone = join(world.root, "clone");
+    git(world.root, "clone", "-q", repo, clone);
+    world.open(repo, A, B);
+    await world.sh(A, commit("a"), repo);
+    await world.sh(B, commit("b"), clone);
+    assert.deepEqual(
+      [last(world).repositories[0]?.panel, last(world).repositories[0]?.subfolder],
+      [true, undefined],
+    );
+    // The clone's `origin` is a path, so no host: its commits are not in the channel's own clone.
+    assert.equal(last(world, B).repositories[0]?.name, "clone");
+    assert.equal(last(world, B).repositories[0]?.panel, undefined);
+  },
+);
+
+test(
   "a check of the channel's repositories says again which of them the panel serves",
   LIMIT,
   async () => {
@@ -245,6 +300,10 @@ test(
     assert.equal(last(world).repositories[0]?.panel, true);
     await world.sh(A, "git remote set-url origin https://elsewhere.example/x/y.git", repo);
     await until(() => last(world).repositories[0]?.panel === undefined, "no longer served");
+    // The next commit records the repository under its new `origin`: served again, with no host.
+    await world.sh(A, commit("b"), repo);
+    const moved = last(world).repositories[0];
+    assert.deepEqual([moved?.name, moved?.panel, moved?.host], ["x/y", true, undefined]);
   },
 );
 

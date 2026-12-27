@@ -4,7 +4,7 @@
 // `__edit` plays what the field does, a change of the text. With `panel`, `showCard` mounts a panel's foot in the card's place, over a
 // stand-in for the panel's list: a checkbox for each item, ticked through `useTicks`.
 import "./problems.ts";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "../../../../app/pages/shared/tokens.css";
@@ -35,8 +35,8 @@ interface Shown {
   real?: boolean;
   /** The width of the column, in px. */
   width?: number;
-  /** A panel's foot: its bot, its list's folder, and the items of its list. */
-  panel?: { bot: string; folder?: string; items: TickedItem[] };
+  /** A panel's foot: its bot, its list's folder, the thread open beside it, and the items of its list. */
+  panel?: { bot: string; folder?: string; thread?: string; items: TickedItem[] };
 }
 
 declare global {
@@ -86,8 +86,8 @@ const host: HostApi = {
 };
 const composers = createComposers({
   host,
-  // A panel's `Send to` moves the draft, as in the main window.
-  move: host.moveDraft,
+  // As the main window's.
+  newThread: true,
   frame: inFrame,
   field: webField,
   world: () => ({
@@ -170,10 +170,15 @@ function Load({ controller }: { controller: ReturnType<typeof composers.of> }) {
   return null;
 }
 
-/** The foot of a panel and a stand-in for its list, with the pick the panel keeps. */
-function Panel({ channel, bot, folder, items }: { channel: string } & NonNullable<Shown["panel"]>) {
-  const [target, onTarget] = useState<string>();
-  const pick = { composers, stores, channel, bot, folder, target };
+/** The foot of a panel and a stand-in for its list. */
+function Panel({
+  channel,
+  bot,
+  folder,
+  thread,
+  items,
+}: { channel: string } & NonNullable<Shown["panel"]>) {
+  const pick = { composers, stores, channel, bot, folder, thread };
   const { ticked, tick } = useTicks(pick);
   return (
     <>
@@ -188,7 +193,7 @@ function Panel({ channel, bot, folder, items }: { channel: string } & NonNullabl
           />
         ))}
       </div>
-      <PanelComposer {...pick} onTarget={onTarget} />
+      <PanelComposer {...pick} />
     </>
   );
 }

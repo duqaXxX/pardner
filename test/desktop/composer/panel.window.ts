@@ -1,16 +1,17 @@
 /**
- * A panel's foot in a real window, for what a unit test cannot see: the pick of `Send to`, the
- * chips of the ticked items and their remove, the list's ticks, the rows the panel alone draws, and a hostile file name that stays
- * text. The logic is `ticks.test.ts`'s. Synthetic content.
+ * A panel's foot in a real window, for what a unit test cannot see: which composer it draws, the chips of the ticked items and their
+ * remove, the list's ticks, the rows the panel alone draws, and a hostile file name that stays text. The logic is `ticks.test.ts`'s. Synthetic content.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { DraftState, OutboxItem, PlaceRef, TickedItem } from "../../../app/host-interface.ts";
 import { BOT_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
+import { keyOf } from "../rows/session.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { calls, devices, frames } from "../window/shell.ts";
+import { waitFor } from "../window/wait.ts";
 
 let page: Page;
 before(async () => {
@@ -31,7 +32,6 @@ const ANSWERS: Fixtures = {
   setDraft: { kept: true, generation: 1 },
   addressDraft: undefined,
   tickDraft: undefined,
-  moveDraft: undefined,
   settled: undefined,
   dismiss: undefined,
 };
@@ -44,7 +44,6 @@ const ITEMS: TickedItem[] = [
 ];
 const SOURCE = { bot: BOT_ID, folder: "/w" };
 
-const SELECT = 'select[aria-label="Send to"]';
 const CHIP = ".pd-ref-chip";
 const texts = (selector: string) =>
   page.eval<string[]>(
@@ -66,9 +65,10 @@ async function called(method: string, count = 1): Promise<any[]> {
   }
 }
 
-async function show() {
+async function show({ open = false } = {}) {
   const talk = new Talk();
-  talk.prompted("Fix the parser");
+  const asked = talk.prompted("Fix the parser");
+  const prompt = { key: keyOf(asked) };
   await page.load("composer-card.html", ANSWERS);
   await page.until("document.documentElement.dataset.ready === 'true'");
   await page.emit("link:reading", delivered(talk));
@@ -76,11 +76,15 @@ async function show() {
   const channel = talk.channel.id;
   // Wide enough for the four chips: the driver's click does not reach into a row it has just scrolled.
   await page.eval(
-    `showCard(${literal({ channel, width: 760, panel: { bot: BOT_ID, folder: "/w", items: ITEMS } })})`,
+    `showCard(${literal({
+      channel,
+      width: 760,
+      panel: { bot: BOT_ID, folder: "/w", items: ITEMS, ...(open && { thread: prompt.key }) },
+    })})`,
   );
   await page.until(`document.querySelector(".pd-composer-card") !== null`);
   await frames(page);
-  return talk;
+  return { channel: talk.channel, prompt };
 }
 
 /** What the main process tells the page of a panel place's draft. */
@@ -89,53 +93,33 @@ async function told(place: PlaceRef, state: Partial<DraftState>) {
   await frames(page);
 }
 
-test("the foot offers a new thread and the bot's sessions, and addresses a new thread to the panel's bot", async () => {
+test("with no thread open the foot is a new thread's composer, addressed to the panel's bot", async () => {
   const talk = await show();
-  assert.deepEqual(await texts(`${SELECT} option`), ["New thread", "Fix the parser", "go"]);
-  assert.equal(await page.text(".pd-send-to-pick bdi"), "New thread");
-  assert.equal(await page.style(SELECT, "cursor"), "pointer");
-  // The select lies invisible over the chip, which draws its own arrow: the menus' look stays off it.
-  assert.deepEqual(
-    [
-      await page.style(SELECT, "border-top-width"),
-      await page.style(SELECT, "padding-right"),
-      await page.style(SELECT, "background-image"),
-    ],
-    ["0px", "0px", "none"],
-  );
   const [address] = await called("addressDraft");
   assert.deepEqual(address, {
-    place: { channel: talk.channel.id, panel: true },
-    source: SOURCE,
+    place: { channel: talk.channel.id, panel: true, bot: BOT_ID },
     label: BOT_ID,
   });
+  assert.equal(await page.eval(`document.querySelectorAll("select").length`), 0);
   assert.deepEqual(await page.eval("globalThis.__problems"), []);
 });
 
-test("picking a session moves the draft to it and shows its composer", async () => {
-  const talk = await show();
-  const channel = talk.channel.id;
-  const thread = await page.eval<string>(
-    `[...document.querySelector(${literal(SELECT)}).options].find((o) => o.textContent === "Fix the parser").value`,
+test("with a thread of the panel's bot open the foot is that thread's composer, and a box ticks into its draft", async () => {
+  const talk = await show({ open: true });
+  const place = { channel: talk.channel.id, thread: talk.prompt.key };
+  await page.click(".test-tick");
+  const [tick] = await called("tickDraft");
+  assert.deepEqual(tick, { place, source: SOURCE, item: ITEMS[0], on: true });
+  assert.deepEqual(
+    (await calls(page, "draft")).map((one) => (one as { place: PlaceRef }).place),
+    [place],
   );
-  await page.eval(
-    `(() => { const s = document.querySelector(${literal(SELECT)}); s.value = ${literal(thread)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`,
-  );
-  const [move] = await called("moveDraft");
-  assert.deepEqual(move, {
-    from: { channel, panel: true },
-    to: { channel, thread, panel: true },
-  });
-  await page.until(
-    `document.querySelector(".pd-send-to-pick bdi").textContent === "Fix the parser"`,
-  );
-  const drafts = await called("draft", 2);
-  assert.deepEqual(drafts.at(-1), { place: { channel, thread, panel: true } });
+  assert.deepEqual(await calls(page, "addressDraft"), [], "a thread's draft takes no label");
 });
 
 test("the ticked items are chips by their names, each unticked by its button, and the list's boxes show them", async () => {
   const talk = await show();
-  const place = { channel: talk.channel.id, panel: true };
+  const place = { channel: talk.channel.id, panel: true, bot: BOT_ID };
   assert.equal((await texts(CHIP)).length, 0);
   await told(place, { label: BOT_ID, refs: { source: SOURCE, items: ITEMS } });
   const names = await texts(`${CHIP} .pd-ref-name`);
@@ -158,12 +142,12 @@ test("the ticked items are chips by their names, each unticked by its button, an
   assert.deepEqual(untick, { place, source: SOURCE, item: ITEMS[1], on: false });
 });
 
-test("a box of the list ticks its item into the draft of the pick", async () => {
+test("with no thread open a box of the list ticks its item into the new thread's draft", async () => {
   const talk = await show();
   await page.click(".test-tick");
   const [tick] = await called("tickDraft");
   assert.deepEqual(tick, {
-    place: { channel: talk.channel.id, panel: true },
+    place: { channel: talk.channel.id, panel: true, bot: BOT_ID },
     source: SOURCE,
     item: ITEMS[0],
     on: true,
@@ -175,7 +159,7 @@ test("the panel draws its own message's row, and the channel's composer does not
   const channel = talk.channel.id;
   const name = "cd".repeat(16);
   await told(
-    { channel, panel: true },
+    { channel, panel: true, bot: BOT_ID },
     { entries: [{ id: "e1", text: "Review", label: BOT_ID, phase: "queued", name }] },
   );
   const item: OutboxItem = {
@@ -196,4 +180,30 @@ test("the panel draws its own message's row, and the channel's composer does not
   await page.until(`document.querySelector(".pd-panel-composer") === null`);
   await frames(page);
   assert.deepEqual(await texts(".pd-pending"), []);
+});
+
+test("a thread's composer with ticked items offers Send in a new thread, which sends the draft there", async () => {
+  const { channel, prompt } = await show({ open: true });
+  const place = { channel: channel.id, thread: prompt.key };
+  const button = ".pd-composer-end > .pd-button";
+  assert.equal(await page.eval(`document.querySelector(${literal(button)})`), null, "no item yet");
+  const refs = { source: SOURCE, items: ITEMS.slice(1) };
+  await page.set({
+    draft: { ...DRAFT, refs },
+    sendDraft: { is: "sent", entry: "e1", generation: 2 },
+    askSetup: { is: "opened" },
+    askStart: { is: "opened" },
+  });
+  await told(place, { refs });
+  assert.equal(await page.text(button), "Send in a new thread");
+  assert.equal(await page.style(button, "cursor"), "pointer");
+  await page.click(button);
+  await waitFor("the send", async () => {
+    const made = [
+      ...(await calls(page, "sendDraft")),
+      ...(await calls(page, "askStart")),
+      ...(await calls(page, "askSetup")),
+    ] as { place: PlaceRef; newThread?: boolean }[];
+    return made.length === 1 && made[0]?.newThread === true && made[0].place.thread === prompt.key;
+  });
 });

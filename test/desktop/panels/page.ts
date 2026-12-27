@@ -1,4 +1,4 @@
-/** What the window tests of the Files and GitHub panels do on their page. */
+/** What the window tests of the Files panel and the repository view do on their page. */
 import { hexOf } from "../reading/fixtures.ts";
 import type { Page } from "../window/page-driver.ts";
 
