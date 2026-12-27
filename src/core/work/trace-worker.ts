@@ -30,7 +30,9 @@ function listen(id: string, path: string): void {
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => {
       if (first && chunk.startsWith(MARKER)) {
-        awaited.get(chunk.trimEnd())?.();
+        // The line comes from a socket: only a function kept for that very line is called.
+        const done = awaited.get(chunk.trimEnd());
+        if (typeof done === "function") done();
         return;
       }
       first = false;
