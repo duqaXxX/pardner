@@ -162,12 +162,6 @@ export const OpenOut = drawing(
 );
 export const Settings = drawing(ROUND, path("M2 5h6M12 5h2M2 11h2M8 11h6M10 3v4M6 9v4"));
 export const FilesPanel = drawing(ROUND, path("M1.8 12.6V3.8h4.4l1.5 1.7h6.5v7.1Z"));
-export const GithubPanel = drawing(
-  ROUND,
-  path(
-    "M4 5.4v5.2M12 10.6V6a2 2 0 0 0-2-2H8.6M10 2 8 4l2 2M2.5 3.9a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M2.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M10.5 12.1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0",
-  ),
-);
 export const GitPanel = drawing(
   ROUND,
   <>

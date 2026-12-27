@@ -3,7 +3,6 @@
  * channel's messages alone, its link state, and an exchange that asks through the Panels channel the main window resolved and named in the
  * content. A window opened with no issue to write closes.
  */
-import type { Prefs } from "../../host-interface.ts";
 import { linkStore } from "../composer/view/hooks.ts";
 import { FormFrame } from "../form/frame.ts";
 import { createExchange } from "../panels/exchange/exchange.ts";
@@ -22,14 +21,8 @@ import "../shared/base.css";
 
 const host = hostOf<"issue">();
 
-// The `GitHub panel` setting, on until the prefs say otherwise.
-let githubPanel = true;
-const takePrefs = (prefs: Prefs) => {
-  githubPanel = prefs.githubPanel;
-  showAppearance(prefs);
-};
 // The answer and the events come in the order the main process sends them.
-hearPrefs(host, takePrefs);
+hearPrefs(host, showAppearance);
 
 // Heard before the first draw: the link tells the devices once, when the page has loaded.
 const link = linkStore(host);
@@ -38,12 +31,11 @@ const reading = startReading(host, { messages: true });
 const root = pageRoot();
 void host.windowContent().then((content) => {
   if (content?.kind !== "issue") return closeWindow(host);
-  const { channel, bot, about, repository } = content;
+  const { channel, bot, about, repository, host: code } = content;
   const exchange = createExchange({
     host,
     reading,
     link,
-    githubPanel: () => githubPanel,
     gate: givenChannel(host, channel),
   });
   const form = createIssueForm({
@@ -55,11 +47,17 @@ void host.windowContent().then((content) => {
       ...(about.repository !== undefined && { repository: about.repository }),
     },
     person: () => personName(reading.snapshot().reading.names),
-    githubPanel: () => githubPanel,
   });
   root.render(
     <FormFrame value={host}>
-      <IssueWindow host={host} form={form} reading={reading} bot={bot} repository={repository} />
+      <IssueWindow
+        host={host}
+        form={form}
+        reading={reading}
+        bot={bot}
+        repository={repository}
+        code={code}
+      />
     </FormFrame>,
   );
   // The link says again what it told before this window was there; one that cannot answer leaves what it says from now on.

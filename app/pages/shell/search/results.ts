@@ -36,7 +36,7 @@ export interface ResultsStore {
   showList(inPanel?: boolean): void;
   /** The centre column shows something else (a channel of the sidebar, the board): the list waits behind `← Results`. */
   leaveList(): void;
-  /** The thread's search ended (its thread went, Files or GitHub cover it): the panel's list goes, with no `← Results` to bring it back. */
+  /** The thread's search ended (its thread went, Files covers it): the panel's list goes, with no `← Results` to bring it back. */
   leavePanel(): void;
   /** `← Results`: the same run, filters, results and scroll. */
   back(): void;

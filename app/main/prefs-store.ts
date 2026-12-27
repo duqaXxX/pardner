@@ -10,7 +10,6 @@ import { Refusal, type Router } from "./router.ts";
 /** What a machine with no file has: the defaults, and its own appearance. */
 export const DEFAULT_PREFS: Prefs = {
   appearance: "System",
-  githubPanel: true,
   menuBarItem: true,
   notifications: true,
   notifyWaiting: true,
@@ -37,7 +36,7 @@ export interface PrefsStore {
 }
 
 /** What is common to every person of the app, held in the first one's file (persons design, P6). */
-const COMMON = ["appearance", "columns", "menuBarItem", "githubPanel"] as const;
+const COMMON = ["appearance", "columns", "menuBarItem"] as const;
 
 const commonOf = (prefs: Prefs) =>
   Object.fromEntries(COMMON.map((field) => [field, prefs[field]])) as Pick<
@@ -112,8 +111,9 @@ export function createPrefsStore(file: PrefsFile): FileStore {
       const stored: unknown = JSON.parse(await file.read());
       if (!isRecord(stored)) return DEFAULT_PREFS;
       // The page's fields are judged by the contract, the main process's own one by its own. An older app kept the folded sections
-      // here (`folded`) and `askBeside`, which the person's arrangement holds now (#682): neither is a setting here.
-      const { updateNotified, folded: _, askBeside: __, ...page } = stored;
+      // here (`folded`) and `askBeside`, which the person's arrangement holds now (#682), and the switch of the GitHub panel
+      // (`githubPanel`), which the channel's own view replaced: none is a setting here.
+      const { updateNotified, folded: _, askBeside: __, githubPanel: ___, ...page } = stored;
       if (
         !REQUESTS["prefs:set"].arg.is(page) ||
         (updateNotified !== undefined && !notified.is(updateNotified))

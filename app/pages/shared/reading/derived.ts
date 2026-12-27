@@ -41,15 +41,16 @@ export const ownerRequest = memo((message: Message): OwnerRequest | undefined =>
   ownerRequestOf(message),
 );
 
-/** The sessions of a channel, by their last reply, newest first; the key breaks a tie. */
-export const sessions = memo((channel: Channel): readonly Thread[] => {
+/** The order of sessions: by their last reply, newest first; the key breaks a tie. */
+export const byLastReply = (a: Thread, b: Thread): number => {
   const last = (t: Thread) => t.lastReply ?? t.root?.time ?? Number.NEGATIVE_INFINITY;
-  return [...channel.threads.values()]
-    .filter(raw.isSession)
-    .sort((a, b) =>
-      last(a) !== last(b) ? last(b) - last(a) : a.key < b.key ? -1 : a.key > b.key ? 1 : 0,
-    );
-});
+  return last(a) !== last(b) ? last(b) - last(a) : a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+};
+
+/** The sessions of a channel in that order. */
+export const sessions = memo((channel: Channel): readonly Thread[] =>
+  [...channel.threads.values()].filter(raw.isSession).sort(byLastReply),
+);
 
 /** How many threads of the channel wait for the person: the count its row carries. */
 export const waiting = memo(

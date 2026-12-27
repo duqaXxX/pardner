@@ -75,6 +75,10 @@ export interface FrameProps {
   children?: ReactNode;
   /** Under the conversation, in its column (the composer's, P7). */
   composer?: ReactNode;
+  /** The column's views' buttons, over it. */
+  tabs?: ReactNode;
+  /** Another view of the column, over the conversation and its composer, which stay mounted under it, unseen and `inert`. */
+  view?: ReactNode;
   /** The right column: with none it is closed, and its divider with it. */
   panel?: ReactNode;
   /** `Esc` with the panel open, when nothing in the page took the key (the thread panel's, P5). */
@@ -98,6 +102,8 @@ export function Frame({
   header,
   children,
   composer,
+  tabs,
+  view,
   panel,
   onClosePanel,
   columns,
@@ -181,8 +187,18 @@ export function Frame({
         {header}
       </header>
       <main id="pd-conversation" className="pd-column pd-conversation">
-        {children}
-        {composer}
+        {tabs}
+        <div className="pd-centre">
+          <div
+            className="pd-centre-under"
+            inert={view !== undefined}
+            data-covered={view !== undefined || undefined}
+          >
+            {children}
+            {composer}
+          </div>
+          {view !== undefined && <div className="pd-centre-view">{view}</div>}
+        </div>
       </main>
       {open && (
         <>

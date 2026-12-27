@@ -19,16 +19,17 @@ import { basename, dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import type { Repository } from "../../../src/agent/seam.ts";
-import type { GithubPanel, PanelAbout } from "../../../src/chat/seam.ts";
+import type { GithubPanel } from "../../../src/chat/seam.ts";
+import { repositoryKinds } from "../../../src/core/flows/host-panel.ts";
 import { named } from "../../../src/core/texts.ts";
 import { getLogger } from "../../../src/log.ts";
-import { type Behavior, fakeGh } from "../../support/fake-gh.ts";
+import { type Behavior } from "../../support/fake-gh.ts";
 import { commitAt, git, gitInit } from "../../support/git-layouts.ts";
 import * as texts from "../../support/github-host.ts";
 import { hasGithubRemote } from "../../support/github-host.ts";
 import { graphqlOf } from "../../support/issue-templates.ts";
 import { stuck } from "../../support/stuck-fs.ts";
-import { githubWorld, refused, START, trustedRepo } from "./github-world.ts";
+import { refused, START, subfolderWorld, trustedRepo } from "./github-world.ts";
 import { PLAIN_NAMES, type WithFolderTrust } from "./messages-world.ts";
 
 const LISTS: Record<string, Behavior> = { "*": { stdout: "[]" } };
@@ -56,33 +57,16 @@ function locatingReal(agent: WithFolderTrust, asked: string[] = []): string[] {
 }
 
 async function world(t: TestContext) {
-  const gh = fakeGh(t, LISTS);
-  const made = await githubWorld(t);
-  const { agent, work, inbound, about } = made;
+  const made = await subfolderWorld(t, LISTS);
+  const { agent, work } = made;
   const asked = locatingReal(agent);
   /** A repository on disk whose `origin` names `alice/<slug>`, trusted unless told otherwise. */
-  const repo = (path: string, slug: string | null, trusted = true): string => {
-    gitInit(path);
-    if (slug !== null) git(path, "remote", "add", "origin", `https://github.com/alice/${slug}.git`);
-    if (trusted) agent.trusted.add(realpathSync(path));
-    return path;
-  };
+  const repo = (path: string, slug: string | null, trusted = true): string =>
+    made.repo(path, slug === null ? null : `https://github.com/alice/${slug}.git`, trusted);
   const sub = (name: string, slug: string | null = name, trusted = true) =>
     repo(join(work, name), slug, trusted);
-  const naming = (repository?: string): PanelAbout =>
-    repository === undefined ? about : { ...about, repository };
-  const panel = async (repository?: string) => {
-    const answer = await inbound.panelGithub?.(naming(repository));
-    assert.ok(answer);
-    return answer;
-  };
-  const listed = async (repository?: string): Promise<GithubPanel> => {
-    const answer = await panel(repository);
-    assert.equal(refused(answer), null);
-    return answer as GithubPanel;
-  };
   const has = () => hasGithubRemote({ agent }, work, getLogger("pardner.test.caller"));
-  return { ...made, gh, asked, repo, sub, naming, panel, listed, has };
+  return { ...made, asked, repo, sub, has };
 }
 
 /** Puts a `git` in `dir` (already first on `PATH`) that records its arguments and runs the real one; answers what it recorded. */
@@ -96,11 +80,11 @@ function loggingGit(t: TestContext, dir: string): () => string {
   return () => readFileSync(log, "utf8");
 }
 
-test("a folder with no repository in it or in its subfolders is refused as before, and has no GitHub remote", async (t) => {
+test("a folder with no repository in it or in its subfolders is refused as none, and has no GitHub remote", async (t) => {
   const { work, gh, panel, has } = await world(t);
   mkdirSync(join(work, "notes"));
-  assert.equal(refused(await panel()), texts.GITHUB_NO_REMOTE);
-  assert.equal(refused(await panel("notes")), texts.GITHUB_NO_REMOTE);
+  assert.equal(refused(await panel()), texts.NOT_A_REPOSITORY);
+  assert.equal(refused(await panel("notes")), texts.NOT_A_REPOSITORY);
   assert.equal(await has(), false);
   assert.deepEqual(gh.calls(), []);
 });
@@ -147,7 +131,7 @@ test("several are listed in the folders' alphabetical order; a listed name is an
   }
 });
 
-test("a subfolder with no origin, with one outside github.com, and one not trusted are not listed, and no git reads the untrusted one", async (t) => {
+test("a subfolder with no origin and one outside github.com are listed beside the one on GitHub, one not trusted is not and no git reads it", async (t) => {
   const { work, sub, repo, listed, gh, inbound, naming } = await world(t);
   sub("bare-of-origin", null);
   const lab = repo(join(work, "lab"), null);
@@ -158,7 +142,8 @@ test("a subfolder with no origin, with one outside github.com, and one not trust
   const panel = await listed();
   assert.ok(runs().includes("/shown/.git"), "the shim sees the runs");
   assert.ok(!runs().includes("/work/private/"), runs());
-  assert.deepEqual(panel.repositories, ["shown"]);
+  assert.deepEqual(panel.repositories, ["bare-of-origin", "lab", "shown"]);
+  assert.equal(panel.selected, "shown");
   for (const call of gh.calls())
     assert.ok(call.args.join(" ").includes("alice"), call.args.join(" "));
   assert.ok(!gh.calls().some((call) => call.args.join(" ").includes("private")));
@@ -191,7 +176,7 @@ test("a symlink to a trusted repository, a hidden folder and a repository two le
 });
 
 test("a bound folder reached through a symlink lists its subfolders", async (t) => {
-  const { world: rig, work, elsewhere, sub, listed, has, agent } = await world(t);
+  const { world: rig, work, elsewhere, sub, listed, agent } = await world(t);
   sub("alpha");
   const link = join(elsewhere, "link");
   symlinkSync(work, link);
@@ -220,7 +205,7 @@ function swappedUnder(
 }
 
 test("a subfolder swapped for a symlink to another trusted repository after the walk is not listed", async (t) => {
-  const { agent, work, elsewhere, sub, repo, panel, gh } = await world(t);
+  const { agent, elsewhere, sub, repo, panel, gh } = await world(t);
   const alpha = sub("alpha");
   const away = repo(join(elsewhere, "away"), "away");
   const swap = swappedUnder(agent, alpha, away);
@@ -341,10 +326,10 @@ for (const [what, prepare] of [
     sub("nested");
     const answer = await panel();
     const trusted = what === "a trusted repository on GitHub";
-    if (trusted) {
+    if (trusted || what === "a trusted repository with no origin") {
       assert.equal(refused(answer), null);
       assert.equal("selected" in answer || "repositories" in answer, false);
-      assert.equal((answer as GithubPanel).repository, "alice/demo");
+      assert.equal((answer as GithubPanel).repository, trusted ? "alice/demo" : null);
     } else {
       assert.notEqual(refused(answer), null);
     }
@@ -546,14 +531,45 @@ function holding(
   return { seen, release };
 }
 
-test("a folder has a GitHub remote as soon as one subfolder counts, while others never answer, and one still waiting for its turn is not asked", async (t) => {
-  const { agent, work, sub, has } = await world(t);
+test("the check ends once a GitHub repository and one of no host are found, while others never answer, and one still waiting for its turn is not asked", async (t) => {
+  const { agent, work, sub } = await world(t);
+  sub("a");
+  sub("b", null);
+  for (const name of ["c", "d", "e", "f", "g"]) sub(name);
+  const { seen } = holding(t, agent, work, (name) => name > "b");
+  const kinds = repositoryKinds(
+    { agent, hosts: texts.HOSTS },
+    work,
+    getLogger("pardner.test.caller"),
+  );
+  assert.deepEqual(await settled(kinds, "it waited for the subfolders that never answer"), {
+    hosted: true,
+    unhosted: true,
+  });
+  // `e` and `f` get the turns `a` and `b` leave: time for `g` to be asked, if nothing held it back.
+  for (let turn = 0; turn < 20; turn += 1) await pause(5);
+  assert.deepEqual(seen.toSorted(), ["a", "b", "c", "d", "e"]);
+});
+
+test("a GitHub repository found before the other subfolders answer stays found when the check's 20 seconds pass", async (t) => {
+  const { world: rig, agent, work, sub } = await world(t);
   for (const name of ["a", "b", "c", "d", "e"]) sub(name);
   const { seen } = holding(t, agent, work, (name) => name !== "a");
-  assert.equal(await settled(has(), "it waited for the subfolders that never answer"), true);
-  // `e` gets the turn `a` leaves: time for it to be asked, if nothing held it back.
-  for (let turn = 0; turn < 20; turn += 1) await pause(5);
-  assert.deepEqual(seen.toSorted(), ["a", "b", "c", "d"]);
+  let answer: boolean | undefined;
+  const asked = hasGithubRemote(
+    { agent, clock: rig.clock },
+    work,
+    getLogger("pardner.test.caller"),
+  ).then((found) => {
+    answer = found;
+    return found;
+  });
+  // `e` gets its turn only once `a` has been read, four being asked at once.
+  await until(() => seen.includes("e"), "a was never read");
+  await rig.clock.advance(19);
+  assert.equal(answer, undefined, "one of no host may still be there");
+  await rig.clock.advance(1);
+  assert.equal(await settled(asked, "it waited past the 20 seconds"), true);
 });
 
 test("the whole check of the subfolders has 20 seconds: with none answering by then the folder has no GitHub remote, and no further one is asked", async (t) => {
@@ -684,18 +700,34 @@ test("the only candidate's origin is not read in time: the lists say so", async 
 
 test("of several candidates that do not count, the first by name that is more than a missing GitHub remote gives the sentence", async (t) => {
   const made = await world(t);
-  made.sub("a", null);
+  // A repository with no work tree git can list: it reads as none.
+  const a = made.sub("a");
+  const lookup = made.agent.trustedRepository;
+  made.agent.trustedRepository = async (folder) => {
+    const found = await lookup(folder);
+    return folder === a && found !== null ? { ...found, insideGitDir: true } : found;
+  };
   const b = made.sub("b");
   made.sub("c", "c", false);
   unreadable(made.agent, b);
   await allRefuse(made, texts.GITHUB_TRUST_UNREAD);
 });
 
-test("candidates that all have no GitHub remote give that sentence in the five requests", async (t) => {
+test("candidates that all have no GitHub remote give that sentence in the requests a code host answers", async (t) => {
   const made = await world(t);
   made.sub("bare-of-origin", null);
   git(made.repo(join(made.work, "lab"), null), "remote", "add", "origin", "https://gitlab.com/a/b");
-  await allRefuse(made, texts.GITHUB_NO_REMOTE);
+  const { inbound, naming, gh } = made;
+  const about = naming();
+  assert.deepEqual(
+    [
+      refused(await inbound.panelGithubItem?.(about, "issue", 7)),
+      refused(await inbound.panelIssueTemplates?.(about)),
+      refused(await inbound.panelIssue?.(about, { title: "T", body: "B" })),
+    ],
+    Array(3).fill(texts.GITHUB_NO_REMOTE),
+  );
+  assert.deepEqual(gh.calls(), []);
 });
 
 test("with one candidate that counts after one that does not, a request naming none is told to name one, without waiting for a sibling that hangs", async (t) => {

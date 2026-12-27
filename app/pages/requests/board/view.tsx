@@ -16,6 +16,7 @@ import {
 import type { HostApi } from "../../../host-interface.ts";
 import type { Stopper } from "../../composer/view/composers.ts";
 import { Counting } from "../../shared/components/counting.tsx";
+import { OverviewHeader } from "../../shared/components/overview-header.tsx";
 import { SideChevron } from "../../shared/icons.tsx";
 import type { BotsPresence } from "../../shared/presence.ts";
 import { DONE_ROWS } from "../../shared/reading/history.ts";
@@ -43,10 +44,9 @@ export function BoardHeader({ store }: { store: ReadingStore }) {
   const summary = useMemo(() => buildBoard(snapshot).summary, [snapshot]);
   const counting = isComing(snapshot.history);
   return (
-    <div className="pd-board-header">
-      <h1>Sessions</h1>
+    <OverviewHeader className="pd-board-header" name="Sessions">
       <span className="pd-board-summary">{counting ? <Counting /> : summary}</span>
-    </div>
+    </OverviewHeader>
   );
 }
 

@@ -702,13 +702,13 @@ test("a repository the owner never trusted runs no git at all", async (t) => {
   assert.equal(spy.calls().length, before, "not even a rev-parse");
 });
 
-test("a folder with no GitHub remote, and a channel with no folder, are refused before the commit is read", async (t) => {
+test("a folder in no repository, and a channel with no folder, are refused before the commit is read", async (t) => {
   const spy = spyGit(t);
   const { world, inbound, work, write, commit, ask } = await commitWorld(t);
   write("a.txt", "a\n");
   const sha = commit("one");
-  git(work, "remote", "set-url", "origin", "https://gitlab.com/alice/demo.git");
-  assert.equal(refused(await ask(sha)), texts.GITHUB_NO_REMOTE);
+  rmSync(join(work, ".git"), { recursive: true, force: true });
+  assert.equal(refused(await ask(sha)), texts.NOT_A_REPOSITORY);
   assert.ok(spy.calls().every((args) => !args.includes("show") && !args.includes("rev-parse")));
   assert.equal(
     refused(await inbound.panelCommit?.({ channel: "ab".repeat(16) }, sha)),

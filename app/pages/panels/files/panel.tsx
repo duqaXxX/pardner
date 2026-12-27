@@ -1,6 +1,6 @@
 /**
  * The Files panel: the folder's header, the filter and the tree over the bot's
- * list, and the panel's composer at its foot, whose draft a row's box ticks into. What the panel keeps while it is not drawn is
+ * list, and at its foot the composer a row's box ticks into. What the panel keeps while it is not drawn is
  * `model.ts`'s. Names, paths and a bot's sentences are another device's text.
  */
 import { type ReactNode, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
@@ -30,7 +30,7 @@ import {
 } from "./words.ts";
 import "./files.css";
 
-/** The filter and the tree of the list held, whose boxes tick into the panel's draft. */
+/** The filter and the tree of the list held, whose boxes tick into the composer at the panel's foot. */
 function Listed({
   at,
   place,
@@ -55,7 +55,7 @@ function Listed({
     stores,
     channel: place.channel,
     bot: place.bot,
-    target: kept.target,
+    thread: at.thread,
     folder: list.folder,
   });
   const rows = useMemo(() => tree.rows(kept.expanded, kept.filter), [tree, kept]);
@@ -171,9 +171,8 @@ export function FilesPanel({
           stores={stores}
           channel={channel}
           bot={bot}
-          target={kept.target}
-          folder={value?.list.folder}
-          onTarget={model.pick}
+          thread={thread}
+          composerAway={at.composerAway}
         />
       )}
     </>

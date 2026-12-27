@@ -9,18 +9,24 @@ import type {
   DoneRepository,
   WorkDone,
 } from "../../../../src/protocol/work-done.ts";
+import { unhostedName } from "../../../../src/remote-url.ts";
 import { checksWords } from "../../../../src/values.ts";
+import { numberMark } from "../../../composer-rules.ts";
 import { showHidden, shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { endedWords, type Region } from "../../shared/reading/naming.ts";
 import { itemAddress } from "../github/item.ts";
 import {
   address,
   counted,
-  type GithubItem,
   type GithubPill,
+  NO_HOST_WORDS,
+  onGithub,
+  panelItem,
   pullPills,
   shortSha,
+  shownWords,
 } from "../github/list.ts";
+import { changesTitle } from "../github/words.ts";
 
 export type ChecksDot = "bad" | "running" | "ok";
 
@@ -46,9 +52,11 @@ export function checksDot(done: WorkDone | undefined): ChecksDot | undefined {
   return checks.length > 0 ? "ok" : undefined;
 }
 
-/** A host's words, and those of no host: an item always has one unless its host left the bot. */
+/**
+ * A host's words as the app draws them, and those of no host: an item always has one unless its host left the bot.
+ */
 const words = (repository: DoneRepository | undefined) =>
-  repository?.host ?? { name: "The code host", change: "change request", sign: "#" };
+  shownWords(repository?.host ?? NO_HOST_WORDS);
 
 /** Where one change request stands, after its number. */
 function standing(item: DoneItem): string {
@@ -151,7 +159,7 @@ const pill = (text: string, tone: GithubPill["tone"]): GithubPill => ({ text, to
 function changePills({ state, checks, review, approvals }: DoneItem): readonly GithubPill[] {
   if (state === "merged") return [pill("Merged", "merged")];
   if (state === "closed") return [pill("Closed", "neutral")];
-  // As the lists of the GitHub panel write their checks.
+  // As the lists of the channel's GitHub view write their checks.
   const written = checks ? checksWords(checks) : "";
   const pills = pullPills({ checks: written, reviewDecision: review ?? "", isDraft: false });
   if (approvals && review !== "APPROVED") pills.push(pill(counted(approvals, "approval"), "good"));
@@ -169,35 +177,25 @@ function deeds({ did, state }: DoneItem): string {
   return said.join(", ");
 }
 
-/** `item` as the GitHub panel names one. */
-export const panelItem = ({ kind, number }: DoneItem): GithubItem => ({
-  is: kind === "change" ? "pull" : "issue",
-  number,
-});
-
 /** What a press on an item opens; `cards` is whether cards can be shown here: the main window's column alone does. */
 function itemOpens(repository: DoneRepository, item: DoneItem, cards: boolean): RowOpens {
   if (cards && repository.panel) return { is: "card" };
   // With no address of the host's, the page follows from the repository and the number, on github.com alone.
   const page =
     address(item.url ?? "") ??
-    (repository.domain === "github.com"
-      ? itemAddress({ item: panelItem(item), repository: repository.name }, undefined)
+    (onGithub(repository)
+      ? itemAddress({ item: panelItem(item), web: repository.name }, undefined)
       : undefined);
   return page === undefined ? undefined : { is: "page", url: page };
 }
 
-function itemRows(
-  repository: DoneRepository,
-  kind: string,
-  sign: string,
-  cards: boolean,
-): readonly ItemRow[] {
+function itemRows(repository: DoneRepository, kind: string, cards: boolean): readonly ItemRow[] {
+  const { sign } = words(repository);
   return repository.items
     .filter((item) => item.kind === kind)
     .map((item) => ({
       key: `${item.kind}/${item.number}`,
-      label: `${sign}${item.number}`,
+      label: `${numberMark(panelItem(item).is, sign)}${item.number}`,
       title: item.title === undefined ? undefined : showHidden(item.title),
       pills: kind === "change" ? changePills(item) : [],
       words: kind === "change" ? "" : deeds(item),
@@ -240,7 +238,7 @@ function staleWords(
   const { at } = repository.stale;
   const read =
     at === undefined ? "the last ones read" : `as last read, ${endedWords(at, now, region)}`;
-  return `${shown(words(repository).name)} cannot be read: the states below are ${read}.`;
+  return `${words(repository).name} cannot be read: the states below are ${read}.`;
 }
 
 function leftWords(done: WorkDone): string[] {
@@ -251,18 +249,12 @@ function leftWords(done: WorkDone): string[] {
   if (done.commits > commits)
     left.push(`The newest ${commits} of ${done.commits} commits are listed.`);
   if (done.items > items)
-    left.push(`The newest ${items} of ${done.items} ${shown(host.change)}s and issues are listed.`);
+    left.push(`The newest ${items} of ${done.items} ${host.change}s and issues are listed.`);
   return left;
 }
 
 const group = <Row>(heading: string, rows: readonly Row[]): Group<Row> | undefined =>
   rows.length > 0 ? { heading, rows } : undefined;
-
-/** `Pull requests` of `pull request`. */
-const heading = (change: string): string => {
-  const [first = "", ...rest] = `${shown(change)}s`;
-  return [first.toUpperCase(), ...rest].join("");
-};
 
 /** The view's content; `cards` is whether a row may open a card here, `now` the clock a commit's time is read against. */
 export function gitView(
@@ -280,17 +272,17 @@ export function gitView(
     shown(
       domain !== undefined &&
         touched.some((other) => other.name === name && other.domain !== domain)
-        ? `${domain}/${name}`
+        ? unhostedName(domain, name)
         : name,
     );
   const sections = touched.map((repository) => {
-    const { change, sign } = words(repository);
+    const host = words(repository);
     return {
       repository,
       name: touched.length > 1 ? named(repository) : undefined,
       stale: staleWords(repository, now, region),
-      changes: group(heading(change), itemRows(repository, "change", shown(sign), cards)),
-      issues: group("Issues", itemRows(repository, "issue", "#", cards)),
+      changes: group(changesTitle(host), itemRows(repository, "change", cards)),
+      issues: group("Issues", itemRows(repository, "issue", cards)),
       commits: commitGroups(repository, cards, now, region),
     };
   });

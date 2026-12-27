@@ -919,7 +919,6 @@ test("each of the composer's requests is the store's: it gets the sender and the
     ["sendDraft", "send"],
     ["dismiss", "dismiss"],
     ["settled", "settled"],
-    ["moveDraft", "move"],
     ["tickDraft", "tick"],
     ["addressDraft", "address"],
   ] as const;

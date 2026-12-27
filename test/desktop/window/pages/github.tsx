@@ -1,4 +1,4 @@
-// The test entry of the GitHub panel alone, with a stand-in for each thing a later part wires to it: a commit's card, an issue's and a pull
+// The test entry of the repository view alone, with a stand-in for each thing a later part wires to it: a commit's card, an issue's and a pull
 // request's, and the New issue window. It records what each was asked to open.
 import "./problems.ts";
 import { createRoot } from "react-dom/client";
@@ -22,7 +22,7 @@ declare global {
 globalThis.__githubAsked = [];
 
 const { host, reading, link, layout } = startShell(window.host, showAppearance);
-const exchange = mainExchange({ host, reading, link, githubPanel: () => true });
+const exchange = mainExchange({ host, reading, link });
 const model = createGithubModel(exchange);
 const stores = { reading, link };
 const composers = createComposers({
@@ -50,12 +50,8 @@ globalThis.__show = (channel) =>
   root.render(
     <TextHost value={texts}>
       <GithubPanel
-        at={{
-          channel,
-          thread: undefined,
-          exchange,
-          openFile: () => {},
-        }}
+        channel={channel}
+        thread={undefined}
         openCommit={(commit, list, place) =>
           globalThis.__githubAsked.push(["commit", commit.sha, list.repository, place])
         }
@@ -74,7 +70,9 @@ globalThis.__show = (channel) =>
         stores={stores}
         host={host}
         picks={layout.picks}
-        newIssue={(place, repository) => globalThis.__githubAsked.push(["new", place, repository])}
+        newIssue={(place, repository, code) =>
+          globalThis.__githubAsked.push(["new", place, repository, code])
+        }
       />
     </TextHost>,
   );

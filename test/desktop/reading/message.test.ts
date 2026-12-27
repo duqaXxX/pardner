@@ -981,6 +981,7 @@ test("a channel's state is read as the codec reads it, and a byte order mark ref
     working: new Set(),
     unbound: false,
     github: false,
+    repository: false,
   });
   const roots = [
     { sender: "a".repeat(64), name: "b".repeat(32) },
@@ -996,6 +997,10 @@ test("a channel's state is read as the codec reads it, and a byte order mark ref
     true,
   );
   assert.equal(read({ kind: 8, text: { ...state, github: true } }).channelState?.github, true);
+  assert.equal(
+    read({ kind: 8, text: { ...state, repository: true } }).channelState?.repository,
+    true,
+  );
   const bad: Record<string, unknown> = {
     "no folder": { ...state, folder: undefined },
     "an empty folder": { ...state, folder: "" },
@@ -1026,6 +1031,7 @@ test("a channel's state is read as the codec reads it, and a byte order mark ref
     "unbound that is null": { ...state, unbound: null },
     "unbound that is 1": { ...state, unbound: 1 },
     "github that is a text": { ...state, github: "true" },
+    "repository that is 1": { ...state, repository: 1 },
   };
   for (const [name, content] of Object.entries(bad)) {
     const message = read({ kind: 8, text: content });

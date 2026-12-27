@@ -101,6 +101,30 @@
   background: var(--color-bg);
 }
 
+/* The conversation keeps its box under another view of the column, and so its place in the list. */
+.pd-centre,
+.pd-centre-under,
+.pd-centre-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pd-centre {
+  position: relative;
+}
+
+.pd-centre-under[data-covered] {
+  visibility: hidden;
+}
+
+.pd-centre-view {
+  position: absolute;
+  inset: 0;
+}
+
 /* Nor does the panel: what it holds is a column of its own, whose list scrolls. */
 .pd-panel {
   display: flex;

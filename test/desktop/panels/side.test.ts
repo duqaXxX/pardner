@@ -10,8 +10,8 @@ import {
   closesOnChange,
   drawnSide,
   drawsThread,
-  githubOffered,
   panelBot,
+  repositoryBot,
 } from "../../../app/pages/panels/column/side.ts";
 import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
@@ -25,31 +25,28 @@ import {
 import { threadChoice } from "../../../app/pages/shell/state.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 
-const BOTH = { files: true, github: true };
-const FILES = { files: true, github: false };
-const NONE = { files: false, github: false };
+const FILES = { files: true };
+const NONE = { files: false };
 
 test("the thread's panel is drawn only while a thread is open", () => {
-  assert.equal(drawnSide("thread", true, BOTH), "thread");
+  assert.equal(drawnSide("thread", true, FILES), "thread");
   assert.equal(
-    drawnSide("thread", false, BOTH),
+    drawnSide("thread", false, FILES),
     undefined,
     "a thread that settled as a word or went",
   );
 });
 
 test("the Files panel is drawn with or without a thread", () => {
-  assert.equal(drawnSide("files", false, BOTH), "files");
-  assert.equal(drawnSide("files", true, BOTH), "files");
+  assert.equal(drawnSide("files", false, FILES), "files");
+  assert.equal(drawnSide("files", true, FILES), "files");
 });
 
 test("a panel that is not offered closes the column, and comes back with the offer", () => {
-  assert.equal(drawnSide("github", true, FILES), undefined, "not the thread: closed");
-  assert.equal(drawnSide("github", false, FILES), undefined);
-  assert.equal(drawnSide("github", true, BOTH), "github");
+  assert.equal(drawnSide("files", true, NONE), undefined, "not the thread: closed");
+  assert.equal(drawnSide("files", false, NONE), undefined);
   assert.equal(drawnSide("files", true, FILES), "files");
   assert.equal(drawnSide("thread", true, NONE), "thread");
-  assert.equal(drawnSide("files", true, NONE), undefined);
 });
 
 test("a header button shows its panel, and goes back to the thread when it was showing", () => {
@@ -60,16 +57,12 @@ test("a header button shows its panel, and goes back to the thread when it was s
     "pressed again: the thread, or closed with none",
   );
   assert.equal(afterButton("files", "thread"), "files");
-  assert.equal(afterButton("github", "files"), "github", "from the Files panel it switches");
-  assert.equal(afterButton("files", "github"), "files");
-  assert.equal(afterButton("github", "github"), "thread");
 });
 
 test("the thread is drawn, and so read, only while the column shows it and no card covers it", () => {
   assert.equal(drawsThread("thread", false), true);
   assert.equal(drawsThread("thread", true), false, "under a card");
   assert.equal(drawsThread("files", false), false);
-  assert.equal(drawsThread("github", false), false);
   assert.equal(drawsThread(undefined, false), false);
 });
 
@@ -91,7 +84,7 @@ test("opening a thread shows it, closing closes the panel too", () => {
   store.choose(opened);
   assert.equal(store.panel(), undefined, "the column is the thread's");
   assert.equal(store.get(), opened);
-  store.show({ is: "github", channel: "a" });
+  store.show({ is: "files", channel: "a" });
   assert.equal(store.get(), opened, "the thread stays open under a panel");
   // The same thread opened again also shows it.
   store.choose(opened);
@@ -127,7 +120,7 @@ const CHANNEL_ID = hexOf(CHANNEL, 32);
 const id = (byte: number) => hexOf(byte, 32);
 
 /** A reading with alice and two bots of hers, and a prompt of hers each bot started a thread on. */
-function reading(github: Partial<Record<number, boolean>>): ReadingState {
+function reading(github: Partial<Record<number, boolean | "repository">>): ReadingState {
   let state = setOwn(emptyReading(), new Set([id(ALICE)]), new Set([id(ZED), id(ADA)]));
   let at = 0;
   const put = (kind: number, sender: number, text: object, to?: number, re?: [number, number]) => {
@@ -154,7 +147,8 @@ function reading(github: Partial<Record<number, boolean>>): ReadingState {
       state: "usable",
       defaults: { model: "default", effort: "default", mode: "normal" },
       working: [],
-      ...(github[bot] && { github: true }),
+      ...(github[bot] === true && { github: true }),
+      ...(github[bot] === "repository" && { repository: true }),
     });
   }
   return state;
@@ -202,16 +196,21 @@ test("a panel asks the open thread's bot, else the channel's first set-up bot by
   assert.equal(panelBot(claimed, CHANNEL_ID, undefined), id(ADA), "a before the label b");
 });
 
-test("GitHub is offered while the setting is on and the panel's bot says its folder has a remote", () => {
-  const state = names(reading({ [ZED]: true, [ADA]: false }));
-  const zed = threadOf(state, ZED);
-  assert.equal(githubOffered(state, true, CHANNEL_ID, zed), true);
-  assert.equal(githubOffered(state, false, CHANNEL_ID, zed), false, "the setting is off");
-  assert.equal(githubOffered(state, true, CHANNEL_ID, undefined), false, "Ada's folder has none");
-  assert.equal(githubOffered(state, true, undefined, undefined), false, "no channel");
-  assert.equal(
-    githubOffered(reading({}), true, CHANNEL_ID, undefined),
-    false,
-    "a bot that told no state",
-  );
+test("the repository view asks the first bot by name whose state says github or repository", () => {
+  const view = (flags: Parameters<typeof reading>[0]) =>
+    repositoryBot(names(reading(flags)), CHANNEL_ID);
+  assert.equal(view({ [ZED]: true, [ADA]: false }), id(ZED), "Ada's folder has none, zed's has");
+  assert.equal(view({ [ZED]: true, [ADA]: true }), id(ADA), "Ada before zed, capitals aside");
+  assert.equal(view({ [ZED]: true, [ADA]: "repository" }), id(ADA), "a repository with no host");
+  assert.equal(view({ [ZED]: "repository", [ADA]: false }), id(ZED));
+  assert.equal(view({ [ZED]: false, [ADA]: false }), undefined);
+  assert.equal(view({}), undefined, "no bot told its state");
+  assert.equal(repositoryBot(names(reading({ [ZED]: true })), "ff".repeat(32)), undefined);
+});
+
+test("the repository view passes over a removed bot, whose state is the last one it ever told", () => {
+  const state = names(reading({ [ZED]: true, [ADA]: true }));
+  const without = (...gone: number[]) => ({ ...state, goneBots: new Set(gone.map(id)) });
+  assert.equal(repositoryBot(without(ADA), CHANNEL_ID), id(ZED));
+  assert.equal(repositoryBot(without(ADA, ZED), CHANNEL_ID), undefined);
 });

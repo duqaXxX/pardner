@@ -82,7 +82,7 @@ export function useThreadWiring({
   deletions,
   marks,
   sending,
-  move,
+  newThread = false,
 }: {
   host: WiringHost;
   reading: ReadingStore;
@@ -93,8 +93,8 @@ export function useThreadWiring({
   marks: ReadMarks;
   /** Hears a send of a channel's own composer that opens a thread, in a window that has one. */
   sending?: ComposersDeps["sending"];
-  /** Moves a draft between places, in a window that may. */
-  move?: ComposersDeps["move"];
+  /** A window whose thread composers can open a thread. */
+  newThread?: boolean;
 }) {
   const { devices } = useSyncExternalStore(link.subscribe, link.get);
   const presence = usePresence(link);
@@ -114,7 +114,7 @@ export function useThreadWiring({
     createComposers({
       host,
       ...(sending && { sending }),
-      ...(move && { move }),
+      newThread,
       frame: inFrame,
       field: webField,
       // Control-G, the window button and the stub's `Show`: the place's window of its own.

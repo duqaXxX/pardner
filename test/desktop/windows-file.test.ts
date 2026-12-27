@@ -627,8 +627,8 @@ test("the real file: a quit writes it, the next start asks and deletes it", asyn
   });
   second.shown();
   second.pairing(true);
-  // The disk's read and remove take turns of their own: waited on, with a bound.
-  for (let i = 0; i < 500 && restored.length === 0; i++)
+  // The disk's read and remove take turns of their own, the remove after the restore: both waited on, with a bound.
+  for (let i = 0; i < 500 && (restored.length === 0 || existsSync(path)); i++)
     await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(restored, [[host(1, 2, 1)]]);
   assert.equal(existsSync(path), false);

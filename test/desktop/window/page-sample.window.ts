@@ -17,7 +17,6 @@ after(() => page.close());
 
 const prefs: Prefs = {
   appearance: "Dark",
-  githubPanel: false,
   menuBarItem: true,
   notifications: true,
   notifyWaiting: true,

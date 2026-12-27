@@ -1,5 +1,5 @@
 /**
- * What the Files panel, the GitHub panel, a new issue and the file viewer have in common:
+ * What the Files panel, the repository view, a new issue and the file viewer have in common:
  * a hidden prompt to a bot, its answer read from the reading, the blob fetched and decoded, and the request and the bot's messages
  * deleted once read. One object for a window, made beside its reading and outside the React tree, so a hidden or closed panel leaks no
  * request. What is read is held in memory alone: a page that reloads asks again.
@@ -22,7 +22,7 @@ export interface PanelPlace {
   readonly channel: Hex;
   readonly thread?: string;
   readonly bot: Hex;
-  /** The GitHub panel's alone: the subfolder whose repository is asked about, in a folder that holds its repositories in subfolders. */
+  /** The repository view's alone: the subfolder whose repository is asked about, in a folder that holds its repositories in subfolders. */
   readonly repository?: string;
 }
 
@@ -136,7 +136,7 @@ export interface Panel<V> extends View<V> {
    * sentence that is not the bot's refusal is asked again too. Called again when `served` changes.
    */
   follow(place: PanelPlace | undefined, options?: { reload?: boolean; retrying?: boolean }): void;
-  /** Asks the bot again; the newest request wins. Nothing happens for a bot that does not serve the panel, or with the setting off. */
+  /** Asks the bot again; the newest request wins. Nothing happens for a bot that does not serve the panel. */
   refresh(fields?: PanelFields, file?: PanelFile): void;
   /** The request that waits is given up and deleted; what was read stays. */
   cancel(): void;
@@ -202,22 +202,22 @@ export interface Exchange {
 }
 
 /**
- * The profile's word each request needs, whether the `GitHub panel` setting must be on, and whether the request is about a channel
+ * The profile's word each request needs, and whether the request is about a channel
  * (`about`). A bot lists no `issue`: `github` says it, and `update` rides on `updates`. The words of the bot's own state (`updates`,
  * `update`, `usage`, `card`) are about no channel: their place's channel is never sent.
  */
-const WORDS: Record<PanelWord, { serves: string; github: boolean; about: boolean }> = {
-  files: { serves: "files", github: false, about: true },
-  github: { serves: "github", github: true, about: true },
-  commit: { serves: "commit", github: true, about: true },
-  "github-item": { serves: "github-item", github: true, about: true },
-  "issue-templates": { serves: "issue-templates", github: true, about: true },
-  issue: { serves: "github", github: true, about: true },
-  updates: { serves: "updates", github: false, about: false },
-  update: { serves: "updates", github: false, about: false },
-  usage: { serves: "usage", github: false, about: false },
-  card: { serves: "card", github: false, about: false },
-  agent: { serves: "agent", github: false, about: true },
+const WORDS: Record<PanelWord, { serves: string; about: boolean }> = {
+  files: { serves: "files", about: true },
+  github: { serves: "github", about: true },
+  commit: { serves: "commit", about: true },
+  "github-item": { serves: "github-item", about: true },
+  "issue-templates": { serves: "issue-templates", about: true },
+  issue: { serves: "github", about: true },
+  updates: { serves: "updates", about: false },
+  update: { serves: "updates", about: false },
+  usage: { serves: "usage", about: false },
+  card: { serves: "card", about: false },
+  agent: { serves: "agent", about: true },
 };
 
 /** The most messages one deletion takes (`channels:delete-messages`, `app/host-interface.ts`). */
@@ -276,8 +276,6 @@ export interface ExchangeDeps {
   /** The devices (this Mac's row) and the items the relay refused. */
   readonly link: LinkStore;
   readonly gate: PanelsGate;
-  /** The `GitHub panel` setting. */
-  readonly githubPanel: () => boolean;
   /** How long a fetch the link could not make waits before it asks again. */
   readonly retryMs?: number;
   /**
@@ -344,7 +342,6 @@ export function createExchange({
   reading,
   link,
   gate,
-  githubPanel,
   retryMs = 3000,
   deletes,
 }: ExchangeDeps): Exchange {
@@ -672,7 +669,7 @@ export function createExchange({
   // MARK: what the views ask
 
   function panel<V>({ word, words, read: decode }: PanelSpec<V>): Panel<V> {
-    const { serves, github, about } = WORDS[word];
+    const { serves, about } = WORDS[word];
     const held = slot<V>(serves);
 
     const view: Panel<V> = {
@@ -693,7 +690,6 @@ export function createExchange({
       refresh(fields = {}, file) {
         const { place } = held.state;
         if (stopped || !place || servedBy(place.bot, serves) !== true) return;
-        if (github && !githubPanel()) return;
         const { channel, thread, bot, repository } = place;
         // The contract takes no empty `by`.
         const { by, ...own } = fields;

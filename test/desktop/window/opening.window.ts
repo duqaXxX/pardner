@@ -659,13 +659,13 @@ test("closing the search takes the mark off the row", async () => {
 
 test("a result chosen in the dropdown while the sessions board is shown leaves the board for the channel", async () => {
   await ready();
-  await tap(".pd-board-entry");
+  await tap(".pd-side-entry");
   await page.until(`document.querySelector(".pd-results") === null`);
-  assert.equal(await count(".pd-board-entry[aria-current]"), 1, "the board is on screen");
+  assert.equal(await count(".pd-side-entry[aria-current]"), 1, "the board is on screen");
   await page.click(`input[role="combobox"]`);
   await page.until(`document.querySelectorAll(".pd-search-row[data-result]").length > 0`);
   await page.click(`.pd-search-row[data-result]`);
-  await page.until(`document.querySelector(".pd-board-entry[aria-current]") === null`);
+  await page.until(`document.querySelector(".pd-side-entry[aria-current]") === null`);
   await atTop(76);
   assert.equal(await text("#pd-header h1"), "#dev");
 });
@@ -683,8 +683,8 @@ test("U4 cr1: a reveal that waits for a channel's list is dropped when the colum
     "the channel's list is a spinner",
   );
   assert.equal(await count("#pd-conversation .pd-list"), 0, "and draws no row");
-  await tap(".pd-board-entry");
-  await page.until(`document.querySelector(".pd-board-entry[aria-current]") !== null`);
+  await tap(".pd-side-entry");
+  await page.until(`document.querySelector(".pd-side-entry[aria-current]") !== null`);
   await pick(B);
   await serve(B, range(1, 9), 1, true);
   await drawn(39);
@@ -698,8 +698,8 @@ test("going to the sessions board while pages load ends the opening: the channel
   await page.click('.pd-result[data-position="50"]');
   await page.until(`document.querySelector(".pd-results") === null`);
   await waitFor("the page asked", async () => (await asked()) === 2);
-  await tap(".pd-board-entry");
-  await page.until(`document.querySelector(".pd-board-entry[aria-current]") !== null`);
+  await tap(".pd-side-entry");
+  await page.until(`document.querySelector(".pd-side-entry[aria-current]") !== null`);
   await serve(A, range(41, 60), 41);
   await pick(A);
   await drawn(50);

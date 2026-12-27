@@ -63,7 +63,7 @@ const Texts = ({ name, about }: { name: string; about: string }) => (
 );
 
 /** The templates, the blank issue and the contact links, as GitHub's New issue page lists them. */
-function Chooser({ list, form }: { list: IssueTemplates; form: IssueForm }) {
+function Chooser({ list, form, web }: { list: IssueTemplates; form: IssueForm; web: boolean }) {
   const ask = useAskToOpen();
   const card = (key: string, name: string, about: string, act: () => void) => (
     <button
@@ -84,7 +84,7 @@ function Chooser({ list, form }: { list: IssueTemplates; form: IssueForm }) {
         {list.templates.map((template, at) => {
           if (template.locked === undefined)
             return card(`t${at}`, template.name, template.description, () => form.choose(template));
-          const page = templatePage(template, list.repository);
+          const page = web ? templatePage(template, list.repository) : undefined;
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: a row is its place; two templates may have one name
             <div key={`t${at}`} className="pd-issue-card pd-issue-locked pd-surface">
@@ -257,7 +257,7 @@ function Fields({
   );
 }
 
-/** The line under the fields: the wait, why nothing came of Create (the bot's own sentence as the panel's alert draws it), or the issue. */
+/** The line under the fields: the wait, why nothing came of Create (the bot's own sentence as the view's alert draws it), or the issue. */
 function Note({ phase, bot }: { phase: Phase; bot: string }) {
   if (phase.is === "waiting") return <p className="pd-issue-muted">{waitingWords(bot)}</p>;
   if (phase.is === "refused")
@@ -272,25 +272,31 @@ function Note({ phase, bot }: { phase: Phase; bot: string }) {
   return <p className="pd-issue-opened">{page ? <Address url={page}>{words}</Address> : words}</p>;
 }
 
-/** The New issue window over its form: `repository` is the one the panel's lists were of when it was opened. */
+/**
+ * The New issue window over its form: `repository` is the one on GitHub the lists were of when it was opened, none for another host,
+ * and `code` the name of the code host they were of.
+ */
 export function IssueWindow({
   host,
   form,
   reading,
   bot,
   repository,
+  code,
 }: {
   host: Pick<HostApi, "openLink">;
   form: IssueForm;
   reading: ReadingStore;
   bot: Hex;
   repository: string | undefined;
+  code: string | undefined;
 }) {
   const view = useSyncExternalStore(form.subscribe, form.get);
   // A bot names itself: its hidden code points are made visible before the name joins a sentence.
   const name = useReading(reading, (snapshot) => shownInProse(shownBot(bot, snapshot.reading)));
   const person = useReading(reading, (snapshot) => personName(snapshot.reading.names));
   const { step, phase, chosenForm } = view;
+  const credentials = code === undefined ? "credentials" : `${shownInProse(code)} credentials`;
   const signature = person
     ? `Opened from Pardner by ${shownInProse(person)}`
     : "Opened from Pardner";
@@ -306,7 +312,9 @@ export function IssueWindow({
         onSubmit={form.create}
       >
         {step === "loading" && <p className="pd-issue-muted">{waitingWords(name)}</p>}
-        {step === "choosing" && view.templates && <Chooser list={view.templates} form={form} />}
+        {step === "choosing" && view.templates && (
+          <Chooser list={view.templates} form={form} web={repository !== undefined} />
+        )}
         {step === "writing" && (
           <>
             {view.canChooseAgain && (
@@ -316,7 +324,7 @@ export function IssueWindow({
             )}
             <Field
               title="Title"
-              hint={`Opened in ${repository === undefined ? "the channel's repository" : shownInProse(repository)} with ${name}'s GitHub credentials.`}
+              hint={`Opened in ${repository === undefined ? "the channel's repository" : shownInProse(repository)} with ${name}'s ${credentials}.`}
               aria-label="Issue title"
               opens={view.title === ""}
               value={view.title}

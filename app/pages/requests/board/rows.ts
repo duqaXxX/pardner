@@ -6,7 +6,7 @@
 import type { WorkState } from "../../../../src/protocol/fields.ts";
 import type { Work } from "../../../host-interface.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
-import type { Channel } from "../../shared/reading/channel.ts";
+import { boundFolder, type Channel } from "../../shared/reading/channel.ts";
 import { memo, openLines, ownerRequest } from "../../shared/reading/derived.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { parseObject, refKey } from "../../shared/reading/ids.ts";
@@ -363,7 +363,7 @@ const kept = new WeakMap<Thread, { folder: string | undefined; session: Session 
 
 /** What the row of `thread` says, none while its opening message is not held. The same value while the thread and the bot's folder are. */
 export function sessionOf(thread: Thread, channel: Channel): Session | undefined {
-  const folder = thread.bot === undefined ? undefined : channel.bound.get(thread.bot)?.bind.folder;
+  const folder = boundFolder(channel, thread.bot);
   let held = kept.get(thread);
   if (!held || held.folder !== folder) {
     held = { folder, session: read(thread, folder) };

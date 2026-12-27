@@ -53,8 +53,9 @@ export interface StartView extends PickersView {
   readonly problem: string | undefined;
 }
 
-/** What Send says when the draft's label is gone, when nothing is left to send, and when the draft was edited into a word or a shell command. */
+/** What Send says when the draft's label is gone or a thread's ticked items are, when nothing is left to send, and when the draft was edited into a word or a shell command. */
 export const noMention = (name: string) => `The message no longer mentions ${name}.`;
+export const noItems = (name: string) => `No item of ${name} is ticked anymore.`;
 export const NO_MESSAGE = "There is no message to send.";
 export const NOW_COMMAND = "The message is now a command: send it from the composer.";
 

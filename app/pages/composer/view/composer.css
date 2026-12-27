@@ -99,6 +99,14 @@
   padding-left: var(--space-gap);
 }
 
+/* `Send in a new thread`, beside the row's tools (design 6.4). */
+.pd-composer-end > .pd-button {
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .pd-tool {
   display: inline-flex;
   flex: none;
@@ -563,7 +571,7 @@
   color: inherit;
 }
 
-/* A panel's composer at its foot (`PanelComposer`): its rows on their way, `Send to` and its pick, and the composer. */
+/* A panel's composer at its foot (`PanelComposer`): its rows on their way and the composer. */
 .pd-panel-composer {
   display: flex;
   flex: none;
@@ -584,56 +592,6 @@
 
 .pd-panel-pending:empty {
   display: none;
-}
-
-.pd-send-to {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 0 var(--space-margin);
-  color: var(--color-muted);
-  font-size: 12px;
-}
-
-.pd-send-to > span:first-child {
-  flex: none;
-}
-
-/* The pick as a chip of the app's own that is as wide as the chosen title, with the system's menu button laid over it, unseen. */
-.pd-send-to-pick {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--radius-control);
-  background: var(--color-raised);
-  color: var(--color-text);
-  font-weight: 600;
-}
-
-.pd-send-to-pick:has(select:focus-visible) {
-  outline: 2px solid var(--color-brand);
-}
-
-.pd-send-to-pick svg {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  color: var(--color-muted);
-}
-
-.pd-send-to-pick select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  opacity: 0;
 }
 
 /* The small composer's place while its window is open (`WindowStub`): a dashed card with one line and its link. */

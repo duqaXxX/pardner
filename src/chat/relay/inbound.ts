@@ -67,7 +67,7 @@ import { type CardRequest, readCardRequest } from "./card.ts";
 import { fromHex, idOf, referenceOf, toHex } from "./hex.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import type { Order } from "./order.ts";
-import { type FileSent, isListPanel, type Outbox, refusedText } from "./outbox.ts";
+import { COMMITS_BLOB, type FileSent, isListPanel, type Outbox, refusedText } from "./outbox.ts";
 import type { Appending, Store } from "./store.ts";
 import { type Owner, ownerAlone } from "./turn-end.ts";
 
@@ -1195,7 +1195,9 @@ export class Inbound {
         "content" in answer
           ? answer
           : {
-              name: `${String(panel)}.json`,
+              // Of a repository on no known code host, the lists are its commits alone.
+              name:
+                "host" in answer && answer.host === null ? COMMITS_BLOB : `${String(panel)}.json`,
               title: String(panel),
               content: Buffer.from(
                 JSON.stringify(
@@ -1315,7 +1317,7 @@ export class Inbound {
       if (sent !== "queued") {
         const code = sent === "too-large" ? 8 : sent === "refused" ? 0 : undefined;
         const text = isListPanel(panel)
-          ? this.#o.outbox.listRefusedText(code, panel)
+          ? this.#o.outbox.listRefusedText(code, panel, file.name)
           : refusedText(file.title, code);
         // A panel's refusal holds no session, as the others do; a click's holds the thread's.
         sent = (await this.#o.outbox

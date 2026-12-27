@@ -26,8 +26,8 @@ export function trustedBy(agent: AgentBackend): (folder: string) => Promise<bool
 
 /**
  * `agent`'s answer for the repository holding a folder when the daemon's own git may run in it:
- * the one lookup behind the turn-end message, `/status`, `/diff` and the app's Files and GitHub
- * panels. Null for an agent with no record of trust (`folderTrust`): the daemon's git runs in no
+ * the one lookup behind the turn-end message, `/status`, `/diff` and the app's Files panel and GitHub
+ * view. Null for an agent with no record of trust (`folderTrust`): the daemon's git runs in no
  * folder then.
  */
 export function repositoryBy(agent: AgentBackend): (folder: string) => Promise<Repository | null> {

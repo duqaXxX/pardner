@@ -1,14 +1,15 @@
 /**
- * What the main window's right column shows (P8 plan 4, "The side column"): the open thread's panel, the
- * Files panel or the GitHub panel, with the moves between them as plain functions. Which one was asked for is a flag of the window, never
- * saved (`shell/state.ts` holds it).
+ * What the main window's right column shows (P8 plan 4, "The side column"): the open thread's panel or the
+ * Files panel, with the moves between them as plain functions. Which one was asked for is a flag of the window, never
+ * saved (`shell/state.ts` holds it). And the bot each view of a channel asks: a panel here, the repository view in the centre.
  */
 import type { Hex } from "../../shared/reading/ids.ts";
-import { botName, byName } from "../../shared/reading/naming.ts";
+import { orderedBots } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
+import { panelServed } from "../exchange/exchange.ts";
 
 /** A panel of a channel's own, beside the open thread's. */
-export type Panel = "files" | "github";
+export type Panel = "files";
 
 export type Side = "thread" | Panel;
 
@@ -52,18 +53,28 @@ export function panelBot(
   if (!held) return undefined;
   const own = thread === undefined ? undefined : held.threads.get(thread)?.bot;
   if (own !== undefined) return own;
-  const named = [...held.bound.keys()].map((id) => ({ id, name: botName(id, reading) }));
-  return named.sort(byName)[0]?.id;
+  return orderedBots(held.bound.keys(), reading)[0]?.id;
 }
 
-/** Whether the GitHub panel is offered: its setting is on and the bot it would ask says the channel's folder, or a repository in a direct subfolder of a folder in none, has a GitHub remote. */
-export function githubOffered(
-  reading: ReadingState,
-  setting: boolean,
-  channel: Hex | undefined,
-  thread: string | undefined,
-): boolean {
-  if (!setting || channel === undefined) return false;
-  const bot = panelBot(reading, channel, thread);
-  return bot !== undefined && reading.channels.get(channel)?.github.get(bot) === true;
+/** Whether `bot`'s state flags the channel's folder `github`: its repository has a code host. */
+export const flagsGithub = (reading: ReadingState, channel: Hex, bot: Hex): boolean =>
+  reading.channels.get(channel)?.github.get(bot) === true;
+
+/** Whether `bot` reads a card's content: one of before the cards lists no `github-item`, one whose profile is not read yet may. */
+export const opensItems = (reading: ReadingState, bot: Hex): boolean =>
+  panelServed(reading.profiles, bot, "github-item") !== false;
+
+/**
+ * The bot the channel's repository view asks: the first by name whose state says its folder has a repository, with a code host
+ * (`github`) or without (`repository`). Not `panelBot`, whose first bot may have none while another has, and never a removed bot,
+ * whose state stays as it last told it. None: the channel has no view.
+ */
+export function repositoryBot(reading: ReadingState, channel: Hex): Hex | undefined {
+  const held = reading.channels.get(channel);
+  if (!held) return undefined;
+  return orderedBots(held.bound.keys(), reading).find(
+    ({ id }) =>
+      !reading.goneBots.has(id) &&
+      (flagsGithub(reading, channel, id) || held.repository.get(id) === true),
+  )?.id;
 }

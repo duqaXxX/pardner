@@ -292,7 +292,7 @@ function modelRig(t: TestContext) {
 
 const AT = { ...PLACE, thread: "ab12" };
 
-test("the same place is asked once; another one forgets the filter, the folders and the pick", async (t) => {
+test("the same place is asked once; another one forgets the filter and the folders", async (t) => {
   const { r, model, answer } = modelRig(t);
   model.follow(AT);
   await r.requests(1);
@@ -302,18 +302,12 @@ test("the same place is asked once; another one forgets the filter, the folders 
     panel: "files",
     text: "/files",
   });
-  // The pick starts on the open thread.
-  assert.equal(model.get().target, "ab12");
   await answer(0);
   model.setFilter("b");
   model.toggle("a");
-  model.pick("cd34");
   model.follow(AT);
   assert.equal(r.sent.length, 1);
-  assert.deepEqual(
-    [model.get().filter, [...model.get().expanded], model.get().target],
-    ["b", ["a"], "cd34"],
-  );
+  assert.deepEqual([model.get().filter, [...model.get().expanded]], ["b", ["a"]]);
   // A refresh keeps them too.
   model.list.refresh();
   await r.requests(2);
@@ -321,22 +315,17 @@ test("the same place is asked once; another one forgets the filter, the folders 
   assert.equal(model.list.snapshot().value?.tree.count, 1, "the list held while a request waits");
   model.follow(PLACE);
   await r.requests(3);
-  assert.deepEqual(
-    [model.get().filter, [...model.get().expanded], model.get().target],
-    ["", [], undefined],
-  );
+  assert.deepEqual([model.get().filter, [...model.get().expanded]], ["", []]);
   assert.equal(model.list.snapshot().value, undefined);
 });
 
-test("a folder toggles open and closed, and the pick of a new thread is none", (t) => {
+test("a folder toggles open and closed", (t) => {
   const { model } = modelRig(t);
   model.follow(AT);
   model.toggle("src");
   assert.deepEqual([...model.get().expanded], ["src"]);
   model.toggle("src");
   assert.deepEqual([...model.get().expanded], []);
-  model.pick(undefined);
-  assert.equal(model.get().target, undefined);
 });
 
 test("what is kept of another place reads as nothing kept", (t) => {
@@ -346,7 +335,7 @@ test("what is kept of another place reads as nothing kept", (t) => {
   model.toggle("a");
   assert.equal(keptAt(model.get(), AT), model.get());
   const other = keptAt(model.get(), { ...PLACE, thread: "cd34" });
-  assert.deepEqual([other.filter, other.expanded.size, other.target], ["", 0, "cd34"]);
+  assert.deepEqual([other.filter, other.expanded.size], ["", 0]);
 });
 
 test("a bot that does not serve the panel is not asked; its profile coming later asks it", async (t) => {

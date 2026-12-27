@@ -5,19 +5,13 @@
 import type { ReactNode } from "react";
 import { Button } from "../../shared/components/button.tsx";
 import { CloseButton } from "../../shared/components/close-button.tsx";
-import { FilesPanel, GithubPanel, Refresh } from "../../shared/icons.tsx";
+import { FilesPanel, Refresh } from "../../shared/icons.tsx";
 import { HeadTitle, TitleRow } from "../../thread/title-row.tsx";
 import type { Offered, Panel, Side } from "./side.ts";
 import "./column.css";
 
 const PANELS = [
   { panel: "files", title: "Files", label: "Files on the bot machine", Glyph: FilesPanel },
-  {
-    panel: "github",
-    title: "GitHub",
-    label: "GitHub pull requests, issues and commits",
-    Glyph: GithubPanel,
-  },
 ] as const;
 
 /** The icon of each view the channel offers, the one of the view shown pressed. */

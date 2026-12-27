@@ -32,7 +32,6 @@ import {
 
 const PREFS: Prefs = {
   appearance: "Light",
-  githubPanel: false,
   menuBarItem: true,
   notifications: true,
   notifyWaiting: true,

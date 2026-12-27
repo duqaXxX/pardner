@@ -161,17 +161,19 @@ export const PANEL_LIST_REFUSED = "The list of files could not be shared: {error
 // The list whose copy the bot lost when it stopped, as `FILE_LOST` says for a file.
 export const PANEL_LIST_LOST =
   "The list of files could not be sent: the bot lost its copy when it stopped.";
-// The panel of a channel's repository on a code host. `{host}`, `{program}` and `{change}` are the
+// The view of a channel's repository on a code host. `{host}`, `{program}` and `{change}` are the
 // words of the code host modules (GitHub's `GitHub`, `gh` and `pull request`); what a host's program
 // did not do is said by its module. The app names the bot where the sentences say "the bot's".
 export { NO_REMOTE as PANEL_NO_REMOTE };
 // A folder in no repository holds its repositories in subfolders, and a request for a commit, an item or an issue names which.
 export const PANEL_NO_REPOSITORY_NAMED =
-  "This folder's repositories are in its subfolders, and the request names none of them. Update the app, or refresh the {host} panel.";
+  "This folder's repositories are in its subfolders, and the request names none of them. Update the app, or refresh the channel's view.";
 export const PANEL_FOLDER_UNREAD =
   "Reading this folder's subfolders took too long, so pardner ran no git or {program}. Try again.";
 export const PANEL_REPOSITORY_GONE =
-  "That repository is not one of this folder's any more. Refresh the {host} panel.";
+  "That repository is not one of this folder's any more. Refresh the channel's view.";
+// No repository holds the folder: there is no origin, so no host to name.
+export const PANEL_NOT_A_REPOSITORY = "This folder is in no git repository with a work tree.";
 // The check that a subfolder's repository is that subfolder ran out of time: nothing says it is gone.
 export const PANEL_ROOT_UNREAD = "Reading this folder took too long. Try again.";
 // No trust verdict to act on: the agent has no record of trusted repositories, or none pardner can look up.
@@ -188,14 +190,14 @@ export const PANEL_UNTRUSTED = naming(
 );
 export const PANEL_COMMITS_FAILED = "git could not read the commits, or took too long.";
 export const PANEL_NO_BRANCH = "The repository has no default branch to read the commits of.";
-// A commit opened from the panel's list (git alone, never a remote): its three refusals and the two a relay's refusal or a restart leave.
+// A commit opened from the view's list (git alone, never a remote): its three refusals and the two a relay's refusal or a restart leave.
 export const COMMIT_NOT_A_COMMIT = "That is not a commit.";
 export const COMMIT_NOT_FOUND = "git could not find this commit.";
 export const COMMIT_UNREAD = "git could not read this commit, or took too long.";
 export const COMMIT_ANSWER_REFUSED = "The commit could not be shared: {error}.";
 export const COMMIT_ANSWER_LOST =
   "The commit could not be sent: the bot lost its copy when it stopped.";
-// An issue or a change request opened from the panel.
+// An issue or a change request opened from the view.
 export const PANEL_ITEM_NOT_AN_ITEM = "That is not an issue or a {change}.";
 export const PANEL_NO_ISSUES = "This repository has no issues.";
 export const PANEL_ITEM_ANSWER_REFUSED = "The card could not be shared: {error}.";
@@ -204,6 +206,10 @@ export const PANEL_ITEM_ANSWER_LOST =
 export const PANEL_HOST_LIST_REFUSED = "The {host} lists could not be shared: {error}.";
 export const PANEL_HOST_LIST_LOST =
   "The {host} lists could not be sent: the bot lost its copy when it stopped.";
+// The two of a repository on no known code host, whose lists are its commits alone.
+export const PANEL_COMMITS_LIST_REFUSED = "The commits could not be shared: {error}.";
+export const PANEL_COMMITS_LIST_LOST =
+  "The commits could not be sent: the bot lost its copy when it stopped.";
 // The Updates panel's state (`panelUpdates`): a read of memory, so nothing was changed.
 export const UPDATES_ANSWER_REFUSED = "The state of the update could not be shared: {error}.";
 export const UPDATES_ANSWER_LOST =

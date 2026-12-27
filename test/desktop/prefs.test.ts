@@ -22,7 +22,6 @@ test("with no file the settings are the Swift app's defaults, and a read writes 
   const prefs = createPrefs(join(folder, "prefs.json"));
   assert.deepEqual(await prefs.get(), {
     appearance: "System",
-    githubPanel: true,
     menuBarItem: true,
     notifications: true,
     notifyWaiting: true,
@@ -53,7 +52,6 @@ test("a file of a released app, which kept `askBeside`, keeps every other value 
   // Every field a released app wrote, none at its default: a file read as the defaults would lose them all.
   const kept: Prefs = {
     appearance: "Dark",
-    githubPanel: false,
     menuBarItem: false,
     notifications: false,
     notifyWaiting: false,
@@ -73,6 +71,25 @@ test("a file of a released app, which kept `askBeside`, keeps every other value 
     assert.deepEqual(await prefs.get(), kept, String(askBeside));
     await prefs.set({ notifyDone: true });
     assert.deepEqual(stored(folder), { ...kept, notifyDone: true }, String(askBeside));
+  }
+});
+
+test("a file that holds the removed `githubPanel` setting, on or off, keeps every other value and is written without it", async () => {
+  const folder = fresh();
+  const file = join(folder, "prefs.json");
+  mkdirSync(folder, { recursive: true });
+  const kept: Prefs = {
+    ...DEFAULT_PREFS,
+    appearance: "Dark",
+    menuBarItem: false,
+    columns: { panel: 360 },
+  };
+  for (const githubPanel of [true, false]) {
+    writeFileSync(file, JSON.stringify({ ...kept, githubPanel }));
+    const prefs = createPrefs(file);
+    assert.deepEqual(await prefs.get(), kept, String(githubPanel));
+    await prefs.set({ notifyDone: false });
+    assert.deepEqual(stored(folder), { ...kept, notifyDone: false }, String(githubPanel));
   }
 });
 
@@ -116,7 +133,7 @@ test("the file holds the contract's fields and nothing else", async () => {
   const prefs = createPrefs(file);
   // A file with a field of someone else's is not ours to read: the defaults stand, and the next write drops it.
   assert.deepEqual(await prefs.get(), DEFAULT_PREFS);
-  await prefs.set({ githubPanel: false });
+  await prefs.set({ menuBarItem: false });
   assert.deepEqual(Object.keys(stored(folder)).sort(), Object.keys(DEFAULT_PREFS).sort());
   assert.equal(readFileSync(file, "utf8").includes("mkmark"), false);
 });
@@ -516,7 +533,6 @@ test("a change is stored where it belongs: the common fields in the first's file
   const common = {
     appearance: "Light",
     menuBarItem: false,
-    githubPanel: false,
   } as const;
   const own = {
     notifications: false,
@@ -657,7 +673,6 @@ test("a person's own settings are dropped in the writes' turn, and the common on
   const common = {
     appearance: "Dark",
     menuBarItem: false,
-    githubPanel: false,
     columns: { sidebar: 240 },
   } as const;
   const own = { notifications: false, lastChannel: "ab".repeat(32), updateNotified: "1.2.0" };

@@ -219,7 +219,7 @@ test("every thread's head has the Git icon after Files, and the view of a thread
   await threadWith(undefined);
   assert.deepEqual(
     await page.eval(
-      `[...document.querySelectorAll(${literal(`${HEAD} [data-view]`)})].map((e) => e.dataset.view).filter((view) => view !== "github")`,
+      `[...document.querySelectorAll(${literal(`${HEAD} [data-view]`)})].map((e) => e.dataset.view)`,
     ),
     ["files", "git"],
   );
@@ -445,17 +445,6 @@ test("in the column a row of a repository the panel serves opens its card alone,
   await page.press("Escape");
   await page.until(gone(CARD));
   assert.deepEqual(await calls(page, "openLink"), []);
-});
-
-test("with the GitHub panel turned off, a row's card says so and asks nothing", async () => {
-  await threadWith(DONE);
-  await shows();
-  await page.emit("prefs:changed", { ...PREFS, read: { floor: 0, marks: {} }, githubPanel: false });
-  await press("#42");
-  await page.until(has(CARD));
-  assert.match((await page.text(CARD)) ?? "", /The GitHub panel is turned off in Settings/);
-  await frames(page);
-  assert.deepEqual(await sends(), []);
 });
 
 test("an item of another repository asks to open its page, and its commit is text", async () => {

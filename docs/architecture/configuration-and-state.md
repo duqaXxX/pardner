@@ -407,7 +407,7 @@ what the host last said. A subject and a title are cut to 200 code points, and n
 `state.json`. Where the host has not answered since the start, what the chat was told before stays.
 A title neither holds is asked of the host after the start.
 
-The channel's panel serves a repository when it would list it: the one that holds the channel's
-folder, or one in a direct subfolder of it. A commit's card is read in the panel's own clone, so
+The channel's GitHub view serves a repository when it would list it: the one that holds the channel's
+folder, or one in a direct subfolder of it. A commit's card is read in the view's own clone, so
 another clone of the same remote is not marked as served. The folder is looked at again after a
 command that changes remotes and at each turn's end.

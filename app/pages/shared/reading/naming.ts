@@ -102,6 +102,10 @@ export function bareSenderName(id: Hex, reading: ReadingState): string {
 export const senderName = (id: Hex, reading: ReadingState): string =>
   isLabel(id, reading) ? shownBot(id, reading) : bareSenderName(id, reading);
 
+/** A bot's name as marked text. */
+export const botNameOf = (reading: ReadingState, bot: Hex): string =>
+  shownInProse(senderName(bot, reading));
+
 /** The pictures of a bot, best first (bot card design 4); with `keep` false, those it shows once the owner removes his. */
 function ofBot(id: Hex, reading: ReadingState, keep: boolean) {
   const card = reading.profiles.get(id)?.card;

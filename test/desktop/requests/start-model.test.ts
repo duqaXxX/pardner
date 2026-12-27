@@ -260,6 +260,9 @@ test("Send says what main answered: sent is silent, a label gone, an empty draft
   await w.run.send();
   assert.equal(w.view.problem, "The message no longer mentions mini.");
   assert.equal(w.view.sending, false);
+  w.answers({ is: "no-items" });
+  await w.run.send();
+  assert.equal(w.view.problem, "No item of mini is ticked anymore.");
   w.answers({ is: "no-message" });
   await w.run.send();
   assert.equal(w.view.problem, "There is no message to send.");

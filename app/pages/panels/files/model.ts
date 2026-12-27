@@ -1,7 +1,7 @@
 /**
  * What the Files panel keeps while it is not drawn: its one handle on the exchange, which holds the
- * list, and the filter, the folders open and the pick of `Send to`. One for a pairing, outside the React tree: the panel unmounts when the
- * column goes back to the thread.
+ * list, and the filter and the folders open. One for a pairing, outside the React tree: the panel unmounts when the column goes back to
+ * the thread.
  */
 import { heldValue } from "../../shared/store.ts";
 import { type Exchange, type Panel, type PanelPlace, samePlace } from "../exchange/exchange.ts";
@@ -13,15 +13,11 @@ export interface FilesKept {
   readonly filter: string;
   /** The paths of the folders open. */
   readonly expanded: ReadonlySet<string>;
-  /** The thread picked in `Send to`; none for a new thread. */
-  readonly target?: string | undefined;
 }
 
-/** What is kept of `place`: nothing of another, whose filter and folders are of other files; the pick starts on the open thread. */
+/** What is kept of `place`: nothing of another, whose filter and folders are of other files. */
 export const keptAt = (kept: FilesKept, place: PanelPlace | undefined): FilesKept =>
-  samePlace(kept.place, place)
-    ? kept
-    : { place, filter: "", expanded: new Set(), target: place?.thread };
+  samePlace(kept.place, place) ? kept : { place, filter: "", expanded: new Set() };
 
 export interface FilesModel {
   /** The request and its answer. */
@@ -33,7 +29,6 @@ export interface FilesModel {
   setFilter(filter: string): void;
   /** Opens or closes the folder at `path`. */
   toggle(path: string): void;
-  pick(thread: string | undefined): void;
 }
 
 export function createFilesModel(exchange: Pick<Exchange, "panel">): FilesModel {
@@ -58,9 +53,6 @@ export function createFilesModel(exchange: Pick<Exchange, "panel">): FilesModel 
       const expanded = new Set(kept.get().expanded);
       if (!expanded.delete(path)) expanded.add(path);
       put({ ...kept.get(), expanded });
-    },
-    pick(target) {
-      put({ ...kept.get(), target });
     },
   };
 }

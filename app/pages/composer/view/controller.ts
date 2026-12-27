@@ -11,7 +11,6 @@ import {
   type Entry,
   inFront,
   type Outgoing,
-  otherSource,
   untouched,
 } from "../../../composer-rules.ts";
 import type {
@@ -86,6 +85,8 @@ export interface ControllerDeps {
   changes(listener: () => void): () => void;
   /** Calls `run` at the next frame; answers what cancels it. */
   frame(run: () => void): () => void;
+  /** This window can open a thread from a thread's composer. */
+  newThread?: boolean;
   /** Opens the channel's settings window, where a bare `/bind` leads; none in a window that may not open one (the composer's own). */
   openSettings?: (channel: string) => void;
   /** The device a refusal's line names; the Mac where none. */
@@ -166,17 +167,21 @@ export interface Controller {
   closeUpdate(): void;
   /** One press of Send; a repeat of a held key and a press during a send do nothing. */
   send(key?: { repeat?: boolean }): Promise<void>;
+  /** A thread's composer in a window that can open a thread: it can send its draft to a new one. */
+  readonly sendsNew: boolean;
+  /** Sends the draft to a new thread of the ticked items' bot, as the channel's composer would; nothing with no ticked item. */
+  sendNew(): Promise<void>;
   dismiss(row: NonNullable<Row["dismiss"]>): void;
   /** The entries the rows no longer need, which the store may forget. */
   settle(ids: readonly string[]): void;
   removeFile(file: string): Promise<void>;
-  /** A panel's tick or untick of an item of `source`; the draft's items come back with main's next state. */
+  /** A tick or untick of an item of `source`, in a panel's composer or a thread's; the draft's items come back with main's next state. */
   tick(source: TickedSource, item: TickedItem, on: boolean): void;
   /**
-   * The panel's composer is about `bot`, and its list is of `folder` (none: not read yet): the items of
-   * another bot or folder go, and a new thread's message is a prompt to `bot`. Nothing for a place that is no panel's.
+   * The panel's composer is about `bot`: a new thread's message is a prompt to it, and the ticked items stay. Nothing for a place
+   * that is no panel's.
    */
-  address(bot: string, folder?: string): void;
+  address(bot: string): void;
   claim(claims: Claims): void;
   /** The field this controller's mentions are made in: the part gives it when it mounts one; the answer takes it away again. */
   bindField(field: FieldHandle): () => void;
@@ -267,7 +272,9 @@ export function createController(deps: ControllerDeps): Controller {
   // The first read of the main process's draft while it is in flight: a second ask shares it, and a failed one is made again by the next ask.
   let loading: Promise<void> | undefined;
   // What the panel's view last addressed this composer to: a send addresses it again, as the label may be gone.
-  let about: TickedSource | undefined;
+  let about: string | undefined;
+  /** This page ticked in this place: its send reads main's items first. */
+  let ticked = false;
 
   const { put } = state;
   const world = () => deps.world();
@@ -292,7 +299,7 @@ export function createController(deps: ControllerDeps): Controller {
    * unless an edit of this page is still to be kept.
    */
   const heardLabel = (next: DraftState) =>
-    place.panel === true && place.thread === undefined && !dirty ? { label: next.label } : {};
+    place.panel === true && !dirty ? { label: next.label } : {};
 
   /** What main alone writes of a draft, taken from each state it tells. */
   const mains = (next: DraftState) => ({
@@ -307,23 +314,10 @@ export function createController(deps: ControllerDeps): Controller {
   });
 
   function readdress() {
-    if (closed || !about) return;
-    const source = about;
-    const label =
-      place.thread === undefined &&
-      state.get().label !== source.bot &&
-      isActiveBot(world().devices, source.bot)
-        ? source.bot
-        : undefined;
-    const { refs } = state.get();
-    const stale = refs !== undefined && otherSource(refs.source, source);
-    if (label === undefined && !stale) return;
-    if (label !== undefined) put({ label });
-    // As main drops them: a send right after writes none of them.
-    if (stale) put({ refs: undefined });
-    void host
-      .addressDraft({ place, source, ...(label !== undefined && { label }) })
-      .catch(() => {});
+    if (closed || !about || state.get().label === about) return;
+    if (!isActiveBot(world().devices, about)) return;
+    put({ label: about });
+    void host.addressDraft({ place, label: about }).catch(() => {});
   }
 
   function adopt(next: DraftState, takeText: boolean) {
@@ -462,10 +456,10 @@ export function createController(deps: ControllerDeps): Controller {
   const notify = (text: string) =>
     put({ notice: { text, count: (state.get().notice?.count ?? 0) + 1 } });
 
-  async function submit() {
-    // A panel's items are main's: a tick the page made, or another window's, may not have reached it, and the message is written
+  async function submit(toNew = false) {
+    // The ticked items are main's: a tick the page made, or another window's, may not have reached it, and the message is written
     // from them. Main answers this after the calls the page has already made.
-    if (place.panel) {
+    if (place.panel || ticked || toNew) {
       const heard = await host.draft({ place }).catch(() => undefined);
       if (closed) return;
       if (heard === undefined) return notify(SENT_THREW);
@@ -477,14 +471,18 @@ export function createController(deps: ControllerDeps): Controller {
     const { reading, devices, channels } = world();
     // The open bot list takes Return; a press of Send or Command-Return meanwhile sends nothing.
     const picking = isPicking(typing(), env());
-    const draft = draftOf(state.get());
+    // A new thread from a thread's composer is judged and sent as the channel's composer's, to the bot whose items are ticked.
+    const bot = toNew ? state.get().refs?.source.bot : undefined;
+    if (toNew && bot === undefined) return;
+    const target: Place = toNew ? { channel: place.channel } : place;
+    const draft = { ...draftOf(state.get()), ...(bot !== undefined && { label: bot }) };
     const planned = plan(
       {
-        place,
+        place: target,
         reading,
         devices,
         busy: { picking },
-        ...(about && { addressed: about.bot }),
+        ...(about && { addressed: about }),
         ...(deps.openSettings && { opensSettings: true }),
       },
       draft,
@@ -499,7 +497,8 @@ export function createController(deps: ControllerDeps): Controller {
       return readdress();
     }
     const { message } = planned;
-    if (place.thread === undefined && message.is === "prompt") {
+    const asNew = toNew && { newThread: true };
+    if (target.thread === undefined && message.is === "prompt") {
       const first = firstMention({
         reading,
         channel: place.channel,
@@ -512,7 +511,7 @@ export function createController(deps: ControllerDeps): Controller {
       if (first.is === "ask") {
         // Main holds its own copy of the draft: it is told what the field says now, before it is asked to.
         flush();
-        const answer = await host.askSetup({ place, bot: first.bot });
+        const answer = await host.askSetup({ place, bot: first.bot, ...asNew });
         const words = setupNotice(answer, senderName(first.bot, reading));
         if (words !== undefined) notify(words);
         return;
@@ -520,13 +519,13 @@ export function createController(deps: ControllerDeps): Controller {
       if (first.is === "start") {
         // As for the set-up: main holds its own copy of the draft, and the window's Send takes the message from it.
         flush();
-        await host.askStart({ place, bot: first.bot });
+        await host.askStart({ place, bot: first.bot, ...asNew });
         return;
       }
     }
-    // In a panel's place main may answer `stale` for the items alone, the draft not moved: it is given the text as it stands before
-    // the call, so that the answer brings it back.
-    if (place.panel) flush();
+    // Main may answer `stale` for the items alone, the draft not moved: it is given the text as it stands before the call, so that
+    // the answer brings it back.
+    if (place.panel || draft.refs) flush();
     const { text, label, generation, typed } = state.get();
     // The page's copy is empty and no frame is left before the call: a late set can never refill what the send emptied.
     cancelFrame?.();
@@ -538,8 +537,7 @@ export function createController(deps: ControllerDeps): Controller {
     // The text goes back only into an empty field with no label and no edit since (plan 5.3): what was typed meanwhile is never
     // overwritten. A panel's own label, which `address` writes again at once, is no later choice.
     const restore = (words: string) => {
-      const where = { thread: place.thread !== undefined, panel: place.panel === true };
-      if (untouched(state.get(), appLabel(where, label)) && !dirty) {
+      if (untouched(state.get(), appLabel({ panel: place.panel === true }, label)) && !dirty) {
         given(text, label, typed);
         dirty = true;
         serial += 1;
@@ -555,6 +553,7 @@ export function createController(deps: ControllerDeps): Controller {
         message,
         files: planned.pieces.map((piece) => piece.id),
         ...(draft.refs && { refs: [...draft.refs] }),
+        ...asNew,
       });
     } catch {
       return restore(SENT_THREW);
@@ -605,6 +604,27 @@ export function createController(deps: ControllerDeps): Controller {
         put({ loaded: true });
       });
     return loading;
+  }
+
+  const sendsNew = deps.newThread === true && place.thread !== undefined;
+
+  /** One send at a time: a repeat of a held key and a press during a send do nothing. */
+  async function pressed(key: { repeat?: boolean }, toNew: boolean): Promise<void> {
+    const made = press(gate, key);
+    if (!made.go || closed) return;
+    gate = made.gate;
+    put({ sending: true });
+    try {
+      await submit(toNew);
+    } catch {
+      notify(SENT_THREW);
+    } finally {
+      gate = released();
+      put({ sending: false });
+      // What main told during the send is read now; else what it has not kept yet is set.
+      if (!closed && told > state.get().generation) void moved(told);
+      else if (dirty) schedule();
+    }
   }
 
   const unwatch = deps.changes(() => {
@@ -699,11 +719,13 @@ export function createController(deps: ControllerDeps): Controller {
     },
     toggleFormatting: () => put({ formatting: !state.get().formatting }),
     tick(source, item, on) {
-      if (!closed && place.panel) void host.tickDraft({ place, source, item, on }).catch(() => {});
+      if (closed || (!place.panel && place.thread === undefined)) return;
+      ticked = true;
+      void host.tickDraft({ place, source, item, on }).catch(() => {});
     },
-    address(bot, folder) {
+    address(bot) {
       if (closed || !place.panel) return;
-      about = { bot, ...(folder !== undefined && { folder }) };
+      about = bot;
       readdress();
     },
     claim: (claims) => put({ claims }),
@@ -719,22 +741,10 @@ export function createController(deps: ControllerDeps): Controller {
     closeUpdate() {
       if (!closed) void host.closeUpdate({ place }).catch(() => {});
     },
-    async send(key = {}) {
-      const pressed = press(gate, key);
-      if (!pressed.go || closed) return;
-      gate = pressed.gate;
-      put({ sending: true });
-      try {
-        await submit();
-      } catch {
-        notify(SENT_THREW);
-      } finally {
-        gate = released();
-        put({ sending: false });
-        // What main told during the send is read now; else what it has not kept yet is set.
-        if (!closed && told > state.get().generation) void moved(told);
-        else if (dirty) schedule();
-      }
+    send: (key = {}) => pressed(key, false),
+    sendsNew,
+    sendNew: async () => {
+      if (sendsNew) await pressed({}, true);
     },
     dismiss(row) {
       if (row.entry !== undefined) {

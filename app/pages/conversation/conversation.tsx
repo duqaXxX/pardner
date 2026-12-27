@@ -18,7 +18,7 @@ import { useToday } from "../shared/column/today.ts";
 import "../shared/components/spinner.css";
 import type { FileStore } from "../shared/files/store.ts";
 import { type BotsPresence, runsAway } from "../shared/presence.ts";
-import type { Channel } from "../shared/reading/channel.ts";
+import { boundFolder, type Channel } from "../shared/reading/channel.ts";
 import { messageAt } from "../shared/reading/derived.ts";
 import { drawnPositions, reached } from "../shared/reading/drawn.ts";
 import { type History, keyOf, viewOf } from "../shared/reading/history.ts";
@@ -32,6 +32,7 @@ import { channelJoins, opensThread } from "../shared/rows/grouping.ts";
 import { offlineBot } from "../shared/rows/sender.ts";
 import type { StateSources } from "../shared/state/control.tsx";
 import { stateView } from "../shared/state/state.ts";
+import { unheard } from "../shared/store.ts";
 import { type BlockProps, MessageBlock } from "./block.tsx";
 import { promptQueued, sendersOf } from "./model.ts";
 import { hiddenByState } from "./state-filter.ts";
@@ -147,7 +148,7 @@ function Messages({
           unread={unread?.has(message.key) ?? false}
           offline={offlineBot(message, thread, presence, reading)}
           away={thread !== undefined && runsAway(thread, presence)}
-          folder={bot === undefined ? undefined : channel.bound.get(bot)?.bind.folder}
+          folder={boundFolder(channel, bot)}
           today={day}
           files={files}
           state={state}
@@ -189,9 +190,6 @@ function Messages({
   );
 }
 
-/** A subscription that says nothing, for a column with no status tag. */
-const NO_LINK = () => () => {};
-
 /** The column of the channel `channel`: its messages, a spinner while they are first read (over the rows on their way), or nothing while the reading does not hold it. */
 export function Conversation({
   reading: store,
@@ -207,7 +205,7 @@ export function Conversation({
   const state = useMemo(() => states && { store, sources: states }, [store, states]);
   const channel = reading.channels.get(id);
   const outbox = useSyncExternalStore(
-    states?.link.subscribe ?? NO_LINK,
+    states?.link.subscribe ?? unheard,
     () => states?.link.get().channels?.outboxes[id],
   );
   // The pages of a column that hides `Done` are not those of one that shows it (channel view paging design).

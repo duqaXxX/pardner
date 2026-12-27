@@ -38,6 +38,7 @@ const STATE: BotChannelState = {
   defaults: { model: "default", effort: "default", mode: "normal" },
   working: [],
   github: false,
+  repository: false,
 };
 
 /** What the core would give: the usage, and the state of each channel by its hex id; every call of `channel` is kept. */
@@ -473,6 +474,40 @@ test(
       time.advance(INTERVAL);
       await b.until(async () => (await states(r)).length === 3);
       assert.equal("github" in (stateBody((await states(r))[2]) as object), false);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a change of repository alone is written again, as the flag when true and without it when false",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const time = stepClock();
+    const { o, source } = fakeSource();
+    const b = botOn(r, { botState: true, stateClock: time.clock });
+    try {
+      const talk = hex(r.talk.channel);
+      o.channels.set(talk, STATE);
+      b.botState?.source(source);
+      b.connection.start();
+      await b.until(async () => (await states(r)).length === 1);
+      assert.equal("repository" in (stateBody((await states(r))[0]) as object), false);
+
+      o.channels.set(talk, { ...STATE, repository: true });
+      b.botState?.channelChanged(talk, false);
+      time.advance(INTERVAL);
+      await b.until(async () => (await states(r)).length === 2);
+      assert.deepEqual((await states(r))[1]?.body, {
+        folder: "/work/docs",
+        state: "usable",
+        defaults: STATE.defaults,
+        working: [],
+        repository: true,
+      });
     } finally {
       await b.stop();
       await r.stop();

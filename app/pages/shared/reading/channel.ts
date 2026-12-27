@@ -96,6 +96,8 @@ export interface Channel {
   readonly defaults: ReadonlyMap<Hex, SessionChoice>;
   /** Whether each bot's folder, or a repository in a direct subfolder of a folder in none, has a GitHub remote, from the bot's newest state alone. */
   readonly github: ReadonlyMap<Hex, boolean>;
+  /** Whether each bot's state says its folder holds a repository with no code host, from the bot's newest state alone. */
+  readonly repository: ReadonlyMap<Hex, boolean>;
   /** The threads each bot works on beyond a prompt's own turn, by key, from the bot's newest state alone. */
   readonly working: ReadonlyMap<Hex, ReadonlySet<string>>;
 }
@@ -104,6 +106,12 @@ const NO_MAP: ReadonlyMap<unknown, unknown> = new Map();
 const NO_SET: ReadonlySet<unknown> = new Set();
 const noMap = <K, V>() => NO_MAP as ReadonlyMap<K, V>;
 const noSet = <V>() => NO_SET as ReadonlySet<V>;
+
+/** The folder `bot` is bound to in `channel`: none with no bot, no such channel or no answer to its `/bind`. */
+export const boundFolder = (
+  channel: Channel | undefined,
+  bot: Hex | undefined,
+): string | undefined => (bot === undefined ? undefined : channel?.bound.get(bot)?.bind.folder);
 
 /** A channel with nothing in it. */
 export const newChannel = (id: Hex): Channel => ({
@@ -125,6 +133,7 @@ export const newChannel = (id: Hex): Channel => ({
   bound: noMap(),
   defaults: noMap(),
   github: noMap(),
+  repository: noMap(),
   working: noMap(),
 });
 
@@ -315,6 +324,7 @@ export class ChannelDraft {
         });
         d.put("defaults", m.sender, state.defaults);
         d.put("github", m.sender, state.github);
+        d.put("repository", m.sender, state.repository);
         // Only the threads this state or the one before it names can change.
         const before = d.now.working.get(m.sender) ?? noSet<string>();
         // A removed bot writes no state that would end what its last one names.

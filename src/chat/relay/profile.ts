@@ -62,8 +62,8 @@ export interface ProfileOptions {
  * The panels this bot serves (`Profile.panels`): the app asks for one only when it is named here.
  * `github` stands for `/issue` as well: the two ship together and the app makes no request of one without the other.
  * `issue-templates` is the New issue window's read of the repository's templates (#356): an app asks for it only when it is named here.
- * `commit` is a commit opened from the GitHub panel's list: a bot without it is never asked.
- * `github-item` is an issue or a pull request opened from the panel (`item` and `number`): a bot without it is never asked.
+ * `commit` is a commit opened from the GitHub view's list or a thread's Git view: a bot without it is never asked.
+ * `github-item` is an issue or a pull request opened from the GitHub view or a thread's Git view (`item` and `number`): a bot without it is never asked.
  * `updates` stands for the bot's update state (the read `updates`) and for installing one (the word `update`): neither takes `about`.
  * `usage` is a read of the account's usage made now, at the owner's ask; it takes no `about` either.
  * `agent` is a subagent's transcript, opened from its line: a bot without it is never asked. It is the

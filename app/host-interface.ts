@@ -152,7 +152,7 @@ const THREAD = "[0-9a-f]{64}/[0-9a-f]{96}"; // `<channel>/<thread key>`
 export const localPerson = matching(/^[1-9]\d{0,8}$/);
 const threadPath = matching(new RegExp(`^${THREAD}$`));
 const read = object({ floor: time, marks: record(time, MAX_MARKS, threadPath) });
-// The GitHub panel's picks: by `<channel>/<bot>`, the name of the subfolder whose repository the owner chose.
+// The repository view's picks: by `<channel>/<bot>`, the name of the subfolder whose repository the owner chose.
 const picks = record(text(255, 1), 4096, matching(/^[0-9a-f]{64}\/[0-9a-f]{64}$/));
 // The states each channel's conversation shows (thread state design 7).
 const stateFilters = record(
@@ -175,8 +175,9 @@ const folds = record(
 const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const noticeId = matching(new RegExp(`^(?:${THREAD}/[0-9a-f]{96}|done/${THREAD}/${UUID})$`));
 
-// A composer's place (P7 plan 5.5): a channel's, one of its threads' by the thread's key, and the Files panel's own.
-const place = object({ channel: id, thread: maybe(text(200)), panel: maybe(flag) });
+// A composer's place (P7 plan 5.5): a channel's, one of its threads' by the thread's key, and a new thread's that a panel writes.
+// `bot` is the one a panel's new thread is for: each has its own draft, so that one bot's text and ticks never reach another.
+const place = object({ channel: id, thread: maybe(text(200)), panel: maybe(flag), bot: maybe(id) });
 const draftId = text(64, 1); // what the store names a file or an entry by
 // What a panel ticks (P8 plan 4): a reference a message names, never bytes. A title and a subject are GitHub's words.
 const tickedItem = union(
@@ -186,11 +187,15 @@ const tickedItem = union(
     number: int(1, Number.MAX_SAFE_INTEGER),
     title: text(MAX_TEXT),
     url: text(MAX_TEXT),
+    // What the code host writes before a change request's number, and what it calls one: both for a host that is not GitHub, whose
+    // words the app holds.
+    sign: maybe(text(MAX_TEXT)),
+    change: maybe(text(MAX_TEXT)),
   }),
   // `in`: the subfolder whose repository the commit is of, when the bound folder holds its repositories in subfolders
   object({ is: word("commit"), sha: text(64, 1), subject: text(MAX_TEXT), in: maybe(folderName) }),
 );
-// The bot whose machine an item is on, and the folder its list was of (for the GitHub panel the repository, with the subfolder when the bot selected one).
+// The bot whose machine an item is on, and the folder its list was of (for the repository view the repository, with the subfolder when the bot selected one).
 const tickedSource = object({ bot: id, folder: maybe(text(MAX_TEXT)) });
 
 // A search's run: the page starts at `Date.now()` (about 1.8e12) so that a number never falls below the last the link served
@@ -395,6 +400,8 @@ const plainContent = union(
     bot: id,
     thread: maybe(text(200)),
     repository: maybe(text(256)),
+    // The name of the repository's code host, which the window's hint says the credentials are for
+    host: maybe(text(256)),
     // The channel the issue is for: the window sends to `channel`, the Panels channel
     about: subject,
   }),
@@ -407,7 +414,13 @@ const plainContent = union(
     size: int(8, 64),
     file: maybe(flag),
   }),
-  object({ kind: word("composer"), channel: id, thread: maybe(text(200)), panel: flag }),
+  object({
+    kind: word("composer"),
+    channel: id,
+    thread: maybe(text(200)),
+    panel: flag,
+    bot: maybe(id),
+  }),
   // `inChannel`: leave the board and scroll the channel to the thread's message; absent, the thread opens beside
   object({ kind: word("main"), channel: id, thread: maybe(text(200)), inChannel: maybe(flag) }),
   // A thread's own window (#115). `row`: the row of its list a search result names, `unfold`, the call whose fold hides it, `exact`,
@@ -802,7 +815,6 @@ export const REQUESTS = {
     "setPrefs",
     object({
       appearance: maybe(word("System", "Light", "Dark")),
-      githubPanel: maybe(flag),
       menuBarItem: maybe(flag),
       notifications: maybe(flag),
       notifyWaiting: maybe(flag),
@@ -888,6 +900,8 @@ export const REQUESTS = {
       files: list(draftId, MAX_FILES),
       // No cap on what the owner ticks: the bound is past what a message could name.
       refs: maybe(list(tickedItem, MAX_TEXT)),
+      // A thread's composer sends its draft to a new thread, not as a reply; `composer:setup` and `composer:start` say the same.
+      newThread: maybe(flag),
     }),
   ),
   // A panel's tick (`on`) or untick of an item of a panel place's draft. A call of its own, as a file's: the panel ticks while the
@@ -896,24 +910,18 @@ export const REQUESTS = {
     "tickDraft",
     object({ place, source: tickedSource, item: tickedItem, on: flag }),
   ),
-  // What a panel's composer is about: the items of another bot or folder go, and `label`, for a place with no
-  // thread, becomes the draft's.
-  "composer:address": toMain(
-    "addressDraft",
-    object({ place, source: tickedSource, label: maybe(id) }),
-  ),
-  // The Files panel's `Send to` of one channel: what one panel draft holds goes to the other
-  "composer:move": toMain("moveDraft", object({ from: place, to: place })),
+  // The bot a panel's composer is about, which `label` makes the draft's; its ticked items stay, whatever list draws it.
+  "composer:address": toMain("addressDraft", object({ place, label: id })),
   "composer:dismiss": toMain("dismiss", object({ place, entry: draftId })),
   "composer:settled": toMain("settled", object({ place, entries: list(draftId, 4096) })),
   // The owner's close of the words over the field (`DraftState.unsent`, else `DraftState.update`), in each window that shows the place.
   "composer:close-update": toMain("closeUpdate", object({ place })),
   // The first mention of a bot not set up (plan 5.6): the main process opens the set-up and holds the message while it works. This is the
   // composer's only way to a set-up window, so that no ask goes unrecorded.
-  "composer:setup": toMain("askSetup", object({ place, bot: id })),
+  "composer:setup": toMain("askSetup", object({ place, bot: id, newThread: maybe(flag) })),
   // A labelled message that would open a thread (new thread window design, section 4): the main process opens the message window and
   // follows it. The message stays in its draft until the window's Send.
-  "composer:start": toMain("askStart", object({ place, bot: id })),
+  "composer:start": toMain("askStart", object({ place, bot: id, newThread: maybe(flag) })),
   // The message window's Send: what the thread starts with. Only the window the main process follows may send it.
   // No `choice` when the window's pickers were off (the bot reports no defaults, or does not read a start): the thread starts as the channel's defaults say.
   "start:send": toMain("sendStart", object({ choice: maybe(startChoice) })),
@@ -952,7 +960,6 @@ export type DeviceRefusal =
 export interface Prefs {
   /** `System` is the Mac's own, followed as it changes. */
   appearance: "System" | "Light" | "Dark";
-  githubPanel: boolean;
   menuBarItem: boolean;
   notifications: boolean;
   notifyWaiting: boolean;
@@ -965,7 +972,7 @@ export interface Prefs {
   lastChannel?: string;
   /** Absent until a window first writes it: thread keys and times, no text. */
   read?: Of<typeof read>;
-  /** The repository picked in the GitHub panel, by `<channel>/<bot>`: absent until the owner picks one. */
+  /** The repository picked in the repository view, by `<channel>/<bot>`: absent until the owner picks one. */
   githubRepositories?: Of<typeof picks>;
   /**
    * The usage boxes left open in the sidebar, as the ids of their bots: a box is open while one of its bots is named, and no account's
@@ -1115,7 +1122,6 @@ export interface Results {
     | { is: "refused"; line: string }
     // The draft or its ticked items are not what the page saw (a repeat of a send, a change other than a restore that the page missed): nothing was sent, and `generation` is the draft's
     | { is: "stale"; generation: number };
-  "composer:move": undefined;
   "composer:tick": undefined;
   "composer:address": undefined;
   "composer:dismiss": undefined;
@@ -1124,11 +1130,12 @@ export interface Results {
   "composer:setup": Results["window:open"];
   // `starting`: the message window of this composer's channel and bot was already open (raised, nothing said).
   "composer:start": { is: "opened" | "starting" } | undefined;
-  // `no-mention`: the draft no longer carries the bot's label; `now-command`: it is now a word or a shell command, which opens no thread;
+  // `no-mention`: the draft no longer carries the bot's label; `no-items`: a thread's draft, which mentions no one, holds no ticked item
+  // of the bot; `now-command`: it is now a word or a shell command, which opens no thread;
   // `refused`: it cannot go as it is, and `line` says why; `no-message`: the draft holds nothing to send, or the
   // send refused it. Nothing went.
   "start:send":
-    | { is: "sent" | "no-mention" | "now-command" | "no-message" }
+    | { is: "sent" | "no-mention" | "no-items" | "now-command" | "no-message" }
     | { is: "refused"; line: string };
 }
 /**
@@ -1536,7 +1543,7 @@ export const WINDOWS = {
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "bots:card-settled",
       "search:candidates search:open search:stop window:open dialog:open dialog:save",
-      "emoji:show prefs:set composer:move file:preview file:preview-close window:print versions:tell agent:sweep agent:swept",
+      "emoji:show prefs:set file:preview file:preview-close window:print versions:tell agent:sweep agent:swept",
       "window:content prefs:get menu:pop clipboard:write link:open window:showing-thread",
       "persons:switch persons:add persons:remove",
       `${DRAFTS} ${MESSAGES} ${SYNC}` as const,
@@ -1625,8 +1632,9 @@ export const WINDOWS = {
     may: names(
       "files:fetch history:page history:floor window:open window:attach window:show-main dialog:open dialog:save emoji:show",
       "file:preview file:preview-close prefs:set tabs:report tabs:join channels:alone",
-      // A thread's composer makes no first mention and draws no panel's item: it asks no set-up or start, and ticks and addresses none.
-      "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
+      // A thread's composer makes no first mention: it asks no set-up or start, and addresses nothing. It unticks the items the main
+      // window ticked into its draft.
+      "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled composer:tick",
       "composer:close-update menu:pop clipboard:write link:open",
       `${SYSTEM} ${MESSAGES} ${SYNC}` as const,
     ),
@@ -1868,6 +1876,19 @@ function mayFromThread(binding: Binding | null, request: Channel, argument: unkn
   if (request === "prefs:set")
     return Object.keys(argument as object).every((key) => key === "read");
   if (request === "window:open") return (argument as ArgOf<"window:open">).content.kind !== "main";
+  // Its composer opens no thread: a send that leaves the thread is the main window's and the composer's own.
+  if (request === "composer:send") return (argument as ArgOf<"composer:send">).newThread !== true;
+  // It ticks nothing of its own: it removes a chip of the draft of its thread.
+  if (request === "composer:tick") {
+    const { on, place } = argument as ArgOf<"composer:tick">;
+    return (
+      !on &&
+      !place.panel &&
+      binding !== null &&
+      place.channel === binding.channel &&
+      place.thread === binding.thread
+    );
+  }
   if (request === "window:show-main") {
     const { channel, thread, inChannel } = argument as ArgOf<"window:show-main">;
     return (

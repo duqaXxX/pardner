@@ -30,6 +30,8 @@ import type {
   ChangeRow,
   Check,
   Comment,
+  HostCapabilities,
+  HostWords,
   IssueAnswers,
   IssueDetail,
   IssueRow,
@@ -1070,8 +1072,16 @@ export interface BotChannelState {
   readonly unbound: boolean;
   /** What the bind check said of `folder`. */
   readonly state: ChannelBind["state"];
-  /** `folder` is in a repository the agent trusts whose `origin` names a GitHub repository, as the GitHub panel asks it: the app shows the icon only then. False for a removed folder. */
+  /**
+   * `folder` is in a repository the agent trusts whose `origin` names a GitHub repository, or holds one in a direct subfolder: the
+   * app shows its view with the lists. False for a removed folder.
+   */
   readonly github: boolean;
+  /**
+   * The same for a repository no code host serves, as one with no `origin`: the app shows its view with the commits alone. False
+   * for a removed folder.
+   */
+  readonly repository: boolean;
   /** What the channel's next thread starts with. */
   readonly defaults: ChannelDefaults;
   /** The threads (`ThreadRef.thread`) the agent works in beyond a prompt's own turn: a background task lives, a turn it started itself runs, or a task's end waits for the turn that reports it. */
@@ -1292,7 +1302,7 @@ export interface AgentPanel {
 export interface PanelAbout {
   readonly channel: string;
   readonly thread?: string;
-  /** The GitHub panel's requests alone: the name of the subfolder whose repository is asked about, for a folder that holds its repositories in subfolders. */
+  /** The requests of the GitHub view and of a thread's Git view alone: the name of the subfolder whose repository is asked about, for a folder that holds its repositories in subfolders. */
   readonly repository?: string;
 }
 
@@ -1322,7 +1332,7 @@ export interface FilesPanel {
 // messages carry: a list's or a card's fields are what the module read, and only the checks and the
 // review word are reduced here.
 
-/** A pull request of the GitHub panel, its checks reduced to a short state. */
+/** A pull request of the GitHub view, its checks reduced to a short state. */
 export interface GithubPull extends Omit<ChangeRow, "checks" | "reviewDecision"> {
   /** `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED` or empty, as GitHub gives it. */
   readonly reviewDecision: string;
@@ -1330,7 +1340,7 @@ export interface GithubPull extends Omit<ChangeRow, "checks" | "reviewDecision">
   readonly checks: string;
 }
 
-/** An issue of the GitHub panel; its comments reduced to their count. */
+/** An issue of the GitHub view; its comments reduced to their count. */
 export type GithubIssue = IssueRow;
 
 /** A commit of the default branch, read from the local repository. */
@@ -1407,9 +1417,9 @@ export type GithubCheck = Check;
 /** An issue or a pull request, told apart by `item`. */
 export type GithubItemDetail = GithubIssueDetail | GithubPullDetail;
 
-/** What the GitHub panel shows of a channel's repository (`ChatInbound.panelGithub`). */
+/** What the GitHub view shows of a channel's repository (`ChatInbound.panelGithub`). */
 export interface GithubPanel {
-  /** `owner/name` from the `origin` remote; null when it names none. */
+  /** `owner/name` from the `origin` remote, the whole path on a host no module knows; null when it names none. */
   readonly repository: string | null;
   /** The branch the commits are of; null when the repository names none. */
   readonly defaultBranch: string | null;
@@ -1429,8 +1439,15 @@ export interface GithubPanel {
   }[];
   /** The subfolder the lists are of; present only when the folder's repositories are in its subfolders. */
   readonly selected?: string;
-  /** Every subfolder whose repository the panel can show, `selected` among them; present with it. */
+  /** Every subfolder whose repository the view can show, `selected` among them; present with it. */
   readonly repositories?: readonly string[];
+  /**
+   * The words of the repository's code host and what the repository offers; null for a repository no
+   * module knows, which has commits alone. Absent from a bot of before it: GitHub's.
+   */
+  readonly host?:
+    | (Pick<HostWords, "name" | "change" | "sign"> & Pick<HostCapabilities, "issues">)
+    | null;
 }
 
 /** What `/issue` made: the new issue's number and its address. */
@@ -1670,24 +1687,25 @@ export interface ChatInbound {
    */
   panelOpen?(about: PanelAbout, path: string): Promise<OpenedFile | { readonly refusal: string }>;
   /**
-   * The owner opened the GitHub panel of a channel: its pull requests, issues and commits, read with
+   * The owner opened the GitHub view of a channel: its pull requests, issues and commits, read with
    * `gh` and git on the bot's machine in the channel's folder, only in a repository the agent
-   * trusts. When the folder is in no repository, they are of one in a direct subfolder of it:
-   * `about.repository` when it names one, else the first, and the answer says which (`selected`).
+   * trusts; of a repository no code host serves, the commits alone. When the folder is in no
+   * repository, they are of one in a direct subfolder of it: `about.repository` when it names one,
+   * else the first a code host serves, else the first, and the answer says which (`selected`).
    * The four requests below are about that same subfolder only when `about.repository` names it,
    * and are refused without it. No session or turn is reached. A refusal is the owner's sentence; a
    * run that fails while the others answer is in `errors`.
    */
   panelGithub?(about: PanelAbout): Promise<GithubPanel | { readonly refusal: string }>;
   /**
-   * The owner opened the New issue window of the GitHub panel: the issue templates of the channel's
+   * The owner opened the New issue window of the GitHub view: the issue templates of the channel's
    * repository (default branch), the blank issue and the contact links, read with `gh` in the channel's
    * folder (the subfolder's repository root when `about.repository` names one), only in a repository
    * the agent trusts. A refusal is the owner's sentence; the window then offers the blank form.
    */
   panelIssueTemplates?(about: PanelAbout): Promise<IssueTemplates | { readonly refusal: string }>;
   /**
-   * The owner sent a new issue from the GitHub panel: `title` and `body` become an issue of the
+   * The owner sent a new issue from the GitHub view: `title` and `body` become an issue of the
    * channel's repository (of the subfolder's, when `about.repository` names one), the body ending
    * with a line that names `by`, the owner's person. With
    * `template` (a file and its `oid` as `panelIssueTemplates` listed them) the issue is made from
@@ -1705,7 +1723,7 @@ export interface ChatInbound {
     },
   ): Promise<CreatedIssue | { readonly refusal: string }>;
   /**
-   * The owner opened a commit of the GitHub panel's list: its message, files and diff, read with git
+   * The owner opened a commit of the GitHub view's list or of a thread's Git view: its message, files and diff, read with git
    * alone on the bot's machine, in the channel's folder (the subfolder's repository root when
    * `about.repository` names one) and only in a repository the agent trusts. A refusal is the owner's
    * sentence.
@@ -1715,8 +1733,8 @@ export interface ChatInbound {
     sha: string,
   ): Promise<GithubCommitDetail | { readonly refusal: string }>;
   /**
-   * The owner opened an issue (`item` `issue`) or a pull request (`pull`) of the GitHub panel's
-   * repository, from the list or from a reference: its fields and comments, read with gh on the bot's
+   * The owner opened an issue (`item` `issue`) or a pull request (`pull`) of the GitHub view's
+   * repository, from the list, a thread's Git view or a reference: its fields and comments, read with gh on the bot's
    * machine, in the channel's folder (the subfolder's repository root when `about.repository` names
    * one) and only in a repository the agent trusts. The answer names the kind it holds. A refusal is
    * the owner's sentence.

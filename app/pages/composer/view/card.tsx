@@ -6,6 +6,7 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 import { isPicture, referenceName } from "../../../composer-rules.ts";
 import type { TickedItem } from "../../../host-interface.ts";
+import { Button } from "../../shared/components/button.tsx";
 import {
   ArrowUp,
   At,
@@ -412,6 +413,16 @@ export function Composer({
             )}
             {/* The right of the row stays together: where the row has not the room it wraps as a whole, Send at its right. */}
             <div className="pd-composer-end">
+              {/* The mockup's `Send in a new thread`: only with ticked items, which name the bot of the new one. */}
+              {controller.sendsNew && state.refs !== undefined && (
+                <Button
+                  disabled={!sendOn}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => void controller.sendNew()}
+                >
+                  Send in a new thread
+                </Button>
+              )}
               {thread && draws("settings") && (
                 <SessionSettings where={where} controller={controller} />
               )}

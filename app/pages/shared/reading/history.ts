@@ -57,7 +57,10 @@ export interface History {
    * read already, and the one left keeps what it holds. Hiding `Done` lets every `Done` thread at rest go, but the panel's.
    */
   show(channel: Hex | undefined, done?: boolean): void;
-  /** The sessions board is on screen: the channel shown is left, and a board go reads the listed channels (`setBoard` comes first). */
+  /**
+   * The sessions board, or the `Repositories` page, is on screen: the channel shown is left, and a board go reads the listed channels
+   * (`setBoard` comes first).
+   */
   showBoard(): void;
   /** The thread panel opened, or closed: closing drops the thread's pages below its channel's floor. */
   open(thread: Key | undefined): void;

@@ -113,6 +113,43 @@ test("the ask opens the first set-up of the bot in the place's channel and answe
   }
 });
 
+test("a thread's message to a new thread waits for the set-up, comes back to the thread's draft with no mention, and goes as a prompt at done", async () => {
+  const r = rig();
+  r.drafts.tick(MAIN, {
+    place: THREAD,
+    source: { bot: BOT },
+    item: { is: "path", path: "/w/a.ts" },
+    on: true,
+  });
+  typed(r.drafts, THREAD, "fix it");
+  await assert.rejects(r.setups.ask(MAIN, { place: THREAD, bot: BOT }), /refused: composer:setup/);
+  await r.setups.ask(MAIN, { place: THREAD, bot: BOT, newThread: true });
+  r.setups.step(r.last(), "started");
+  assert.equal(stateOf(r.drafts, THREAD).text, "");
+  // An item ticked while the message is held stays with the ones it comes back to.
+  r.drafts.tick(MAIN, {
+    place: THREAD,
+    source: { bot: BOT },
+    item: { is: "path", path: "/w/b.ts" },
+    on: true,
+  });
+  r.setups.step(r.last(), "failed");
+  const back = stateOf(r.drafts, THREAD);
+  // The items come back as items, which tell the bot of a retry.
+  assert.deepEqual(
+    [back.text, back.label, back.refs?.items.map((item) => item.is === "path" && item.path)],
+    ["fix it", undefined, ["/w/a.ts", "/w/b.ts"]],
+  );
+  r.setups.step(r.last(), "started");
+  r.setups.step(r.last(), "done");
+  await turn();
+  const [message] = r.sent as Extract<Written, { is: "prompt" }>[];
+  assert.deepEqual(
+    [message?.is, message?.bot, message?.thread, message?.text],
+    ["prompt", BOT, undefined, "fix it\n\nFiles: /w/a.ts, /w/b.ts"],
+  );
+});
+
 test("started takes the text, the label and the files out of the draft, and the draft is empty and a new generation", async () => {
   const r = rig();
   typed(r.drafts, CHANNEL, "hello bot", BOT);

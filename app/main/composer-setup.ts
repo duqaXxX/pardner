@@ -5,6 +5,7 @@
  * gone changes nothing. Only one first set-up window is open at a time (it is a form window), so one ask is followed at a time, and what is
  * followed is that window: a step or a closing of any other window (a later set-up that changes the bot) is not the flow's.
  */
+import { opensFrom } from "../composer-rules.ts";
 import type { PlaceRef, Results } from "../host-interface.ts";
 import type { Drafts } from "./composer-drafts.ts";
 import type { ComposerWindows } from "./composer-windows.ts";
@@ -16,9 +17,12 @@ export type SetupStep = "started" | "done" | "failed" | "closed";
 export interface Setups {
   /**
    * `composer:setup`: opens the bot's first set-up in the place's channel and answers what `window:open` does; an `opened` is followed. A place
-   * with a thread is refused, as a set-up is asked at the channel's top level alone (the panel's own composer included).
+   * with a thread is refused unless `newThread` says its draft opens one: a set-up is asked for a message to the channel's top level.
    */
-  ask(from: Sender, arg: { place: PlaceRef; bot: string }): Promise<Results["composer:setup"]>;
+  ask(
+    from: Sender,
+    arg: { place: PlaceRef; bot: string; newThread?: boolean },
+  ): Promise<Results["composer:setup"]>;
   /** A first set-up some other window opened: the same rule applies to the channel's own composer. The channel's settings open a `settings` set-up, which holds no message. */
   opened(from: Sender, channel: string, bot: string): void;
   /** A step of the set-up window `window`; the steps of any window but the one followed are not this flow's. */
@@ -41,9 +45,9 @@ export function createSetups(deps: {
   };
 
   return {
-    async ask(from, { place, bot }) {
-      // A set-up is asked at a channel's top level alone: a thread's composer has no label, so a page that asks is wrong.
-      if (place.thread !== undefined) throw new Refusal("composer:setup", "wrong shape");
+    async ask(from, { place, bot, newThread = false }) {
+      // A set-up is asked for a message to the channel's top level: a thread's composer asks it only for the new thread it opens.
+      if (!opensFrom(place, newThread)) throw new Refusal("composer:setup", "wrong shape");
       const answer = await windows.open({
         kind: "form",
         form: { is: "setup", channel: place.channel, bot, mode: "first" },

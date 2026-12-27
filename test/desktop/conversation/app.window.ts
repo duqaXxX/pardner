@@ -538,7 +538,7 @@ async function target(ref: Ref | undefined, inChannel?: true) {
 }
 
 async function board() {
-  await page.click(".pd-board-entry");
+  await page.click(".pd-side-entry");
   await page.until(has(BOARD));
 }
 
@@ -783,7 +783,7 @@ test("a channel the link stopped sending in says so", async () => {
     unreadable: [],
     undelivered: {},
   });
-  await page.until(has("#pd-conversation > .pd-fault"));
+  await page.until(has("#pd-conversation .pd-centre-under > .pd-fault"));
   await page.emit("link:channels", { outboxes: {}, faulted: [], unreadable: [], undelivered: {} });
   await page.until(gone(".pd-fault"));
 });
@@ -792,7 +792,7 @@ test("a channel the link could not read says so and keeps its composer", async (
   await app(new Talk());
   const state = { outboxes: {}, faulted: [], unreadable: [CHANNEL_ID], undelivered: {} };
   await page.emit("link:channels", state);
-  await page.until(has("#pd-conversation > .pd-fault"));
+  await page.until(has("#pd-conversation .pd-centre-under > .pd-fault"));
   assert.match(
     await page.eval<string>(`document.querySelector(".pd-fault").textContent`),
     /^Pardner could not read this channel/,

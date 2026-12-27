@@ -71,7 +71,6 @@ const ANSWERS: Fixtures = {
   setDraft: { kept: true, generation: 1 },
   addressDraft: undefined,
   tickDraft: undefined,
-  moveDraft: undefined,
   settled: undefined,
   aloneIn: true,
   deleteMessages: { is: "queued", name: hexOf(0xee, 16) },
@@ -188,7 +187,7 @@ function talkWithBot() {
 
 const SERVED = ["files", "github", "commit", "github-item"];
 
-/** The window with the GitHub panel shown on its Commits tab, the lists answered. */
+/** The window with the repository view shown on its Commits tab, the lists answered. */
 async function listed(list: object = LIST, panels: string[] = SERVED) {
   named = 0x10;
   await page.load("index.html", {
@@ -213,7 +212,7 @@ async function listed(list: object = LIST, panels: string[] = SERVED) {
   await page.until(has(".pd-block"));
   await page.until(`document.querySelector(".pd-cover").hasAttribute("data-done")`);
   await page.eval("document.fonts.ready.then(() => true)");
-  await page.click('.pd-channel-header [aria-label="GitHub pull requests, issues and commits"]');
+  await page.click('.pd-centre-tabs [data-tab="repository"]');
   await waitFor("the list's request", async () => (await sends()).length >= 1, 10_000);
   await answers(list, { answer: { markdown: "", panel: "github" } });
   await page.until(has(".pd-github-row"));
@@ -439,24 +438,6 @@ test("a bot too old gets the update line, and the list's fields stay", async () 
   await says(MUTED, "Update the bot to read a commit here.");
   assert.deepEqual(await texts(TITLE), ["b.txt"]);
   assert.equal((await commitSends()).length, 0);
-});
-
-test("the setting turned off leaves the card, and a move says the panel is off", async () => {
-  await listed();
-  await open();
-  await requests(1);
-  await answers(DETAIL);
-  await page.until(has(MESSAGE));
-  await page.emit("prefs:changed", { ...PREFS, githubPanel: false });
-  await frames(page);
-  assert.equal(await count(page, MESSAGE), 1, "what was read stays");
-  await page.press("Right");
-  await says(MUTED, "The GitHub panel is turned off in Settings. Turn it on to read a commit.");
-  assert.equal(await count(page, `${BODY} button`), 0);
-  assert.equal((await commitSends()).length, 1);
-  await page.emit("prefs:changed", PREFS);
-  await says(MUTED, "The request could not be sent. Read again.");
-  assert.deepEqual(await texts(`${BODY} button`), ["Read again"]);
 });
 
 test("another channel closes the card", async () => {

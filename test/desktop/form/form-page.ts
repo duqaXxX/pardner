@@ -12,7 +12,6 @@ export const OTHER = "0b".repeat(32);
 
 export const PREFS: Prefs = {
   appearance: "Light",
-  githubPanel: false,
   menuBarItem: true,
   notifications: true,
   notifyWaiting: true,

@@ -7,6 +7,7 @@ import { KIND_PROMPT, KIND_REPLY } from "../../../../src/protocol/kinds.ts";
 import type { ArgOf, ChannelsState, Device, DevicesState, Sent } from "../../../host-interface.ts";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
 import { isActiveBot } from "../../shared/presence.ts";
+import { boundFolder } from "../../shared/reading/channel.ts";
 import { answersOf, ownerRequest } from "../../shared/reading/derived.ts";
 import { type Hex, parseObject, refOfKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
@@ -149,8 +150,7 @@ function ended(world: CardWorld, thread: Thread): CardState | undefined {
     (owner && json !== undefined ? answerWords(json, owner) : undefined) ?? requestWords(status);
   const row = { is: "ended", words: shownInProse(words) } as const;
   if (owner?.is !== "permission" || (words !== ALLOWED && words !== DENIED)) return row;
-  const folder =
-    thread.bot && reading.channels.get(request.channel)?.bound.get(thread.bot)?.bind.folder;
+  const folder = boundFolder(reading.channels.get(request.channel), thread.bot);
   const subject = subjectLine(owner, folder);
   return {
     ...row,

@@ -8,7 +8,6 @@ import {
   closesOnChange,
   drawnSide,
   drawsThread,
-  githubOffered,
   type Offered,
   type OpenPanel,
   type Side,
@@ -27,11 +26,10 @@ export function useColumn({
   search,
   threadSearch,
   link,
-  githubPanel,
   slots,
   openSent,
   paired,
-  onBoard,
+  onOverview,
   shown,
   held,
   at,
@@ -43,18 +41,18 @@ export function useColumn({
   search: MainSearch;
   threadSearch: ThreadSearchSnapshot;
   link: LinkState;
-  githubPanel: boolean;
   slots: SideSlots | undefined;
   openSent: ReturnType<typeof createOpenSent>;
   paired: boolean;
-  onBoard: boolean;
+  /** An overview stands in the centre, in the conversation's place. */
+  onOverview: boolean;
   /** The channel on screen. */
   shown: Hex | undefined;
   /** The thread the person chose. */
   held: ThreadChoice | undefined;
-  /** The channel the column is on: the shown one, or on the board the chosen thread's own. */
+  /** The channel the column is on: the shown one, or on an overview the chosen thread's own. */
   at: Hex | undefined;
-  /** The Files or GitHub panel the person asked for. */
+  /** The Files panel the person asked for. */
   panel: OpenPanel | undefined;
   /** A card is over the window. */
   covered: boolean;
@@ -71,20 +69,13 @@ export function useColumn({
     pages?.open(at === undefined || open === undefined ? undefined : { channel: at, thread: open });
   }, [pages, paired, at, open]);
 
-  // The centre column shows something else (a channel of the sidebar, the board, the window opened again on a channel or a thread, which may be the one under the
+  // The centre column shows something else (a channel of the sidebar, an overview, the window opened again on a channel or a thread, which may be the one under the
   // list): the list waits behind `← Results`.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the effect runs when the column's subject changes
-  useEffect(() => results.leaveList(), [results, shown, onBoard, link.target]);
+  useEffect(() => results.leaveList(), [results, shown, onOverview, link.target]);
 
-  const offersGithub = useSyncExternalStore(
-    reading.subscribe,
-    () =>
-      (slots === undefined || slots.github !== undefined) &&
-      githubOffered(reading.snapshot().reading, githubPanel, at, open),
-  );
   const offered: Offered = {
     files: (slots === undefined || slots.files !== undefined) && at !== undefined,
-    github: offersGithub,
   };
   // A panel asked in another channel is gone at once, so that nothing is drawn or asked of the new one; the store follows.
   const left =
@@ -102,7 +93,7 @@ export function useColumn({
     at === undefined || open === undefined
       ? undefined
       : placeOf(undefined, { channel: at, root: open })[0];
-  // Files and GitHub cover the thread: a thread nobody sees is no scope to search.
+  // Files covers the thread: a thread nobody sees is no scope to search.
   const inColumn =
     column === "thread" && at !== undefined && open !== undefined
       ? { channel: at, root: open }
@@ -114,14 +105,14 @@ export function useColumn({
     ownScope !== undefined &&
     threadSearch.scope !== undefined &&
     sameScope(threadSearch.scope, ownScope);
-  // The scopes the dropdown offers beside everywhere: the channel the window shows (none on the board) and the thread open in its column.
-  const placeChannel = onBoard ? undefined : shown;
+  // The scopes the dropdown offers beside everywhere: the channel the window shows (none on an overview) and the thread open in its column.
+  const placeChannel = onOverview ? undefined : shown;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `inColumn` is made of `at`, `open` and the column
   useEffect(
     () => field.setPlace(placeOf(placeChannel, inColumn)),
     [field, placeChannel, at, open, column],
   );
-  // The thread's own search ends with its thread (another one opens, the column closes) and under Files or GitHub (design 8, U5); the window's end is the store's own.
+  // The thread's own search ends with its thread (another one opens, the column closes) and under Files (design 8, U5); the window's end is the store's own.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the cleanup runs when the thread on the column changes
   useEffect(() => () => search.thread.close(), [search, at, open]);
   useEffect(() => {

@@ -181,11 +181,11 @@ issues. Git itself, the commits and the branches, is the core's. `src/code-host/
 contract: `recognise` says whether an `origin` URL is the host's, with no process and no network,
 `capabilities` what one repository offers, and `lists`, `item`, `issueTemplates` and
 `createIssue` answer the panel's requests. The first module of `Registry.codeHosts` that
-recognises a repository's `origin` serves it; with none, the panel says the folder has no remote
-of theirs. No method rejects for what a host or its program does: a failure comes back with its
+recognises a repository's `origin` serves it; with none, the channel's view holds the commits alone,
+and a request for an item or a new issue says the folder has no remote of theirs. No method rejects for what a host or its program does: a failure comes back with its
 kind and the sentence the owner reads, in the host's own words. A missing program or a signed-out
-one (`stopsEveryRequest`) refuses the whole panel; when `capabilities` fails in another way, the
-panel keeps the change requests and the commits and gives that sentence as the error of the issues, the closed ones included.
+one (`stopsEveryRequest`) refuses the whole view; when `capabilities` fails in another way, the
+view keeps the change requests and the commits and gives that sentence as the error of the issues, the closed ones included.
 The length an issue's title may have is the host's (`CodeHost.titleLimit`). The sentences the core writes
 take the host's name, its program and its word for a change request from `CodeHost.words`,
 joined with `or` when a sentence is of no one repository and the bot has several hosts. `HostWords.sign`

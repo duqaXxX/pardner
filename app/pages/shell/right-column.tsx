@@ -1,5 +1,5 @@
 /**
- * The main window's right column: the open thread's panel, or the Files or the GitHub panel in its body's place, as `column.ts` says, with
+ * The main window's right column: the open thread's panel, or the Files panel in its body's place, as `column.ts` says, with
  * the views' icons in the head. It runs no hook: what it shows is held by the page.
  */
 import type { ComponentProps } from "react";
@@ -8,7 +8,6 @@ import { SideColumn, type SideSlots } from "../panels/column/column.tsx";
 import { PanelButtons, ViewHead } from "../panels/column/head.tsx";
 import { afterButton, type Side } from "../panels/column/side.ts";
 import { FilesPanel } from "../panels/files/panel.tsx";
-import { GithubPanel } from "../panels/github/panel.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { channelName } from "../shared/reading/naming.ts";
 import { ThreadPanel } from "../thread/panel.tsx";
@@ -23,13 +22,13 @@ import type { Shell, ThreadChoice } from "./state.ts";
 
 /** The column's content: the open thread's panel, which stays mounted under another, and the panel over it. */
 export function RightColumn({
-  shell: { host, layout, reading, thread },
+  shell: { reading, thread },
   search,
   listedInPanel,
   column: { open, threadScope, offered, show, rowDrawn, columnShown },
   at,
   side: covering,
-  onBoard,
+  onOverview,
   onGoTo,
   onUse,
   target,
@@ -50,8 +49,8 @@ export function RightColumn({
   at: Hex;
   /** What the column draws. */
   side: Side;
-  onBoard: boolean;
-  /** `Go to #channel`, which the panel offers on the sessions board. */
+  onOverview: boolean;
+  /** `Go to #channel`, which the panel offers while an overview stands in the centre. */
   onGoTo(thread: ThreadChoice): void;
   onUse: ComponentProps<typeof SideColumn>["onUse"];
   target: ComponentProps<typeof ThreadPanel>["target"];
@@ -73,6 +72,7 @@ export function RightColumn({
       onPanel={(asked) => show(afterButton(asked, covering))}
     />
   );
+  const composerAway = beside?.channel === at && beside.thread === open;
   const drawn: SideSlots = slots ?? {
     files: (side) => (
       <FilesPanel
@@ -81,20 +81,6 @@ export function RightColumn({
         reading={reading}
         composers={composers}
         stores={stores}
-      />
-    ),
-    github: (side) => (
-      <GithubPanel
-        at={side}
-        openCommit={panels.github.openCommit}
-        openItem={panels.github.openItem}
-        model={panels.github}
-        reading={reading}
-        composers={composers}
-        stores={stores}
-        host={host}
-        picks={layout.picks}
-        newIssue={panels.issue.open}
       />
     ),
   };
@@ -124,7 +110,7 @@ export function RightColumn({
               open: rowDrawn,
               onSearch: () => {
                 if (!threadScope) return;
-                // Over Files or GitHub the thread's field comes with the conversation.
+                // Over Files the thread's field comes with the conversation.
                 show("thread");
                 search.thread.open(threadScope);
               },
@@ -135,8 +121,9 @@ export function RightColumn({
               ) : undefined,
             }}
             composer={
-              // A composer's place has one field, which the viewer's card draws while it shows this thread.
-              (beside?.channel !== at || beside.thread !== open) && (
+              // A composer's place has one field: a panel over the thread draws it at its foot, and the viewer's card while it shows this thread.
+              covering === "thread" &&
+              !composerAway && (
                 <PlaceComposer
                   composers={composers}
                   stores={stores}
@@ -145,7 +132,7 @@ export function RightColumn({
               )
             }
             onClose={thread.close}
-            {...(onBoard && {
+            {...(onOverview && {
               goTo: {
                 name: channelName(at, reading.snapshot().reading),
                 onGo: () => onGoTo({ channel: at, root: open }),
@@ -160,6 +147,7 @@ export function RightColumn({
           : drawn[covering]?.({
               channel: at,
               thread: open,
+              composerAway,
               exchange: panels.exchange,
               openFile: viewer.open,
             })

@@ -14,7 +14,7 @@ import { useToday } from "../shared/column/today.ts";
 import type { FileStore } from "../shared/files/store.ts";
 import { useOpened } from "../shared/markdown/fold.ts";
 import type { BotsPresence } from "../shared/presence.ts";
-import type { Channel } from "../shared/reading/channel.ts";
+import { boundFolder, type Channel } from "../shared/reading/channel.ts";
 import { queued } from "../shared/reading/derived.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
 import type { Message } from "../shared/reading/message.ts";
@@ -157,7 +157,7 @@ function Replies({
   const days = dayLabels([root?.time, ...rows.map((row) => row.time)], Date.now());
   const count = rows.length > 0 ? dividerWords(replies(thread)) : undefined;
   const waiting = queued(thread);
-  const folder = bot === undefined ? undefined : channel.bound.get(bot)?.bind.folder;
+  const folder = boundFolder(channel, bot);
 
   const drawn = (row: ThreadRow, opening = false) => {
     const { content } = row;

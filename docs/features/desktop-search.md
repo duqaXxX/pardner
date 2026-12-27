@@ -139,7 +139,7 @@ Opening a result
 ### Details
 
 - The magnifier `Search in this thread` stands in the head of the thread's column, before the other icons, and reads
-  as pressed while the search's row is open. Over Files, GitHub or the Git view a press goes back to the conversation and opens
+  as pressed while the search's row is open. Over Files or the Git view a press goes back to the conversation and opens
   the row. A view with no thread open has none.
 - A press opens a row under the head with a field that has the chip `in this thread` (with no cross), the placeholder
   `Search`, no `⌘F` hint and the keyboard. A `Close the search` button ends it.
@@ -151,12 +151,12 @@ Opening a result
 - A click on a card brings the thread's rows back, with the row of the message at the top of the list and marked. The
   row and the field keep their text, there is no `← Results`, and Return in the field shows the list again.
 - The top bar's dropdown offers `Search in this thread for: <q>` while the column shows the thread, its Git view
-  included, and choosing it draws the list in the panel, leaving the Git view; under Files or GitHub the thread has no
+  included, and choosing it draws the list in the panel, leaving the Git view; under Files the thread has no
   such row. One search serves both
   fields: a run started in one makes the other leave (the bar's field empties and its dropdown closes, or the row
   closes). ⌘F goes to the bar's field alone.
 - The thread's search ends with its close button, with Escape (the first closes the dropdown, the next the row), when
-  another thread opens, when the panel closes, when the channel changes, when the Git view opens, when Files or GitHub takes the
+  another thread opens, when the panel closes, when the channel changes, when the Git view opens, when Files takes the
   thread's place, and when the window closes. A card over the window does not end it.
 - A search started from the bar with the scope `in this thread` ends with the thread too: when the thread's search ends
   by its close button or by any of the changes above, the bar's field empties and its list goes. A bar search of a

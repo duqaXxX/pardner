@@ -189,9 +189,9 @@ test("a word of the bot, a text for people, a thread's send and a panel's send a
   await people.pump();
   await said;
   const panel = system();
-  const place = { channel: CHANNEL_ID, panel: true };
+  const place = { channel: CHANNEL_ID, panel: true, bot: id(MINI) };
   // A panel's draft goes to the bot its panel addresses it to.
-  panel.store.address(MAIN, { place, source: { bot: id(MINI), folder: "/w" }, label: id(MINI) });
+  panel.store.address(MAIN, { place, label: id(MINI) });
   await send(panel, "hello", place);
   for (const s of [word, people, thread, panel]) {
     assert.equal(s.linkCalls.length, 1, "the message was sent");
@@ -337,7 +337,17 @@ test("T6 a draft that failed to load is read again at the next event", async () 
 const FAIL = { is: "refused", why: "offline" } as never;
 /** A field with no bot label, as a thread's and a panel's composer are. */
 const plain = (text: string) => ({ read: () => shows({ text }) });
-const PANEL_PLACE: Place = { channel: CHANNEL_ID, thread: MINE, panel: true };
+const PANEL_PLACE: Place = { channel: CHANNEL_ID, panel: true, bot: id(MINI) };
+
+/** The composer of `PANEL_PLACE`, loaded and addressed to its bot as the panel that draws it does. */
+async function addressed(s: ReturnType<typeof system>) {
+  const c = s.composers.of(PANEL_PLACE);
+  void c.load();
+  await s.pump();
+  c.address(id(MINI));
+  await s.pump();
+  return c;
+}
 
 const draftAt = (s: ReturnType<typeof system>, place: Place) => s.store.draft(MAIN, { place });
 const sentTexts = (s: ReturnType<typeof system>) => s.linkCalls.map((call) => call.text);
@@ -358,10 +368,11 @@ async function arrive(s: ReturnType<typeof system>) {
 }
 /**
  * "first" has gone from `place` and its call is open: the field is empty, at the generation the send answered. The
- * channel's composer sends it to a bot; a thread's and a panel's field have no label.
+ * channel's composer sends it to a bot; a thread's and a panel's field write none.
  */
 async function gone(s: ReturnType<typeof system>, place: Place) {
-  await send(s, "first", place, place.thread === undefined ? say : plain);
+  if (place.panel) await addressed(s);
+  await send(s, "first", place, place.thread === undefined && !place.panel ? say : plain);
   assert.equal(s.linkCalls.length, 1);
   return s.composers.of(place);
 }
@@ -804,7 +815,7 @@ test("a send that fails before its own answer is heard: the restored text is sho
 
 for (const [name, place] of [
   ["a thread's composer", THREAD_PLACE],
-  ["a panel whose two sends go to one bot", { channel: CHANNEL_ID, panel: true }],
+  ["a panel whose two sends go to one bot", { channel: CHANNEL_ID, panel: true, bot: id(MINI) }],
 ] as const) {
   test(`${name}: files alone and a text fail in turn before the page hears: one press sends what was typed`, async () => {
     const s = system();
@@ -960,9 +971,7 @@ test("a press that sends nothing keeps what is typed as main's draft is read ove
 
 test("a press of files alone that sends nothing keeps what is typed as main's emptied draft is read", async () => {
   const s = system();
-  const c = s.composers.of(PANEL_PLACE);
-  void c.load();
-  await s.pump();
+  const c = await addressed(s);
   const attach = () => {
     const added = s.store.attach(MAIN, {
       place: PANEL_PLACE,
@@ -1029,9 +1038,7 @@ for (const [when, twice] of [
 ] as const) {
   test(`a press the page's own tick refuses keeps its message over what a frame reads ${when}`, async () => {
     const s = system();
-    const c = s.composers.of(PANEL_PLACE);
-    void c.load();
-    await s.pump();
+    const c = await addressed(s);
     c.edit(plain("second"));
     s.frame();
     await s.pump();
@@ -1051,9 +1058,7 @@ for (const [when, twice] of [
 
 test("a press of files alone the page's own tick refuses keeps what was typed during the send", async () => {
   const s = system();
-  const c = s.composers.of(PANEL_PLACE);
-  void c.load();
-  await s.pump();
+  const c = await addressed(s);
   const added = s.store.attach(MAIN, {
     place: PANEL_PLACE,
     name: "log.txt",
@@ -1076,9 +1081,7 @@ test("a press of files alone the page's own tick refuses keeps what was typed du
 
 test("a press refused for its items, with nothing typed since, shows the text main holds", async () => {
   const s = system();
-  const c = s.composers.of(PANEL_PLACE);
-  void c.load();
-  await s.pump();
+  const c = await addressed(s);
   c.edit(plain("second"));
   s.frame();
   await s.pump();

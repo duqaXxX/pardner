@@ -13,6 +13,7 @@ import type { Exchange, PanelPlace } from "../exchange/exchange.ts";
 import { type CardNote, createCardReader, requestWords } from "./card-reader.ts";
 import {
   address,
+  cardKey,
   counted,
   filteredIssues,
   type GithubIssue,
@@ -22,12 +23,17 @@ import {
   type GithubPull,
   githubDate,
   holding,
+  hostOf,
   type IssueFilter,
+  type ListHost,
+  type ListRepository,
   labelPill,
   optional,
   parsed,
   pullPills,
   repositoryPage,
+  sameRepository,
+  webRepository,
   whole,
   words,
 } from "./list.ts";
@@ -322,7 +328,7 @@ export const earlierWords = (count: number): string =>
   `${counted(count, "earlier comment")} not shown`;
 
 const isHere = (one: ItemReference, repository: string | undefined): boolean =>
-  !!repository && one.repository.toLowerCase() === repository.toLowerCase();
+  !!repository && sameRepository(one.repository, repository);
 
 /** What a click on a reference of a card does. */
 export type ReferenceOpens =
@@ -331,7 +337,7 @@ export type ReferenceOpens =
   | { readonly is: "nothing" };
 
 /**
- * A reference of the repository the panel is of (compared in any case) opens its card, of the other kind than this one's; any other opens
+ * A reference of the repository the view is of (compared in any case) opens its card, of the other kind than this one's; any other opens
  * its page on GitHub, an `https` one only: its number means nothing in this repository.
  */
 export function referenceOpens(
@@ -348,11 +354,15 @@ export function referenceOpens(
   return url === undefined ? { is: "nothing" } : { is: "page", url };
 }
 
-/** `#4` for an item of this repository, `owner/name#4` for another's. */
-export const referenceLabel = (one: ItemReference, repository: string | undefined): string =>
+/** `#4` for an item of this repository, `owner/name#4` for another's; `mark` is what stands before the number (`numberMark`). */
+export const referenceLabel = (
+  one: ItemReference,
+  repository: string | undefined,
+  mark = "#",
+): string =>
   isHere(one, repository) || one.repository === ""
-    ? `#${one.number}`
-    : `${shown(one.repository)}#${one.number}`;
+    ? `${mark}${one.number}`
+    : `${shown(one.repository)}${mark}${one.number}`;
 
 export interface CheckRow {
   readonly name: string;
@@ -408,12 +418,12 @@ export function checkRow(check: ItemCheck): CheckRow {
 export const hasPendingCheck = (detail: ItemDetail | undefined): boolean =>
   detail?.item === "pull" && detail.checkList?.some((one) => one.state === "pending") === true;
 
-/** The item's page: the answer's, else the list's copy's, else built from a well formed repository's. */
+/** The item's page: the answer's, else the list's copy's, else built from a well formed repository of GitHub. */
 export function itemAddress(
-  { item, repository, issue, pull }: Pick<ItemShot, "item" | "repository" | "issue" | "pull">,
+  { item, web, issue, pull }: Pick<ItemShot, "item" | "web" | "issue" | "pull">,
   detail: ItemDetail | undefined,
 ): string | undefined {
-  const page = repositoryPage(repository);
+  const page = repositoryPage(web);
   return (
     address(detail?.url ?? "") ??
     address(issue?.url ?? pull?.url ?? "") ??
@@ -424,7 +434,6 @@ export function itemAddress(
 // MARK: the card
 
 export const ITEM_WORDS = {
-  off: "The GitHub panel is turned off in Settings. Turn it on to read this card.",
   cut: "This text is cut.",
   noBody: "No description.",
   /** Of the list's copy, before the answer. */
@@ -447,6 +456,12 @@ export interface ItemShot {
   /** When the bot read the list. */
   readonly readAt?: number;
   readonly repository?: string;
+  /** `repository` where a page on github.com may be built from it (`webRepository`). */
+  readonly web?: string;
+  /** The repository's code host, whose words the card says; null for one no module knows. */
+  readonly host: ListHost | null;
+  /** Opened with no list around it, as a thread's Git view opens one. */
+  readonly alone?: true;
 }
 
 export interface ItemCard {
@@ -458,17 +473,17 @@ export interface ItemCard {
    * opened among those of `filter`; with none, among the open ones, or the closed ones when only they hold it.
    */
   open(item: GithubItem, list: GithubList, place: PanelPlace, filter?: IssueFilter): void;
-  /** Opens `item` of `repository` alone, with no list around it: a thread's Git view names one. */
-  openAlone(item: GithubItem, repository: string, place: PanelPlace): void;
-  /** Opens a reference of the card shown, among the panel's list; one of a card opened alone, alone too. */
+  /** Opens `item` of the repository `of` alone, with no list around it: a thread's Git view names one. */
+  openAlone(item: GithubItem, of: ListRepository, place: PanelPlace): void;
+  /** Opens a reference of the card shown, among the view's list; one of a card opened alone, alone too. */
   openReference(item: GithubItem): void;
   /** To the previous (-1) or the next (1) item; the ends stay where they are. */
   move(step: -1 | 1): void;
   readAgain(): void;
   /** The item shown, once the bot answered for it. */
   detail(): ItemDetail | undefined;
-  note(on: boolean): CardNote | undefined;
-  /** The panel's lists are read again: the items held besides the one shown may be old now. */
+  note(): CardNote | undefined;
+  /** The view's lists are read again: the items held besides the one shown may be old now. */
   panelRefreshed(): void;
   close(): void;
 }
@@ -484,10 +499,10 @@ interface Opened {
   readonly index: number;
 }
 
-/** The card of one pairing, over its exchange; `latest` is the list the panel holds, where a reference is looked for. */
+/** The card of one pairing, over its exchange; `latest` is the newest list held for a card's place, where a reference is looked for. */
 export function createItemCard(
   exchange: Pick<Exchange, "panel">,
-  latest: () => GithubList | undefined,
+  latest: (place: PanelPlace) => GithubList | undefined,
 ): ItemCard {
   const { subscribe, tell: round } = listenerSet();
   let opened: Opened | undefined;
@@ -505,7 +520,7 @@ export function createItemCard(
       disarm();
       return;
     }
-    // A recheck that cannot go (a request waits, the setting is off) is tried again after the same wait.
+    // A recheck that cannot go (a request waits) is tried again after the same wait.
     timer ??= setTimeout(() => {
       timer = undefined;
       reader.recheck();
@@ -513,13 +528,17 @@ export function createItemCard(
     }, CHECKS_MS);
   }
 
-  function drawn({ place, list, item, entries, index }: Opened): ItemShot {
+  function drawn({ place, list, item, entries, index, alone }: Opened): ItemShot {
     const copy = entries?.[index];
     const { repository, readAt } = list;
+    const web = webRepository(list);
     return {
       place,
       item,
       ...(repository !== undefined && { repository }),
+      ...(web !== undefined && { web }),
+      host: hostOf(list),
+      ...(alone && { alone }),
       ...(copy && {
         ...(item.is === "issue" ? { issue: copy as GithubIssue } : { pull: copy as GithubPull }),
         position: { index, count: entries.length },
@@ -544,7 +563,8 @@ export function createItemCard(
       return { item, number: Number(number) };
     },
     // The item asked for alone: a card never shows another's, nor a pull request's under an issue's number.
-    keyOf: ({ item, number }, asked) => (`${item}/${number}` === asked ? asked : undefined),
+    keyOf: ({ item, number }, asked) =>
+      cardKey({ is: item, number }) === asked ? asked : undefined,
     changed: publish,
   });
 
@@ -552,7 +572,7 @@ export function createItemCard(
     // The wait counts from the showing.
     disarm();
     opened = next;
-    reader.show(next.place, `${next.item.is}/${next.item.number}`);
+    reader.show(next.place, cardKey(next.item));
   }
 
   function entriesFor(item: GithubItem, list: GithubList, filter: IssueFilter | undefined) {
@@ -571,8 +591,8 @@ export function createItemCard(
     show({ place, list, item, index, ...(index >= 0 && { entries }) });
   }
 
-  function openAlone(item: GithubItem, repository: string, place: PanelPlace): void {
-    const list = { repository, readAt: 0, prs: [], issues: [], commits: [], errors: [] };
+  function openAlone(item: GithubItem, of: ListRepository, place: PanelPlace): void {
+    const list = { ...of, readAt: 0, prs: [], issues: [], commits: [], errors: [] };
     show({ place, list, item, index: -1, alone: true });
   }
 
@@ -583,9 +603,9 @@ export function createItemCard(
     openAlone,
     openReference(item) {
       if (!opened) return;
-      if (opened.alone) return openAlone(item, opened.list.repository ?? "", opened.place);
-      // The panel's list may be of another subfolder's repository by now, whose numbers are other items.
-      const held = latest();
+      if (opened.alone) return openAlone(item, opened.list, opened.place);
+      // A list held may be of another subfolder's repository by now, whose numbers are other items.
+      const held = latest(opened.place);
       const list = held && held.selected === opened.place.repository ? held : opened.list;
       open(item, list, opened.place);
     },

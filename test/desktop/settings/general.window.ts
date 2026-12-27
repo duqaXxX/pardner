@@ -23,7 +23,7 @@ after(() => page.close());
 const APPROVAL =
   "macOS waits for your approval before it starts Pardner at login: System Settings, General, Login Items & Extensions.";
 const UPDATES = "When a newer version of a bot is out, once for each new version.";
-const ON: Prefs = { ...PREFS, githubPanel: true };
+const ON: Prefs = PREFS;
 const ASK = "Ask before sending while another thread is at work in the same folder";
 const ALL_DEVICES = "Applies to all your devices.";
 const READING = "Reading your settings…";
@@ -46,21 +46,14 @@ const labels = () => texts(page, ".pd-settings-label");
 const becomes = (label: string, title: string) =>
   page.until(`document.querySelector(${JSON.stringify(segment(label, title))}).checked`);
 
-test("General has Appearance, the GitHub panel, the menu bar item, Start at login and the question before sending", async () => {
+test("General has Appearance, the menu bar item, Start at login and the question before sending", async () => {
   await open(page, "General", { prefs: ON });
   await becomes("Appearance", "Light");
   await tell();
   await asksBecomes("Yes", false);
-  assert.deepEqual(await labels(), [
-    "Appearance",
-    "GitHub panel",
-    "Menu bar item",
-    "Start at login",
-    ASK,
-  ]);
+  assert.deepEqual(await labels(), ["Appearance", "Menu bar item", "Start at login", ASK]);
   assert.deepEqual(await choices(page), [
     ["Appearance", "Light", false],
-    ["GitHub panel", "Yes", false],
     ["Menu bar item", "Yes", false],
     ["Start at login", "No", false],
     [ASK, "Yes", false],
@@ -69,8 +62,6 @@ test("General has Appearance, the GitHub panel, the menu bar item, Start at logi
     "System",
     "Light",
     "Dark",
-    "Yes",
-    "No",
     "Yes",
     "No",
     "Yes",
@@ -92,10 +83,10 @@ test("the rows' controls are one width with equal segments, in one column", asyn
         const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; })`,
     );
   const controls = await boxes("[role=radiogroup]");
-  assert.equal(controls.length, 5);
+  assert.equal(controls.length, 4);
   assert.equal(new Set(controls.map(String)).size, 1, JSON.stringify(controls));
   // Equal within a control: Appearance has three segments and the others two.
-  for (const row of [1, 2, 3, 4, 5]) {
+  for (const row of [1, 2, 3, 4]) {
     const segments = await boxes(`.pd-settings-row:nth-child(${row}) [role=radiogroup] label`);
     assert.equal(segments.length, row === 1 ? 3 : 2);
     assert.equal(new Set(segments.map(([, width]) => width)).size, 1, JSON.stringify(segments));
@@ -188,13 +179,11 @@ test("each row of General asks to store its own value alone", async () => {
   await open(page, "General", { prefs: ON });
   await becomes("Appearance", "Light");
   await page.click(segment("Appearance", "Dark"));
-  await page.click(segment("GitHub panel", "No"));
   await page.click(segment("Menu bar item", "No"));
   await page.click(segment("Appearance", "System"));
-  await called(page, "setPrefs", 4);
+  await called(page, "setPrefs", 3);
   assert.deepEqual(await asked(page, "setPrefs"), [
     { appearance: "Dark" },
-    { githubPanel: false },
     { menuBarItem: false },
     { appearance: "System" },
   ]);
@@ -206,7 +195,7 @@ test("a row shows what the settings hold, not what was pressed", async () => {
   // The write was refused, or is still on its way: nothing was told.
   await page.click(segment("Menu bar item", "No"));
   await called(page, "setPrefs");
-  assert.deepEqual((await choices(page))[2], ["Menu bar item", "Yes", false]);
+  assert.deepEqual((await choices(page))[1], ["Menu bar item", "Yes", false]);
   await page.emit("prefs:changed", { ...ON, menuBarItem: false, appearance: "Dark" });
   await becomes("Menu bar item", "No");
   await becomes("Appearance", "Dark");
@@ -245,7 +234,7 @@ test("a login item that waits for approval is on, with where to allow it, until 
   await page.set({ loginItem: "enabled" });
   await page.eval("(() => { window.dispatchEvent(new Event('focus')); })()");
   await page.until("document.querySelectorAll('.pd-settings-detail').length === 1");
-  assert.deepEqual((await choices(page))[3], ["Start at login", "Yes", false]);
+  assert.deepEqual((await choices(page))[2], ["Start at login", "Yes", false]);
 });
 
 test("Notifications has four rows, all on by default, with their details and no refusal line", async () => {

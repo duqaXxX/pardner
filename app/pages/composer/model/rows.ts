@@ -37,8 +37,8 @@ export interface Row {
 export interface Claims {
   /** The names of what they queued, kept after their entries went. */
   readonly names: ReadonlySet<string>;
-  /** Their calls in flight, which the outbox may list before the answer names them. */
-  readonly calling: readonly { readonly thread?: string; readonly entry: Entry }[];
+  /** Their calls in flight, which the outbox may list before the answer names them: each opens a thread. */
+  readonly calling: readonly Entry[];
 }
 
 export interface RowsWorld {
@@ -155,7 +155,7 @@ export function pendingRows(world: RowsWorld): Row[] {
     const thread = item.thread && refKey(item.thread);
     if (
       world.claims?.names.has(item.name) ||
-      world.claims?.calling.some((call) => call.thread === thread && same(call.entry))
+      (thread === undefined && world.claims?.calling.some(same))
     )
       continue;
     const row = {
@@ -180,6 +180,7 @@ export function pendingRows(world: RowsWorld): Row[] {
     rows.push({ ...row, status: waiting(item) });
   }
   for (const entry of entries) {
+    if (entry.elsewhere && entry.phase !== "failed") continue;
     const item = entry.name === undefined ? undefined : byName.get(entry.name);
     const base = {
       id: entry.id,

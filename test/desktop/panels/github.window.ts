@@ -1,7 +1,7 @@
 /**
- * The GitHub panel in the app's own window (P8 plan 4): the
+ * The repository view and the `Repositories` page (their rules are also `repositories.test.ts`'s) in the app's own window: the
  * header, the tabs, the rows of the three lists, the words of each state, the ticks, the links, hostile text, and no timer left behind; and,
- * on a page of the panel alone, what the cards and the New issue window are wired to. The rules are `github.test.ts`'s and the request's
+ * on a page of the view alone, what the cards and the New issue window are wired to. The rules are `github.test.ts`'s and the request's
  * life `exchange.test.ts`'s. The lists are the fixture the bot's code writes. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -17,13 +17,19 @@ import type { Fixtures } from "../fake-host.ts";
 import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";
 import { ALICE as ALICE_REF, BOT, keyOf } from "../rows/session.ts";
+import { cand, done, found, say } from "../search/rig.ts";
+import { contrast, LEAST_CONTRAST, readChip, THEMES } from "../window/chip-colours.ts";
+import { focusOn } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
+import { barInput } from "../window/search-ids.ts";
 import {
   arrangement,
   calls,
+  devices,
   FIXTURES,
   frames,
+  names,
   openedOn,
   PREFS,
   paired,
@@ -47,8 +53,9 @@ after(async () => {
 });
 
 const PANEL = "#pd-panel";
-const CELL = `${PANEL} [data-side="github"]`;
-const BUTTON = '.pd-channel-header [aria-label="GitHub pull requests, issues and commits"]';
+const CELL = "#pd-conversation .pd-centre-view";
+const VIEW_TAB = '.pd-centre-tabs [data-tab="repository"]';
+const MESSAGES = ".pd-centre-tabs button:not([data-tab])";
 const META = `${CELL} .pd-panel-meta`;
 const BODY = `${CELL} .pd-github`;
 const NOTE = `${CELL} .pd-files-note`;
@@ -61,7 +68,7 @@ const END = `${CELL} .pd-github-end`;
 const FOOT = `${CELL} .pd-github-foot`;
 const NEW = `${CELL} .pd-github-new .pd-button`;
 const REFRESH = `${CELL} [aria-label="Refresh"]`;
-const SEND_TO = `${CELL} select[aria-label="Send to"]`;
+const COMPOSER = `${CELL} .pd-composer-card`;
 const PANELS_ID = hexOf(0x50, 32);
 
 const DRAFT: DraftState = {
@@ -79,7 +86,6 @@ const ANSWERS: Fixtures = {
   setDraft: { kept: true, generation: 1 },
   addressDraft: undefined,
   tickDraft: undefined,
-  moveDraft: undefined,
   settled: undefined,
   aloneIn: true,
   deleteMessages: { is: "queued", name: hexOf(0xee, 16) },
@@ -132,15 +138,17 @@ const sends = async () =>
 const requests = (n: number) =>
   waitFor(`request ${n}`, async () => (await sends()).length >= n, 10_000);
 
+/** A bot's channel state: `github` says its folder has a repository on GitHub. */
+const stateOf = (github: boolean) => ({
+  folder: "/work/demo",
+  state: "usable",
+  defaults: { model: "default", effort: "default", mode: "normal" },
+  working: [],
+  ...(github && { github: true }),
+});
 function talkWithBot(github = true) {
   const talk = new Talk();
-  talk.put(8, BOT, {
-    folder: "/work/demo",
-    state: "usable",
-    defaults: { model: "default", effort: "default", mode: "normal" },
-    working: [],
-    ...(github && { github: true }),
-  });
+  talk.put(8, BOT, stateOf(github));
   return talk;
 }
 
@@ -173,7 +181,7 @@ async function open(
 }
 
 async function show() {
-  await page.click(BUTTON);
+  await page.click(VIEW_TAB);
   await page.until(has(BODY));
   await frames(page);
 }
@@ -182,9 +190,9 @@ let position = 1000;
 /** The relay's echo of the last request, sent under `name`, and the bot's `answer` to it. */
 async function answers(
   answer: { markdown: string; panel?: string } = { markdown: "", panel: "github" },
-  { file = answer.markdown === "", name = NAME } = {},
+  { file = answer.markdown === "", name = NAME, bot = BOT, at = -1 } = {},
 ) {
-  const message = (await sends()).at(-1) as Sent;
+  const message = (await sends()).at(at) as Sent;
   const made = writeDraft(platform, message);
   assert.equal(made.is, "draft");
   const content = made.is === "draft" ? made.draft.content : "";
@@ -198,14 +206,14 @@ async function answers(
     text: content,
     sender: 2,
     name,
-    to: BOT,
+    to: bot,
     position,
     time: Date.now(),
   });
   const reply = view({
     kind: 5,
     text: answer,
-    sender: BOT,
+    sender: bot,
     name: name ^ 0xff,
     re: [2, name],
     position: position + 1,
@@ -252,7 +260,7 @@ const cut = () =>
     return [link.right <= box(${literal(CELL)}).right, link.height < 1.5 * fact.height];
   })()`);
 
-// MARK: the panel
+// MARK: the view
 
 test("the panel asks the bot once and draws the header, the tabs and the pull requests of its answer", async () => {
   await open();
@@ -264,7 +272,7 @@ test("the panel asks the bot once and draws the header, the tabs and the pull re
   assert.deepEqual(await texts(`${META} .pd-files-machine`), [], "no fact before a branch is read");
   assert.deepEqual(await texts(`${META} .pd-files-age`), []);
   assert.deepEqual(await texts(`${META} [role="link"]`), []);
-  assert.equal(await count(page, SEND_TO), 1, "the composer is there while the list loads");
+  assert.equal(await count(page, COMPOSER), 1, "the composer is there while the list loads");
   const [request] = await sends();
   assert.deepEqual(
     [request?.text, request?.panel, request?.about, request?.channel],
@@ -328,6 +336,7 @@ test("the issues tab holds New issue, which opens the channel's New issue window
     bot: hexOf(BOT, 32),
     about: { channel: CHANNEL_ID },
     ...(LIST.repository !== null && { repository: LIST.repository }),
+    host: "GitHub",
   });
   assert.equal(await count(page, FOOT), 0, "no read-only note under the issues");
 });
@@ -385,7 +394,7 @@ test("the bot's refusal is an alert in place of the tabs and lists, with its nam
   assert.equal(await count(page, `${ALERT} [role="link"], ${ALERT} a`), 0);
   assert.equal(await count(page, `${ALERT} svg`), 1);
   assert.equal(await count(page, `${TABS}, ${ROW}, ${FOOT}, ${STATUS}, ${NOTE}`), 0);
-  assert.equal(await count(page, SEND_TO), 1, "the composer stays");
+  assert.equal(await count(page, COMPOSER), 1, "the composer stays");
   await refresh(page, REFRESH, 0xad);
   await requests(3);
   await page.until(has(STATUS));
@@ -460,13 +469,13 @@ test("shown again, the panel asks again over the lists it holds, on the tab it w
   await listed();
   await tab("Commits");
   await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
-  await page.click(BUTTON);
+  await page.click(MESSAGES);
   await page.until(gone(CELL));
   await show();
   await requests(2);
   assert.deepEqual(await texts(`${ROW} .pd-github-title`), ["b.txt", "a.txt"]);
   assert.deepEqual(await texts(STATUS), ["Waiting for Mini…"]);
-  await page.click(BUTTON);
+  await page.click(MESSAGES);
   await page.until(gone(CELL));
   await show();
   assert.equal((await sends()).length, 2, "a request that waits is not replaced");
@@ -476,7 +485,7 @@ test("shown again, the panel asks again over the lists it holds, on the tab it w
 
 test("a box ticks its item with the bot and the repository, and a ticked row is drawn apart", async () => {
   await listed();
-  const place: PlaceRef = { channel: CHANNEL_ID, panel: true };
+  const place: PlaceRef = { channel: CHANNEL_ID, panel: true, bot: hexOf(BOT, 32) };
   const source = { bot: hexOf(BOT, 32), folder: "alice/demo" };
   const items = [
     { is: "pull", number: 18, title: String(PULL?.title), url: String(PULL?.url) },
@@ -513,6 +522,40 @@ test("a box ticks its item with the bot and the repository, and a ticked row is 
     item: items[0],
     on: false,
   });
+});
+
+test("an item ticked on another source keeps its chip, and no row shows it ticked: the same number from another repository", async () => {
+  await listed();
+  const place: PlaceRef = { channel: CHANNEL_ID, panel: true, bot: hexOf(BOT, 32) };
+  const source = { bot: hexOf(BOT, 32), folder: "alice/demo" };
+  const item = {
+    is: "pull" as const,
+    number: 18,
+    title: String(PULL?.title),
+    url: String(PULL?.url),
+  };
+  const addressed = (await calls(page, "addressDraft")).length;
+  // Another clone's list says the same of its #18: only the source tells them apart.
+  await page.emit("composer:changed", {
+    place,
+    state: {
+      ...DRAFT,
+      label: hexOf(BOT, 32),
+      refs: { source: { ...source, folder: "alice/other" }, items: [item] },
+    },
+  });
+  await page.until(has(`${CELL} .pd-ref-chip`));
+  await frames(page);
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(`${ROW} input`)}).checked`),
+    false,
+  );
+  assert.deepEqual(await texts(`${CELL} .pd-ref-chip .pd-ref-name`), ["PR #18"]);
+  assert.equal((await calls(page, "addressDraft")).length, addressed, "drawing asks nothing anew");
+  // The row's own tick takes the other's place in main.
+  await page.click(`${ROW} input`);
+  await waitFor("the tick", async () => (await calls(page, "tickDraft")).length === 1, 10_000);
+  assert.deepEqual((await calls(page, "tickDraft"))[0], { place, source, item, on: true });
 });
 
 // MARK: links
@@ -583,7 +626,7 @@ test("text from GitHub is text: no element, the hidden code points as their numb
   assert.equal(await fits(), true);
   await tab("Commits");
   assert.deepEqual(await texts(`${ROW} .pd-github-title`), [marked]);
-  assert.equal(await count(page, `${PANEL} img[src="x"], ${CELL} b, ${CELL} i`), 0);
+  assert.equal(await count(page, `${CELL} img[src="x"], ${CELL} b, ${CELL} i`), 0);
   assert.equal(await page.eval("window.__hit === undefined"), true);
 });
 
@@ -668,7 +711,7 @@ test("a label's pill is tinted with its own colour and stays readable in both th
   );
 });
 
-test("a very long title, label, author, repository and branch stay inside the panel", async () => {
+test("a very long title, label, author, repository and branch stay inside the view", async () => {
   const long = "x".repeat(4000);
   await listed({
     ...LIST,
@@ -691,7 +734,7 @@ test("a very long title, label, author, repository and branch stay inside the pa
         (s) => document.querySelector(${literal(META)} + " " + s).getBoundingClientRect().right <= cell.right);
     })()`),
     true,
-    "the age and the link stay in the panel",
+    "the age and the link stay in the view",
   );
   await tab("Issues");
   assert.equal(await fits(), true);
@@ -699,51 +742,570 @@ test("a very long title, label, author, repository and branch stay inside the pa
 
 // MARK: the tabs
 
-test("the tabs lose their counts where they do not fit, and keep the panel's margin", async () => {
+test("the tabs keep their counts and the view's margin at the column's least width", async () => {
   const many = (n: number, one: Record<string, unknown> | undefined) =>
     Array.from({ length: n }, (_, number) => ({ ...one, number: number + 1, sha: `${number}` }));
   const crowded = {
     ...LIST,
-    prs: many(12, PULL),
-    issues: many(34, ISSUE),
+    prs: many(50, PULL),
+    issues: many(250, ISSUE),
     commits: many(30, COMMIT),
+    openIssues: 99999,
   };
   const box = () =>
-    page.eval<{ left: number; right: number; counts: number }>(`(() => {
+    page.eval<{ width: number; left: number; right: number; counts: number }>(`(() => {
       const cell = document.querySelector(${literal(CELL)}).getBoundingClientRect();
       const row = document.querySelector(${literal(`${CELL} [aria-label="List"]`)}).getBoundingClientRect();
       const counts = [...document.querySelectorAll(${literal(`${CELL} .pd-selector-count`)})]
         .filter((e) => e.getClientRects().length > 0).length;
-      return { left: row.left - cell.left, right: cell.right - row.right, counts };
+      return { width: cell.width, left: row.left - cell.left, right: cell.right - row.right, counts };
     })()`);
-  const wide = { prefs: { ...PREFS, columns: { panel: 560 } } };
-  await open({ ...blob(crowded), ...wide });
+  // The sidebar's width, its divider and the conversation's least.
+  await app.resize(248 + 1 + 420, 900);
+  try {
+    await listed(crowded);
+    const narrow = await box();
+    assert.deepEqual([narrow.width, narrow.left, narrow.counts], [420, 20, 3]);
+    assert.ok(narrow.right >= 20, `the row ends ${narrow.right} px from the other edge`);
+  } finally {
+    await app.resize(1400, 900);
+  }
+});
+
+// MARK: the centre column's views
+
+const FILES_BUTTON = '.pd-channel-header [aria-label="Files on the bot machine"]';
+const CONVERSATION = "#pd-conversation .pd-centre-under";
+/** The views' buttons over the column, each with whether it is pressed. */
+const views = () =>
+  page.eval<[string, string | null][]>(
+    `[...document.querySelectorAll(".pd-centre-tabs button")].map((e) => [e.textContent, e.ariaPressed])`,
+  );
+/** Whether the conversation is under another view: unseen, and nothing of it takes the pointer or the keyboard. */
+const covered = () =>
+  page.eval<[boolean, string]>(`(() => {
+    const under = document.querySelector(${literal(CONVERSATION)});
+    return [under.inert, getComputedStyle(under).visibility];
+  })()`);
+const boxes = () =>
+  page.eval<boolean[]>(
+    `[...document.querySelectorAll(${literal(`${ROW} input`)})].map((e) => e.disabled)`,
+  );
+
+test("the centre column has Messages and GitHub, the view over the conversation, which stays as it was", async () => {
+  page = app;
+  await open();
+  assert.deepEqual(await views(), [
+    ["Messages", "true"],
+    ["GitHub", "false"],
+  ]);
+  assert.equal(await page.style(VIEW_TAB, "cursor"), "pointer");
+  assert.equal(await count(page, '.pd-channel-header [data-view="github"]'), 0, "no icon for it");
+  await page.eval(`void (window.__block = document.querySelector(".pd-block"))`);
+  await show();
+  assert.deepEqual(await views(), [
+    ["Messages", "false"],
+    ["GitHub", "true"],
+  ]);
+  assert.deepEqual(await covered(), [true, "hidden"]);
+  assert.equal(await count(page, `${PANEL} .pd-github`), 0, "nothing of it in the right column");
+  await page.click(MESSAGES);
+  await page.until(gone(CELL));
+  assert.deepEqual(await covered(), [false, "visible"]);
+  assert.equal(await page.eval(`window.__block === document.querySelector(".pd-block")`), true);
+});
+
+test("a repository no code host knows is under Git, with its commits alone", async () => {
+  page = app;
+  const talk = new Talk();
+  talk.put(8, BOT, {
+    folder: "/work/demo",
+    state: "usable",
+    defaults: { model: "default", effort: "default", mode: "normal" },
+    working: [],
+    repository: true,
+  });
+  await open(blob({ ...LIST, host: null, prs: [], issues: [] }), { talk });
+  assert.deepEqual(await views(), [
+    ["Messages", "true"],
+    ["Git", "false"],
+  ]);
   await show();
   await requests(1);
   await answers();
   await page.until(has(TABS));
   await frames(page);
-  assert.deepEqual([(await box()).left, (await box()).counts], [20, 3]);
-  await page.emit("prefs:changed", { ...PREFS, columns: { panel: 320 } });
-  await page.until(
-    `document.querySelector(${literal(CELL)}).getBoundingClientRect().width === 320`,
-  );
+  assert.deepEqual(await texts(TABS), ["Commits2"]);
+  assert.deepEqual(await texts(`${ROW} .pd-github-title`), ["b.txt", "a.txt"]);
+  assert.deepEqual(await texts(FOOT), [
+    "Requests and issues are not shown: the bot knows no code host for this repository.",
+  ]);
+  assert.equal(await count(page, NEW), 0);
+  assert.equal(await count(page, `${META} [role="link"]`), 0, "no page on github.com");
+  assert.equal((await views())[1]?.[0], "Git");
+});
+
+test("a repository no code host knows says nothing of GitHub where its lists cannot be read", async () => {
+  page = app;
+  const talk = new Talk();
+  talk.put(8, BOT, { ...stateOf(false), repository: true });
+  await open(blob({ not: "a list" }), { talk });
+  await show();
+  await requests(1);
+  await answers();
+  await says(NOTE, "The lists could not be read.");
+});
+
+test("a repository no code host knows is under Git in a folder that also holds one of GitHub", async () => {
+  page = app;
+  const talk = new Talk();
+  talk.put(8, BOT, { ...stateOf(true), repository: true });
+  await open(blob({ ...LIST, host: null, prs: [], issues: [] }), { talk });
+  await show();
+  await requests(1);
+  await answers();
+  await page.until(has(TABS));
   await frames(page);
-  assert.deepEqual(await cut(), [true, true]);
-  const narrow = await box();
-  assert.deepEqual([narrow.left, narrow.counts], [20, 0]);
-  assert.ok(narrow.right >= 20, `the row ends ${narrow.right} px from the other edge`);
-  await page.emit("prefs:changed", { ...PREFS, columns: { panel: 560 } });
-  await page.until(
-    `document.querySelector(${literal(CELL)}).getBoundingClientRect().width === 560`,
-  );
+  assert.deepEqual(await views(), [
+    ["Messages", "false"],
+    ["Git", "true"],
+  ]);
+});
+
+test("a channel whose folder has no repository has no views", async () => {
+  page = app;
+  await open(blob(LIST), { talk: talkWithBot(false) });
+  assert.deepEqual(await views(), []);
+});
+
+test("choosing a channel brings its conversation back", async () => {
+  page = app;
+  await open();
+  await show();
+  await page.click(`.pd-side-list [data-channel="${CHANNEL_ID}"] > .pd-row`);
+  await page.until(gone(CELL));
+  assert.deepEqual(await views(), [
+    ["Messages", "true"],
+    ["GitHub", "false"],
+  ]);
+});
+
+test("a message asked for in the conversation brings it back", async () => {
+  page = app;
+  const talk = talkWithBot();
+  await open(blob(LIST), { talk });
+  await show();
+  await page.set({
+    windowContent: {
+      kind: "main",
+      channel: CHANNEL_ID,
+      thread: keyOf(talk.prompt),
+      inChannel: true,
+    },
+  });
+  await page.emit("window:content-changed", undefined);
+  await page.until(gone(CELL));
+});
+
+test("with a thread open the view draws no composer: a box ticks into the thread's", async () => {
+  page = app;
+  const talk = talkWithBot();
+  await open(blob(LIST), { talk });
+  await page.click(`.pd-block[data-message="${keyOf(talk.prompt)}"] .pd-summary`);
+  await page.until(has(`${PANEL} .pd-thread-head`));
+  await show();
+  await requests(1);
+  await answers();
+  await page.until(has(TABS));
   await frames(page);
-  assert.equal((await box()).counts, 3, "the counts come back with the room");
+  assert.equal(await count(page, COMPOSER), 0);
+  await page.click(`${ROW} input`);
+  await waitFor("the tick", async () => (await calls(page, "tickDraft")).length === 1, 10_000);
+  const [sent] = (await calls(page, "tickDraft")) as { place: PlaceRef }[];
+  assert.ok(sent?.place.thread !== undefined, "the thread's draft");
+});
+
+test("a tick while the column shows an agent brings it back to the thread, whose composer took the item", async () => {
+  page = app;
+  const talk = talkWithBot();
+  const line = talk.line("Check the docs", {
+    task: true,
+    status: "in_progress",
+    kind: "agent",
+    agent: "Check the docs",
+    agentType: "implementer",
+    run: "session/agent",
+  });
+  await open(blob(LIST), { talk, panels: [...SERVED, "agent"] });
+  await page.click(`.pd-block[data-message="${keyOf(talk.prompt)}"] .pd-summary`);
+  await page.until(has(`${PANEL} .pd-thread-head`));
+  await show();
+  await requests(1);
+  await answers();
+  await page.until(has(TABS));
+  await frames(page);
+  const agent = `${PANEL} .pd-agent-body`;
+  const openAgent = async () => {
+    await page.click(`${PANEL} [data-line="${keyOf(line)}"] button`);
+    await page.until(has(agent));
+    await frames(page);
+  };
+  const ticked = async () => (await calls(page, "tickDraft")) as ArgOf<"composer:tick">[];
+  await openAgent();
+  assert.equal(await count(page, `${PANEL} .pd-composer-card`), 0, "none under an agent");
+  await page.click(`${ROW} input`);
+  await page.until(gone(agent));
+  await page.until(has(`${PANEL} .pd-composer-card`));
+  assert.equal(await count(page, CELL), 1, "the view stays");
+  // An untick takes the item out of the draft and leaves the column as it is, the agent opened again from its step.
+  const [tick] = await ticked();
+  assert.ok(tick);
+  await page.emit("composer:changed", {
+    place: tick.place,
+    state: { ...DRAFT, refs: { source: tick.source, items: [tick.item] } },
+  });
+  await page.until(`document.querySelector(${literal(`${ROW} input`)}).checked`);
+  await openAgent();
+  await page.click(`${ROW} input`);
+  await waitFor("the untick", async () => (await ticked()).length === 2, 10_000);
+  await frames(page);
+  assert.equal((await ticked())[1]?.on, false);
+  assert.equal(await count(page, agent), 1);
+});
+
+test("a tick while the column shows a thread's Git view leaves it there, over the composer that took the item", async () => {
+  page = app;
+  const talk = talkWithBot();
+  await open(blob(LIST), { talk });
+  await page.click(`.pd-block[data-message="${keyOf(talk.prompt)}"] .pd-summary`);
+  await page.until(has(`${PANEL} .pd-thread-head`));
+  await show();
+  await requests(1);
+  await answers();
+  await page.until(has(TABS));
+  await frames(page);
+  const git = `${PANEL} .pd-git`;
+  await page.click(`${PANEL} [data-view="git"]`);
+  await page.until(has(git));
+  await page.click(`${ROW} input`);
+  await waitFor("the tick", async () => (await calls(page, "tickDraft")).length === 1, 10_000);
+  await frames(page);
+  assert.equal(await count(page, git), 1, "the Git view stays");
+  assert.equal(await count(page, `${PANEL} .pd-composer-card`), 1);
+});
+
+// MARK: the threads that worked on an item
+
+const HUB = { name: "GitHub", change: "pull request", sign: "#" };
+/** What a thread did to the first request, issue and commit of the recorded lists. */
+const WORKED = {
+  commits: 1,
+  items: 2,
+  issues: 1,
+  repositories: [
+    {
+      name: String(LIST.repository),
+      domain: "github.com",
+      host: HUB,
+      panel: true,
+      items: [
+        { kind: "change", number: Number(PULL?.number), did: ["opened"], state: "open" },
+        { kind: "issue", number: Number(ISSUE?.number), did: ["commented"], state: "open" },
+      ],
+      commits: [{ sha: SHA, time: 0 }],
+    },
+  ],
+};
+const LONG =
+  "Retry a failed payment when the network of the provider is slow, then say so to the customer in the order's history, in the mail that follows the order, and in the note the warehouse reads at night";
+
+/** The talk's thread and a newer one, both of which did `WORKED`; the newer one's title is longer than a row. */
+function talkThatWorked() {
+  const talk = talkWithBot();
+  const field = (thread: [number, number], name: number) =>
+    talk.put(
+      11,
+      BOT,
+      { done: WORKED },
+      { thread, re: [BOT, name], field: { slot: "work", senderKind: "bot" } },
+    );
+  field(talk.prompt, 0xf0);
+  const long = talk.put(2, ALICE_REF, { text: LONG }, { to: BOT });
+  talk.put(3, BOT, {}, { re: long });
+  field(long, 0xf1);
+  return { talk, long };
+}
+
+const OWNER = `${CELL} .pd-github-owner`;
+const HEAD = `${PANEL} .pd-thread-head`;
+/** Waits until the thread the column draws is the one `ref` opens, as the window tells the app. */
+const drawn = (ref: [number, number]) =>
+  waitFor(
+    `the thread of ${keyOf(ref)} in the column`,
+    async () => {
+      const told = (await calls(page, "showingThread")) as ArgOf<"window:showing-thread">[];
+      return told.at(-1)?.thread?.thread === keyOf(ref);
+    },
+    10_000,
+  );
+/** The labels of each row that has any, by the row's title. */
+const labels = () =>
+  page.eval<
+    [string, string[]][]
+  >(`[...document.querySelectorAll(${literal(ROW)})].flatMap((row) => {
+    const owners = [...row.querySelectorAll(".pd-github-owner")].map((e) => e.textContent);
+    return owners.length ? [[row.querySelector(".pd-github-title").textContent, owners]] : [];
+  })`);
+
+test("a row a thread worked on carries its title, the newer thread first, and a press opens the thread in the column", async () => {
+  page = app;
+  const { talk, long } = talkThatWorked();
+  await listed(LIST, { talk });
+  const both = [`↳${LONG}`, "↳go"];
+  assert.deepEqual(await labels(), [[String(PULL?.title), both]]);
+  await tab("Commits");
+  assert.deepEqual(await labels(), [[String(COMMIT?.subject), both]]);
+  await tab("Issues");
+  assert.deepEqual(await labels(), [[String(ISSUE?.title), both]]);
+  assert.equal(await cursor(OWNER), "pointer");
+  assert.equal(await count(page, HEAD), 0, "no thread was open");
+
+  await page.click(`${ROW} .pd-tooltip-anchor:nth-child(2) .pd-github-owner`);
+  await drawn(talk.prompt);
+  assert.equal(await count(page, CELL), 1, "the view stays");
+  assert.equal(await count(page, ".pd-github-card"), 0, "no card of the row");
+  assert.deepEqual(await calls(page, "tickDraft"), [], "nothing is ticked");
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(`${ROW} input`)}).checked`),
+    false,
+  );
+  await page.click(OWNER);
+  await drawn(long);
+});
+
+test("a thread's label is cut at the row, holds its whole title in a tooltip the keyboard reaches, and reads at least 4.5 to 1", async () => {
+  page = app;
+  const { talk } = talkThatWorked();
+  await listed(LIST, { talk });
+  const measured = await page.eval<{ cut: boolean; inside: boolean }>(`(() => {
+    const label = document.querySelector(${literal(OWNER)});
+    const text = label.querySelector("bdi");
+    const row = document.querySelector(${literal(ROW)}).getBoundingClientRect();
+    return { cut: text.scrollWidth > text.clientWidth, inside: label.getBoundingClientRect().right <= row.right };
+  })()`);
+  assert.deepEqual(measured, { cut: true, inside: true });
+
+  // Tab from the control before it in the row reaches the label.
+  await page.eval(
+    `void document.querySelector(${literal(`${ROW} .pd-github-line [role="link"]`)}).focus()`,
+  );
+  await page.press("Tab");
+  await page.until(`document.activeElement === document.querySelector(${literal(OWNER)})`);
+  const tip = `${ROW} [role="tooltip"]:not([hidden])`;
+  await page.until(has(tip));
+  assert.deepEqual(await texts(tip), [LONG]);
+  // Out of the list's scroll box, so that no row cuts it off, over its own label and inside the window.
+  assert.equal(await page.style(tip, "position"), "fixed");
+  const placed = await page.eval<boolean>(`(() => {
+    const tip = document.querySelector(${literal(tip)}).getBoundingClientRect();
+    const label = document.querySelector(${literal(OWNER)}).getBoundingClientRect();
+    return tip.bottom <= label.top && Math.abs(tip.left - label.left) <= 1 && tip.top >= 0 && tip.right <= innerWidth;
+  })()`);
+  assert.equal(placed, true, "the tooltip stands over its label");
+
+  const readable = async (state: string) => {
+    for (const theme of THEMES) {
+      await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
+      await frames(page);
+      const { text, ground } = await readChip(page, OWNER);
+      const ratio = contrast(text, ground);
+      assert.ok(ratio >= LEAST_CONTRAST, `${state}, ${theme}: ${ratio.toFixed(2)}:1`);
+    }
+  };
+  await readable("at rest");
+  const middle = await page.eval<{ x: number; y: number }>(`(() => {
+    const { left, top, width, height } = document.querySelector(${literal(OWNER)}).getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  })()`);
+  await page.mouse("move", middle.x, middle.y);
+  await frames(page);
+  await readable("under the pointer");
+  await page.click(`${ROW} input`);
+  const [tick] = (await calls(page, "tickDraft")) as ArgOf<"composer:tick">[];
+  assert.ok(tick);
+  await page.emit("composer:changed", {
+    place: tick.place,
+    state: { ...DRAFT, refs: { source: tick.source, items: [tick.item] } },
+  });
+  await page.until(has(`${ROW}[data-ticked]`));
+  await readable("on a ticked row");
+});
+
+test("a press on the label of a thread its channel's filter hides shows that state, as a session's row does", async () => {
+  page = app;
+  const { talk, long } = talkThatWorked();
+  // At rest and done: what the filter hides until that state is ticked.
+  talk.put(5, BOT, { markdown: "Done." }, { re: long, thread: long });
+  talk.put(
+    11,
+    ALICE_REF,
+    { state: "done" },
+    { thread: long, re: [ALICE_REF, 0xf2], field: { slot: "state", senderKind: "app" } },
+  );
+  await listed(LIST, { talk });
+  const block = `.pd-block[data-message="${keyOf(long)}"]`;
+  assert.equal(await count(page, block), 0, "hidden by the filter");
+  await page.click(OWNER);
+  await drawn(long);
+  await page.click(MESSAGES);
+  await page.until(has(block));
+});
+
+test("another host's change request is its sign and number on the row and its box, its word in the tick, an issue #", async () => {
+  page = app;
+  const host = { name: "Forge", change: "merge request", sign: "!", issues: true };
+  await listed({ ...LIST, host });
+  const number = Number(PULL?.number);
+  assert.match((await texts(`${ROW} .pd-github-line`))[0] ?? "", new RegExp(`^!${number} · `));
+  assert.equal(
+    await page.eval(
+      `document.querySelector(${literal(`${ROW} input`)}).getAttribute("aria-label")`,
+    ),
+    `Add !${number} to message`,
+  );
+  await page.click(`${ROW} input`);
+  const [tick] = (await calls(page, "tickDraft")) as ArgOf<"composer:tick">[];
+  assert.ok(tick?.item.is === "pull");
+  assert.deepEqual([tick.item.sign, tick.item.change], ["!", "merge request"]);
+  await tab("Issues");
+  assert.match(
+    (await texts(`${ROW} .pd-github-line`))[0] ?? "",
+    new RegExp(`^#${Number(ISSUE?.number)} · `),
+  );
+});
+
+test("with the Files panel beside and no thread, the view leaves it the new thread's composer", async () => {
+  page = app;
+  await listed();
+  assert.equal(await count(page, COMPOSER), 1);
+  assert.deepEqual(await boxes(), [false]);
+  const hint = () => texts(`${CELL} .pd-github-hint`);
+  await page.click(FILES_BUTTON);
+  await page.until(has(`${PANEL} [data-side="files"] .pd-composer-card`));
+  await page.until(gone(COMPOSER));
+  assert.deepEqual(await boxes(), [true], "no tick to drop the files ticked there");
+  assert.deepEqual(await hint(), [
+    "To tick items here, close Files: it writes the same new thread's message.",
+  ]);
+  await page.click(FILES_BUTTON);
+  await page.until(has(COMPOSER));
+  assert.deepEqual(await boxes(), [false]);
+  assert.deepEqual(await hint(), ["Tick items to add them to your message."]);
+});
+
+test("the Files panel of another bot writes a new thread of its own: the view keeps its composer and its boxes", async () => {
+  page = app;
+  const talk = talkWithBot();
+  // Ada's folder has no repository, and Ada is first by name: the Files panel asks it, the view asks Mini.
+  const ada = 4;
+  talk.put(8, ada, stateOf(false));
+  await open(blob(LIST), { talk });
+  // A channel's state is read from the person's own bots alone: the device list names Ada's too.
+  const list = devices();
+  const bot = list.rows.at(-1) as (typeof list.rows)[number];
+  await page.emit("link:devices", {
+    ...list,
+    rows: [...list.rows, { ...bot, id: hexOf(ada, 32), position: ada }],
+  });
+  await tell(page, {
+    is: "profile",
+    value: {
+      bot: filled(ada, 32),
+      profile: { name: "Ada", panels: SERVED },
+    } as unknown as Json,
+  });
+  await show();
+  await requests(1);
+  await answers();
+  await page.until(has(TABS));
+  await page.click(FILES_BUTTON);
+  await page.until(has(`${PANEL} [data-side="files"] .pd-composer-card`));
+  await frames(page);
+  assert.equal(await count(page, COMPOSER), 1);
+  assert.deepEqual(await boxes(), [false]);
+  await page.click(`${ROW} input`);
+  await waitFor("the tick", async () => (await calls(page, "tickDraft")).length === 1, 10_000);
+  const [sent] = (await calls(page, "tickDraft")) as { place: PlaceRef }[];
+  assert.deepEqual(sent?.place, { channel: CHANNEL_ID, panel: true, bot: hexOf(BOT, 32) });
+  await page.click(FILES_BUTTON);
+});
+
+test("a view whose tab went does not come back by itself over the conversation", async () => {
+  page = app;
+  const talk = talkWithBot();
+  await open(blob(LIST), { talk });
+  await show();
+  talk.put(8, BOT, stateOf(false));
+  await tell(page, delivered(talk));
+  await page.until(gone(".pd-centre-tabs"));
+  await page.until(gone(CELL));
+  talk.put(8, BOT, stateOf(true));
+  await tell(page, delivered(talk));
+  await page.until(has(".pd-centre-tabs"));
+  await frames(page);
+  assert.deepEqual(await views(), [
+    ["Messages", "true"],
+    ["GitHub", "false"],
+  ]);
+  assert.equal(await count(page, CELL), 0);
+});
+
+test("a search result of the channel on screen brings its conversation back, one in a thread too", async () => {
+  page = app;
+  const talk = talkWithBot();
+  const [sender, name] = talk.prompt;
+  const root = { device: hexOf(sender, 32), name: hexOf(name, 16) };
+  await open(
+    {
+      ...blob(LIST),
+      searchCandidates: {
+        is: "candidates",
+        list: [cand(3, { channel: CHANNEL_ID, thread: root })],
+      },
+      searchOpen: { is: "asked" },
+      searchStop: undefined,
+    },
+    { talk },
+  );
+  await show();
+  await page.emit("window:find", undefined);
+  await focusOn(page, await barInput(page));
+  await page.type("alpha");
+  await waitFor("the run's batch", async () => (await calls(page, "searchOpen")).length === 1);
+  const [{ run, positions }] = (await calls(page, "searchOpen")) as [
+    { run: number; positions: number[] },
+  ];
+  await tell(
+    page,
+    ...positions.map((at) => ({ is: "found", value: found(run, at, say("alpha")) }) as const),
+    { is: "found", value: done(run) },
+  );
+  await page.until(has(".pd-search-row[data-result]"));
+  await page.press("Enter");
+  await page.until(has(".pd-result"));
+  await page.click(".pd-result");
+  await page.until(gone(".pd-results"));
+  await frames(page);
+  assert.equal(await count(page, CELL), 0);
+  assert.deepEqual(await views(), [
+    ["Messages", "true"],
+    ["GitHub", "false"],
+  ]);
 });
 
 // MARK: leaving
 
-test("the panel goes with its setting, and leaves no timer behind", async () => {
+test("the view left leaves no timer behind", async () => {
   await open();
   await page.eval(`void (window.__timers = new Set(), window.__interval = setInterval,
     window.__clear = clearInterval,
@@ -754,9 +1316,8 @@ test("the panel goes with its setting, and leaves no timer behind", async () => 
   await answers();
   await page.until(has(TABS));
   await page.until("window.__timers.size === 1");
-  await page.emit("prefs:changed", { ...PREFS, githubPanel: false });
+  await page.click(MESSAGES);
   await page.until(gone(CELL));
-  assert.equal(await count(page, BUTTON), 0);
   assert.equal(await page.eval("window.__timers.size"), 0);
 });
 
@@ -818,10 +1379,20 @@ test("with the cards and the window wired, a title and New issue open them", asy
   assert.deepEqual(await asked(), [
     ["item", { is: "pull", number: 18 }, "alice/demo", place],
     ["item", { is: "issue", number: 7 }, "alice/demo", place, "open"],
-    ["new", place, "alice/demo"],
+    ["new", place, "alice/demo", "GitHub"],
     ["commit", SHA, "alice/demo", place],
   ]);
   assert.deepEqual(await calls(page, "tickDraft"), [], "opening ticks nothing");
+});
+
+test("New issue names no repository for another code host, whose pages the app cannot build", async () => {
+  const host = { name: "Forge", change: "merge request", sign: "!", issues: true };
+  await wired(SERVED, { ...LIST, host });
+  await page.click(`${OPENERS[1]}:nth-child(2)`);
+  await page.click(OPENERS[0]);
+  assert.deepEqual(await asked(), [
+    ["new", { channel: CHANNEL_ID, bot: hexOf(BOT, 32) }, undefined, "Forge"],
+  ]);
 });
 
 test("the issues' three choices each list their own issues, and a title opens with the choice it is under", async () => {
@@ -919,7 +1490,7 @@ test("what a screen reader says of a commit's title is marked as what is drawn",
   );
 });
 
-test("the panel appearing leaves the draft of a thread that is not shown alone", async () => {
+test("the view appearing leaves the draft of a thread that is not shown alone", async () => {
   page = app;
   const talk = talkWithBot();
   const key = keyOf(talk.put(2, ALICE_REF, { text: "fix the bug" }, { to: BOT }));
@@ -932,11 +1503,13 @@ test("the panel appearing leaves the draft of a thread that is not shown alone",
   await page.until(has(TABS));
   await frames(page);
   const loaded = ((await calls(page, "draft")) as { place: PlaceRef }[]).map(({ place }) => place);
-  const ofThread = loaded.find(({ thread, panel }) => thread !== undefined && panel);
+  const ofThread = loaded.find(({ thread }) => thread !== undefined);
   assert.ok(ofThread);
   await page.click(`${PANEL} [aria-label="Close the thread"]`);
+  await page.until(gone(`${PANEL} .pd-thread-head`));
+  await page.click(MESSAGES);
   await page.until(gone(CELL));
-  // A file ticked in that thread, which the Files panel's draft holds: another source than the GitHub panel's.
+  // A file ticked in that thread, which the thread's draft holds: another source than the repository view's.
   const source = { bot: hexOf(BOT, 32), folder: "/work/demo" };
   await page.emit("composer:changed", {
     place: ofThread,
@@ -944,7 +1517,7 @@ test("the panel appearing leaves the draft of a thread that is not shown alone",
   });
   await frames(page);
   const before = (await calls(page, "addressDraft")).length;
-  // No thread is open now: the panel is about the channel, and it writes to a new thread.
+  // No thread is open now: the view's ticks go to a new thread.
   await show();
   await frames(page);
   const addressed = (await calls(page, "addressDraft")).slice(before) as { place: PlaceRef }[];
@@ -1157,23 +1730,20 @@ test("a ticked commit carries its subfolder, and its source the subfolder with t
   await page.click(`${ROW} input`);
   await waitFor("the tick", async () => (await calls(page, "tickDraft")).length === 1, 10_000);
   assert.deepEqual((await calls(page, "tickDraft"))[0], {
-    place: { channel: CHANNEL_ID, panel: true },
+    place: { channel: CHANNEL_ID, panel: true, bot: hexOf(BOT, 32) },
     source: { bot: hexOf(BOT, 32), folder: JSON.stringify(["api", "alice/demo"]) },
     item: { is: "commit", sha: SHA, subject: "b.txt", in: "api" },
     on: true,
   });
 });
 
-test("after a repository is picked the panel's composer is addressed to it, which drops the ticks of the other", async () => {
+test("after a repository is picked the ticks of the other stay as chips, and no row shows them ticked", async () => {
   await subfolders(SEVERAL, { choice: "1" });
-  const sources = async () =>
-    ((await calls(page, "addressDraft")) as ArgOf<"composer:address">[]).map(
-      ({ source }) => source.folder,
-    );
-  const place: PlaceRef = { channel: CHANNEL_ID, panel: true };
+  await tab("Commits");
+  const place: PlaceRef = { channel: CHANNEL_ID, panel: true, bot: hexOf(BOT, 32) };
   const ticked = {
     source: { bot: hexOf(BOT, 32), folder: JSON.stringify(["api", "alice/demo"]) },
-    items: [{ is: "commit" as const, sha: SHA, subject: "b.txt", in: "api" }],
+    items: [{ is: "commit" as const, sha: SHA, subject: "b.txt", in: "web" }],
   };
   await page.emit("composer:changed", {
     place,
@@ -1185,10 +1755,21 @@ test("after a repository is picked the panel's composer is addressed to it, whic
   await requests(2);
   await page.set(blob({ ...SEVERAL, selected: "web" }));
   await answers(undefined, { name: 0xac });
-  // Two subfolders of one origin: the subfolder alone tells the source apart.
-  await waitFor("the address of the new source", async () =>
-    (await sources()).includes(JSON.stringify(["web", "alice/demo"])),
+  await page.until(has(`${ROW} input`));
+  await frames(page);
+  // The new place opens on its first tab: the held commit's row is on the third.
+  await tab("Commits");
+  await frames(page);
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(`${ROW} input`)}).ariaLabel`),
+    "Add e34dd3d to message",
   );
+  // Two subfolders of one origin, and an item spelled as a row of this one: the subfolder alone tells the source apart.
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(`${ROW} input`)}).checked`),
+    false,
+  );
+  assert.equal(await count(page, `${CELL} .pd-ref-chip`), 1);
 });
 
 test("New issue is about the repository shown, and the lists are read again once its issue is answered", async () => {
@@ -1202,6 +1783,7 @@ test("New issue is about the repository shown, and the lists are read again once
     bot: hexOf(BOT, 32),
     about: { channel: CHANNEL_ID, repository: "api" },
     repository: "alice/demo",
+    host: "GitHub",
   });
   assert.equal((await sends()).length, 1);
   const made = writeDraft(platform, {
@@ -1271,4 +1853,611 @@ test("an unpairing removes every pick, and a link that starts again none", async
   await page.emit("link:phase", { is: "unpaired" });
   await waitFor("the write", async () => (await picksWritten()).length === 1, 10_000);
   assert.deepEqual(await picksWritten(), [{}]);
+});
+
+// MARK: the Repositories page
+
+const SIDE_ENTRY = '.pd-side-list [data-nav="repositories:"]';
+const PAGE = "#pd-conversation .pd-all";
+const GROUP = `${PAGE} .pd-all-group`;
+const HEADS = `${GROUP} h2`;
+const PAGE_ROW = `${GROUP} .pd-github-row`;
+const PAGE_STATUS = `${GROUP} .pd-github-status`;
+const PAGE_TABS = `${PAGE} [aria-label="List"] button`;
+const PAGE_COMPOSER = `${GROUP} .pd-composer-card`;
+const PAGE_REFRESH = '.pd-all-header [aria-label="Refresh"]';
+/** Ada, a second bot, and the channel it serves. */
+const ADA = 4;
+const SECOND = hexOf(0x60, 32);
+
+const headings = () => texts(HEADS);
+/** The device list with Ada too. */
+function withAda() {
+  const list = devices();
+  const bot = list.rows.at(-1) as (typeof list.rows)[number];
+  return { ...list, rows: [...list.rows, { ...bot, id: hexOf(ADA, 32), position: ADA }] };
+}
+/** The bots the relay says are connected. */
+const present = async (...bots: number[]) => {
+  await page.emit("link:light", "connected");
+  await page.emit(
+    "link:present",
+    bots.map((bot) => hexOf(bot, 32)),
+  );
+};
+/** A second channel, `#second`, whose folder Ada serves. */
+async function second(state: object = stateOf(true)) {
+  const talk = new Talk();
+  talk.put(8, ADA, state);
+  await page.emit("link:devices", withAda());
+  await tell(
+    page,
+    {
+      is: "profile",
+      value: { bot: filled(ADA, 32), profile: { name: "Ada", panels: SERVED } } as unknown as Json,
+    },
+    {
+      is: "delivered",
+      views: talk.views.map((view) => ({
+        ...view,
+        channel: filled(0x60, 32),
+      })) as unknown as Json[],
+    },
+  );
+  await page.until(has(`.pd-side-list [data-channel="${SECOND}"]`));
+}
+const named = () =>
+  tell(
+    page,
+    names([
+      [CHANNEL_ID, "demo"],
+      [SECOND, "second"],
+    ]),
+  );
+async function showPage() {
+  await page.click(SIDE_ENTRY);
+  await page.until(has(PAGE));
+  await frames(page);
+}
+/** The bot `bot`, whose request is the last one, sent under `name`, answers with `list`. */
+async function answered(list: object, name = NAME, bot = BOT) {
+  await page.set(blob(list));
+  await answers(undefined, { name, bot });
+}
+
+test("Repositories, under Sessions, takes the conversation's place and draws each channel's group as its bot answers", async () => {
+  page = app;
+  await open();
+  await named();
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll(".pd-side-list [data-nav]")].slice(0, 2).map((e) => e.dataset.nav)`,
+    ),
+    ["board:", "repositories:"],
+  );
+  assert.equal(await cursor(SIDE_ENTRY), "pointer");
+  await showPage();
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(SIDE_ENTRY)}).ariaCurrent`),
+    "true",
+  );
+  assert.equal(
+    await page.eval(`document.querySelector(".pd-side-list [aria-current]").dataset.nav`),
+    "repositories:",
+  );
+  assert.deepEqual(await texts(".pd-all-header h1"), ["Repositories"]);
+  assert.equal(
+    await count(page, "#pd-conversation .pd-composer-card"),
+    0,
+    "no message of a channel",
+  );
+  assert.equal(await count(page, ".pd-centre-tabs"), 0);
+  await requests(1);
+  assert.deepEqual(await headings(), ["demo · #demo"]);
+  assert.deepEqual(await texts(PAGE_STATUS), ["Waiting for Mini…"]);
+  assert.equal(await count(page, PAGE_TABS), 0, "no tabs before a list is held");
+  const [first] = await sends();
+  assert.deepEqual([first?.panel, first?.about], ["github", { channel: CHANNEL_ID }]);
+
+  await answered(LIST);
+  await page.until(has(PAGE_ROW));
+  await frames(page);
+  assert.deepEqual(await headings(), ["alice/demo · #demo"]);
+  assert.deepEqual(await texts(PAGE_TABS), ["Pull requests1", "Issues1"]);
+  assert.match((await texts(`${GROUP} .pd-files-age`))[0] ?? "", /^Updated /);
+  assert.deepEqual(await texts(`${PAGE_ROW} .pd-github-title`), [String(PULL?.title)]);
+  assert.equal(await count(page, PAGE_COMPOSER), 0, "no composer before a tick");
+
+  // A channel that joins is asked, and its group drawn under the first one as its answer comes.
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await second();
+  await requests(2);
+  assert.equal((await sends())[1]?.bot, hexOf(ADA, 32));
+  await page.until(`document.querySelectorAll(${literal(HEADS)}).length === 2`);
+  assert.deepEqual(await texts(PAGE_STATUS), ["Waiting for Ada…"]);
+  await answered(
+    { ...LIST, repository: "alice/shop", issues: [{ ...ISSUE, status: null }] },
+    0xac,
+    ADA,
+  );
+  await page.until(`document.querySelectorAll(${literal(PAGE_ROW)}).length === 2`);
+  assert.deepEqual(await headings(), ["alice/demo · #demo", "alice/shop · #second"]);
+  assert.deepEqual(await texts(PAGE_TABS), ["Pull requests2", "Issues2"]);
+
+  await page.click(`${PAGE_TABS}:nth-child(2)`);
+  await frames(page);
+  assert.deepEqual(await texts(`${PAGE} [aria-label="Issues listed"] button`), [
+    "Open",
+    "In progress",
+    "Closed",
+  ]);
+  assert.deepEqual(await texts(`${PAGE_ROW} .pd-github-title`), [
+    String(ISSUE?.title),
+    String(ISSUE?.title),
+  ]);
+  await page.click(`${PAGE} [aria-label="Issues listed"] button:nth-child(2)`);
+  await frames(page);
+  // Each group lists its own under the one filter.
+  assert.equal(await count(page, PAGE_ROW), 1);
+  assert.deepEqual(await texts(`${GROUP} .pd-github-empty`), ["No issues in progress."]);
+
+  // A channel chosen brings its conversation back.
+  await page.click(`.pd-side-list [data-channel="${CHANNEL_ID}"] > .pd-row`);
+  await page.until(gone(PAGE));
+  await page.until(has("#pd-conversation .pd-composer-card"));
+});
+
+test("two channels on one repository make one group; with one bot off it says so over what it has", async () => {
+  page = app;
+  await open();
+  await named();
+  await showPage();
+  await requests(1);
+  await answered({ ...LIST, readAt: 1000 });
+  await page.until(has(PAGE_ROW));
+  await present(BOT);
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await second();
+  await requests(2);
+  // Ada is off and was never read: its channel stands alone, with the word of it.
+  await page.until(`document.querySelectorAll(${literal(HEADS)}).length === 2`);
+  assert.deepEqual(await headings(), ["alice/demo · #demo", "demo · #second"]);
+  assert.deepEqual(await texts(PAGE_STATUS), ["Ada does not answer."]);
+
+  // Ada comes back and answers the same repository: one group.
+  await present(BOT, ADA);
+  await page.until(
+    `document.querySelector(${literal(PAGE_STATUS)}).textContent === "Waiting for Ada…"`,
+  );
+  await page.set(blob({ ...LIST, readAt: 3000 }));
+  // Ada's request is the second one, not the last.
+  await answers(undefined, { name: 0xac, bot: ADA, at: 1 });
+  await page.until(`document.querySelectorAll(${literal(HEADS)}).length === 1`);
+  assert.deepEqual(await headings(), ["alice/demo · #demo · #second"]);
+  assert.equal(await count(page, PAGE_ROW), 1);
+  assert.deepEqual(await texts(PAGE_TABS), ["Pull requests1", "Issues1"]);
+
+  // Ada off again, left and shown again: its old answer stays, the newer one, with its time and the word of it.
+  await present(BOT);
+  await page.click(`.pd-side-list [data-channel="${CHANNEL_ID}"] > .pd-row`);
+  await page.until(gone(PAGE));
+  await page.set({ send: { is: "queued", name: hexOf(0xae, 16) } });
+  await showPage();
+  await requests(4);
+  assert.equal(await count(page, PAGE_ROW), 1);
+  assert.equal(await count(page, `${GROUP} .pd-files-age`), 1);
+  assert.deepEqual(await texts(PAGE_STATUS), ["Ada does not answer."]);
+
+  // Refresh asks both bots, in place of the requests that wait.
+  await page.click(PAGE_REFRESH);
+  await requests(6);
+  assert.deepEqual(
+    (await sends()).slice(4).map(({ bot }) => bot),
+    [hexOf(BOT, 32), hexOf(ADA, 32)],
+  );
+});
+
+test("a tick goes into the channel's new thread composer under its group, and with its thread open into the thread's", async () => {
+  page = app;
+  const { talk } = talkThatWorked();
+  await open(blob(LIST), { talk });
+  await named();
+  await showPage();
+  await requests(1);
+  await answered(LIST);
+  await page.until(has(PAGE_ROW));
+  await frames(page);
+  const ticked = async () => (await calls(page, "tickDraft")) as ArgOf<"composer:tick">[];
+  await page.click(`${PAGE_ROW} input`);
+  await waitFor("the tick", async () => (await ticked()).length === 1, 10_000);
+  const [tick] = await ticked();
+  assert.ok(tick);
+  assert.deepEqual(tick.place, { channel: CHANNEL_ID, panel: true, bot: hexOf(BOT, 32) });
+  assert.equal(tick.source.folder, "alice/demo");
+  await page.emit("composer:changed", {
+    place: tick.place,
+    state: { ...DRAFT, refs: { source: tick.source, items: [tick.item] } },
+  });
+  await page.until(has(PAGE_COMPOSER));
+  assert.equal(
+    await page.eval(`document.querySelector(${literal(`${PAGE_ROW} input`)}).checked`),
+    true,
+  );
+
+  // A label opens the thread in the column, and the page stays, with the new thread's composer that holds something.
+  await page.click(`${PAGE_ROW} .pd-tooltip-anchor:nth-child(2) .pd-github-owner`);
+  await drawn(talk.prompt);
+  assert.equal(await count(page, PAGE), 1);
+  await frames(page);
+  assert.equal(await count(page, PAGE_COMPOSER), 1);
+  await page.click(`${PAGE_ROW} input`);
+  await waitFor("the second tick", async () => (await ticked()).length === 2, 10_000);
+  const sent = (await ticked())[1];
+  assert.equal(sent?.place.channel, CHANNEL_ID);
+  assert.ok(sent?.place.thread !== undefined, "the thread's draft");
+});
+
+test("a title on the page opens its card, of any channel, and the card goes as the page is left", async () => {
+  page = app;
+  const talk = talkWithBot();
+  await open(blob(LIST), { talk });
+  await named();
+  await showPage();
+  await requests(1);
+  await answered(LIST);
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await second();
+  await requests(2);
+  await answered({ ...LIST, repository: "alice/shop" }, 0xac, ADA);
+  await page.until(`document.querySelectorAll(${literal(PAGE_ROW)}).length === 2`);
+  await frames(page);
+  // The column is on no channel: the card is of the group's.
+  await page.click(`${PAGE} .pd-all-list > section:nth-child(2) .pd-github-title`);
+  await page.until(has(".pd-github-card"));
+  // Under a card the window is inert: the page is left from outside, by a message asked for in the conversation.
+  await page.set({
+    windowContent: {
+      kind: "main",
+      channel: CHANNEL_ID,
+      thread: keyOf(talk.prompt),
+      inChannel: true,
+    },
+  });
+  await page.emit("window:content-changed", undefined);
+  await page.until(gone(PAGE));
+  await page.until(gone(".pd-github-card"));
+  await showPage();
+  await frames(page);
+  assert.equal(await count(page, ".pd-github-card"), 0, "closed, not hidden");
+});
+
+test("a tick on the page while the column shows an agent brings it back to the thread", async () => {
+  page = app;
+  const talk = talkWithBot();
+  const line = talk.line("Check the docs", {
+    task: true,
+    status: "in_progress",
+    kind: "agent",
+    agent: "Check the docs",
+    agentType: "implementer",
+    run: "session/agent",
+  });
+  await open(blob(LIST), { talk, panels: [...SERVED, "agent"] });
+  await page.click(`.pd-block[data-message="${keyOf(talk.prompt)}"] .pd-summary`);
+  await page.until(has(`${PANEL} .pd-thread-head`));
+  await showPage();
+  await requests(1);
+  await answered(LIST);
+  await page.until(has(PAGE_ROW));
+  await frames(page);
+  const agent = `${PANEL} .pd-agent-body`;
+  await page.click(`${PANEL} [data-line="${keyOf(line)}"] button`);
+  await page.until(has(agent));
+  await frames(page);
+  await page.click(`${PAGE_ROW} input`);
+  await page.until(gone(agent));
+  await page.until(has(`${PANEL} .pd-composer-card`));
+  assert.equal(await count(page, PAGE), 1, "the page stays");
+});
+
+test("a channel on an unknown host has no group, and with every one so the page says it", async () => {
+  page = app;
+  const talk = new Talk();
+  talk.put(8, BOT, { ...stateOf(false), repository: true });
+  await open(blob(LIST), { talk });
+  await showPage();
+  await frames(page);
+  assert.equal(await count(page, GROUP), 0);
+  assert.deepEqual(await texts(`${PAGE} .pd-github-empty`), [
+    "Every repository here is on a host with no module: a channel's Git tab reads its commits.",
+  ]);
+  assert.deepEqual(await sends(), [], "nothing is asked of it");
+});
+
+test("a group whose answer names no code host goes, and a channel with no repository has none", async () => {
+  page = app;
+  await open();
+  await second(stateOf(false));
+  await showPage();
+  await requests(1);
+  await answered({ ...LIST, host: null, prs: [], issues: [] });
+  await page.until(gone(GROUP));
+  assert.equal(await count(page, `${PAGE} .pd-github-empty`), 1);
+});
+
+test("at the window's least width the page holds long names, in both themes", async () => {
+  page = app;
+  await page.resize(942, 560);
+  const { talk } = talkThatWorked();
+  await open(blob(LIST), { talk });
+  await tell(page, names([[CHANNEL_ID, "a-very-long-channel-name".repeat(6)]]));
+  await showPage();
+  await requests(1);
+  await answered({
+    ...LIST,
+    repository: `alice/${"long".repeat(40)}`,
+    prs: [{ ...PULL, title: "word".repeat(60) }],
+  });
+  await page.until(has(PAGE_ROW));
+  for (const theme of THEMES) {
+    await page.eval(`void (document.documentElement.dataset.theme = ${literal(theme)})`);
+    await frames(page);
+    assert.equal(
+      await page.eval(`(() => {
+        const list = document.querySelector(${literal(`${PAGE} .pd-all-list`)});
+        return list.scrollWidth <= list.clientWidth;
+      })()`),
+      true,
+      theme,
+    );
+  }
+  await page.eval("void delete document.documentElement.dataset.theme");
+  await page.resize(1400, 900);
+});
+
+/** The ticks the page asked for so far, and the `n`th of them once it is asked. */
+const ticks = async () => (await calls(page, "tickDraft")) as ArgOf<"composer:tick">[];
+const nthTick = async (n: number) => {
+  await waitFor(`tick ${n}`, async () => (await ticks()).length >= n, 10_000);
+  return (await ticks())[n - 1] as ArgOf<"composer:tick">;
+};
+/** Main's draft of the place `tick` went to, holding the ticked item and `text`, addressed to `bot`. */
+const tookTick = (tick: ArgOf<"composer:tick">, bot: number, text = "") =>
+  page.emit("composer:changed", {
+    place: tick.place,
+    state: {
+      ...DRAFT,
+      generation: 2,
+      text,
+      label: hexOf(bot, 32),
+      refs: { source: tick.source, items: [tick.item] },
+    },
+  });
+/** The channel each composer under the groups says it writes to. */
+const writesTo = () => texts(`${GROUP} .pd-all-to`);
+const boxTicked = () =>
+  page.eval<boolean>(`document.querySelector(${literal(`${PAGE_ROW} input`)}).checked`);
+/** `#demo`'s bot Mini and `#second`'s bot Ada, both asked and neither answered. */
+async function twoAsked() {
+  await open();
+  await named();
+  await showPage();
+  await requests(1);
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await second();
+  await requests(2);
+}
+
+test("a late answer that merges two groups leaves the composer written in on the page, and the ticks go to its draft", async () => {
+  page = app;
+  await twoAsked();
+  // `#demo` is not answered yet (its bot is slow or off); `#second` answers first.
+  await answered(LIST, 0xac, ADA);
+  await page.until(has(PAGE_ROW));
+  await frames(page);
+  await page.click(`${PAGE_ROW} input`);
+  const tick = await nthTick(1);
+  assert.equal(tick.place.channel, SECOND);
+  await tookTick(tick, ADA, "please fix this");
+  await page.until(has(PAGE_COMPOSER));
+  await frames(page);
+  assert.deepEqual(await writesTo(), ["Message #second"]);
+
+  await page.set(blob(LIST));
+  await answers(undefined, { name: NAME, bot: BOT, at: 0 });
+  await page.until(`document.querySelectorAll(${literal(HEADS)}).length === 1`);
+  await frames(page);
+  assert.equal(await count(page, PAGE_COMPOSER), 1, "the composer with the typed message is gone");
+  assert.match((await texts(PAGE_COMPOSER))[0] ?? "", /please fix this/);
+  assert.deepEqual(await writesTo(), ["Message #second"]);
+  assert.equal(await boxTicked(), true);
+  await page.click(`${PAGE_ROW} input`);
+  const again = await nthTick(2);
+  assert.deepEqual([again.place.channel, again.on], [SECOND, false]);
+});
+
+test("each channel of a group whose draft holds something has its composer, and the ticks go to the first of them", async () => {
+  page = app;
+  await twoAsked();
+  await answered(LIST);
+  await answers(undefined, { name: 0xac, bot: ADA, at: 1 });
+  await page.until(`document.querySelectorAll(${literal(HEADS)}).length === 1`);
+  await page.until(has(PAGE_ROW));
+  await frames(page);
+  assert.equal(await count(page, PAGE_COMPOSER), 0);
+  const written = (channel: string, bot: number, text: string) =>
+    page.emit("composer:changed", {
+      place: { channel, panel: true, bot: hexOf(bot, 32) },
+      state: { ...DRAFT, generation: 2, text, label: hexOf(bot, 32) },
+    });
+
+  // A draft left in the second channel's view takes the ticks over the first, empty one.
+  await written(SECOND, ADA, "from the second");
+  await page.until(has(PAGE_COMPOSER));
+  await frames(page);
+  await page.click(`${PAGE_ROW} input`);
+  assert.equal((await nthTick(1)).place.channel, SECOND);
+
+  await written(CHANNEL_ID, BOT, "from the first");
+  await page.until(`document.querySelectorAll(${literal(PAGE_COMPOSER)}).length === 2`);
+  await frames(page);
+  assert.deepEqual(await writesTo(), ["Message #demo", "Message #second"]);
+  await page.click(`${PAGE_ROW} input`);
+  assert.equal((await nthTick(2)).place.channel, CHANNEL_ID);
+});
+
+// Which member of a group takes a tick is the page's own choice, over the composers it holds.
+test("a group's ticks go to the channel whose draft holds rows of its list, over an earlier one holding a file", async () => {
+  page = app;
+  await twoAsked();
+  await answered(LIST);
+  await answers(undefined, { name: 0xac, bot: ADA, at: 1 });
+  await page.until(`document.querySelectorAll(${literal(HEADS)}).length === 1`);
+  await page.until(has(PAGE_ROW));
+  await frames(page);
+  // A tick of `#second`'s, taken back from main under `#second`'s place, is the pull request the rows list.
+  await page.click(`${PAGE_ROW} input`);
+  const { item, source } = await nthTick(1);
+  const draft = (
+    channel: string,
+    bot: number,
+    refs: { source: typeof source; items: (typeof item | { is: "path"; path: string })[] },
+  ) =>
+    page.emit("composer:changed", {
+      place: { channel, panel: true, bot: hexOf(bot, 32) },
+      state: { ...DRAFT, generation: 2, label: hexOf(bot, 32), refs },
+    });
+  await draft(SECOND, ADA, { source: { ...source, bot: hexOf(ADA, 32) }, items: [item] });
+  await draft(CHANNEL_ID, BOT, {
+    source: { bot: hexOf(BOT, 32), folder: "/w" },
+    items: [{ is: "path", path: "/w/a.ts" }],
+  });
+  await page.until(`document.querySelectorAll(${literal(PAGE_COMPOSER)}).length === 2`);
+  await frames(page);
+  assert.equal(await boxTicked(), true);
+  await page.click(`${PAGE_ROW} input`);
+  const untick = await nthTick(2);
+  assert.deepEqual([untick.place.channel, untick.on], [SECOND, false]);
+});
+
+test("with no thread and nothing written, a tick goes to the first channel whose bot did not refuse", async () => {
+  page = app;
+  await open();
+  await named();
+  await showPage();
+  await requests(1);
+  await answered(LIST);
+  await page.until(has(PAGE_ROW));
+  await page.set({ send: { is: "queued", name: hexOf(0xad, 16) } });
+  await page.click(PAGE_REFRESH);
+  await requests(2);
+  await answers({ markdown: "That folder is not trusted." }, { name: 0xad });
+  await page.until(has(`${GROUP} .pd-github-alert`));
+
+  // `#second`'s bot reads the same repository: one group, whose rows are its answer's.
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await second();
+  await requests(3);
+  await answered(LIST, 0xac, ADA);
+  await page.until(has(PAGE_ROW));
+  await frames(page);
+  assert.deepEqual(await headings(), ["alice/demo · #demo · #second"]);
+  await page.click(`${PAGE_ROW} input`);
+  assert.equal((await nthTick(1)).place.channel, SECOND);
+});
+
+test("a refused group's old rows are counted in no tab", async () => {
+  page = app;
+  await open();
+  await named();
+  await showPage();
+  await requests(1);
+  await answered(LIST);
+  await page.until(has(PAGE_ROW));
+  await page.set({ send: { is: "queued", name: hexOf(0xad, 16) } });
+  await page.click(PAGE_REFRESH);
+  await requests(2);
+  await answers({ markdown: "That folder is not trusted." }, { name: 0xad });
+  await page.until(has(`${GROUP} .pd-github-alert`));
+  await frames(page);
+  assert.ok(
+    !(await texts(PAGE_TABS)).includes("Pull requests1"),
+    "a row that is not drawn is counted",
+  );
+
+  // Another channel's repository counts alone.
+  await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
+  await second();
+  await requests(3);
+  await answered({ ...LIST, repository: "alice/shop" }, 0xac, ADA);
+  await page.until(has(PAGE_ROW));
+  await frames(page);
+  assert.deepEqual(await texts(PAGE_TABS), ["Pull requests1", "Issues1"]);
+});
+
+test("what the channel's view read is on the page while its bot is off", async () => {
+  page = app;
+  await open();
+  await named();
+  await show();
+  await requests(1);
+  await answers(undefined, {});
+  await page.until(has(ROW));
+  await present();
+  await page.set({ send: { is: "queued", name: hexOf(0xad, 16) } });
+  await showPage();
+  await requests(2);
+  await frames(page);
+  assert.equal(await count(page, PAGE_ROW), 1, "the answer the view read is not on the page");
+  assert.deepEqual(await texts(PAGE_STATUS), ["Mini does not answer."]);
+});
+
+test("what the channel's view read after a rebind is what the page ticks against", async () => {
+  page = app;
+  await open();
+  await named();
+  await showPage();
+  await requests(1);
+  await answered(LIST);
+  await page.until(has(PAGE_ROW));
+  // The folder's repository changes (a rebind); the channel's view reads the new one.
+  await page.click(`.pd-side-list [data-channel="${CHANNEL_ID}"] > .pd-row`);
+  await page.until(gone(PAGE));
+  await page.set({
+    send: { is: "queued", name: hexOf(0xad, 16) },
+    ...blob({ ...LIST, repository: "alice/new" }),
+  });
+  await show();
+  await requests(2);
+  await answers(undefined, { name: 0xad });
+  await page.until(has(ROW));
+  await frames(page);
+  await page.click(`${ROW} input`);
+  const tick = await nthTick(1);
+  assert.equal(tick.source.folder, "alice/new");
+  await tookTick(tick, BOT);
+  await frames(page);
+  await page.set({ send: { is: "queued", name: hexOf(0xae, 16) } });
+  await showPage();
+  await page.until(has(`${PAGE_ROW} input`));
+  await frames(page);
+  assert.equal(await boxTicked(), true, "the page reads the repository the view read");
+});
+
+test("a card open over the page goes with its channel's bot", async () => {
+  page = app;
+  await twoAsked();
+  await answered(LIST);
+  await answered({ ...LIST, repository: "alice/shop" }, 0xac, ADA);
+  await page.until(`document.querySelectorAll(${literal(PAGE_ROW)}).length === 2`);
+  await frames(page);
+  await page.click(`${PAGE} .pd-all-list > section:nth-child(2) .pd-github-title`);
+  await page.until(has(".pd-github-card"));
+  const list = withAda();
+  await page.emit("link:devices", {
+    ...list,
+    rows: list.rows.map((row) => (row.id === hexOf(ADA, 32) ? { ...row, active: false } : row)),
+  });
+  await page.until(gone(".pd-github-card"));
+  assert.equal(await count(page, PAGE), 1, "the page stays");
 });

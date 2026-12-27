@@ -38,6 +38,7 @@ const CONTENT: Content = {
   bot: hexOf(BOT, 32),
   about: { channel: hexOf(1, 32) },
   repository: "alice/demo",
+  host: "GitHub",
 };
 const CASES = (
   JSON.parse(
@@ -89,12 +90,17 @@ const platform = {
 /** The window of `CONTENT`, its bot serving `panels` and named Mini, the person named `person`; each request is sent under `name`. */
 async function open(
   templates: unknown = TEMPLATES,
-  { panels = ["github", "issue-templates"], person = "Ana", name = 0x40 } = {},
+  { panels = ["github", "issue-templates"], person = "Ana", name = 0x40, content = CONTENT } = {},
 ) {
   await page.load(
     "issue.html",
-    { ...ANSWERS, ...bytes(templates), send: { is: "queued", name: hexOf(name, 16) } },
-    { kind: "issue", content: CONTENT },
+    {
+      ...ANSWERS,
+      windowContent: content,
+      ...bytes(templates),
+      send: { is: "queued", name: hexOf(name, 16) },
+    },
+    { kind: "issue", content },
   );
   await page.until("document.querySelector('#root > *') !== null");
   await page.emit("link:devices", devices());
@@ -138,13 +144,41 @@ async function answer(name: number, reply: { markdown: string; panel?: string })
 }
 
 /** The chooser, its templates answered. */
-async function chooser(templates: unknown = TEMPLATES, person = "Ana") {
-  await open(templates, { person });
+async function chooser(templates: unknown = TEMPLATES, person = "Ana", content = CONTENT) {
+  await open(templates, { person, content });
   await says("Waiting for Mini…");
   await requests(1);
   await answer(0x40, { markdown: "", panel: "issue-templates" });
   await page.until(has(CARD));
 }
+
+test("a window that was given no repository offers no page of GitHub for a locked template", async () => {
+  // What a code host that is not GitHub leaves out: its pages are not ones the app builds.
+  const { repository: _, ...content } = CONTENT as Extract<Content, { kind: "issue" }>;
+  const locked = TEMPLATES.templates.map((one) => ({
+    ...one,
+    locked: "upload",
+    fields: undefined,
+  }));
+  await chooser({ ...TEMPLATES, templates: locked }, "Ana", { ...content, host: "Forge" });
+  assert.equal(await count(page, ".pd-issue-locked"), TEMPLATES.templates.length);
+  assert.equal(await count(page, '.pd-issue-locked [role="link"]'), 0);
+  // The title's line names that host's credentials.
+  await page.click('button[aria-label="Blank issue"]');
+  await page.until(has(TITLE));
+  assert.equal(
+    (await texts(".pd-field-hint"))[0],
+    "Opened in the channel's repository with Mini's Forge credentials.",
+  );
+});
+
+test("a window that was given no host's name names none", async () => {
+  const { host: _, ...content } = CONTENT as Extract<Content, { kind: "issue" }>;
+  await chooser(TEMPLATES, "Ana", content);
+  await page.click('button[aria-label="Blank issue"]');
+  await page.until(has(TITLE));
+  assert.equal((await texts(".pd-field-hint"))[0], "Opened in alice/demo with Mini's credentials.");
+});
 
 test("the chooser lists the templates, a locked one with GitHub's page, the blank issue and a contact; each choice changes the window", async () => {
   const locked = TEMPLATES.templates.map((one, at) =>

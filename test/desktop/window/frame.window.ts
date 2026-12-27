@@ -86,7 +86,8 @@ const until = (selector: string, width: number) =>
 
 test("a bar across the window, three empty columns under it and a header across the conversation and the panel", async () => {
   await open();
-  for (const selector of [BAR, SIDEBAR, CONVERSATION, PANEL, HEADER])
+  // The conversation's own box stands in its column, under which another view may be drawn.
+  for (const selector of [BAR, SIDEBAR, `${CONVERSATION} .pd-centre-under`, PANEL, HEADER])
     assert.equal(
       await page.eval(`document.querySelector(${literal(selector)}).childElementCount`),
       0,

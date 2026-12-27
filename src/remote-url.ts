@@ -64,3 +64,11 @@ export function remotePlace(url: string): { host: string; path: string } | null 
   if (remote.parts.some((part) => part.includes("@"))) return null;
   return { host: remote.host, path: remote.parts.join("/") };
 }
+
+/**
+ * A repository of no known code host as the channel view names it, from the host and path its `origin` names. A released app takes a
+ * name of two parts with no dot before the slash for an `owner/name` of its own code host and links it there, so such a one is
+ * written as git writes it, with a colon.
+ */
+export const unhostedName = (host: string, path: string): string =>
+  `${host}${host.includes(".") || path.includes("/") ? "/" : ":"}${path}`;

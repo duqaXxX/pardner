@@ -35,6 +35,7 @@ const composers = createComposers({
   field: webField,
   // Return is a new line here, and Command-Return sends.
   sends: false,
+  newThread: true,
   ...composerSources(reading, link),
 });
 void host.windowContent().then((content) => {

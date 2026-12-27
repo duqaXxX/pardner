@@ -258,8 +258,10 @@ test(
   },
 );
 
-for (const [panel, lost, refused] of [
+for (const [panel, lost, refused, file = `${panel}.json`] of [
   ["github", texts.GITHUB_LIST_LOST, texts.GITHUB_LIST_REFUSED],
+  // The lists of a repository on no known code host: the sentence names none.
+  ["github", texts.COMMITS_LIST_LOST, texts.COMMITS_LIST_REFUSED, "commits.json"],
   ["issue", texts.ISSUE_ANSWER_LOST, texts.ISSUE_ANSWER_REFUSED],
   // Never the issue's texts: nothing was created.
   ["issue-templates", texts.GITHUB_LIST_LOST, texts.GITHUB_LIST_REFUSED],
@@ -271,15 +273,12 @@ for (const [panel, lost, refused] of [
 ] as const) {
   const answer = JSON.stringify({ markdown: "", panel });
   test(
-    `the ${panel} panel's answer whose blob is lost, or whose re-put is refused, goes as a refusal that names it: no panel, no session`,
+    `the ${panel} panel's answer (${file}) whose blob is lost, or whose re-put is refused, goes as a refusal that names it: no panel, no session`,
     DARWIN,
     async () => {
       const r = await rig();
       const first = botOn(r, { put: pretend });
-      assert.equal(
-        await first.outbox.queueFile(r.channel, draft(answer, `${panel}.json`)),
-        "queued",
-      );
+      assert.equal(await first.outbox.queueFile(r.channel, draft(answer, file)), "queued");
       const before = first.queued();
       await first.stop();
       new BlobFiles(join(r.dir, "blobs")).remove(before[0]?.files[0]?.id as Uint8Array);
@@ -293,10 +292,7 @@ for (const [panel, lost, refused] of [
         await b.stop();
       }
       const again = botOn(r, { put: pretend });
-      assert.equal(
-        await again.outbox.queueFile(r.channel, draft(answer, `${panel}.json`)),
-        "queued",
-      );
+      assert.equal(await again.outbox.queueFile(r.channel, draft(answer, file)), "queued");
       await again.stop();
       const refusing = botOn(r, { put: () => async () => 8 });
       try {

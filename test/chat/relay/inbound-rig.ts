@@ -84,8 +84,11 @@ export function rig() {
   const outbox = {
     covers: (c: Bytes) => covering.on && bytesEqual(c, covering.channel), // no deletion is read unless a test says so
     pump: () => fetching.pumped++,
-    listRefusedText: (code: number | undefined, panel: Parameters<typeof listRefusedText>[2]) =>
-      listRefusedText("GitHub", code, panel),
+    listRefusedText: (
+      code: number | undefined,
+      panel: Parameters<typeof listRefusedText>[2],
+      file: string,
+    ) => listRefusedText("GitHub", code, panel, file),
     queue: async (channel: Bytes, draft: Draft, also?: (lists: Appending) => void) => {
       if (refusing.on) return false;
       also?.(appending); // the same write as the message

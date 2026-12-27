@@ -46,9 +46,9 @@ export function useOpening({
   reveal,
   thread,
   shown,
-  onBoard,
+  onOverview,
   choose,
-  setOnBoard,
+  toConversation,
   unhide,
   filter,
 }: {
@@ -60,11 +60,12 @@ export function useOpening({
   reveal: Reveal;
   /** The shell's choice of thread, which a result of a thread opens through. */
   thread: Shell["thread"];
-  /** The channel the column shows, and whether the board stands in its place. */
+  /** The channel the column shows, and whether an overview stands in its place. */
   shown: Hex | undefined;
-  onBoard: boolean;
+  onOverview: boolean;
   choose(channel: Hex): void;
-  setOnBoard(on: boolean): void;
+  /** Brings the channel's conversation up, over an overview and over the repository view. */
+  toConversation(): void;
   /** Has the channel's filter show the thread; true when it was hidden, and is drawn only after this commit. */
   unhide(thread: { channel: Hex; root: string }): boolean;
   /** The states the column of a channel shows, and what this device is sending there. */
@@ -136,23 +137,23 @@ export function useOpening({
   useEffect(() => {
     if (!opening) return;
     results.took(opening);
-    setOnBoard(false);
+    toConversation();
     choose(opening.result.channel);
     setStarted(opening);
-  }, [opening, results, choose, setOnBoard]);
+  }, [opening, results, choose, toConversation]);
   useLayoutEffect(() => {
-    place.current = onBoard ? undefined : shown;
-  }, [shown, onBoard]);
+    place.current = onOverview ? undefined : shown;
+  }, [shown, onOverview]);
   useEffect(() => {
     if (!started) return;
     setStarted(undefined);
-    if (!onBoard && shown === started.result.channel) void controller.run(started);
-  }, [started, shown, onBoard, controller]);
+    if (!onOverview && shown === started.result.channel) void controller.run(started);
+  }, [started, shown, onOverview, controller]);
 
   // A result opened meanwhile, the search closing and the column changing end the opening that runs.
   useEffect(() => results.subscribe(controller.refresh), [results, controller]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the opening is checked again when the column's subject changes
-  useEffect(() => controller.refresh(), [controller, shown, onBoard]);
+  useEffect(() => controller.refresh(), [controller, shown, onOverview]);
   useEffect(() => controller.end, [controller]);
 
   useLayoutEffect(() => {

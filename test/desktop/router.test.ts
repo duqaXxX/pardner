@@ -115,7 +115,7 @@ const CONTENT = {
 const HELD = new Set([
   ...["form setup:step", "form window:open", "form start:send"],
   // A thread's window sends these with certain arguments alone (`thread-window-contract.test.ts`).
-  ...["thread prefs:set", "thread window:open", "thread window:show-main"],
+  ...["thread composer:tick", "thread prefs:set", "thread window:open", "thread window:show-main"],
   // The phone's page sends these with certain arguments alone (`phone-main.test.ts`).
   ...["phone window:open", "phone channels:send", "phone composer:send"],
   // The Settings window sends one act on the arrangement alone (`host-interface.test.ts`).

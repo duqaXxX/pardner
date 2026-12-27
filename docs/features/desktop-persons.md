@@ -59,6 +59,5 @@ The functions of this page:
 - A switch replaces the main window. The thread windows of the person left close, and open again, with no
   question, when you return to them. Their drafts are kept.
 - The menu bar item, the app's menu and the secure keyboard entry follow the person in use. The notification
-  settings are each person's; the appearance, the column widths, the menu bar item and the GitHub switch are
-  common to all.
+  settings are each person's; the appearance, the column widths and the menu bar item are common to all.
 - A new version of a bot of a person not in use is shown when you next switch to them.

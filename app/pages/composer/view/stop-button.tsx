@@ -3,9 +3,8 @@
  * and is off while the composer cannot command (the session's bot gone, the devices or the thread not read). A part with no `stop` is off.
  */
 import { type ReactNode, useSyncExternalStore } from "react";
+import { unheard } from "../../shared/store.ts";
 import type { Stopper } from "./composers.ts";
-
-const never = () => () => {};
 
 export function StopButton({
   stop,
@@ -21,7 +20,7 @@ export function StopButton({
   children: ReactNode;
 }) {
   const can = useSyncExternalStore(
-    stop?.subscribe ?? never,
+    stop?.subscribe ?? unheard,
     () => stop?.can(channel, thread) ?? false,
   );
   return (

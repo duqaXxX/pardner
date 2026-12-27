@@ -61,12 +61,12 @@ export interface SidebarProps {
   /** The sections open in this window; every other one is closed. */
   open: readonly string[];
   onOpen(open: string[]): void;
-  /** The channel on screen, none while the board is. */
+  /** The channel on screen, none while the board or the `Repositories` page is. */
   chosen?: Hex;
   onChoose(channel: Hex): void;
   /**
-   * The channel the person, or what opened the window, put on screen: its row is brought into view. None on the board, under the start
-   * cover, and for the channel that stands in while none is picked.
+   * The channel the person, or what opened the window, put on screen: its row is brought into view. None on the board or the page,
+   * under the start cover, and for the channel that stands in while none is picked.
    */
   picked?: Hex;
   /** The channels with a reply not read, none when absent. */
@@ -75,6 +75,8 @@ export interface SidebarProps {
   onDelete(channel: Hex): void;
   /** The `Sessions` entry, above the sections. */
   board?: ReactNode;
+  /** The `Repositories` entry, under it. */
+  repositories?: ReactNode;
   /** The usage boxes, above the person's row. */
   foot?: ReactNode;
   /** The app's version, always at the foot's bottom right, and whether some part has an update, which Settings, About starts. */
@@ -83,8 +85,8 @@ export interface SidebarProps {
 
 /** The sidebar, as high and as wide as what holds it. */
 export function Sidebar(props: SidebarProps) {
-  const { source, host, ready, channels, open, chosen, picked, unread, board, foot, version } =
-    props;
+  const { source, host, ready, channels, open, chosen, picked, unread } = props;
+  const { board, repositories, foot, version } = props;
   // Called on the source, never detached: a class source reads `this`.
   const subscribe = useCallback((listener: () => void) => source.subscribe(listener), [source]);
   const snapshot = useSyncExternalStore(subscribe, () => source.get());
@@ -320,6 +322,7 @@ export function Sidebar(props: SidebarProps) {
         onScroll={drag.refresh}
       >
         {board && <div data-row>{board}</div>}
+        {repositories && <div data-row>{repositories}</div>}
         {line !== undefined && <p className="pd-side-line">{line}</p>}
         {problem !== undefined && <p className="pd-side-line pd-side-problem">{problem}</p>}
         {shownEdit?.is === "new" && nameField(shownEdit, "")}

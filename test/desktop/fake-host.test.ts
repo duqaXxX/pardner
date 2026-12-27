@@ -210,7 +210,6 @@ test("an event reaches the listeners of its method until they unsubscribe", () =
   fake.host.onLight(() => heard.push("light"));
   const prefs = {
     appearance: "Dark",
-    githubPanel: false,
     menuBarItem: true,
     notifications: true,
     notifyWaiting: true,

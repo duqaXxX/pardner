@@ -6,7 +6,7 @@
 import { memo, useMemo, useSyncExternalStore } from "react";
 import { Fold as FoldMark } from "../../shared/icons.tsx";
 import { shown, shownInProse } from "../../shared/markdown/marks.ts";
-import { senderName } from "../../shared/reading/naming.ts";
+import { botNameOf } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { useReadingValue } from "../../shared/reading/use-reading.ts";
 import { Cut } from "../../shared/rows/call.tsx";
@@ -24,7 +24,8 @@ import {
   showsCommitter,
   summaryWords,
 } from "./commit.ts";
-import { commitLine, shortSha } from "./list.ts";
+import { commitLine, GITHUB, shortSha } from "./list.ts";
+import { openOn } from "./words.ts";
 import "./commit-card.css";
 
 /** What a file's fold holds: git's lines, or the sentence for a file with none. Not drawn again as another fold turns. */
@@ -129,24 +130,14 @@ function Body({ detail, card }: { detail: GithubCommitDetail; card: Card }) {
   );
 }
 
-/** The card of the commit open, if one is; `on` is the `GitHub panel` setting. */
-export function CommitCard({
-  card,
-  reading,
-  on,
-}: {
-  card: Card;
-  reading: ReadingStore;
-  on: boolean;
-}) {
+/** The card of the commit open, if one is. */
+export function CommitCard({ card, reading }: { card: Card; reading: ReadingStore }) {
   const shot = useSyncExternalStore(card.subscribe, card.get);
-  const bot = useReadingValue(reading, (state) =>
-    shot ? shownInProse(senderName(shot.place.bot, state)) : "",
-  );
+  const bot = useReadingValue(reading, (state) => (shot ? botNameOf(state, shot.place.bot) : ""));
   if (!shot) return null;
   const { entry, index, count, alone } = shot;
   const detail = card.detail();
-  const note = card.note(on);
+  const note = card.note();
   const line = commitLine(entry);
   return (
     <CardFrame
@@ -160,6 +151,7 @@ export function CommitCard({
       }
       entry={String(index)}
       link={shot.page}
+      linkWords={openOn(GITHUB)}
       position={alone ? undefined : `${index + 1} of ${count}`}
       onClose={card.close}
       previous={index > 0 ? () => card.move(-1) : undefined}
@@ -171,7 +163,7 @@ export function CommitCard({
         note && (
           <CardNote
             note={note}
-            words={COMMIT_WORDS}
+            update={COMMIT_WORDS.update}
             bot={bot}
             className="pd-commit-muted"
             onAgain={card.readAgain}

@@ -726,7 +726,7 @@ test("a channel of the sidebar leaves the list behind `← Results`, and the ses
   await page.until(`document.querySelector(".pd-results") !== null`);
   assert.equal(await count(".pd-result"), COUNT);
   // The board has no channel header to hold `← Results` (accepted): the list waits, and going to a channel shows the way back.
-  await page.click(".pd-board-entry");
+  await page.click(".pd-side-entry");
   await page.until(`document.querySelector(".pd-results") === null`);
   assert.equal(await count(BACK), 0);
   await choose(page, A);
@@ -816,11 +816,11 @@ test("the window opened again on another channel leaves the list behind `← Res
 
 test("a list over the sessions board goes when the board's entry is pressed again", async () => {
   await ready();
-  await page.click(".pd-board-entry");
-  await page.until(`document.querySelector(".pd-board-entry[aria-current]") !== null`);
+  await page.click(".pd-side-entry");
+  await page.until(`document.querySelector(".pd-side-entry[aria-current]") !== null`);
   await list();
   assert.equal(await text("#pd-header h1"), "Results for: alpha");
-  await page.click(".pd-board-entry");
+  await page.click(".pd-side-entry");
   await page.until(`document.querySelector(".pd-results") === null`);
   assert.equal(await count(BACK), 0, "the board has no channel header to hold it (accepted)");
 });

@@ -3,6 +3,8 @@
  * plain values, no DOM. Titles, names, labels, branches and addresses are GitHub's text, as another device gives it.
  */
 
+import { type ReplyHost, readReplyHost } from "../../../../src/protocol/reply-host.ts";
+import type { DoneItem, DoneRepository } from "../../../../src/protocol/work-done.ts";
 import { isRecord } from "../../../../src/values.ts";
 import { MAX_MENU, type MenuItem } from "../../../host-interface.ts";
 import { flag, int, list as listOf, maybe, type Of, type Shape, text } from "../../../shape.ts";
@@ -83,15 +85,22 @@ const answer = holding({
   // Sent only for a folder that holds its repositories in subfolders.
   selected: optional,
   repositories: maybe(listOf(words, Number.MAX_SAFE_INTEGER)),
+  // Sent by a bot with code host modules: null for a repository none of them knows.
+  host: {
+    is: (value): value is ReplyHost | null | undefined => readReplyHost(value).ok,
+  } satisfies Shape<ReplyHost | null | undefined>,
 });
 
 export type GithubPull = Of<typeof pull>;
 export type GithubIssue = Of<typeof issue>;
 export type GithubCommit = Of<typeof commit>;
+export type ListHost = ReplyHost;
 export type GithubList = Omit<
   Of<typeof answer>,
-  "repository" | "defaultBranch" | "selected" | "repositories"
+  "repository" | "defaultBranch" | "selected" | "repositories" | "host"
 > & {
+  /** The repository's code host; null for one no module knows, absent from a bot of before it. */
+  readonly host?: ReplyHost | null;
   /** `owner/name` of the `origin` remote. */
   readonly repository?: string;
   readonly defaultBranch?: string;
@@ -106,6 +115,23 @@ export interface GithubItem {
   readonly is: "issue" | "pull";
   readonly number: number;
 }
+
+/** `item` of a thread's `done` as a card is asked to open it. */
+export const panelItem = ({ kind, number }: DoneItem): GithubItem => ({
+  is: kind === "change" ? "pull" : "issue",
+  number,
+});
+
+/** What names an item among its repository's: `pull/18`, `issue/7`; `is` is any word in an answer a bot sent. */
+export const cardKey = ({ is, number }: { readonly is: string; readonly number: number }): string =>
+  `${is}/${number}`;
+
+/** A repository's name as a key: GitHub reads names in any case. */
+export const repositoryKey = (name: string): string => name.toLowerCase();
+
+/** Whether two names are one repository's. */
+export const sameRepository = (one: string, other: string): boolean =>
+  repositoryKey(one) === repositoryKey(other);
 
 /** The three lists, as the tabs name them. */
 export type GithubTab = "pulls" | "issues" | "commits";
@@ -130,9 +156,10 @@ const isName = (name: string | null | undefined): name is string =>
 export function readGithub(bytes: Uint8Array): GithubList | undefined {
   const value = parsed(bytes);
   if (!answer.is(value)) return undefined;
-  const { repository, defaultBranch, selected, repositories, ...rest } = value;
+  const { repository, defaultBranch, selected, repositories, host, ...rest } = value;
   return {
     ...rest,
+    ...(host !== undefined && { host: host && shownHost(host) }),
     ...(typeof repository === "string" && { repository }),
     ...(typeof defaultBranch === "string" && { defaultBranch }),
     ...(isName(selected) && {
@@ -141,6 +168,52 @@ export function readGithub(bytes: Uint8Array): GithubList | undefined {
     }),
   };
 }
+
+export const GITHUB: ListHost = { name: "GitHub", change: "pull request", sign: "#", issues: true };
+
+/** Whether a host is GitHub, whose words the app holds. */
+export const isGithub = (host: Pick<ListHost, "name"> | null | undefined): boolean =>
+  host?.name === GITHUB.name;
+
+/** The host's name before an answer: GitHub where the bot's state flags its folder (`flagsGithub`), else none. */
+export const hostBeforeAnswer = (flagged: boolean): string | null => (flagged ? GITHUB.name : null);
+
+/** A repository of no code host in words: what the thread's Git view and a card of one call it and its change requests. */
+export const NO_HOST_WORDS = { name: "The code host", change: "change request", sign: "#" };
+
+/** A host's words are another device's text, which the app draws as its own words. */
+export const shownWords = ({ name, change, sign }: Omit<ReplyHost, "issues">) => ({
+  name: shown(name),
+  change: shown(change),
+  sign: shown(sign),
+});
+const shownHost = (host: ReplyHost): ReplyHost => ({ ...shownWords(host), issues: host.issues });
+
+/** The host of the lists in its words: GitHub for a bot of before `host`, null for a repository no module knows. */
+export const hostOf = ({ host }: Pick<GithubList, "host">): ListHost | null =>
+  host === undefined ? GITHUB : host;
+
+/** What a card reads of a list besides its items: the repository's name and its host. */
+export type ListRepository = Pick<GithubList, "host" | "repository">;
+
+/** Whether a repository of a thread's `done` is one of github.com. */
+export const onGithub = ({ domain }: Pick<DoneRepository, "domain">): boolean =>
+  domain === "github.com";
+
+/**
+ * A repository of a thread's `done` as a card reads a list's: one that is not github.com's never reads as GitHub, so that no address on
+ * github.com is built for it.
+ */
+export function doneRepository(repository: DoneRepository): ListRepository {
+  const { name, host } = repository;
+  if (onGithub(repository)) return { repository: name };
+  const words = host && !isGithub(host) ? host : undefined;
+  return { repository: name, host: words ? shownHost({ ...words, issues: true }) : null };
+}
+
+/** The repository where a page on github.com may be built from its name: none for one of another host, or of none. */
+export const webRepository = (list: ListRepository): string | undefined =>
+  isGithub(hostOf(list)) ? list.repository : undefined;
 
 /** The menu of the header's repository name: the subfolders listed, each by its index, `selected` checked. None with fewer than two. */
 export function repositoryMenu({
@@ -171,11 +244,18 @@ export const openIssues = (list: GithubList): GithubIssue[] =>
 export const failureOf = (list: GithubList, source: "prs" | "issues" | "closed" | "commits") =>
   list.errors.find((one) => one.source === source)?.message;
 
-/** The filters a list offers: `closed` only from a bot that sent the closed issues, or the error of reading them. */
-export const issueFilters = (list: GithubList): readonly IssueFilter[] =>
-  list.closedIssues !== undefined || failureOf(list, "closed") !== undefined
+/** The open issues a list counts: GitHub's number where the bot sent it, else those it holds. */
+export const issueCount = (list: GithubList): number => list.openIssues ?? openIssues(list).length;
+
+/** The filters lists offer: `closed` only where a bot sent the closed issues, or the error of reading them. */
+export const issueFilters = (...lists: readonly GithubList[]): readonly IssueFilter[] =>
+  lists.some((list) => list.closedIssues !== undefined || failureOf(list, "closed") !== undefined)
     ? ["open", "progress", "closed"]
     : ["open", "progress"];
+
+/** `chosen` where it is offered, else the first offered: a list read again may offer fewer. */
+export const offeredOr = <T>(offered: readonly T[], chosen: T): T =>
+  offered.includes(chosen) ? chosen : (offered[0] as T);
 
 /** The issues of one filter, in the order the bot sent them. */
 export function filteredIssues(list: GithubList, filter: IssueFilter): readonly GithubIssue[] {
@@ -299,10 +379,10 @@ function aged(verb: string, iso: string | null | undefined, now: number, region:
   return ms !== undefined && `${verb} ${ageWords(ms, now, region)}`;
 }
 
-/** `#n · opened by <login> · updated <age> · <head> into <base>`; a part the bot left empty is left out. */
-export const pullLine = (one: GithubPull, now: number, region: Region = {}): string =>
+/** `#n · opened by <login> · updated <age> · <head> into <base>`, `#` being the host's `sign`; a part the bot left empty is left out. */
+export const pullLine = (one: GithubPull, now: number, region: Region = {}, sign = "#"): string =>
   joined([
-    `#${one.number}`,
+    `${sign}${one.number}`,
     opened(one.author),
     aged("updated", one.updatedAt, now, region),
     one.headRefName !== "" &&

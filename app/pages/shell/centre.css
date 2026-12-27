@@ -1,0 +1,24 @@
+/* The centre column's two views, under the channel's header: words with a line under the one up. */
+.pd-centre-tabs {
+  display: flex;
+  flex: none;
+  gap: 20px;
+  padding: 0 var(--space-margin);
+  border-bottom: var(--divider) solid var(--color-line);
+  user-select: none;
+}
+
+.pd-centre-tabs button {
+  padding: 8px 0 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pd-centre-tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--color-brand);
+  color: var(--color-text);
+}

@@ -1,5 +1,5 @@
 /**
- * The GitHub panel of a folder whose repositories are in its subfolders (#351), without a window: the place that is asked and the place
+ * The repository view of a folder whose repositories are in its subfolders (#351), without a window: the place that is asked and the place
  * of what is opened from the answer, `about.repository` of the five requests, the reload after a new issue, the header's menu, and the
  * source and the reference line of a ticked item. The window's side is `github.window.ts`'s. Synthetic content.
  */
@@ -150,39 +150,39 @@ function modelRig(t: TestContext) {
       content: { markdown: "", panel: "github" },
       files: [answerFile(0xb1 + at, "github.json")],
     });
-    await until(() => model.list.snapshot().step === "done", `the answer ${at}`);
+    await until(() => model.all.of(PLACE.channel).snapshot().step === "done", `the answer ${at}`);
   };
   return { r, model, answered };
 }
 
 test("with no pick the list's place stays what was asked once the answer names a repository", async (t) => {
   const { r, model, answered } = modelRig(t);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await answered(list(several));
-  assert.deepEqual(model.list.snapshot().place, PLACE);
-  model.follow(PLACE, "ab12");
-  assert.equal(model.list.snapshot().value?.selected, "api", "the answer is still held");
+  assert.deepEqual(model.all.of(PLACE.channel).snapshot().place, PLACE);
+  model.follow(PLACE);
+  assert.equal(
+    model.all.of(PLACE.channel).snapshot().value?.selected,
+    "api",
+    "the answer is still held",
+  );
   assert.equal(r.sent.length, 1);
 });
 
 test("another repository picked is another place: it is asked for, the card closes and the tab starts again", async (t) => {
   const { r, model, answered } = modelRig(t);
   const commit = { sha: "abc1234", author: "ada", date: "2026-12-01T09:00:00Z", subject: "one" };
-  model.follow(PLACE, "ab12", { reload: true });
+  model.follow(PLACE, { reload: true });
   await answered(list({ ...several, commits: [commit] }));
-  const value = model.list.snapshot().value as GithubList;
+  const value = model.all.of(PLACE.channel).snapshot().value as GithubList;
   model.openCommit(value.commits[0] as typeof commit, value, openedPlace(PLACE, value));
   assert.equal(model.commit.get()?.place.repository, "api");
   model.setTab("commits");
   model.setFilter("closed");
-  model.pick(undefined);
-  model.follow(on("web"), "ab12");
+  model.follow(on("web"));
   assert.equal(model.commit.get(), undefined);
-  assert.deepEqual(
-    [model.get().tab, model.get().filter, model.get().target],
-    ["pulls", "open", "ab12"],
-  );
-  assert.equal(model.list.snapshot().value, undefined);
+  assert.deepEqual([model.get().tab, model.get().filter], ["pulls", "open"]);
+  assert.equal(model.all.of(PLACE.channel).snapshot().value, undefined);
   await until(() => r.sent.filter((one) => one.panel === "github").length === 2, "the new ask");
   const asked = r.sent.filter((one) => one.panel === "github").at(-1);
   assert.deepEqual(asked?.about, { channel: PLACE.channel, repository: "web" });
@@ -190,10 +190,10 @@ test("another repository picked is another place: it is asked for, the card clos
 
 test("an answer of the repository left is not drawn after a switch", async (t) => {
   const { r, model } = modelRig(t);
-  model.follow(on("api"), undefined, { reload: true });
+  model.follow(on("api"), { reload: true });
   await r.requests(1);
   await r.echo(0);
-  model.follow(on("web"), undefined);
+  model.follow(on("web"));
   await r.requests(2);
   r.answers.fetch = [fileBytes(JSON.stringify(list(several)))];
   r.reply(0, {
@@ -201,18 +201,22 @@ test("an answer of the repository left is not drawn after a switch", async (t) =
     files: [answerFile(0xb1, "github.json")],
   });
   await until(() => r.deleted().has(r.ref(0).name), "the replaced request is deleted");
-  assert.equal(model.list.snapshot().value, undefined);
+  assert.equal(model.all.of(PLACE.channel).snapshot().value, undefined);
   assert.equal(r.calls("fetchFile").length, 0);
 });
 
 test("after a new issue the list is asked again when it is of that repository, with no pick kept", async (t) => {
   const { r, model, answered } = modelRig(t);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await answered(list(several));
   model.setFilter("closed");
   model.refreshed(on("web"));
   model.refreshed(PLACE);
-  assert.equal(model.list.snapshot().step, "done", "another repository's issue, or none's");
+  assert.equal(
+    model.all.of(PLACE.channel).snapshot().step,
+    "done",
+    "another repository's issue, or none's",
+  );
   assert.equal(model.get().filter, "closed");
   model.refreshed(on("api"));
   assert.equal(model.get().filter, "open");
@@ -222,27 +226,27 @@ test("after a new issue the list is asked again when it is of that repository, w
 
 test("after a new issue a list asked with a pick that is no longer listed reloads for the repository it shows", async (t) => {
   const { r, model, answered } = modelRig(t);
-  model.follow(on("gone"), undefined, { reload: true });
+  model.follow(on("gone"), { reload: true });
   await answered(list(several));
   model.refreshed(on("gone"));
-  assert.equal(model.list.snapshot().step, "done");
+  assert.equal(model.all.of(PLACE.channel).snapshot().step, "done");
   model.refreshed(on("api"));
   await r.requests(2);
 });
 
 test("a kept pick from before a rebind to a folder that is itself a repository reloads after that folder's issue", async (t) => {
   const { r, model, answered } = modelRig(t);
-  model.follow(on("api"), undefined, { reload: true });
+  model.follow(on("api"), { reload: true });
   await answered(list());
   model.refreshed(on("api"));
-  assert.equal(model.list.snapshot().step, "done");
+  assert.equal(model.all.of(PLACE.channel).snapshot().step, "done");
   model.refreshed(PLACE);
   await r.requests(2);
 });
 
 test("after a new issue a list that waits for its first answer is asked again for the pick it was asked with", async (t) => {
   const { r, model } = modelRig(t);
-  model.follow(on("api"), undefined, { reload: true });
+  model.follow(on("api"), { reload: true });
   await r.requests(1);
   model.refreshed(on("web"));
   await new Promise((resolve) => setImmediate(resolve));
@@ -253,17 +257,17 @@ test("after a new issue a list that waits for its first answer is asked again fo
 
 test("an issue of another channel or bot under the same subfolder name asks nothing", async (t) => {
   const { r, model, answered } = modelRig(t);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await answered(list(several));
   model.refreshed({ ...on("api"), channel: hexOf(9, 32) });
   model.refreshed({ ...on("api"), bot: hexOf(9, 32) });
-  assert.equal(model.list.snapshot().step, "done");
+  assert.equal(model.all.of(PLACE.channel).snapshot().step, "done");
   assert.equal(r.sent.length, 1);
 });
 
 test("after a new issue a list with no answer and no pick is asked again, whatever subfolder the issue was for", async (t) => {
   const { r, model } = modelRig(t);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await r.requests(1);
   model.refreshed({ ...on("api"), channel: hexOf(9, 32) });
   model.refreshed({ ...on("api"), bot: hexOf(9, 32) });
@@ -277,31 +281,54 @@ test("after a new issue a list with no answer and no pick is asked again, whatev
 test("the repositories listed stay known for the channel and the bot while another place has no answer", async (t) => {
   const { model, answered } = modelRig(t);
   assert.equal(model.repositories(PLACE), undefined);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await answered(list(several));
   assert.deepEqual(model.repositories(PLACE), several);
-  model.follow(on("web"), undefined);
-  assert.equal(model.list.snapshot().value, undefined);
+  model.follow(on("web"));
+  assert.equal(model.all.of(PLACE.channel).snapshot().value, undefined);
   assert.deepEqual(model.repositories(on("web")), several);
   const elsewhere = { ...PLACE, channel: hexOf(9, 32) };
-  model.follow(elsewhere, undefined);
+  model.follow(elsewhere);
   assert.equal(model.repositories(elsewhere), undefined);
   assert.equal(model.repositories({ ...PLACE, bot: hexOf(9, 32) }), undefined);
-  model.follow(on("web"), undefined);
+  model.follow(on("web"));
   assert.deepEqual(model.repositories(on("web")), several);
 });
 
 test("an answer of a folder that is itself a repository forgets the repositories listed before it", async (t) => {
   const { model, answered } = modelRig(t);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await answered(list(several));
   assert.deepEqual(model.repositories(PLACE), several);
   model.refresh();
   await answered(list());
-  await until(() => model.list.snapshot().value?.selected === undefined, "the newer answer");
+  await until(
+    () => model.all.of(PLACE.channel).snapshot().value?.selected === undefined,
+    "the newer answer",
+  );
   assert.equal(model.repositories(PLACE), undefined);
-  model.follow(on("web"), undefined);
+  model.follow(on("web"));
   assert.equal(model.repositories(on("web")), undefined);
+});
+
+test("the host's name of a channel and a bot is the last answer's, whatever place is asked next", async (t) => {
+  const forge = { name: "Forge", change: "merge request", sign: "!", issues: false };
+  const { model, answered } = modelRig(t);
+  assert.equal(model.hostName(PLACE), undefined, "nothing answered");
+  model.follow(PLACE, { reload: true });
+  await answered(list({ ...several, host: forge }));
+  assert.equal(model.hostName(PLACE), "Forge");
+  model.follow(on("web"));
+  assert.equal(model.hostName(on("web")), "Forge");
+  assert.equal(model.hostName({ ...PLACE, bot: hexOf(9, 32) }), undefined);
+  model.follow(PLACE, { reload: true });
+  // A repository of the folder that no module knows has no name of its own.
+  await answered(list({ ...several, host: null }));
+  await until(
+    () => model.all.of(PLACE.channel).snapshot().value?.host === null,
+    "the newer answer",
+  );
+  assert.equal(model.hostName(PLACE), null);
 });
 
 // MARK: the linked card
@@ -350,8 +377,8 @@ test("New issue opens the window about the repository, beside the hint of owner 
     github: createGithubModel(r.exchange),
   });
   t.after(opener.stop);
-  opener.open(on("api"), "o/api");
-  opener.open(on("web"), "o/web");
+  opener.open(on("api"), "o/api", "GitHub");
+  opener.open(on("web"), "o/web", "GitHub");
   await until(() => r.calls("openWindow").length === 2, "the windows asked");
   const content = (name: string) => ({
     content: {
@@ -360,6 +387,7 @@ test("New issue opens the window about the repository, beside the hint of owner 
       bot: BOT,
       about: { channel: PLACE.channel, repository: name },
       repository: `o/${name}`,
+      host: "GitHub",
     },
   });
   assert.deepEqual(r.calls("openWindow"), [content("api"), content("web")]);
@@ -375,16 +403,27 @@ test("the list is read again once an issue of the repository it shows is answere
     github: model,
   });
   t.after(opener.stop);
-  model.follow(PLACE, undefined, { reload: true });
+  model.follow(PLACE, { reload: true });
   await answered(list(several));
-  opener.open(on("api"), "o/api");
+  opener.open(on("api"), "o/api", "GitHub");
   await until(() => r.calls("openWindow").length === 1, "the window asked");
   const name = hexOf(0x61, 16);
   const re = { device: fromHex(MAC), name: fromHex(name) };
   r.deliver(
-    r.view(MAC, name, 2, PANELS, JSON.stringify({ text: "/issue", panel: "issue", open: true }), {
-      to: fromHex(BOT),
-    }),
+    r.view(
+      MAC,
+      name,
+      2,
+      PANELS,
+      // As the New issue window writes it: the channel it was asked from, which the answer is read back into.
+      JSON.stringify({
+        text: "/issue",
+        panel: "issue",
+        open: true,
+        about: { channel: PLACE.channel },
+      }),
+      { to: fromHex(BOT) },
+    ),
     r.view(BOT, hexOf(0xa1, 16), 5, PANELS, JSON.stringify({ markdown: "", panel: "issue" }), {
       re,
       files: [answerFile(0xb4, "issue.json")],
@@ -403,7 +442,6 @@ test("the form's requests name the repository, and Create measures the text with
       exchange: r.exchange,
       place,
       person: () => undefined,
-      githubPanel: () => true,
     });
   r.profile(SERVED);
   make(on("api"));

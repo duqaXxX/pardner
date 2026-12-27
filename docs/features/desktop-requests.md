@@ -116,7 +116,7 @@ The functions of this page:
 
 - The `Sessions` entry above the channels in the sidebar shows the number of sessions waiting for you and opens the
   board in place of the channel's conversation, with no channel chosen. A second press leaves it open. A channel of
-  the sidebar, and `Go to #channel` in the panel, leave it.
+  the sidebar, `Repositories`, and `Go to #channel` in the panel, leave it.
 - The header says `Sessions` and, beside it, how many wait and run and in how many channels, or
   `Nothing waiting, nothing running`.
 - The groups are `Waiting for you`, `Running`, `To verify`, `To publish`, `Active` and `Done`, each only when it has a row; `Done` also shows while older history is left to read. A thread
@@ -238,6 +238,6 @@ The functions of this page:
   title is also whiter than the others. Setting a session `Done` marks what it holds read on this Mac. Taken back, it shows the dot
   only for a reply written while it was `Done`. A status picked while the link was down counts at
   once for this dot, in the sidebar, in a channel's list and in a thread's window.
-- A thread is read when the panel draws it, on the sessions board or in a channel, and again at each new reply
+- A thread is read when the panel draws it, on the sessions board, the `Repositories` page or a channel, and again at each new reply
   while it stays open. The row of the thread the panel draws shows no dot.
 - This Mac alone remembers what is read: it is not synced, and a mark is kept for 30 days.

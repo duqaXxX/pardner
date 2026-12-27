@@ -326,6 +326,7 @@ export function createWindows(options: {
             channel: content.channel,
             ...(content.thread !== undefined && { thread: content.thread }),
             panel: content.panel,
+            ...(content.bot !== undefined && { bot: content.bot }),
           }
         : undefined;
     const placeId = place === undefined ? undefined : placeKey(place);

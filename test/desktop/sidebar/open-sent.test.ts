@@ -134,7 +134,7 @@ test("a prompt settled as never run opens nothing", () => {
 
 test("a panel asked for that the column no longer draws does not hold the thread back", () => {
   const s = system();
-  s.thread.show({ is: "github", channel: CHANNEL_ID });
+  s.thread.show({ is: "files", channel: CHANNEL_ID });
   s.opened.panel(false);
   s.opened.sending(CHANNEL_ID)(NAME);
   s.read();

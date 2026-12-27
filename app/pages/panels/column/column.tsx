@@ -1,6 +1,6 @@
 /**
  * The right column's content (P8 plan 4, "The side column"): the column's head, and under it the open thread or, in its place, the Files
- * or the GitHub panel. The thread stays mounted under them, so that its scroll and folds are kept; its body is then `inert`
+ * panel. The thread stays mounted under them, so that its scroll and folds are kept; its body is then `inert`
  * (`thread/panel.tsx`), so that no key, pointer or Tab reaches a thread nobody sees. With a thread open its head is the column's, over a
  * panel too; with none, `head` is.
  */
@@ -16,6 +16,8 @@ export interface PanelAt {
   readonly channel: Hex;
   /** The open thread of the channel, whose bot the panel asks (`panelBot`). */
   readonly thread: string | undefined;
+  /** The viewer's card draws the open thread's composer. */
+  readonly composerAway?: boolean;
   /** The pairing's exchange, on which a panel makes its model. */
   readonly exchange: Exchange;
   /** Shows a file in the viewer's card. */
@@ -25,7 +27,6 @@ export interface PanelAt {
 /** What the column and the card are filled with: the shell's own, or a test page's stand-ins. A panel with no content has no button. */
 export interface SideSlots {
   files?(at: PanelAt): ReactNode;
-  github?(at: PanelAt): ReactNode;
   /** GitHub's card while one is up: it stands beside the window, which is `inert` under it and read by no one. The viewer's wins over it. */
   card?: ReactNode;
 }

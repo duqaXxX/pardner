@@ -27,7 +27,7 @@ import { hearPrefs, prefsWriter } from "../shared/prefs.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { sidebarSource } from "../shared/reading/sidebar-source.ts";
 import { startReading } from "../shared/reading/store.ts";
-import { held, heldValue } from "../shared/store.ts";
+import { held, heldValue, unheard } from "../shared/store.ts";
 import { followPrefs } from "../shared/theme.ts";
 import { createOpenSent } from "../shell/open-sent.ts";
 import { followAppLink, type LinkState } from "../shell/state.ts";
@@ -92,7 +92,7 @@ export function startPhone(pageHost: HostOf<"phone">) {
     reading,
     thread: {
       // Every way off a channel is a change of the screen, which ends the wait.
-      subscribe: () => () => {},
+      subscribe: unheard,
       choose({ channel, root }) {
         go((now) => {
           const view = composing(now);

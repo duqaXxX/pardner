@@ -95,7 +95,6 @@ export function useAgentModel(
       reading,
       link,
       gate,
-      githubPanel: () => false,
       deletes: "at-close",
     });
     const model = createAgentModel({ content, exchange, reading, link });
@@ -219,7 +218,7 @@ export function AgentTitle({
   const unread = useReplyUnread(reading, agents, content.about);
   const back = useRef<HTMLButtonElement>(null);
   // The keys are the view's as it opens, and again at each agent it reaches (a title of its own for each). They stay where they are as
-  // the head shows the title again after Files or GitHub, which runs this effect anew (`<Activity>`).
+  // the head shows the title again after Files, which runs this effect anew (`<Activity>`).
   const taken = useRef(false);
   useLayoutEffect(() => {
     if (taken.current) return;

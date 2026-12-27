@@ -14,7 +14,6 @@ export const composerHandlers = (drafts: Drafts, setups: Setups, starts: Starts)
     dismiss: (from, argument) => drafts.dismiss(from, argument),
     settled: (from, argument) => drafts.settled(from, argument),
     closeUpdate: (from, argument) => drafts.closeUpdate(from, argument),
-    moveDraft: (from, argument) => drafts.move(from, argument),
     tickDraft: (from, argument) => drafts.tick(from, argument),
     addressDraft: (from, argument) => drafts.address(from, argument),
     askSetup: (from, argument) => setups.ask(from, argument),

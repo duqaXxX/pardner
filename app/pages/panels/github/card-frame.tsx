@@ -1,5 +1,5 @@
 /**
- * The card of the GitHub panel over the main window, a commit's or an
+ * The card of the repository view over the main window, a commit's or an
  * item's: the viewer's scrim, card, arrows and bar, with a title row, a body that starts at its top for each entry, and the card's keys.
  * The window under it is `inert`. A click on the scrim does nothing.
  */
@@ -12,10 +12,10 @@ import { CardArrows, useCardKeys } from "../viewer/card-keys.tsx";
 import "../viewer/viewer.css";
 import "./card-frame.css";
 
-/** `Open on GitHub`, which asks before it opens; the address is in no attribute of the page. */
-function OpenOnGithub({ url }: { url: string }) {
+/** The button to the entry's page, which asks before it opens; the address is in no attribute of the page. */
+function OpenPage({ url, words }: { url: string; words: string }) {
   const ask = useAskToOpen();
-  return <Button onClick={() => ask(url)}>Open on GitHub</Button>;
+  return <Button onClick={() => ask(url)}>{words}</Button>;
 }
 
 /** A card over the window: its scrim, header, close button, arrows, keys and the content it is given. */
@@ -25,6 +25,7 @@ export function CardFrame({
   line,
   entry,
   link,
+  linkWords,
   read,
   position,
   onClose,
@@ -32,7 +33,8 @@ export function CardFrame({
   next,
   children,
 }: {
-  noun: "commit" | "issue" | "pull request";
+  /** What the entry is: `commit`, `issue` or the host's word for a change request. */
+  noun: string;
   title: ReactNode;
   /** What stands under the title. */
   line: ReactNode;
@@ -40,6 +42,8 @@ export function CardFrame({
   entry: string;
   /** The entry's page, an `https` address; none draws no button. */
   link: string | undefined;
+  /** The words of that button; a commit's page is built on github.com alone. */
+  linkWords: string;
   /** When the list the entry was copied from was read, in words. */
   read?: string | undefined;
   /** `3 of 30`; none for an entry of no list. */
@@ -92,7 +96,7 @@ export function CardFrame({
             <CardArrows noun={noun} previous={previous} next={next} />
           </div>
           <footer className="pd-viewer-bar">
-            {link !== undefined && <OpenOnGithub url={link} />}
+            {link !== undefined && <OpenPage url={link} words={linkWords} />}
             {read !== undefined && <span className="pd-github-card-read pd-one-line">{read}</span>}
             {position !== undefined && <span className="pd-github-card-position">{position}</span>}
           </footer>
