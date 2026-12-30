@@ -78,10 +78,10 @@ export const bound = (
   bind: { folder, state, ...(applied !== undefined && { applied }) },
 });
 /** The bot's confirmation of a word that sets a value. */
-export const took = (model = "default", effort = "default", mode = "normal", advisor?: string) => ({
+export const took = (model = "default", effort = "default", mode = "normal") => ({
   say: "notice",
   markdown: "New threads start with that.",
-  defaults: { model, effort, mode, ...(advisor !== undefined && { advisor }) },
+  defaults: { model, effort, mode },
 });
 export const refusal = (markdown: string) => ({ say: "notice", markdown });
 
@@ -93,7 +93,7 @@ export interface WorldOptions {
   folders?: string[];
   /** A `/bind` the bot answered before the window opened: folder, state, `applied`. */
   bound?: [string, string, boolean | undefined];
-  defaults?: typeof KNOWN & { advisor?: string };
+  defaults?: typeof KNOWN;
   /** The folder of a later state that says the bot removed it (`/unbind`). */
   removed?: string;
   mode?: SetupTarget["mode"];

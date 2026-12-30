@@ -46,6 +46,7 @@ import {
   visibleCodePoints,
   word,
 } from "./shape.ts";
+import { isAnswerWord } from "./word-rules.ts";
 
 /** What a thread asks of the owner: a request waits for an answer, or a reply is not read once the turn is over (`attentionOf`, the board's own rules). */
 const attention = word("waiting", "unread");
@@ -232,16 +233,15 @@ const textMessage = {
   images: maybe(imageList),
 };
 /**
- * What a new thread starts with, chosen in its window (new thread window design, section 4): the five values of a channel's defaults, in
+ * What a new thread starts with, chosen in its window (new thread window design, section 4): the four values of a channel's defaults, in
  * the wire shape of kind 8 (`SessionChoice`): plan with bypass is mode `bypass` with `plan: true`, and `plan` is `true` beside `bypass` alone.
- * The three texts are counted in code points and refuse the hidden ones, as the bot's reader of a start does (`defaultsOf`).
+ * The two texts are counted in code points and refuse the hidden ones, as the bot's reader of a start does (`defaultsOf`).
  */
 const startFields = object({
   model: visibleCodePoints(128, 1),
   effort: visibleCodePoints(32, 1),
   mode: word(...MODES),
   plan: maybe(flag),
-  advisor: maybe(visibleCodePoints(128, 1)),
 });
 export type StartChoice = Of<typeof startFields>;
 const startChoice: Shape<StartChoice> = {
@@ -1785,11 +1785,10 @@ const SETUP: readonly Channel[] = names(
 const LINE = "[^\\p{Cc}\\u2028\\u2029]";
 /**
  * The words of a set-up, each the whole of a one line prompt: the folder, and what
- * new threads start with, with the lengths the contract gives a model and an effort. `/advisor` takes a model as
- * `/model` does, or `off`.
+ * new threads start with, with the lengths the contract gives a model and an effort.
  */
 const SETUP_WORD = new RegExp(
-  `^/(?:bind [^\\s\\p{Cc}]${LINE}{0,4095}|model [^\\s\\p{Cc}]${LINE}{0,127}|effort [^\\s\\p{Cc}]${LINE}{0,63}|advisor [^\\s\\p{Cc}]${LINE}{0,127}|(?:plan|bypass) (?:on|off))$`,
+  `^/(?:bind [^\\s\\p{Cc}]${LINE}{0,4095}|model [^\\s\\p{Cc}]${LINE}{0,127}|effort [^\\s\\p{Cc}]${LINE}{0,63}|(?:plan|bypass) (?:on|off))$`,
   "u",
 );
 
@@ -1849,14 +1848,20 @@ const messageOf = (argument: unknown): Record<string, unknown> =>
   (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
 
 /**
- * Whether `m` is the whole of a request of the panel `panel`: the prompt `/<panel>` with that panel and `open`, no thread, no
- * `control`, no start, no attachment and no panel field but `fields`. A daemon word in any other text (`/bypass on`, `/bind`,
- * `!ls`) would run with no confirmation.
+ * Whether `m` is the whole of a request of the panel `panel`: the prompt `/<panel>` (or a text `takes` answers for) with that panel
+ * and `open`, no thread, no `control`, no start, no attachment and no panel field but `fields`. A daemon word in any other text
+ * (`/bypass on`, `/bind`, `!ls`) would run with no confirmation.
  */
-function isPanelRequest(m: Record<string, unknown>, panel: string, fields: string[]): boolean {
+function isPanelRequest(
+  m: Record<string, unknown>,
+  panel: string,
+  fields: string[],
+  takes: (text: string) => boolean = (text) => text === `/${panel}`,
+): boolean {
   return (
     m.is === "prompt" &&
-    m.text === `/${panel}` &&
+    typeof m.text === "string" &&
+    takes(m.text) &&
     m.panel === panel &&
     m.open === true &&
     !m.control &&
@@ -1891,16 +1896,18 @@ const marksPanel = (argument: unknown): boolean =>
   namesPanel(argument) || messageOf(argument).open !== undefined;
 
 /**
- * Whether the phone's page may send `argument` by `request`: it draws no panel but an agent's view (#617), whose request goes by
- * `channels:send`, whole. A composer's send, which takes the same message, asks none.
+ * Whether the phone's page may send `argument` by `request`: it draws no panel but an agent's view (#617) and the card of a word's
+ * answer, whose requests go by `channels:send`, whole. A composer's send, which takes the same message, asks none.
  */
 function mayFromPhone(request: Channel, argument: unknown): boolean {
   if (request === "window:open") return setupAsked(argument) !== undefined;
   if (request !== "channels:send" && request !== "composer:send") return true;
   if (!marksPanel(argument)) return true;
   const m = messageOf(argument);
+  if (request !== "channels:send") return false;
   return (
-    request === "channels:send" && m.run !== undefined && isPanelRequest(m, "agent", AGENT_FIELDS)
+    (m.run !== undefined && isPanelRequest(m, "agent", AGENT_FIELDS)) ||
+    isPanelRequest(m, "word", [], isAnswerWord)
   );
 }
 

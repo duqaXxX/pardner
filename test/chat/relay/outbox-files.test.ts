@@ -270,6 +270,7 @@ for (const [panel, lost, refused, file = `${panel}.json`] of [
   ["update", texts.UPDATE_ANSWER_LOST, texts.UPDATE_ANSWER_REFUSED],
   ["usage", texts.USAGE_ANSWER_LOST, texts.USAGE_ANSWER_REFUSED],
   ["agent", texts.AGENT_ANSWER_LOST, texts.AGENT_ANSWER_REFUSED],
+  ["word", texts.WORD_ANSWER_LOST, texts.WORD_ANSWER_REFUSED, "word.md"],
 ] as const) {
   const answer = JSON.stringify({ markdown: "", panel });
   test(

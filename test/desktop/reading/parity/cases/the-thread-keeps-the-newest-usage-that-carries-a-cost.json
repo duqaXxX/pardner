@@ -63,7 +63,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"footer\",\"markdown\":\"1m\",\"usage\":{\"at\":2000,\"cost\":1.5,\"session\":{\"percent\":5,\"resetsAt\":null}},\"session\":\"first line\"}"
+          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"turn-end\",\"markdown\":\"1m\",\"usage\":{\"at\":2000,\"cost\":1.5,\"session\":{\"percent\":5,\"resetsAt\":null}},\"session\":\"first line\"}"
         }
       ]
     },
@@ -85,7 +85,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"footer\",\"markdown\":\"1m\",\"usage\":{\"at\":1000,\"cost\":9.9,\"session\":{\"percent\":5,\"resetsAt\":null}}}"
+          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"turn-end\",\"markdown\":\"1m\",\"usage\":{\"at\":1000,\"cost\":9.9,\"session\":{\"percent\":5,\"resetsAt\":null}}}"
         }
       ]
     },
@@ -107,7 +107,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"footer\",\"markdown\":\"1m\",\"usage\":{\"at\":3000,\"session\":{\"percent\":5,\"resetsAt\":null}}}"
+          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"turn-end\",\"markdown\":\"1m\",\"usage\":{\"at\":3000,\"session\":{\"percent\":5,\"resetsAt\":null}}}"
         }
       ]
     },
@@ -129,7 +129,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"footer\",\"markdown\":\"1m\",\"usage\":{\"at\":3000,\"cost\":2.5,\"session\":{\"percent\":5,\"resetsAt\":null}},\"session\":\"second line\"}"
+          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"turn-end\",\"markdown\":\"1m\",\"usage\":{\"at\":3000,\"cost\":2.5,\"session\":{\"percent\":5,\"resetsAt\":null}},\"session\":\"second line\"}"
         }
       ]
     }

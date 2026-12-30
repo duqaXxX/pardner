@@ -65,7 +65,6 @@ export type GitState = readonly [
 /** Which of the turn-end message's values a field is, for a provider that marks each in its own way. */
 export type TurnEndKey =
   | "model"
-  | "advisor"
   | "effort"
   | "branch"
   | "changes"
@@ -590,9 +589,6 @@ export function turnEndFields(data: TurnEndFields, now: number): TurnEndField[] 
   const fields: TurnEndField[] = [];
   if (data.model) {
     fields.push({ key: "model", label: "Model", value: data.model });
-  }
-  if (data.advisor) {
-    fields.push({ key: "advisor", label: "Advisor", value: data.advisor });
   }
   if (data.effort) {
     fields.push({

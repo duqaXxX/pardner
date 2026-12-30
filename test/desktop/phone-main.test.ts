@@ -137,7 +137,7 @@ const AGENT = {
   about: { channel: ID, thread: "a".repeat(96) },
 };
 
-test("of the panels, the phone's page asks the agent's alone, and no send of it carries another's fields", () => {
+test("of the panels, the phone's page asks the agent's and a word's answer, and no send of it carries another's fields", () => {
   const prompt = (more: object) => ({ is: "prompt", channel: ID, bot: ID, text: "do", ...more });
   const sent = (more: object) =>
     senderMayCall("phone", null, "channels:send", {
@@ -154,6 +154,40 @@ test("of the panels, the phone's page asks the agent's alone, and no send of it 
   assert.equal(sent({ ...AGENT, have: "h1" }), true);
   assert.equal(sent({ ...AGENT, about: undefined }), true);
   assert.equal(composed(AGENT), false, "a composer asks no panel");
+  const word = (text: string, more: object = {}) => ({
+    text,
+    panel: "word",
+    open: true,
+    about: { channel: ID },
+    ...more,
+  });
+  for (const text of ["/status", "/help", "/help stop", "/guide", "/memory", "/skills", "/pardner"])
+    assert.equal(sent(word(text)), true, text);
+  assert.equal(sent(word("  /Status")), true, "read as the bot reads it");
+  assert.equal(sent(word("/status", { about: { channel: ID, thread: "a".repeat(96) } })), true);
+  assert.equal(composed(word("/status")), false, "a composer's send asks no panel");
+  // No word that changes anything, and nothing beside the word.
+  for (const text of [
+    "/bypass on",
+    "/pardner update",
+    "/pardner restart",
+    "/stop",
+    "/status now",
+    "!ls",
+    "hello",
+    "/word",
+  ])
+    assert.equal(sent(word(text)), false, text);
+  for (const [what, more] of [
+    ["in a thread", { thread: REF }],
+    ["as a control word", { control: true }],
+    ["with another panel's field", { title: "t" }],
+    ["with an agent's field", { run: "session/agent" }],
+    ["with a file", { files: [{ type: "a/b", bytes: new Uint8Array(1) }] }],
+    ["without open", { open: undefined }],
+    ["as another panel", { panel: "files" }],
+  ] as const)
+    assert.equal(sent(word("/status", more)), false, what);
   const panels: [what: string, more: object][] = [
     ["no run", { ...AGENT, run: undefined }],
     ["files", { text: "/files", panel: "files", open: true, about: { channel: ID } }],

@@ -163,30 +163,23 @@ test("set session bypass and effort round trip", () => {
   );
 });
 
-test("a thread's advisor round trips, is written only when set, and is dropped by setting none (#420)", () => {
+test("a state.json of an older bot that carries an advisor is read, the field ignored and not written back (#601)", () => {
   const dir = scratch();
   const path = join(dir, "state.json");
+  const project = join(dir, "project");
+  const thread = { directory: project, session_id: SESSION, effort: "full", advisor: "opus" };
+  const channel = {
+    directory: project,
+    defaults: { ...PLAN_DEFAULTS, advisor: "opus" },
+    threads: { [THREAD]: thread },
+  };
+  writeFileSync(path, JSON.stringify({ version: 3, ...MODULES, channels: { [CHANNEL]: channel } }));
   const store = new StateStore(path, { modules: MODULES });
-  store.bind(CHANNEL, join(dir, "project"));
-  store.openThread(CHANNEL, THREAD);
-  assert.ok(!("advisor" in (read(path).channels[CHANNEL]?.threads[THREAD] ?? {})), "never chosen");
-  store.setAdvisor(CHANNEL, THREAD, "opus");
-  assert.equal(read(path).channels[CHANNEL]?.threads[THREAD]?.advisor, "opus");
-  assert.equal(new StateStore(path, { modules: MODULES }).thread(CHANNEL, THREAD)?.advisor, "opus");
-  store.setAdvisor(CHANNEL, THREAD, null);
-  assert.ok(!("advisor" in (read(path).channels[CHANNEL]?.threads[THREAD] ?? {})), "off: no key");
-  assert.equal(new StateStore(path, { modules: MODULES }).thread(CHANNEL, THREAD)?.advisor, null);
-  store.setAdvisor(CHANNEL, "no-such-thread", "opus"); // a no-op for an unknown thread
-  assert.equal(store.thread(CHANNEL, "no-such-thread"), null);
-});
-
-test("a thread's advisor that is no text, or is empty, is read as none", () => {
-  for (const advisor of [3, true, null, [], {}, ""]) {
-    const dir = scratch();
-    const path = join(dir, "state.json");
-    writeThreadFile(path, dir, { directory: dir, session_id: null, advisor });
-    assert.equal(new StateStore(path, { modules: MODULES }).thread(CHANNEL, THREAD)?.advisor, null);
-  }
+  assert.deepEqual(store.channel(CHANNEL)?.defaults, PLAN_DEFAULTS);
+  assert.equal(store.thread(CHANNEL, THREAD)?.effort, "full", "the rest of the entry is read");
+  assert.equal("advisor" in (store.thread(CHANNEL, THREAD) ?? {}), false);
+  store.setEffort(CHANNEL, THREAD, null); // any write
+  assert.equal(readFileSync(path, "utf8").includes("advisor"), false);
 });
 
 test("set session bypass and effort are a no op for an unknown thread", () => {
@@ -338,22 +331,20 @@ test("a v3 file whose names are missing or not text cannot be read", () => {
   }
 });
 
-// A file written before the relay chat is refused, never converted, deleted or rewritten.
+// A file of another version is refused, never converted, deleted or rewritten.
 for (const [label, file] of [
   ["version 1", { version: 1, channels: { [CHANNEL]: { directory: "/a" } } }],
   ["version 2", { version: 2, channels: { [CHANNEL]: { directory: "/a" } } }],
   ["no version", { channels: { [CHANNEL]: { directory: "/a" } } }],
 ] as const) {
-  test(`a file with ${label} is refused, telling the owner to move it aside, and left as it is`, () => {
+  test(`a file with ${label} is refused as an unknown version, and left as it is`, () => {
     const path = join(scratch(), "state.json");
     writeFileSync(path, JSON.stringify(file));
     const before = readFileSync(path, "utf8");
     assert.throws(
       () => new StateStore(path, { modules: MODULES }),
       (error: unknown) =>
-        error instanceof StateError &&
-        error.message.includes("written by an older version (") &&
-        error.message.includes("move the file aside"),
+        error instanceof StateError && error.message.includes("has an unknown version"),
     );
     assert.equal(readFileSync(path, "utf8"), before);
   });
@@ -544,7 +535,7 @@ test("repair fields round trip and are ignored by code that predates them", () =
   store.openThread(CHANNEL, THREAD);
   store.replaceOpenReply(CHANNEL, THREAD, null, "msg-1");
   store.addRequest(CHANNEL, THREAD, "msg-2", "question");
-  store.addRequest(CHANNEL, THREAD, "msg-3", "setup");
+  store.addRequest(CHANNEL, THREAD, "msg-3", "shell");
   store.setStatusPending(CHANNEL, THREAD, "working");
 
   const reloaded = new StateStore(path, { modules: MODULES }).thread(CHANNEL, THREAD);
@@ -553,7 +544,7 @@ test("repair fields round trip and are ignored by code that predates them", () =
     threadState(join(dir, "project"), {
       openReplies: ["msg-1"],
       requests: ["msg-2", "msg-3"],
-      requestKinds: { "msg-2": "question", "msg-3": "setup" },
+      requestKinds: { "msg-2": "question", "msg-3": "shell" },
       status: "working",
     }),
   );
@@ -577,7 +568,7 @@ test("a request is stored with one word for its kind, and the word leaves with i
   for (const [ts, kind] of [
     ["ts-1", "question"],
     ["ts-2", "approval"],
-    ["ts-3", "setup"],
+    ["ts-3", "shell"],
     ["ts-4", "hold"],
   ] as const) {
     store.addRequest(CHANNEL, THREAD, ts, kind);
@@ -589,7 +580,7 @@ test("a request is stored with one word for its kind, and the word leaves with i
   assert.deepEqual(raw().request_kinds, {
     "ts-1": "question",
     "ts-2": "approval",
-    "ts-3": "setup",
+    "ts-3": "shell",
     "ts-4": "hold",
   });
   store.removeRequest(CHANNEL, THREAD, "ts-2");
@@ -598,26 +589,12 @@ test("a request is stored with one word for its kind, and the word leaves with i
   assert.deepEqual(raw().request_kinds, {});
 });
 
-test("a file from before the kinds loads its requests with no kind and keeps them", () => {
-  // Written by the daemon of 663fdf4 and before: `requests` alone. No kind is read as one the
-  // repair deletes, and an unknown word or a kind for an id not in `requests` is dropped.
+test("a kind is read only as a known word for a request in the list", () => {
   const dir = scratch();
-  const path = join(dir, "state.json");
-  writeThreadFile(path, dir, {
-    directory: dir,
-    session_id: null,
-    requests: ["old-1", "old-2"],
-  });
-  const store = new StateStore(path, { modules: MODULES });
-  assert.deepEqual(mustThread(store).requests, ["old-1", "old-2"]);
-  assert.deepEqual(mustThread(store).requestKinds, {});
-  store.addRequest(CHANNEL, THREAD, "new-1", "approval");
-  assert.deepEqual(mustThread(store).requestKinds, { "new-1": "approval" });
-
   const odd = parseThread({
     directory: dir,
-    requests: ["a", "b"],
-    request_kinds: { a: "question", b: "poll", c: "hold" },
+    requests: ["a", "b", "s"],
+    request_kinds: { a: "question", b: "poll", c: "hold", s: "setup" },
   });
   assert.deepEqual(odd.requestKinds, { a: "question" });
 });
@@ -832,56 +809,21 @@ test("a file without the ended key loads with none", () => {
   assert.equal(mustThread(new StateStore(path, { modules: MODULES })).ended, null);
 });
 
-test("a copy's source round trips, is written only when set, and a broken one reads as none", () => {
+test("a state.json of an older bot that carries a copy's source is read, the key ignored and not written back", () => {
   const dir = scratch();
   const path = join(dir, "state.json");
+  const fork = { session_id: "orig-1", at: "2026-10-28T21:09:12.578Z", ran: false, named: false };
+  writeThreadFile(path, dir, {
+    directory: dir,
+    session_id: SESSION,
+    effort: "full",
+    fork_of: fork,
+  });
   const store = new StateStore(path, { modules: MODULES });
-  store.bind(CHANNEL, join(dir, "project"));
-  store.openThread(CHANNEL, THREAD);
+  assert.equal(mustThread(store).effort, "full", "the rest of the entry is read");
+  assert.equal("forkOf" in mustThread(store), false);
+  store.setEffort(CHANNEL, THREAD, null); // any write
   assert.equal("fork_of" in written(path), false);
-  const source = { session: "orig-1", at: "2026-10-28T21:09:12.578Z" };
-  store.setForkOf(CHANNEL, THREAD, source);
-  assert.deepEqual(written(path).fork_of, { session_id: "orig-1", at: source.at });
-  assert.deepEqual(mustThread(new StateStore(path, { modules: MODULES })).forkOf, source);
-  store.setForkOf(CHANNEL, "thread-unknown", source); // unknown: a no-op
-  assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
-  const broken = join(dir, "broken.json");
-  writeThreadFile(broken, dir, { directory: dir, session_id: SESSION, fork_of: { at: source.at } });
-  assert.equal(mustThread(new StateStore(broken, { modules: MODULES })).forkOf, null);
-});
-
-test("a bare copy's flags are written only while false, and absent means true", () => {
-  const dir = scratch();
-  const path = join(dir, "state.json");
-  const store = new StateStore(path, { modules: MODULES });
-  store.bind(CHANNEL, join(dir, "project"));
-  store.openThread(CHANNEL, THREAD);
-  const source = { session: "orig-1", at: "2026-11-07T10:00:00.000Z" };
-  store.setForkOf(CHANNEL, THREAD, source);
-  assert.deepEqual(written(path).fork_of, { session_id: "orig-1", at: source.at });
-  store.setForkOf(CHANNEL, THREAD, source, true);
-  assert.deepEqual(written(path).fork_of, {
-    session_id: "orig-1",
-    at: source.at,
-    ran: false,
-    named: false,
-  });
-  const bare = mustThread(new StateStore(path, { modules: MODULES }));
-  assert.equal(bare.forkRan, false);
-  assert.equal(bare.forkNamed, false);
-  store.markForkRan(CHANNEL, THREAD);
-  assert.deepEqual(written(path).fork_of, {
-    session_id: "orig-1",
-    at: source.at,
-    named: false,
-  });
-  store.markForkNamed(CHANNEL, THREAD);
-  assert.deepEqual(written(path).fork_of, { session_id: "orig-1", at: source.at });
-  const whole = mustThread(new StateStore(path, { modules: MODULES }));
-  assert.equal(whole.forkRan, true);
-  assert.equal(whole.forkNamed, true);
-  store.markForkRan(CHANNEL, "thread-unknown"); // unknown: a no-op
-  assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
 });
 
 test("the root's prompt round trips, and a file without it reads as none", () => {
@@ -1364,30 +1306,20 @@ test("a restart notice that could not be written is not kept in memory", () => {
   assert.equal(store.restartNotice, null);
 });
 
-test("a waiting cut round trips, is written only when set, and a broken one reads as none", () => {
+test("a state.json of an older bot that carries a rewind's waiting cut is read, the key ignored and not written back", () => {
   const dir = scratch();
   const path = join(dir, "state.json");
-  const store = new StateStore(path, { modules: MODULES });
-  store.bind(CHANNEL, join(dir, "project"));
-  store.openThread(CHANNEL, THREAD);
-  assert.equal("pending_cut" in written(path), false);
-  store.setPendingCut(CHANNEL, THREAD, { at: "prompt-1", token: "entry-9" });
-  assert.deepEqual(written(path).pending_cut, { at: "prompt-1", token: "entry-9" });
-  assert.deepEqual(mustThread(new StateStore(path, { modules: MODULES })).pendingCut, {
-    at: "prompt-1",
-    token: "entry-9",
-  });
-  store.setPendingCut(CHANNEL, THREAD, null);
-  assert.equal("pending_cut" in written(path), false);
-  store.setPendingCut(CHANNEL, "thread-unknown", { at: "p", token: null }); // unknown: a no-op
-  assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
-  const broken = join(dir, "broken.json");
-  writeThreadFile(broken, dir, {
+  writeThreadFile(path, dir, {
     directory: dir,
     session_id: SESSION,
-    pending_cut: { token: null },
+    effort: "full",
+    pending_cut: { at: "prompt-1", token: "entry-9" },
   });
-  assert.equal(mustThread(new StateStore(broken, { modules: MODULES })).pendingCut, null);
+  const store = new StateStore(path, { modules: MODULES });
+  assert.equal(mustThread(store).effort, "full", "the rest of the entry is read");
+  assert.equal("pendingCut" in mustThread(store), false);
+  store.setEffort(CHANNEL, THREAD, null); // any write
+  assert.equal("pending_cut" in written(path), false);
 });
 
 test("the threads whose entries leave are told, by each of the ways", () => {
@@ -1436,11 +1368,10 @@ test("a register round trips, is written only when there is something, and leave
   assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
   store.setRegisters([[CHANNEL, THREAD, register]]);
   assert.equal(writes - before, 2, "what stays as it was is not written again");
-  // A rewind and a new session id keep the commits: they are still in git.
-  store.setPendingCut(CHANNEL, THREAD, { at: "prompt-1", token: null });
+  // A new session id keeps the commits: they are still in git.
   store.setSession(CHANNEL, THREAD, SESSION);
   assert.deepEqual(mustThread(new StateStore(path, { modules: MODULES })).register, register);
-  // A thread opened later, as a fork's is, starts with none.
+  // A thread opened later starts with none.
   store.openThread(CHANNEL, "thread-fork");
   assert.equal(store.thread(CHANNEL, "thread-fork")?.register, null);
   store.setRegisters([[CHANNEL, THREAD, { total: 0, itemsTotal: 0, repositories: [] }]]);
@@ -1528,29 +1459,6 @@ test("the terminals the owner allowed round trip, are written only when set, and
   assert.deepEqual(mustThread(new StateStore(old, { modules: MODULES })).terminalsAllowed, []);
 });
 
-test("a title published round trips, is written only once true, survives a new session, and old files load", () => {
-  const dir = scratch();
-  const path = join(dir, "state.json");
-  const store = new StateStore(path, { modules: MODULES });
-  store.bind(CHANNEL, join(dir, "project"));
-  store.openThread(CHANNEL, THREAD, SESSION);
-  assert.equal(mustThread(store).titlePublished, false);
-  assert.equal("title_published" in written(path), false);
-  store.markTitlePublished(CHANNEL, THREAD);
-  assert.equal(written(path).title_published, true);
-  assert.equal(mustThread(new StateStore(path, { modules: MODULES })).titlePublished, true);
-  store.setSession(CHANNEL, THREAD, "session-other");
-  assert.equal(mustThread(store).titlePublished, true, "the thread's title stays published");
-  store.markTitlePublished(CHANNEL, "thread-unknown"); // unknown: a no-op
-  assert.equal(store.thread(CHANNEL, "thread-unknown"), null);
-  const odd = join(dir, "odd.json");
-  writeThreadFile(odd, dir, { directory: dir, session_id: SESSION, title_published: "yes" });
-  assert.equal(mustThread(new StateStore(odd, { modules: MODULES })).titlePublished, false);
-  const old = join(dir, "old.json");
-  writeThreadFile(old, dir, { directory: dir, session_id: SESSION });
-  assert.equal(mustThread(new StateStore(old, { modules: MODULES })).titlePublished, false);
-});
-
 // A thread's start chosen with its first message (new thread settings window design, 5): kept until the session id is stored.
 test("a thread's start is written in the shape the channel's defaults have, read back, removed when its first session id is stored, and left alone by a write that changes nothing", () => {
   const dir = scratch();
@@ -1565,7 +1473,6 @@ test("a thread's start is written in the shape the channel's defaults have, read
     effort: "full",
     mode: "plan",
     bypass: true,
-    advisor: "small",
   } as const;
   store.setStart(CHANNEL, THREAD, plan);
   assert.deepEqual(written(path).start, plan);
@@ -1665,38 +1572,6 @@ test("a channel's defaults are kept by the file, as an additive key of the chann
     PLAN_DEFAULTS,
   );
   assert.equal(read(path).version, 3, "no version bump");
-});
-
-test("a channel's default advisor is kept by the file as a key of the defaults, and none writes no key (#420)", () => {
-  const path = join(scratch(), "state.json");
-  const store = new StateStore(path, { modules: MODULES });
-  store.bind(CHANNEL, "/work/app");
-  store.setDefaults(CHANNEL, { ...PLAN_DEFAULTS, advisor: "opus" });
-  assert.deepEqual(read(path).channels[CHANNEL]?.defaults, { ...PLAN_DEFAULTS, advisor: "opus" });
-  assert.deepEqual(new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults, {
-    ...PLAN_DEFAULTS,
-    advisor: "opus",
-  });
-  store.setDefaults(CHANNEL, PLAN_DEFAULTS);
-  assert.deepEqual(read(path).channels[CHANNEL]?.defaults, PLAN_DEFAULTS, "off writes no key");
-});
-
-test("a default advisor that is no text, or is empty, is read as none, the rest of the defaults kept", () => {
-  for (const advisor of [3, true, null, [], {}, ""]) {
-    const path = join(scratch(), "state.json");
-    writeFileSync(
-      path,
-      JSON.stringify({
-        version: 3,
-        ...MODULES,
-        channels: { [CHANNEL]: { directory: "/a", defaults: { ...PLAN_DEFAULTS, advisor } } },
-      }),
-    );
-    assert.deepEqual(
-      new StateStore(path, { modules: MODULES }).channel(CHANNEL)?.defaults,
-      PLAN_DEFAULTS,
-    );
-  }
 });
 
 test("plan with bypass after it is kept by the file as `bypass` beside the mode plan, which an older reader reads as plan", () => {

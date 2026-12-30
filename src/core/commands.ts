@@ -58,28 +58,6 @@ export interface Skills {
   readonly kind: "skills";
 }
 
-/** `/fork [prompt]`: a copy of the session in a new thread of the channel, as the terminal's `/fork`. */
-export interface Fork {
-  readonly kind: "fork";
-  /** What the copy starts on; empty when it waits for the owner's first message. */
-  readonly prompt: string;
-}
-
-/** `/diff`: the files the session changed in its repository, each with a control that shares its diff. */
-export interface Diff {
-  readonly kind: "diff";
-}
-
-/** `/rewind`: the session's prompts in a list, to go back to one: its code, its conversation or both. */
-export interface Rewind {
-  readonly kind: "rewind";
-}
-
-/** `/next`: the agent's suggested next prompt, offered to send. */
-export interface Next {
-  readonly kind: "next";
-}
-
 /** `/terminal`: the session moves to a terminal on the host, a running turn with it. */
 export interface Terminal {
   readonly kind: "terminal";
@@ -95,24 +73,6 @@ export interface Open {
   readonly kind: "open";
   /** A path, as typed; empty is answered with how the word is used. */
   readonly target: string;
-}
-
-export interface Tag {
-  readonly kind: "tag";
-  /** A name that satisfies `TAG_NAME`, as typed. */
-  readonly name: string;
-}
-
-export interface Untag {
-  readonly kind: "untag";
-}
-
-export interface Pin {
-  readonly kind: "pin";
-}
-
-export interface Unpin {
-  readonly kind: "unpin";
 }
 
 export interface Guide {
@@ -160,16 +120,8 @@ export type Word =
   | Memory
   | Skills
   | Terminal
-  | Fork
-  | Diff
-  | Rewind
-  | Next
   | Resume
   | Open
-  | Tag
-  | Untag
-  | Pin
-  | Unpin
   | Pardner
   | Shell
   | Invalid;
@@ -194,16 +146,8 @@ export const WORD = {
   memory: "memory",
   skills: "skills",
   terminal: "terminal",
-  fork: "fork",
-  diff: "diff",
-  rewind: "rewind",
-  next: "next",
   resume: "resume",
   open: "open",
-  tag: "tag",
-  untag: "untag",
-  pin: "pin",
-  unpin: "unpin",
   pardner: "pardner",
   // Typed `!command`: pardner types commands as the terminal does, and the terminal's `!` is its bash mode.
   shell: SHELL_PREFIX,
@@ -212,12 +156,6 @@ export const WORD = {
 // The most of a command's description `/help` shows on its line: the core's own choice since
 // `/help` listed the agent's commands, not a limit of any chat.
 export const DESCRIPTION_LIMIT = 100;
-
-/**
- * A thread's tag: 1 to 40 letters, digits, `.`, `_` or `-`, kept as typed. One rule for what
- * `/tag` accepts and for what a chat reads back as a tag.
- */
-const TAG_NAME = /^[\p{L}\p{N}._-]{1,40}$/u;
 
 /** A mistyped `word` (typed in any case, as `parseCommand` reads it), with the rule it broke. */
 function invalid(word: string, rule: string | null = texts.RULE_NO_ARGUMENT): Invalid {
@@ -240,11 +178,10 @@ export function commandWord(body: string): string {
 /** The setting of a session that the agent's command `word`, in lower case, names; null for any other word. */
 export function settingWord(
   word: string,
-  words: Pick<AgentWords, "model" | "effort" | "advisor">,
-): "model" | "effort" | "advisor" | null {
+  words: Pick<AgentWords, "model" | "effort">,
+): "model" | "effort" | null {
   if (word === words.model) return "model";
-  if (word === words.effort) return "effort";
-  return word === words.advisor ? "advisor" : null;
+  return word === words.effort ? "effort" : null;
 }
 
 /**
@@ -318,31 +255,10 @@ export function parseCommand(text: string, bare: string = text): Command | null 
     case "terminal":
       if (rest === "") return { kind: "terminal" };
       break;
-    case "fork":
-      return { kind: "fork", prompt: rest };
-    case "diff":
-      // The terminal's `/diff` takes no argument; anything after the word is a mistake.
-      return rest === "" ? { kind: "diff" } : invalid(word);
-    case "rewind":
-      // The terminal's `/rewind` takes no argument either.
-      return rest === "" ? { kind: "rewind" } : invalid(word);
-    case "next":
-      return rest === "" ? { kind: "next" } : invalid(word);
     case "resume":
       return { kind: "resume", target: named };
     case "open":
       return { kind: "open", target: named };
-    case "tag":
-      // Alone, or with a name the rule refuses, it is mistyped: the help shows how it is written.
-      return TAG_NAME.test(named) ? { kind: "tag", name: named } : invalid(word, texts.RULE_TAG);
-    case "untag":
-      // A thread has one tag, so `/untag devops` means `/untag`: what follows the word says
-      // nothing more, and a word the owner typed must not reach the agent as a prompt.
-      return { kind: "untag" };
-    case "pin":
-      return rest === "" ? { kind: "pin" } : invalid(word);
-    case "unpin":
-      return rest === "" ? { kind: "unpin" } : invalid(word);
     case "pardner":
       switch (named.toLowerCase()) {
         case "":
@@ -371,7 +287,7 @@ export function bareArgument(bare: string, word: string): string | null {
 }
 
 /**
- * The own help line of `word` (`/tag <name> ...`), the one `/help` lists for it; null for a word
+ * The own help line of `word` (`/open <path> ...`), the one `/help` lists for it; null for a word
  * with none. `folderTrust` picks the `/bind` line as `helpText` does.
  */
 export function wordHelpLine(word: string, names: texts.Names, folderTrust = true): string | null {

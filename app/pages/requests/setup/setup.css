@@ -137,15 +137,6 @@
   color: var(--color-muted);
 }
 
-/* Under the advisor's picker, across the whole grid. */
-.pd-setup-hint {
-  grid-column: 1 / -1;
-  margin-top: -8px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--color-muted);
-}
-
 .pd-setup-pickers select {
   grid-column: 2;
 }

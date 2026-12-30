@@ -1,11 +1,10 @@
 /**
  * The words that set what a channel's next thread starts with, typed at the top of the channel:
- * the agent's own `/model`, `/effort` and `/advisor`, and `/bypass-permissions` and `/plan`. Each is answered by one
+ * the agent's own `/model` and `/effort`, and `/bypass-permissions` and `/plan`. Each is answered by one
  * notice carrying the defaults as stored; a refusal carries none. A word with no value answers the
  * defaults as they are. A value is checked against the newest model list the daemon's run knows;
  * while there is none, a model is accepted as typed and an effort is checked against the agent's
- * own levels. An advisor is checked as a model is, minus the list's default entry, after the word
- * `off`, which no list is looked up for.
+ * own levels.
  */
 import type { AgentBackend } from "../../agent/seam.ts";
 import type { MessageId, ThreadSettings } from "../../chat/seam.ts";
@@ -16,7 +15,6 @@ import {
   type Passthrough,
   settingWord,
 } from "../commands.ts";
-import { settingName } from "../models.ts";
 import { type Choice, DEFAULT, DEFAULT_CHOICE, effortLevels, modelEntry } from "../setup.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
@@ -24,8 +22,8 @@ import type { DefaultsFlow } from "./contract.ts";
 import type { FlowDeps, Talk } from "./talk.ts";
 
 /**
- * A passthrough that names the agent's model, effort or advisor command, when the agent offers
- * what it sets (a model list, effort levels, an advisor), or null for any other. `bare` is the
+ * A passthrough that names the agent's model or effort command, when the agent offers what it
+ * sets (a model list, effort levels), or null for any other. `bare` is the
  * message with its inline code marks removed, where the value is read.
  */
 export function defaultsWord(
@@ -33,7 +31,7 @@ export function defaultsWord(
   agent: Pick<AgentBackend, "capabilities" | "words">,
   bare: string,
 ): {
-  readonly kind: "model" | "effort" | "advisor";
+  readonly kind: "model" | "effort";
   readonly word: string;
   readonly argument: string;
 } | null {
@@ -44,7 +42,6 @@ export function defaultsWord(
   const offered = {
     model: capabilities.models,
     effort: capabilities.effortLevels.length > 0,
-    advisor: capabilities.advisor,
   };
   if (!offered[kind]) return null;
   const argument = bareArgument(bare, typed) ?? command.text.slice(typed.length + 1);
@@ -71,46 +68,19 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
     return { ...current, model, effort: kept };
   }
 
-  /** `current` with its advisor set, or with none for `undefined`: an absent key is off. */
-  function withAdvisor(current: Choice, advisor: string | undefined): Choice {
-    const { advisor: _dropped, ...rest } = current;
-    return advisor === undefined ? rest : { ...rest, advisor };
-  }
-
-  /** The defaults with the model, effort or advisor word applied, or the sentence that refuses it. */
+  /** The defaults with the model or effort word applied, or the sentence that refuses it. */
   function valued(
     current: Choice,
-    kind: "model" | "effort" | "advisor",
+    kind: "model" | "effort",
     word: string,
     argument: string,
     kept: string,
     modelKnown = true,
   ): Choice | string {
-    if (/\s/.test(argument)) {
-      const hint = kind === "advisor" ? texts.DEFAULTS_ONE_VALUE_ADVISOR : texts.DEFAULTS_ONE_VALUE;
-      // The agent's own word, as the template's backticks hold it.
-      return fill(hint, { word });
-    }
+    // The agent's own word, as the template's backticks hold it.
+    if (/\s/.test(argument)) return fill(texts.DEFAULTS_ONE_VALUE, { word });
     const { models } = sessions;
     const typed = code(argument);
-    if (kind === "advisor") {
-      // A question in a thread: its state, nothing set.
-      if (argument === "") return current;
-      const listed = models.filter((model) => !model.isDefault);
-      const unknown = (): string => {
-        const known = [texts.ADVISOR_OFF, ...listed.map((model) => model.value)]
-          .map(inNotice)
-          .join(", ");
-        return fill(named(texts.DEFAULTS_UNKNOWN_ADVISOR, names), { advisor: typed, known, kept });
-      };
-      // Before the list: `off` is never refused as an unknown model, nor stored as a name, and
-      // `default` is no advisor (the list's default entry is no choice) however little is known.
-      if (same(argument, texts.ADVISOR_OFF)) return withAdvisor(current, undefined);
-      if (same(argument, DEFAULT)) return unknown();
-      if (models.length === 0) return withAdvisor(current, argument);
-      const entry = listed.find((model) => same(model.value, argument));
-      return entry === undefined ? unknown() : withAdvisor(current, entry.value);
-    }
     if (kind === "model") {
       if (same(argument, DEFAULT)) return withModel(current, DEFAULT);
       if (models.length === 0) return { ...current, model: argument };
@@ -158,55 +128,21 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
   const modeWord = (mode: Choice["mode"], bypassAfter: boolean): string =>
     mode === "plan" && bypassAfter ? texts.DEFAULTS_PLAN_THEN_BYPASS : mode;
 
-  /** The advisor by its display name when the list holds it, or `off`: the word that says none. */
-  const advisorName = (choice: Pick<Choice, "advisor">): string =>
-    choice.advisor === undefined
-      ? texts.ADVISOR_OFF
-      : inNotice(settingName(sessions.models, choice.advisor));
-
   /**
-   * The model by its display name when the list holds it, and the effort, the mode and, for an
-   * agent that has one, the advisor, as a line says them: `plain` is the line for an agent with no
-   * advisor, `advised` the one that names it. The advisor is named when one is set, and always
-   * when the word answered is the advisor's own (`asked`), so `/advisor off` shows what it did.
+   * `line` filled with the model by its display name when the list holds it, the effort and the
+   * mode.
    */
-  function summary(
-    choice: Pick<Choice, "model" | "effort" | "advisor">,
-    mode: string,
-    plain: string,
-    advised: string,
-    asked: boolean,
-  ): string {
+  function summary(choice: Pick<Choice, "model" | "effort">, mode: string, line: string): string {
     const model =
       choice.model === DEFAULT
         ? texts.DEFAULTS_MODEL_DEFAULT
         : (modelEntry(sessions.models, choice.model)?.displayName ?? choice.model);
-    return fill(
-      agent.capabilities.advisor && (asked || choice.advisor !== undefined) ? advised : plain,
-      {
-        model: inNotice(model),
-        effort: inNotice(choice.effort),
-        mode,
-        advisor: advisorName(choice),
-      },
-    );
+    return fill(line, { model: inNotice(model), effort: inNotice(choice.effort), mode });
   }
-  const channelSummary = (choice: Choice, asked: boolean) =>
-    summary(
-      choice,
-      modeWord(choice.mode, choice.bypass === true),
-      texts.DEFAULTS_SET,
-      texts.DEFAULTS_SET_ADVISOR,
-      asked,
-    );
-  const threadSummary = (settings: ThreadSettings, asked: boolean) =>
-    summary(
-      settings,
-      modeWord(settings.mode, settings.bypass),
-      texts.THREAD_SET,
-      texts.THREAD_SET_ADVISOR,
-      asked,
-    );
+  const channelSummary = (choice: Choice) =>
+    summary(choice, modeWord(choice.mode, choice.bypass === true), texts.DEFAULTS_SET);
+  const threadSummary = (settings: ThreadSettings) =>
+    summary(settings, modeWord(settings.mode, settings.bypass), texts.THREAD_SET);
 
   return {
     async set(channel, change, answers?: MessageId) {
@@ -215,8 +151,7 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
       const current = record.defaults ?? DEFAULT_CHOICE;
       // A word with no value asks: the answer is what the channel has now, and nothing is stored.
       if ("argument" in change && change.argument === "") {
-        const asked = change.kind === "advisor";
-        return talk.inChannel(channel, channelSummary(current, asked), answers, undefined, current);
+        return talk.inChannel(channel, channelSummary(current), answers, undefined, current);
       }
       const next =
         "on" in change
@@ -225,8 +160,7 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
       if (typeof next === "string") return talk.inChannel(channel, next, answers);
       state.setDefaults(channel, next);
       chat.botState?.channelChanged(channel, false); // the chat's bot state for the channel carries them (paged-history design 4.8)
-      const asked = change.kind === "advisor";
-      return talk.inChannel(channel, channelSummary(next, asked), answers, undefined, next);
+      return talk.inChannel(channel, channelSummary(next), answers, undefined, next);
     },
 
     async thread(ref, session, change, message) {
@@ -237,9 +171,9 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
       if (typeof done === "object") return talk.tell(ref, done.refused, { answers: message });
       if (done === "stopped") return talk.tell(ref, texts.THREAD_SET_STOPPED, { answers: message });
       if (done === "before-start") {
-        const { model, effort, advisor } = agent.words;
+        const { model, effort } = agent.words;
         // The owner types the product's prefix: the agent's own is for what reaches the agent.
-        const words = [model, effort, agent.capabilities.advisor ? advisor : null]
+        const words = [model, effort]
           .filter((word) => word !== null)
           .map((word) => `\`${COMMAND_PREFIX}${word}\``);
         const list =
@@ -251,20 +185,13 @@ export function defaultsFlow(deps: FlowDeps, talk: Talk): DefaultsFlow {
       await talk.acknowledge(ref, message);
       const settings = session.knownSettings();
       const now = session.settings();
-      const asked = change.kind === "advisor";
       const line =
         settings === undefined
-          ? fill(
-              agent.capabilities.advisor && (asked || now.advisor !== undefined)
-                ? texts.THREAD_SET_NO_MODEL_ADVISOR
-                : texts.THREAD_SET_NO_MODEL,
-              {
-                effort: inNotice(now.effort),
-                mode: modeWord(now.mode, now.bypass),
-                advisor: advisorName(now),
-              },
-            )
-          : threadSummary(settings, asked);
+          ? fill(texts.THREAD_SET_NO_MODEL, {
+              effort: inNotice(now.effort),
+              mode: modeWord(now.mode, now.bypass),
+            })
+          : threadSummary(settings);
       await talk.tell(ref, line, { settings, answers: message });
     },
   };

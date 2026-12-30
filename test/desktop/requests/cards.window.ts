@@ -34,6 +34,7 @@ import {
   sent,
   texts,
 } from "./page.ts";
+import { FILE } from "./rig.ts";
 
 let page: Page;
 before(async () => {
@@ -466,7 +467,7 @@ test("a command and its other fields are drawn in the order they are run, whatev
   await card(bash(RTL));
   assert.equal(await page.text(`${MONO} .pd-card-lines`), RTL);
   await drawnInOrder(page, `${MONO} .pd-card-lines`);
-  await card({ type: "permission", toolName: "Write", input: { file_path: RTL } });
+  await card({ type: "permission", toolName: "Write", input: { file_path: RTL }, subject: FILE });
   await drawnInOrder(page, MONO);
   await card({ type: "shell", command: RTL, folder: "/work" });
   await drawnInOrder(page, MONO);

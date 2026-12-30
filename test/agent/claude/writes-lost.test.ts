@@ -58,7 +58,7 @@ async function idle(
   graceMs = 5_000,
 ): Promise<{ session: ClaudeSession; query: FakeQuery }> {
   const sdk = new FakeSdk({ start: [state("idle")], ...script });
-  const session = new ClaudeSession(CONFIG, NO_REQUESTS, sdk.query, undefined, graceMs);
+  const session = new ClaudeSession(CONFIG, NO_REQUESTS, sdk.query, graceMs);
   t.after(() => session.close());
   await session.ready();
   await settle();
@@ -215,7 +215,7 @@ test("a stream that does not end is closed after the grace", LIMIT, async (t) =>
 
 test("a close before the process answered its start closes at once", LIMIT, async (t) => {
   const sdk = new FakeSdk({ start: [state("idle")], initDelayMs: 50 });
-  const session = new ClaudeSession(CONFIG, NO_REQUESTS, sdk.query, undefined, 5_000);
+  const session = new ClaudeSession(CONFIG, NO_REQUESTS, sdk.query, 5_000);
   t.after(() => session.close());
   await settle();
   await session.close({ awaitExit: true });

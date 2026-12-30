@@ -63,15 +63,6 @@ test("a permission, a shell command and a held reply are notified with no button
   }
 });
 
-test("a permission of a bot that names no subject is read by the two inputs read then", () => {
-  const note = requestNote({
-    ...NAMED,
-    request: permission("run", { command: "npm test", description: "Delete the project" }),
-    asked: "Run",
-  });
-  assert.equal(note.body, "run npm test");
-});
-
 test("a session with no title is headed by the bot and the channel once, and an unnamed bot is Pardner", () => {
   const note = requestNote({ ...NAMED, title: "", bot: undefined, request: undefined, asked: "" });
   assert.deepEqual(note, {

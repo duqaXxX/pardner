@@ -129,16 +129,17 @@ export class Holds {
    * Cancel the hold open in this thread, if any: the same outcome as the owner clicking Cancel
    * (`/stop`, a top-level `/stop` of its channel, a drain). One already answered but not yet
    * discarded is flagged `cancelled` instead: its asker sends nothing. With `gone` the pending is
-   * also marked `gone` (the thread's first message was deleted).
+   * also marked `gone` (the thread's first message was deleted). With `only`, that hold alone.
    */
   cancel(
     channelId: string,
     threadId: string,
-    options: { readonly gone?: boolean } = {},
+    options: { readonly gone?: boolean; readonly only?: string } = {},
   ): Pending | null {
     for (const [holdId, entry] of [...this.entries]) {
       const { pending } = entry;
       if (pending.channelId !== channelId || pending.threadId !== threadId) continue;
+      if (options.only !== undefined && holdId !== options.only) continue;
       if (options.gone === true) pending.gone = true;
       if (!pending.decided) {
         pending.decided = true;

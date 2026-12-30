@@ -20,12 +20,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import {
-  getSessionInfo,
-  getSessionMessages,
-  type query,
-  type SDKUserMessage,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type ClaudeStartOptions } from "../src/agent/claude/backend.ts";
 import { CAPABILITIES } from "../src/agent/claude/capabilities.ts";
 import {
@@ -35,8 +30,7 @@ import {
   projectsDir,
 } from "../src/agent/claude/listing.ts";
 import { recordPath } from "../src/agent/claude/record.ts";
-import { rewindStart } from "../src/agent/claude/rewind.ts";
-import { AsyncQueue, ClaudeSession } from "../src/agent/claude/session.ts";
+import { AsyncQueue, type ClaudeSession } from "../src/agent/claude/session.ts";
 import { TOOLS } from "../src/agent/claude/tools.ts";
 import { entriesOf } from "../src/agent/claude/touched.ts";
 import { Translator } from "../src/agent/claude/translate.ts";
@@ -45,7 +39,6 @@ import { NO_ANSWERS } from "../src/agent/claude/usage-probe.ts";
 import { structuredUsage } from "../src/agent/claude/usage-structured.ts";
 import type {
   AgentRecord,
-  AgentSession,
   DaemonActions,
   PermissionAnswer,
   PermissionRequest,
@@ -56,7 +49,7 @@ import type {
   RequestHandler,
   SessionEvent,
 } from "../src/agent/seam.ts";
-import { ResumeRefused, RewindRefused } from "../src/agent/seam.ts";
+import { ResumeRefused } from "../src/agent/seam.ts";
 import { Previews, resuming } from "../src/core/reply/previews.ts";
 import { gitState } from "../src/core/turn-end.ts";
 import { isRecord, records } from "../src/values.ts";
@@ -122,7 +115,6 @@ export const SCENES: Readonly<Record<string, readonly string[]>> = {
   "model and effort resume": ["P15", "P16"],
   "setup model resume": ["P18"],
   "model command after setModel": ["P27", "P28"],
-  "rename command": ["P46"],
   bypass: ["P9"],
   "working folder": ["P14"],
   replay: ["P19"],
@@ -134,10 +126,7 @@ export const SCENES: Readonly<Record<string, readonly string[]>> = {
   "background wake": ["P25"],
   "config folder listing": ["P29"],
   "terminal form": ["P30", "L4", "L5", "L8"],
-  "session tag": ["P31"],
   "generated title": ["P32"],
-  "fork source": ["P43"],
-  rewind: ["P44", "P45"],
   "prompt suggestion": ["P47"],
   "idle after a gap stop": ["P48"],
   "daemon tool": ["P49"],
@@ -153,7 +142,6 @@ export const SCENES: Readonly<Record<string, readonly string[]>> = {
   "subagent hand-back": ["P41"],
   "held message": ["L10"],
   "project commands": ["L11"],
-  "advisor off": ["P50"],
   "structured usage": ["P51"],
 };
 
@@ -938,66 +926,6 @@ async function modelCommandAfterSetModel(s: Stage): Promise<Seen> {
   }
 }
 
-/**
- * P46: a `/rename` sent under a uuid of its own, as the daemon sends it, to a live session that has
- * had no turn. A local command: Claude Code makes no model request for it, and its turn ends with
- * `command_lifecycle` records in the states `queued`, `started` and `completed` naming the uuid.
- */
-async function renameCommand(s: Stage): Promise<Seen> {
-  const input = new AsyncQueue<SDKUserMessage>();
-  const cwd = join(s.workdir, "rename-command");
-  await mkdir(cwd, { recursive: true });
-  const raw = s.query({ prompt: input, options: { cwd } });
-  const commandId = randomUUID();
-  const title = "probe title";
-  const states = new Set<string>();
-  let titled = false;
-  let quiet = false;
-  let late = false;
-  const timer = setTimeout(() => {
-    late = true;
-    raw.close();
-  }, TURN_LIMIT);
-  try {
-    await raw.initializationResult();
-    input.push({
-      type: "user",
-      message: { role: "user", content: `/rename ${title}` },
-      parent_tool_use_id: null,
-      uuid: commandId,
-    });
-    try {
-      for await (const record of raw) {
-        const seen: unknown = record;
-        if (!isRecord(seen)) continue;
-        if (seen.type === "system" && seen.subtype === "session_title_changed") {
-          titled ||= seen.title === title;
-        }
-        if (seen.type === "result") quiet = seen.subtype === "success" && seen.num_turns === 0;
-        if (seen.type !== "command_lifecycle" || seen.command_uuid !== commandId) continue;
-        if (typeof seen.state === "string") states.add(seen.state);
-        if (seen.state === "completed") break;
-      }
-    } catch (error) {
-      if (!late) throw error;
-    }
-    if (late) throw new ProbeTimeout("the command did not end in time");
-    const held =
-      ["queued", "started", "completed"].every((state) => states.has(state)) && titled && quiet;
-    return {
-      P46: observation(
-        true,
-        held,
-        held ? "" : `states ${[...states].join(", ")}; title ${titled}; no model turn ${quiet}`,
-      ),
-    };
-  } finally {
-    clearTimeout(timer);
-    input.end();
-    raw.close();
-  }
-}
-
 async function bypass(s: Stage): Promise<Seen> {
   const mode = CAPABILITIES.permissionModes;
   if (mode.bypass === null)
@@ -1424,50 +1352,6 @@ export async function configFolderListing(root: string): Promise<Seen> {
     const listed = found.some((entry) => entry.id === id);
     return {
       P29: observation(true, listed, listed ? "" : `${found.length} sessions listed`),
-    };
-  } finally {
-    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = previous;
-  }
-}
-
-/**
- * P31: the SDK's `tagSession` (through the back end's `tagSession`) writes a tag into a session's
- * transcript and clears it, and `getSessionInfo` reads each state back. Like P29 it needs no
- * login: a transcript of the shape Claude Code writes is placed in a folder of its own, with
- * `CLAUDE_CONFIG_DIR` pointing there, put back whatever happens.
- */
-export async function sessionTag(root: string): Promise<Seen> {
-  const config = join(root, "tag-login");
-  const project = join(root, "tagged");
-  await mkdir(project);
-  const folder = join(config, "projects", await projectKey(project));
-  await mkdir(folder, { recursive: true });
-  const id = randomUUID();
-  const line = {
-    type: "user",
-    timestamp: "2026-10-19T10:00:00.000Z",
-    sessionId: id,
-    uuid: randomUUID(),
-    parentUuid: null,
-    message: { role: "user", content: "a question" },
-  };
-  await writeFile(join(folder, `${id}.jsonl`), `${JSON.stringify(line)}\n`);
-  const previous = process.env.CLAUDE_CONFIG_DIR;
-  process.env.CLAUDE_CONFIG_DIR = config;
-  try {
-    const backend = new ClaudeBackend();
-    const tagOf = async () => (await getSessionInfo(id, { dir: project }))?.tag;
-    const read: Array<string | undefined> = [];
-    await backend.tagSession(project, id, "probe-a");
-    read.push(await tagOf());
-    await backend.tagSession(project, id, "probe-b");
-    read.push(await tagOf());
-    await backend.tagSession(project, id, null);
-    read.push(await tagOf());
-    const held = read[0] === "probe-a" && read[1] === "probe-b" && read[2] === undefined;
-    return {
-      P31: observation(true, held, held ? "" : `read back ${JSON.stringify(read)}`),
     };
   } finally {
     if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
@@ -1916,29 +1800,6 @@ async function within<T>(work: Promise<T>, what: string): Promise<T> {
   }
 }
 
-/** What Claude Code's own `/advisor` with no argument answers for a state: `Advisor: <name or off>`. */
-const ADVISOR_ANSWER = /^Advisor: (\S.*)$/m;
-
-/**
- * P50: `/advisor` with no argument, sent to three sessions in a folder whose project settings
- * name an advisor: one with no overlay (the control: it names the file's advisor, so the file was
- * read), one started with the overlay `"off"`, one that had the file's advisor and was then given
- * `"off"` live. The answer is Claude Code's own and costs no model turn.
- */
-export function judgeAdvisorOff(control: string, atStart: string, live: string): Observation {
-  const quoted = (answer: string) => JSON.stringify(answer.slice(0, 80));
-  const named = ADVISOR_ANSWER.exec(control)?.[1];
-  if (named === undefined || named === "off") {
-    return observation(false, false, `the control session answered ${quoted(control)}`);
-  }
-  const off = (answer: string) => ADVISOR_ANSWER.exec(answer)?.[1] === "off";
-  const failed = [
-    ...(off(atStart) ? [] : [`at a start it answered ${quoted(atStart)}`]),
-    ...(off(live) ? [] : [`live it answered ${quoted(live)}`]),
-  ];
-  return observation(true, failed.length === 0, failed.join("; "));
-}
-
 /**
  * P51: the structured usage request on a query that gets no prompt, as `UsageProbe` asks it. The
  * answer's plan, windows and dates belong to the login of the machine, so the claim keeps no fact
@@ -2001,41 +1862,6 @@ async function structuredUsageScene(s: Stage): Promise<Seen> {
   } finally {
     await bare.close();
   }
-}
-
-/**
- * The three sessions of P50 over one project folder that names an advisor, each asked `/advisor`.
- * No prompt reaches a model; the settings tiers other than the folder's are not read.
- */
-async function advisorOff(s: Stage): Promise<Seen> {
-  const folder = join(s.root, "advisor-off");
-  await mkdir(join(folder, ".claude"), { recursive: true });
-  await writeFile(
-    join(folder, ".claude", "settings.json"),
-    JSON.stringify({ advisorModel: "opus" }),
-  );
-  const answer = async (live: Live): Promise<string> => {
-    const turn = await live.turn("/advisor");
-    return ofType(turn.events, "turn_ended")[0]?.finalText || writtenIn(turn.events);
-  };
-  const answers: string[] = [];
-  for (const [advisor, setLive] of [
-    [undefined, false],
-    [null, false],
-    [undefined, true],
-  ] as const) {
-    const live = await s.open(folder, {
-      settingsSources: ["project"],
-      ...(advisor !== undefined && { advisor }),
-    });
-    try {
-      if (setLive) await live.session.setAdvisor(null);
-      answers.push(await answer(live));
-    } finally {
-      await live.session.close();
-    }
-  }
-  return { P50: judgeAdvisorOff(answers[0] ?? "", answers[1] ?? "", answers[2] ?? "") };
 }
 
 /**
@@ -2978,8 +2804,6 @@ async function subagentHandback(s: Stage): Promise<Seen> {
 // waits after each for the title to reach the transcript.
 const TITLE_TURNS = 3;
 const TITLE_SETTLE_MS = 5_000;
-// How long the copy's transcript is read for its `<fork-source>` note after its first turn.
-const FORK_NOTE_MS = 10_000;
 
 /**
  * P32: Claude Code writes a title for a session of its own (the `ai-title` entry of the
@@ -3014,69 +2838,6 @@ async function generatedTitle(s: Stage): Promise<Seen> {
   }
   return {
     P32: observation(false, false, `Claude Code wrote no title in ${TITLE_TURNS} turns`),
-  };
-}
-
-/**
- * P43: a copy (`forkSession`) started with `forkOf`, which the back end passes as
- * `CLAUDE_CODE_RESUME_SOURCE_ALIVE`, while the original keeps a background command running, is
- * told by Claude Code that it was forked from a session still running: a `<fork-source>` note in
- * its transcript, after its first turn (measured on 2026-10-28, Claude Code 2.1.312). The control
- * is the copy's own turn: a copy that never answered proves nothing about the variable.
- */
-async function forkSourceAlive(s: Stage): Promise<Seen> {
-  const folder = join(s.root, "fork-source");
-  await mkdir(folder);
-  const original = await s.open(folder);
-  await original.turn(
-    "Run `sleep 90` with the Bash tool in the background (run_in_background true), then reply with the single word: started",
-  );
-  const id = sessionIdOf(original.events);
-  if (id === null) return { P43: observation(false, false, "the original reported no id") };
-  const copy = await s.backend.forkSession(folder, id, null);
-  const at = new Date().toISOString();
-  const forked = await s.open(folder, { resume: copy, forkOf: { session: id, at } });
-  await forked.turn("Reply with the single word: ok");
-  if (sessionIdOf(forked.events) === null) {
-    return { P43: observation(false, false, "the copy did not answer") };
-  }
-  const deadline = Date.now() + FORK_NOTE_MS;
-  for (;;) {
-    const messages = await getSessionMessages(copy, { dir: folder });
-    if (JSON.stringify(messages).includes("<fork-source>"))
-      return { P43: observation(true, true, "") };
-    if (Date.now() >= deadline) break;
-    await new Promise<void>((resolve) => setTimeout(resolve, 250));
-  }
-  return { P43: observation(true, false, "the copy's transcript holds no <fork-source> note") };
-}
-
-/**
- * P44: a session started as the daemon starts it (`enableFileCheckpointing`) can put its files
- * back: after two Write turns, a dry run to the second prompt lists the file that turn created,
- * and the real run removes it and keeps the first turn's file (recorded on 2026-10-29, Claude Code
- * 2.1.312). The control is the two files existing before the restore.
- */
-async function fileCheckpoints(s: Stage): Promise<Seen> {
-  const folder = join(s.root, "rewind-files");
-  await mkdir(folder);
-  const live = await s.open(folder);
-  await live.turn("Using the Write tool, create a.txt containing exactly: one");
-  const second = await live.turn("Using the Write tool, create b.txt containing exactly: two");
-  const a = join(folder, "a.txt");
-  const b = join(folder, "b.txt");
-  if (!existsSync(a) || !existsSync(b)) {
-    return { P44: observation(false, false, "Claude wrote no file in two turns") };
-  }
-  const dry = await live.session.restoreFiles(second.id, true);
-  const lists = dry.possible && dry.files.some((file) => basename(file) === "b.txt");
-  const real = await live.session.restoreFiles(second.id, false);
-  const held = lists && real.possible && !existsSync(b) && existsSync(a);
-  return {
-    P44: observation(true, held, held ? "" : "the restore did not take b.txt away", {
-      preview: lists,
-      restored: real.possible,
-    }),
   };
 }
 
@@ -3239,77 +3000,6 @@ async function daemonTool(s: Stage): Promise<Seen> {
   else if (!deferred) detail = `calls: ${calls.join(", ")}`;
   else if (!ran) detail = `handler paths: ${s.scrubbed(paths.join(", ") || "none")}`;
   return { P49: observation(called, deferred && ran, detail) };
-}
-
-/**
- * P45: the cut the back end makes for `rewindTo`. Two turns each give a codeword; the session is
- * closed and started again with `rewindTo` the second prompt (which the back end guards with
- * `resumeDropsTurn`); asked for the codewords it names the first alone, under the same session
- * id. A range of two turns under the same guard is refused with `RewindRefused`. The control is
- * the answer of the cut session.
- */
-async function conversationCut(s: Stage): Promise<Seen> {
-  const folder = join(s.root, "rewind-cut");
-  await mkdir(folder);
-  const first = await s.open(folder);
-  await first.turn("Remember the codeword alphaword. Reply with the single word: ok");
-  const second = await first.turn(
-    "Remember the codeword bravoword. Reply with the single word: ok",
-  );
-  const id = sessionIdOf(first.events);
-  if (id === null) return { P45: observation(false, false, "the session reported no id") };
-  await first.session.close();
-  const cut = await s.open(folder, { resume: id, rewindTo: second.id });
-  const asked = await cut.turn(
-    "List every codeword I asked you to remember, comma separated, nothing else.",
-  );
-  const answer = writtenIn(asked.events).toLowerCase();
-  if (answer.trim() === "")
-    return { P45: observation(false, false, "the cut session said nothing") };
-  const sameId = sessionIdOf(cut.events) === id;
-  const dropped = answer.includes("alphaword") && !answer.includes("bravoword");
-  await cut.session.close();
-
-  // A range of two turns under the guard of one is refused (recorded on 2026-10-29).
-  const wide = await s.open(folder, { resume: id });
-  await wide.turn("Remember the codeword charlieword. Reply with the single word: ok");
-  await wide.turn("Remember the codeword deltaword. Reply with the single word: ok");
-  await wide.session.close();
-  const points = await s.backend.prompts(folder, id);
-  const kept = points.at(0);
-  const dropsFirstTwo = points.at(1);
-  if (kept === undefined || dropsFirstTwo === undefined) {
-    return { P45: observation(false, false, "the conversation lost its prompts") };
-  }
-  const messages = await getSessionMessages(id, { dir: folder });
-  const start = rewindStart(messages, dropsFirstTwo.id);
-  let refused = false;
-  if (start !== null) {
-    try {
-      const guarded = new ClaudeSession(
-        {
-          ...s.options(folder, { resume: id }),
-          settingsSources: [],
-          chrome: false,
-          resumeSessionAt: start.at,
-          resumeDropsTurn: dropsFirstTwo.id,
-        },
-        s.owner,
-      );
-      await guarded.ready();
-      await guarded.close();
-    } catch (error) {
-      refused = error instanceof RewindRefused;
-    }
-  }
-  const held = sameId && dropped && refused;
-  return {
-    P45: observation(true, held, held ? "" : "the cut or the refusal was not as measured", {
-      sameId,
-      dropped,
-      refused,
-    }),
-  };
 }
 
 /**
@@ -3618,7 +3308,6 @@ export async function runScenes(
       ["model and effort resume", () => modelEffortResume(s)],
       ["setup model resume", () => setupModelResume(s)],
       ["model command after setModel", () => modelCommandAfterSetModel(s)],
-      ["rename command", () => renameCommand(s)],
       ["bypass", () => bypass(s)],
       ["working folder", () => workingFolder(s)],
       ["replay", () => replay(s)],
@@ -3630,10 +3319,7 @@ export async function runScenes(
       ["background wake", () => backgroundWake(s)],
       ["config folder listing", () => configFolderListing(s.root)],
       ["terminal form", () => terminalForm(s)],
-      ["session tag", () => sessionTag(s.root)],
       ["generated title", () => generatedTitle(s)],
-      ["fork source", () => forkSourceAlive(s)],
-      ["rewind", async () => ({ ...(await fileCheckpoints(s)), ...(await conversationCut(s)) })],
       ["prompt suggestion", () => promptSuggestion(s)],
       ["idle after a gap stop", () => idleAfterGap(s)],
       ["daemon tool", () => daemonTool(s)],
@@ -3649,7 +3335,6 @@ export async function runScenes(
       ["subagent hand-back", () => subagentHandback(s)],
       ["held message", () => heldMessage(s)],
       ["project commands", () => projectCommands(s)],
-      ["advisor off", () => advisorOff(s)],
       ["structured usage", () => structuredUsageScene(s)],
     ];
     try {

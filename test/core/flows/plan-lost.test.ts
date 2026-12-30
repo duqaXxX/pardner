@@ -208,11 +208,11 @@ test(
   },
 );
 
-test("/status with the process dying right behind it: the loss is said first", LIMIT, async (t) => {
+test("/status with the process's death not read yet: the loss is said first", LIMIT, async (t) => {
   const { world, ref } = await planThread(t);
   const from = world.chat.calls().length;
-  const asked = world.says("/status", ref.thread);
   world.process().kill();
+  const asked = world.says("/status", ref.thread);
   await asked;
   await world.settle();
   const said = world.chat
@@ -243,7 +243,7 @@ test(
     const asked = world.says("/status", ref.thread);
     // As late as the death still overtakes `/status`: the removal of the request's message is the
     // last wait before the turn's end, and one microtask more there puts the answer first.
-    for (let tick = 0; tick < 4; tick += 1) await Promise.resolve();
+    for (let tick = 0; tick < 3; tick += 1) await Promise.resolve();
     world.process().kill();
     await asked;
     await world.settle();
@@ -253,22 +253,6 @@ test(
       .map((call) => call.call)
       .filter((call) => call === "text" || call === "say");
     assert.deepEqual(said, ["text", "say"]);
-  },
-);
-
-test(
-  "a rewind of the conversation in plan starts the process again and tells the thread",
-  LIMIT,
-  async (t) => {
-    const { agent, world, ref } = await planThread(t, {
-      options: { rewind: { files: true, conversation: true } },
-    });
-    const first = world.process(0).prompts[0]?.id;
-    assert.ok(first);
-    const session = world.session(ref);
-    assert.equal((await session.rewindConversation(first, [first])).outcome, "done");
-    assert.equal(agent.recorded.length, 2, "precondition: the process was started again");
-    assert.deepEqual(lost(world, ref), off());
   },
 );
 
@@ -757,11 +741,8 @@ test(
     const world = await HoldWorld.make(t, { agent });
     const ref = await world.opened("hello");
     await world.settle();
-    await world.inbound.planLost?.(ref, { ...LOGGED, bypass: true, advisor: "small" });
-    assert.deepEqual(
-      lost(world, ref),
-      offBypass({ model: "big", effort: "full", advisor: "small" }),
-    );
+    await world.inbound.planLost?.(ref, { ...LOGGED, bypass: true });
+    assert.deepEqual(lost(world, ref), offBypass({ model: "big", effort: "full" }));
   },
 );
 

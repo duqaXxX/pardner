@@ -372,7 +372,7 @@ test("2.1.7 a changed incarnation is persisted before it is delivered; rest pers
   );
 });
 
-test("2.1.7 a store written before the items: the read fills them, and rest writes them once though no id is new", () => {
+test("2.1.7 a store that lost its items: the read fills them, and rest writes them once though no id is new", () => {
   const first = rig();
   first.toRest(0);
   const { ids, head } = first.link.reading.kept;
@@ -1901,23 +1901,24 @@ test("CR-4: a put or a get queued before the start of a link holding a put-back 
   }
 });
 
-test("a kept stored before the fed names existed is not written again by a start that read nothing new [deletion unit 3 row 5]", () => {
+test("a kept with no fed names is not written again by a start that read nothing new [deletion unit 3 row 5]", () => {
   const a = rig({}, 1);
   a.toRest(0);
   const { ids, items, head, putBack } = copyKept(a.link.reading.kept);
-  // As a store gives it back, with no `fed`.
+  // As a store gives it back, with no name fed.
   const old = keptOf(platform, a.s.wire.key.keys.signing, {
     ids,
     items,
     head: head && storedHead(head),
     putBack,
+    fed: [],
   });
   const b = rig({ kept: old, stored: { incarnation: a.s.wire.incarnation } }, 1, a);
   const fx = b.toRest(0);
   assert.deepEqual(
     fx.filter((e) => e.do === "persist"),
     [],
-    "nothing changed: the missing list and an empty one are the same",
+    "nothing changed",
   );
 });
 

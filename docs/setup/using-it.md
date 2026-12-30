@@ -99,41 +99,6 @@ turn starts. It is left out when the thread's folder is missing, unreadable or n
 the reason at the end of the status. `claude --resume <session id>` finds the session from any
 folder (Claude Code 2.1.223 or later); the `cd` makes it work in the thread's folder.
 
-### Copying a session into a new thread
-
-`/fork <prompt>`, sent in a thread, copies its session into a new thread of the same channel, as
-the terminal's `/fork` copies a session into a new one: the copy holds the whole conversation,
-runs the same model, effort and bypass, and starts on the prompt, while the thread you sent it
-from goes on as it was. Use it when a session finds a problem that is not its task.
-
-- pardner posts the new thread's first message in the channel, `Fork of <link>: <prompt>`, the
-  link going back to the thread you sent it from. That thread gets one line:
-  `Forked into <link> · running · session <id>`.
-- The new thread's next message is the original's last turn, `Last in the original:`: your prompt
-  as a quote and the start of the final reply, each cut at 300 characters, with the rest left in
-  the original's thread, and `(stopped)` under a turn you interrupted. Commands such as `/model` are not turns and are skipped. Nothing is posted when the original has no turn yet or its record cannot
-  be read.
-- With no prompt, `/fork` opens the new thread and the copy waits for your first message there. No
-  process runs for it until then, and its first message in the thread names it: the `/resume` list
-  shows that message, not the original's title with `(fork)` after it. A command, a `!command` or a
-  message with only files does not name it; the first message with text after them does. The
-  thread's first message shows no status until the copy's first turn. When the original has no
-  title, the link back reads `the original thread`.
-- Sent while a turn runs, it waits for the turn to end, so the copy holds the whole conversation.
-- A thread that works in an earlier folder of the channel, after a `/bind` to another, cannot be
-  forked: the copy's thread would start in the channel's folder, where the session does not exist.
-- Sent while pardner waits to restart, it is refused, and nothing is copied.
-- The copy is told it was forked from a session that still runs, and can message it, as the
-  terminal's copy is; a command the original left running in the background stays the
-  original's, and the copy is not told it stopped. The original is not told of the copy.
-- The new thread asks no setup: it starts from the copy's settings. It is a thread like any other
-  afterwards, in `/status`.
-- The copy works in the same folder as the original. The terminal's `/fork` tells its copy to make
-  a worktree of its own before editing; a copy made here gets no such instruction
-  ([limits.md](../limits.md)).
-- `/resume` lists the copy among the folder's sessions, under its prompt or first message as a
-  title, or the original's title with `(fork)` after it for a copy no message has named yet.
-
 ### Commands
 
 A message is a command when its first character is `/`, and a shell command when it is `!`. In a
@@ -148,14 +113,19 @@ with a command you only meant to quote runs that command: `/stop` or `/bypass-pe
 code acts as the word. Inside a quote or a list
 a `/` or `!` is never a command.
 
-An argument that is a name, an id, a path or a keyword (`/tag`, `/resume`, `/open`, `/bind`,
+In such a chat, an argument that is a name, an id, a path or a keyword (`/resume`, `/open`, `/bind`,
 `/help`, `/bypass-permissions`, `/plan`, `/pardner`) is read without inline code marks, so
-`` /tag `CVE-0000-00000` `` tags the thread as `/tag CVE-0000-00000` does. Bold, italic and
+`` /open `report.md` `` shares the file as `/open report.md` does. Bold, italic and
 strikethrough are not removed there, since their marks may be characters of a name. An argument that is
-text for Claude (the prompt of `/fork`, and any other `/name args` command) is sent as you wrote
-it, code spans included. A word typed with arguments it refuses (a tag that breaks the rule, `/diff
-now`, `/bypass-permissions maybe`) answers with its own line of the list and the rule it broke, instead of the
+text for Claude (any other `/name args` command) is sent as you wrote
+it, code spans included. A word typed with arguments it refuses (`/bypass-permissions maybe`,
+for one) answers with its own line of the list and the rule it broke, instead of the
 whole list; a word that this instance does not offer still gets the whole list.
+
+The app answers `/help`, with or without a word after it, and `/guide`, `/status`, `/memory`,
+`/skills` and `/pardner` with nothing after them, in
+[a card only you see](../features/desktop-composer.md#the-electron-apps-composer-shows-the-answer-to-status-help-and-four-more-words-in-a-card-only-you-see),
+and writes nothing in the channel or the thread.
 
 | Word | At the top level | Inside a session's thread |
 |---|---|---|
@@ -166,22 +136,13 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/bypass-permissions on` / `off` | Turns bypass on or off for new threads of the channel; plan stays as it is | Switches that session's bypass |
 | `/plan` / `/plan off` | Turns plan on or off for new threads of the channel; bypass stays as it is, and with both on a new thread plans first and runs in bypass once you approve the plan | Switches that session to plan mode and back |
 | `/model <name>`, `/effort <level>` | Set the model and the effort level new threads of the channel start with; `default` leaves the choice to the agent. The answer names the three values, and the word with no value answers the current ones; a model or level the newest model list does not hold is refused; a new model that does not take the stored level resets it to `default` | Claude Code's own commands, sent as typed |
-| `/advisor <model>`, `/advisor off` | Set the advisor new threads of the channel start with, for an agent that has one: `off` (none, the default) or a model of the newest model list, the one `/model` takes, without its `default` entry. The answer always names the advisor (`advisor off` too), and the word with no value answers the current defaults; a model the list does not hold is refused with the list | Sets that thread's advisor alone, once the session is idle, and answers with the thread's settings; with no value it answers what the thread runs with. Neither writes a settings file or touches another session, unlike the `/advisor` of a terminal, which is global |
 | `/status` | The channel's directory and its threads that hold a session | That session's details |
 | `/stop` | Stops every running session of the channel | Stops that session |
 | `/memory` | Refused | The memory files that session loaded, with their sizes |
 | `/skills` | Refused | The skills that session can use, with what each does |
 | `/terminal` | Refused | Moves that session to a terminal, a running turn with it, and gives the command to run there |
-| `/fork [prompt]` | Refused | Copies that session into a new thread of the channel, which starts on the prompt or waits for your first message there |
 | `/help [text]` | Lists pardner's own words | Lists them and the session's commands |
 | `/open <path>` | Refused | Shares that file into the thread: a file of the session's folder, or one a call of the session read, created or changed |
-| `/diff` | Refused | Lists the files that differ from HEAD in the session's git repository |
-| `/rewind` | Refused | Lists the session's prompts, to go back to one: restores its code, its conversation or both |
-| `/next` | Refused | Shows the prompt Claude Code suggests after a turn, to send or cancel |
-| `/tag <name>` | Refused | Tags the thread's first message and the session in Claude Code |
-| `/untag` | Refused | Takes the tag away |
-| `/pin` | Refused | Pins the thread's first message |
-| `/unpin` | Refused | Takes the pin away |
 | `!<command>` | Refused | Asks you to confirm, runs the command in the session's folder, and Claude answers its output |
 | `/resume` | Lists the sessions you can resume | Refused |
 | `/resume <id or name>` | Resumes that session in a new thread | Refused |
@@ -189,7 +150,7 @@ whole list; a word that this instance does not offer still gets the whole list.
 | `/pardner update` / `restart` | Offers an update, or restarts pardner | Refused |
 | `/clear` (or `/reset`, `/new`) | Opens a new session (harmless: nothing to clear yet) | Refused: `One thread is one session: send a new message in the channel to start a new one.` |
 | `/login`, `/logout` | Answered with how to do it on the host | Same |
-| any other `/name [args]` | Opens a session (`/model`, `/effort` and `/advisor` are the three above); runs `/name args` if the agent offers it, else sends the text as written. A command [limits.md](../limits.md) lists as not offered is answered and opens no session | Runs `/name args` if the session offers it, else suggests the commands it could mean |
+| any other `/name [args]` | Opens a session (`/model` and `/effort` are the two above); runs `/name args` if the agent offers it, else sends the text as written. A command [limits.md](../limits.md) lists as not offered is answered and opens no session | Runs `/name args` if the session offers it, else suggests the commands it could mean |
 | `/` alone | Opens a session, then sends `/` as written | Shows every command |
 | a message | Opens a session and sends the message, with no question from the bot: the session starts with the channel's model, effort and mode, or with the ones chosen in the app's `Send Message` window when the message mentioned the bot from the app; the reply grows in the thread | Continues that session |
 
@@ -197,10 +158,9 @@ A message you send while a turn runs goes to Claude Code at once, which takes it
 turn or runs it next.
 
 The bot asks nothing before a thread's first message. The thread starts with its channel's model,
-effort, advisor and mode (`/model`, `/effort`, `/advisor`, `/bypass-permissions` and `/plan` typed at the
-top of the channel, each `default`, `off` or `normal` until you set it). The values chosen in the app's
-`Send Message` window take the place of all of the channel's defaults for that thread alone, and an advisor
-left out there is off. The mode `normal` is the one your Claude Code
+effort and mode (`/model`, `/effort`, `/bypass-permissions` and `/plan` typed at the
+top of the channel, each `default` or `normal` until you set it). The values chosen in the app's
+`Send Message` window take the place of all of the channel's defaults for that thread alone. The mode `normal` is the one your Claude Code
 settings give; `bypass` is kept for the thread like `/bypass-permissions on`; `plan` lasts for the running
 session only, so a restart of pardner or an idle close returns the thread to its normal mode.
 With plan and bypass both on, the thread starts in plan with bypass kept for after the approval,
@@ -215,8 +175,7 @@ they are then. A model or level that Claude Code does not list is read as `defau
 A word that depends on what the agent can do exists when the agent declares that capability, and
 the word's meaning is the agent's mapping. In this release the agent is the Claude Code module:
 `/bypass-permissions on` sets its `bypassPermissions` mode, `/plan` sets its plan mode, the word `/effort` is its
-command, sent as `/effort`, and `/advisor` sets its advisor for the channel or the thread (the daemon
-answers it and sends the agent nothing). An agent without a mode that
+command, sent as `/effort`. An agent without a mode that
 skips permission requests refuses `/bypass-permissions`, one without a plan mode refuses `/plan`, and a
 command the agent does not list is not offered.
 
@@ -225,7 +184,9 @@ command the agent does not list is not offered.
 What a word does is the core's and the agent's; how its answer looks is the chat's. A word that
 needs a feature the chat lacks is not offered on that chat. The relay chat declares several
 of the chat's capabilities false today, so some of the words below are refused there and some
-lists and marks are not drawn ([limits.md](../limits.md), "Limits of the relay chat").
+lists and marks are not drawn ([limits.md](../limits.md), "Limits of the relay chat"). The answers
+described below to `/help`, with or without a word, and to `/guide`, `/status`, `/memory`,
+`/skills` and `/pardner` with nothing after them are the ones the app shows in that card.
 
 - `/bind`: lists `ALLOWED_ROOT` itself (shown as `.`) and the folders up to three levels below it,
   never inside a git repository, that Claude Code trusts. At most 20 are shown, in path order;
@@ -273,15 +234,10 @@ lists and marks are not drawn ([limits.md](../limits.md), "Limits of the relay c
   Refused at the top level.
 - `/terminal`: moves the session to a terminal and gives the command to run there (see
   [Continuing a session in the terminal](#continuing-a-session-in-the-terminal)).
-- `/fork [prompt]`: copies the session into a new thread (see
-  [Copying a session into a new thread](#copying-a-session-into-a-new-thread)).
 - `/help [text]`: says what makes a message a command, then lists pardner's own words; inside a
   thread it also lists every command that session offers now, and with a text only the lines whose
   name or description contains it.
-- `/open <path>`, `/diff`, `/rewind`, `/next`: share a file, the terminal's `/diff` and `/rewind`,
-  and the suggested next prompt, inside a session's thread, offered when the chat can show them.
-- `/tag <name>`, `/untag`, `/pin`, `/unpin`: act on the thread's first message, and are offered
-  when the chat supports them.
+- `/open <path>`: shares a file, inside a session's thread, offered when the chat can show it.
 - `!<command>`: the terminal's `!<command>`. It asks for confirmation with the whole command,
   then runs it with Bash in the session's folder, with the environment Claude Code would give it,
   and Claude answers its output. Refused at the top level, and when `PARDNER_SHELL` is `off`.

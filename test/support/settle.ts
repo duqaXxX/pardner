@@ -95,6 +95,14 @@ export async function until(what: string, holds: () => boolean): Promise<void> {
   assert.ok(holds(), what);
 }
 
+/** `until` with bare waits of real time, for while a command runs: `settledTurn` waits out a running child process. */
+export async function untilSoon(what: string, holds: () => boolean): Promise<void> {
+  for (let round = 0; round < 1000 && !holds(); round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.ok(holds(), what);
+}
+
 /**
  * A fake clock whose `advance` returns once the real work it set going is done: a timer that
  * fires into an end of turn starts the turn-end message's `git`, and a test that advances a clock and

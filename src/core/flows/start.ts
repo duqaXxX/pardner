@@ -13,8 +13,7 @@ import type { FlowDeps } from "./talk.ts";
  * What `session` starts with, field by field. A value the agent does not list reads as `default`
  * (`choiceOf`); an agent that lists no models takes an effort from its own levels, and a mode it
  * has no word for reads as `normal`, as plan with bypass after it does for an agent with no plan
- * mode; with no bypass, it is plan alone. The advisor is kept as stored, by an agent that has one: a
- * list that later lacks it is the agent's to ignore.
+ * mode; with no bypass, it is plan alone.
  */
 export function startChoice(deps: FlowDeps, session: ThreadSession): Choice {
   const wanted =
@@ -33,13 +32,11 @@ export function startChoice(deps: FlowDeps, session: ThreadSession): Choice {
   // Bypass after the plan only where plan is set and the agent has a bypass: never bypass alone.
   const bypass =
     mode === "plan" && wanted.bypass === true && capabilities.permissionModes.bypass !== null;
-  const advisor = capabilities.advisor ? wanted.advisor : undefined;
   return {
     model: checked.model,
     effort,
     mode,
     ...(bypass && { bypass: true as const }),
-    ...(advisor !== undefined && { advisor }),
   };
 }
 

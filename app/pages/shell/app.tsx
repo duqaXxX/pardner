@@ -225,6 +225,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     marks: shell.marks,
     sending: openSent.sending,
     newThread: true,
+    answers: () => panels.exchange,
   });
   const { versions, appWord } = usePanelsLife(host, panels, paired);
   const cards = useOverlays({

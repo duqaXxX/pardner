@@ -149,7 +149,7 @@ test("the settings slot wins over the settings of the bot's lines and turn-ends,
   );
   field(talk, "settings", { settings: { ...SETTINGS, advisor: "sonnet", planStays: true } });
   const want = {
-    choice: { model: "opus", effort: "high", mode: "bypass", advisor: "sonnet" },
+    choice: { model: "opus", effort: "high", mode: "bypass" }, // an older bot's advisor is ignored
     bypass: true,
   };
   assert.deepEqual(talk.thread.settings, want);

@@ -120,7 +120,7 @@ test(
         await until(() => told === 1);
         await r.send({ to: r.botId, incarnation: await r.incarnation() }, { text: "hi" });
         await until(() => messages.length === 1);
-        origins = provider.origins?.((messages[0] as InboundMessage).ref) ?? [];
+        origins = [provider.originOf?.((messages[0] as InboundMessage).id as string) ?? ""];
       });
       assert.deepEqual(origins, [toHex(r.alice.first.id)]);
       const [{ ref, id }] = messages as [InboundMessage];

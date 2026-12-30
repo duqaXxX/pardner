@@ -13,7 +13,6 @@ The functions of this page:
 - [Status reaction: one on each session's root message, ⏳ working, ✋ waiting for you, ✅ ended or stopped with `/stop`, ❌ error or a restart that cut it for good, 🔄 in place of ⏳ while a stop or restart waits for the thread; a Claude Code process lost while the session is idle changes nothing](#status-reaction-one-on-each-sessions-root-message--working--waiting-for-you--ended-or-stopped-with-stop--error-or-a-restart-that-cut-it-for-good--in-place-of--while-a-stop-or-restart-waits-for-the-thread-a-claude-code-process-lost-while-the-session-is-idle-changes-nothing)
 - [Thread activity: the core tells the chat that a thread is working while a message of yours has no finished answer and while the agent says it works, and that it is compacting while it compacts, and never counts what runs](#thread-activity-the-core-tells-the-chat-that-a-thread-is-working-while-a-message-of-yours-has-no-finished-answer-and-while-the-agent-says-it-works-and-that-it-is-compacting-while-it-compacts-and-never-counts-what-runs)
 - [Reply turn-end message: one line, once, under the reply of the session's latest work when the session has ended everything, and at a forced end (a text of the bot on the relay chat); the usage boxes at the foot of the app's sidebar (one per account) and the account's line in Settings, Bots](#reply-turn-end-message-one-line-once-under-the-reply-of-the-sessions-latest-work-when-the-session-has-ended-everything-and-at-a-forced-end-a-text-of-the-bot-on-the-relay-chat-the-usage-boxes-at-the-foot-of-the-apps-sidebar-one-per-account-and-the-accounts-line-in-settings-bots)
-- [The advisor while one is set: `advisor Opus` in the turn-end message after the model, `Advisor:` in `/status`](#the-advisor-while-one-is-set-advisor-opus-in-the-turn-end-message-after-the-model-advisor-in-status)
 - [Approvals: Approve and Deny buttons for a tool call, each resolved only in its own thread; a request still waiting when the Claude Code process ends is withdrawn](#approvals-approve-and-deny-buttons-for-a-tool-call-each-resolved-only-in-its-own-thread-a-request-still-waiting-when-the-claude-code-process-ends-is-withdrawn)
 - [Questions: the form shows every option whole, takes your own answer as the last option, Other, optional Notes with a real option, and a review page with Edit, and the answers stay in the reply as one record](#questions-the-form-shows-every-option-whole-takes-your-own-answer-as-the-last-option-other-optional-notes-with-a-real-option-and-a-review-page-with-edit-and-the-answers-stay-in-the-reply-as-one-record)
 - [A compaction is a line of the reply: `Compacting conversation` with its running time, then `Conversation compacted` and `20.7k → 5.0k tokens`, on `/compact` and when Claude Code compacts on its own](#a-compaction-is-a-line-of-the-reply-compacting-conversation-with-its-running-time-then-conversation-compacted-and-207k--50k-tokens-on-compact-and-when-claude-code-compacts-on-its-own)
@@ -46,7 +45,7 @@ The functions of this page:
 ### Details
 
 - The time stands right after the call's description, in the muted colour: `12s` while the command runs, `5s` on a finished background command, `3s · failed` with `failed` in red on a failed one. With no start to time from, a successful command shows nothing and a failed one `failed`.
-- A line that runs in the background has an icon after its time, with `Running in background` as its tooltip and accessible name, and keeps it once finished, reading `Ran in background`. An agent's finished line has it too, except one that started while the call waited for it, which has no start to tell it by.
+- A line that runs in the background has an icon after its time, with `Running in background` as its tooltip and accessible name, and keeps it once finished, reading `Ran in background`.
 - In a thread, the spinner in the column beside the row says that it runs. Under a typed word there is no column, so the row has a spinner after its time.
 - A line that waits for you says `Waiting for you` and a line cut off says `Interrupted`, at the same place.
 - The list of what still runs above the composer keeps `Running · 12s`.
@@ -109,13 +108,6 @@ The functions of this page:
 - Probe: P2, P3, P14, P15, P16, P51
 - Rests on: `Query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`
 - By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat. The account's limits come from the SDK's structured usage request, and the text of `/usage` as its fallback and, always, for the date the login ends: on a Team login and on an API-key login run `timeout -k 10 120 node probe/usage-structured-by-hand.mjs default` and `... apikey` at each SDK release, and read the bot's log for `usage: structured`.
-
-## The advisor while one is set: `advisor Opus` in the turn-end message after the model, `Advisor:` in `/status`
-
-- Test suite: `test/agent/claude/advisor.test.ts`, `test/core/turn-end.test.ts`, `test/core/models.test.ts`, `test/agent/claude/sessions/sessions.test.ts`, `test/agent/claude/sessions/capabilities.test.ts`
-- Probe: P50
-- Rests on: `Options.settings`, `Settings.advisorModel`, `Query.applyFlagSettings`, `resolveSettings`
-- By hand: Checked 2026-10-28 on desktop with the terminal's `/advisor`, before the advisor was set per channel and per thread: the turn-end message and `/status` named the advisor of the settings. Now the turn-end message and `/status` name the thread's own advisor (set with `/advisor` in the channel or the thread, see the commands page) and none while the settings or the environment turn the tool off with `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`; the files' `advisorModel` is not read. Not run yet: on iOS
 
 ## Approvals: Approve and Deny buttons for a tool call, each resolved only in its own thread; a request still waiting when the Claude Code process ends is withdrawn
 
@@ -200,9 +192,8 @@ A row with something to show has a chevron and opens on a click, inside an opene
 - Closed, an output shows its first 4 lines, and a failed call's its first line and its last 3 in the failure's colour, each on one line cut with an ellipsis. `Show more`, offered also when the column cuts a line, shows every line the bot sent, wrapped, then `Show less`.
 - The words of a message or of a report are cut at 6 drawn lines, with `Show more` when more is there.
 - A preview shows 4 lines, each on one line cut with an ellipsis, with its line numbers in grey, then `Show all N lines`, or `Show K of N lines` when the bot sent K of the N lines of the file. Every opened preview of a file that the app can open has `Open file` under it, and the path in the title of such a row is no link.
-- A failed call whose step holds its output shows only its red mark while closed. One that holds none (a line from an older bot, a step of the bot's own) says its error under its head.
+- A failed call whose step holds its output shows only its red mark while closed. One that holds none (a step of the bot's own) says its error under its head.
 - A row you opened stays open while its thread is shown, also when the call changes. Closing a step leaves its summary line open, and closing the summary line closes its steps.
-- With a bot older than this, a row opens only on a preview or a message, and a new file's preview holds 10 lines.
 - What a step holds leaves the bot's machine encrypted end to end, is kept by the relay and in the app's copy, and can be read by every member of the channel.
 
 ## A failed shell command's row opens on its exit code and the last lines it printed

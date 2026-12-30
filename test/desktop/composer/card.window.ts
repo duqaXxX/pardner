@@ -504,7 +504,7 @@ const reports = (settings: Json): Talk => {
 };
 const pressed = () => texts('.pd-settings-modes [aria-pressed="true"]');
 
-test("what the bot reported is what the pickers show, and Bypass permissions On waits for a bot that names the mode in force", async () => {
+test("what the bot reported is what the pickers show, and both Bypass permissions buttons can be pressed while it plans", async () => {
   const talk = reports({ model: "default", effort: "default", mode: "plan", bypass: false });
   await show({ thread: true, talk });
   await page.click(tool("Session settings"));
@@ -515,19 +515,16 @@ test("what the bot reported is what the pickers show, and Bypass permissions On 
     ".pd-settings-modes:first-of-type button",
     ".pd-settings-modes:last-of-type button",
   ];
-  // This reading holds no profile and no name of the bot, so it is named by its id's start.
-  const gate = `Update ${BOT_ID.slice(0, 8)} to combine Plan and Bypass permissions`;
   assert.deepEqual(
     await page.eval(
       `[...document.querySelectorAll(${literal(bypass)})].map((b) => [b.disabled, b.title, getComputedStyle(b).cursor])`,
     ),
     [
       [false, "", "pointer"],
-      [true, gate, "default"],
+      [false, "", "pointer"],
     ],
-    "Off can be pressed; On is off, saying why, with the arrow",
   );
-  assert.deepEqual(await texts(".pd-settings-note"), [gate]);
+  assert.deepEqual(await texts(".pd-settings-note"), []);
   assert.equal(
     await page.eval(`getComputedStyle(document.querySelector(${literal(mode)})).cursor`),
     "pointer",

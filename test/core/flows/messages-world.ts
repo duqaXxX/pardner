@@ -134,26 +134,6 @@ export class WithBypass extends PlainAgent {
 }
 
 /**
- * A plain agent that can tag a session, as Claude can: `tagCalls` holds the folder, the session
- * and the tag of each call, and `fails` makes every call reject.
- */
-export class WithSessionTags extends PlainAgent {
-  override readonly capabilities = { ...PLAIN_CAPABILITIES, sessionTags: true };
-  readonly tagCalls: Array<readonly [string, string, string | null]> = [];
-  readonly #fails: boolean;
-
-  constructor(fails = false) {
-    super();
-    this.#fails = fails;
-  }
-
-  async tagSession(folder: string, session: string, tag: string | null): Promise<void> {
-    if (this.#fails) throw new Error("the transcript cannot be written");
-    this.tagCalls.push([folder, session, tag]);
-  }
-}
-
-/**
  * A plain agent that says what becomes of a goal (`goalChanged` steps) and drops one, as Claude
  * does: `cleared` counts the calls of its sessions' `clearGoal`, each on an idle session.
  */
@@ -389,10 +369,7 @@ function variant(
           if (how.root.gone) throw new ChatError("thread_not_found", { permanent: true });
           if (how.root.readFails) throw new ChatError("ratelimited");
           if (keep !== undefined) {
-            const lead = (
-              target as unknown as { leadOf(ref: ThreadRef): { words: string } | null }
-            ).leadOf(ref);
-            await keep(lead?.words ?? how.root.text);
+            await keep(how.root.text);
             how.root.log.push("kept");
           }
           how.root.log.push("edit");
@@ -428,14 +405,6 @@ export interface WorldOptions {
   readonly resumes?: boolean;
   /** The chat can share a file: the memory chat's own `files`. */
   readonly files?: boolean;
-  /** The chat can tag a thread: the memory chat's own `tags`; its calls are in `World.tagCalls`. */
-  readonly tags?: boolean;
-  /** `tagThread` rejects with a `ChatError`. */
-  readonly tagFails?: boolean;
-  /** The chat can pin a thread: the memory chat's own `pins`; its calls are in `World.pinCalls`. */
-  readonly pins?: boolean;
-  /** `pinThread` rejects with a `ChatError`. */
-  readonly pinFails?: boolean;
   /** The chat can title a thread; `titleThread` records its calls in `World.titleCalls`. */
   readonly titles?: boolean;
   /** What the owner wrote in the root before it is titled (`World.root.text`). */
@@ -444,10 +413,6 @@ export interface WorldOptions {
   readonly titleFails?: boolean | "permanent";
   /** The chat suggests commands for a `/word` that is none (`suggestCommands`). */
   readonly suggests?: boolean;
-  /** The chat posts lists in a thread and shares files into it (`threadLists`, `ThreadChat.share`). */
-  readonly diff?: boolean;
-  /** The chat posts lists in a thread (`threadLists`): what `/next` offers its suggestion in. */
-  readonly lists?: boolean;
   /**
    * The chat draws a scheduled run's line, as the relay does: `scheduledRunLine`, and no
    * `loopCard`; `"with the card"` keeps the memory chat's loop card beside it.
@@ -457,20 +422,12 @@ export interface WorldOptions {
   readonly hints?: boolean;
   /** The chat shows a call's images with its line (`lineImages`): the reply's `image` is recorded. */
   readonly images?: boolean;
-  /** The chat posts lists in a thread (`threadLists`) and folds a message into its title (`ThreadChat.fold`). */
-  readonly rewind?: boolean;
-  /** With `rewind`: the chat folds no message (no `ThreadChat.fold`). */
-  readonly noFold?: boolean;
-  /** With `diff`: the most bytes the chat takes as one shared file. */
+  /** With `files`: the most bytes the chat takes as one shared file. */
   readonly fileLimit?: number;
-  /** With `diff`: the chat can not delete a shared file (`ThreadChat.unshare` absent). */
-  readonly noUnshare?: boolean;
-  /** With `diff`: the thread chat has no `share`, though the chat declares `fileUpload`. */
+  /** With `files`: the thread chat has no `share`, though the chat declares `fileUpload`. */
   readonly noShare?: boolean;
   /** A channel of the chat has no `offer`, as in the relay chat. */
   readonly noChannelLists?: boolean;
-  /** With `diff`: the chat draws a diff of up to this many characters in the list's own message. */
-  readonly fits?: number;
   /** Calls of a thread's chat held until the test lets them go (without `reactions`). */
   readonly gates?: Gates;
   /** The chat has reactions: a word that took effect is marked on the owner's message. */
@@ -519,18 +476,6 @@ export class MessagesWorld {
   readonly root: FakeRoot;
   /** What the chat refuses from now on. */
   readonly faults: Faults;
-  /** Every `tagThread` the chat took: the thread and the tag. */
-  get tagCalls(): ReadonlyArray<readonly [ThreadRef, string | null]> {
-    return this.chat
-      .calls("tagThread")
-      .map((call) => [call.ref as ThreadRef, call.args[0] as string | null]);
-  }
-  /** Every `pinThread` the chat took: the thread and whether to pin. */
-  get pinCalls(): ReadonlyArray<readonly [ThreadRef, boolean]> {
-    return this.chat
-      .calls("pinThread")
-      .map((call) => [call.ref as ThreadRef, call.args[0] as boolean]);
-  }
   /** How many `titleThread` calls were refused. */
   get titleRefusals(): number {
     return this.#titleAttempts.count;
@@ -637,12 +582,8 @@ export class MessagesWorld {
       earlier?.chat ??
       memoryChat({
         suggestions: options.suggests ?? false,
-        lists: (options.diff ?? false) || (options.rewind ?? false) || (options.lists ?? false),
-        files: (options.diff ?? false) || (options.files ?? false),
-        folds: (options.rewind ?? false) && options.noFold !== true,
+        files: options.files ?? false,
         ...(options.fileLimit !== undefined && { fileLimit: options.fileLimit }),
-        ...(options.fits !== undefined && { fits: options.fits }),
-        ...(options.noUnshare === true && { unshare: false }),
         ...(options.noShare === true && { share: false }),
         ...(options.noChannelLists === true && { channelLists: false }),
         ...(options.runLines !== undefined &&
@@ -654,11 +595,7 @@ export class MessagesWorld {
         ...(options.images === true && { lineImages: true }),
         ...(options.botState === true && { botState: true }),
         ...(options.resumes === true && { resumes: true }),
-        ...(options.tags === true && { tags: true }),
-        ...(options.pins === true && { pins: true }),
       });
-    if (options.tagFails === true) chat.markRefusals.add("tagThread");
-    if (options.pinFails === true) chat.markRefusals.add("pinThread");
     const built = await chat.build({
       variables: {},
       allowedRoot: folder,

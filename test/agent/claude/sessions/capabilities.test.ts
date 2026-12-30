@@ -202,7 +202,6 @@ test("folderTrust off: a session starts in an untrusted folder and no trust is a
   await h.idle();
   assert.equal(h.clients.length, 1);
   assert.equal(await h.manager.unavailable(h.tmpPath), null);
-  assert.equal(await h.manager.repository(h.tmpPath), null);
   assert.ok(!h.backend.called.includes("folderTrusted"), h.backend.called.join());
   assert.ok(!h.backend.called.includes("trustedRepository"), h.backend.called.join());
   assert.ok(!(await session.status()).includes("Branch:"));
@@ -442,10 +441,7 @@ test("an agent that declares no optional capability runs a whole turn", async (t
     promptDuringTurn: false,
     sessionListing: false,
     folderTrust: false,
-    sessionTags: false,
     sessionTitles: false,
-    sessionForks: false,
-    sessionRename: false,
     goals: false,
     scheduledJobs: false,
     shellCommands: false,
@@ -560,14 +556,4 @@ test("nativeStreaming off: each text is handed to the reply whole, once", async 
   // The same words reach the reply, put together where a text ends.
   assert.equal(whole.join(""), streamed.join(""));
   assert.equal(new Set(whole).size, whole.length);
-});
-
-test("advisor off: the advisor is never read, and the turn-end message names none", async (t) => {
-  const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")], advisor: () => "opus" });
-  lacking(h, { advisor: false });
-  const session = h.session();
-  await (await session.submit("list the files")).done.wait();
-  await h.idle();
-  assert.ok(!(await session.status()).includes("Advisor"));
-  assert.equal(h.clients[0]?.advisorReads, 0);
 });

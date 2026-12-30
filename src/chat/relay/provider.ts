@@ -45,7 +45,7 @@ import {
 } from "../seam.ts";
 import { readableDefaults } from "./bot-state.ts";
 import { type Clock, realClock } from "./connection.ts";
-import { fromHex, referenceOf, toHex } from "./hex.ts";
+import { fromHex, referenceOf, senderOf, toHex } from "./hex.ts";
 import { type Inbound, questionsOf } from "./inbound.ts";
 import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
 import { codeSpan, markupSafe } from "./markup.ts";
@@ -62,13 +62,9 @@ const CAPABILITIES: ChatCapabilities = {
   acknowledgement: false,
   activityLine: false,
   fileUpload: true,
-  threadLists: false,
   channelLists: false,
   lookups: false,
-  threadTags: false,
-  threadPins: false,
   threadTitles: true,
-  threadOpen: false,
   commandSuggestions: false,
   loopCard: false,
   scheduledRunLine: true,
@@ -861,7 +857,7 @@ export class RelayProvider implements ChatProvider {
           },
           () => this.#order.queued(ref, row),
         );
-        if (sent === "queued") return null;
+        if (sent === "queued") return;
         this.#order.refused(ref, row);
         const reason = {
           "too-large": TOO_LARGE_FOR_RELAY,
@@ -900,18 +896,6 @@ export class RelayProvider implements ChatProvider {
     throw new ChatError("relay_not_queued", { failure: "failed" });
   }
 
-  /**
-   * The title as the thread's field alone (thread fields design 10): a text would make every app fetch the thread
-   * whole. False, with nothing written, for a thread this process gives or gave a title to: `title` was read before
-   * and may be older, and its field would be the newest.
-   */
-  async publishTitle(ref: ThreadRef, title: string): Promise<boolean> {
-    if (this.#titles.has(`${ref.channel}/${ref.thread}`)) return false;
-    if (!(await this.#field(ref, { slot: "title", title })))
-      throw new ChatError("relay_not_queued", { failure: "failed" });
-    return true;
-  }
-
   channel(channel: string): ChannelChat {
     const text = (say: "say" | "tell") => async (markdown: string, answers?: MessageId) => {
       await this.#text(channel, say, markdown, undefined, answers);
@@ -935,8 +919,8 @@ export class RelayProvider implements ChatProvider {
   channelName = (channel: string) => channel.slice(0, 8);
   openedAt = () => null;
 
-  origins(ref: ThreadRef): readonly string[] {
-    return this.#inbound.origins(ref);
+  originOf(id: MessageId): string | undefined {
+    return senderOf(id);
   }
 
   resume(ref: ThreadRef, prompts: readonly MessageId[], origins: readonly string[]): TakenUp {

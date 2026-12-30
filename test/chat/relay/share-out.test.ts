@@ -40,14 +40,13 @@ test("share writes a file row with the file and resolves only once it is appende
   const shared = provider
     .thread(ref)
     .share?.({ name: "a.ts", title: "src/a.ts", content: new Uint8Array([1, 2, 3]) })
-    .then((id) => {
+    .then(() => {
       done = true;
-      return id;
     });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(done, false, "not before the append");
   open();
-  assert.equal(await shared, null);
+  await shared;
   const [d] = drafts;
   assert.equal(d?.kind, 1);
   assert.deepEqual(JSON.parse(d?.content ?? "{}"), { say: "file", title: "src/a.ts" });

@@ -204,7 +204,7 @@ function mac(w: World, device: Keyed = w.s.alice.first) {
 type App = ReturnType<typeof mac>;
 
 const BYPASS = {
-  choice: { model: "opus", effort: "high", mode: "bypass", advisor: "sonnet" },
+  choice: { model: "opus", effort: "high", mode: "bypass" },
   bypass: true,
 };
 
@@ -212,7 +212,7 @@ const BYPASS = {
 
 const FIELDS: { name: string; read: (t: Thread) => unknown; want: unknown }[] = [
   { name: "title", read: threadTitle, want: "Fix the login" },
-  { name: "model, effort, mode, advisor", read: (t) => t.settings, want: BYPASS },
+  { name: "model, effort, mode", read: (t) => t.settings, want: BYPASS },
   { name: "context, branch, folder", read: (t) => t.session, want: LINE },
   { name: "cost", read: (t) => t.costUsage?.cost, want: 1.84 },
 ];

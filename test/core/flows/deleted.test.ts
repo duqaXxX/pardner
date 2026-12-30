@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hold, PlainAgent, PlainStore, say } from "../../support/plain-agent.ts";
+import { hold, type PlainAgent } from "../../support/plain-agent.ts";
 import { HoldWorld } from "./hold-world.ts";
 import { MessagesWorld } from "./messages-world.ts";
 
@@ -107,26 +107,6 @@ test("a thread a delete under way holds is not forgotten by this call [unit 3 ro
   await world.inbound.deleted?.({ stop: [], threads: [ref], channels: [] });
   assert.notEqual(world.state.thread(ref.channel, ref.thread), null);
   world.sessions.free(ref.channel, ref.thread);
-});
-
-test("a thread a deletion only touches keeps what /rewind remembered of it; a deleted one forgets it [unit 3 row 12]", async (t) => {
-  const store = new PlainStore();
-  const agent = new PlainAgent({ store, rewind: { files: true, conversation: true } });
-  const world = await MessagesWorld.make(t, { agent, rewind: true });
-  const remembering = async () => {
-    agent.next(say("first answer"));
-    const ref = await world.opened("add the first feature");
-    agent.next(say("second answer"));
-    await world.says("fix the second bug", ref.thread);
-    await world.settle();
-    return ref;
-  };
-  const touched = await remembering();
-  await world.inbound.deleted?.({ stop: [touched], threads: [], channels: [] });
-  assert.equal(world.sessions.remembered, 1, "the thread stays, with its rewind memory");
-  const gone = await remembering();
-  await world.inbound.deleted?.({ stop: [], threads: [gone], channels: [] });
-  assert.equal(world.sessions.remembered, 1, "only the kept thread's memory is left");
 });
 
 test("a whole-thread deletion read while an earlier close of the thread runs waits for it, then forgets the thread [unit 3 row 18]", async (t) => {

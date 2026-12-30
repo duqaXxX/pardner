@@ -58,7 +58,6 @@ function recordedCommands(): CommandInfo[] {
 /** What a mistyped `word` reads as: the word, with the rule of its own that its arguments broke. */
 function invalidOf(word: string): Command {
   const rules: Record<string, string> = {
-    tag: texts.RULE_TAG,
     "bypass-permissions": texts.RULE_BYPASS,
     pardner: texts.RULE_PARDNER,
   };
@@ -88,28 +87,21 @@ const parseCases: [string, Command | null][] = [
   ["/pardner\nrestart", { kind: "pardner", action: "restart" }],
   ["/pardner upgrade", invalidOf("pardner")], // anything else after the word is a mistake
   ["/pardner update now", invalidOf("pardner")],
-  ["/tag devops", { kind: "tag", name: "devops" }],
-  ["/TAG  Release-2.1_b ", { kind: "tag", name: "Release-2.1_b" }], // the name is kept as typed
-  ["/tag\nràpido", { kind: "tag", name: "ràpido" }],
-  ["/tag", invalidOf("tag")],
-  ["/tag two words", invalidOf("tag")],
-  ["/tag [x]", invalidOf("tag")],
-  ["/tag ".concat("a".repeat(41)), invalidOf("tag")],
-  ["/tag ".concat("a".repeat(40)), { kind: "tag", name: "a".repeat(40) }],
-  ["/untag", { kind: "untag" }],
-  ["/UNTAG ", { kind: "untag" }],
-  // A thread has one tag, so a name after the word says nothing more: never sent to the agent.
-  ["/untag devops", { kind: "untag" }],
-  ["/pin", { kind: "pin" }],
-  ["/PIN ", { kind: "pin" }],
-  ["/pin now", invalidOf("pin")],
-  ["/unpin", { kind: "unpin" }],
-  ["/unpin devops", invalidOf("unpin")],
   ["/unbind", { kind: "unbind" }],
   ["/UNBIND ", { kind: "unbind" }],
   // Anything after the word is a mistake: nothing is removed.
   ["/unbind now", invalidOf("unbind")],
   ["/delete", { kind: "passthrough", text: "delete" }],
+  // Words the daemon no longer has: each reaches the agent as any other word does.
+  ["/fork", { kind: "passthrough", text: "fork" }],
+  ["/fork try it", { kind: "passthrough", text: "fork try it" }],
+  ["/rewind", { kind: "passthrough", text: "rewind" }],
+  ["/diff", { kind: "passthrough", text: "diff" }],
+  ["/next", { kind: "passthrough", text: "next" }],
+  ["/tag devops", { kind: "passthrough", text: "tag devops" }],
+  ["/untag", { kind: "passthrough", text: "untag" }],
+  ["/pin", { kind: "passthrough", text: "pin" }],
+  ["/unpin", { kind: "passthrough", text: "unpin" }],
   ["/bypass-permissions", invalidOf("bypass-permissions")],
   ["/bypass-permissions maybe", invalidOf("bypass-permissions")],
   ["/bypass maybe", invalidOf("bypass-permissions")],
@@ -262,11 +254,6 @@ test("the guide and the help explain every word of the daemon", () => {
     "stop",
     "resume",
     "open",
-    "diff",
-    "rewind",
-    "next",
-    "tag",
-    "untag",
     "pardner",
     "!",
   ]) {
@@ -286,21 +273,6 @@ test("the guide and the help explain every word of the daemon", () => {
     assert.ok(guide.includes(`\`${typed}`), word);
     assert.ok(helpLines.includes(`\`${typed}`), word);
   }
-});
-
-test("diff parses alone and refuses a request after it", () => {
-  assert.deepEqual(parseCommand("/diff"), { kind: "diff" });
-  assert.deepEqual(parseCommand("/DIFF"), { kind: "diff" });
-  assert.deepEqual(parseCommand("/diff src/a.ts"), invalidOf("diff"));
-});
-
-test("rewind parses alone and refuses a request after it", () => {
-  assert.deepEqual(parseCommand("/rewind"), { kind: "rewind" });
-  assert.deepEqual(parseCommand("/REWIND"), { kind: "rewind" });
-  assert.deepEqual(parseCommand("/rewind 3"), invalidOf("rewind"));
-  assert.deepEqual(parseCommand("/next"), { kind: "next" });
-  assert.deepEqual(parseCommand("/NEXT"), { kind: "next" });
-  assert.deepEqual(parseCommand("/next now"), invalidOf("next"));
 });
 
 test("guide parses", () => {
@@ -546,8 +518,8 @@ test("prefix matches come first, then names that contain the word, then the near
   assert.deepEqual(ranked("co"), ["compact", "context"]);
   // `mo` starts `model` and is inside `memory`.
   assert.deepEqual(ranked("mo"), ["model", "memory"]);
-  // `te` starts `terminal`, is inside `context`, and is two edits from `tag`.
-  assert.deepEqual(ranked("te"), ["terminal", "context", "tag"]);
+  // `te` starts `terminal` and is inside `context`.
+  assert.deepEqual(ranked("te"), ["terminal", "context"]);
   // `modle` is two edits from `model` and contains nothing.
   assert.deepEqual(ranked("modle"), ["model"]);
 });
@@ -585,7 +557,7 @@ test("a word whose usage takes no argument is offered bare, one that takes some 
   const pool = poolOf(OFFERED, "now");
   assert.equal(pool.find((c) => c.name === "stop")?.text, "/stop");
   assert.equal(pool.find((c) => c.name === "guide")?.text, "/guide");
-  assert.equal(pool.find((c) => c.name === "tag")?.text, "/tag now");
+  assert.equal(pool.find((c) => c.name === "open")?.text, "/open now");
   assert.equal(pool.find((c) => c.name === "goal")?.text, "/goal now");
 });
 
@@ -598,10 +570,6 @@ test("a name far in length from the word is never measured", () => {
 
 // A name, an id or a path is read from the message without any formatting; content is not.
 test("a name, an id or a path is read from the bare text", () => {
-  assert.deepEqual(parseCommand("/tag `CVE-0000-00000`", "/tag CVE-0000-00000"), {
-    kind: "tag",
-    name: "CVE-0000-00000",
-  });
   assert.deepEqual(parseCommand("/resume *abc*", "/resume abc"), { kind: "resume", target: "abc" });
   assert.deepEqual(parseCommand("/open `src/a.ts`", "/open src/a.ts"), {
     kind: "open",
@@ -612,14 +580,10 @@ test("a name, an id or a path is read from the bare text", () => {
     kind: "bypass",
     on: true,
   });
-  assert.deepEqual(parseCommand("/help `tag`", "/help tag"), { kind: "help", query: "tag" });
+  assert.deepEqual(parseCommand("/help `open`", "/help open"), { kind: "help", query: "open" });
 });
 
 test("a prompt keeps the formatting it was typed with", () => {
-  assert.deepEqual(parseCommand("/fork run `make test`", "/fork run make test"), {
-    kind: "fork",
-    prompt: "run `make test`",
-  });
   assert.deepEqual(parseCommand("/model `opus`", "/model opus"), {
     kind: "passthrough",
     text: "model `opus`",
@@ -627,21 +591,19 @@ test("a prompt keeps the formatting it was typed with", () => {
 });
 
 test("a bare text of another word leaves the argument as typed", () => {
-  assert.deepEqual(parseCommand("/tag `x`", "hello"), invalidOf("tag"));
-  assert.deepEqual(parseCommand("/tag `x`", "/pin x"), invalidOf("tag"));
+  assert.deepEqual(parseCommand("/open `x`", "hello"), { kind: "open", target: "`x`" });
+  assert.deepEqual(parseCommand("/open `x`", "/stop x"), { kind: "open", target: "`x`" });
 });
 
 test("a word's own help line is the line /help lists for it", () => {
-  const line = wordHelpLine("tag", PLAIN_NAMES) ?? "";
-  assert.ok(line.startsWith("`/tag <name>` "), line);
+  const line = wordHelpLine("open", PLAIN_NAMES) ?? "";
+  assert.ok(line.startsWith("`/open <path>` "), line);
   assert.equal(line.includes("\n"), false);
-  assert.ok(wordHelpLine("pin", PLAIN_NAMES)?.startsWith("`/pin` "));
+  assert.ok(wordHelpLine("stop", PLAIN_NAMES)?.startsWith("`/stop` "));
   assert.equal(wordHelpLine("nope", PLAIN_NAMES), null);
 });
 
 test("a bare text that falls back to the typed one leaves the argument as typed", () => {
   assert.deepEqual(parseCommand("/open __init__.py"), { kind: "open", target: "__init__.py" });
   assert.deepEqual(parseCommand("/bind work/_old_/x"), { kind: "bind", path: "work/_old_/x" });
-  assert.deepEqual(parseCommand("/tag *x*"), invalidOf("tag"));
-  assert.deepEqual(parseCommand("/tag", "/tag"), invalidOf("tag"));
 });

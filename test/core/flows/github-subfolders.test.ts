@@ -23,7 +23,7 @@ import type { GithubPanel } from "../../../src/chat/seam.ts";
 import { repositoryKinds } from "../../../src/core/flows/host-panel.ts";
 import { named } from "../../../src/core/texts.ts";
 import { getLogger } from "../../../src/log.ts";
-import { type Behavior } from "../../support/fake-gh.ts";
+import type { Behavior } from "../../support/fake-gh.ts";
 import { commitAt, git, gitInit } from "../../support/git-layouts.ts";
 import * as texts from "../../support/github-host.ts";
 import { hasGithubRemote } from "../../support/github-host.ts";

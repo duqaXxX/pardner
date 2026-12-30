@@ -261,6 +261,19 @@ export class ReportWait {
     return this.taskReplies.get(taskId) ?? this.host.activeRenderer() ?? null;
   }
 
+  /** The tasks whose report is still to come or being written (`Origins` keeps their senders). */
+  owedTasks(): string[] {
+    const now = this.place.deps.clock.time();
+    const unreported = [...this.unreported].filter(([, ended]) => this.youngerThanWait(ended, now));
+    return [
+      ...[...unreported, ...this.unfolded, ...this.endsTold(), ...this.endedAhead].map(
+        ([id]) => id,
+      ),
+      ...this.held.flatMap((event) => ("taskId" in event ? [event.taskId] : [])),
+      ...(this.reportOf === null ? [] : [this.reportOf]),
+    ];
+  }
+
   /** The timers of the wait, as they are now: a caller awaits them while the set empties. */
   timers(): readonly Task[] {
     const timers = [...this.expiring];

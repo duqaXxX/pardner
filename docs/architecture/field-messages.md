@@ -26,7 +26,7 @@ with the same `readField`. The vectors are `test/protocol/vectors/field.json` an
 
 | Slot | Writer | Content | Written |
 |---|---|---|---|
-| `title` | The thread's bot | `{"title": "…"}` | With the `say` `title` text (`titleThread`), and alone by `publishTitle` |
+| `title` | The thread's bot | `{"title": "…"}` | With the `say` `title` text (`titleThread`) |
 | `settings` | The thread's bot | `{"settings": {…}}`, the object a turn-end message carries, with `runs`, the agent's name for the mode in force, where it has one | Beside each message that carries `settings`, and alone after each mode the agent reports (`ThreadChat.settingsChanged`), when they differ from the last this process queued for the thread, the first time after a start, and [again after a `work` field](#a-threads-field-messages) |
 | `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}, "git": {…}}`, each key optional; [`git`](#what-a-thread-did) is what the thread did on git | Beside a work's end that has a session line or a cost, and when `git` changes; a forced end writes none |
 | `note` | An app device of any person in the channel | `{"note": "…"}`, up to 500 code points, empty for no note | When the person leaves the changed field, or at `Cmd+Enter` or `Keep mine`, through `channels:send` (`writeNote`, `app/link/writers.ts`) |
@@ -43,13 +43,6 @@ carries no `settings`. The app takes a `work`
 field newer than the `settings` field, one that changed the session line or the cost, to mean that
 the settings are behind, so when newer settings were queued before a turn-end message's `work` field,
 the relay chat queues the newest again after it.
-
-A thread titled before field messages existed gets its title field from `title.publishTitles`. At
-each start, once the chat has started, it goes over the threads of `state.json` that have a session
-and no `title_published`, reads each title from the agent and hands it to
-`ChatProvider.publishTitle`, which writes the field message with no `title` text. `title_published`
-is set once that is queued, or once a turn's `titleThread` is. A thread the agent has no title for,
-or whose read or write fails, is tried again at the next start.
 
 The app's link (`AppLink`, with the rules of `src/protocol/paging.ts`) tells a field message by its
 header, opened or not. A field message is a message of its thread: whatever asks or keeps the thread

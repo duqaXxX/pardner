@@ -86,7 +86,7 @@ test("the reported case: an answered prompt, three words sent by the app's contr
   const w = world();
   const T = ask(w, "go");
   done(w, T);
-  for (const text of ["/model opus", "/effort high", "/advisor off"]) {
+  for (const text of ["/model opus", "/effort high", "/plan on"]) {
     const word = w.put(
       0,
       w.app,

@@ -5,7 +5,7 @@
  * message the chat no longer has. How a chat draws the stopped line is its own and is tested with it.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -94,14 +94,6 @@ class World {
   repair(chat: ChatProvider = this.provider): Promise<void> {
     return repair(chat, this.state);
   }
-}
-
-/** The state as a later start reads it, from the file. */
-function reloaded(world: World): StateStore {
-  return new StateStore(join(world.directory, "state.json"), {
-    modules: STATE_MODULES,
-    sync: NO_SYNC,
-  });
 }
 
 test("a second start repairs nothing", async () => {
@@ -482,13 +474,12 @@ test("a request of a turn that had a reply is still withdrawn, the reply carryin
 });
 
 test("with no reply only a question or an approval becomes the stopped line", async () => {
-  // The same-folder hold, the shell confirmation and the setup form an older daemon left are
+  // The same-folder hold and the shell confirmation are
   // requests too, but the owner's message was never sent for them: a line saying the answer
   // stopped would be false.
   for (const [kind, rewritten] of [
     ["question", true],
     ["approval", true],
-    ["setup", false],
     ["hold", false],
     ["shell", false],
   ] as const) {
@@ -504,7 +495,7 @@ test("with no reply only a question or an approval becomes the stopped line", as
 });
 
 test("with a reply every kind of request is withdrawn", async () => {
-  for (const kind of ["question", "approval", "setup", "hold", "shell"] as const) {
+  for (const kind of ["question", "approval", "hold", "shell"] as const) {
     const world = new World();
     const reply = world.openReply();
     const id = world.request(kind);
@@ -519,19 +510,6 @@ test("with a reply every kind of request is withdrawn", async () => {
       kind,
     );
   }
-});
-
-test("a request with no kind, written before the kinds, is withdrawn", async () => {
-  const world = new World();
-  const message = world.chat.write(world.channel, world.ref.thread, DAEMON, "a request", "request");
-  const path = join(world.directory, "state.json");
-  const file = JSON.parse(readFileSync(path, "utf8"));
-  file.channels[world.channel].threads[world.ref.thread].requests = [message.id];
-  writeFileSync(path, JSON.stringify(file));
-  world.state = reloaded(world);
-  await world.repair();
-  assert.equal(world.shown(message.id), undefined);
-  assert.deepEqual(world.thread.requests, []);
 });
 
 test("two requests with no reply leave one stopped line, the other is withdrawn", async () => {

@@ -22,6 +22,7 @@ import {
 } from "../../../app/pages/requests/cards/state.ts";
 import type { Message } from "../../../app/pages/shared/reading/message.ts";
 import { emptyReading, setOwn, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import type { ToolSubject } from "../../../src/notification/subject.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 1;
@@ -33,13 +34,27 @@ export const BOT_ID = hexOf(BOT, 32);
 export const ROOT = { device: ALICE_ID, name: hexOf(1, 16) };
 export const REQUEST = { device: BOT_ID, name: hexOf(3, 16) };
 
-export const permission = { type: "permission", toolName: "Edit", input: { file_path: "a.md" } };
+/** The subjects the Claude module declares for a command and a file, as a bot names them on a request. */
+export const COMMAND: ToolSubject = {
+  key: "command",
+  is: "command",
+  quiet: ["description", "timeout"],
+};
+export const FILE: ToolSubject = { key: "file_path", is: "file", quiet: ["offset", "limit"] };
+
+export const permission = {
+  type: "permission",
+  toolName: "Edit",
+  input: { file_path: "a.md" },
+  subject: FILE,
+};
 
 /** A Bash permission; the request's `description` is its own field, given apart from the input's. */
 export const bash = (input: Record<string, unknown>, more: Record<string, unknown> = {}) => ({
   type: "permission",
   toolName: "Bash",
   input,
+  subject: COMMAND,
   title: "Bash",
   ...more,
 });

@@ -55,7 +55,7 @@ import { SharedValues } from "./shared-values.ts";
 
 /**
  * What a device keeps of the relay between runs: the id read at each position, what it read there (`items`, from position 0;
- * a store written before them has none and fills them as it reads again), the last head the relay
+ * a store that lost records holds fewer and fills them as it reads again), the last head the relay
  * signed, whether it must be recreated, and the names covered outside the sequence (deletion design 3.2).
  */
 export interface Kept {
@@ -589,7 +589,7 @@ export class Reading {
     const out = fold();
     if (this.#state !== "reading") return out;
     if (position === ids.length) ids.push(id);
-    // Filled in position order, as every pass reads from 0: a store written before items fills them from its next read.
+    // Filled in position order, as every pass reads from 0: a store with fewer items than ids fills them from its next read.
     if (position === items.length) items.push(itemRecord(said()));
     this.#chain = chainLink(this.#r.platform, this.#chain, id);
     this.#cursor += 1;

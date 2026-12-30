@@ -192,7 +192,7 @@ and when its window takes the focus again, so no line shows before a first notif
 
 ## The Electron app's Devices pane lists your devices, adds one by its pairing string and removes devices
 
-- Test suite: `test/desktop/settings/devices.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`, `test/desktop/join-code.test.ts`, `test/desktop/qr-code.test.ts`
+- Test suite: `test/desktop/settings/devices.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`, `test/desktop/join-code.test.ts`, `test/desktop/qr-code.test.ts`, `test/chat/relay/removal-stop.test.ts`, `test/core/flows/removed.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: the pane as drawn, adding a second Mac that runs the packed app, and scanning the QR code with a phone's camera; none has been tried yet
@@ -213,10 +213,15 @@ and when its window takes the focus again, so no line shows before a first notif
   released app scans it yet.
 - `Remove` opens the one confirmation: every active device but this Mac, bots too, with the clicked one ticked. It
   says which chosen devices alone hold the keys to some earlier messages.
-- When a bot reads a removal, it stops what the removed device had started with it. A prompt of that device that had not
-  run is not run, a turn that is running is cut, and the session of every thread where that device sent a prompt is
-  stopped and closed, with the line `Stopped: the device that started it was removed.` in the thread. The next prompt
-  of a device that stays resumes the thread's session. A removal does not undo what the session already did. A scheduled loop
+- When a bot reads a removal, it stops what came from the removed device. A prompt of that device that had not run is
+  not run, and a `!command` of its own that runs is stopped. A session where something of that device still works or
+  waits (a turn, a prompt the session already has, a background task, a report still to come, a scheduled job) is
+  stopped and closed, the work of your other devices there included
+  ([limits](../limits/sdk-background-work.md)); a session where its work is over goes on. A thread where a session
+  stopped or a command was running says `Stopped: the device that started it was removed.`, and the next prompt of a
+  device that stays resumes a closed session. A prompt left waiting in a session's queue is listed as not sent
+  `because a device was removed`, your other devices' prompts in a session that stops included. A removal does not
+  undo what the session already did. A scheduled loop
   that was running stays set and resumes with the next action that opens the thread's session, a file or a job
   the session wrote on the machine stays there, and a default of a channel that the removed device set stays. After a
   removal, send `/status` at the top of your channels to check their defaults.

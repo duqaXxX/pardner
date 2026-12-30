@@ -2,6 +2,10 @@
 
 Back to [Features](../features.md).
 
+The app does not post `/status`, `/help`, `/guide`, `/memory`, `/skills` or a bare `/pardner` to the channel or the thread: it
+shows their answer in [a card only you see](desktop-composer.md#the-electron-apps-composer-shows-the-answer-to-status-help-and-four-more-words-in-a-card-only-you-see).
+The sections below say what each answer holds.
+
 The functions of this page:
 
 - [`/bypass-permissions`, kept per thread in `state.json` across restarts; at the top of a channel the channel's default (row below); refused in a thread not started yet; `/status`, the turn-end message and the channel row show the mode in force, and a `/bypass-permissions` the agent declined says so](#bypass-permissions-kept-per-thread-in-statejson-across-restarts-at-the-top-of-a-channel-the-channels-default-row-below-refused-in-a-thread-not-started-yet-status-the-turn-end-message-and-the-channel-row-show-the-mode-in-force-and-a-bypass-permissions-the-agent-declined-says-so)
@@ -10,7 +14,6 @@ The functions of this page:
 - [Plan and bypass are two switches: `/bypass-permissions` during plan mode keeps the plan and says what follows its approval, the approval names the mode the session goes on in, and a plan lost before it takes the waiting bypass with it](#plan-and-bypass-are-two-switches-bypass-permissions-during-plan-mode-keeps-the-plan-and-says-what-follows-its-approval-the-approval-names-the-mode-the-session-goes-on-in-and-a-plan-lost-before-it-takes-the-waiting-bypass-with-it)
 - [Channel defaults: `/model`, `/effort`, `/bypass-permissions` and `/plan` typed at the top of a channel store what its next thread starts with, in the channel's `defaults` key of `state.json`, and one notice names the three values, and a thread started in that channel runs with them](#channel-defaults-model-effort-bypass-permissions-and-plan-typed-at-the-top-of-a-channel-store-what-its-next-thread-starts-with-in-the-channels-defaults-key-of-statejson-and-one-notice-names-the-three-values-and-a-thread-started-in-that-channel-runs-with-them)
 - [`/model` and `/effort` typed in a thread with a value go to the session's own setters once it is idle, not to the agent as typed, and each line that answers them, `/bypass-permissions` or `/plan` carries the thread's `settings`, as does the turn-end message unless newer ones were queued](#model-and-effort-typed-in-a-thread-with-a-value-go-to-the-sessions-own-setters-once-it-is-idle-not-to-the-agent-as-typed-and-each-line-that-answers-them-bypass-permissions-or-plan-carries-the-threads-settings-as-does-the-turn-end-message-unless-newer-ones-were-queued)
-- [`/advisor` sets the advisor a channel's next threads start with, typed at its top, and one thread's own, typed inside it; the daemon answers it, the agent never gets it, and a session started again passes the thread's value](#advisor-sets-the-advisor-a-channels-next-threads-start-with-typed-at-its-top-and-one-threads-own-typed-inside-it-the-daemon-answers-it-the-agent-never-gets-it-and-a-session-started-again-passes-the-threads-value)
 - [A thread with bypass off runs in the permission mode the owner's Claude Code settings give it; `/status` names it on its `Mode:` line and `/bypass-permissions off` returns to it](#a-thread-with-bypass-off-runs-in-the-permission-mode-the-owners-claude-code-settings-give-it-status-names-it-on-its-mode-line-and-bypass-permissions-off-returns-to-it)
 - [A message sent while a turn runs goes to Claude Code at once, which takes it into the running turn or runs it next; a `!command` and a command of Claude Code wait until nothing runs](#a-message-sent-while-a-turn-runs-goes-to-claude-code-at-once-which-takes-it-into-the-running-turn-or-runs-it-next-a-command-and-a-command-of-claude-code-wait-until-nothing-runs)
 - [`/stop`: at the top level every session of the channel, inside a thread that session alone; its reply ends like any other and the answer stays in the thread; with no turn running and a background task alive or just ended it closes the agent's process, and the next message resumes the session](#stop-at-the-top-level-every-session-of-the-channel-inside-a-thread-that-session-alone-its-reply-ends-like-any-other-and-the-answer-stays-in-the-thread-with-no-turn-running-and-a-background-task-alive-or-just-ended-it-closes-the-agents-process-and-the-next-message-resumes-the-session)
@@ -19,14 +22,10 @@ The functions of this page:
 - [`/status`: at the top level the channel's folder and every thread that holds a session, live or not, newest first, led by its root's status mark (⏳, ✋, ✅ or ❌); inside a thread that session's details, its title, which repositories below it still need trust, its first message before the title](#status-at-the-top-level-the-channels-folder-and-every-thread-that-holds-a-session-live-or-not-newest-first-led-by-its-roots-status-mark----or--inside-a-thread-that-sessions-details-its-title-which-repositories-below-it-still-need-trust-its-first-message-before-the-title)
 - [`/resume`: the session list, and resuming one in a new thread by choice or by name; a session already open in a thread has no row and is refused with a link to it](#resume-the-session-list-and-resuming-one-in-a-new-thread-by-choice-or-by-name-a-session-already-open-in-a-thread-has-no-row-and-is-refused-with-a-link-to-it)
 - [A session open in a terminal: its running turn waited out, an open terminal asked about once, however often pardner restarts while that terminal runs, its turns shown before the reply; `/terminal` moves the session there, a running turn with it; the `/status` line continues the same session](#a-session-open-in-a-terminal-its-running-turn-waited-out-an-open-terminal-asked-about-once-however-often-pardner-restarts-while-that-terminal-runs-its-turns-shown-before-the-reply-terminal-moves-the-session-there-a-running-turn-with-it-the-status-line-continues-the-same-session)
-- [`/fork [prompt]` copies a thread's session into a new thread, which inherits its effort and bypass and starts on the prompt, or is named by the first message sent there; made once a running turn ends](#fork-prompt-copies-a-threads-session-into-a-new-thread-which-inherits-its-effort-and-bypass-and-starts-on-the-prompt-or-is-named-by-the-first-message-sent-there-made-once-a-running-turn-ends)
-- [`/diff` per turn: once the session has edited files, a selector adds `T1`, `T2`, ... and a view lists what that turn edited, with a **Diff** that shares only that turn's hunks](#diff-per-turn-once-the-session-has-edited-files-a-selector-adds-t1-t2--and-a-view-lists-what-that-turn-edited-with-a-diff-that-shares-only-that-turns-hunks)
-- [`/rewind`: the session's prompts in a list; a pick offers to restore code and conversation, the conversation alone or the code alone (the code ones with the files and lines they change, only when there are some), and a choice that leaves everything as it was; the first prompt offers code only](#rewind-the-sessions-prompts-in-a-list-a-pick-offers-to-restore-code-and-conversation-the-conversation-alone-or-the-code-alone-the-code-ones-with-the-files-and-lines-they-change-only-when-there-are-some-and-a-choice-that-leaves-everything-as-it-was-the-first-prompt-offers-code-only)
-- [`/next`: the agent's suggested next prompt, with Send and Cancel; Send sends it as a typed prompt](#next-the-agents-suggested-next-prompt-with-send-and-cancel-send-sends-it-as-a-typed-prompt)
 - [A command of Claude Code typed as `/name` is passed through as typed; the daemon answers the ones `docs/limits.md` lists as not offered](#a-command-of-claude-code-typed-as-name-is-passed-through-as-typed-the-daemon-answers-the-ones-docslimitsmd-lists-as-not-offered)
 - [Computer use is not offered to a session: Claude Code keeps it for its interactive terminal, and `docs/limits.md` says so](#computer-use-is-not-offered-to-a-session-claude-code-keeps-it-for-its-interactive-terminal-and-docslimitsmd-says-so)
-- [`/help` lists the daemon's words at the top level and both sets inside a thread, where `/clear` is refused; a `/word` is read whatever its formatting](#help-lists-the-daemons-words-at-the-top-level-and-both-sets-inside-a-thread-where-clear-is-refused-a-word-is-read-whatever-its-formatting)
-- [`/guide`: a short guide to starting a session, approvals, and managing sessions, in the channel a post that stays and inside a thread a message only you see; it names only what the agent and the chat of the running daemon offer](#guide-a-short-guide-to-starting-a-session-approvals-and-managing-sessions-in-the-channel-a-post-that-stays-and-inside-a-thread-a-message-only-you-see-it-names-only-what-the-agent-and-the-chat-of-the-running-daemon-offer)
+- [`/help` lists the daemon's words at the top level and both sets inside a thread, where `/clear` is refused](#help-lists-the-daemons-words-at-the-top-level-and-both-sets-inside-a-thread-where-clear-is-refused)
+- [`/guide`: a short guide to starting a session, approvals, and managing sessions; it names only what the agent and the chat of the running daemon offer](#guide-a-short-guide-to-starting-a-session-approvals-and-managing-sessions-it-names-only-what-the-agent-and-the-chat-of-the-running-daemon-offer)
 - [`/memory` and `/skills`: what a session loaded, read only](#memory-and-skills-what-a-session-loaded-read-only)
 - [`/login` and `/logout` are never sent to Claude Code: each answers where it is done, on the host, as a post in the channel or as a message only you see inside a session's thread](#login-and-logout-are-never-sent-to-claude-code-each-answers-where-it-is-done-on-the-host-as-a-post-in-the-channel-or-as-a-message-only-you-see-inside-a-sessions-thread)
 - [`!<command>` in a session's thread: a Run and Cancel request, then the command runs with Bash in the session's folder, the reply shows its end and last lines, and Claude answers its output; `PARDNER_SHELL=off` turns it off](#command-in-a-sessions-thread-a-run-and-cancel-request-then-the-command-runs-with-bash-in-the-sessions-folder-the-reply-shows-its-end-and-last-lines-and-claude-answers-its-output-pardner_shelloff-turns-it-off)
@@ -65,7 +64,7 @@ The functions of this page:
 - Test suite: `test/core/flows/channel-defaults.test.ts`, `test/core/state.test.ts`, `test/chat/relay/replies-out.test.ts`, `test/core/guide.test.ts`
 - Probe: P17
 - Rests on:
-- By hand: In a bound channel send `/model` with a model of the list, then `/effort high`, then `/plan on`: each answer names all three values (and the advisor while one is set), and `state.json` holds them under the channel. A model or level is checked against the newest model list this run knows (while it knows none, a model is accepted as typed and a level is checked against the agent's own levels): send `/model nonsense` after a thread has run and the answer refuses it, changing nothing. `/bind` keeps the defaults; an agent that names no `/model` or `/effort` offers neither. Send `/bypass-permissions on` after the `/plan on`: the answer says `plan, then bypass`, `state.json` holds `mode: "plan"` with `bypass: true`, and a new thread starts planning, with `/status` showing no bypass until you approve the plan
+- By hand: In a bound channel send `/model` with a model of the list, then `/effort high`, then `/plan on`: each answer names all three values, and `state.json` holds them under the channel. A model or level is checked against the newest model list this run knows (while it knows none, a model is accepted as typed and a level is checked against the agent's own levels): send `/model nonsense` after a thread has run and the answer refuses it, changing nothing. `/bind` keeps the defaults; an agent that names no `/model` or `/effort` offers neither. Send `/bypass-permissions on` after the `/plan on`: the answer says `plan, then bypass`, `state.json` holds `mode: "plan"` with `bypass: true`, and a new thread starts planning, with `/status` showing no bypass until you approve the plan
 
 ## `/model` and `/effort` typed in a thread with a value go to the session's own setters once it is idle, not to the agent as typed, and each line that answers them, `/bypass-permissions` or `/plan` carries the thread's `settings`, as does the turn-end message unless newer ones were queued
 
@@ -73,13 +72,6 @@ The functions of this page:
 - Probe: n/a: the daemon's own words
 - Rests on:
 - By hand: In a thread send `/model` with a model of the list, then `/effort high`: each answer names the three values and the turn-end message after the next turn shows them. Typed during a turn, a word is made when the turn ends and `/stop` before then drops it. A model or level the session does not take is refused and changes nothing; `/model` with no value is the agent's own, and an agent that cannot set its effort live keeps passing `/effort` through
-
-## `/advisor` sets the advisor a channel's next threads start with, typed at its top, and one thread's own, typed inside it; the daemon answers it, the agent never gets it, and a session started again passes the thread's value
-
-- Test suite: `test/core/flows/advisor.test.ts`, `test/agent/claude/session.test.ts`, `test/agent/claude/advisor.test.ts`, `test/core/state.test.ts`, `test/protocol/bot-state.test.ts`, `test/chat/relay/settings-out.test.ts`, `test/chat/relay/replies-out.test.ts`, `test/desktop/reading/session-settings.test.ts`, `test/conformance/agent.test.ts`
-- Probe: P50
-- Rests on: `Options.settings`, `Settings.advisorModel`, `Query.applyFlagSettings`
-- By hand: At the top of a bound channel send `/advisor` with a model of the list: the answer names the three values and `advisor <model>`, and `state.json` holds the model under the channel's `defaults`. Open a thread: its session starts with that advisor, and `/advisor off` inside it turns it off for that thread alone while the channel's default stays; `/advisor` with no value answers what the thread runs with, and `~/.claude/settings.json` is never written. The answers of `/model`, `/effort`, `/bypass-permissions` and `/plan` end with `advisor <model>` only while an advisor is set; those of `/advisor` always name it, `advisor off` included. A model the list does not hold, and the list's `default` entry, are refused with the list. Restart pardner and send a message: the thread keeps its advisor
 
 ## A thread with bypass off runs in the permission mode the owner's Claude Code settings give it; `/status` names it on its `Mode:` line and `/bypass-permissions off` returns to it
 
@@ -90,7 +82,7 @@ The functions of this page:
 
 ## A message sent while a turn runs goes to Claude Code at once, which takes it into the running turn or runs it next; a `!command` and a command of Claude Code wait until nothing runs
 
-- Test suite: `test/core/sessions/prompt-during-turn.test.ts`, `test/core/flows/messages-fork-naming.test.ts`, `test/agent/claude/sessions/prompt-replay.test.ts`, `test/agent/claude/sessions/sessions.test.ts`
+- Test suite: `test/core/sessions/prompt-during-turn.test.ts`, `test/agent/claude/sessions/prompt-replay.test.ts`, `test/agent/claude/sessions/sessions.test.ts`
 - Probe: P19
 - Rests on:
 - By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
@@ -146,34 +138,6 @@ The functions of this page:
 - Rests on:
 - By hand: Run on 2026-10-27 (desktop, Haiku, Claude Code 2.1.311), each step below passed with the transcript one chain; not run yet: the `🖥 In the terminal, the turn went on:` message, its form `🖥 In the terminal, the turn went on, and you interrupted it.` and the stopped card after `/terminal` during a command, and the last step below (background work beside the terminal's writing). In a thread, run the `/status` command in a terminal, write there, `/exit`, then write in the thread: the terminal's turn shows first as `🖥 In the terminal:`, then the reply knows it. With the terminal left open and idle, write in the thread: the warning asks once, **Send here** sends and the line reads `Sent here.`; restart the daemon and write again: not asked again for the same terminal, asked again after `/exit` and a new terminal. With the terminal open, **Cancel** reads `Not sent.`, and `/stop` removes the warning with `Not sent.`. Make the terminal run a long command and write in the thread: the message waits under the ⏳ notice, which reads `The terminal's turn ended.` at its end, then the warning. During a long command in the thread, send `/terminal`: the reply ends with the move line, and the given command continues the turn in the terminal by itself. With a background command running, `/status` warns, and `/terminal` asks first: **Cancel** reads `Not moved.`, **Stop them and move** moves. With a background command running in the thread, write in the terminal, `/exit`, then write in the thread: the warning names the command, **Cancel** reads `Not sent.`, **Stop them and send** stops it and the terminal's turn shows first
 
-## `/fork [prompt]` copies a thread's session into a new thread, which inherits its effort and bypass and starts on the prompt, or is named by the first message sent there; made once a running turn ends
-
-- Test suite: `test/core/flows/messages-fork.test.ts`, `test/core/flows/messages-fork-naming.test.ts`, `test/core/flows/messages-fork-last-turn.test.ts`, `test/agent/claude/handoff.test.ts`, `test/agent/claude/session.test.ts`, `test/core/state.test.ts`, `test/core/guide.test.ts`, `test/conformance/agent.ts`, `test/conformance/chat.ts`, `test/docs.test.ts`
-- Probe: P43, P46
-- Rests on: `forkSession`
-- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
-
-## `/diff` per turn: once the session has edited files, a selector adds `T1`, `T2`, ... and a view lists what that turn edited, with a **Diff** that shares only that turn's hunks
-
-- Test suite: `test/core/sessions/changes.test.ts`, `test/core/files/diff.test.ts`, `test/core/flows/messages-diff.test.ts`
-- Probe: P13
-- Rests on: `SDKUserMessage.tool_use_result`
-- By hand: A turn that edits the same file as the one before it: each view holds only its own hunks; after `/stop` and a new message, or a restart, the old turns are gone and their view says so
-
-## `/rewind`: the session's prompts in a list; a pick offers to restore code and conversation, the conversation alone or the code alone (the code ones with the files and lines they change, only when there are some), and a choice that leaves everything as it was; the first prompt offers code only
-
-- Test suite: `test/agent/claude/rewind.test.ts`, `test/support/plain-agent.test.ts`, `test/conformance/agent.ts`, `test/core/flows/messages-rewind.test.ts`, `test/core/sessions/rewind-memory.test.ts`, `test/scenario/step-12-rewind.test.ts`, `test/conformance/chat.ts`, `test/agent/claude/real-query-options.test.ts`
-- Probe: P44, P45
-- Rests on: `Query.rewindFiles`, `Options.enableFileCheckpointing`, `Options.resumeSessionAt`, `Options.resumeDropsTurn`
-- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat
-
-## `/next`: the agent's suggested next prompt, with Send and Cancel; Send sends it as a typed prompt
-
-- Test suite: `test/core/flows/messages-next.test.ts`, `test/agent/claude/translate.test.ts`, `test/agent/claude/session.test.ts`, `test/agent/claude/capabilities.test.ts`, `test/support/plain-agent.test.ts`, `test/conformance/chat.test.ts`
-- Probe: P47
-- Rests on: `Options.promptSuggestions`, `SDKPromptSuggestionMessage`
-- By hand: Run on 2026-11-08 on the dev instance (desktop, Sonnet, Claude Code 2.1.319): after a second turn `/next` offered `fai il commit di test.txt` with **Send** and **Cancel**; **Send** rewrote the offer to the quoted words and started a turn with exactly those words; after a message typed first, **Send** on the earlier offer rewrote it to `Not sent: this suggestion is out of date.` and sent nothing (recorded the same day: no suggestion after the first turn, one about 1.5 to 1.9 s after each later `result`); not run yet: iOS, **Cancel**
-
 ## A command of Claude Code typed as `/name` is passed through as typed; the daemon answers the ones `docs/limits.md` lists as not offered
 
 - Test suite: `test/core/commands.test.ts`, `test/docs.test.ts`, `test/core/flows/messages.test.ts`
@@ -188,14 +152,14 @@ The functions of this page:
 - Rests on:
 - By hand: none
 
-## `/help` lists the daemon's words at the top level and both sets inside a thread, where `/clear` is refused; a `/word` is read whatever its formatting
+## `/help` lists the daemon's words at the top level and both sets inside a thread, where `/clear` is refused
 
 - Test suite: `test/core/commands.test.ts`, `test/core/flows/messages-words.test.ts`
 - Probe: P2
 - Rests on:
-- By hand: not run yet: paste `/status` in inline code and in a code block, on desktop and on iOS: each answers as the word; send `\/status`: it goes to Claude as text
+- By hand: not run yet: send `/status` in inline code and in a code block, on desktop and on iOS, and send `\/status`: each goes to Claude as text
 
-## `/guide`: a short guide to starting a session, approvals, and managing sessions, in the channel a post that stays and inside a thread a message only you see; it names only what the agent and the chat of the running daemon offer
+## `/guide`: a short guide to starting a session, approvals, and managing sessions; it names only what the agent and the chat of the running daemon offer
 
 - Test suite: `test/core/guide.test.ts`, `test/core/flows/messages-words.test.ts`, `test/scenario/step-5-words.test.ts`
 - Probe: n/a: daemon text

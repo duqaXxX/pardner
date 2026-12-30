@@ -25,7 +25,7 @@
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
           "files": [],
-          "text": "{\"text\":\"/model\",\"control\":true}"
+          "text": "{\"text\":\"/model opus\",\"control\":true}"
         }
       ]
     },

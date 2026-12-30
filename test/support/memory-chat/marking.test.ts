@@ -33,7 +33,7 @@ test("the marking chat forwards every other member of the chat it wraps", async 
   assert.deepEqual(chat.identities, inner.identities);
   assert.equal(chat.channelName("work", "notice"), inner.channelName("work", "notice"));
   assert.equal(chat.openedAt({ channel: "work", thread: "1" }), null);
-  for (const member of ["botState", "index", "statusMark", "tagThread"] as const) {
+  for (const member of ["botState", "index", "statusMark"] as const) {
     assert.equal(member in chat, member in inner, member);
   }
   assert.equal(typeof chat.thread({ channel: "work", thread: "1" }).say, "function");

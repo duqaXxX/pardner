@@ -105,6 +105,7 @@ test("a request over the frame is refused before anything is recorded or written
     title: null,
     description: null,
     plan: null,
+    subject: null,
   };
   await assert.rejects(chat.ask("h", big, "t"), refused("relay_too_large"));
   assert.deepEqual([inbound.waiting.size, queued.length], [0, 0]);

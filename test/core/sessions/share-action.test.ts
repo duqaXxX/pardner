@@ -20,7 +20,7 @@ const LIMIT = 100;
 /** A world whose chat shares files up to `LIMIT` bytes, and whose agent offers the actions. */
 async function sharing(t: Parameters<typeof MessagesWorld.make>[0], marked = false) {
   const agent = new PlainAgent({ daemonActions: true });
-  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: LIMIT, marked });
+  const world = await MessagesWorld.make(t, { agent, files: true, fileLimit: LIMIT, marked });
   const ref = await world.opened();
   return { world, agent, ref };
 }
@@ -146,7 +146,7 @@ test("a chat that cannot upload gives the agent no actions", async (t) => {
 
 test("an agent without the capability is given no actions, whatever the chat", async (t) => {
   const agent = new PlainAgent();
-  const world = await MessagesWorld.make(t, { agent, diff: true });
+  const world = await MessagesWorld.make(t, { agent, files: true });
   await world.opened();
   assert.equal(agent.startedWith[0], undefined);
 });
@@ -214,7 +214,7 @@ test("a working folder outside the bound folder shares nothing", async (t) => {
 
 test("a thread chat with no share gives the agent no actions", async (t) => {
   const agent = new PlainAgent({ daemonActions: true });
-  const world = await MessagesWorld.make(t, { agent, diff: true, noShare: true });
+  const world = await MessagesWorld.make(t, { agent, files: true, noShare: true });
   await world.opened();
   assert.equal(agent.startedWith[0], undefined);
 });

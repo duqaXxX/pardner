@@ -21,7 +21,6 @@ const model = (text: string) => ({ is: "model", text }) as const;
 const plain = (text: string) => ({ is: "plain", text }) as const;
 const mark = (text: string) => ({ is: "mark", text }) as const;
 const effort = (text: string) => ({ is: "effort", text }) as const;
-const advisor = (text: string) => ({ is: "advisor", text }) as const;
 const tokens = (text: string) => ({ is: "tokens", text }) as const;
 const context = (percent: number) => ({ is: "context", percent }) as const;
 const branch = (name: string, added: number, removed: number) =>
@@ -76,54 +75,9 @@ test("the parts keep their order, and the model is the one to bold", () => {
   );
 });
 
-test("the advisor is a fact of the thread's settings, drawn after the model and once", () => {
-  const facts = (line: string | undefined, name?: string) => sessionFacts(line, name).parts;
-  assert.deepEqual(
-    facts("⚡ bypass permissions on · Opus 5.5 · effort low · main (+1,-2)", "Haiku"),
-    [
-      mark("⚡ bypass permissions on"),
-      model("Opus 5.5"),
-      advisor("advisor Haiku"),
-      effort("effort low"),
-      branch("main", 1, 2),
-    ],
-  );
-  assert.deepEqual(
-    facts("Opus 5.5 · advisor Haiku · effort low", "Haiku"),
-    [model("Opus 5.5"), advisor("advisor Haiku"), effort("effort low")],
-    "the turn-end message's own `advisor` part is no second copy",
-  );
-  assert.deepEqual(
-    facts("Opus 5.5 · advisor Haiku · effort low"),
-    [model("Opus 5.5"), effort("effort low")],
-    "a thread whose settings name none shows none, whatever the text says",
-  );
-  assert.deepEqual(facts("advisor Opus · Sonnet"), [model("Sonnet")]);
-  assert.deepEqual(facts("⏸ plan mode on · effort high", "Haiku"), [
-    mark("⏸ plan mode on"),
-    advisor("advisor Haiku"),
-    effort("effort high"),
-  ]);
-  assert.deepEqual(facts(undefined, "Haiku"), [advisor("advisor Haiku")], "no line yet");
-  assert.deepEqual(facts(undefined), []);
-  assert.deepEqual(
-    facts("effort high", "Haiku"),
-    [advisor("advisor Haiku"), effort("effort high")],
-    "no model known",
-  );
-  const written = sessionFacts("Opus 5.5 · advisor Haiku · ctx 7%", "Haiku");
-  assert.equal(written.text, "Opus 5.5 · advisor Haiku · ctx 7%", "the tooltip names it once");
-  assert.equal(written.firstRight, 2, "the right side starts after the advisor");
-  assert.deepEqual(
-    sessionFacts("Opus 5.5", "Ha\u202Eiku").parts[1],
-    advisor("advisor Ha[U+202E]iku"),
-    "a name nobody trusted is marked",
-  );
-});
-
 test("the mode mark is the one of the thread's settings, and the line's own marks are dropped (#514)", () => {
   const facts = (line: string | undefined, mode?: "normal" | "plan" | "bypass") =>
-    sessionFacts(line, undefined, mode && says(mode), true);
+    sessionFacts(line, mode && says(mode), true);
   const planned = "⏸ plan mode on · Opus 5.5 · effort low";
   assert.deepEqual(facts(planned, "normal").parts, [model("Opus 5.5"), effort("effort low")]);
   assert.equal(facts(planned, "normal").text, "Opus 5.5 · effort low", "the tooltip says it too");
@@ -142,9 +96,8 @@ test("the mode mark is the one of the thread's settings, and the line's own mark
   assert.deepEqual(facts(undefined, "normal").parts, []);
   assert.deepEqual(facts("⏸ plan mode on", "normal").parts, [], "nothing left to draw");
   assert.deepEqual(
-    sessionFacts("⚡ bypass permissions on · effort high", "Haiku", says("plan"), true).parts,
-    [mark("⏸ plan mode on"), advisor("advisor Haiku"), effort("effort high")],
-    "the advisor stays after the marks when no model is known",
+    sessionFacts("⚡ bypass permissions on · effort high", says("plan"), true).parts,
+    [mark("⏸ plan mode on"), effort("effort high")],
   );
   const counted = facts("⏸ plan mode on · ctx 7% · 12k tokens", "normal");
   assert.equal(counted.firstRight, 0, "the right side starts where the parts left it");
@@ -157,40 +110,35 @@ test("the mode mark is the one of the thread's settings, and the line's own mark
 
 test("settings older than the session's line give no mark: the line's own marks are drawn (#514)", () => {
   const bypassed = "⚡ bypass permissions on · effort high";
-  assert.deepEqual(sessionFacts(bypassed, undefined, says("normal")).parts, [
+  assert.deepEqual(sessionFacts(bypassed, says("normal")).parts, [
     mark("⚡ bypass permissions on"),
     effort("effort high"),
   ]);
-  assert.deepEqual(sessionFacts(bypassed, undefined, says("plan")).parts, [
+  assert.deepEqual(sessionFacts(bypassed, says("plan")).parts, [
     mark("⚡ bypass permissions on"),
     effort("effort high"),
   ]);
-  assert.deepEqual(sessionFacts("Opus 5.5", undefined, says("plan")).parts, [model("Opus 5.5")]);
+  assert.deepEqual(sessionFacts("Opus 5.5", says("plan")).parts, [model("Opus 5.5")]);
 });
 
 test("plan with bypass after it has both marks in one", () => {
   const both = mark("⏸ plan mode on, then ⚡ bypass permissions on");
-  assert.deepEqual(
-    sessionFacts("⏸ plan mode on · Opus 5.5", undefined, says("plan", true), true).parts,
-    [both, model("Opus 5.5")],
-  );
-  assert.deepEqual(sessionFacts("effort high", "Haiku", says("plan", true), true).parts, [
+  assert.deepEqual(sessionFacts("⏸ plan mode on · Opus 5.5", says("plan", true), true).parts, [
     both,
-    advisor("advisor Haiku"),
+    model("Opus 5.5"),
+  ]);
+  assert.deepEqual(sessionFacts("effort high", says("plan", true), true).parts, [
+    both,
     effort("effort high"),
   ]);
   assert.deepEqual(
-    sessionFacts(
-      "⏸ plan mode on, then ⚡ bypass permissions on · Opus 5.5",
-      undefined,
-      says("plan"),
-      true,
-    ).parts,
+    sessionFacts("⏸ plan mode on, then ⚡ bypass permissions on · Opus 5.5", says("plan"), true)
+      .parts,
     [mark("⏸ plan mode on"), model("Opus 5.5")],
     "the line's own mark of the pair is dropped like the others",
   );
   assert.deepEqual(
-    sessionFacts("Opus 5.5", undefined, says("normal", true), true).parts,
+    sessionFacts("Opus 5.5", says("normal", true), true).parts,
     [model("Opus 5.5")],
     "bypass stored while another mode runs is no mark",
   );
@@ -199,29 +147,26 @@ test("plan with bypass after it has both marks in one", () => {
 test("a Default thread names the mode in force as the status bar words it when its bot says so, and nothing when it does not (#328)", () => {
   const auto = says("normal", false, "auto mode on");
   const autoMark = mark("auto mode on");
-  const facts = sessionFacts("⏸ plan mode on · Opus 5.5 · effort low", undefined, auto, true);
+  const facts = sessionFacts("⏸ plan mode on · Opus 5.5 · effort low", auto, true);
   assert.deepEqual(facts.parts, [autoMark, model("Opus 5.5"), effort("effort low")]);
   assert.equal(facts.text, "auto mode on · Opus 5.5 · effort low", "the tooltip says it too");
-  assert.deepEqual(sessionFacts(undefined, undefined, auto, true).parts, [autoMark], "no line yet");
-  assert.deepEqual(sessionFacts("effort high", "Haiku", auto, true).parts, [
+  assert.deepEqual(sessionFacts(undefined, auto, true).parts, [autoMark], "no line yet");
+  assert.deepEqual(sessionFacts("effort high", auto, true).parts, [
     autoMark,
-    advisor("advisor Haiku"),
     effort("effort high"),
   ]);
-  assert.deepEqual(sessionFacts("Opus 5.5", undefined, says("normal"), true).parts, [
-    model("Opus 5.5"),
-  ]);
+  assert.deepEqual(sessionFacts("Opus 5.5", says("normal"), true).parts, [model("Opus 5.5")]);
   assert.deepEqual(
-    sessionFacts("Opus 5.5", undefined, says("plan", false, "plan"), true).parts,
+    sessionFacts("Opus 5.5", says("plan", false, "plan"), true).parts,
     [mark("⏸ plan mode on"), model("Opus 5.5")],
     "the name is Default's alone",
   );
+  assert.deepEqual(sessionFacts("Opus 5.5", says("bypass", true, "bypass"), true).parts, [
+    mark("⚡ bypass permissions on"),
+    model("Opus 5.5"),
+  ]);
   assert.deepEqual(
-    sessionFacts("Opus 5.5", undefined, says("bypass", true, "bypass"), true).parts,
-    [mark("⚡ bypass permissions on"), model("Opus 5.5")],
-  );
-  assert.deepEqual(
-    sessionFacts("Opus 5.5", undefined, says("normal", false, "au\u202Eto mode on"), true).parts[0],
+    sessionFacts("Opus 5.5", says("normal", false, "au\u202Eto mode on"), true).parts[0],
     mark("au[U+202E]to mode on"),
     "a name nobody trusted is marked",
   );
@@ -229,16 +174,16 @@ test("a Default thread names the mode in force as the status bar words it when i
 
 test("the mode in force stays under a newer line with no mark, since unchanged settings are not written again", () => {
   const auto = says("normal", false, "auto mode on");
-  assert.deepEqual(sessionFacts("Opus 5.5 · effort low", undefined, auto).parts, [
+  assert.deepEqual(sessionFacts("Opus 5.5 · effort low", auto).parts, [
     mark("auto mode on"),
     model("Opus 5.5"),
     effort("effort low"),
   ]);
-  assert.deepEqual(sessionFacts("⚡ bypass permissions on · Opus 5.5", undefined, auto).parts, [
+  assert.deepEqual(sessionFacts("⚡ bypass permissions on · Opus 5.5", auto).parts, [
     mark("⚡ bypass permissions on"),
     model("Opus 5.5"),
   ]);
-  assert.deepEqual(sessionFacts("⏸ plan mode on · Opus 5.5", undefined, auto).parts, [
+  assert.deepEqual(sessionFacts("⏸ plan mode on · Opus 5.5", auto).parts, [
     mark("⏸ plan mode on"),
     model("Opus 5.5"),
   ]);
@@ -344,7 +289,7 @@ const drawn = (session: string) => sessionLine(session, undefined, undefined);
 
 test("the folder the bot writes after the context or the tokens is left out", () => {
   const whole =
-    "⚡ bypass permissions on · Opus 5.5 · advisor Opus · effort low · main (+1,-2) · ctx 7% · 12k tokens";
+    "⚡ bypass permissions on · Opus 5.5 · effort low · main (+1,-2) · ctx 7% · 12k tokens";
   assert.equal(drawn(`${whole} · pardner/demo`), whole);
   assert.equal(drawn("Sonnet · ctx 7% · demo"), "Sonnet · ctx 7%");
   assert.equal(drawn("Sonnet · 1.2M tokens · demo"), "Sonnet · 1.2M tokens");
@@ -382,8 +327,8 @@ const MODELS: ProfileModel[] = [
   { value: "haiku", name: "Haiku 5.5", effort: [] },
 ];
 /** Settings that pin a model and an effort, as a thread says after `/model` and `/effort`. */
-const pins = (model: string, effort: string, advisor?: string): ThreadSettings => ({
-  choice: { model, effort, mode: "normal", ...(advisor !== undefined && { advisor }) },
+const pins = (model: string, effort: string): ThreadSettings => ({
+  choice: { model, effort, mode: "normal" },
   bypass: false,
 });
 
@@ -391,7 +336,6 @@ test("current settings pin the model and the effort in place of the line's, whic
   assert.deepEqual(
     sessionFacts(
       "Sonnet · effort low · main (+0,-0) · ctx 7% · 12k tokens",
-      undefined,
       pins("opus", "high"),
       true,
       MODELS,
@@ -405,7 +349,7 @@ test("current settings pin the model and the effort in place of the line's, whic
     ],
   );
   assert.equal(
-    sessionFacts("Sonnet · effort low", undefined, pins("opus", "high"), true, MODELS).text,
+    sessionFacts("Sonnet · effort low", pins("opus", "high"), true, MODELS).text,
     "Opus 5.5 · effort high",
     "the tooltip says the same",
   );
@@ -416,14 +360,13 @@ test("a thread that has had no turn yet draws its model and effort from the sett
     ...pins("opus", "high"),
     choice: { ...pins("opus", "high").choice, mode: "plan" },
   };
-  assert.deepEqual(sessionFacts(undefined, undefined, planned, true, MODELS).parts, [
+  assert.deepEqual(sessionFacts(undefined, planned, true, MODELS).parts, [
     mark("⏸ plan mode on"),
     model("Opus 5.5"),
     effort("effort high"),
   ]);
-  assert.deepEqual(sessionFacts(undefined, "Haiku 5.5", pins("opus", "high"), true, MODELS).parts, [
+  assert.deepEqual(sessionFacts(undefined, pins("opus", "high"), true, MODELS).parts, [
     model("Opus 5.5"),
-    advisor("advisor Haiku 5.5"),
     effort("effort high"),
   ]);
 });
@@ -431,15 +374,9 @@ test("a thread that has had no turn yet draws its model and effort from the sett
 test("settings that name Default, or settings older than the line, leave the line's model and effort", () => {
   const line = "Sonnet · effort low · ctx 7%";
   const expected = [model("Sonnet"), effort("effort low"), context(7)];
-  assert.deepEqual(
-    sessionFacts(line, undefined, pins("default", "default"), true, MODELS).parts,
-    expected,
-  );
-  assert.deepEqual(
-    sessionFacts(line, undefined, pins("opus", "high"), false, MODELS).parts,
-    expected,
-  );
-  assert.deepEqual(sessionFacts(line, undefined, pins("opus", "default"), true, MODELS).parts, [
+  assert.deepEqual(sessionFacts(line, pins("default", "default"), true, MODELS).parts, expected);
+  assert.deepEqual(sessionFacts(line, pins("opus", "high"), false, MODELS).parts, expected);
+  assert.deepEqual(sessionFacts(line, pins("opus", "default"), true, MODELS).parts, [
     model("Opus 5.5"),
     effort("effort low"),
     context(7),
@@ -448,21 +385,21 @@ test("settings that name Default, or settings older than the line, leave the lin
 
 test("a line that names no model keeps its git warning when the settings pin one", () => {
   assert.deepEqual(
-    sessionFacts("git not trusted · ctx 7%", undefined, pins("opus", "high"), true, MODELS).parts,
+    sessionFacts("git not trusted · ctx 7%", pins("opus", "high"), true, MODELS).parts,
     [model("Opus 5.5"), effort("effort high"), plain("git not trusted"), context(7)],
   );
 });
 
 test("a model the bot's list does not hold keeps the line's name, and is drawn as its value where the line has none", () => {
-  assert.deepEqual(
-    sessionFacts("Sonnet · effort low", undefined, pins("gone", "low"), true, MODELS).parts,
-    [model("Sonnet"), effort("effort low")],
-  );
-  assert.deepEqual(sessionFacts(undefined, undefined, pins("gone", "low"), true, MODELS).parts, [
+  assert.deepEqual(sessionFacts("Sonnet · effort low", pins("gone", "low"), true, MODELS).parts, [
+    model("Sonnet"),
+    effort("effort low"),
+  ]);
+  assert.deepEqual(sessionFacts(undefined, pins("gone", "low"), true, MODELS).parts, [
     model("gone"),
     effort("effort low"),
   ]);
-  assert.deepEqual(sessionFacts(undefined, undefined, pins("gone", "low"), true).parts, [
+  assert.deepEqual(sessionFacts(undefined, pins("gone", "low"), true).parts, [
     model("gone"),
     effort("effort low"),
   ]);
@@ -474,16 +411,8 @@ test("a choice says what new threads start with in the words of the head", () =>
     "effort high",
   ]);
   assert.deepEqual(
-    choiceFacts(
-      { model: "default", effort: "default", mode: "bypass", plan: true, advisor: "haiku" },
-      MODELS,
-    ),
-    [
-      "⏸ plan mode on, then ⚡ bypass permissions on",
-      "Default",
-      "advisor Haiku 5.5",
-      "effort default",
-    ],
+    choiceFacts({ model: "default", effort: "default", mode: "bypass", plan: true }, MODELS),
+    ["⏸ plan mode on, then ⚡ bypass permissions on", "Default", "effort default"],
   );
   assert.deepEqual(choiceFacts({ model: "gone", effort: "low", mode: "plan" }, undefined), [
     "⏸ plan mode on",
@@ -506,12 +435,11 @@ test("a long line is read in linear time", () => {
 
 // MARK: the desktop head's row and its session details (#618, decision 14)
 
-const head = (line: string | undefined, name?: string) => headFacts(sessionFacts(line, name));
+const head = (line: string | undefined) => headFacts(sessionFacts(line));
 
-test("the head's row has no advisor and no effort, which the session details hold by their value", () => {
-  const { row, advisor, effort } = head(
+test("the head's row has no effort, which the session details hold by its value", () => {
+  const { row, effort } = head(
     "⚡ bypass permissions on · Opus 5.5 · effort low · main (+1,-2) · ctx 7% · 12k tokens",
-    "Haiku",
   );
   assert.deepEqual(row?.parts, [
     mark("⚡ bypass permissions on"),
@@ -526,7 +454,7 @@ test("the head's row has no advisor and no effort, which the session details hol
     "the tooltip says the row",
   );
   assert.equal(row?.firstRight, 3, "the right side still starts at the context");
-  assert.deepEqual([advisor, effort], ["Haiku", "low"]);
+  assert.equal(effort, "low");
 });
 
 test("the changes beside the branch are drawn only when they are not zero", () => {
@@ -544,19 +472,10 @@ test("the changes beside the branch are drawn only when they are not zero", () =
 });
 
 test("a line with nothing left for the row has no row, and a line with nothing to move has no details", () => {
-  assert.deepEqual(head("effort high"), {
-    row: undefined,
-    advisor: undefined,
-    effort: "high",
-  });
-  assert.deepEqual(head(undefined), { row: undefined, advisor: undefined, effort: undefined });
-  const { advisor, effort } = head("Sonnet · ctx 7%");
-  assert.deepEqual([advisor, effort], [undefined, undefined]);
-  assert.deepEqual(headFacts(undefined), {
-    row: undefined,
-    advisor: undefined,
-    effort: undefined,
-  });
+  assert.deepEqual(head("effort high"), { row: undefined, effort: "high" });
+  assert.deepEqual(head(undefined), { row: undefined, effort: undefined });
+  assert.equal(head("Sonnet · ctx 7%").effort, undefined);
+  assert.deepEqual(headFacts(undefined), { row: undefined, effort: undefined });
 });
 
 test("the folder is what the bot writes after the context, the tokens or the git part", () => {

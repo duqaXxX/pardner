@@ -29,6 +29,7 @@ import {
   type Shell,
 } from "../commands.ts";
 import { SessionClosed, SessionGone, StoppedByOwner } from "../sessions/errors.ts";
+import { originsOf } from "../sessions/origins.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import { Mutex } from "../sessions/tasks.ts";
 import type { Turn } from "../sessions/turn.ts";
@@ -38,9 +39,7 @@ import { afterRestart } from "./after-restart.ts";
 import { askOwner } from "./ask-owner.ts";
 import type { MessagesFlow, OtherFlows } from "./contract.ts";
 import { defaultsWord } from "./defaults.ts";
-import { forkFlow } from "./fork.ts";
 import type { InFlight, Ticket } from "./in-flight.ts";
-import { nextFlow } from "./next.ts";
 import { startSession } from "./start.ts";
 import { type FlowDeps, logger, type Report, type Resumption, type Talk } from "./talk.ts";
 import { unservedWords, wordFlow } from "./words.ts";
@@ -52,7 +51,7 @@ import { unservedWords, wordFlow } from "./words.ts";
 type Submission = Pick<InboundMessage, "ref" | "text" | "plain" | "content" | "beside"> & {
   readonly id?: InboundMessage["id"];
   /** As `ThreadSession.submit`'s `own`: set for a prompt `sendPrompt` sends. */
-  readonly own?: { readonly restart?: readonly MessageId[] };
+  readonly own?: { readonly restart?: readonly MessageId[]; readonly origins?: readonly string[] };
 };
 
 /**
@@ -100,8 +99,7 @@ export function messages(
   inFlight: InFlight,
 ): MessagesFlow {
   const { chat, agent, sessions, state, names } = deps;
-  const next = nextFlow(deps, talk, sendPrompt, inFlight);
-  const word = wordFlow(deps, talk, others, forkFlow(deps, talk, sendPrompt, inFlight), next);
+  const word = wordFlow(deps, talk, others);
   const unserved = unservedWords(deps, others);
   // One lock per thread, alive only while someone holds or waits on it (a channel keeps
   // opening new threads for as long as it runs; a lock kept forever would leak).
@@ -243,7 +241,7 @@ export function messages(
   }
 
   /**
-   * A prompt the daemon sends on the owner's word (`/fork`'s), in a thread that holds a session:
+   * A prompt the daemon sends on the owner's word (a restart's), in a thread that holds a session:
    * it takes the path of a message they wrote there, the same-folder hold and the terminal's
    * check included, and a failure is told in that thread. Its id is the thread's root, which
    * nothing reads for a message that is no command. `restart`: set for the prompt that takes up
@@ -263,13 +261,12 @@ export function messages(
       // A restart's prompt names no session: no words of the owner's are in it.
       plain: restart === undefined ? prompt : "",
       content: async () => prompt,
-      own: restart === undefined ? {} : { restart },
+      own: restart === undefined ? {} : { restart, origins: ticket.origins },
       // Its session was at work beside the others already: the owner is not asked again.
       ...(restart !== undefined && { beside: true as const }),
     };
     if (restart !== undefined) ofRestart.set(ticket, {});
-    // `ticket` is the copy's, taken by the fork as soon as the copy's thread existed and released
-    // by it: a stop of the copy's thread or of the channel drops this prompt.
+    // The caller takes and releases `ticket`: a stop of the thread or of the channel drops this prompt.
     await talk.replyOnFailure(ref, () =>
       submitToSession(message, session, null, { inThread: true, typed: prompt }, ticket),
     );
@@ -536,21 +533,15 @@ export function messages(
             const typed = outgoing.command.command;
             turns.set(
               ticket,
-              await session.submit(prompt, typed, ticket.signal, null, null, outgoing.id),
+              await session.submit(prompt, typed, ticket.signal, null, outgoing.id),
             );
           } else {
-            // The title is what the owner typed, as the chat's plain text, for a prompt alone: a
-            // word sent as the agent's command, a file with no text or a spoken clip names
-            // nothing.
-            const title = asCommand ? null : outgoing.message.plain.trim() || null;
-            sessions.suggestions.clear(ref);
             turns.set(
               ticket,
               await session.submit(
                 prompt,
                 null,
                 ticket.signal,
-                title,
                 outgoing.message.id ?? null,
                 undefined,
                 outgoing.message.own ?? null,
@@ -670,7 +661,7 @@ export function messages(
    */
   async function route(message: InboundMessage): Promise<void> {
     const { ref } = message;
-    // (sync) A prompt, a command or a `/fork` takes its ticket the moment it is handed over; a
+    // (sync) A prompt or a command takes its ticket the moment it is handed over; a
     // `/stop` aborts the tickets of its thread, or of its channel, before anything is awaited.
     const read = classify(message);
     const { command } = read;
@@ -682,14 +673,9 @@ export function messages(
           : inFlight.abortThread(ref);
     }
     const ticket =
-      command === null || ["passthrough", "shell", "fork"].includes(command.kind)
-        ? inFlight.take(ref)
+      command === null || ["passthrough", "shell"].includes(command.kind)
+        ? inFlight.take(ref, originsOf(deps.chat, message.id))
         : null;
-    // (sync) What reaches the agent outdates its last guess at the next prompt. A word the core
-    // answers itself does not; one the session does not list yet is cleared at the submit.
-    if (read.session !== null && reachesAgent(command, read.session, message.bare)) {
-      sessions.suggestions.clear(ref);
-    }
     ticketOf.set(message, ticket);
     try {
       await routeRead(message, read, ticket, aborted);
@@ -711,25 +697,16 @@ export function messages(
   }
 
   /**
-   * `/model` or `/effort` with a value, and `/advisor` with or without one, which a thread's
-   * session takes through its own setters (`defaults.thread`). An agent that cannot change its
+   * `/model` or `/effort` with a value, which a thread's session takes through its own
+   * setters (`defaults.thread`). An agent that cannot change its
    * effort live gets its own `/effort`.
    */
   function threadSetting(command: Command | null, bare: string) {
     if (command?.kind !== "passthrough") return null;
     const setting = defaultsWord(command, agent, bare);
     if (setting === null) return null;
-    if (setting.kind === "advisor") return setting;
     if (setting.argument === "") return null;
     return setting.kind === "model" || agent.capabilities.liveEffort ? setting : null;
-  }
-
-  /** Whether a message of the owner's, read as `command`, is sent to the agent as it stands. */
-  function reachesAgent(command: Command | null, session: ThreadSession, bare: string): boolean {
-    if (command === null || command.kind === "shell") return true;
-    if (command.kind !== "passthrough" || threadSetting(command, bare) !== null) return false;
-    const word = firstWord(command);
-    return session.commands.some((c) => c.name === word || c.aliases.includes(word));
   }
 
   /** The ticket of a prompt or a command, which `route` takes for every one. */
@@ -812,14 +789,13 @@ export function messages(
             session,
             outside,
             aborted,
-            ticket,
             answers,
           }),
         wordReport(ref, message),
       );
       return;
     }
-    // The agent's `/model`, `/effort` and `/advisor` at the top of a channel set its default
+    // The agent's `/model` and `/effort` at the top of a channel set its default
     // instead of opening a thread whose session would run them.
     if (command?.kind === "passthrough" && topLevel) {
       const setting = defaultsWord(command, agent, message.bare);
@@ -940,6 +916,5 @@ export function messages(
         if (ticket !== null) unqueued.get(ticket)?.();
       }
     },
-    suggestionPicked: next.picked,
   };
 }

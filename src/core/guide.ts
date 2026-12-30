@@ -18,8 +18,6 @@ export interface GuideOffer {
   readonly modelWord: string | null;
   /** The same for the effort level (`AgentWords.effort`), when the agent has levels; else null. */
   readonly effortWord: string | null;
-  /** The same for the advisor (`AgentWords.advisor`), when the agent has one; else null. */
-  readonly advisorWord: string | null;
   /** The agent has commands of its own (`commands`). */
   readonly commands: boolean;
   /** The agent asks questions (`questions`). */
@@ -28,24 +26,12 @@ export interface GuideOffer {
   readonly backgroundTasks: boolean;
   /** The agent lists its sessions (`sessionListing`). */
   readonly sessionListing: boolean;
-  /** The agent copies a session and the chat opens a thread for it (`sessionForks`, `threadOpen`). */
-  readonly forks: boolean;
   /** The agent lists what a session loaded (`loadedContext`). */
   readonly loadedContext: boolean;
   /** The chat shows a file (`fileUpload`). */
   readonly fileUpload: boolean;
   /** With `fileUpload`: the most bytes a shared file holds (`fileLimit`). */
   readonly fileLimit?: number;
-  /** The chat shows lists and files in a thread, and the agent keeps a record of trust (`/diff`). */
-  readonly diff: boolean;
-  /** The agent goes back to a prompt and the chat shows lists in a thread (`/rewind`). */
-  readonly rewind: boolean;
-  /** The agent suggests a next prompt and the chat shows lists in a thread (`/next`). */
-  readonly next: boolean;
-  /** The chat tags a thread (`threadTags`). */
-  readonly threadTags: boolean;
-  /** The chat pins a thread (`threadPins`). */
-  readonly threadPins: boolean;
   /** The agent reads a shell command's output (`shell`) and the instance has not turned it off. */
   readonly shell: boolean;
   /** pardner can update itself: the host gave the daemon a way to (`/pardner`). */
@@ -74,7 +60,6 @@ export function guideText(names: Names, offered: GuideOffer): string {
     texts.GUIDE_SESSIONS_STOP +
     (offered.sessionListing ? ` ${texts.GUIDE_SESSIONS_RESUME}` : "") +
     (offered.loadedContext ? ` ${texts.GUIDE_SESSIONS_LOADED}` : "") +
-    (offered.forks ? ` ${texts.GUIDE_SESSIONS_FORK}` : "") +
     ` ${texts.GUIDE_SESSIONS_TERMINAL}`;
 
   const [first, ...others] = names.newSession.map((name) => `\`${COMMAND_PREFIX}${name}\``);
@@ -87,7 +72,6 @@ export function guideText(names: Names, offered: GuideOffer): string {
   const defaults = [
     offered.modelWord === null ? null : `\`${COMMAND_PREFIX}${offered.modelWord} <name>\``,
     offered.effortWord === null ? null : `\`${COMMAND_PREFIX}${offered.effortWord} <level>\``,
-    offered.advisorWord === null ? null : `\`${COMMAND_PREFIX}${offered.advisorWord} <name>|off\``,
     offered.bypass ? `\`${COMMAND_PREFIX}${WORD.bypass} on|off\`` : null,
     offered.plan ? `\`${COMMAND_PREFIX}${WORD.plan} on|off\`` : null,
   ].flatMap((item) => (item === null ? [] : [item]));
@@ -99,14 +83,9 @@ export function guideText(names: Names, offered: GuideOffer): string {
     `${offered.questions ? texts.GUIDE_APPROVALS_AND_QUESTIONS : texts.GUIDE_APPROVALS}\n${approvals.join(" ")}`,
     sessions,
     ...(offered.fileUpload ? [filesSection(offered, say)] : []),
-    ...(offered.diff ? [say(texts.GUIDE_DIFF)] : []),
-    ...(offered.rewind ? [say(texts.GUIDE_REWIND)] : []),
-    ...(offered.next ? [say(texts.GUIDE_NEXT)] : []),
     ...(offered.bypass ? [say(texts.GUIDE_BYPASS)] : []),
     ...(offered.plan ? [say(texts.GUIDE_PLAN)] : []),
     ...(defaults.length > 0 ? [fill(texts.GUIDE_DEFAULTS, { words: joined(defaults) })] : []),
-    ...(offered.threadTags ? [say(texts.GUIDE_TAGS)] : []),
-    ...(offered.threadPins ? [say(texts.GUIDE_PINS)] : []),
     ...(offered.shell ? [say(texts.GUIDE_SHELL)] : []),
     ...(offered.updates ? [texts.GUIDE_UPDATES] : []),
     texts.GUIDE_END,

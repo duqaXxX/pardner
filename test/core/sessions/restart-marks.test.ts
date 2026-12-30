@@ -74,7 +74,7 @@ async function started<A extends AgentBackend & PlainAgent>(t: TestContext, agen
   const world = await AskingWorld.make(t, { agent, resumes: true });
   const { ref, session } = world.thread();
   agent.next(say("Ready."));
-  await session.submit("hello", null, undefined, null, "msg-1");
+  await session.submit("hello", null, undefined, "msg-1");
   await until("the first turn ended", () => agent.sessions[0]?.prompts.length === 1);
   await until("idle", () => !session.busy);
   await settledTurn();
@@ -82,22 +82,41 @@ async function started<A extends AgentBackend & PlainAgent>(t: TestContext, agen
   /** Sends `prompt` as the owner's message `id` and waits until its turn holds. */
   const held = async (prompt: string, id: string) => {
     agent.next(say("Working."), hold());
-    await session.submit(prompt, null, undefined, null, id);
+    await session.submit(prompt, null, undefined, id);
     await until("the turn holds", () => agent.sessions[0]?.holding === true);
     await settledTurn();
   };
   return { world, ref, session, mark, held };
 }
 
-test("a running turn is marked with its prompt and the devices that made it work", async (t) => {
-  const { world, ref, mark, held } = await started(t, new Background());
-  world.chat.devices.set(ref.thread, ["device-1", "device-2"]);
+test("a mark keeps the sender of a task that outlives its turn beside the running turn's", async (t) => {
+  const agent = new Background();
+  const { world, mark, held, session } = await started(t, agent);
+  world.chat.origins.set("msg-2", "device-2");
+  world.chat.origins.set("msg-3", "device-3");
+  agent.next(say("Started."), hold());
+  await session.submit("start a job", null, undefined, "msg-2");
+  const [plain] = agent.sessions;
+  assert.ok(plain);
+  await until("the turn holds", () => plain.holding);
+  plain.emit(COMMAND_TASK);
+  await settledTurn();
+  plain.release();
+  await until("idle", () => !session.busy);
+  await held("publish", "msg-3");
+  world.sessions.markCut();
+  assert.deepEqual(mark()?.origins, ["device-3", "device-2"]);
+});
+
+test("a running turn is marked with its prompt and the sender of it, not of a turn before", async (t) => {
+  const { world, mark, held } = await started(t, new Background());
+  world.chat.origins.set("msg-2", "device-2");
   await held("publish", "msg-2");
   world.sessions.markCut();
   assert.deepEqual(mark(), {
     tasks: "",
     prompts: ["msg-2"],
-    origins: ["device-1", "device-2"],
+    origins: ["device-2"],
     plan: null,
   });
 });
@@ -110,9 +129,9 @@ test("a prompt taken into the cut turn is marked with it", async (t) => {
   assert.ok(plain);
   plain.playGate = gate.wait();
   agent.next(say("Working."), hold());
-  await session.submit("publish", null, undefined, null, "msg-2");
+  await session.submit("publish", null, undefined, "msg-2");
   await until("sent", () => plain.prompts.length === 2);
-  await session.submit("and tag it", null, undefined, null, "msg-3");
+  await session.submit("and tag it", null, undefined, "msg-3");
   await until("sent", () => plain.prompts.length === 3);
   gate.set();
   await until("the turn holds", () => plain.holding);
@@ -176,7 +195,7 @@ test("an idle thread, an owner's command alone and a turn the owner is stopping 
   assert.equal(mark(), null, "idle");
 
   const command = "touch running && exec sleep 30";
-  await session.submit(`!${command}`, command, undefined, null, null, "msg-2");
+  await session.submit(`!${command}`, command, undefined, null, "msg-2");
   // `settledTurn` waits for child processes: the command is looked for on a timer of its own.
   for (let i = 0; i < 500 && !existsSync(join(world.folder, "running")); i++) await delay(10);
   assert.ok(existsSync(join(world.folder, "running")), "the command runs");
@@ -210,7 +229,7 @@ test("a first prompt whose session has no id yet is not marked", async (t) => {
   t.after(() => gate.set());
   const world = await AskingWorld.make(t, { agent, resumes: true });
   const { ref, session } = world.thread();
-  await session.submit("hello", null, undefined, null, "msg-1");
+  await session.submit("hello", null, undefined, "msg-1");
   await until("the process is starting", () => asked);
   world.sessions.markCut();
   assert.equal(world.state.thread(ref.channel, ref.thread)?.restart ?? null, null);
@@ -303,7 +322,7 @@ test("a prompt sent before the marks, whose turn begins before the chat stops, i
   assert.ok(plain);
   plain.playGate = gate.wait();
   agent.next(say("Working."), hold());
-  await session.submit("publish", null, undefined, null, "msg-2");
+  await session.submit("publish", null, undefined, "msg-2");
   await until("sent", () => plain.prompts.length === 2);
   world.sessions.markCut();
   assert.equal(mark(), null, "no turn has begun");
@@ -320,7 +339,7 @@ test("a marked turn that ends before the chat stops leaves the next one, begun m
   const [plain] = agent.sessions;
   assert.ok(plain);
   await held("publish", "msg-2");
-  await session.submit("then tag", null, undefined, null, "msg-3");
+  await session.submit("then tag", null, undefined, "msg-3");
   await until("sent", () => plain.prompts.length === 3);
   agent.next(say("Tagging."), hold());
   world.sessions.markCut();
@@ -332,17 +351,16 @@ test("a marked turn that ends before the chat stops leaves the next one, begun m
   assert.deepEqual(mark()?.prompts, ["msg-3"]);
 });
 
-test("the chat's stop keeps the devices and the plan of a mark this stop wrote", async (t) => {
+test("the chat's stop keeps the senders and the plan of a mark this stop wrote", async (t) => {
   const agent = new ModeAgent({ plan: true });
-  const { world, ref, mark, held, session } = await started(t, agent);
+  const { world, mark, held, session } = await started(t, agent);
   await session.switchPlan(true);
   await held("plan it", "msg-2");
   world.sessions.markCut();
   const first = mark();
   assert.deepEqual(first?.plan, { bypass: null });
-  // As `tellPlanLosses` leaves the session, and as a removal under way would leave the chat.
+  // As `tellPlanLosses` leaves the session.
   await world.sessions.tellPlanLosses();
-  world.chat.devices.set(ref.thread, []);
   world.sessions.keepMarks();
   assert.deepEqual(mark(), first);
 });
@@ -356,7 +374,7 @@ test("a session in plan whose turn begins after the marks is marked with the pla
   assert.ok(plain);
   plain.playGate = gate.wait();
   agent.next(say("Planning."), hold());
-  await session.submit("plan it", null, undefined, null, "msg-2");
+  await session.submit("plan it", null, undefined, "msg-2");
   await until("sent", () => plain.prompts.length === 2);
   world.sessions.markCut();
   await world.sessions.tellPlanLosses();
@@ -574,7 +592,7 @@ test("a prompt the agent never got leaves the mark", async (t) => {
   const [plain] = agent.sessions;
   assert.ok(plain);
   plain.send = () => Promise.reject(new Error("no pipe"));
-  await (await session.submit("again", null, undefined, null, "msg-2")).done.wait();
+  await (await session.submit("again", null, undefined, "msg-2")).done.wait();
   assert.deepEqual(mark(), MARK);
 });
 
@@ -582,7 +600,7 @@ test("a resume prompt whose mark went is not sent, and leaves the worker's hands
   const agent = new Background();
   const { session } = await started(t, agent);
   const own = { restart: ["msg-1"] };
-  const turn = await session.submit("go on", null, undefined, null, null, null, own);
+  const turn = await session.submit("go on", null, undefined, null, null, own);
   await turn.done.wait();
   await until("idle", () => session.idle);
   assert.equal(session.unsent, 0);

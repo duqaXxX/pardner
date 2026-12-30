@@ -13,6 +13,7 @@ import { testPages } from "../window/pages.ts";
 import { calls, devices, frames, names, tell } from "../window/shell.ts";
 import { ALICE, at, BOT, Deck, ONE, ONE_ID, question, shell } from "./deck.ts";
 import { bash, QUEUED } from "./page.ts";
+import { COMMAND, FILE } from "./rig.ts";
 
 let page: Page;
 before(async () => {
@@ -431,6 +432,7 @@ test("a tool name with a line break cannot take the command or Allow off the row
       type: "permission",
       toolName: "Tool\nrm -rf /\r\tmore",
       input: { command: "echo safe" },
+      subject: COMMAND,
       title: null,
       description: null,
       plan: null,
@@ -608,6 +610,7 @@ const IN_BACKGROUND = {
   type: "permission",
   toolName: "Bash",
   input: { command: WIDE, run_in_background: true },
+  subject: COMMAND,
 };
 
 const MCP = {
@@ -663,12 +666,14 @@ const LONG_MCP = {
   type: "permission",
   toolName: "mcp__remote_machines__execute_command",
   input: { command: WIDE, ...MCP.input },
+  subject: COMMAND,
 };
 
 const EDIT = {
   type: "permission",
   toolName: "Edit",
   input: { file_path: `/srv/${"long-folder/".repeat(20)}a.md`, ...MCP.input },
+  subject: FILE,
 };
 
 for (const [what, make] of [

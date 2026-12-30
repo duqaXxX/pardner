@@ -199,7 +199,7 @@ export function worded(previews: Previews, entry: TaskUpdate): TaskUpdate {
 
 /**
  * The fields of an agent's line beside its task: its type, always (the generic word when the
- * agent names none, so that its presence says the bot is a newer one), the effort its call asked
+ * agent names none, so that its presence marks an agent's line), the effort its call asked
  * for and the run its window asks by.
  */
 export function agentHead(agent: {

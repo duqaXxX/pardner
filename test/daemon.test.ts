@@ -766,6 +766,20 @@ test("a chat that tells its app the bot's state is given the core's source befor
   await d.stop();
 });
 
+test("a /status asked for the owner alone answers the chat and leaves no message in the channel", async (t) => {
+  const d = new Daemon(t);
+  d.start();
+  await d.booted();
+  const before = d.chat.written(d.channel).length;
+  const answer = await (d.inbound as ChatInbound).panelWord?.({ channel: d.channel }, "/status");
+  assert.ok(answer, "answered");
+  // The typed word answers with the same text, as a post.
+  assert.equal(d.chat.written(d.channel).length, before, "nothing written for the card");
+  await d.chat.as(OWNER).says(d.channel, "/status");
+  assert.equal(answer.markdown, d.chat.written(d.channel).at(-1)?.text);
+  await d.stop();
+});
+
 test("a usage read asked through the chat goes to the daemon's own cache, which tells the chat", async (t) => {
   const d = new Daemon(t, { botState: true });
   const session = { percent: 10, resetsAt: null };

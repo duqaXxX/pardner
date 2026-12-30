@@ -22,13 +22,13 @@ export const keptOf = (
   newKept(
     s && {
       ids: s.ids,
-      ...(s.items && { items: s.items }),
+      items: s.items,
       head: s.head && {
         head: { relay: relayKeyId(platform, relay), n: s.head.n, chain: s.head.chain },
         sig: s.head.sig,
       },
       putBack: s.putBack,
-      fed: s.fed?.slice() ?? [],
+      fed: s.fed.slice(),
     },
   );
 

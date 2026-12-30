@@ -12,23 +12,16 @@ import { ConfigError } from "../../core/port.ts";
 import { writeWhole } from "../../platform-node/key-file.ts";
 import { WriteAtFailed } from "../../platform-node/write-at.ts";
 import type { AppPersist, StoredHead } from "../../protocol/app-link-types.ts";
-import { isStoredHead, storedHead } from "../../protocol/app-store.ts";
+import { isStoredHead } from "../../protocol/app-store.ts";
 import type { Decision } from "../../protocol/bot-reader.ts";
-import { ascii, bytesEqual, isBytes, isCount, noBytes, sized } from "../../protocol/bytes.ts";
+import { ascii, bytesEqual, isBytes, isCount, noBytes } from "../../protocol/bytes.ts";
 import type { Fed } from "../../protocol/deleted.ts";
 import { type DeviceKeys, idKey } from "../../protocol/device-log.ts";
 import type { EpochClock } from "../../protocol/epochs.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import type { OutboxItem } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
-import {
-  ID_SIZE,
-  ITEM_SIZE,
-  itemRecord,
-  type KeptItem,
-  NAME_SIZE,
-  Records,
-} from "../../protocol/records.ts";
+import { ID_SIZE, ITEM_SIZE, NAME_SIZE, Records } from "../../protocol/records.ts";
 import { serial } from "../../serial.ts";
 import { errorCode, isRecord } from "../../values.ts";
 import { AppendedFile } from "./appended-file.ts";
@@ -105,7 +98,7 @@ interface Loaded {
   saved: Saved;
   lists: Lists;
   files: Files;
-  /** Whether `store.json` counts what the files hold: not when it is absent, of version 1, or of more records than a file has. */
+  /** Whether `store.json` counts what the files hold: not when it is absent, or counts more records than a file has. */
   counted: boolean;
   /** A line for each file with fewer records than were stored: what it has is taken. */
   short: string[];
@@ -235,23 +228,13 @@ class Unparsable extends ConfigError {}
 
 const REMEDY = `remove it, or ${AGAIN}`;
 
-/** What `store.json` said: how many records of each file are stored, or, in version 1 (a bot's before the files), the lists themselves. */
+/** What `store.json` said, and how many records of each file are stored. */
 interface Content {
   saved: Saved;
-  count?: Counts;
-  lists?: Lists;
+  count: Counts;
 }
 
-/** The reading of version 1, with its lists. */
-interface FirstKept {
-  ids: Bytes[];
-  items?: KeptItem[];
-  head?: { head: { n: number; chain: Bytes }; sig: Bytes };
-  putBack: boolean;
-  fed?: Fed[];
-}
-
-/** Throws for anything but what a store of one of the two versions writes. */
+/** Throws for anything but what a store of this version writes. */
 function decode(content: string): Content {
   const read = JSON.parse(content, (_key, value: unknown) => {
     const tagged = value as { $hex?: unknown; $map?: unknown; $set?: unknown } | null;
@@ -262,7 +245,7 @@ function decode(content: string): Content {
     if (Array.isArray(tagged?.$map)) return new Map(tagged.$map as [unknown, unknown][]);
     if (Array.isArray(tagged?.$set)) return new Set(tagged.$set);
     return value;
-  }) as Saved & { version?: unknown; decided?: unknown; count?: Counts };
+  }) as Saved & { version?: unknown; count?: Counts };
   if (
     !isRecord(read) ||
     !(read.outboxes instanceof Map) ||
@@ -275,27 +258,7 @@ function decode(content: string): Content {
     for (const item of Array.isArray(items) ? items : [])
       for (const file of Array.isArray(item?.files) ? item.files : [])
         if (isRecord(file)) file.blob = noBytes(); // the bytes are a blob file
-  const { version, decided, count, ...saved } = read;
-  if (version === 1 && decided instanceof Map) {
-    const kept = saved.kept as unknown as FirstKept;
-    const [ids, items] = [new Records(ID_SIZE), new Records(ITEM_SIZE)];
-    for (const id of kept.ids) ids.push(id);
-    for (const item of kept.items ?? []) {
-      const isId = (v: unknown) => v === undefined || sized(v, ID_SIZE);
-      if (!Number.isInteger(item.kind) || !isId(item.channel) || !isId(item.header))
-        throw new Error("wrong shape");
-      items.push(itemRecord(item));
-    }
-    decisionRecords(decided); // throws for one the store does not write
-    const { head, putBack, fed = [] } = kept;
-    saved.kept = {
-      head: head && storedHead(head),
-      putBack,
-      fed,
-    };
-    check(saved);
-    return { saved, lists: { ids, items, decided } };
-  }
+  const { version, count, ...saved } = read;
   if (version !== VERSION || !count || !NAMES.every((name) => isCount(count[name])))
     throw new Error("wrong shape");
   check(saved);
@@ -351,29 +314,20 @@ function load(directory: string): Loaded | undefined {
   } catch {
     throw new Unparsable(`${path} does not parse: ${REMEDY}`);
   }
-  const { saved, count, lists: first } = read;
-  const { decided, file } = decidedOf(directory, count?.decided);
-  const ids = first?.ids ?? recordsOf(directory, "ids", count?.ids);
-  const items = first?.items ?? recordsOf(directory, "items", count?.items);
+  const { saved, count } = read;
+  const { decided, file } = decidedOf(directory, count.decided);
+  const ids = recordsOf(directory, "ids", count.ids);
+  const items = recordsOf(directory, "items", count.items);
   const files = {
-    ids: fileOf(directory, "ids", first ? 0 : ids.length),
-    items: fileOf(directory, "items", first ? 0 : items.length),
+    ids: fileOf(directory, "ids", ids.length),
+    items: fileOf(directory, "items", items.length),
     decided: file,
   };
-  if (first) {
-    // They wait to be written, the decisions after those of a newer bot that ran here before.
-    files.ids.add(ids.since(0));
-    files.items.add(items.since(0));
-    // Only what the file does not say already: a start whose write fails is tried again.
-    const said = [...first.decided].filter(([key, decision]) => decided.get(key) !== decision);
-    file.add(decisionRecords(said));
-    for (const [key, decision] of said) decided.set(key, decision);
-  }
-  const short = NAMES.filter((name) => count && files[name].length < count[name]).map(
+  const short = NAMES.filter((name) => files[name].length < count[name]).map(
     (name) =>
-      `${pathOf(directory, name)} holds ${files[name].length} records of the ${count?.[name]} stored in it: the bot goes on with those`,
+      `${pathOf(directory, name)} holds ${files[name].length} records of the ${count[name]} stored in it: the bot goes on with those`,
   );
-  const counted = !first && short.length === 0;
+  const counted = short.length === 0;
   return { saved, lists: { ids, items, decided }, files, counted, short };
 }
 

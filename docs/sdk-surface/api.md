@@ -19,25 +19,22 @@ The sections of this page:
 | `@anthropic-ai/claude-agent-sdk` | `PermissionResult` | type | requests.ts: permissionResult, questionResult | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `SDKSessionInfo` | type | info.ts: listedSession | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `SDKUserMessage` | type | prompt.ts: Content, userMessage; session.ts: QueryFunction, ClaudeSession | reference | none |
-| `@anthropic-ai/claude-agent-sdk` | `RewindFilesResult` | type | rewind.ts: filesRestore; session.ts: QueryHandle | reference | P44 |
 | `@anthropic-ai/claude-agent-sdk` | `SDKControlSetPermissionModeResponse` | type | session.ts: QueryHandle, modeAnswered | package | none |
 | `@anthropic-ai/claude-agent-sdk` | `SessionMessage` | type | turns.ts: turnsOf | package | none |
+| `@anthropic-ai/claude-agent-sdk` | `SettingSource` | type | session.ts: THREAD_SETTINGS_SOURCES | package | none |
 | `@anthropic-ai/claude-agent-sdk` | `createSdkMcpServer` | function | daemon-tools.ts: daemonServer | reference | P49 |
-| `@anthropic-ai/claude-agent-sdk` | `forkSession` | function | backend.ts: ClaudeBackend.forkSession | reference | P43 |
 | `@anthropic-ai/claude-agent-sdk` | `getSessionInfo` | function | backend.ts: ClaudeBackend.sessionTitle, ClaudeBackend.sessionPlace | reference | none |
-| `@anthropic-ai/claude-agent-sdk` | `getSessionMessages` | function | turns.ts: turnsAfter, lastTurn | reference | none |
+| `@anthropic-ai/claude-agent-sdk` | `getSessionMessages` | function | turns.ts: turnsAfter | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `listSessions` | function | listing.ts: directorySessions | reference | P6 |
 | `@anthropic-ai/claude-agent-sdk` | `query` | function | session.ts: ClaudeSession.constructor | reference | none |
-| `@anthropic-ai/claude-agent-sdk` | `resolveSettings` | function | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | reference | none |
-| `@anthropic-ai/claude-agent-sdk` | `tagSession` | function | backend.ts: ClaudeBackend.tagSession | reference | P31 |
+| `@anthropic-ai/claude-agent-sdk` | `resolveSettings` | function | shell-variables.ts: shellSettings | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `tool` | function | daemon-tools.ts: daemonTools | reference | P49 |
-| `Query` | `applyFlagSettings` | method | session.ts: ClaudeSession.setEffort, ClaudeSession.setAdvisor | reference | none |
+| `Query` | `applyFlagSettings` | method | session.ts: ClaudeSession.setEffort | reference | none |
 | `Query` | `close` | method | session.ts: ClaudeSession.#pump, ClaudeSession.close | reference | none |
 | `Query` | `getContextUsage` | method | session.ts: ClaudeSession.contextUsage | reference | P2 |
 | `Query` | `initializationResult` | method | session.ts: ClaudeSession.ready, ClaudeSession.info | reference | P2 |
 | `Query` | `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` | method | session.ts: QueryHandle, ClaudeSession.usageStructured | package | P51 |
 | `Query` | `interrupt` | method | session.ts: ClaudeSession.interrupt | reference | P8 |
-| `Query` | `rewindFiles` | method | session.ts: ClaudeSession.restoreFiles | reference | P44 |
 | `Query` | `setPermissionMode` | method | session.ts: ClaudeSession.setPermissionMode | reference | P9 |
 | `Query` | `stopTask` | method | session.ts: ClaudeSession.stopTask | reference | P12 |
 | `HookCallbackMatcher` | `hooks` | option | session.ts: ClaudeSession.#options | reference | none |
@@ -48,21 +45,17 @@ The sections of this page:
 | `CallToolResult` | `isError` | option | daemon-tools.ts: daemonTools | measured | P49 |
 | `Options` | `cwd` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `effort` | option | session.ts: ClaudeSession.#options | reference | P16 |
-| `Options` | `enableFileCheckpointing` | option | session.ts: ClaudeSession.#options | reference | P44 |
+| `Options` | `enableFileCheckpointing` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `env` | option | session.ts: ClaudeSession.#options, sessionEnvironment | reference | none |
-| `env` | `CLAUDE_CODE_RESUME_SOURCE_ALIVE` | key | session.ts: forkSource | measured | P43 |
 | `Options` | `extraArgs` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `hooks` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `includePartialMessages` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `model` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `resume` | option | session.ts: ClaudeSession.#options | reference | P7 |
-| `Options` | `resumeSessionAt` | option | session.ts: ClaudeSession.#options | reference | P45 |
-| `Options` | `resumeDropsTurn` | option | session.ts: ClaudeSession.#options | package | P45 |
 | `Options` | `promptSuggestions` | option | session.ts: ClaudeSession.#options | reference | P47 |
 | `Options` | `persistSession` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options` | `settings` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options.settings` | `disableAllHooks` | option | session.ts: ClaudeSession.#options | package | none |
-| `Options.settings` | `advisorModel` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options.settings` | `env` | option | shell-variables.ts: shellSettings | package | none |
 | `Options.settings` | `sandbox` | option | shell-variables.ts: shellSettings | package | none |
 | `Options.settings.sandbox` | `network` | option | shell-variables.ts: shellSettings | package | none |
@@ -83,39 +76,24 @@ The sections of this page:
 | `PermissionUpdate` | `mode` | option | requests.ts: permissionResult | reference | none |
 | `PermissionUpdate` | `destination` | option | requests.ts: permissionResult | reference | none |
 | `Settings` | `effortLevel` | option | session.ts: ClaudeSession.setEffort | package | none |
-| `ResolvedSettings` | `effective` | field | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | reference | none |
+| `ResolvedSettings` | `effective` | field | shell-variables.ts: shellSettings | reference | none |
 | `ResolvedSettings` | `sources` | field | shell-variables.ts: shellSettings | package | none |
-| `Settings` | `advisorModel` | option | session.ts: ClaudeSession.setAdvisor | package | none |
-| `Settings.advisorModel` | `"off"` | value | advisor.ts: advisorOverlay | measured | P50 |
-| `Settings` | `env` | field | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | package | none |
-| `forkSession` | `dir` | option | backend.ts: ClaudeBackend.forkSession | reference | none |
-| `forkSession` | `title` | option | backend.ts: ClaudeBackend.forkSession | reference | none |
-| `forkSession` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | none |
-| `ForkSessionResult` | `sessionId` | field | backend.ts: ClaudeBackend.forkSession | package | P43 |
-| `Query.rewindFiles` | `dryRun` | key | session.ts: ClaudeSession.restoreFiles | measured | P44 |
-| `RewindFilesResult` | `canRewind` | field | rewind.ts: filesRestore | reference | P44 |
-| `RewindFilesResult` | `error` | field | rewind.ts: filesRestore | reference | P44 |
-| `RewindFilesResult` | `filesChanged` | field | rewind.ts: filesRestore | reference | P44 |
-| `RewindFilesResult` | `insertions` | field | rewind.ts: filesRestore | reference | P44 |
-| `RewindFilesResult` | `deletions` | field | rewind.ts: filesRestore | reference | P44 |
-| `RewindFilesResult` | `skippedLinks` | field | rewind.ts: filesRestore | reference | P44 |
+| `Settings` | `env` | field | shell-variables.ts: shellSettings | package | none |
 | `getSessionInfo` | `dir` | option | backend.ts: ClaudeBackend.sessionTitle, ClaudeBackend.sessionPlace | reference | none |
 | `getSessionInfo` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | none |
-| `getSessionMessages` | `includeSystemMessages` | option | backend.ts: ClaudeBackend.#rewindStart | package | none |
-| `getSessionMessages` | `dir` | option | turns.ts: turnsAfter, lastTurn | reference | none |
+| `getSessionMessages` | `dir` | option | turns.ts: turnsAfter | reference | none |
 | `listSessions` | `dir` | option | listing.ts: directorySessions | reference | none |
 | `listSessions` | `includeWorktrees` | option | listing.ts: directorySessions | reference | none |
 | `listSessions` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | P29 |
-| `resolveSettings` | `cwd` | option | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | reference | none |
-| `resolveSettings` | `settingSources` | option | advisor.ts: advisorAvailable; shell-variables.ts: shellSettings | reference | none |
+| `resolveSettings` | `cwd` | option | shell-variables.ts: shellSettings | reference | none |
+| `resolveSettings` | `settingSources` | option | shell-variables.ts: shellSettings | reference | none |
 | `resolveSettings` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | none |
-| `tagSession` | `dir` | option | backend.ts: ClaudeBackend.tagSession | reference | P31 |
-| `tagSession` | `CLAUDE_CONFIG_DIR` | option | module.ts: claudeAgent | measured | P31 |
 | `BaseHookInput` | `cwd` | field | hooks.ts: folderChanged | reference | P14 |
 | `BaseHookInput` | `effort` | field | hooks.ts: stopHookEvents | reference | none |
 | `BaseHookInput.effort` | `level` | field | hooks.ts: stopHookEvents | package | none |
 | `BaseHookInput` | `agent_id` | field | hooks.ts: folderChanged | reference | none |
 | `PostModelSwitchHookInput` | `to_model` | field | hooks.ts: postModelSwitchHookEvents | reference | P26 |
+| `SessionCronSummary` | `id` | field | hooks.ts: scheduledJob | package | none |
 | `SessionCronSummary` | `prompt` | field | hooks.ts: scheduledJob | package | none |
 | `SessionCronSummary` | `recurring` | field | hooks.ts: scheduledJob | package | none |
 | `SessionCronSummary` | `schedule` | field | hooks.ts: scheduledJob | package | none |

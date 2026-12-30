@@ -471,37 +471,9 @@ export function agentConformance(name: string, harness: AgentHarness): void {
       assert.equal(typeof world.backend.models === "function", caps.models);
     });
 
-    check("tagSession is a member exactly when it is declared", LIMIT, async (world) => {
-      assert.equal(typeof world.backend.tagSession === "function", caps.sessionTags);
-    });
-
     check("sessionTitle is a member exactly when it is declared", LIMIT, async (world) => {
       assert.equal(typeof world.backend.sessionTitle === "function", caps.sessionTitles);
     });
-
-    check("forkSession is a member exactly when it is declared", LIMIT, async (world) => {
-      assert.equal(typeof world.backend.forkSession === "function", caps.sessionForks);
-    });
-
-    check("prompts is a member exactly when a way back is declared", LIMIT, async (world) => {
-      assert.equal(
-        typeof world.backend.prompts === "function",
-        caps.fileRestore || caps.conversationRewind,
-      );
-    });
-
-    check(
-      "a session's restoreFiles is a member exactly when fileRestore is declared",
-      LIMIT,
-      async (world) => {
-        const session = await world.backend.start(startOptions(world), new Requests());
-        try {
-          assert.equal(typeof session.restoreFiles === "function", caps.fileRestore);
-        } finally {
-          await session.close();
-        }
-      },
-    );
 
     check("sessionHolders is a member exactly when it is declared", LIMIT, async (world) => {
       assert.equal(typeof world.backend.sessionHolders === "function", caps.sessionHolders);
@@ -511,10 +483,6 @@ export function agentConformance(name: string, harness: AgentHarness): void {
       assert.equal(typeof world.backend.turnsAfter === "function", caps.foreignTurns);
     });
 
-    check("lastTurn is a member exactly when foreignTurns is declared", LIMIT, async (world) => {
-      assert.equal(typeof world.backend.lastTurn === "function", caps.foreignTurns);
-    });
-
     check(
       "a session's clearGoal is a member exactly when goals is declared",
       LIMIT,
@@ -522,19 +490,6 @@ export function agentConformance(name: string, harness: AgentHarness): void {
         const session = await world.backend.start(startOptions(world), new Requests());
         try {
           assert.equal(typeof session.clearGoal === "function", caps.goals);
-        } finally {
-          await session.close();
-        }
-      },
-    );
-
-    check(
-      "a session's rename is a member exactly when sessionRename is declared",
-      LIMIT,
-      async (world) => {
-        const session = await world.backend.start(startOptions(world), new Requests());
-        try {
-          assert.equal(typeof session.rename === "function", caps.sessionRename);
         } finally {
           await session.close();
         }
@@ -1120,20 +1075,6 @@ export function agentConformance(name: string, harness: AgentHarness): void {
     );
 
     check(
-      "an advisor is taken at the start and set live, a model name or null for none, which the session then says",
-      lacks(caps.advisor, "advisor"),
-      async (world, t) => {
-        const { session } = await open(t, world, new Requests(), { advisor: "opus" });
-        assert.ok(session.setAdvisor && session.advisor, "advisor declared, its members absent");
-        await session.setAdvisor("sonnet");
-        await session.setAdvisor(null);
-        assert.equal(await session.advisor(), null, "none set: none named, whatever the files say");
-        const { session: bare } = await open(t, world, new Requests(), { advisor: null });
-        assert.equal(await bare.advisor?.(), null);
-      },
-    );
-
-    check(
       "the members a capability gates are present exactly when it is declared",
       LIMIT,
       async (world, t) => {
@@ -1150,8 +1091,6 @@ export function agentConformance(name: string, harness: AgentHarness): void {
         assert.ok(trust.every((member) => (member !== undefined) === caps.folderTrust));
         const { session } = await open(t, world);
         assert.equal(session.setEffort !== undefined, caps.liveEffort);
-        assert.equal(session.setAdvisor !== undefined, caps.advisor);
-        assert.equal(session.advisor !== undefined, caps.advisor);
         assert.equal(session.stopTask !== undefined, caps.subagents || caps.backgroundTasks);
       },
     );
@@ -1302,31 +1241,6 @@ export function agentConformance(name: string, harness: AgentHarness): void {
       await again.session.send(prompt("go on"));
       assert.equal(written(await again.events.turn()).trim(), "Second.");
     });
-
-    check(
-      "forkSession copies a session under a new id, listed beside the original",
-      lacks(caps.sessionForks && caps.sessionListing, "sessionForks"),
-      async (world, t) => {
-        world.say("Original.");
-        const { session, events } = await open(t, world);
-        await session.send(prompt("say Original."));
-        const id = sessionIdOf(await events.turn());
-        await session.close();
-        await world.persist(world.folder, id, Date.UTC(2026, 9, 1, 10));
-        world.restart();
-        const fork = world.backend.forkSession;
-        assert.ok(fork !== undefined);
-        const copy = await fork.call(world.backend, world.folder, id, "a side problem");
-        assert.notEqual(copy, id);
-        assert.ok(world.backend.listSessions, "sessionListing declared, listSessions absent");
-        const listed = (await world.backend.listSessions(world.folder)).map((s) => s.id);
-        assert.ok(listed.includes(id) && listed.includes(copy), listed.join(", "));
-        world.say("Copy.");
-        const resumed = await open(t, world, new Requests(), { resume: copy });
-        await resumed.session.send(prompt("go on"));
-        assert.equal(written(await resumed.events.turn()).trim(), "Copy.");
-      },
-    );
 
     check(
       "listSessions lists the sessions of a folder, newest first, and no other",

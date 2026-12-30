@@ -315,12 +315,15 @@ test("C15: a file that parses with an inner field of the wrong type stops the st
   const good = JSON.parse(readFileSync(join(dir, "store.json"), "utf8")) as Record<string, unknown>;
   Store.open(dir, who);
   const bytes = { $hex: "00" };
-  const first = { ...good, version: 1, decided: { $map: [] }, kept: { ids: [], putBack: false } };
-  writeFileSync(path, JSON.stringify(first));
-  Store.open(dir, who); // read as it is: each case below breaks one thing
   const cases: Record<string, unknown> = {
     "no version": { ...good, version: undefined },
-    "an old version": { ...good, version: 0 },
+    "version 1, a bot's before the files": {
+      ...good,
+      version: 1,
+      decided: { $map: [] },
+      count: undefined,
+      kept: { ids: [], putBack: false },
+    },
     "a newer version": { ...good, version: 3 },
     "no counts": { ...good, count: undefined },
     "a count": { ...good, count: { ids: 0, items: -1, decided: 0 } },
@@ -328,19 +331,6 @@ test("C15: a file that parses with an inner field of the wrong type stops the st
     "a head": { ...good, kept: { head: 3, putBack: false, fed: [] } },
     "no fed names": { ...good, kept: { putBack: false } },
     "a fed name": { ...good, kept: { putBack: false, fed: [{ channel: bytes }] } },
-    "version 1's decision": {
-      ...first,
-      decided: { $map: [[ref("a"), "whatever"]] },
-    },
-    "version 1's prompt": { ...first, decided: { $map: [["a", "done"]] } },
-    "version 1's ids": { ...first, kept: { ids: [5, "x"], putBack: false } },
-    "version 1's short id": { ...first, kept: { ids: [bytes], putBack: false } },
-    "version 1's items": {
-      ...first,
-      kept: { ids: [], items: [{ kind: 4, channel: 3 }], putBack: false },
-    },
-    "version 1's item with no kind": { ...first, kept: { ids: [], items: [{}], putBack: false } },
-    "version 1's head": { ...first, kept: { ids: [], head: 3, putBack: false } },
     "an outbox": { ...good, outboxes: { $map: [["c", 7]] } },
     "an outbox item with a file": {
       ...good,

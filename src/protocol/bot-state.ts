@@ -37,8 +37,6 @@ export interface StateDefaults {
   mode: "normal" | "plan" | "bypass";
   /** Only beside the mode bypass: new threads plan first, and run in bypass once the plan is approved. Written only when true; a reader that does not know the key shows bypass. */
   plan?: true | undefined;
-  /** The agent's model name for the advisor; absent for off. A reader that does not know the key shows none. */
-  advisor?: string | undefined;
 }
 
 /**
@@ -51,7 +49,6 @@ export function wireDefaults(d: {
   effort: string;
   mode: "normal" | "plan" | "bypass";
   bypass?: true | undefined;
-  advisor?: string | undefined;
 }): StateDefaults {
   const both = d.mode === "plan" && d.bypass === true;
   return {
@@ -59,7 +56,6 @@ export function wireDefaults(d: {
     effort: d.effort,
     mode: both ? "bypass" : d.mode,
     ...(both && { plan: true }),
-    ...(d.advisor !== undefined && { advisor: d.advisor }),
   };
 }
 
@@ -70,7 +66,6 @@ export interface ThreadStart {
   mode: "normal" | "plan" | "bypass";
   /** Only with `mode` plan: bypass follows the plan's approval. */
   bypass?: true;
-  advisor?: string;
 }
 
 /** The inverse of `wireDefaults`: mode `bypass` with `plan` is mode `plan` with `bypass`; every other mode stays as it is. */
@@ -81,7 +76,6 @@ export function startOf(d: StateDefaults): ThreadStart {
     effort: d.effort,
     mode: both ? "plan" : d.mode,
     ...(both && { bypass: true as const }),
-    ...(d.advisor !== undefined && { advisor: d.advisor }),
   };
 }
 
@@ -169,14 +163,12 @@ export const defaultsOf = (v: unknown): StateDefaults | undefined =>
   text(v.model, 1, 128) &&
   text(v.effort, 1, 32) &&
   (MODES as readonly unknown[]).includes(v.mode) &&
-  (v.plan === undefined || (v.plan === true && v.mode === "bypass")) &&
-  (v.advisor === undefined || text(v.advisor, 1, 128))
+  (v.plan === undefined || (v.plan === true && v.mode === "bypass"))
     ? {
         model: v.model,
         effort: v.effort,
         mode: v.mode as StateDefaults["mode"],
         ...(v.plan === true && { plan: true }),
-        ...(v.advisor !== undefined && { advisor: v.advisor }),
       }
     : undefined;
 
@@ -257,7 +249,6 @@ export function encodeState(s: ChannelState): string {
       effort: d.effort,
       mode: d.mode,
       ...(d.plan === true && { plan: true }),
-      ...(d.advisor !== undefined && { advisor: d.advisor }),
     },
     working: readableWorking(s.working).map((r) => ({ sender: r.sender, name: r.name })),
     ...(steps.length > 0 && { steps }),

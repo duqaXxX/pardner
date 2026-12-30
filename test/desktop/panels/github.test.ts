@@ -19,10 +19,8 @@ import {
   type GithubPull,
   githubDate,
   hostOf,
-  issueFilters,
   issueLine,
   issuePills,
-  openIssues,
   pullLine,
   pullPills,
   readGithub,
@@ -218,15 +216,6 @@ test("a page is built on github.com for GitHub's repositories alone", () => {
   assert.equal(webRepository(hosted({ host: GITHUB })), "o/demo");
   assert.equal(webRepository(hosted({ host: null })), undefined);
   assert.equal(webRepository(hosted({ host: FORGE })), undefined);
-});
-
-test("the tab lists the open issues, whatever the case of the word", () => {
-  const issues = ["OPEN", "open", "CLOSED", ""].map((state, n) => issue({ number: n, state }));
-  const read = readGithub(bytes(list({ issues }))) as GithubList;
-  assert.deepEqual(
-    openIssues(read).map((one) => one.number),
-    [0, 1],
-  );
 });
 
 // MARK: the pills
@@ -489,29 +478,11 @@ test("the closed issues are read, and a list of them that is no list is no answe
   assert.equal(readGithub(bytes(list({ closedIssues: [{ ...issue(), title: 3 }] }))), undefined);
 });
 
-test("Closed is offered by a bot that sends the closed issues or their error, and by no older one", () => {
-  const offered = (more: Record<string, unknown>) =>
-    issueFilters(readGithub(bytes(list(more))) as GithubList);
-  assert.deepEqual(offered({}), ["open", "progress"]);
-  assert.deepEqual(offered({ errors: [{ source: "issues", message: "no" }] }), [
-    "open",
-    "progress",
-  ]);
-  assert.deepEqual(offered({ closedIssues: [] }), ["open", "progress", "closed"]);
-  assert.deepEqual(offered({ errors: [{ source: "closed", message: "no" }] }), [
-    "open",
-    "progress",
-    "closed",
-  ]);
-});
-
 test("each filter lists its own issues: the open ones, those in progress among them, the closed ones", () => {
   const issues = [
     issue({ number: 1 }),
     issue({ number: 2, status: "In progress" }),
     issue({ number: 3, status: "Backlog" }),
-    // A bot of before the open list sent closed ones here: they are of no filter's list.
-    issue({ number: 4, state: "CLOSED", status: "In progress" }),
     issue({ number: 5, status: "In progress" }),
   ];
   const closedIssues = [

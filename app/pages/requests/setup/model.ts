@@ -108,29 +108,17 @@ function folderLine(all: readonly string[] | undefined, rows: number): string | 
     : undefined;
 }
 
-/** What the advisor picker's hint says (design A6): the cost, and the case where Claude Code leaves the advisor out. */
-export const ADVISOR_HINT =
-  "Each consultation is billed at the advisor model's rates and reads the whole conversation again; an advisor that ranks below the session's model is not attached.";
-
 /**
  * The words that bring the bot's defaults to `now`, in the order the bot checks them (a level belongs to a model) and, for the two switches,
  * in the order of `SessionWord.defaults`: those that differ from
- * what the bot said, all of them but the advisor's while it said none. The advisor is off unless a model is picked, so with none said it
- * has a word only for a model; with the defaults said, `off` is a word like any value, so that a set-up can turn it off.
+ * what the bot said, all of them while it said none.
  */
 function wordsFor(now: SessionChoice, known: SessionChoice | undefined): string[] {
   const modes = SessionWord.defaults(defaultSwitches(now), known && defaultSwitches(known));
-  if (!known)
-    return [
-      SessionWord.model(now.model),
-      SessionWord.effort(now.effort),
-      ...(now.advisor === undefined ? [] : [SessionWord.advisor(now.advisor)]),
-      ...modes,
-    ];
+  if (!known) return [SessionWord.model(now.model), SessionWord.effort(now.effort), ...modes];
   return [
     ...(now.model === known.model ? [] : [SessionWord.model(now.model)]),
     ...(now.effort === known.effort ? [] : [SessionWord.effort(now.effort)]),
-    ...(now.advisor === known.advisor ? [] : [SessionWord.advisor(now.advisor)]),
     ...modes,
   ];
 }

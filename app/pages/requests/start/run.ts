@@ -75,7 +75,7 @@ export function startRun(target: StartTarget, door: StartDoor) {
       if (sending || pickersOff !== undefined) return;
       put({ draft: withSwitches(choice, { ...switches, ...change }) });
     },
-    /** Send: all five values, or none while the pickers are off; nothing while Send is off or a send is on its way. */
+    /** Send: all four values, or none while the pickers are off; nothing while Send is off or a send is on its way. */
     async send(): Promise<void> {
       const { canSend, sends, name } = view();
       if (stopped || !canSend) return;

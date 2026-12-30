@@ -14,10 +14,10 @@ import {
   type EffortLevel,
   type HookCallback,
   type Options,
-  type RewindFilesResult,
   type SDKControlSetPermissionModeResponse,
   type SDKUserMessage,
   type PermissionMode as SdkPermissionMode,
+  type SettingSource,
   query as sdkQuery,
 } from "@anthropic-ai/claude-agent-sdk";
 import { getLogger } from "../../log.ts";
@@ -29,23 +29,14 @@ import {
   type ClosedReport,
   type ContextUsage,
   type DaemonActions,
-  type FilesRestore,
-  type ForkSource,
   type LoadedContext,
   type PermissionMode,
   type Prompt,
   type RequestHandler,
   ResumeRefused,
-  RewindRefused,
   type SessionEvent,
   type StartOptions,
 } from "../seam.ts";
-import {
-  advisorAvailable,
-  advisorOverlay,
-  type ResolveSettings,
-  type SettingsSource,
-} from "./advisor.ts";
 import { AgentFiles, type AgentMark } from "./agent-files.ts";
 import { CAPABILITIES } from "./capabilities.ts";
 import { DAEMON_SERVER, daemonServer } from "./daemon-tools.ts";
@@ -54,7 +45,6 @@ import { postModelSwitchHookEvents, postToolUseHookEvents, stopHookEvents } from
 import { agentInfo, contextUsage as contextUsageOf, loadedContext } from "./info.ts";
 import { userMessage } from "./prompt.ts";
 import { permissionResult, questionResult, toRequest } from "./requests.ts";
-import { filesRestore } from "./rewind.ts";
 import type { ShellSettings } from "./shell-variables.ts";
 import { OWN_ENTRYPOINT, type Transcript } from "./transcript.ts";
 import { Translator } from "./translate.ts";
@@ -114,17 +104,13 @@ export interface QueryHandle extends AsyncIterable<unknown> {
   setPermissionMode(
     mode: SdkPermissionMode,
   ): Promise<SDKControlSetPermissionModeResponse | undefined>;
-  applyFlagSettings(settings: {
-    effortLevel?: EffortLevel | null;
-    advisorModel?: string;
-  }): Promise<void>;
+  applyFlagSettings(settings: { effortLevel?: EffortLevel | null }): Promise<void>;
   initializationResult(): Promise<unknown>;
   getContextUsage(): Promise<unknown>;
   /** Absent in a release that dropped or renamed it: `usageStructured` says so. */
   usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?(opts?: {
     skipBehaviors?: boolean;
   }): Promise<unknown>;
-  rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<RewindFilesResult>;
   close(): void;
 }
 
@@ -147,7 +133,7 @@ export class SessionClosedError extends Error {
  * The settings layers of a thread's session: the owner's own settings apply, as in a terminal.
  * A probe starts a session with another set (`ClaudeStartOptions`).
  */
-export const THREAD_SETTINGS_SOURCES: readonly SettingsSource[] = Object.freeze([
+export const THREAD_SETTINGS_SOURCES: readonly SettingSource[] = Object.freeze([
   "user",
   "project",
   "local",
@@ -158,7 +144,7 @@ export const THREAD_SETTINGS_SOURCES: readonly SettingsSource[] = Object.freeze(
  * Claude Code gets `--chrome`.
  */
 export interface SessionConfig extends StartOptions {
-  readonly settingsSources: readonly SettingsSource[];
+  readonly settingsSources: readonly SettingSource[];
   readonly chrome: boolean;
   /**
    * A session the daemon starts for itself (the usage and model probes), not for a thread: it is not given
@@ -175,15 +161,6 @@ export interface SessionConfig extends StartOptions {
   readonly strictMcp?: boolean;
   /** What the model may ask the daemon to do; each present member becomes a tool of its own server. */
   readonly actions?: DaemonActions;
-  /**
-   * With `resume`: the entry the conversation is kept up to (`resumeSessionAt`), everything after
-   * it dropped; the backend resolves it from `rewindTo`.
-   */
-  readonly resumeSessionAt?: string;
-  /** With `resumeSessionAt`: the turn it drops, which the CLI checks (`resumeDropsTurn`). */
-  readonly resumeDropsTurn?: string;
-  /** With `resumeSessionAt`: the conversation's last entry when the cut was made (`rewindToken`). */
-  readonly resumeTail?: string;
   /**
    * The owner's own variables for Claude Code, as the daemon's file gives them: they reach the
    * process of a thread's session over everything else in its environment.
@@ -311,18 +288,6 @@ export function sessionEnvironment(
   return { ...TERMINAL_DEFAULTS, ...process.env, ...variables, ...SESSION_SIGNALS };
 }
 
-/**
- * What the terminal's `/fork` starts its copy with (Claude Code 2.1.312's own source; no page
- * documents it): the copy's id, the moment of the fork and the original's id. With it, a resume of
- * the copy takes no background task of the original's for one of its own that died, and, where
- * sessions can message each other, tells the copy it was made from a session that still runs.
- * Measured on 2026-10-28 (SDK 0.3.312): without it the copy is told the original's background
- * command stopped; with it, that it has one still running, forked from a named live session.
- */
-export function forkSource(copy: string, source: ForkSource): Record<string, string> {
-  return { CLAUDE_CODE_RESUME_SOURCE_ALIVE: `${copy}|${source.at}|${source.session}` };
-}
-
 // A level outside what `CAPABILITIES` declares, or a mode Claude Code does not take, is refused
 // (the seam's contract).
 function effortOf(level: string): EffortLevel {
@@ -357,8 +322,6 @@ interface CommandTurn {
   readonly id: string;
   /** The wait is over; what is left is the hidden tail up to `completed`. */
   settled: boolean;
-  /** Whether a `result` settles the wait; the rename's only end is its own `completed`. */
-  readonly byResult: boolean;
   /** Resolves once the wait is over, whichever way; never rejects. */
   readonly over: Promise<void>;
   readonly settle: (error?: unknown) => void;
@@ -398,9 +361,6 @@ export class ClaudeSession implements AgentSession {
   readonly #queue = new AsyncQueue<SessionEvent>();
   readonly #input = new AsyncQueue<SDKUserMessage>();
   readonly #query: QueryHandle;
-  readonly #resolveSettings: ResolveSettings | undefined;
-  // The advisor the session runs with: what it started with, then what `setAdvisor` set.
-  #advisor: string | null;
   readonly #finished: Promise<void>;
   #closing = false;
   #ended = false;
@@ -427,24 +387,16 @@ export class ClaudeSession implements AgentSession {
   // Aborted when the session ends: an action the model asked for stops before it does anything.
   readonly #actionsEnd = new AbortController();
 
-  /** The token of the cut this session was started with, else absent. */
-  get rewindToken(): string | undefined {
-    return this.#config.resumeTail;
-  }
-
   /** Spawns the Claude Code process: `ready` says when it answered. */
   constructor(
     config: SessionConfig,
     requests: RequestHandler,
     queryFunction: QueryFunction = sdkQuery,
-    resolveSettings?: ResolveSettings,
     exitGraceMs: number = EXIT_GRACE_MS,
   ) {
     this.#exitGraceMs = exitGraceMs;
     this.#config = config;
     this.#agents = config.transcript === undefined ? null : new AgentFiles(config.transcript);
-    this.#resolveSettings = resolveSettings;
-    this.#advisor = config.advisor ?? null;
     this.events = this.#queue;
     this.#query = queryFunction({
       prompt: this.#input,
@@ -454,9 +406,7 @@ export class ClaudeSession implements AgentSession {
   }
 
   #options(requests: RequestHandler): Options {
-    const { folder, resume, model, effort, chrome, bare, variables, forkOf, advisor } =
-      this.#config;
-    const { resumeSessionAt, resumeDropsTurn } = this.#config;
+    const { folder, resume, model, effort, chrome, bare, variables } = this.#config;
     const server = bare ? undefined : daemonServer(this.#config.actions, this.#actionsEnd.signal);
     // Makes bypass possible, not active: `setPermissionMode` switches it on the live session.
     // `replay-user-messages` (CLI reference): Claude Code re-emits each prompt with the uuid the
@@ -468,10 +418,6 @@ export class ClaudeSession implements AgentSession {
     return {
       cwd: folder,
       ...(resume !== null && { resume }),
-      // The cut of a rewind: the session id is kept (no `forkSession`), and the cut holds only
-      // once a prompt is written after it (measured 2026-10-29), which the core takes care of.
-      ...(resume !== null && resumeSessionAt !== undefined && { resumeSessionAt }),
-      ...(resume !== null && resumeDropsTurn !== undefined && { resumeDropsTurn }),
       // The effort `/effort` set does not survive a resume (measured 2026-09-28), so the daemon
       // keeps it per thread and passes it back here.
       ...(effort !== null && { effort: effortOf(effort) }),
@@ -481,25 +427,20 @@ export class ClaudeSession implements AgentSession {
       // The usage probe starts a session for each read and never resumes one: kept on disk, each
       // would leave a transcript in the owner's projects.
       ...(bare && { persistSession: false }),
-      // The overlay of this session alone: the hooks off for a probe, the thread's mark, and the
-      // thread's advisor, always said when the caller passes one so that no settings file
-      // decides it.
-      ...((this.#config.disableHooks === true ||
-        advisor !== undefined ||
-        this.#config.shellSettings !== undefined) && {
+      // The overlay of this session alone: the hooks off for a probe, and the thread's mark.
+      ...((this.#config.disableHooks === true || this.#config.shellSettings !== undefined) && {
         settings: {
           ...this.#config.shellSettings,
           ...(this.#config.disableHooks === true && { disableAllHooks: true }),
-          ...(advisor !== undefined && { advisorModel: advisorOverlay(advisor) }),
         },
       }),
       ...(this.#config.strictMcp === true && { strictMcpConfig: true }),
       ...(server !== undefined && { mcpServers: { [DAEMON_SERVER]: server } }),
       ...(!bare && {
-        // A checkpoint of the files at each prompt, which `/rewind` puts back (a session started
-        // without it has none to restore). Every session of a thread is started with it.
+        // A checkpoint of the files at each prompt, as a terminal session keeps one. Whether the
+        // terminal's `/rewind` reads those of a session moved there is not measured.
         enableFileCheckpointing: true,
-        // The agent's guess at the next prompt after each turn, which `/next` offers (#151). The
+        // The agent's guess at the next prompt after each turn, the composer's hint (#151). The
         // owner's `promptSuggestionEnabled: false` setting still switches it off.
         promptSuggestions: true,
         allowDangerouslySkipPermissions: true,
@@ -511,7 +452,6 @@ export class ClaudeSession implements AgentSession {
         env: {
           ...sessionEnvironment(variables),
           ...TRANSCRIPT_ENVIRONMENT,
-          ...(resume !== null && forkOf !== undefined && forkSource(resume, forkOf)),
         },
       }),
       extraArgs,
@@ -580,7 +520,7 @@ export class ClaudeSession implements AgentSession {
    */
   #readCommand(command: CommandTurn, record: unknown): void {
     if (!isRecord(record)) return;
-    if (record.type === "result" && command.byResult) command.settle();
+    if (record.type === "result") command.settle();
     if (record.type !== "command_lifecycle" || record.command_uuid !== command.id) return;
     if (record.state === "completed") {
       command.settle();
@@ -847,11 +787,6 @@ export class ClaudeSession implements AgentSession {
       // from a process that failed to start.
       await this.close();
       if (this.#config.resume !== null && this.#startRefused) {
-        // A rewind's start that the CLI refused (its guard, `Resume rejected by
-        // --resume-drops-turn:`, or a point it does not know) leaves the session as it was: the
-        // thread goes on, not the `ResumeRefused` of a transcript that is gone. Both arrive
-        // through `initializationResult`, as an error result (recorded 2026-10-29).
-        if (this.#config.resumeSessionAt !== undefined) throw new RewindRefused({ cause: error });
         throw new ResumeRefused({ cause: error });
       }
       throw underItsName(error);
@@ -918,26 +853,15 @@ export class ClaudeSession implements AgentSession {
   /** `/goal clear`, read and hidden like the model command: a turn of no model request. */
   async clearGoal(): Promise<void> {
     if (this.#closing || this.#ended) throw new SessionClosedError();
-    // A rename may be running (a channel's stop reaches here meanwhile): wait for it, as a caller
+    // A model switch may be running (a channel's stop reaches here meanwhile): wait for it, as a caller
     // may queue behind a hidden command, then look again, since the wait can outlast the session.
     while (this.#command !== null && !this.#command.settled) await this.#command.over;
     if (this.#closing || this.#ended) throw new SessionClosedError();
     await this.#hidden(`/${GOAL_CLEAR}`);
   }
 
-  /**
-   * Names the session with Claude Code's own `/rename`, the one that updates the title the live
-   * process caches: a rename of the transcript file is re-appended over (measured 2026-11-07, SDK
-   * 0.3.319). Settles at the command's own `completed` (or `cancelled`), which the daemon's
-   * uuid-carrying input makes Claude Code emit; the turn is hidden like the model command's.
-   */
-  async rename(title: string): Promise<void> {
-    if (this.#closing || this.#ended) throw new SessionClosedError();
-    await this.#hidden(`/rename ${title}`, false);
-  }
-
   /** Sends `content` as a command whose turn no event shows, and resolves at its result. */
-  async #hidden(content: string, byResult = true): Promise<void> {
+  async #hidden(content: string): Promise<void> {
     // The guard and the marker follow each other with no await between them: two callers cannot
     // both pass. A second command is refused, not queued; a caller that may overlap another
     // (`clearGoal`) waits first. The hidden tail of one
@@ -954,7 +878,6 @@ export class ClaudeSession implements AgentSession {
       const command: CommandTurn = {
         id,
         settled: false,
-        byResult,
         over,
         settle: (error) => {
           if (command.settled) return;
@@ -979,41 +902,8 @@ export class ClaudeSession implements AgentSession {
     await this.#ask(() => this.#query.applyFlagSettings({ effortLevel }));
   }
 
-  /**
-   * Live, for this session alone, writing no file (`applyFlagSettings`, measured 2026-12-14, SDK
-   * 0.3.341); it merges with the effort set before. A resume does not keep it.
-   */
-  async setAdvisor(advisor: string | null): Promise<void> {
-    await this.#ask(() => this.#query.applyFlagSettings({ advisorModel: advisorOverlay(advisor) }));
-    this.#advisor = advisor;
-  }
-
-  /** The files as they were at the prompt, back or forward (the SDK's `rewindFiles`). */
-  async restoreFiles(promptId: string, preview: boolean): Promise<FilesRestore> {
-    return filesRestore(
-      await this.#ask(() => this.#query.rewindFiles(promptId, { dryRun: preview })),
-    );
-  }
-
   async contextUsage(): Promise<ContextUsage> {
     return contextUsageOf(await this.#ask(() => this.#query.getContextUsage()));
-  }
-
-  /**
-   * The advisor this session was started with or last set, none when the tool is turned off in
-   * the settings or the environment: that is read from the settings files, with no request to the
-   * process (8 to 14 ms, 2026-10-28).
-   */
-  async advisor(): Promise<string | null> {
-    if (this.#advisor === null) return null;
-    const { folder, settingsSources, variables } = this.#config;
-    const available = await advisorAvailable(
-      folder,
-      settingsSources,
-      sessionEnvironment(variables),
-      this.#resolveSettings,
-    );
-    return available ? this.#advisor : null;
   }
 
   async loaded(): Promise<LoadedContext> {

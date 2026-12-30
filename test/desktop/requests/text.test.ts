@@ -18,6 +18,7 @@ import {
 import { readOwnerRequest } from "../../../src/notification/owner-request.ts";
 import { toolSubject } from "../../../src/notification/request-detail.ts";
 import { linear } from "../../support/linear-time.ts";
+import { COMMAND, FILE } from "./rig.ts";
 
 const STACK = 30;
 const marks = (count: number, mark = "\u{0301}") => mark.repeat(count);
@@ -100,8 +101,9 @@ test("testTheSubjectOfAnEndedCardOfAHugeStackIsShort", () => {
 
 test("testAPermissionsFileIsWrittenFromTheChannelsFolder", () => {
   const subject = (input: object, folder?: string) => {
+    const named = "command" in input ? COMMAND : FILE;
     const owner = readOwnerRequest(
-      JSON.stringify({ request: { type: "permission", toolName: "T", input } }),
+      JSON.stringify({ request: { type: "permission", toolName: "T", input, subject: named } }),
     );
     assert.ok(owner?.is === "permission");
     return toolSubject(owner, folder)?.text;

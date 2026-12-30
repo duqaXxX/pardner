@@ -49,7 +49,7 @@ export const codePoints = (max: number, min = 0) =>
 
 /**
  * A string of `min` to `max` code points with none a person, a device or a bot's name may not hold: the protocol's `text`
- * (`src/protocol/name-rule.ts`), which a bot's reader of a thread's start applies to its model, effort and advisor, so that the app
+ * (`src/protocol/name-rule.ts`), which a bot's reader of a thread's start applies to its model and effort, so that the app
  * and the bot cannot read one value two ways.
  */
 export const visibleCodePoints = (max: number, min = 0) =>

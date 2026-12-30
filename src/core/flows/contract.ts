@@ -14,7 +14,6 @@ import type {
 } from "../../chat/seam.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import type { CaughtUp } from "./after-restart.ts";
-import type { Ticket } from "./in-flight.ts";
 import type { Resumption } from "./talk.ts";
 
 /** The words that set what a channel's next thread starts with. */
@@ -27,7 +26,7 @@ export interface DefaultsFlow {
     channel: string,
     change:
       | {
-          readonly kind: "model" | "effort" | "advisor";
+          readonly kind: "model" | "effort";
           readonly word: string;
           readonly argument: string;
         }
@@ -35,16 +34,16 @@ export interface DefaultsFlow {
     answers?: MessageId,
   ): Promise<void>;
   /**
-   * `/model <value>`, `/effort <value>` or `/advisor [value]` typed in the thread of `session`
+   * `/model <value>` or `/effort <value>` typed in the thread of `session`
    * (`message`: the word's own message): checks the value against the session's models and sets
    * it on the session once it is idle, then answers with a line that carries the thread's
-   * settings, or refuses it with none. `/advisor` alone sets nothing and answers the same line.
+   * settings, or refuses it with none.
    */
   thread(
     ref: ThreadRef,
     session: ThreadSession,
     change: {
-      readonly kind: "model" | "effort" | "advisor";
+      readonly kind: "model" | "effort";
       readonly word: string;
       readonly argument: string;
     },
@@ -109,53 +108,6 @@ export interface ResumeFlow {
    * `answers`: the top-level prompt of the word, which its channel lines are drawn under.
    */
   word(ref: ThreadRef, target: string, answers?: MessageId): Promise<void>;
-}
-
-/** `/fork`. */
-export interface ForkFlow {
-  /**
-   * `/fork` typed in the thread of `session` as the owner's `message`: once no turn runs there,
-   * copies the session into a new thread of the channel, which inherits its effort, advisor and bypass and
-   * starts on `prompt` (empty: it waits for the owner's first message), and tells this thread.
-   * A stop of this thread that comes before the copy is made (`ticket` aborts) cancels it, and
-   * the ticket is released once the copy is made, so a later stop does not count the fork.
-   */
-  word(
-    ref: ThreadRef,
-    message: MessageId,
-    session: ThreadSession,
-    prompt: string,
-    ticket: Ticket,
-  ): Promise<void>;
-}
-
-/** `/diff`. */
-export interface DiffFlow {
-  /**
-   * `/diff` typed in the thread of `session`: lists the files of its repository that differ from
-   * HEAD, with a control per file and a selector of views, or tells the owner why it cannot.
-   */
-  word(ref: ThreadRef, session: ThreadSession): Promise<void>;
-  /**
-   * The owner used a control of that list: a file shares its diff into the thread, a view draws
-   * the list again. A list made for another session, or a file no longer changed, is told.
-   */
-  picked(pick: Extract<ListPick, { type: "diff-file" | "diff-view" }>): Promise<void>;
-}
-
-/** `/rewind`. */
-export interface RewindFlow {
-  /**
-   * `/rewind` typed in the thread of `session`: lists its prompts, newest first, or tells the
-   * owner why it cannot (a session that has not started, one that works, no prompt yet).
-   */
-  word(ref: ThreadRef, session: ThreadSession): Promise<void>;
-  /**
-   * The owner picked a prompt, which draws what can be done there (the code, the conversation,
-   * both), or an action, which does it. A list made for another session, or a prompt the session
-   * no longer holds, is told.
-   */
-  picked(pick: Extract<ListPick, { type: "rewind-point" | "rewind-action" }>): Promise<void>;
 }
 
 /** `/bind`. */
@@ -232,25 +184,16 @@ export interface PardnerFlow {
   notice(message: InboundMessage): Promise<void>;
 }
 
-/** A pick from a list of folders or of sessions; the update's and the diff's are their flows'. */
+/** A pick from a list of folders or of sessions; the update's is its flow's. */
 export interface PicksFlow {
   /** As `ChatInbound.picked`. */
   picked(pick: Extract<ListPick, { type: "folder" | "session" }>): Promise<void>;
-}
-
-/** `/next`. */
-export interface NextFlow {
-  /** `/next` typed in the thread of `session`: offers the held suggestion, or says there is none. */
-  word(ref: ThreadRef, session: ThreadSession): Promise<void>;
-  /** Cancel removes the offer; Send sends the held text as a typed prompt if the ids match, else says so. */
-  picked(pick: Extract<ListPick, { type: "suggestion" }>): Promise<void>;
 }
 
 /** A message the owner wrote. */
 export interface MessagesFlow {
   /** As `ChatInbound.message`. */
   message(message: InboundMessage): Promise<void>;
-  suggestionPicked: NextFlow["picked"];
   /** As `ChatInbound.caughtUp`. */
   caughtUp: CaughtUp;
 }
@@ -262,8 +205,6 @@ export interface OtherFlows {
   readonly terminal: TerminalFlow;
   readonly resume: ResumeFlow;
   readonly bind: BindFlow;
-  readonly diff: DiffFlow;
-  readonly rewind: RewindFlow;
   /** Absent in a daemon built without a way to update itself: `/pardner` is then not offered. */
   readonly pardner?: PardnerFlow;
 }

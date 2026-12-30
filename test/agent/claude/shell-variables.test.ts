@@ -8,9 +8,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import type { ResolveSettings } from "../../../src/agent/claude/advisor.ts";
 import { claudeAgent } from "../../../src/agent/claude/module.ts";
-import { shellSettings } from "../../../src/agent/claude/shell-variables.ts";
+import { type ResolveSettings, shellSettings } from "../../../src/agent/claude/shell-variables.ts";
 import type { ShellVariables } from "../../../src/agent/seam.ts";
 import { tempDirSync } from "../../support/temp.ts";
 

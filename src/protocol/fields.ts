@@ -29,8 +29,6 @@ export interface FieldSettings {
   effort: string;
   mode: "normal" | "plan" | "bypass";
   bypass: boolean;
-  /** The advisor's model; absent for off. */
-  advisor?: string | undefined;
   /** Plan stays in a new process of the agent; written only when true. */
   planStays?: true | undefined;
   /** The name of the mode in force, 1 to 64 characters (code points); absent from a bot that does not say it. */
@@ -90,7 +88,7 @@ const isRuns = (v: unknown): v is string =>
 /** The settings `v` holds, as a settings slot or a line of the bot's carries them, or `undefined`: an unknown key is skipped. */
 export function settingsOf(v: unknown): FieldSettings | undefined {
   if (!isRecord(v)) return undefined;
-  const { model, effort, mode, bypass, advisor, planStays, runs } = v;
+  const { model, effort, mode, bypass, planStays, runs } = v;
   if (
     !filled(model) ||
     !filled(effort) ||
@@ -98,14 +96,12 @@ export function settingsOf(v: unknown): FieldSettings | undefined {
     typeof bypass !== "boolean"
   )
     return undefined;
-  if (advisor !== undefined && !filled(advisor)) return undefined;
   if (runs !== undefined && !isRuns(runs)) return undefined;
   return {
     model,
     effort,
     mode: mode as FieldSettings["mode"],
     bypass,
-    ...(advisor !== undefined && { advisor }),
     ...(planStays === true && { planStays }), // as the bot reads it: anything but true is no word
     ...(runs !== undefined && { runs }),
   };
@@ -180,7 +176,6 @@ function contentOf(v: FieldValue): string {
           effort: s.effort,
           mode: s.mode,
           bypass: s.bypass,
-          ...(s.advisor !== undefined && { advisor: s.advisor }),
           ...(s.planStays === true && { planStays: true }),
           ...(s.runs !== undefined && { runs: s.runs }),
         },

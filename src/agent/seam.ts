@@ -4,8 +4,8 @@
  * module that imports the SDK.
  *
  * The values declared here are errors the core has to tell from every other, and it may import
- * nothing of a back end: `ResumeRefused`, the failure of a start, `RewindRefused`, a start that
- * cut the conversation, and `AgentConfigError`, a setting of the owner's the agent cannot use.
+ * nothing of a back end: `ResumeRefused`, the failure of a start, and `AgentConfigError`, a
+ * setting of the owner's the agent cannot use.
  */
 import type { Clock } from "../clock.ts";
 import type { ModuleSetup, ModuleWords } from "../module-setup.ts";
@@ -20,18 +20,6 @@ export class ResumeRefused extends Error {
   constructor(options?: ErrorOptions) {
     super("the agent could not resume the session", options);
     this.name = "ResumeRefused";
-  }
-}
-
-/**
- * The agent refused to start a session with `StartOptions.rewindTo`: it cannot drop the
- * conversation from that prompt. The session is untouched; started again without `rewindTo` it
- * holds the whole conversation. Not a `ResumeRefused`: the session exists, and the thread goes on.
- */
-export class RewindRefused extends Error {
-  constructor(options?: ErrorOptions) {
-    super("the agent could not rewind the session", options);
-    this.name = "RewindRefused";
   }
 }
 
@@ -146,24 +134,8 @@ export interface Capabilities {
    * owner keeps in the agent.
    */
   readonly folderTrust: boolean;
-  /** `AgentBackend.tagSession`. */
-  readonly sessionTags: boolean;
   /** `AgentBackend.sessionTitle`. */
   readonly sessionTitles: boolean;
-  /** `AgentBackend.forkSession`. */
-  readonly sessionForks: boolean;
-  /** `AgentSession.rename`. */
-  readonly sessionRename: boolean;
-  /**
-   * `AgentSession.restoreFiles`: the agent keeps a checkpoint of the files it changes at each
-   * prompt and puts them back as they were at one. Only for sessions it started with that on.
-   */
-  readonly fileRestore: boolean;
-  /**
-   * `StartOptions.rewindTo`: the agent starts a session with the conversation cut at a prompt,
-   * the session id kept.
-   */
-  readonly conversationRewind: boolean;
   /**
    * `goal_changed`: the agent says what becomes of a goal the owner set with its command. The
    * command's own text says when a goal is set or cleared; the event adds what it does not.
@@ -186,26 +158,18 @@ export interface Capabilities {
    */
   readonly sessionHolders: boolean;
   /**
-   * `AgentBackend.turnsAfter`, `AgentBackend.lastTurn` and `message_saved`: the session says which
-   * messages it wrote, and the agent reads the turns another process wrote after them, or the
-   * last one of a session. Without it a turn written in a terminal is not shown in the thread, a
-   * live session is not resumed again to see it, and a copy shows nothing of its original.
+   * `AgentBackend.turnsAfter` and `message_saved`: the session says which messages it wrote, and
+   * the agent reads the turns another process wrote after them. Without it a turn written in a
+   * terminal is not shown in the thread and a live session is not resumed again to see it.
    */
   readonly foreignTurns: boolean;
-  /**
-   * The agent can consult a second model during a turn, which the owner chooses per channel and
-   * per thread: `StartOptions.advisor`, `AgentSession.setAdvisor` and `AgentSession.advisor`.
-   * Without it `/advisor` is no word of the daemon's and the turn-end message and `/status` name
-   * no advisor.
-   */
-  readonly advisor: boolean;
   /**
    * The agent lists the memory files and the skills a live session has loaded
    * (`AgentSession.loaded`), read only: `/memory` and `/skills`. Without it both words are
    * refused.
    */
   readonly loadedContext: boolean;
-  /** `next_prompt`: the agent guesses the next prompt after a turn. Without it `/next` is not offered. */
+  /** `next_prompt`: the agent guesses the next prompt after a turn. Without it a chat is given no hint. */
   readonly nextPrompts: boolean;
   /**
    * The model may ask the daemon to do something (`DaemonActions`): the agent offers it a tool for
@@ -376,11 +340,6 @@ export interface AgentWords {
   readonly model: string | null;
   /** The same for the command that sets the effort level. */
   readonly effort: string | null;
-  /**
-   * The same for the command that sets the advisor: typed at the top of a channel it sets the
-   * channel's default, in a thread that thread's own. Present with `Capabilities.advisor`.
-   */
-  readonly advisor: string | null;
 }
 
 /** What kind of step a line is, which a chat may draw an icon for. */
@@ -473,13 +432,6 @@ export const NO_TOOL_WORDS: ToolVocabulary = Object.freeze({
   plan: null,
 });
 
-/** The session a copy was made from (`AgentBackend.forkSession`), still running, and when. */
-export interface ForkSource {
-  readonly session: string;
-  /** ISO 8601: what ran before it is the original's, not the copy's. */
-  readonly at: string;
-}
-
 /**
  * What the core needs the session's shell commands to get, the background ones and the
  * subagents' included, and no other process of the agent's: the variables a thread's git reports
@@ -500,69 +452,10 @@ export interface StartOptions {
   readonly folder: string;
   /** The session to resume, or null for a new one. */
   readonly resume: string | null;
-  /**
-   * With `resume`: the id of a prompt (`RewindPoint.id`) the session resumes without, and
-   * everything after it, as far as the agent sees; the session id is kept. The agent may keep
-   * the cut only once something is written after it, so the caller starts again with the same
-   * option until a prompt is sent. Rejects with `RewindRefused` when the agent cannot cut there.
-   * Present only with `conversationRewind`.
-   */
-  readonly rewindTo?: string;
-  /**
-   * With `rewindTo`, on a start that asks for the same cut again: the token the session of the
-   * first start gave (`AgentSession.rewindToken`). The agent rejects the start with
-   * `RewindRefused` when the conversation changed since the token was taken (someone else wrote
-   * to the session), so a cut that waits for a prompt is never applied over what was written
-   * after it. Opaque to the caller.
-   */
-  readonly rewindToken?: string;
-  /** With `resume` naming a copy: the session it was made from, which still runs. */
-  readonly forkOf?: ForkSource;
   readonly model: string | null;
   readonly effort: string | null;
-  /**
-   * The model the session consults as its advisor, as `AgentSession.setAdvisor` takes it; null
-   * for none, which the agent must then enforce whatever its own settings name. Absent: the session
-   * sets none (the agent's own settings stand). Passed with `Capabilities.advisor`: a resume does not keep what
-   * `setAdvisor` set, so the caller keeps it per thread and passes it at every start.
-   */
-  readonly advisor?: string | null;
   /** Absent when the thread is not marked. */
   readonly shellVariables?: ShellVariables;
-}
-
-/** A prompt of a session's conversation the owner can go back to (`AgentBackend.prompts`). */
-export interface RewindPoint {
-  /** The id the prompt was sent under (`Prompt.id`). */
-  readonly id: string;
-  /** What the owner typed, as the agent shows it. */
-  readonly text: string;
-  /**
-   * `StartOptions.rewindTo` can drop the conversation from this prompt: false where the agent has
-   * nothing earlier to resume at (the session's first prompt). Meaningful with
-   * `conversationRewind`; the files can still be restored at a prompt that says false.
-   */
-  readonly conversation: boolean;
-}
-
-/**
- * What putting the files back as they were at a prompt does, or would do (`AgentSession.restoreFiles`).
- * The counts describe the restore, not the turn: the lines the files have now against the lines
- * they get back.
- */
-export interface FilesRestore {
-  /** The agent can restore the files at that prompt. */
-  readonly possible: boolean;
-  /** The agent's words for why it cannot; null when it can. */
-  readonly reason: string | null;
-  /** The files the restore changes, as the agent names them. */
-  readonly files: readonly string[];
-  /** Lines the restore adds back. */
-  readonly insertions: number;
-  /** Lines the restore removes. */
-  readonly deletions: number;
-  /** Files it left alone because they are no regular files (a link); 0 on a preview. */
-  readonly skipped: number;
 }
 
 export interface TextPart {
@@ -817,6 +710,8 @@ export type GoalChange =
  * owner asked for, a reminder. `prompt` is what the agent runs when it fires, possibly clipped.
  */
 export interface ScheduledJob {
+  /** The agent's own name for this job, the same on every list that holds it. */
+  readonly id: string;
   /** A cron expression (minute hour day month weekday): when the job fires. */
   readonly schedule: string;
   /** False for a job that fires once. */
@@ -1298,12 +1193,6 @@ export interface RequestHandler {
 
 /** One live session of an agent. */
 export interface AgentSession {
-  /**
-   * On a session started with `rewindTo`: an opaque token that stands for the conversation as it
-   * was when the cut was made, which the caller hands back as `StartOptions.rewindToken` when it
-   * asks for the same cut again. Absent otherwise.
-   */
-  readonly rewindToken?: string;
   /** Every event of the session, in order, until the session closes or its process is lost. */
   readonly events: AsyncIterable<SessionEvent>;
   /**
@@ -1337,41 +1226,11 @@ export interface AgentSession {
    */
   clearGoal?(): Promise<void>;
   /**
-   * Names the session, on the live process and only on an idle one (the core waits out a turn
-   * the agent opened): the agent hides what the rename writes, a turn's end included. A turn the agent has
-   * started but whose first record the core has not read is not visible to the core: the lag of
-   * a hidden command. Names it
-   * on the live process: a name written to the agent's files behind a running
-   * process is overwritten by the title it cached. Resolves once the name is in force; whatever
-   * the agent does to set it is no event. Rejects when the agent refuses it, and as `setModel`
-   * does when `interrupt` is called while it runs. Present with `sessionRename`.
-   */
-  rename?(title: string): Promise<void>;
-  /**
    * Sets the effort of the live session, null being the agent's default; rejects a level
    * `Capabilities.effortLevels` does not list. Present with `liveEffort`.
    */
   setEffort?(level: string | null): Promise<void>;
   contextUsage(): Promise<ContextUsage>;
-  /**
-   * Puts the files the session changed back as they were when the prompt `promptId` was sent,
-   * forward as well as back; with `preview` it only says what that would do. The files of the
-   * session's own checkpoints: a session started before the agent kept any has none, and says
-   * `possible: false`. Rejects when the agent cannot be asked. Present with `fileRestore`.
-   */
-  restoreFiles?(promptId: string, preview: boolean): Promise<FilesRestore>;
-  /**
-   * Sets the advisor of the live session, as `StartOptions.advisor` does at a start: a model name
-   * (a value `AgentInfo.models` lists, or a model's id), null for none. Changes this session
-   * alone and writes none of the owner's files. Present with `advisor`.
-   */
-  setAdvisor?(advisor: string | null): Promise<void>;
-  /**
-   * The advisor the session runs with now: the model `StartOptions.advisor` or the last
-   * `setAdvisor` gave; null when none, or when the agent cannot run one (the owner turned the
-   * tool off). Present with `advisor`.
-   */
-  advisor?(): Promise<string | null>;
   /** The memory files and skills the session has loaded now. Present with `loadedContext`. */
   loaded?(): Promise<LoadedContext>;
   info(): Promise<AgentInfo>;
@@ -1518,24 +1377,6 @@ export interface AgentBackend {
    */
   models?(): Promise<AgentModels>;
   /**
-   * Sets the tag of the session `session` of `folder`, or clears it when `tag` is null; the
-   * agent keeps it with the session, and rejects when it cannot write it. Present with
-   * `sessionTags`.
-   */
-  tagSession?(folder: string, session: string, tag: string | null): Promise<void>;
-  /**
-   * Copies the session `session` of `folder` into a new session of the same folder, which it
-   * returns the id of; the original is left as it was. `title` names the copy, or null for the
-   * agent's own name for it. Starts no process. Present with `sessionForks`.
-   */
-  forkSession?(folder: string, session: string, title: string | null): Promise<string>;
-  /**
-   * The prompts of the session `session` of `folder`, oldest first, that the owner can go back
-   * to: what the owner typed, not the agent's own commands. Rejects when the agent cannot read
-   * them. Present with `fileRestore` or `conversationRewind`.
-   */
-  prompts?(folder: string, session: string): Promise<readonly RewindPoint[]>;
-  /**
    * The title the agent shows for the session `session` of `folder`, generated by the agent or
    * set by the owner; null while it has none. Read at the end of every turn and at a status, and
    * at the end of each message of a turn until it answers one, so it must be cheap.
@@ -1556,11 +1397,6 @@ export interface AgentBackend {
    * Rejects when the agent cannot read it. Present with `foreignTurns`.
    */
   turnsAfter?(folder: string, session: string, after: SavedMessage): Promise<ForeignTurns>;
-  /**
-   * The last turn the record of `session` holds, null when it holds none. Rejects when the agent
-   * cannot read it. Present with `foreignTurns`.
-   */
-  lastTurn?(folder: string, session: string): Promise<ForeignTurn | null>;
   /**
    * Whether a call of the session `session` of `folder`, or of its subagents, named the file
    * `path` and ended with no error; false with no record, rejects when it cannot be read.

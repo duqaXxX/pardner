@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Content, Events, Json, Prefs } from "../../../app/host-interface.ts";
 import { ReplayLog } from "../../../app/link/replay-log.ts";
-import { ADVISOR_HINT } from "../../../app/pages/requests/setup/model.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
 import { rect } from "../rows/page.ts";
@@ -446,53 +445,14 @@ test("the menus change the values, and a model with no level says so", async () 
   assert.equal((await sent())[1], "/effort low");
 });
 
-test("the advisor picker offers Off and the bot's models, says what a consultation costs, and sends its word after the bind", async () => {
+test("the menus share a column, and each mode segment is half as wide again as its text asks", async () => {
   await open({ folder: API });
-  const advisor = "document.querySelectorAll('select')[2]";
-  assert.equal(await page.eval(`${advisor}.labels[0].textContent`), "Advisor");
-  assert.deepEqual(
-    await page.eval(`[...${advisor}.options].map((o) => [o.value, o.textContent])`),
-    [
-      ["off", "Off"],
-      ["haiku", "Haiku"],
-      ["opus", "Opus 5.5"],
-    ],
-    "the profile's default entry is no advisor",
+  const field = await rect(page, ".pd-setup-field");
+  assert.equal(
+    await page.style(".pd-setup-pickers select:nth-of-type(1)", "cursor"),
+    "pointer",
+    "the pointing hand",
   );
-  assert.equal(await value(2), "Off", "none chosen is Off");
-  assert.equal(await text(".pd-setup-hint"), ADVISOR_HINT);
-  const menu = ".pd-setup-pickers select:nth-of-type(3)";
-  const [picker, hint, mode] = [
-    await rect(page, menu),
-    await rect(page, ".pd-setup-hint"),
-    await rect(page, ".pd-setup-modes"),
-  ];
-  assert.ok(picker.bottom <= hint.top, "the hint is under the picker");
-  assert.ok(hint.bottom <= mode.top, "and above the mode");
-  assert.ok(hint.right <= 600, "inside the window");
-  assert.equal(await page.style(menu, "cursor"), "pointer", "the pointing hand");
-  const choose = (chosen: string) =>
-    page.eval(
-      `(() => { const menu = ${advisor};
-        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(menu, ${literal(chosen)});
-        menu.dispatchEvent(new Event("change", { bubbles: true })); })()`,
-    );
-  await choose("haiku");
-  await page.until(`${advisor}.value === 'haiku'`);
-  await page.eval(`${advisor}.focus()`);
-  await page.type("\r");
-  await sends(1);
-  await page.set(queued(0x11));
-  await answer(0x10, `/bind ${API}`, bound());
-  await sends(2);
-  assert.deepEqual(await sent(), [`/bind ${API}`, "/advisor haiku"]);
-  assert.deepEqual(await problems(page), []);
-});
-
-test("the advisor's hint takes the form's width, and each mode segment is half as wide again as its text asks", async () => {
-  await open({ folder: API });
-  const [hint, field] = [await rect(page, ".pd-setup-hint"), await rect(page, ".pd-setup-field")];
-  assert.ok(Math.abs(hint.right - field.right) <= 1, "the hint runs to the form's right edge");
   // A clone of each segment at the width its text and padding ask for: the segment is 1.5 times that.
   const widths = await page.eval<{ own: number; asked: number }[]>(
     `[...document.querySelectorAll(".pd-setup-modes span")].map((el) => {
@@ -516,7 +476,7 @@ test("the advisor's hint takes the form's width, and each mode segment is half a
   );
   assert.deepEqual(
     rows.map((row) => row.label),
-    ["Model", "Effort", "Advisor"],
+    ["Model", "Effort"],
   );
   for (const row of rows) {
     assert.ok(
@@ -563,7 +523,7 @@ test("the list shows five rows, and every label of the values stays on one line"
   const labels = await page.eval<number[]>(
     `[...document.querySelectorAll('.pd-setup-pickers > label, .pd-setup-pickers > span')].map((e) => e.getBoundingClientRect().height)`,
   );
-  assert.equal(labels.length, 5, "Model, Effort, Advisor, Mode and Bypass permissions");
+  assert.equal(labels.length, 4, "Model, Effort, Mode and Bypass permissions");
   for (const height of labels) assert.ok(height <= 26, `a label is ${height} points tall`);
   const widest = await rect(page, ".pd-setup-pickers > span:last-of-type");
   assert.ok(widest.right <= 600, "inside the window");
@@ -575,13 +535,13 @@ test("a bot that told no model has its pickers off, with the reason", async () =
     await page.eval(
       "[...document.querySelectorAll('select, input[type=radio]')].map((e) => e.disabled)",
     ),
-    [true, true, true, true, true, true, true],
+    [true, true, true, true, true, true],
   );
   assert.equal(await text(".pd-setup-help"), "mini has not reported its models yet.");
   assert.equal(
-    await page.style(".pd-setup-pickers select:nth-of-type(3)", "cursor"),
+    await page.style(".pd-setup-pickers select:nth-of-type(1)", "cursor"),
     "default",
-    "the advisor's menu shows the arrow while it is off",
+    "a menu shows the arrow while it is off",
   );
 });
 

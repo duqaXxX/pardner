@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ANSWERED_WORDS,
   fitsAsPicture,
   isSendable,
   LIMITS,
@@ -252,6 +253,8 @@ test("a labelled message opens a thread unless the bot reads it as a word or a s
 
 test("a mention opens no thread exactly where the bot reads a word of its own in it, or a settings word", () => {
   const own = Object.values(WORD).filter((word) => word !== SHELL_PREFIX);
+  // Both directions: a word the bot dropped stays in neither set, so the app opens its thread.
+  assert.deepEqual([...ANSWERED_WORDS].sort(), [...own, "bypass", "model", "effort"].sort());
   for (const word of [...own, "bypass"])
     for (const text of [
       `/${word}`,
@@ -262,7 +265,7 @@ test("a mention opens no thread exactly where the bot reads a word of its own in
       const read = parseCommand(text);
       assert.equal(opensThread(text, false), read?.kind === "passthrough", JSON.stringify(text));
     }
-  for (const text of ["/model", "/effort high", "/advisor\nopus"])
+  for (const text of ["/model", "/effort high", "/model\nopus"])
     assert.equal(opensThread(text, false), false, JSON.stringify(text));
 });
 

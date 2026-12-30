@@ -141,7 +141,6 @@ const HAND_WRITTEN_SPANS: Readonly<Record<string, readonly string[]>> = {
     "const [first, ...others] = names.newSession.map((name) => `\\`${COMMAND_PREFIX}${name}\\``);",
     "offered.modelWord === null ? null : `\\`${COMMAND_PREFIX}${offered.modelWord} <name>\\``,",
     "offered.effortWord === null ? null : `\\`${COMMAND_PREFIX}${offered.effortWord} <level>\\``,",
-    "offered.advisorWord === null ? null : `\\`${COMMAND_PREFIX}${offered.advisorWord} <name>|off\\``,",
     "offered.bypass ? `\\`${COMMAND_PREFIX}${WORD.bypass} on|off\\`` : null,",
     "offered.plan ? `\\`${COMMAND_PREFIX}${WORD.plan} on|off\\`` : null,",
   ],

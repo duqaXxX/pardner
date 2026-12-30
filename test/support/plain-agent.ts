@@ -42,8 +42,6 @@ import type {
   ContextUsage,
   DaemonActions,
   FileChange,
-  FilesRestore,
-  ForeignTurn,
   ForeignTurns,
   GoalChange,
   ListedSession,
@@ -59,7 +57,6 @@ import type {
   QuestionRequest,
   Repository,
   RequestHandler,
-  RewindPoint,
   SavedMessage,
   ScheduledJob,
   SessionEvent,
@@ -70,7 +67,7 @@ import type {
   StartOptions,
   ToolVocabulary,
 } from "../../src/agent/seam.ts";
-import { NO_TOOL_WORDS, ResumeRefused, RewindRefused } from "../../src/agent/seam.ts";
+import { NO_TOOL_WORDS, ResumeRefused } from "../../src/agent/seam.ts";
 
 export const PLAIN_NAME = "Plain";
 
@@ -125,7 +122,6 @@ export const PLAIN_WORDS: AgentWords = Object.freeze({
   goalClear: null,
   model: null,
   effort: null,
-  advisor: null,
 });
 
 /** The one permission mode of the plain agent. */
@@ -149,18 +145,12 @@ export const PLAIN_CAPABILITIES: Capabilities = Object.freeze({
   promptDuringTurn: false,
   sessionListing: true,
   folderTrust: false,
-  sessionTags: false,
   sessionTitles: false,
-  sessionForks: true,
-  sessionRename: true,
-  fileRestore: false,
-  conversationRewind: false,
   goals: false,
   scheduledJobs: false,
   shellCommands: false,
   sessionHolders: false,
   foreignTurns: false,
-  advisor: false,
   loadedContext: false,
   nextPrompts: false,
   daemonActions: false,
@@ -377,8 +367,6 @@ interface Stored {
   readonly folder: string;
   title: string;
   lastModified: number;
-  /** The prompts the owner sent, with the files of the folder as they were when each was sent. */
-  prompts: { readonly point: RewindPoint; readonly files: ReadonlyMap<string, string> }[];
 }
 
 /**
@@ -388,91 +376,11 @@ interface Stored {
 export class PlainStore {
   readonly #sessions = new Map<string, Stored>();
   readonly #now: () => number;
-  /** The files each folder holds, by path: a test writes them, a restore puts them back. */
-  readonly #files = new Map<string, Map<string, string>>();
   #counter = 0;
   #last = 0;
 
   constructor(options: { readonly now?: () => number } = {}) {
     this.#now = options.now ?? Date.now;
-  }
-
-  /** Writes a file of `folder` the way the agent's own edit would: a test stands in for the agent. */
-  writeFile(folder: string, path: string, content: string): void {
-    const files = this.#files.get(folder) ?? new Map<string, string>();
-    this.#files.set(folder, files);
-    files.set(path, content);
-  }
-
-  /** The content of a file of `folder`, null when there is none. */
-  file(folder: string, path: string): string | null {
-    return this.#files.get(folder)?.get(path) ?? null;
-  }
-
-  /** Records a prompt of the session, with the files as they are now. */
-  addPrompt(folder: string, id: string, point: RewindPoint): void {
-    const stored = this.#sessions.get(id);
-    if (stored === undefined || stored.folder !== folder) return;
-    stored.prompts.push({ point, files: new Map(this.#files.get(folder) ?? []) });
-  }
-
-  /** The id of the session's last prompt, "" for a session with none: the token of its conversation. */
-  tail(folder: string, id: string): string {
-    return this.prompts(folder, id).at(-1)?.id ?? "";
-  }
-
-  /** The prompts of the session, oldest first; none for a session it does not have. */
-  prompts(folder: string, id: string): RewindPoint[] {
-    const stored = this.#sessions.get(id);
-    return stored?.folder === folder ? stored.prompts.map((entry) => entry.point) : [];
-  }
-
-  /** Drops the prompt `promptId` and every later one from the session; false for none such. */
-  cut(folder: string, id: string, promptId: string): boolean {
-    const stored = this.#sessions.get(id);
-    const at = stored?.prompts.findIndex((entry) => entry.point.id === promptId) ?? -1;
-    if (stored === undefined || stored.folder !== folder || at === -1) return false;
-    stored.prompts.splice(at);
-    return true;
-  }
-
-  /**
-   * The files of `folder` as they were at the prompt, back or forward: with `preview` only what
-   * it would change. A line counts as changed by its text; the counts are those of the restore.
-   */
-  restore(folder: string, id: string, promptId: string, preview: boolean): FilesRestore {
-    const stored = this.#sessions.get(id);
-    const entry =
-      stored?.folder === folder ? stored.prompts.find((e) => e.point.id === promptId) : undefined;
-    if (entry === undefined) {
-      return {
-        possible: false,
-        reason: "no checkpoint for that prompt",
-        files: [],
-        insertions: 0,
-        deletions: 0,
-        skipped: 0,
-      };
-    }
-    const now = this.#files.get(folder) ?? new Map<string, string>();
-    const paths = [...new Set([...now.keys(), ...entry.files.keys()])].sort();
-    const files: string[] = [];
-    let insertions = 0;
-    let deletions = 0;
-    for (const path of paths) {
-      const was = entry.files.get(path) ?? null;
-      const is = now.get(path) ?? null;
-      if (was === is) continue;
-      files.push(path);
-      const lines = (text: string | null) => (text === null || text === "" ? [] : text.split("\n"));
-      insertions += lines(was).filter((line) => !lines(is).includes(line)).length;
-      deletions += lines(is).filter((line) => !lines(was).includes(line)).length;
-      if (!preview) {
-        if (was === null) now.delete(path);
-        else now.set(path, was);
-      }
-    }
-    return { possible: true, reason: null, files, insertions, deletions, skipped: 0 };
   }
 
   newId(): string {
@@ -501,24 +409,11 @@ export class PlainStore {
     this.#last = Math.max(this.#now(), this.#last + 1);
     const stored = this.#sessions.get(id);
     if (stored === undefined) {
-      this.#sessions.set(id, { id, folder, title, lastModified: at ?? this.#last, prompts: [] });
+      this.#sessions.set(id, { id, folder, title, lastModified: at ?? this.#last });
     } else {
       stored.lastModified = at ?? this.#last;
       if (stored.title === "") stored.title = title;
     }
-  }
-
-  /**
-   * A copy of the session `id` of `folder` under a new id, named `title` or the original's name
-   * with ` (fork)`, as a transcript folder would hold it. Throws for a session it does not have.
-   */
-  fork(folder: string, id: string, title: string | null): string {
-    const stored = this.#sessions.get(id);
-    if (stored === undefined || stored.folder !== folder) throw new Error(`no session ${id}`);
-    const copy = this.newId();
-    this.remember(folder, copy, title ?? `${stored.title} (fork)`);
-    // The copy's checkpoints are not the original's, as the Claude agent's (measured 2026-10-28).
-    return copy;
   }
 
   /** The sessions of `folder`, newest first. */
@@ -645,10 +540,6 @@ export interface PlainSessionContext {
   readonly models: readonly ModelInfo[];
   /** The session is named (`session_started`) when it starts, not with its first prompt. */
   readonly namedAtStart: boolean;
-  /** The agent keeps the prompts and checkpoints of its sessions (`fileRestore`, `conversationRewind`). */
-  readonly rewinds: boolean;
-  /** The conversation cannot be cut before a session's first prompt. */
-  readonly firstUncuttable: boolean;
   /** The agent takes prompts into a running turn and announces the others (`promptDuringTurn`). */
   readonly promptDuringTurn: boolean;
   /** The agent says `idle` by the seam's contract (`declaredState`). */
@@ -667,20 +558,10 @@ export class PlainSession implements AgentSession {
   readonly events: AsyncIterable<SessionEvent>;
   readonly id: string;
   readonly options: StartOptions;
-  /** With `rewindTo`: the conversation's token when the cut was made. */
-  readonly rewindToken?: string;
   /** Every prompt sent, in order. */
   readonly prompts: Prompt[] = [];
   /** The line each `share` step got from the daemon, in order. */
   readonly shared: string[] = [];
-  /** Every name the session was given, in order. */
-  readonly renames: string[] = [];
-  /** With `advisor`: every advisor set on the live session, in order. */
-  readonly advisorsSet: (string | null)[] = [];
-  setAdvisor?: (advisor: string | null) => Promise<void>;
-  advisor?: () => Promise<string | null>;
-  /** A rename waits for this to resolve; a test holds it to keep a rename in flight. */
-  renameGate: Promise<void> | null = null;
   /**
    * A prompt's turn waits for this before it plays, the gap between a send and the first event:
    * an interrupt that comes meanwhile cuts the turn the moment it starts, as the CLI's does.
@@ -699,8 +580,6 @@ export class PlainSession implements AgentSession {
   readonly #life = new AbortController();
   #released: (() => void) | null = null;
   #sequence = 0;
-  #cut = false;
-  #interruptRename: (() => void) | null = null;
   /** With `promptDuringTurn`: prompts sent while a turn plays, not yet taken into it. */
   #waiting: string[] = [];
   /** With `promptDuringTurn`: prompts a turn took in, which play no turn of their own. */
@@ -723,9 +602,6 @@ export class PlainSession implements AgentSession {
     this.#context = context;
     this.id = context.id;
     this.options = context.options;
-    if (context.options.rewindTo !== undefined) {
-      this.rewindToken = context.store.tail(context.options.folder, context.id);
-    }
     this.events = this.#queue;
     if (context.namedAtStart) this.#name();
   }
@@ -746,21 +622,6 @@ export class PlainSession implements AgentSession {
     this.prompts.push(prompt);
     const text = textOf(prompt);
     this.#context.store.remember(this.options.folder, this.id, text);
-    if (this.#context.rewinds && this.#command(text) === null) {
-      const { store } = this.#context;
-      const { folder, rewindTo } = this.options;
-      // A cut holds only once a prompt is written after it, as the Claude agent's does.
-      if (rewindTo !== undefined && !this.#cut) {
-        this.#cut = true;
-        store.cut(folder, this.id, rewindTo);
-      }
-      const first = store.prompts(folder, this.id).length === 0;
-      store.addPrompt(folder, this.id, {
-        id: prompt.id,
-        text,
-        conversation: !(first && this.#context.firstUncuttable),
-      });
-    }
     if (this.#context.promptDuringTurn && this.#command(text) === null) {
       if (this.#turn !== null) this.#waiting.push(prompt.id);
       else if (this.#gapOpen) {
@@ -812,7 +673,6 @@ export class PlainSession implements AgentSession {
   async interrupt(): Promise<void> {
     const said = this.#context.beforeInterrupt?.();
     if ((said instanceof Promise ? await said : said) === false) return;
-    this.#interruptRename?.();
     if (this.#turn === null && this.playGate !== null) this.#interruptedInGap = true;
     this.#turn?.abort();
   }
@@ -820,20 +680,6 @@ export class PlainSession implements AgentSession {
   async setPermissionMode(mode: PermissionMode): Promise<PermissionMode | undefined> {
     if (mode !== PLAIN_MODE) throw new RangeError(`unknown permission mode: ${mode}`);
     return mode;
-  }
-
-  async rename(title: string): Promise<void> {
-    if (this.closed || this.lost) throw new PlainSessionClosed();
-    this.renames.push(title);
-    const gate = this.renameGate;
-    if (gate === null) return;
-    // As the seam says: an interrupt while it runs makes it reject.
-    await Promise.race([
-      gate,
-      new Promise<never>((_, reject) => {
-        this.#interruptRename = () => reject(new PlainSessionClosed());
-      }),
-    ]);
   }
 
   async setModel(model: string | null): Promise<void> {
@@ -847,9 +693,6 @@ export class PlainSession implements AgentSession {
   }
 
   loaded?: () => Promise<LoadedContext>;
-
-  /** Present with `fileRestore`. */
-  restoreFiles?: (promptId: string, preview: boolean) => Promise<FilesRestore>;
 
   async info(): Promise<AgentInfo> {
     return {
@@ -1201,11 +1044,6 @@ export interface PlainAgentOptions {
   readonly loaded?: LoadedContext;
   /** The agent lists these models (`models`, even an empty list), which a session takes with `setModel`. */
   readonly models?: readonly ModelInfo[];
-  /**
-   * The agent declares `advisor`, with the word `advisor`: a session takes it at the start and
-   * with `setAdvisor`, and says what it runs with (`advisor`), none while `advisorOff` is set.
-   */
-  readonly advisor?: true;
   /** The agent has no terminal to continue a session in (`AgentWords.terminal` is null). */
   readonly noTerminal?: true;
   /** Each session is named when it starts, not with its first prompt. */
@@ -1226,19 +1064,6 @@ export interface PlainAgentOptions {
    * repository of a folder is what `repository` answers while `trusted` says the folder is
    * trusted. Its line to ask for trust is `trust {directory}`.
    */
-  /**
-   * The agent keeps a prompt list and checkpoints (`prompts`): `files` adds `fileRestore`
-   * (`restoreFiles` over the files a test writes to the store), `conversation` adds
-   * `conversationRewind` (`rewindTo` cuts the store's record of the session once a prompt is
-   * sent after it), and `refuse` makes every start with `rewindTo` reject with `RewindRefused`.
-   */
-  readonly rewind?: {
-    readonly files?: true;
-    readonly conversation?: true;
-    readonly refuse?: true;
-    /** `RewindPoint.conversation` is false for a session's first prompt, as the Claude agent's is. */
-    readonly firstUncuttable?: true;
-  };
   readonly trust?: {
     readonly repository: (folder: string) => Promise<Repository | null>;
     readonly trusted: (folder: string) => boolean;
@@ -1273,8 +1098,6 @@ export class PlainAgent implements AgentBackend {
   readonly holders = new Map<string, readonly SessionHolder[] | null>();
   /** What `turnsAfter` answers, per session id; nothing changed when absent. */
   readonly foreign = new Map<string, ForeignTurns>();
-  /** With `advisor`: the tool cannot run (the owner turned it off), so no session names an advisor. */
-  advisorOff = false;
   /** Every `turnsAfter` asked, as `session after-id`. */
   readonly foreignAsked: string[] = [];
   /** With `models`: the read with no session. */
@@ -1286,17 +1109,14 @@ export class PlainAgent implements AgentBackend {
   untrustedRepository?: (folder: string) => Promise<Repository | null>;
   sessionHolders?: (session: string) => Promise<readonly SessionHolder[] | null>;
   turnsAfter?: (folder: string, session: string, after: SavedMessage) => Promise<ForeignTurns>;
-  lastTurn?: (folder: string, session: string) => Promise<ForeignTurn | null>;
   touched?: (folder: string, session: string, path: string) => Promise<boolean>;
   changedBy?: (folder: string, session: string) => Promise<ReadonlySet<string> | null>;
   sessionPlace?: (folder: string, session: string, options?: PlaceOptions) => Promise<SessionPlace>;
-  prompts?: (folder: string, session: string) => Promise<readonly RewindPoint[]>;
   /** What each live session answers to `loaded`, with `loadedContext`. */
   readonly loaded: LoadedContext | null;
   /** What each session lists as its models; `AgentBackend.models` is the read with no session. */
   readonly listed: readonly ModelInfo[];
   readonly #namedAtStart: boolean;
-  readonly #rewind: PlainAgentOptions["rewind"];
   readonly #account: AgentAccount | null;
   readonly #signedOut: boolean;
 
@@ -1307,7 +1127,6 @@ export class PlainAgent implements AgentBackend {
         : PLAIN_WORDS;
     this.words =
       options.trust === undefined ? words : Object.freeze({ ...words, trust: "trust {directory}" });
-    if (options.advisor === true) this.words = Object.freeze({ ...this.words, advisor: "advisor" });
     this.store = options.store ?? new PlainStore();
     this.turns = options.turns ?? [];
     this.capabilities = PLAIN_CAPABILITIES;
@@ -1316,20 +1135,8 @@ export class PlainAgent implements AgentBackend {
     this.#namedAtStart = options.namedAtStart === true;
     this.#account = options.account ?? null;
     this.#signedOut = options.signedOut === true;
-    this.#rewind = options.rewind;
-    if (options.rewind !== undefined) {
-      this.capabilities = Object.freeze({
-        ...this.capabilities,
-        fileRestore: options.rewind.files === true,
-        conversationRewind: options.rewind.conversation === true,
-      });
-      this.prompts = async (folder, session) => this.store.prompts(folder, session);
-    }
     if (options.promptDuringTurn === true) {
       this.capabilities = Object.freeze({ ...this.capabilities, promptDuringTurn: true });
-    }
-    if (options.advisor === true) {
-      this.capabilities = Object.freeze({ ...this.capabilities, advisor: true });
     }
     if (options.declaredState === true) {
       this.capabilities = Object.freeze({ ...this.capabilities, declaredState: true });
@@ -1382,8 +1189,6 @@ export class PlainAgent implements AgentBackend {
       });
       this.sessionHolders = async (session) =>
         this.holders.has(session) ? (this.holders.get(session) ?? null) : [];
-      // A test assigns its own answer; the original's record holds no turn otherwise.
-      this.lastTurn = async () => null;
       this.turnsAfter = async (_folder, session, after) => {
         this.foreignAsked.push(`${session} ${after.id}`);
         const found = this.foreign.get(session) ?? { changed: false, turns: [], last: null };
@@ -1421,15 +1226,6 @@ export class PlainAgent implements AgentBackend {
     if (options.resume !== null && !this.store.has(options.folder, options.resume)) {
       throw new ResumeRefused();
     }
-    if (options.rewindTo !== undefined && this.#rewind?.refuse === true) throw new RewindRefused();
-    // A cut asked for again over a conversation that has grown since is refused, as Claude's is.
-    if (
-      options.rewindToken !== undefined &&
-      options.resume !== null &&
-      this.store.tail(options.folder, options.resume) !== options.rewindToken
-    ) {
-      throw new RewindRefused();
-    }
     const session = new PlainSession({
       id: options.resume ?? this.store.newId(),
       options,
@@ -1439,38 +1235,20 @@ export class PlainAgent implements AgentBackend {
       takeTurn: () => this.turns.shift() ?? [say("ok")],
       models: this.listed,
       namedAtStart: this.#namedAtStart,
-      rewinds: this.#rewind !== undefined,
-      firstUncuttable: this.#rewind?.firstUncuttable === true,
       promptDuringTurn: this.capabilities.promptDuringTurn,
       declaredState: this.capabilities.declaredState,
       account: this.#account,
       signedOut: this.#signedOut,
       ...(this.capabilities.daemonActions && actions !== undefined && { actions }),
     });
-    if (this.#rewind?.files === true) {
-      session.restoreFiles = async (promptId, preview) =>
-        this.store.restore(options.folder, session.id, promptId, preview);
-    }
     const loaded = this.loaded;
     if (loaded !== null) session.loaded = async () => loaded;
-    if (this.capabilities.advisor) {
-      let advisor = options.advisor ?? null;
-      session.setAdvisor = async (next) => {
-        session.advisorsSet.push(next);
-        advisor = next;
-      };
-      session.advisor = async () => (this.advisorOff ? null : advisor);
-    }
     this.sessions.push(session);
     return session;
   }
 
   async listSessions(folder: string): Promise<readonly ListedSession[]> {
     return this.store.list(folder);
-  }
-
-  async forkSession(folder: string, session: string, title: string | null): Promise<string> {
-    return this.store.fork(folder, session, title);
   }
 
   async datedSessions(

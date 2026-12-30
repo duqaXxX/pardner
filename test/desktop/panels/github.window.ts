@@ -311,11 +311,10 @@ test("the panel asks the bot once and draws the header, the tabs and the pull re
 });
 
 test("the issues tab holds New issue, which opens the channel's New issue window, and ends with the line of what is not shown", async () => {
-  const closed = { ...ISSUE, number: 3, state: "CLOSED" };
-  await listed({ ...LIST, issues: [ISSUE, closed], openIssues: 412 });
+  await listed({ ...LIST, issues: [ISSUE], openIssues: 412 });
   assert.deepEqual(await texts(TABS), ["Pull requests1", "Issues412", "Commits2"]);
   await tab("Issues");
-  assert.equal(await count(page, ROW), 1, "a closed issue is not listed");
+  assert.equal(await count(page, ROW), 1);
   assert.deepEqual(await texts(`${ROW} .pd-pill`), ["In progress", "bug"]);
   assert.match(
     (await texts(`${ROW} .pd-github-line`))[0] ?? "",
@@ -1462,12 +1461,6 @@ test("the issues' three choices each list their own issues, and a title opens wi
   await pick(3);
   assert.deepEqual(await texts(".pd-github-alert"), ["gh took too long."]);
   assert.equal(await count(page, ".pd-github-empty"), 0);
-
-  // A bot of before the closed issues sends neither them nor their error.
-  await wired(SERVED, { ...LIST, closedIssues: undefined });
-  await page.click(`${OPENERS[1]}:nth-child(2)`);
-  await frames(page);
-  assert.deepEqual(await texts(FILTER), ["Open", "In progress"]);
 });
 
 test("a bot of before the cards opens no pull request, and its issues still open", async () => {

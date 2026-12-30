@@ -21,12 +21,7 @@ import type {
   StartOptions,
 } from "../../../src/agent/seam.ts";
 import type { AsyncEvent } from "../../support/fake-clock.ts";
-import {
-  PLAIN_MODELS,
-  PlainAgent,
-  type PlainAgentOptions,
-  type PlainSession,
-} from "../../support/plain-agent.ts";
+import { PLAIN_MODELS, PlainAgent, type PlainSession } from "../../support/plain-agent.ts";
 
 export const DEFAULT_MODE = "standard";
 export const BYPASS_MODE = "unrestricted";
@@ -48,8 +43,6 @@ export interface Recorded {
   readonly models: (string | null)[];
   /** The efforts set on it while it ran, in order. */
   readonly efforts: (string | null)[];
-  /** The advisors set on it while it ran, in order. */
-  readonly advisors: (string | null)[];
   /** How many times it was interrupted. */
   interrupts: number;
   /** Every mode the core sent, by `setPermissionMode` or with an allow, and the mode it was in then. */
@@ -70,16 +63,12 @@ export interface ModeAgentOptions {
   readonly models?: readonly ModelInfo[] | true;
   /** An effort is set on a running process (`liveEffort`). */
   readonly live?: boolean;
-  /** The agent has an advisor (`advisor`, the word `advisor`). */
-  readonly advisor?: true;
   /** The agent has an automatic mode, which a folder's settings may start it in. */
   readonly auto?: boolean;
   /** The agent has a plan mode (`PLAN_MODE`). */
   readonly plan?: boolean;
   /** Words the agent names beyond the plain ones (its `/model` and `/effort`). */
   readonly words?: Partial<AgentWords>;
-  /** The plain agent's `rewind`: the agent keeps a prompt list and cuts a conversation. */
-  readonly rewind?: PlainAgentOptions["rewind"];
   /** The plain agent's `terminal`: the agent reads the turns a terminal wrote. */
   readonly terminal?: true;
   /** A process says its new mode (`mode_changed`) once it is in it. */
@@ -105,8 +94,6 @@ export class ModeAgent extends PlainAgent {
   readonly gates: Gates = {};
   /** `setModel` rejects with this. */
   modelFails: Error | null = null;
-  /** `setAdvisor` rejects with this, before the session takes the value. */
-  advisorFails: Error | null = null;
   /** `setPermissionMode` rejects with this for the mode it names. */
   readonly modeFails = new Map<string, Error>();
   /** Called with the mode of each allow that names one, before the process takes it. */
@@ -133,8 +120,6 @@ export class ModeAgent extends PlainAgent {
       ...(options.models !== undefined && {
         models: options.models === true ? PLAIN_MODELS : options.models,
       }),
-      ...(options.advisor === true && { advisor: true as const }),
-      ...(options.rewind !== undefined && { rewind: options.rewind }),
       ...(options.terminal === true && { terminal: true as const }),
     });
     const capabilities: Capabilities = {
@@ -174,7 +159,6 @@ export class ModeAgent extends PlainAgent {
       modes: [],
       models: [],
       efforts: [],
-      advisors: [],
       interrupts: 0,
       moves: [],
       current: this.native,
@@ -219,14 +203,6 @@ export class ModeAgent extends PlainAgent {
       session.setEffort = async (level) => {
         record.efforts.push(level);
         await this.gates.setEffort?.wait();
-      };
-    }
-    const setAdvisor = session.setAdvisor?.bind(session);
-    if (setAdvisor !== undefined) {
-      session.setAdvisor = async (advisor) => {
-        record.advisors.push(advisor);
-        if (this.advisorFails !== null) throw this.advisorFails;
-        await setAdvisor(advisor);
       };
     }
     session.contextUsage = async () => {

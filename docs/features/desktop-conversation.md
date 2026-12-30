@@ -253,7 +253,7 @@ folder (the folder itself is `.`), any other path as it is; the tooltip holds th
 
 A title that has a subject is written as the terminal writes it, `Read(src/a.ts)`: the verb in bold, the parentheses
 and the subject in the regular weight, the subject in the code font where it is a path or a command. A preview's title
-(`Write(src/a.ts)`) is drawn the same way. An agent's head is its type and its task, `implementer(Fix the fold)`, then its model and its effort; `Asked an agent` stays for a line from an older bot. A title
+(`Write(src/a.ts)`) is drawn the same way. An agent's head is its type and its task, `implementer(Fix the fold)`, then its model and its effort. A title
 with no subject stay as they were. A Write's summary reads `Wrote 12 lines` where the title already shows the path.
 
 An opened preview stands under its row, in a box with rounded corners on a ground like a code block's. A file a Write
@@ -302,7 +302,7 @@ table as it was when opened, and it closes when the Mac's pairing ends.
 
 The header shows `#` and the channel's name on one line, and after the name, in smaller grey text, where the channel's new
 threads start: the bot's folder as a path below the bot's root, then `New threads:` and what they start with in the words and the order of a thread's data (the
-mode mark, nothing for the default mode, then the model, `advisor` and its model while one is set, and `effort` with its level), for example
+mode mark, nothing for the default mode, then the model and `effort` with its level), for example
 `pardner/demo · New threads: Opus 5.5 · effort high` for a folder `<root>/pardner/demo`. The folder and `New threads:` are in the muted colour and each value is in bold, as the model of a thread's data is.
 A folder that is the root itself, one outside it, or one of a bot that tells no root shows its last part alone. It reads what `Channel Settings…` lists, so after `New threads:` it says `not known
 yet` in place of those values until the bot has reported them, and it shows nothing while no bot has a folder in the

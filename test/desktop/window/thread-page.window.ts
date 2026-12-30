@@ -23,6 +23,7 @@ import { buildRows, rowId } from "../../../app/pages/shared/rows/thread-rows.ts"
 import { markedTitle } from "../../../desktop/main/tab-groups.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
+import { agentExchange, type Sent } from "../panels/agent-exchange.ts";
 import { fileView, hexOf } from "../reading/fixtures.ts";
 import { pageEvent } from "../reading/history-rig.ts";
 import { count } from "../rows/page.ts";
@@ -39,6 +40,8 @@ before(async () => {
 });
 after(() => page.close());
 
+/** The Panels channel an arrangement names. */
+const PANELS = hexOf(0x50, 32);
 const DRAFT: DraftState = {
   text: "",
   files: [],
@@ -795,6 +798,7 @@ const request = (talk: Talk) =>
         type: "permission",
         toolName: "Bash",
         input: { command: "ls" },
+        subject: { key: "command", is: "command", quiet: [] },
         title: null,
         description: null,
         plan: null,
@@ -1112,6 +1116,51 @@ test("its composer sends to the thread", async () => {
   assert.deepEqual([sent?.place, sent?.message.text], [place, "again"]);
 });
 
+// A window: the handler of `pagehide` is the drawn page's own, which no controller test runs.
+test("a window that closes while a word's answer waits deletes the request and keeps the last text typed", async () => {
+  const talk = new Talk();
+  talk.answer();
+  await open(talk, { aloneIn: true, send: { is: "queued", name: hexOf(0x40, 16) } });
+  await tell(
+    page,
+    {
+      is: "arrangement",
+      value: { sections: [], panels: PANELS, current: true, behind: false, notApplied: false },
+    },
+    {
+      is: "profile",
+      value: {
+        do: "profile",
+        bot: fromHex(BOT_ID),
+        profile: { name: "alpha", panels: ["files"] },
+      } as never,
+    },
+  );
+  await page.click(".pd-composer-card .pd-field");
+  await page.type("/status");
+  await page.press("Enter");
+  await until("send", 1);
+  // The relay holds the request and the bot has not answered.
+  const [{ message }] = (await calls(page, "send")) as [{ message: Sent }];
+  const [echo] = agentExchange(message, { name: 0x40, position: 1000, markdown: "", file: false });
+  await tell(page, { is: "delivered", views: [echo] as never });
+  await frames(page);
+  assert.equal(await asked("deleteMessages"), 0, "the request waits");
+  await page.click(".pd-composer-card .pd-field");
+  // Typed and left in one task, as the field takes a key: no frame comes between them.
+  await page.eval(`{
+    document.querySelector(".pd-composer-card .pd-field").dispatchEvent(
+      new InputEvent("beforeinput", { inputType: "insertText", data: "next", bubbles: true, cancelable: true }));
+    dispatchEvent(new PageTransitionEvent("pagehide"));
+  }`);
+  await until("deleteMessages", 1);
+  await waitFor(
+    "the draft set",
+    async () => ((await calls(page, "setDraft")) as { text: string }[]).at(-1)?.text === "next",
+    5000,
+  );
+});
+
 // MARK: the composer's tools (#662)
 
 test("its composer shows every tool at rest, and keeps them when the focus goes to the thread", async () => {
@@ -1155,6 +1204,7 @@ test("a request of the thread is answered by its card", async () => {
         type: "permission",
         toolName: "Bash",
         input: { command: "ls" },
+        subject: { key: "command", is: "command", quiet: [] },
         title: null,
         description: null,
         plan: null,
@@ -1441,7 +1491,6 @@ test("a window with no row opens at its thread's end", async () => {
   assert.equal(await count(page, FOUND), 0);
 });
 
-const PANELS = hexOf(0x50, 32);
 const AGENT_VIEW = ".pd-agent-body";
 const BACK = '[aria-label="Back"]';
 

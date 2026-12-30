@@ -9,21 +9,13 @@ import * as texts from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
 import { GatedAgent, sentTo } from "../../support/gated-agent.ts";
 import { hold, say } from "../../support/plain-agent.ts";
-import { settledTurn, until } from "../../support/settle.ts";
+import { settledTurn, until, untilSoon } from "../../support/settle.ts";
 import { AskingWorld } from "../flows/asking-world.ts";
 
 const NOT_SENT_ONE = texts.fill(texts.NOT_SENT_ONE, {
   count: 1,
   because: texts.BECAUSE_OWNER_STOPPED,
 });
-
-/** `until` with bare turns of the loop: `settledTurn` waits out a running child process. */
-async function untilSoon(what: string, test: () => boolean): Promise<void> {
-  for (let round = 0; round < 500 && !test(); round += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  assert.ok(test(), what);
-}
 
 /** The root's last status as a word: `ended` once done or error was asked. */
 function root(world: AskingWorld, ref: { channel: string; thread: string }) {
@@ -60,6 +52,21 @@ test("a turn taken while the process starts is dropped: null, the note, the root
   await until("the root is done", () => root(world, ref) === "done");
   assert.deepEqual(sentTo(agent), []);
   assert.equal(session.idle, true, "the session can close for idle");
+});
+
+test("a turn taken while the process starts, dropped by a removal, says why", async (t) => {
+  const agent = new GatedAgent();
+  agent.gate = new AsyncEvent();
+  const world = await AskingWorld.make(t, { agent, resumes: true });
+  const { ref, session } = world.thread();
+  await session.submit("first", null, undefined, "m1");
+  await settledTurn();
+
+  await session.dropPromptsOf(new Set(["device-1"]));
+  agent.gate.set();
+  const note = texts.fill(texts.NOT_SENT_ONE, { count: 1, because: texts.BECAUSE_REMOVED });
+  await until("the note", () => world.shown(ref).some((line) => line.startsWith(note)));
+  assert.deepEqual(sentTo(agent), []);
 });
 
 test("a !command taken while the process starts never runs", async (t) => {

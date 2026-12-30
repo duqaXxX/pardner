@@ -36,7 +36,6 @@ import {
   hostOf,
   type IssueFilter,
   issueCount,
-  issueFilters,
   offeredOr,
   sourceFolder,
 } from "./list.ts";
@@ -51,7 +50,7 @@ import {
   repositoryGroups,
 } from "./repositories.ts";
 import { Tabs } from "./tabs.tsx";
-import { ALL_UNHOSTED, HINT, HINT_FILES_OPEN, NO_CLOSED_HERE, NO_REPOSITORY } from "./words.ts";
+import { ALL_UNHOSTED, HINT, HINT_FILES_OPEN, NO_REPOSITORY } from "./words.ts";
 import "./github.css";
 import "./repositories.css";
 
@@ -297,8 +296,6 @@ function Group({ group, tab, filter, ...shared }: GroupProps) {
       </div>
       {refused && sentence !== undefined ? (
         <Alert words={sentence} bot={botName} />
-      ) : value && tab === "issues" && !issueFilters(value).includes(filter) ? (
-        <p className="pd-github-status">{status ?? NO_CLOSED_HERE}</p>
       ) : value ? (
         <TabRows
           list={value}
@@ -349,8 +346,7 @@ export function RepositoriesPage(props: RepositoriesPageProps) {
     (one) => one === "pulls" || hosts.some((host) => offeredBy(host).includes(one)),
   );
   const tab = offeredOr(offered, kept.tab);
-  const filters = issueFilters(...lists);
-  const filter = offeredOr(filters, kept.filter);
+  const { filter } = kept;
   const total = (count: (list: GithubList) => number) =>
     lists.reduce((sum, list) => sum + count(list), 0);
   // A repository on a host with no issues has none to list under their tab.
@@ -376,7 +372,7 @@ export function RepositoriesPage(props: RepositoriesPageProps) {
             <p className="pd-github-hint">{HINT}</p>
             {tab === "issues" && (
               <div className="pd-github-new">
-                <IssueFilters filters={filters} value={filter} onChange={model.all.setFilter} />
+                <IssueFilters value={filter} onChange={model.all.setFilter} />
               </div>
             )}
           </>

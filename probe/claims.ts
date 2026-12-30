@@ -363,17 +363,6 @@ export const CLAIMS: readonly Claim[] = [
       "is ignored, or questions come without previews: compare with the terminal's real request as `CLAUDE.md` says",
   ),
   claim(
-    "P31",
-    "gesture",
-    "the SDK's `tagSession(id, tag, { dir })` sets, changes and clears the tag of a session: " +
-      "`getSessionInfo` reads back each tag, and `undefined` once it is cleared",
-    "src/agent/claude/backend.ts#ClaudeBackend.tagSession",
-    "this scene needs no login: it writes a transcript of its own. If it fails, `/tag` and " +
-      "`/untag` leave the agent's own tag as it was: the chat shows the tag and the owner is " +
-      "told the agent's did not change. Read the pages of `docs/sdk-surface/` for the row that names " +
-      "`tagSession`",
-  ),
-  claim(
     "P32",
     "gesture",
     "Claude Code writes a title for a session of its own, and `getSessionInfo().customTitle` holds " +
@@ -482,63 +471,16 @@ export const CLAIMS: readonly Claim[] = [
       "the pages of `docs/sdk-surface/`, and look for the `stop_hook_summary` entries in a transcript",
   ),
   claim(
-    "P43",
-    "gesture",
-    "a copy made with `forkSession` and started with `CLAUDE_CODE_RESUME_SOURCE_ALIVE` while the " +
-      "original runs a background command, as the terminal's `/fork` starts its copy, is told it " +
-      "was made from a session that still runs: its transcript holds a `<fork-source>` note",
-    "src/agent/claude/session.ts#forkSource",
-    "the variable is in Claude Code's own source, on no page. In a thread, ask for `sleep 90` in " +
-      "the background, then `/fork tell me in one line whether you have a background task`: the " +
-      "copy says it has one still running and names the session it was forked from, never that " +
-      "the command stopped. If it fails, look for `CLAUDE_CODE_RESUME_SOURCE_ALIVE` and " +
-      "`fork-source` in the bundled CLI's strings, and read the pages of `docs/limits/` for the row on `/fork`",
-  ),
-  claim(
-    "P44",
-    "model",
-    "a session started as the daemon starts it keeps file checkpoints: a dry run of `rewindFiles` " +
-      "to the prompt that created a file lists that file, and a real run takes the file away",
-    "src/agent/claude/session.ts#ClaudeSession.restoreFiles",
-    "in a thread ask Claude to create a file with the Write tool, then in a second message another, " +
-      "and send `/rewind`: the second prompt offers Restore code with the counts of one file. If " +
-      "it offers nothing, `enableFileCheckpointing` is not in force: look for it in " +
-      "`ClaudeSession.#options`",
-  ),
-  claim(
-    "P45",
-    "model",
-    "a resume with `resumeSessionAt` at the entry before the last prompt and `resumeDropsTurn` of " +
-      "that prompt keeps the session id and the model no longer sees that prompt, and the same " +
-      "guard over a range of two turns is refused with `Resume rejected by --resume-drops-turn:`",
-    "src/agent/claude/backend.ts#ClaudeBackend.start",
-    "in a thread give Claude a codeword, then another, send `/rewind` and pick Restore conversation " +
-      "on the second prompt, then ask for every codeword: only the first is named. If the thread " +
-      "reports that the agent could not rewind, the guard refused a range it should accept: read " +
-      "the pages of `docs/limits/` for the row on restoring the conversation",
-  ),
-  claim(
-    "P46",
-    "gesture",
-    "a `/rename <title>` sent under a uuid to a live session with no turn ends its turn with " +
-      "`command_lifecycle` records in the states `queued`, `started` and `completed` whose " +
-      "`command_uuid` is that uuid, a `session_title_changed` record carrying the title and a " +
-      "`result` of `success` with `num_turns` 0",
-    "src/agent/claude/session.ts#ClaudeSession.rename",
-    "the daemon names a bare `/fork` copy with it and waits for that `completed`: with the record " +
-      "gone, send `/fork` alone, then a first message in the copy's thread: the message never " +
-      "starts a turn. Read the pages of `docs/sdk-surface/` for the rows that name it",
-  ),
-  claim(
     "P47",
     "model",
     "a session started as the daemon starts it (`promptSuggestions` on) says no next prompt " +
       "after its first turn and, after a second one that changed a file, yields a " +
       "`prompt_suggestion` record with text a few seconds at most after the turn's `result`",
     "src/agent/claude/session.ts#ClaudeSession",
-    "in a thread ask Claude to create a file, then to change it, and send `/next` after the " +
-      "second reply: it offers the words Claude Code shows grey in the terminal. If it says no " +
-      "suggestion yet, look for `promptSuggestions` in `ClaudeSession.#options` and read " +
+    "in a thread ask Claude to create a file, then to change it: after the second reply the " +
+      "empty field of the thread's composer in the app shows in grey the words Claude Code " +
+      "shows grey in the terminal, and Tab takes them. If it stays empty after a few such " +
+      "turns, look for `promptSuggestions` in `ClaudeSession.#options` and read " +
       "the pages of `docs/limits/` for the row on the suggested next prompt",
   ),
   claim(
@@ -564,18 +506,6 @@ export const CLAIMS: readonly Claim[] = [
       "the folder: it searches for the tool, an approval for `mcp__pardner__share_file` " +
       "comes, and the file appears in the thread. If no approval comes or the file does not, " +
       "read the pages of `docs/sdk-surface/` for the rows of `createSdkMcpServer` and `tool`",
-  ),
-  claim(
-    "P50",
-    "gesture",
-    'with a settings file that names an advisor, `Options.settings.advisorModel: "off"` at a ' +
-      'start and `applyFlagSettings({ advisorModel: "off" })` on a live session both make ' +
-      "`/advisor` with no argument answer `Advisor: off`, and the answer costs no model turn",
-    "src/agent/claude/advisor.ts#advisorOverlay",
-    "in a thread whose folder's settings name an advisor, type `/advisor off` and send a " +
-      "message: the turn-end message and `/status` name no advisor, and the session's usage " +
-      'lists no advisor model. If one is used, `"off"` is no longer read as none: read the ' +
-      "row of `Settings.advisorModel` in `docs/sdk-surface/api.md`",
   ),
   claim(
     "P51",

@@ -67,14 +67,13 @@ function Pickers({
           <span id={ids[which]}>{label}</span>
           <fieldset className="pd-settings-modes" aria-labelledby={ids[which]}>
             {control.options.map((option, at) => {
-              const off = control.off ?? ("off" in option ? option.off : undefined);
               return (
                 <button
                   key={option.value}
                   type="button"
                   aria-pressed={control.value === option.value}
-                  title={off || undefined}
-                  disabled={off !== undefined}
+                  title={control.off || undefined}
+                  disabled={control.off !== undefined}
                   onClick={() => send(...pressSwitch(where, which, at === 1))}
                 >
                   {option.name}
@@ -103,7 +102,6 @@ export function SessionSettings({ where, controller }: { where: Where; controlle
         {view.help !== undefined && <p className="pd-settings-help">{view.help}</p>}
         {view.planNote !== undefined && <p className="pd-settings-plan">{view.planNote}</p>}
         {view.model.off ? <p className="pd-settings-note">{view.model.off}</p> : null}
-        {view.bypass.note !== undefined && <p className="pd-settings-note">{view.bypass.note}</p>}
         <hr />
         <p className="pd-settings-foot">{view.footnote}</p>
       </div>

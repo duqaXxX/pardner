@@ -11,13 +11,13 @@ import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
 import type { PlainAgent } from "../../support/plain-agent.ts";
-import { MessagesWorld, PLAIN_NAMES, WithBypass, WithSessionTags } from "./messages-world.ts";
+import { MessagesWorld, PLAIN_NAMES, WithBypass } from "./messages-world.ts";
 
 const GONE = named(texts.SESSION_GONE, PLAIN_NAMES);
 
 /** A thread that ran, its session closed, and the agent's transcript of it gone. */
 async function refused(t: Parameters<typeof MessagesWorld.make>[0], agent?: PlainAgent) {
-  const world = await MessagesWorld.make(t, agent === undefined ? {} : { agent, tags: true });
+  const world = await MessagesWorld.make(t, agent === undefined ? {} : { agent });
   const ref = await world.opened();
   const id = world.state.thread(ref.channel, ref.thread)?.sessionId;
   assert.ok(typeof id === "string");
@@ -96,9 +96,7 @@ test("a message whose submit lands after the first refusal closed the session is
 test("a word that connects ends on the refusal and the thread stays", async (t) => {
   const { world, ref, id } = await refused(t);
   await say(world, "/status", ref);
-  await say(world, "/fork look", ref);
   assert.equal(kept(world, ref), id);
-  assert.equal(world.state.threads().length, 1, "no thread was opened for a copy");
 });
 
 test("/bypass-permissions on a refused session says session gone, starts no new session and keeps the entry", async (t) => {
@@ -110,12 +108,4 @@ test("/bypass-permissions on a refused session says session gone, starts no new 
   assert.equal(world.state.thread(ref.channel, ref.thread)?.bypass === true, false);
   assert.equal((world.agent as PlainAgent).starts.length, started + 1, "one start, refused");
   assert.equal((world.agent as PlainAgent).sessions.length, 1, "no new session ran");
-});
-
-test("/tag on a refused session tags the root and tells the agent failed", async (t) => {
-  const agent = new WithSessionTags(true);
-  const { world, ref } = await refused(t, agent);
-  await say(world, "/tag devops", ref);
-  assert.deepEqual(world.tagCalls, [[ref, "devops"]]);
-  assert.equal(world.shown(ref).at(-1), named(texts.TAG_AGENT_FAILED, PLAIN_NAMES));
 });

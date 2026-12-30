@@ -22,7 +22,6 @@ import {
   WithBypass,
   WithGoals,
   WithPlan,
-  WithSessionTags,
 } from "./messages-world.ts";
 
 const identity = (text: string): string => text;
@@ -39,12 +38,6 @@ const UNSERVED = new Set([
   "skills",
   "open",
   "diff",
-  "rewind",
-  "next",
-  "tag",
-  "untag",
-  "pin",
-  "unpin",
   "pardner",
   "!",
 ]);
@@ -116,19 +109,12 @@ const PLAIN_OFFER: GuideOffer = {
   plan: false,
   modelWord: null,
   effortWord: null,
-  advisorWord: null,
   commands: true,
   questions: true,
   backgroundTasks: false,
   sessionListing: true,
   loadedContext: false,
-  forks: true,
   fileUpload: false,
-  diff: false,
-  rewind: false,
-  next: false,
-  threadTags: false,
-  threadPins: false,
   shell: false,
   updates: false,
 };
@@ -730,208 +716,6 @@ test("a share the chat refuses is told where /open was typed", async (t) => {
     world.shown(ref).at(-1),
     fill(texts.SHARE_REFUSED, { path: ticked("notes.md"), error: "file_rejected" }),
   );
-});
-
-// --- /tag and /untag
-
-const SESSION_ID = (world: MessagesWorld, ref: { channel: string; thread: string }) =>
-  world.state.thread(ref.channel, ref.thread)?.sessionId;
-
-test("/tag and /untag belong to a session, in the channel and in a thread that holds none", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent, tags: true });
-  await world.says("/tag devops");
-  await world.says("/untag");
-  const answers = () => world.inChannel().filter((line) => line === texts.TAG_TOP_LEVEL);
-  assert.equal(answers().length, 2);
-  const outside = world.chat.openThread(world.channel);
-  await world.says("/tag devops", outside.thread);
-  await world.says("/untag", outside.thread);
-  assert.equal(answers().length, 4, "a thread that holds no session is answered in the channel");
-  assert.deepEqual(world.tagCalls, []);
-  assert.deepEqual(agent.tagCalls, []);
-});
-
-test("/tag in a session's thread tags the thread, then the agent's session, and marks the word", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent, tags: true, reactions: true });
-  const ref = await world.opened();
-  const id = SESSION_ID(world, ref);
-  assert.ok(typeof id === "string" && id !== "");
-  const word = await world.says("/tag Release-2.1", ref.thread);
-  assert.deepEqual(world.tagCalls, [[ref, "Release-2.1"]]);
-  assert.deepEqual(agent.tagCalls, [[world.folder, id, "Release-2.1"]]);
-  assert.ok(world.chat.strayCalls().includes(`acknowledge ${word.id}`));
-  // The mark is the whole answer: the owner's word is the last line of the thread.
-  assert.equal(world.shown(ref).at(-1), "/tag Release-2.1");
-  // A second tag replaces the first at the agent and the chat alike.
-  await world.says("/tag ops", ref.thread);
-  assert.deepEqual(world.tagCalls.at(-1), [ref, "ops"]);
-  assert.deepEqual(agent.tagCalls.at(-1), [world.folder, id, "ops"]);
-});
-
-test("/untag clears the thread's tag, then the agent's", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent, tags: true, reactions: true });
-  const ref = await world.opened();
-  const id = SESSION_ID(world, ref) as string;
-  const word = await world.says("/untag", ref.thread);
-  assert.deepEqual(world.tagCalls, [[ref, null]]);
-  assert.deepEqual(agent.tagCalls, [[world.folder, id, null]]);
-  assert.ok(world.chat.strayCalls().includes(`acknowledge ${word.id}`));
-});
-
-test("/tag with no name, or a name the rule refuses, shows the help and changes nothing", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent, tags: true });
-  const ref = await world.opened();
-  for (const typed of ["/tag", "/tag two words", "/tag a/b", `/tag ${"x".repeat(41)}`]) {
-    const before = world.shown(ref).length;
-    await world.says(typed, ref.thread);
-    assert.equal(world.shown(ref).length, before + 2, typed); // the word, then the help
-    // Its own help line and the rule, not the list of every word.
-    const answer = world.shown(ref).at(-1) ?? "";
-    assert.ok(answer.startsWith("`/tag <name>`"), typed);
-    assert.ok(answer.endsWith(`\n${texts.RULE_TAG}`), typed);
-    assert.equal(answer.includes("`/guide`"), false, typed);
-  }
-  assert.deepEqual(world.tagCalls, []);
-  assert.deepEqual(agent.tagCalls, []);
-});
-
-test("/tag reads the name from the message without its formatting", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent, tags: true });
-  const ref = await world.opened();
-  await world.send({
-    ref,
-    id: "tag-1",
-    text: "/tag `CVE-0000-00000`",
-    bare: "/tag CVE-0000-00000",
-  });
-  assert.deepEqual(world.tagCalls, [[ref, "CVE-0000-00000"]]);
-});
-
-test("/tag in a chat that cannot tag a thread says so, and the help leaves both words out", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent });
-  const ref = await world.opened();
-  await world.says("/tag devops", ref.thread);
-  assert.equal(world.shown(ref).at(-1), named(texts.TAG_UNAVAILABLE, PLAIN_NAMES));
-  await world.says("/untag", ref.thread);
-  assert.equal(world.shown(ref).at(-1), named(texts.TAG_UNAVAILABLE, PLAIN_NAMES));
-  assert.deepEqual(world.tagCalls, []);
-  assert.deepEqual(agent.tagCalls, []);
-  await world.says("/help", ref.thread);
-  assert.ok(!world.shown(ref).at(-1)?.includes("`/tag"));
-  assert.ok(!world.shown(ref).at(-1)?.includes("`/untag"));
-});
-
-test("a refusal of the chat reaches the owner in the chat's name, and the agent's session is left alone", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent, tags: true, tagFails: true, reactions: true });
-  const ref = await world.opened();
-  const word = await world.says("/tag devops", ref.thread);
-  assert.equal(
-    world.shown(ref).at(-1),
-    fill(named(texts.TAG_FAILED, PLAIN_NAMES), { error: "message_not_found" }),
-  );
-  assert.deepEqual(agent.tagCalls, []);
-  assert.ok(!world.chat.strayCalls().includes(`acknowledge ${word.id}`));
-});
-
-test("a failure of the agent's tag leaves the chat's tag, tells the owner and still marks the word", async (t) => {
-  const agent = new WithSessionTags(true);
-  const world = await MessagesWorld.make(t, { agent, tags: true, reactions: true });
-  const ref = await world.opened();
-  const word = await world.says("/tag devops", ref.thread);
-  assert.deepEqual(world.tagCalls, [[ref, "devops"]]);
-  assert.equal(world.shown(ref).at(-1), named(texts.TAG_AGENT_FAILED, PLAIN_NAMES));
-  assert.ok(world.chat.strayCalls().includes(`acknowledge ${word.id}`));
-});
-
-test("a thread whose session has no id yet is tagged in the chat alone", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent, tags: true });
-  const ref = world.chat.openThread(world.channel);
-  world.sessions.open(ref.channel, ref.thread);
-  assert.equal(SESSION_ID(world, ref), null);
-  await world.says("/tag devops", ref.thread);
-  assert.deepEqual(world.tagCalls, [[ref, "devops"]]);
-  assert.deepEqual(agent.tagCalls, []);
-  assert.ok(!world.shown(ref).includes(named(texts.TAG_AGENT_FAILED, PLAIN_NAMES)));
-});
-
-test("an agent that declares no session tags is left out: the chat is tagged alone", async (t) => {
-  const world = await MessagesWorld.make(t, { tags: true });
-  const ref = await world.opened();
-  await world.says("/tag devops", ref.thread);
-  assert.deepEqual(world.tagCalls, [[ref, "devops"]]);
-  assert.equal("tagSession" in world.agent, false);
-});
-
-// --- /pin and /unpin
-
-test("/pin and /unpin belong to a session, in the channel and in a thread that holds none", async (t) => {
-  const world = await MessagesWorld.make(t, { pins: true });
-  await world.says("/pin");
-  await world.says("/unpin");
-  const answers = () => world.inChannel().filter((line) => line === texts.PIN_TOP_LEVEL);
-  assert.equal(answers().length, 2);
-  const outside = world.chat.openThread(world.channel);
-  await world.says("/pin", outside.thread);
-  await world.says("/unpin", outside.thread);
-  assert.equal(answers().length, 4, "a thread that holds no session is answered in the channel");
-  assert.deepEqual(world.pinCalls, []);
-});
-
-test("/pin and /unpin change the pin alone: no tag, at the chat or the agent, and they mark the word", async (t) => {
-  const agent = new WithSessionTags();
-  const world = await MessagesWorld.make(t, { agent, tags: true, pins: true, reactions: true });
-  const ref = await world.opened();
-  const pin = await world.says("/pin", ref.thread);
-  const unpin = await world.says("/unpin", ref.thread);
-  assert.deepEqual(world.pinCalls, [
-    [ref, true],
-    [ref, false],
-  ]);
-  assert.deepEqual(world.tagCalls, []);
-  assert.deepEqual(agent.tagCalls, []);
-  assert.ok(world.chat.strayCalls().includes(`acknowledge ${pin.id}`));
-  assert.ok(world.chat.strayCalls().includes(`acknowledge ${unpin.id}`));
-});
-
-test("/tag and /untag leave the pin alone", async (t) => {
-  const world = await MessagesWorld.make(t, { tags: true, pins: true });
-  const ref = await world.opened();
-  await world.says("/tag devops", ref.thread);
-  await world.says("/untag", ref.thread);
-  assert.deepEqual(world.pinCalls, []);
-});
-
-test("/pin in a chat that cannot pin says so, the help leaves both words out, and tags stay", async (t) => {
-  const world = await MessagesWorld.make(t, { tags: true });
-  const ref = await world.opened();
-  await world.says("/pin", ref.thread);
-  assert.equal(world.shown(ref).at(-1), named(texts.PIN_UNAVAILABLE, PLAIN_NAMES));
-  await world.says("/unpin", ref.thread);
-  assert.equal(world.shown(ref).at(-1), named(texts.PIN_UNAVAILABLE, PLAIN_NAMES));
-  await world.says("/help", ref.thread);
-  const help = world.shown(ref).at(-1);
-  assert.ok(!help?.includes("`/pin"));
-  assert.ok(!help?.includes("`/unpin"));
-  assert.ok(help?.includes("`/tag"));
-});
-
-test("a pin the chat refuses reaches the owner in the chat's name, and the word is not marked", async (t) => {
-  const world = await MessagesWorld.make(t, { pins: true, pinFails: true, reactions: true });
-  const ref = await world.opened();
-  const word = await world.says("/pin", ref.thread);
-  assert.equal(
-    world.shown(ref).at(-1),
-    fill(named(texts.PIN_FAILED, PLAIN_NAMES), { error: "message_not_found" }),
-  );
-  assert.ok(!world.chat.strayCalls().includes(`acknowledge ${word.id}`));
 });
 
 // --- A failure of a word

@@ -610,7 +610,7 @@ export function panelGithub(deps: FlowDeps) {
     failed("prs", "failed" in changes ? changes.sentence : undefined);
     if ("failed" in offers) {
       failed("issues", offers.sentence);
-      // Without the closed list or its error the app reads a bot too old to list closed issues.
+      // The Closed list says why it is empty too.
       failed("closed", offers.sentence);
     }
     if (hasIssues) {
@@ -631,7 +631,7 @@ export function panelGithub(deps: FlowDeps) {
       issues: open?.rows ?? [],
       // A count beside a list that failed, or lacks a part, would say how many there are where they are not all shown.
       ...(open?.total !== undefined && open.failed === undefined && { openIssues: open.total }),
-      // Present when the search answered, empty or not: an app reads its absence with no error as a bot that reads none.
+      // Present when the search answered, empty or not.
       ...(done !== undefined && { closedIssues: done }),
       errors,
       host: {

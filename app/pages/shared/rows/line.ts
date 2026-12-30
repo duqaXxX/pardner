@@ -49,20 +49,6 @@ export const lineForm = (fields: LineFields): LineForm =>
 export const opensAgent = (fields: LineFields): boolean =>
   lineForm(fields) === "agent-asked" && !isNoticeStep(fields);
 
-/**
- * The words the app writes in place of the line's title: an older bot's agent line and reply line,
- * which name no type, and nothing else (a newer bot's agent line is drawn `type(description)`, and
- * its reply is its card's own title).
- */
-export const formWords = (form: LineForm, typed = false): string | undefined =>
-  typed
-    ? undefined
-    : form === "agent-asked"
-      ? "Asked an agent"
-      : form === "agent-replied"
-        ? "Agent replied"
-        : undefined;
-
 /** The prefix of a timed call's details, the core's line for its command (`previews.commandLine`). */
 const COMMAND = "$ ";
 
@@ -80,8 +66,6 @@ export function shownTitle(
   form: LineForm,
   folder: string | undefined,
 ): { readonly verb: string; readonly subject?: string } {
-  const words = formWords(form, fields.agentType !== undefined);
-  if (words !== undefined) return { verb: words };
   // An agent's report and a resumed agent are titled `type(task)` after their words, as a launch row is drawn.
   const named =
     fields.agentType !== undefined && (form === "agent-replied" || isNoticeStep(fields))
@@ -123,13 +107,11 @@ function summaryWords({ title, summary }: LinePreview): string {
 }
 
 /**
- * What follows the title, marked as drawn: an agent's model and effort, or its task when an older bot wrote the line (a reply's title says it all); else the preview's summary or the details. The
+ * What follows the title, marked as drawn: an agent's model and effort; else the preview's summary or the details. The
  * command line of a timed call and a preview's summary, which may still hold a path (one its title does not show), are code; the rest is prose.
  */
 export function headWords(fields: LineFields, form: LineForm): string | undefined {
   if (form === "agent-asked") {
-    if (fields.agentType === undefined)
-      return fields.agent === undefined ? undefined : shownInProse(fields.agent);
     const ran = [fields.model, fields.effort].filter((word) => word !== undefined);
     return ran.length === 0 ? undefined : shownInProse(`\u00b7 ${ran.join(" \u00b7 ")}`);
   }
@@ -191,25 +173,17 @@ export function endWords(
   const { task, agent, message, status, output, startedAt, kind } = line.fields;
   if (!task || agent !== undefined || message || !isClosed(status) || isStop(output))
     return undefined;
-  // Only a command ran for a time that ends well or not (#608); a task line with no kind (an older bot's, the Monitor) keeps its end.
+  // Only a command ran for a time that ends well or not (#608); a task line with no kind (the Monitor) keeps its end.
   if (isNoticeStep(line.fields) || (kind !== undefined && kind !== "shell")) return undefined;
   const failed = status === "error";
   if (startedAt === undefined || line.ended === undefined) return { failed };
   return { time: elapsed(line.ended - startedAt), failed };
 }
 
-/**
- * What the icon of a row's line says where it runs in the background or ran there: a line the bot marks `background`, or whose details
- * say it (`BACKGROUND`). An older bot's line holds neither once closed: there a command's line tells it (`endWords`), and an agent's,
- * which keeps its call's start only where its task went to the background (`TurnRenderer`, src/core/reply/renderer.ts).
- */
-export function backgroundWords(line: WorkLine): string | undefined {
-  const { background, details, status, task, agent, message, output, startedAt } = line.fields;
-  const closed = isClosed(status);
-  if (background || details === BACKGROUND) return closed ? "Ran in background" : BACKGROUND;
-  const agentRan =
-    closed && task && agent !== undefined && !message && startedAt !== undefined && !isStop(output);
-  return agentRan || endWords(line) ? "Ran in background" : undefined;
+/** What the icon of a row's line says where the bot marks it `background`: it runs there, or ran there. */
+export function backgroundWords({ fields }: WorkLine): string | undefined {
+  if (!fields.background) return undefined;
+  return isClosed(fields.status) ? "Ran in background" : BACKGROUND;
 }
 
 /** How a line stands, after its title and words: its time, and a word in a colour of its own where the time does not say it. */
@@ -236,25 +210,6 @@ export function lineStateWords(line: WorkLine, state: LineState, now: number): S
       return time === undefined ? { word } : { time, word };
     }
   }
-}
-
-/** The count of an agent's calls. */
-export const callsWords = (count: number): string => (count === 1 ? "1 call" : `${count} calls`);
-
-/**
- * The count of an agent's calls once its line is closed; none while it works, with no call, on a line that is no agent's, and on a newer bot's
- * agent line, whose end line says the count.
- */
-export function callCount({
-  agent,
-  agentType,
-  message,
-  status,
-  calls,
-}: LineFields): string | undefined {
-  return agent !== undefined && agentType === undefined && !message && isClosed(status) && calls > 0
-    ? callsWords(calls)
-    : undefined;
 }
 
 // MARK: under the head

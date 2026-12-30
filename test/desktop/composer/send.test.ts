@@ -729,3 +729,104 @@ test("a thread whose key is no reference sends nothing, not a message to the cha
   assert.deepEqual(availabilityOf(odd), { is: "ready" });
   assert.deepEqual(plan(odd, draft("hi")), { is: "nothing" });
 });
+
+// A word the bot answers for the owner alone: asked in the Panels channel, never sent to the channel
+
+const CARD_WORDS = [
+  "/status",
+  "/help",
+  "/help stop",
+  "/guide",
+  "/memory",
+  "/skills",
+  "/pardner",
+  "  /Status  ",
+  "\n/guide\n",
+];
+
+/** A composer that draws the card: the main window's, a thread's window's and the phone's. */
+const drawing = (place = CHANNEL_PLACE) => context(place, { showsAnswers: true });
+
+test("each word typed to the owner's bot is asked for the card, in the channel and in a session's thread", () => {
+  for (const text of CARD_WORDS) {
+    assert.deepEqual(
+      plan(drawing(), draft(text, { label: id(MINI) })),
+      { is: "answer", bot: id(MINI), about: { channel: CHANNEL_ID }, line: text },
+      text,
+    );
+    assert.deepEqual(
+      plan(drawing(threadPlace(MINE)), draft(text)),
+      { is: "answer", bot: id(MINI), about: { channel: CHANNEL_ID, thread: MINE }, line: text },
+      text,
+    );
+  }
+});
+
+test("a panel's composer asks its bot about the channel", () => {
+  const ctx = context(
+    { channel: CHANNEL_ID, panel: true, bot: id(MINI) },
+    { showsAnswers: true, addressed: id(MINI) },
+  );
+  assert.deepEqual(plan(ctx, draft("/status")), {
+    is: "answer",
+    bot: id(MINI),
+    about: { channel: CHANNEL_ID },
+    line: "/status",
+  });
+});
+
+test("any other line goes where it went: /pardner update and restart, a word with text the bot reads as a prompt, another word", () => {
+  for (const text of [
+    "/pardner update",
+    "/pardner restart",
+    "/pardner now",
+    "/status now",
+    "/guide me",
+    "/memory add this",
+    "/stop",
+    "/bypass on",
+    "/model big",
+    "/resume",
+    "/usage",
+    "`/status`",
+    "say /status",
+    "/",
+  ]) {
+    assert.equal(sent(drawing(), draft(text, { label: id(MINI) })).message.is, "prompt", text);
+    assert.equal(sent(drawing(threadPlace(MINE)), draft(text)).message.is, "prompt", text);
+  }
+});
+
+test("a word that is no prompt of the owner's bot asks nothing: text to people, another person's thread", () => {
+  assert.equal(
+    refused(drawing(), draft("/status")),
+    "Mention a bot to send it a command. To send people text that starts with / or !, begin it with a space.",
+  );
+  assert.equal(
+    refused(drawing(threadPlace(BOBS)), draft("/status")),
+    "Commands go to a bot: use a session's thread.",
+  );
+});
+
+test("a word with a file is a prompt, as the bot reads it, and one with ticked items is refused", () => {
+  const made = sent(drawing(), draft("/status", { label: id(MINI), pieces: [chip("a.txt")] }));
+  assert.equal(made.message.is, "prompt");
+  assert.equal(
+    refused(
+      drawing(threadPlace(MINE)),
+      draft("/status", { refs: [{ is: "path", path: "a.txt" }] }),
+    ),
+    "A command takes no ticked items. Untick them to send it.",
+  );
+});
+
+test("a window that draws no conversation refuses these words and says where to send them", () => {
+  for (const place of [CHANNEL_PLACE, threadPlace(MINE)]) {
+    assert.equal(
+      refused(context(place), draft("/help", { label: id(MINI) })),
+      "Close this window and send it from the conversation: the answer shows there.",
+    );
+  }
+  // Any other word goes from that window as before.
+  assert.equal(sent(context(), draft("/stop", { label: id(MINI) })).message.is, "prompt");
+});

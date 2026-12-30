@@ -10,24 +10,19 @@ import { PlainAgent, PlainStore, say } from "../../support/plain-agent.ts";
 import { MessagesWorld } from "./messages-world.ts";
 
 async function threadOf(t: Parameters<typeof MessagesWorld.make>[0]) {
-  const agent = new PlainAgent({
-    store: new PlainStore(),
-    rewind: { files: true, conversation: true },
-  });
-  const world = await MessagesWorld.make(t, { agent, rewind: true });
+  const agent = new PlainAgent({ store: new PlainStore() });
+  const world = await MessagesWorld.make(t, { agent });
   agent.next(say("first answer"));
   const ref = await world.opened("add the first feature");
   await world.settle();
-  const [first] = world.agentSession().prompts.map((prompt) => prompt.id);
-  assert.ok(first);
   const session = world.sessions.get(ref.channel, ref.thread);
   assert.ok(session);
-  return { world, agent, ref, first, session };
+  return { world, agent, ref, session };
 }
 
-test("a rewind's drop lets the process exit on its own", async (t) => {
-  const { agent, session, first } = await threadOf(t);
-  await session.rewindConversation(first, [first]);
+test("a reconnect's drop lets the process exit on its own", async (t) => {
+  const { agent, session } = await threadOf(t);
+  await (session as unknown as { reconnect(): Promise<unknown> }).reconnect();
   assert.deepEqual(agent.sessions[0]?.closeCalls, [{ awaitExit: true }]);
 });
 

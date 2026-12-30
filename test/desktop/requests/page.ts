@@ -25,6 +25,7 @@ import {
   tell,
 } from "../window/shell.ts";
 import { type Deck, ONE_ID, T0, TWO_ID } from "./deck.ts";
+import { COMMAND } from "./rig.ts";
 
 const CASES: { name: string; request: Record<string, unknown> }[] = JSON.parse(
   readFileSync(join(import.meta.dirname, "..", "..", "chat", "relay", "app-answers.json"), "utf8"),
@@ -40,6 +41,7 @@ export const bash = (command: string, more: Record<string, unknown> = {}) => ({
   type: "permission",
   toolName: "Bash",
   input: { command },
+  subject: COMMAND,
   title: null,
   description: null,
   plan: null,

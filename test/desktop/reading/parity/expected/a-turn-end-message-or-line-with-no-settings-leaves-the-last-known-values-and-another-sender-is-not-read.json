@@ -825,7 +825,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "12s",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,
@@ -1129,7 +1129,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "12s",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,
@@ -1158,7 +1158,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "9s",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,
@@ -1478,7 +1478,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "12s",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,
@@ -1507,7 +1507,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "9s",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,

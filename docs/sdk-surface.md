@@ -236,10 +236,8 @@ no check covers them here.
   `process.env.CLAUDE_CONFIG_DIR` in the daemon's own process (bundled `sdk.mjs` 0.3.301; neither
   `ListSessionsOptions` nor the reference mentions it). When the daemon's file sets the variable,
   `module.ts: claudeAgent` writes it into `process.env` once, at build. The row names it as an
-  `option` the daemon passes, though it travels in the environment. `tagSession` reads it the
-  same way (`SessionMutationOptions` has `dir` and a store, no config folder), which the scene of
-  claim P31 shows by tagging a transcript that lives only under that folder. `getSessionInfo`
-  finds the transcript through it as well.
+  `option` the daemon passes, though it travels in the environment. `getSessionInfo` finds the
+  transcript through it as well.
 - `SDKSessionInfo.customTitle` is declared as the title set with `/rename` alone. That it also holds
   the generated title is measured and not documented (the row stays `reference` because the field is
   declared, which a `measured` row may not be; claim P32 proves the behaviour on each release). Measured on

@@ -749,7 +749,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "3m",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,

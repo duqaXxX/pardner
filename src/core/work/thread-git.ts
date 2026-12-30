@@ -6,13 +6,14 @@
 import { basename } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentBackend } from "../../agent/seam.ts";
-import type {
-  ChatProvider,
-  GitCommit,
-  GitItem,
-  GitRepository,
-  ThreadGit,
-  ThreadRef,
+import {
+  type ChatProvider,
+  type GitCommit,
+  type GitItem,
+  type GitRepository,
+  type ThreadGit,
+  type ThreadRef,
+  threadKey,
 } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
 import { type CodeHost, type Place, toldWords } from "../../code-host/seam.ts";
@@ -23,7 +24,6 @@ import { realpathLoose } from "../files/read.ts";
 import { type PanelRepository, panelRepositories } from "../flows/host-panel.ts";
 import { cutAt, oneLine } from "../reply/words.ts";
 import type { StateStore } from "../state.ts";
-import { threadKey } from "../suggestions.ts";
 import { type Run, subjects } from "./git.ts";
 import { ownChange } from "./items.ts";
 import type { HostReads } from "./reads.ts";

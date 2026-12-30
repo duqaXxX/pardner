@@ -20,7 +20,7 @@ and the turn-end message, `ThreadSession.sessionEnded`: nobody to answer, no unl
 `ThreadSession.quiet`, so a condition added to it reaches both. An error does not hold the turn-end message
 back as it holds the checkmark. The turn-end message goes under the reply the session's latest work wrote
 into (`ThreadSession.turnEndOwedTo`: a turn that started, a report, a standalone update), through
-`Reply.showTurnEnd`, and stays owed until the chat says it landed there. The relay chat draws it as a text of its own below the reply (`say` `turn-end`; the app reads `footer` for it too, the word a bot of an earlier release wrote): the work's length, then the session's line (the fields below in the turn-end message's order, each left out when not known, `effort high` or `effort auto (medium)`, `⏸ plan mode on` in place of `⚡ bypass permissions on`, the folder's last two names), written by `turn-end.turnEndFields` and `turn-end.valueWithDetail` as `/status` writes them, and, in a channel of the owner's alone, `TurnEndFields.sessionCost` (never the 5-hour and weekly limits, which the app reads from the bot's usage, kind 18): the latest non-null `turn_ended.cost` of the session, null for an account the agent reported with a plan when it connected (the plan the bot's profile carries, never the limits' account, which a reading kept from before a login switch can still name), kept in memory and reset with the tokens at a new client. The cost is money and stays out of `turnEndFields`, so neither the session's line nor `/status` carries it. The account's email and plan are not written: the app reads the plan from the bot's profile. Work that starts while the turn-end message
+`Reply.showTurnEnd`, and stays owed until the chat says it landed there. The relay chat draws it as a text of its own below the reply (`say` `turn-end`): the work's length, then the session's line (the fields below in the turn-end message's order, each left out when not known, `effort high` or `effort auto (medium)`, `⏸ plan mode on` in place of `⚡ bypass permissions on`, the folder's last two names), written by `turn-end.turnEndFields` and `turn-end.valueWithDetail` as `/status` writes them, and, in a channel of the owner's alone, `TurnEndFields.sessionCost` (never the 5-hour and weekly limits, which the app reads from the bot's usage, kind 18): the latest non-null `turn_ended.cost` of the session, null for an account the agent reported with a plan when it connected (the plan the bot's profile carries, never the limits' account, which a reading kept from before a login switch can still name), kept in memory and reset with the tokens at a new client. The cost is money and stays out of `turnEndFields`, so neither the session's line nor `/status` carries it. The account's email and plan are not written: the app reads the plan from the bot's profile. Work that starts while the turn-end message
 is read owes its own, on its own reply, and the read is dropped. It goes on a reply and never on a
 line of the daemon's own: after `/stop` it stays on the reply the stop ended, with the line that
 says the stop below it. A prompt that could not start wrote no work and is never named, so it
@@ -38,7 +38,7 @@ client shows in its own time zone); the start is kept in memory only, so a daemo
 begins a new count at the next prompt or turn, and `/status` never has it. Then `⚡ bypass permissions on` when bypass is on, the model from `AgentSession.contextUsage`
 (the SDK's `getContextUsage()`, named by the display name of the agent's model list, `core/models.ts`;
 after a model switch, the id of the latest `model_changed` until a turn that went to the model ends
-or the usage names that id, `SessionMeter.modelSwitched`; a switch inside a turn waits for the next one), the advisor the session runs with (`AgentSession.advisor`, with the `advisor` capability; read at every turn-end message and `/status`: the thread's own value, none while the agent's tool cannot run, and never the settings files' `advisorModel`), the effort level, the name of the folder this thread was opened in,
+or the usage names that id, `SessionMeter.modelSwitched`; a switch inside a turn waits for the next one), the effort level, the name of the folder this thread was opened in,
 the git branch and the uncommitted changes of the folder the session works in, the session's tokens
 from the turn's `turn_ended` event (the `modelUsage` of the `result` record, summed by
 `turn-end.sessionTokens`), the context percentage from the same `contextUsage`; and, in `/status` only (the turn-end message leaves them out), the 5-hour and
@@ -174,7 +174,7 @@ the turn-end message, and the work held a prompt of the owner's not told yet (`T
 read by `tellWorkEnded`). `durationMs` runs from the start of the work, null when that is not known.
 
 A prompt makes the work owed when it is queued, or when its turn starts. These never do: a word of the
-daemon's, a command in `AgentWords.upkeep`, the model, effort and advisor commands, a `!command` the owner
+daemon's, a command in `AgentWords.upkeep`, the model and effort commands, a `!command` the owner
 declines, a run the agent starts by itself (a scheduled one included) and the turn a stop cut. A restart's
 resume prompt counts from its turn alone, so one that is refused or dropped leaves the work cut.
 

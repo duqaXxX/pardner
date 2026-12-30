@@ -18,7 +18,7 @@
  */
 import { basename, isAbsolute } from "node:path";
 import type { AgentBackend, Repository, SessionEvent } from "../../agent/seam.ts";
-import type { ChatProvider, ThreadRef } from "../../chat/seam.ts";
+import { type ChatProvider, type ThreadRef, threadKey } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
 import { type CodeHost, originOn, type Place } from "../../code-host/seam.ts";
 import { getLogger } from "../../log.ts";
@@ -32,7 +32,6 @@ import { realpathLoose } from "../files/read.ts";
 import { repositoryBy } from "../sessions/directory.ts";
 import { Semaphore } from "../sessions/tasks.ts";
 import type { StateStore } from "../state.ts";
-import { threadKey } from "../suggestions.ts";
 import { NO_FETCH, RUN_SECONDS, runGit } from "../turn-end.ts";
 import {
   ANY_BRANCH,

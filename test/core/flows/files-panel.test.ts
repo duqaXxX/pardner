@@ -74,7 +74,7 @@ async function panelWorld(
 ) {
   const agent = new WithFolderTrust();
   locatingUp(agent);
-  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit });
+  const world = await MessagesWorld.make(t, { agent, files: true, fileLimit });
   const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-panel-")));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
   // The world's own folder holds its `state.json`: the channel works in a folder inside it.

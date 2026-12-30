@@ -3,10 +3,8 @@
  * row and of a board row, and the session settings. The prompt carries `control`, which the bot ignores in a thread and no device draws, so it
  * leaves no row but a failed one. The send is the page's `channels:send` with no draft: there is nothing for the store to hold.
  */
-import { shownInProse } from "../../../../src/notification/marks.ts";
 import type { Outgoing } from "../../../composer-rules.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
-import { shownBot } from "../../shared/reading/naming.ts";
 import {
   SessionWord,
   type Switches,
@@ -76,19 +74,7 @@ export function chooseEffort(world: Where, value: string): Outgoing | undefined 
 }
 
 /**
- * Why Bypass cannot be turned on now, none when it can. A bot from before the two switches takes a `/bypass` word as leaving plan, into bypass
- * for `/bypass on`; such a bot names no mode in force (`runs`), and its version says nothing, since a build of the new bot has the old one's.
- */
-export function bypassGate(world: Where): string | undefined {
-  const reported = threadSettings(world);
-  const bot = sessionBot(world);
-  if (!bot || reported?.choice.mode !== "plan" || reported.runs !== undefined) return undefined;
-  return `Update ${shownInProse(shownBot(bot.id, world.reading))} to combine Plan and Bypass permissions`;
-}
-
-/**
- * The word of a press on Mode or on Bypass, which moves that switch alone: none for the position the bot reported or for an On that
- * cannot be pressed. A press of Plan or of Bypass Off, the two that narrow what the session may do, always has its word: the opposite press
+ * The word of a press on Mode or on Bypass, which moves that switch alone: none for the position the bot reported. A press of Plan or of Bypass Off, the two that narrow what the session may do, always has its word: the opposite press
  * before it may not have been reported yet. A thread that has reported nothing gets the word of the press, whatever it runs.
  */
 export function chooseSwitch(
@@ -96,7 +82,6 @@ export function chooseSwitch(
   which: keyof Switches,
   on: boolean,
 ): Outgoing | undefined {
-  if (which === "bypass" && on && bypassGate(world) !== undefined) return undefined;
   const reported = threadSettings(world);
   const narrows = which === "plan" ? on : !on;
   if (!narrows && reported && threadSwitches(reported)[which] === on) return undefined;

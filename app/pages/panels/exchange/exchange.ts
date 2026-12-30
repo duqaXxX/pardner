@@ -39,7 +39,8 @@ export type PanelWord =
   | "update"
   | "usage"
   | "card"
-  | "agent";
+  | "agent"
+  | "word";
 
 /** The sentences a view shows for what its request came to when the bot gave none. */
 export interface PanelWords {
@@ -117,6 +118,8 @@ export type PanelFields = Partial<
     | "have"
     | "card"
     | "seed"
+    // `word` alone: the line the owner typed, in place of the panel's own word.
+    | "text"
   >
 >;
 
@@ -204,7 +207,8 @@ export interface Exchange {
 
 /**
  * The profile's word each request needs, and whether the request is about a channel
- * (`about`). A bot lists no `issue`: `github` says it, and `update` rides on `updates`. The words of the bot's own state (`updates`,
+ * (`about`). A bot lists no `issue`: `github` says it, `update` rides on `updates`, and `word` (a word the owner reads alone) on
+ * `files`, the profile's list being full. The words of the bot's own state (`updates`,
  * `update`, `usage`, `card`) are about no channel: their place's channel is never sent.
  */
 const WORDS: Record<PanelWord, { serves: string; about: boolean }> = {
@@ -219,6 +223,7 @@ const WORDS: Record<PanelWord, { serves: string; about: boolean }> = {
   usage: { serves: "usage", about: false },
   card: { serves: "card", about: false },
   agent: { serves: "agent", about: true },
+  word: { serves: "files", about: true },
 };
 
 /** The most messages one deletion takes (`channels:delete-messages`, `app/host-interface.ts`). */
@@ -704,7 +709,7 @@ export function createExchange({
             is: "prompt",
             channel: to,
             bot,
-            text: `/${word}`,
+            text: own.text ?? `/${word}`,
             files: file ? [file] : [],
             open: true,
             panel: word,

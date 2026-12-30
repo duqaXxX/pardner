@@ -1,6 +1,6 @@
 /**
  * The icon of each kind of step (#608), in the stroke of whoever holds it: a call's head and a fold's summary line. A step with no
- * kind (a tool the bot knows nothing of, or an older bot's line) draws the wrench.
+ * kind (a tool the bot knows nothing of) draws the wrench.
  */
 import { KindMark } from "../icons.tsx";
 import type { LineKind } from "../reading/message.ts";

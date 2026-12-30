@@ -116,28 +116,16 @@ test("/stop ends the turn that runs, in a thread or in the channel, and says so 
   await world.finish();
 });
 
-// The words of the daemon this pair can serve: no bypass mode, no file upload, no thread tags or pins,
-// so `/bypass-permissions`, `/open`, `/tag`, `/untag`, `/pin` and `/unpin` are refused when typed and the help does not offer
+// The words of the daemon this pair can serve: no bypass mode and no file upload,
+// so `/bypass-permissions` and `/open` are refused when typed and the help does not offer
 // them. The daemon always has a way
 // to update itself, so `/pardner` is offered. It keeps no record of trust: the `/bind` line is the
 // one that speaks of none.
 const OFFERED_WORDS = texts.HELP_WORDS_ANY.map((line) => named(line, NAMES)).filter(
   (line) =>
-    ![
-      "`/bypass-permissions",
-      "`/plan",
-      "`/memory",
-      "`/skills",
-      "`/open",
-      "`/diff",
-      "`/rewind",
-      "`/next",
-      "`/tag",
-      "`/untag",
-      "`/pin",
-      "`/unpin",
-      "`!",
-    ].some((word) => line.startsWith(word)),
+    !["`/bypass-permissions", "`/plan", "`/memory", "`/skills", "`/open", "`!"].some((word) =>
+      line.startsWith(word),
+    ),
 );
 
 test("/help lists the daemon's words and the plain agent's two commands, and none of Claude's", async (t) => {
@@ -324,19 +312,12 @@ test("/guide describes only what this agent and this chat can serve", async (t) 
       plan: false,
       modelWord: null,
       effortWord: null,
-      advisorWord: null,
       commands: true,
       questions: true,
       backgroundTasks: false,
       sessionListing: true,
       loadedContext: false,
-      forks: true,
       fileUpload: false,
-      diff: false,
-      rewind: false,
-      next: false,
-      threadTags: false,
-      threadPins: false,
       shell: false,
       // The daemon always gives the core a way to update itself.
       updates: true,

@@ -22,7 +22,6 @@ import { type TestContext, test } from "node:test";
 import type { ImageLimits } from "../../../src/agent/seam.ts";
 import {
   attach as attachWith,
-  imagePositions,
   imageSize,
   imagesRefusal as imagesRefusalWith,
   KEEP_SECONDS,
@@ -728,12 +727,11 @@ test("a declared name reaches the refusal clean, and the saved name keeps one li
   assert.equal(String(ok).split("\n").length, 2, "the Attached files list is one path per line");
 });
 
-// Images in place (expanded composer design 4.2 and 4.3): the app says where each image sits in the text.
+// The images a prompt names (#585): the order of the content's list is the order of the images.
 const sha = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
-const piece = (data: string, at?: number, rank?: number) => ({
+const piece = (data: string, rank?: number) => ({
   mediaType: "image/png",
   data: Buffer.from(data),
-  ...(at === undefined ? {} : { at }),
   ...(rank === undefined ? {} : { rank }),
 });
 const imagePart = (data: string) => ({
@@ -743,80 +741,7 @@ const imagePart = (data: string) => ({
 });
 const textPart = (text: string) => ({ type: "text", text });
 
-test("an image goes after its slice of the text, and the rest of the text follows", () => {
-  const text = "look [Image 1] and [Image 2] done";
-  assert.deepEqual(promptFor(text, [piece("a", 14), piece("b", 28)], []), [
-    textPart("look [Image 1]"),
-    imagePart("a"),
-    textPart(" and [Image 2]"),
-    imagePart("b"),
-    textPart(" done"),
-  ]);
-});
-
-test("a slice that is empty or only whitespace is left out", () => {
-  assert.deepEqual(promptFor("[Image 1]", [piece("a", 0)], []), [
-    imagePart("a"),
-    textPart("[Image 1]"),
-  ]);
-  assert.deepEqual(promptFor("[Image 1]\n [Image 2]", [piece("a", 9), piece("b", 20)], []), [
-    textPart("[Image 1]"),
-    imagePart("a"),
-    textPart("\n [Image 2]"),
-    imagePart("b"),
-  ]);
-  assert.deepEqual(promptFor("\n\t ", [piece("a", 0), piece("b", 2)], []), [
-    imagePart("a"),
-    imagePart("b"),
-  ]);
-});
-
-test("a slice that has text keeps its whitespace as written", () => {
-  assert.deepEqual(promptFor("  x  [Image 1]  y  ", [piece("a", 14)], []), [
-    textPart("  x  [Image 1]"),
-    imagePart("a"),
-    textPart("  y  "),
-  ]);
-});
-
-test("images no entry names go after the last slice, as today", () => {
-  assert.deepEqual(promptFor("one [Image 1] two", [piece("a", 13), piece("z"), piece("y")], []), [
-    textPart("one [Image 1]"),
-    imagePart("a"),
-    textPart(" two"),
-    imagePart("z"),
-    imagePart("y"),
-  ]);
-});
-
-test("the list of files ends the last text part, or follows the images when the text ends on an image", () => {
-  assert.deepEqual(promptFor("a [Image 1] b", [piece("x", 11)], ["/p"]), [
-    textPart("a [Image 1]"),
-    imagePart("x"),
-    textPart(" b\n\nAttached files:\n- /p"),
-  ]);
-  assert.deepEqual(promptFor("a [Image 1]", [piece("x", 11), piece("z")], ["/p", "/q"]), [
-    textPart("a [Image 1]"),
-    imagePart("x"),
-    imagePart("z"),
-    textPart("Attached files:\n- /p\n- /q"),
-  ]);
-  assert.deepEqual(promptFor("a [Image 1] b", [piece("x", 11), piece("z")], ["/p"]), [
-    textPart("a [Image 1]"),
-    imagePart("x"),
-    textPart(" b\n\nAttached files:\n- /p"),
-    imagePart("z"),
-  ]);
-});
-
-test("a text that is only images and a list gives the images, then the list", () => {
-  assert.deepEqual(promptFor("", [piece("x", 0)], ["/p"]), [
-    imagePart("x"),
-    textPart("Attached files:\n- /p"),
-  ]);
-});
-
-test("images with no position make today's prompt, byte for byte", () => {
+test("images the list does not name alone leave the text as written, the files after it", () => {
   const images = [piece("a"), piece("b")];
   assert.deepEqual(promptFor("hello [Image 1]", images, ["/p"]), [
     textPart("hello [Image 1]\n\nAttached files:\n- /p"),
@@ -830,145 +755,48 @@ test("images with no position make today's prompt, byte for byte", () => {
   ]);
 });
 
-const entry = (at: number, data: string) => ({ at, sha256: sha(Buffer.from(data)) });
-
-test("a well-formed list of positions is read, whatever extra keys an entry has", () => {
-  const text = "a [Image 1] b";
-  assert.deepEqual(imagePositions([{ ...entry(11, "x"), name: "x.png", extra: 1 }], text), [
-    entry(11, "x"),
+test("a list in order: the text, then each image after its words, the files list last", () => {
+  assert.deepEqual(promptFor("look", [piece("b", 1), piece("a", 0)], ["/p"]), [
+    textPart("look"),
+    textPart("[Image 1]"),
+    imagePart("a"),
+    textPart("[Image 2]"),
+    imagePart("b"),
+    textPart("Attached files:\n- /p"),
   ]);
-  assert.deepEqual(imagePositions([entry(0, "x"), entry(text.length, "y")], text), [
-    entry(0, "x"),
-    entry(text.length, "y"),
-  ]);
-  assert.deepEqual(imagePositions([], text), []);
-});
-
-test("the whole key is skipped when anything is malformed", () => {
-  const text = "a 😀 b";
-  const good = entry(2, "x");
-  const bad: [string, unknown][] = [
-    ["not a list", { at: 2, sha256: good.sha256 }],
-    ["not a list (a string)", "images"],
-    ["an entry that is no record", [good, 3]],
-    ["an entry that is a list", [good, []]],
-    ["an entry that is null", [null]],
-    ["at is negative", [{ ...good, at: -1 }]],
-    ["at is past the text", [{ ...good, at: text.length + 1 }]],
-    ["at is fractional", [{ ...good, at: 1.5 }]],
-    ["at is a string", [{ ...good, at: "2" }]],
-    ["at is null", [{ ...good, at: null }]],
-    ["one entry has no at and the other has", [good, { sha256: good.sha256, name: "x.png" }]],
-    [
-      "the first entry has no at and the second has",
-      [{ sha256: good.sha256, name: "x.png" }, good],
-    ],
-    ["a form 2 entry with a short digest", [{ sha256: "ab", name: "x.png" }]],
-    ["a form 2 entry with no digest", [{ name: "x.png" }]],
-    ["a form 2 list with an entry that is no record", [{ sha256: good.sha256, name: "x.png" }, 3]],
-    ["at is not finite", [{ ...good, at: Number.POSITIVE_INFINITY }]],
-    ["at is not a number", [{ ...good, at: Number.NaN }]],
-    ["offsets repeat", [good, good]],
-    ["offsets fall", [entry(5, "y"), good]],
-    ["at is inside a surrogate pair", [{ ...good, at: 3 }]],
-    ["a malformed entry after good ones", [good, entry(5, "y"), { at: 6, sha256: "ab" }]],
-    ["sha256 is short", [{ ...good, sha256: good.sha256.slice(1) }]],
-    ["sha256 is long", [{ ...good, sha256: `${good.sha256}0` }]],
-    [
-      "sha256 is uppercase",
-      [{ ...good, sha256: good.sha256.toUpperCase().replace(/[0-9]/g, "A") }],
-    ],
-    ["sha256 is not hex", [{ ...good, sha256: "g".repeat(64) }]],
-    ["sha256 ends with a line break", [{ ...good, sha256: `${good.sha256.slice(1)}\n` }]],
-    ["sha256 is missing", [{ at: 2 }]],
-    ["sha256 is a number", [{ at: 2, sha256: 7 }]],
-  ];
-  for (const [what, value] of bad) assert.equal(imagePositions(value, text), undefined, what);
-  // Either side of the pair is a legal place; only the middle is not.
-  assert.deepEqual(imagePositions([{ ...good, at: 2 }], text), [good]);
-  assert.deepEqual(imagePositions([{ ...good, at: 4 }], text), [{ ...good, at: 4 }]);
-  assert.deepEqual(imagePositions([{ ...good, at: 0 }], ""), [{ ...good, at: 0 }]);
-  assert.equal(imagePositions([{ ...good, at: 1 }], ""), undefined);
-});
-
-test("a list of entries with no at is the second form: read whole, the text not read", () => {
-  const form2 = (data: string, name = `${data}.png`) => ({ sha256: sha(Buffer.from(data)), name });
-  const list = [form2("x"), form2("y"), form2("x")];
-  const want = list.map(({ sha256 }) => ({ sha256 }));
-  // A digest repeated is valid; `text` has no part in it, so any text, even one of no length, reads the same.
-  for (const text of ["", "look", "a 😀 b"]) assert.deepEqual(imagePositions(list, text), want);
-  // `name` is the app reader's: the bot ignores it, as for the first form.
-  assert.deepEqual(imagePositions([{ sha256: sha(Buffer.from("x")) }], ""), [
-    { sha256: sha(Buffer.from("x")) },
-  ]);
-  assert.deepEqual(imagePositions([{ ...form2("x"), extra: 1 }], ""), [
-    { sha256: sha(Buffer.from("x")) },
-  ]);
-});
-
-test("a form 2 list in order: the text, then each image after its words, the files list last", () => {
-  assert.deepEqual(
-    promptFor("look", [piece("b", undefined, 1), piece("a", undefined, 0)], ["/p"]),
-    [
-      textPart("look"),
-      textPart("[Image 1]"),
-      imagePart("a"),
-      textPart("[Image 2]"),
-      imagePart("b"),
-      textPart("Attached files:\n- /p"),
-    ],
-  );
   // No text: the first part is the first image's words; no list: the prompt ends on the last image.
-  assert.deepEqual(promptFor("", [piece("a", undefined, 0)], []), [
+  assert.deepEqual(promptFor("", [piece("a", 0)], []), [textPart("[Image 1]"), imagePart("a")]);
+  assert.deepEqual(promptFor("  \n", [piece("a", 0)], []), [textPart("[Image 1]"), imagePart("a")]);
+});
+
+test("an image the list does not name follows the named ones, in file order, with no words", () => {
+  assert.deepEqual(promptFor("t", [piece("u1"), piece("a", 1), piece("b", 0), piece("u2")], []), [
+    textPart("t"),
     textPart("[Image 1]"),
+    imagePart("b"),
+    textPart("[Image 2]"),
     imagePart("a"),
-  ]);
-  assert.deepEqual(promptFor("  \n", [piece("a", undefined, 0)], []), [
-    textPart("[Image 1]"),
-    imagePart("a"),
+    imagePart("u1"),
+    imagePart("u2"),
   ]);
 });
 
-test("an image the form 2 list does not name follows the named ones, in file order, with no words", () => {
-  assert.deepEqual(
-    promptFor(
-      "t",
-      [piece("u1"), piece("a", undefined, 1), piece("b", undefined, 0), piece("u2")],
-      [],
-    ),
-    [
-      textPart("t"),
-      textPart("[Image 1]"),
-      imagePart("b"),
-      textPart("[Image 2]"),
-      imagePart("a"),
-      imagePart("u1"),
-      imagePart("u2"),
-    ],
-  );
-});
-
-test("a blank text is kept with no positions, as today, and left out when the images are placed by rank or by offset", () => {
+test("a blank text is kept when the list names no image, and left out when it names one", () => {
   assert.deepEqual(promptFor("  ", [piece("u")], []), [textPart("  "), imagePart("u")]);
   assert.deepEqual(promptFor("  ", [piece("u")], ["/p"]), [
     textPart("  \n\nAttached files:\n- /p"),
     imagePart("u"),
   ]);
   // One named and one unnamed image: no text part, the words and the named image, the unnamed one, then the list.
-  assert.deepEqual(promptFor("  ", [piece("u"), piece("n", undefined, 0)], ["/p"]), [
+  assert.deepEqual(promptFor("  ", [piece("u"), piece("n", 0)], ["/p"]), [
     textPart("[Image 1]"),
-    imagePart("n"),
-    imagePart("u"),
-    textPart("Attached files:\n- /p"),
-  ]);
-  assert.deepEqual(promptFor("  ", [piece("u"), piece("n", 2)], ["/p"]), [
     imagePart("n"),
     imagePart("u"),
     textPart("Attached files:\n- /p"),
   ]);
 });
 
-test("attach reads a form 2 list: the order of the list, equal images in turn, an entry with no file dropped alone", async (t) => {
+test("attach reads the list: the order of the list, equal images in turn, an entry with no file dropped alone", async (t) => {
   const folder = join(folderIn(t), "uploads");
   const shot = png(20, 10);
   const other = png(21, 10);
@@ -1017,120 +845,7 @@ test("attach reads a form 2 list: the order of the list, equal images in turn, a
   );
 });
 
-test("attach puts each image at its place, matched by the digest of its bytes", async (t) => {
-  const folder = join(folderIn(t), "uploads");
-  const one = png(20, 10);
-  const two = png(30, 10);
-  const text = "first [Image 1] second [Image 2] end";
-  const got = await attach(
-    text,
-    [file("image/png", "two.png"), file("image/png", "one.png")],
-    [two, one],
-    folder,
-    CLAUDE,
-    [
-      { at: 15, sha256: sha(one) },
-      { at: 32, sha256: sha(two) },
-    ],
-  );
-  assert.deepEqual(got, [
-    textPart("first [Image 1]"),
-    { type: "image", mediaType: "image/png", data: Buffer.from(one).toString("base64") },
-    textPart(" second [Image 2]"),
-    { type: "image", mediaType: "image/png", data: Buffer.from(two).toString("base64") },
-    textPart(" end"),
-  ]);
-});
-
-test("two equal images match their entries in turn", async (t) => {
-  const folder = join(folderIn(t), "uploads");
-  const shot = png(20, 10);
-  const other = png(21, 10);
-  const text = "[Image 1][Image 2][Image 3]";
-  const got = await attach(
-    text,
-    [file("image/png", "a.png"), file("image/png", "b.png"), file("image/png", "c.png")],
-    [shot, other, shot],
-    folder,
-    CLAUDE,
-    [
-      { at: 9, sha256: sha(shot) },
-      { at: 18, sha256: sha(shot) },
-      { at: 27, sha256: sha(other) },
-    ],
-  );
-  const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
-  const image = (b: Uint8Array) => ({ type: "image", mediaType: "image/png", data: b64(b) });
-  assert.deepEqual(got, [
-    textPart("[Image 1]"),
-    image(shot),
-    textPart("[Image 2]"),
-    image(shot),
-    textPart("[Image 3]"),
-    image(other),
-  ]);
-  // A third entry for two equal images has no image left: it is dropped alone.
-  const short = await attach(
-    "[Image 1][Image 2][Image 3]",
-    [file("image/png", "a.png"), file("image/png", "b.png")],
-    [shot, shot],
-    folder,
-    CLAUDE,
-    [
-      { at: 9, sha256: sha(shot) },
-      { at: 18, sha256: sha(shot) },
-      { at: 27, sha256: sha(shot) },
-    ],
-  );
-  assert.deepEqual(short, [
-    textPart("[Image 1]"),
-    image(shot),
-    textPart("[Image 2]"),
-    image(shot),
-    textPart("[Image 3]"),
-  ]);
-});
-
-test("an entry that matches no image is dropped alone, the image going after the text", async (t) => {
-  const folder = join(folderIn(t), "uploads");
-  const shot = png(20, 10);
-  const note = Buffer.from("notes\n");
-  const got = await attach(
-    "a [Image 1] b [Image 2] c",
-    [file("image/png", "s.png"), file("text/plain", "n.txt")],
-    [shot, note],
-    folder,
-    CLAUDE,
-    [
-      { at: 11, sha256: "0".repeat(64) }, // a digest no file has
-      { at: 23, sha256: sha(note) }, // the digest of a file that is no image
-    ],
-  );
-  const path = join(folder, `${BLOB_HEX}-n.txt`);
-  assert.deepEqual(got, [
-    textPart(`a [Image 1] b [Image 2] c\n\nAttached files:\n- ${path}`),
-    { type: "image", mediaType: "image/png", data: Buffer.from(shot).toString("base64") },
-  ]);
-  // One entry dropped, the other kept.
-  const kept = await attach(
-    "a [Image 1] b [Image 2] c",
-    [file("image/png", "s.png")],
-    [shot],
-    folder,
-    CLAUDE,
-    [
-      { at: 11, sha256: "0".repeat(64) },
-      { at: 23, sha256: sha(shot) },
-    ],
-  );
-  assert.deepEqual(kept, [
-    textPart("a [Image 1] b [Image 2]"),
-    { type: "image", mediaType: "image/png", data: Buffer.from(shot).toString("base64") },
-    textPart(" c"),
-  ]);
-});
-
-test("no positions, or an empty list, make today's prompt", async (t) => {
+test("no list, or an empty one, makes the prompt with no image words", async (t) => {
   const folder = join(folderIn(t), "uploads");
   const shot = png(20, 10);
   const args = ["look [Image 1]", [file("image/png", "s.png")], [shot], folder] as const;
@@ -1150,7 +865,7 @@ test("a refused message is refused whatever the positions say", async (t) => {
     [Buffer.from("not an image")],
     folder,
     CLAUDE,
-    [{ at: 1, sha256: sha(Buffer.from("not an image")) }],
+    [{ sha256: sha(Buffer.from("not an image")) }],
   );
   assert.ok(typeof got === "object" && "refusal" in got);
 });

@@ -22,9 +22,7 @@ import {
   type OwnerAnswer,
   type OwnerList,
   type OwnerRequest,
-  type RewindAction,
   type RunningList,
-  type ThreadList,
   type ThreadRef,
 } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
@@ -66,8 +64,6 @@ export interface StoredMessage {
   /** A reply the daemon has not ended. */
   unfinished: boolean;
   deleted: boolean;
-  /** Folded by a rewind: what the message showed before, now behind the title it shows. */
-  inside: string | null;
 }
 
 /**
@@ -86,18 +82,6 @@ export type Refusable = "withdraw" | "rewrite" | "endReply" | "showStatus" | "cl
 /** The calls a test can hold while the chat is in the middle of them (`Room.hold`). */
 export type Holdable = Refusable | "text" | "finish" | "waitLanded";
 
-/** What the chat shows of a thread where the owner looks at the channel. */
-export interface ThreadMarks {
-  readonly tag: string | null;
-  readonly pinned: boolean;
-}
-
-/** What `ChannelChat.open` was given besides the markdown. */
-export interface RootLeadOf {
-  readonly lead: string;
-  readonly words: string;
-}
-
 /** A message as a test reads it: a copy, so what it holds does not change under the reader. */
 export interface ShownMessage {
   readonly id: MessageId;
@@ -107,8 +91,6 @@ export interface ShownMessage {
   readonly pressable: boolean;
   readonly unfinished: boolean;
   readonly topLevel: boolean;
-  /** What a folded message holds behind its title (`text`); null for a message that is not folded. */
-  readonly inside: string | null;
 }
 
 /** A request the owner can answer: the daemon asked it and nobody answered or withdrew it. */
@@ -128,17 +110,8 @@ export interface OpenList {
   readonly title: string;
 }
 
-/** A list posted in a thread, the owner can pick from. */
-export interface OpenThreadList {
-  readonly message: MessageId;
-  readonly ref: ThreadRef;
-  readonly list: ThreadList;
-  readonly title: string;
-}
-
 /** A file shared into a thread. */
 export interface SharedFile {
-  readonly id: string;
   readonly ref: ThreadRef;
   readonly name: string;
   readonly title: string;
@@ -191,41 +164,6 @@ export interface Person {
    */
   picks(list: MessageId, row: string): Promise<boolean>;
   /**
-   * Uses the control of a file's row in the open thread list `list`. Throws when the list is not
-   * open or has no such row. Resolves with whether the pick reached the daemon.
-   */
-  picksFile(list: MessageId, path: string): Promise<boolean>;
-  /**
-   * Uses the selector of the open thread list `list` to show the view `view`. Throws when the list
-   * is not open or has no such view. Resolves with whether the pick reached the daemon.
-   */
-  picksView(list: MessageId, view: string): Promise<boolean>;
-  /**
-   * Picks the prompt `promptId` in the open rewind list `list`. Throws when the list is not open
-   * or has no such prompt. Resolves with whether the pick reached the daemon.
-   */
-  picksPoint(list: MessageId, promptId: string): Promise<boolean>;
-  /**
-   * Uses the control of `action` in the open rewind actions `list`. Throws when the list is not
-   * open or offers no such control. Resolves with whether the pick reached the daemon.
-   */
-  picksAction(list: MessageId, action: RewindAction): Promise<boolean>;
-  /**
-   * Uses Send (`send` true) or Cancel of the open suggestion list `list`, as the controls carry
-   * the suggestion's session and id. Throws when the list is not open or is no suggestion.
-   * Resolves with whether the pick reached the daemon.
-   */
-  picksSuggested(list: MessageId, send: boolean): Promise<boolean>;
-  /**
-   * The same pick with the session and id the test names, as a click on an offer made earlier
-   * carries them: the daemon compares them with what it holds.
-   */
-  picksSuggestedAs(
-    list: MessageId,
-    send: boolean,
-    carried: { readonly session: string; readonly id: string },
-  ): Promise<boolean>;
-  /**
    * Sends `text` from the field of the open suggestion `suggestion`, the way its Enter does: it
    * reaches the daemon as a message of the thread, with the id of the message that typed the
    * word. Throws when no such suggestion is open. Resolves with whether it reached the daemon.
@@ -255,8 +193,8 @@ export function refOf(message: StoredMessage): ThreadRef {
 }
 
 function shown(message: StoredMessage): ShownMessage {
-  const { id, author, kind, text, pressable, unfinished, topLevel, inside } = message;
-  return { id, author, kind, text, pressable, unfinished, topLevel, inside };
+  const { id, author, kind, text, pressable, unfinished, topLevel } = message;
+  return { id, author, kind, text, pressable, unfinished, topLevel };
 }
 
 /** A reply the room places the list of: the same rule as a real chat's, over this room's counter. */
@@ -297,8 +235,8 @@ export class Room {
   )[] = [];
   /** What the core told the chat about the agent (`agentAccount`, `agentLogin`, `agentLoginEnds`, `agentModels`), in the order it did. */
   readonly told: ("account" | "login" | "loginEnds" | "models")[] = [];
-  /** The origins the provider names per thread id; `device-1` for a thread not listed. */
-  readonly devices = new Map<string, readonly string[]>();
+  /** The sender the provider names per message id (`originOf`); `device-1` for a message not listed. */
+  readonly origins = new Map<string, string>();
   /** While set, the provider refuses to take cut work up again, for this reason. */
   refusesResume: "deleted" | "removed-device" | "no-device" | null = null;
   #clock: ChatContext["clock"] | null = null;
@@ -312,9 +250,7 @@ export class Room {
   readonly #messages: StoredMessage[] = [];
   readonly #requests = new Map<string, OpenRequest>();
   readonly #lists = new Map<MessageId, OpenList>();
-  readonly #threadLists = new Map<MessageId, OpenThreadList>();
   readonly #shared: SharedFile[] = [];
-  #fileCount = 0;
   readonly #suggestions = new Map<MessageId, OpenSuggestion>();
   readonly #strays: string[] = [];
   readonly #recorded: RecordedCall[] = [];
@@ -327,8 +263,6 @@ export class Room {
   readonly #running = new Map<string, RunningList>();
   #lookupFails = false;
 
-  /** The thread chat has no `unshare`: set before the chat is built. */
-  noUnshare = false;
   /** The thread chat has no `share`: set before the chat is built. */
   noShare = false;
   /**
@@ -352,15 +286,6 @@ export class Room {
    */
   pace = 0;
   #paceTail = 0;
-  /** `ThreadChat.offer` rejects with a `ChatError` for a diff list that holds a `shown` diff. */
-  shownRefused = false;
-  /** `ThreadChat.unshare` rejects with a `ChatError` while this is set. */
-  unshareRefused = false;
-  /** `ChatProvider.tagThread` or `pinThread` rejects with a `ChatError` while it is in the set. */
-  readonly markRefusals = new Set<"tagThread" | "pinThread">();
-  readonly #marks = new Map<string, ThreadMarks>();
-
-  readonly #leads = new Map<string, RootLeadOf>();
   readonly #threadIds: "own" | "opening";
 
   /**
@@ -433,12 +358,6 @@ export class Room {
       says: (channel, text, options) => this.#says(user, owns, channel, text, options),
       answers: (requestId, answer) => this.#answers(owns, requestId, answer),
       picks: (list, row) => this.#picks(owns, list, row),
-      picksFile: (list, path) => this.#picksFile(owns, list, path),
-      picksView: (list, view) => this.#picksView(owns, list, view),
-      picksPoint: (list, promptId) => this.#picksPoint(owns, list, promptId),
-      picksAction: (list, action) => this.#picksAction(owns, list, action),
-      picksSuggested: (list, send) => this.#picksSuggested(owns, list, send, null),
-      picksSuggestedAs: (list, send, carried) => this.#picksSuggested(owns, list, send, carried),
       types: (suggestion, text) => this.#types(owns, suggestion, text),
       deletes: (said) => this.#deletes(said, tenant === HOME),
       stops: (ref) => this.#stops(owns, ref),
@@ -481,11 +400,6 @@ export class Room {
   /** The lists the owner can still pick from. */
   lists(): readonly OpenList[] {
     return [...this.#lists.values()];
-  }
-
-  /** The thread lists the owner can still pick from. */
-  threadLists(): readonly OpenThreadList[] {
-    return [...this.#threadLists.values()];
   }
 
   /** The files shared into threads, in order. */
@@ -625,38 +539,8 @@ export class Room {
     return this.#threads.has(key(ref.channel, ref.thread));
   }
 
-  marks(ref: ThreadRef): ThreadMarks {
-    return this.#marks.get(key(ref.channel, ref.thread)) ?? { tag: null, pinned: false };
-  }
-
-  /**
-   * `call` as the provider makes it: a string or null is the thread's tag, a boolean whether it is
-   * pinned. Records the call; throws `ChatError`, with nothing changed, where the chat refuses.
-   */
-  mark(call: "tagThread" | "pinThread", ref: ThreadRef, value: string | boolean | null): void {
-    if (!this.knows(ref.channel)) throw new ChatError("channel_not_found");
-    if (!this.knowsThread(ref)) throw new ChatError("thread_not_found");
-    if (this.markRefusals.has(call)) throw new ChatError("message_not_found");
-    const held = this.marks(ref);
-    this.#marks.set(
-      key(ref.channel, ref.thread),
-      typeof value === "boolean" ? { ...held, pinned: value } : { ...held, tag: value },
-    );
-    this.record(ref, call, [value]);
-  }
-
   lookupFails(): boolean {
     return this.#lookupFails;
-  }
-
-  /** The lead a root was opened with (`ChannelChat.open`), for a test to read; null for none. */
-  leadOf(ref: ThreadRef): RootLeadOf | null {
-    return this.#leads.get(key(ref.channel, ref.thread)) ?? null;
-  }
-
-  /** Remembers the lead a root was opened with. */
-  keepLead(ref: ThreadRef, lead: RootLeadOf): void {
-    this.#leads.set(key(ref.channel, ref.thread), lead);
   }
 
   openedAt(ref: ThreadRef): number | null {
@@ -792,7 +676,6 @@ export class Room {
       pressable: false,
       unfinished: false,
       deleted: false,
-      inside: null,
     };
     this.#messages.push(message);
     return message;
@@ -817,27 +700,9 @@ export class Room {
     this.#lists.set(list.message, list);
   }
 
-  /** Records a list of a thread; `replacing` is the message of the list it takes the place of. */
-  addThreadList(list: OpenThreadList, replacing?: MessageId): void {
-    if (replacing !== undefined) this.#threadLists.delete(replacing);
-    const message = this.message(list.message);
-    if (message !== null) message.pressable = true;
-    this.#threadLists.set(list.message, list);
-  }
-
-  /** Keeps a file shared into a thread and answers with its id. */
-  addShared(file: Omit<SharedFile, "id">): string {
-    const id = `file-${++this.#fileCount}`;
-    this.#shared.push({ id, ...file });
-    return id;
-  }
-
-  /** Deletes a shared file; false when there is none by that id. */
-  removeShared(id: string): boolean {
-    const at = this.#shared.findIndex((file) => file.id === id);
-    if (at < 0) return false;
-    this.#shared.splice(at, 1);
-    return true;
+  /** Keeps a file shared into a thread. */
+  addShared(file: SharedFile): void {
+    this.#shared.push(file);
   }
 
   addSuggestion(suggestion: OpenSuggestion): void {
@@ -854,7 +719,6 @@ export class Room {
       if (open.message === id) this.#requests.delete(requestId);
     }
     this.#lists.delete(id);
-    this.#threadLists.delete(id);
     this.#suggestions.delete(id);
   }
 
@@ -917,106 +781,6 @@ export class Room {
     // The owner check is this path's own.
     if (!owns || this.#inbound === null) return false;
     await this.#inbound.picked(pick);
-    return true;
-  }
-
-  async #picksPoint(owns: boolean, id: MessageId, promptId: string): Promise<boolean> {
-    const open = this.#threadLists.get(id);
-    if (open === undefined) throw new Error(`no open thread list ${id}`);
-    if (open.list.type !== "rewind-points") throw new Error(`list ${id} is no rewind list`);
-    if (!open.list.points.some((point) => point.id === promptId)) {
-      throw new Error(`no prompt ${promptId} in the list`);
-    }
-    if (!owns || this.#inbound === null) return false;
-    await this.#inbound.picked({
-      type: "rewind-point",
-      ref: open.ref,
-      session: open.list.session,
-      promptId,
-      list: id,
-    });
-    return true;
-  }
-
-  async #picksAction(owns: boolean, id: MessageId, action: RewindAction): Promise<boolean> {
-    const open = this.#threadLists.get(id);
-    if (open === undefined) throw new Error(`no open thread list ${id}`);
-    if (open.list.type !== "rewind-actions") throw new Error(`list ${id} is no rewind actions`);
-    const { files, conversation } = open.list;
-    const offered =
-      action === "cancel" ||
-      (action === "code" && files !== null) ||
-      (action === "conversation" && conversation) ||
-      (action === "both" && files !== null && conversation);
-    if (!offered) throw new Error(`the list offers no ${action}`);
-    if (!owns || this.#inbound === null) return false;
-    await this.#inbound.picked({
-      type: "rewind-action",
-      ref: open.ref,
-      session: open.list.session,
-      promptId: open.list.point.id,
-      action,
-      list: id,
-    });
-    return true;
-  }
-
-  async #picksSuggested(
-    owns: boolean,
-    id: MessageId,
-    send: boolean,
-    carried: { readonly session: string; readonly id: string } | null,
-  ): Promise<boolean> {
-    const open = this.#threadLists.get(id);
-    if (open === undefined) throw new Error(`no open thread list ${id}`);
-    if (open.list.type !== "suggestion") throw new Error(`list ${id} is no suggestion`);
-    if (!owns || this.#inbound === null) return false;
-    await this.#inbound.picked({
-      type: "suggestion",
-      ref: open.ref,
-      session: carried?.session ?? open.list.session,
-      id: carried?.id ?? open.list.id,
-      send,
-      list: id,
-    });
-    return true;
-  }
-
-  async #picksFile(owns: boolean, id: MessageId, path: string): Promise<boolean> {
-    const open = this.#threadLists.get(id);
-    if (open === undefined) throw new Error(`no open thread list ${id}`);
-    if (open.list.type !== "diff") throw new Error(`list ${id} is no diff list`);
-    if (!open.list.files.some((file) => file.path === path)) {
-      throw new Error(`no file ${path} in the list`);
-    }
-    // The owner check is this path's own.
-    if (!owns || this.#inbound === null) return false;
-    await this.#inbound.picked({
-      type: "diff-file",
-      ref: open.ref,
-      session: open.list.session,
-      view: open.list.view,
-      path,
-      list: id,
-    });
-    return true;
-  }
-
-  async #picksView(owns: boolean, id: MessageId, view: string): Promise<boolean> {
-    const open = this.#threadLists.get(id);
-    if (open === undefined) throw new Error(`no open thread list ${id}`);
-    if (open.list.type !== "diff") throw new Error(`list ${id} is no diff list`);
-    if (!open.list.views.some((offered) => offered.id === view)) {
-      throw new Error(`no view ${view} in the list`);
-    }
-    if (!owns || this.#inbound === null) return false;
-    await this.#inbound.picked({
-      type: "diff-view",
-      ref: open.ref,
-      session: open.list.session,
-      view,
-      list: id,
-    });
     return true;
   }
 

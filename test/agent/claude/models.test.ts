@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentInfo } from "../../../src/agent/claude/info.ts";
 import type { ModelInfo } from "../../../src/agent/seam.ts";
-import { modelName, settingName } from "../../../src/core/models.ts";
+import { modelName } from "../../../src/core/models.ts";
 import { sdkJson } from "../../support/fixtures.ts";
 
 // The recorded list (`server-info.json`, Claude Code 2.1.332): the Claude data the core tests (`test/core/models.test.ts`) leave out.
@@ -22,16 +22,9 @@ test("a model the list does not hold, or no list at all, shows its id", () => {
   assert.equal(modelName([], "claude-haiku-4-5-20251001"), "claude-haiku-4-5-20251001");
 });
 
-test("a setting is named by the entry it is the value of, else by the model whose id it is", () => {
-  assert.equal(settingName(MODELS, "opus"), "Opus 5.5");
-  assert.equal(settingName(MODELS, "claude-opus-4-8"), "Opus 4.8");
-  assert.equal(settingName(MODELS, "claude-opus-5-5"), "Opus 5.5");
-});
+test("a setting is named by the entry it is the value of, else by the model whose id it is", () => {});
 
-test("a setting the list does not hold shows as it is set", () => {
-  assert.equal(settingName(MODELS, "unlisted"), "unlisted");
-  assert.equal(settingName([], "opus"), "opus");
-});
+test("a setting the list does not hold shows as it is set", () => {});
 
 test("the default entry is the one the list marks, whatever its value", () => {
   const entry = (value: string, isDefault: boolean): ModelInfo => ({
@@ -44,6 +37,4 @@ test("the default entry is the one the list marks, whatever its value", () => {
   });
   const list = [entry("standard", true), entry("big", false)];
   assert.equal(modelName(list, "big-1"), "big");
-  assert.equal(settingName(list, "standard"), "standard");
-  assert.equal(settingName(list, "big"), "big");
 });

@@ -1,16 +1,11 @@
 /**
- * The five values a thread starts with, as pickers: the block of the set-up window ("New threads start with") and of the
+ * The four values a thread starts with, as pickers: the block of the set-up window ("New threads start with") and of the
  * message window. It draws a choice and says what the person did; what a pick changes is the window's.
  */
 import { Fragment, useId } from "react";
 import { shownInProse } from "../../../../src/notification/marks.ts";
-import {
-  ADVISOR_OFF,
-  type SessionChoice,
-  type Switches,
-} from "../../shared/reading/session-settings.ts";
+import type { SessionChoice, Switches } from "../../shared/reading/session-settings.ts";
 import type { PickersView } from "./choice.ts";
-import { ADVISOR_HINT } from "./model.ts";
 import "./setup.css";
 
 /** The two controls: each a pair of segments, off first. */
@@ -23,7 +18,7 @@ const SWITCHES = [
   segments: readonly [off: string, on: string];
 }[];
 
-/** The block titled `title`: Model, Effort and Advisor, the Mode and Bypass controls, and their help; `off` leaves every control disabled. */
+/** The block titled `title`: Model and Effort, the Mode and Bypass controls, and their help; `off` leaves every control disabled. */
 export function StartPickers(props: {
   title: string;
   view: PickersView;
@@ -35,8 +30,6 @@ export function StartPickers(props: {
   const ids = {
     model: useId(),
     effort: useId(),
-    advisor: useId(),
-    advisorHint: useId(),
     plan: useId(),
     bypass: useId(),
   };
@@ -72,28 +65,6 @@ export function StartPickers(props: {
             </option>
           )) ?? <option value={view.choice.effort}>Not for this model</option>}
         </select>
-        <label htmlFor={ids.advisor}>Advisor</label>
-        <select
-          id={ids.advisor}
-          aria-describedby={ids.advisorHint}
-          value={view.choice.advisor ?? ADVISOR_OFF}
-          disabled={off}
-          title={view.pickersOff}
-          onChange={(event) =>
-            onChoose({
-              advisor: event.target.value === ADVISOR_OFF ? undefined : event.target.value,
-            })
-          }
-        >
-          {view.advisors.map((option) => (
-            <option key={option.value} value={option.value}>
-              {shownInProse(option.name)}
-            </option>
-          ))}
-        </select>
-        <p id={ids.advisorHint} className="pd-setup-hint">
-          {ADVISOR_HINT}
-        </p>
         {SWITCHES.map(({ key, label, segments }) => (
           <Fragment key={key}>
             <span id={ids[key]}>{label}</span>

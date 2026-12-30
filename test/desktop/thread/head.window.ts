@@ -4,9 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Json } from "../../../app/host-interface.ts";
 import { Talk } from "../conversation/data.ts";
-import { filled } from "../reading/fixtures.ts";
 import { key } from "../requests/page.ts";
 import { all, count, handlers, rect, texts } from "../rows/page.ts";
 import { ALICE, BOT } from "../rows/session.ts";
@@ -175,14 +173,13 @@ test("a title that does not fit is cut and is whole in its tooltip", async () =>
   );
 });
 
-test("the session details hold the advisor, the effort and the folder, opened and closed by the pointer and the keyboard", async () => {
+test("the session details hold the effort and the folder, opened and closed by the pointer and the keyboard", async () => {
   const talk = new Talk();
   turnEnd(talk, "Opus 5.5 · effort high · main (+0,-0) · ctx 7% · work/demo", undefined, {
     model: "opus",
     effort: "high",
     mode: "normal",
     bypass: false,
-    advisor: "haiku",
   });
   await show(page, talk, { panel: 700 });
   assert.equal(await count(page, DETAILS), 1);
@@ -194,7 +191,7 @@ test("the session details hold the advisor, the effort and the folder, opened an
   ]);
   await page.click(DETAILS);
   await page.until(DETAILS_OPEN);
-  assert.deepEqual(await details(), ["Advisor", "haiku", "Effort", "high", "Folder", "work/demo"]);
+  assert.deepEqual(await details(), ["Effort", "high", "Folder", "work/demo"]);
   const box = await rect(page, PANEL_OF_DETAILS);
   assert.ok(box.top >= (await rect(page, DETAILS)).bottom, "under its icon");
   assert.equal(await page.style(PANEL_OF_DETAILS, "user-select"), "text");
@@ -301,50 +298,6 @@ test("the context's bar keeps a dot at nothing and stops at full", async () => {
     );
     assert.equal((await rect(page, ".pd-session-fill")).width, width, `${percent}%`);
   }
-});
-
-test("the advisor of the thread's settings is in the session details once, not on the row, and none for a thread set to Off", async () => {
-  const settings = (advisor?: string) => ({
-    model: "opus",
-    effort: "low",
-    mode: "normal",
-    bypass: false,
-    ...(advisor !== undefined && { advisor }),
-  });
-  const talk = new Talk();
-  turnEnd(talk, "Opus 5.5 · advisor Haiku 5.5 · effort low · ctx 7%", undefined, settings("haiku"));
-  await show(page, talk, { panel: 700 });
-  await tell(page, {
-    is: "profile",
-    value: {
-      do: "profile",
-      bot: filled(BOT, 32),
-      profile: { name: "mini", models: [{ value: "haiku", name: "Haiku 5.5" }] },
-    } as unknown as Json,
-  });
-  const facts = () => all(page, ".pd-session > *", "el.textContent");
-  await page.until(
-    `document.querySelector('${PANEL_OF_DETAILS}')?.textContent.includes('Haiku 5.5') === true`,
-  );
-  assert.deepEqual(await facts(), ["Opus 5.5", "Context 7%"]);
-  assert.deepEqual(await details(), ["Advisor", "Haiku 5.5", "Effort", "low"]);
-  assert.equal(
-    await page.eval("document.querySelector('.pd-session').title"),
-    "Opus 5.5 · ctx 7%",
-    "the tooltip says the row",
-  );
-  // A newer message sets the thread to Off: its text names no advisor, and an older bot's text that still did would not draw one.
-  const from = talk.views.length;
-  turnEnd(talk, "Opus 5.5 · advisor Haiku 5.5 · effort low", undefined, settings());
-  await more(
-    page,
-    talk,
-    from,
-    `document.querySelector('${PANEL_OF_DETAILS}').textContent.includes('Advisor') === false`,
-  );
-  assert.deepEqual(await facts(), ["Opus 5.5"]);
-  assert.deepEqual(await details(), ["Effort", "low"]);
-  assert.deepEqual(await problems(page), []);
 });
 
 test("the mode mark is the one of the thread's newest settings, whatever the session's line says (#514)", async () => {
@@ -556,7 +509,7 @@ test("the head draws the thread's slots over the bot's messages, and the mode ma
     usage: { at: 2, cost: 1.84 },
   });
   field(talk, "settings", {
-    settings: { model: "opus", effort: "high", mode: "bypass", bypass: true, advisor: "haiku" },
+    settings: { model: "opus", effort: "high", mode: "bypass", bypass: true },
   });
   // The bot's own messages after the slots, as an app that does not know them reads them: the slots stand.
   talk.say("title", "A newer text");
@@ -578,14 +531,14 @@ test("the head draws the thread's slots over the bot's messages, and the mode ma
     "API",
     "$1.84 this session",
   ]);
-  assert.deepEqual(await details(), ["Advisor", "haiku", "Effort", "high"]);
+  assert.deepEqual(await details(), ["Effort", "high"]);
   // A newer work slot: its line is newer than the settings, so its own mark stands, and the slot is whole: no cost.
   const first = "document.querySelector('.pd-session > :first-child')?.textContent";
   let from = talk.views.length;
   field(talk, "work", { session: "⏸ plan mode on · Opus 5.5 · effort high" });
   await more(page, talk, from, `${first} === '⏸ plan mode on'`);
   assert.deepEqual(await facts(), ["⏸ plan mode on", "Opus 5.5"]);
-  assert.deepEqual(await details(), ["Advisor", "haiku", "Effort", "high"]);
+  assert.deepEqual(await details(), ["Effort", "high"]);
   // A newer settings slot: its mode is the mark again.
   from = talk.views.length;
   field(talk, "settings", {

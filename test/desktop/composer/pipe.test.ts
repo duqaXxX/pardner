@@ -175,7 +175,7 @@ test("a message with a file is followed, also one that starts like a word", asyn
 
 test("a word of the bot, a text for people, a thread's send and a panel's send are not followed", async () => {
   const word = system();
-  await send(word, "/status");
+  await send(word, "/stop");
   const thread = system();
   await send(thread, "go on", threadPlace(MINE));
   const people = system();

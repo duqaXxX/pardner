@@ -1,11 +1,11 @@
 /**
  * The relay's half of a restart with sessions running (#632): when the core is told to take the cut
- * work up, what it is told of a thread's devices, what `resume` refuses and what `handled` writes.
+ * work up, what a removal tells it, what `resume` refuses and what `handled` writes.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toHex } from "../../../src/chat/relay/hex.ts";
-import type { ChatInbound, ThreadRef } from "../../../src/chat/seam.ts";
+import { senderOf, toHex } from "../../../src/chat/relay/hex.ts";
+import type { ChatInbound } from "../../../src/chat/seam.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { ownerLog } from "../../protocol/bot.ts";
 import { fill, Party } from "../../protocol/sequence.ts";
@@ -20,8 +20,7 @@ const rest = async (r: ReturnType<typeof rig>) => {
 function told() {
   const r = rig();
   const calls: string[] = [];
-  const stops: ThreadRef[] = [];
-  const stopping = { gate: undefined as Promise<void> | undefined };
+  const removals: string[][] = [];
   const core = {
     ...r.target,
     message: async (m: Parameters<NonNullable<ChatInbound["message"]>>[0]) => {
@@ -37,16 +36,15 @@ function told() {
     planLost: async () => {
       calls.push("planLost");
     },
-    stop: async (ref: ThreadRef) => {
-      stops.push(ref);
-      await stopping.gate;
-      return true;
+    removed: (origins: ReadonlySet<string>) => {
+      removals.push([...origins]);
+      return [];
     },
   } as unknown as ChatInbound;
   r.inbound.start(core);
   const removed = () =>
     r.inbound.take({ do: "removed", devices: [r.app.id], position: r.seq.items.length });
-  return { r, calls, stops, stopping, core, removed };
+  return { r, calls, removals, core, removed };
 }
 
 /** A prompt of the app's that reached the core, its thread and its id. */
@@ -90,22 +88,13 @@ test("it is told behind a deletion read and ahead of every prompt read later", a
   assert.deepEqual(calls, ["deleted", "caughtUp", "message"]);
 });
 
-test("a thread's origins are the devices whose prompts reached it, until a removal's stop returned", async () => {
+test("a removal tells the core the removed devices, by the name `originOf` gives them", async () => {
   const t = told();
-  const { ref } = await handedOn(t);
-  assert.deepEqual(t.r.inbound.origins(ref), [DEVICE(t.r.app)]);
-  assert.deepEqual(t.r.inbound.origins({ channel: ref.channel, thread: "other" }), []);
-  let open!: () => void;
-  t.stopping.gate = new Promise<void>((done) => {
-    open = done;
-  });
+  const { id } = await handedOn(t);
   t.removed();
   await wait();
-  assert.equal(t.stops.length, 1);
-  assert.deepEqual(t.r.inbound.origins(ref), [DEVICE(t.r.app)], "the stop is under way");
-  open();
-  await wait();
-  assert.deepEqual(t.r.inbound.origins(ref), []);
+  assert.deepEqual(t.removals, [[DEVICE(t.r.app)]]);
+  assert.equal(senderOf(id as string), DEVICE(t.r.app));
 });
 
 /** The next run of the same bot, on the store and the sequence of the first. */
@@ -122,7 +111,6 @@ test("a resume is answered at its end with the empty answer of each prompt it to
   const t = await restarted();
   const taken = t.r.inbound.resume(t.ref, [t.id], [DEVICE(t.r.app)]);
   assert.ok("handled" in taken);
-  assert.deepEqual(t.r.inbound.origins(t.ref), [DEVICE(t.r.app)], "as a hand-on puts them");
   assert.deepEqual(answers(t.r), []);
   taken.handled(true);
   await wait();
@@ -141,7 +129,6 @@ test("a mark that goes unsent takes its prompts back with no answer", async () =
   t.removed();
   await wait();
   assert.deepEqual([answers(t.r), cuts(t.r)], [[], []], "no prompt of it is at work");
-  assert.equal(t.stops.length, 1, "the thread still counts as the device's");
 });
 
 test("with the chat stopped, the end of a resume writes nothing", async () => {
@@ -169,7 +156,9 @@ test("a resume is refused for a deleted prompt, a device no longer active and a 
   assert.equal(refusal([t.id], [device]), "removed-device");
   t.r.covering.on = true;
   assert.equal(refusal([t.id], [device]), "deleted", "a deletion says nothing, so it comes first");
-  assert.deepEqual(t.r.inbound.origins(t.ref), [], "a refusal takes nothing up");
+  t.removed();
+  await wait();
+  assert.deepEqual(cuts(t.r), [], "a refusal takes nothing up");
 });
 
 test("after the resume, a removal cuts the prompts it took up and writes no answer for them", async () => {
@@ -178,7 +167,7 @@ test("after the resume, a removal cuts the prompts it took up and writes no answ
   assert.ok("handled" in taken);
   t.removed();
   await wait();
-  assert.equal(t.stops.length, 1);
+  assert.equal(t.removals.length, 1);
   assert.equal(cuts(t.r).length, 1);
   taken.handled(true);
   await wait();

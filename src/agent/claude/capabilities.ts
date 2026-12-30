@@ -43,18 +43,8 @@ export const CAPABILITIES: Capabilities = Object.freeze({
   promptDuringTurn: true,
   sessionListing: true,
   folderTrust: true,
-  // The SDK's `tagSession`.
-  sessionTags: true,
   // The SDK's `getSessionInfo`.
   sessionTitles: true,
-  // The SDK's `forkSession`.
-  sessionForks: true,
-  // `/rename` through the live session (`ClaudeSession.rename`).
-  sessionRename: true,
-  // The SDK's `rewindFiles` over the checkpoints `enableFileCheckpointing` keeps.
-  fileRestore: true,
-  // `resumeSessionAt` and `resumeDropsTurn` (`rewind.ts`).
-  conversationRewind: true,
   // The `goal_status` entries of the session's transcript (`goals.ts`, `transcript.ts`).
   goals: true,
   // `session_crons` of the Stop hook's input (`hooks.ts`).
@@ -65,9 +55,6 @@ export const CAPABILITIES: Capabilities = Object.freeze({
   sessionHolders: true,
   // `turns.ts`, and the conversation's entries of the session's transcript (`goals.ts`).
   foreignTurns: true,
-  // `advisor.ts` and `ClaudeSession.setAdvisor`: the `advisorModel` setting as an overlay of the
-  // session, with `resolveSettings` read for the variable that turns the tool off.
-  advisor: true,
   // `memoryFiles` and `skills` of `getContextUsage`.
   loadedContext: true,
   // The SDK's `promptSuggestions` option and its `prompt_suggestion` message.

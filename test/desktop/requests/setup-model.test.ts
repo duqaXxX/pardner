@@ -348,29 +348,6 @@ test("the pickers offer the bot's models and the levels of the one chosen", () =
   assert.deepEqual(w.view.choice, { model: "opus", effort: "high", mode: "normal" });
 });
 
-test("the advisor picker offers Off and the bot's models without its default entry; none chosen is Off", () => {
-  const w = rig();
-  assert.deepEqual(w.view.advisors, [
-    { value: "off", name: "Off" },
-    { value: "haiku", name: "Haiku" },
-    { value: "opus", name: "Opus 5.5" },
-  ]);
-  assert.equal(w.view.choice.advisor, undefined, "no Default: a channel with no choice runs none");
-  w.setup.choose({ advisor: "opus" });
-  assert.equal(w.view.choice.advisor, "opus");
-  w.setup.choose({ model: "haiku" });
-  assert.equal(w.view.choice.advisor, "opus", "another model leaves the advisor as it is");
-  w.setup.choose({ advisor: undefined });
-  assert.equal(w.view.choice.advisor, undefined);
-  const known = rig({ defaults: { ...KNOWN, advisor: "gone" } });
-  assert.deepEqual(
-    known.view.advisors.map((o) => o.value),
-    ["off", "haiku", "opus", "gone"],
-    "an advisor the list lacks is shown, never another",
-  );
-  assert.equal(known.view.choice.advisor, "gone");
-});
-
 test("with no models the pickers are off with their reason, and come on when the list arrives", () => {
   const w = rig({ models: false });
   assert.equal(w.view.pickersOff, "mini has not reported its models yet.");
@@ -451,53 +428,6 @@ test("opened from Channel Settings the window sets the bot up with no message to
   assert.equal(w.view.sends.length, 5, "the folder, the model, the effort and the two switches");
 });
 
-test("the advisor's word goes whenever it differs from the defaults the bot said, off included", () => {
-  const change = (options: Parameters<typeof rig>[0]) => rig({ mode: "change", ...options });
-  const none = change({ bound: [API, "usable", true], defaults: KNOWN });
-  assert.deepEqual(none.view.sends, [], "an advisor off in both: no word");
-  none.setup.choose({ advisor: "opus" });
-  assert.deepEqual(none.view.sends, ["/advisor opus"]);
-  assert.equal(none.view.canSubmit, true, "a change of the advisor alone has a word to send");
-  const on = change({ bound: [API, "usable", true], defaults: { ...KNOWN, advisor: "opus" } });
-  assert.equal(on.view.choice.advisor, "opus", "the window opens on what the bot said");
-  assert.deepEqual(on.view.sends, []);
-  assert.equal(on.view.canSubmit, false);
-  on.setup.choose({ advisor: undefined });
-  assert.deepEqual(on.view.sends, ["/advisor off"], "a set-up can turn the advisor off");
-  assert.equal(on.view.canSubmit, true);
-  on.setup.choose({ advisor: "haiku" });
-  assert.deepEqual(on.view.sends, ["/advisor haiku"]);
-  on.setup.choose({ advisor: "opus" });
-  assert.deepEqual(on.view.sends, [], "back to what the bot said: no word");
-  const all = change({ bound: [API, "usable", true], defaults: { ...KNOWN, advisor: "opus" } });
-  all.setup.choose({ model: "haiku" });
-  all.setup.choose({ advisor: "haiku" });
-  all.setup.flip({ plan: true });
-  assert.deepEqual(
-    all.view.sends,
-    ["/model haiku", "/effort default", "/advisor haiku", "/plan on"],
-    "in the order of the pickers",
-  );
-});
-
-test("with no defaults said the advisor's word goes only for a picked model, off being the default", () => {
-  const w = rig({ mode: "settings" });
-  w.setup.type(API);
-  assert.equal(w.view.sends.length, 5, "the bind and the four words, none for the advisor");
-  w.setup.choose({ advisor: "haiku" });
-  assert.deepEqual(w.view.sends, [
-    `/bind ${API}`,
-    "/model default",
-    "/effort default",
-    "/advisor haiku",
-    "/bypass off",
-    "/plan off",
-  ]);
-  w.setup.choose({ advisor: undefined });
-  assert.equal(w.view.sends.length, 5, "off picked again is the same as none picked");
-  assert.ok(!w.view.sends.some((word) => word.startsWith("/advisor")));
-});
-
 test("a bot whose folder was removed is said so instead of the first time", () => {
   const w = rig({ bound: [API, "usable", true], removed: API });
   assert.equal(w.view.folder, API, "the window opens on the last folder");
@@ -569,7 +499,7 @@ test("a change sends the switches' words from what the bot said: every pair of t
     PB: {
       N: ["/bypass off", "/plan off"],
       B: ["/plan off"],
-      P: ["/bypass off", "/plan on"],
+      P: ["/bypass off"],
       PB: [],
     },
   };

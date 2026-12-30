@@ -174,7 +174,6 @@ const fields = (settings?: ThreadSettings): TurnEndFields => ({
   bypass: false,
   planning: false,
   model: null,
-  advisor: null,
   effort: null,
   effortObserved: null,
   folder: null,

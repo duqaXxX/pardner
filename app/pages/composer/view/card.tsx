@@ -1,5 +1,5 @@
 /**
- * The composer's card: the notice, the formatting row, the attachments, a panel's ticked items, then `+`, the field's place and the other
+ * The composer's card, under the card of a word's answer when there is one: the notice, the formatting row, the attachments, a panel's ticked items, then `+`, the field's place and the other
  * buttons, under the line that says why the composer takes no text and the bot list. While the text fits one line they are one row; a text
  * that needs more takes the card's width, with a rule and the buttons under it, until the field is empty. The document reads in the order
  * the card is drawn: `+` stands before the field on the one line and after it under it, and the iPhone app's card is the field, then its
@@ -152,18 +152,23 @@ function FieldHost({
 const FOCUSABLE =
   'textarea, input, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
 
-/** What the composer says over the field: why it refused the last action, that files were not sent, or a bot's update. `keyboard` tells a close made with Enter or Space from a click. */
-function Notice({ text, onClose }: { text: string; onClose(keyboard: boolean): void }) {
+/** The line that heads what the composer shows over itself, a notice or a word's answer, with the button that closes it. `keyboard` tells a close made with Enter or Space from a click. */
+export function Notice({
+  label,
+  children,
+  onClose,
+}: {
+  label: string;
+  children: ReactNode;
+  onClose(keyboard: boolean): void;
+}) {
   return (
     <div className="pd-composer-notice">
-      <span className="pd-composer-notice-mark">
-        <Warning />
-      </span>
-      <p>{text}</p>
+      {children}
       {/* A click made by the keyboard has no click count. */}
       <button
         type="button"
-        aria-label="Close notice"
+        aria-label={label}
         title="Close"
         // A press takes no focus from the field, as a tool's: the caret stays where it was when the notice goes.
         onMouseDown={(event) => event.preventDefault()}
@@ -310,6 +315,7 @@ export function Composer({
 }: ComposerProps) {
   const draws = (tool: ComposerTool) => tools?.has(tool) ?? true;
   const state = useComposer(controller);
+  const { AnswerCard } = controller;
   const world = useWorld(stores);
   const { place } = controller;
   const where = { place, ...world };
@@ -346,6 +352,8 @@ export function Composer({
     focused.current = true;
     field.focus();
   }, [inWindow, state.loaded, ready, field]);
+  // A place that no composer draws any more forgets its word's answer.
+  useEffect(() => controller.shown(), [controller]);
   // The page's last text goes to the main process when the page is hidden or leaves, not a frame later.
   useEffect(() => {
     const hidden = () => document.visibilityState === "hidden" && controller.flush();
@@ -405,12 +413,27 @@ export function Composer({
   ];
   // The iPhone's `+` attaches a file at once and is the first of its toolbar; the desktop's opens a menu.
   const add = !phone && <AddMenu off={ready ? undefined : ""} entries={entries} />;
+  // The button that had the focus goes with what it closes: after a key press the focus goes back to the field, and stays where it is
+  // when the field has nothing to take it.
+  const refocus = (keyboard: boolean) => {
+    if (keyboard) host.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+  };
   return (
     <div
       className="pd-composer"
       data-window={inWindow || undefined}
       data-phone={phone || undefined}
     >
+      {state.answer && AnswerCard && (
+        <AnswerCard
+          answer={state.answer}
+          bot={botShown(world, state.answer.bot)}
+          onClose={(keyboard) => {
+            controller.closeAnswer();
+            refocus(keyboard);
+          }}
+        />
+      )}
       {isPicking(typing, env) && (
         <BotList
           choices={matches(typing, env)}
@@ -434,14 +457,18 @@ export function Composer({
           {words !== undefined && (
             <Notice
               key={state.notice?.count ?? (state.unsent ? "unsent" : "update")}
-              text={words}
+              label="Close notice"
               onClose={(keyboard) => {
                 if (state.notice === undefined) controller.closeUpdate();
                 else controller.closeNotice();
-                // The button that had the focus goes with the notice: after a key press the focus goes back to the field, and stays where it is when the field has nothing to take it.
-                if (keyboard) host.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+                refocus(keyboard);
               }}
-            />
+            >
+              <span className="pd-composer-notice-mark">
+                <Warning />
+              </span>
+              <p>{words}</p>
+            </Notice>
           )}
         </div>
         {/* A composer that is not ready is drawn dimmed; the notice above stays at full strength. */}

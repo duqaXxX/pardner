@@ -5,6 +5,7 @@
  * No DOM: the frame is a port, and the field (U7b) reads the state and calls `edit`.
  */
 
+import type { ComponentType } from "react";
 import {
   appLabel,
   blank,
@@ -23,6 +24,8 @@ import type {
   TickedItem,
   TickedSource,
 } from "../../../host-interface.ts";
+import { BOT_WORDS, type Exchange, type Panel } from "../../panels/exchange/exchange.ts";
+import { utf8 } from "../../panels/viewer/content.ts";
 import { isActiveBot } from "../../shared/presence.ts";
 import { senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
@@ -89,6 +92,8 @@ export interface ControllerDeps {
   newThread?: boolean;
   /** Opens the channel's settings window, where a bare `/bind` leads; none in a window that may not open one (the composer's own). */
   openSettings?: (channel: string) => void;
+  /** How a word's answer (`isAnswerWord`) is asked and drawn; none in a window that draws no conversation (the composer's own). */
+  answers?: Answers;
   /** The device a refusal's line names; the Mac where none. */
   device?: Device;
 }
@@ -143,13 +148,34 @@ export interface ComposerState {
   readonly update: DraftState["update"];
   /** Main says files of a message from here were not sent (`DraftState.unsent`). */
   readonly unsent: boolean;
+  /** The word the card above the composer answers, and the request of its answer; none with no card. */
+  readonly answer:
+    | { readonly line: string; readonly bot: string; readonly panel: Panel<string> }
+    | undefined;
   readonly sending: boolean;
   /** The names an outbox listing held, and the refused items the owner closed. */
   readonly seen: ReadonlySet<string>;
   readonly dismissed: ReadonlySet<string>;
 }
 
+/** What draws the card of a word's answer. */
+export interface AnswerCardProps {
+  readonly answer: NonNullable<ComposerState["answer"]>;
+  /** The bot's name as the composer shows it. */
+  readonly bot: string;
+  onClose(keyboard: boolean): void;
+}
+
+export interface Answers {
+  /** The exchange of the pairing that lasts, which the request goes through. */
+  readonly exchange: () => Pick<Exchange, "panel">;
+  /** The card's drawing, here so that a window with no answers bundles no markdown view. */
+  readonly Card: ComponentType<AnswerCardProps>;
+}
+
 export interface Controller {
+  /** The window's `Answers.Card`, which draws `ComposerState.answer`. */
+  readonly AnswerCard: Answers["Card"] | undefined;
   readonly place: Place;
   get(): ComposerState;
   subscribe(listener: () => void): () => void;
@@ -165,6 +191,13 @@ export interface Controller {
   closeNotice(): void;
   /** Closes the words main holds, the notice of the files not sent or else the update's: they go in every window that shows the place. */
   closeUpdate(): void;
+  /** Closes the card of a word's answer: a request still waiting is deleted. */
+  closeAnswer(): void;
+  /**
+   * A composer of the place is drawn; the answer takes it away. A place no composer draws any more forgets its card. One that only
+   * moves in the window, under the viewer or a panel, is drawn again in the same turn and keeps it.
+   */
+  shown(): () => void;
   /** One press of Send; a repeat of a held key and a press during a send do nothing. */
   send(key?: { repeat?: boolean }): Promise<void>;
   /** A thread's composer in a window that can open a thread: it can send its draft to a new one. */
@@ -250,6 +283,7 @@ export function createController(deps: ControllerDeps): Controller {
     notice: undefined,
     update: undefined,
     unsent: false,
+    answer: undefined,
     sending: false,
     seen: new Set(),
     dismissed: new Set(),
@@ -275,6 +309,10 @@ export function createController(deps: ControllerDeps): Controller {
   let about: string | undefined;
   /** This page ticked in this place: its send reads main's items first. */
   let ticked = false;
+  /** The card's requests, made at the first word; a new word replaces the one before. */
+  let card: Panel<string> | undefined;
+  /** The composers that draw the place now. */
+  let drawn = 0;
 
   const { put } = state;
   const world = () => deps.world();
@@ -456,6 +494,22 @@ export function createController(deps: ControllerDeps): Controller {
   const notify = (text: string) =>
     put({ notice: { text, count: (state.get().notice?.count ?? 0) + 1 } });
 
+  function ask(bot: string, about: { channel: string; thread?: string }, line: string) {
+    if (!deps.answers) return;
+    // A word's answer is the markdown the channel would show.
+    card ??= deps.answers.exchange().panel({ word: "word", words: BOT_WORDS, read: utf8 });
+    // The card of the word before goes whole, its answer included.
+    card.use(undefined);
+    card.use({ ...about, bot });
+    card.refresh({ text: line });
+    put({ answer: { line, bot, panel: card } });
+  }
+
+  function closeAnswer() {
+    card?.use(undefined);
+    put({ answer: undefined });
+  }
+
   async function submit(toNew = false) {
     // The ticked items are main's: a tick the page made, or another window's, may not have reached it, and the message is written
     // from them. Main answers this after the calls the page has already made.
@@ -484,14 +538,16 @@ export function createController(deps: ControllerDeps): Controller {
         busy: { picking },
         ...(about && { addressed: about }),
         ...(deps.openSettings && { opensSettings: true }),
+        ...(deps.answers && { showsAnswers: true }),
       },
       draft,
     );
     if (planned.is === "nothing") return;
     if (planned.is === "refused") return notify(planned.notice);
-    if (planned.is === "settings") {
+    if (planned.is === "settings" || planned.is === "answer") {
       // The command is answered here, not sent: the draft is emptied as a send empties it, and main hears the empty text.
-      deps.openSettings?.(planned.channel);
+      if (planned.is === "settings") deps.openSettings?.(planned.channel);
+      else ask(planned.bot, planned.about, planned.line);
       own("", undefined);
       put({ notice: undefined, picker: { closed: false, index: 0 } });
       return readdress();
@@ -629,11 +685,16 @@ export function createController(deps: ControllerDeps): Controller {
 
   const unwatch = deps.changes(() => {
     if (closed) return;
+    // A word typed before the bot's profile was read was not asked: it is as soon as the profile says the bot serves it.
+    const waiting = state.get().answer;
+    if (waiting && waiting.panel.snapshot().step === "idle")
+      waiting.panel.refresh({ text: waiting.line });
     const next = noteSeen(state.get().seen, world().channels?.outboxes[place.channel] ?? []);
     if (next !== state.get().seen) put({ seen: next });
   });
 
   return {
+    AnswerCard: deps.answers?.Card,
     place,
     get: state.get,
     subscribe: state.subscribe,
@@ -738,6 +799,16 @@ export function createController(deps: ControllerDeps): Controller {
     },
     notify,
     closeNotice: () => put({ notice: undefined }),
+    closeAnswer,
+    shown() {
+      drawn += 1;
+      return () => {
+        drawn -= 1;
+        queueMicrotask(() => {
+          if (drawn === 0 && !closed) closeAnswer();
+        });
+      };
+    },
     closeUpdate() {
       if (!closed) void host.closeUpdate({ place }).catch(() => {});
     },
@@ -807,6 +878,7 @@ export function createController(deps: ControllerDeps): Controller {
       await host.showEmoji().catch(() => {});
     },
     close() {
+      closeAnswer();
       closed = true;
       reader = undefined;
       dirty = false;

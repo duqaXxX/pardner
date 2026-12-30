@@ -45,8 +45,6 @@ reaches an agent or a chat.
    `cleanup.CLEAN_EVERY_SECONDS` until a stop begins (`daemon.cleanEvery`).
 8. It starts the chat (`ChatProvider.start`, given the `Inbound`), which opens the chat's connection. Once
    connected, the daemon rewrites the message a restart left (`notices.rewriteRestartNotice`), if one was kept.
-   For a chat that holds a thread's title apart from its messages (`ChatProvider.publishTitle`), it also
-   gives it the titles not given yet (`title.publishTitles`), beside the run.
 
 `daemon.main` is the daemon's entry point. A `ConfigError`, a `StateError` or `AlreadyRunning` is logged with
 its message, any other failure of `daemon.run` by its name alone, and the process exits with 1. A
@@ -141,8 +139,7 @@ task's report still due (`ThreadSession.restartMark`). An owner's `!command` alo
 stopped and a first prompt whose session has no id yet are not marked.
 
 When no session is working, after `daemon.DRAIN_LIMIT_SECONDS`, or on a second signal (at once when
-it came before the drain began, and on `SIGINT` or a failure), the daemon stops the scheduled cleanup and waits for
-`title.publishTitles` to end, which the same stop has told to take no further thread. It then tells
+it came before the drain began, and on `SIGINT` or a failure), the daemon stops the scheduled cleanup. It then tells
 every thread whose session would lose plan mode with its process, and waits for those lines to be
 taken by the chat (`ChatProvider.flushed`), 5 seconds at most: a line posted later, from a session's
 close, would wait in the outbox until the next start. A daemon that died instead says it at its next

@@ -72,13 +72,13 @@ async function working(
   const { ref, session } = world.thread();
   const known = agent.sessions.length;
   agent.next(say("Ready."));
-  await session.submit("hello", null, undefined, null, "msg-1");
+  await session.submit("hello", null, undefined, "msg-1");
   await until("the process started", () => agent.sessions.length > known);
   const plain = agent.sessions[known] as PlainSession;
   await until("idle", () => plain.prompts.length === 1 && !session.busy);
   await settledTurn();
   agent.next(...steps);
-  await session.submit("publish", null, undefined, null, "msg-2");
+  await session.submit("publish", null, undefined, "msg-2");
   return {
     ref,
     session,
@@ -287,11 +287,11 @@ test("neither the stop, nor the close, nor a lost process says a marked thread's
     const { world } = await setup(t, agent);
     const { ref, session } = world.thread();
     agent.next(say("Ready."));
-    await session.submit("hello", null, undefined, null, "msg-1");
+    await session.submit("hello", null, undefined, "msg-1");
     await until("idle", () => agent.sessions[0]?.prompts.length === 1 && !session.busy);
     await session.switchPlan(true);
     agent.next(say("Planning."), hold());
-    await session.submit("plan it", null, undefined, null, "msg-2");
+    await session.submit("plan it", null, undefined, "msg-2");
     await until("the turn holds", () => agent.sessions[0]?.holding === true);
     await settledTurn();
     world.sessions.markCut();

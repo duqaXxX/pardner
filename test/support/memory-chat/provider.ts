@@ -38,7 +38,6 @@ import {
   type StatusOptions,
   type TaskUpdate,
   type ThreadChat,
-  type ThreadList,
   type ThreadRef,
   type ThreadSettings,
   type TurnEndFields,
@@ -51,13 +50,9 @@ const CAPABILITIES: ChatCapabilities = {
   acknowledgement: false,
   activityLine: false,
   fileUpload: false,
-  threadLists: false,
   channelLists: true,
   lookups: true,
-  threadTags: false,
-  threadPins: false,
   threadTitles: false,
-  threadOpen: true,
   commandSuggestions: false,
   loopCard: true,
   scheduledRunLine: false,
@@ -73,8 +68,6 @@ export interface Recorded {
   readonly activityLine?: boolean;
   /** With `activityLine`: what `ThreadChat.activityRefused` answers. */
   readonly activityRefused?: boolean;
-  /** The two the memory chat declares unless false, as the relay does not. */
-  readonly threadOpen?: boolean;
   readonly loopCard?: boolean;
   /** `scheduledRunLine` and `nextPromptHint`, which the memory chat declares only when true. */
   readonly scheduledRunLine?: boolean;
@@ -96,14 +89,12 @@ export interface Recorded {
   /** The provider takes the bot's state (`ChatProvider.botState`) and records each call of the sink in `Room.botStates`. */
   readonly botState?: boolean;
   /**
-   * The provider names `Room.devices` as a thread's origins and takes cut work up again, recording
+   * The provider names each message's sender from `Room.origins` and takes cut work up again, recording
    * `resume` and each call of the `handled` it gives; `Room.refusesResume` makes it refuse.
    */
   readonly resumes?: boolean;
   /** False: the thread chat has no `showRunning`. */
   readonly running?: boolean;
-  readonly tags?: boolean;
-  readonly pins?: boolean;
 }
 
 /** The turn-end message as one line of words. */
@@ -171,9 +162,6 @@ class MemoryReply implements Reply, Placed {
   readonly #landing: Promise<boolean>;
   #resolveLanding: (landed: boolean) => void = () => {};
 
-  /** Present with `folds`. */
-  readonly posted?: () => readonly MessageId[];
-
   /** Present with `lineImages`; the call is recorded and nothing is drawn. */
   readonly image?: (id: string, images: readonly CallImage[]) => Promise<void>;
 
@@ -184,11 +172,9 @@ class MemoryReply implements Reply, Placed {
     room: Room,
     ref: ThreadRef,
     onOpen: OpenMessageChange,
-    folds = false,
     images = false,
     steps = false,
   ) {
-    if (folds) this.posted = () => (this.#message === null ? [] : [this.#message.id]);
     if (images) {
       this.image = async (id, held) => {
         room.record(ref, "image", [id, held]);
@@ -447,51 +433,15 @@ function answered(
 // The loop card of each thread, by room: a thread object is made afresh for every lookup.
 const loopCards = new WeakMap<Room, Map<string, StoredMessage>>();
 
-/** A list as one message: its title, then a line per file with its counts, or per prompt. */
-function listText(list: ThreadList, title: string): string {
-  if (list.type === "rewind-points") {
-    return [title, ...list.points.map((point) => point.text)].join("\n");
-  }
-  if (list.type === "rewind-actions") {
-    const { files } = list;
-    return [
-      `${title}: ${list.point.text}`,
-      ...(files === null
-        ? []
-        : [`code: ${files.count} files +${files.insertions} -${files.deletions}`]),
-      ...(list.conversation ? ["conversation"] : []),
-    ].join("\n");
-  }
-  if (list.type === "suggestion") return [title, list.text].join("\n");
-  const rows = list.files.map((file) =>
-    file.large
-      ? `${file.path} large`
-      : file.binary
-        ? `${file.path} binary`
-        : `${file.path} +${file.added} -${file.removed}`,
-  );
-  const views = list.views.map((view) => (view.id === list.view ? `[${view.label}]` : view.label));
-  const shown = list.shown === undefined ? [] : [`shown ${list.shown.path}`, list.shown.text];
-  return [title, views.join(" "), ...rows, ...shown].join("\n");
-}
-
 class MemoryThread implements ThreadChat {
   readonly #room: Room;
   readonly #ref: ThreadRef;
-  /** Present with `threadLists`. */
-  readonly offer?: (list: ThreadList, title: string, replacing?: MessageId) => Promise<MessageId>;
   /** Present with `fileUpload`. */
   readonly share?: (file: {
     readonly name: string;
     readonly title: string;
     readonly content: Uint8Array;
-  }) => Promise<string | null>;
-  /** Present with `fileUpload`. */
-  readonly unshare?: (file: string) => Promise<void>;
-  /** Present with `threadLists` and a limit on what a list holds. */
-  readonly fitsList?: (list: ThreadList, title: string) => boolean;
-  /** Present with `folds`. */
-  readonly fold?: (message: MessageId, title: string) => Promise<boolean>;
+  }) => Promise<void>;
   /** Absent with `Recorded.running` false. */
   readonly showRunning?: (list: RunningList | null) => void;
   /** Present with `rootStatus`: the call is recorded, and the status is shown unless refused. */
@@ -510,22 +460,12 @@ class MemoryThread implements ThreadChat {
   readonly showActivity?: (activity: Activity | null) => void;
   /** Present with `activityLine`; reading it is recorded. */
   readonly activityRefused?: boolean;
-  readonly #folds: boolean;
   readonly #images: boolean;
   readonly #steps: boolean;
 
-  constructor(
-    room: Room,
-    ref: ThreadRef,
-    lists: boolean,
-    files: boolean,
-    folds: boolean,
-    fits: number | undefined,
-    recorded: Recorded,
-  ) {
+  constructor(room: Room, ref: ThreadRef, files: boolean, recorded: Recorded) {
     this.#room = room;
     this.#ref = ref;
-    this.#folds = folds;
     this.#images = recorded.lineImages === true;
     this.#steps = recorded.steps === true;
     if (recorded.running !== false) {
@@ -572,45 +512,6 @@ class MemoryThread implements ThreadChat {
         },
       });
     }
-    if (folds) {
-      // The title is what the message shows now; what it showed is kept behind it.
-      this.fold = async (id, title) => {
-        const message = room.message(id);
-        if (message === null || message.channel !== ref.channel) return false;
-        try {
-          const inside = message.text;
-          room.edit(message, title);
-          message.inside = inside;
-        } catch (error) {
-          if (!(error instanceof ChatError)) throw error;
-          return false;
-        }
-        message.kind = "notice";
-        room.settled(id);
-        return true;
-      };
-    }
-    if (lists) {
-      this.offer = async (list, title, replacing) => {
-        if (room.shownRefused && list.type === "diff" && list.shown !== undefined) {
-          throw new ChatError("refused");
-        }
-        const text = listText(list, title);
-        const held = replacing === undefined ? null : room.message(replacing);
-        let message: StoredMessage;
-        if (held === null) {
-          message = room.write(ref.channel, ref.thread, DAEMON, text, "list");
-        } else {
-          room.edit(held, text);
-          message = held;
-        }
-        room.addThreadList({ message: message.id, ref, list, title }, replacing);
-        return message.id;
-      };
-    }
-    if (lists && fits !== undefined) {
-      this.fitsList = (list) => list.type !== "diff" || (list.shown?.text.length ?? 0) <= fits;
-    }
     if (files && !room.noShare) {
       this.share = async (file) =>
         room.addShared({
@@ -619,24 +520,11 @@ class MemoryThread implements ThreadChat {
           title: file.title,
           content: Buffer.from(file.content).toString("utf8"),
         });
-      if (!room.noUnshare) {
-        this.unshare = async (file) => {
-          if (room.unshareRefused) throw new ChatError("refused");
-          room.removeShared(file);
-        };
-      }
     }
   }
 
   openReply(onOpenMessage: OpenMessageChange): Reply {
-    return new MemoryReply(
-      this.#room,
-      this.#ref,
-      onOpenMessage,
-      this.#folds,
-      this.#images,
-      this.#steps,
-    );
+    return new MemoryReply(this.#room, this.#ref, onOpenMessage, this.#images, this.#steps);
   }
 
   written(): void {}
@@ -815,13 +703,6 @@ class MemoryChannel implements ChannelChat {
     if (answers !== undefined) this.#room.record(null, "answers", [how, text, answers]);
   }
 
-  async open(markdown: string, lead?: { lead: string; words: string }): Promise<ThreadRef> {
-    const root = this.#room.write(this.#channel, null, DAEMON, markdown, "reference", true);
-    const ref = { channel: this.#channel, thread: root.thread as string };
-    if (lead !== undefined) this.#room.keepLead(ref, lead);
-    return ref;
-  }
-
   async withdraw(list: MessageId): Promise<boolean> {
     await this.#room.passes("withdraw");
     if (this.#room.refuses("withdraw", list)) return false;
@@ -848,10 +729,6 @@ export class MemoryProvider implements ChatProvider {
   readonly fileLimit?: number;
   /** Present with `commandSuggestions`: the suggestion is a message the owner sends a text from. */
   readonly suggestCommands?: (ref: ThreadRef, suggestion: CommandSuggestion) => Promise<void>;
-  /** Present with `Recorded.tags`. */
-  readonly tagThread?: (ref: ThreadRef, tag: string | null) => Promise<void>;
-  /** Present with `Recorded.pins`. */
-  readonly pinThread?: (ref: ThreadRef, pinned: boolean) => Promise<void>;
   /** Present with `Recorded.folders`. */
   readonly agentFolders?: (folders: readonly string[] | null, root: string) => void;
   /** Present with `Recorded.botState`. */
@@ -861,13 +738,10 @@ export class MemoryProvider implements ChatProvider {
   /** Present with `rootStatus`: the call is recorded. */
   readonly statusMark?: (status: SessionStatus) => string;
   /** Present with `Recorded.resumes`. */
-  readonly origins?: (ref: ThreadRef) => readonly string[];
+  readonly originOf?: (id: MessageId) => string | undefined;
   readonly resume?: NonNullable<ChatProvider["resume"]>;
   readonly #room: Room;
-  readonly #lists: boolean;
   readonly #files: boolean;
-  readonly #folds: boolean;
-  readonly #fits: number | undefined;
   readonly #recorded: Recorded;
   #inbound: ChatInbound | null = null;
 
@@ -875,25 +749,18 @@ export class MemoryProvider implements ChatProvider {
     room: Room,
     identities: readonly string[],
     suggests = false,
-    lists = false,
     files = false,
     fileLimit = 1 << 20,
-    folds = false,
-    fits?: number,
     recorded: Recorded = {},
   ) {
     this.#room = room;
-    this.#fits = fits;
     this.#recorded = recorded;
     this.identities = identities;
-    this.#lists = lists;
     this.#files = files;
-    this.#folds = folds;
     if (files) this.fileLimit = fileLimit;
     this.capabilities = {
       ...CAPABILITIES,
       commandSuggestions: suggests,
-      threadLists: lists,
       channelLists: recorded.channelLists !== false,
       lookups: recorded.lookups !== false,
       fileUpload: files,
@@ -901,13 +768,10 @@ export class MemoryProvider implements ChatProvider {
       rootStatus: recorded.rootStatus === true,
       acknowledgement: recorded.acknowledgement === true,
       activityLine: recorded.activityLine === true,
-      threadOpen: recorded.threadOpen !== false,
       loopCard: recorded.loopCard !== false,
       scheduledRunLine: recorded.scheduledRunLine === true,
       nextPromptHint: recorded.nextPromptHint === true,
       lineImages: recorded.lineImages === true,
-      threadTags: recorded.tags === true,
-      threadPins: recorded.pins === true,
     };
     if (recorded.lookups !== false) {
       this.channelState = async (channel) => {
@@ -931,18 +795,12 @@ export class MemoryProvider implements ChatProvider {
       };
     }
     if (recorded.resumes === true) {
-      this.origins = (ref) => room.devices.get(ref.thread) ?? ["device-1"];
+      this.originOf = (id) => room.origins.get(id) ?? "device-1";
       this.resume = (ref, prompts, origins) => {
         room.record(ref, "resume", [prompts, origins]);
         if (room.refusesResume !== null) return { refused: room.refusesResume };
         return { handled: (answer) => room.record(ref, "handled", [prompts, answer]) };
       };
-    }
-    if (recorded.tags === true) {
-      this.tagThread = async (ref, tag) => room.mark("tagThread", ref, tag);
-    }
-    if (recorded.pins === true) {
-      this.pinThread = async (ref, pinned) => room.mark("pinThread", ref, pinned);
     }
     if (recorded.rootStatus === true) {
       this.statusMark = (status: SessionStatus) => {
@@ -968,15 +826,7 @@ export class MemoryProvider implements ChatProvider {
   thread(ref: ThreadRef): ThreadChat {
     // A thread is a name the chat gave out: the core builds none from something else (a message id).
     if (this.#room.openedAt(ref) === null) this.#room.stray(`thread ${ref.channel}/${ref.thread}`);
-    return new MemoryThread(
-      this.#room,
-      ref,
-      this.#lists,
-      this.#files,
-      this.#folds,
-      this.#fits,
-      this.#recorded,
-    );
+    return new MemoryThread(this.#room, ref, this.#files, this.#recorded);
   }
 
   channel(channel: string): ChannelChat {
@@ -996,10 +846,6 @@ export class MemoryProvider implements ChatProvider {
 
   channelName(channel: string, _markup: Markup): string {
     return `#${channel}`;
-  }
-
-  leadOf(ref: ThreadRef): { lead: string; words: string } | null {
-    return this.#room.leadOf(ref);
   }
 
   openedAt(ref: ThreadRef): number | null {

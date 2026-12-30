@@ -17,7 +17,7 @@ import { shownInProse } from "../../../src/notification/marks.ts";
 import { PlaceComposer } from "../composer/view/place.tsx";
 import type { Agents } from "../panels/agent/view.tsx";
 import { createExchange } from "../panels/exchange/exchange.ts";
-import { namedChannel } from "../panels/exchange/panels-channel.ts";
+import { ANSWERS_UNMADE, namedChannel } from "../panels/exchange/panels-channel.ts";
 import { ViewerCard } from "../panels/viewer/card.tsx";
 import { createViewer } from "../panels/viewer/model.ts";
 import type { RevealTarget } from "../shared/column/reveal.ts";
@@ -145,17 +145,17 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   });
   const { viewer } = panels;
   const [agents] = useState((): Agents => ({ host, link: shell.link, marks: shell.marks, gate }));
+  // The exchange of a word's answer, which says its own sentence where there is no channel yet.
+  const [words] = useState(() =>
+    createExchange({
+      host,
+      reading,
+      link: shell.link,
+      gate: namedChannel(host, reading, ANSWERS_UNMADE),
+    }),
+  );
   // Whether the thread gives its place to an agent or to its Git view: its replies are then not on screen.
   const [away, setAway] = useState<Away>();
-  useEffect(() => {
-    // A window that ends runs no React cleanup: what the viewer asked is let go as the page goes.
-    const stop = () => {
-      viewer.stop();
-      panels.exchange.stop();
-    };
-    addEventListener("pagehide", stop);
-    return () => removeEventListener("pagehide", stop);
-  }, [panels, viewer]);
   const { stores, composers, panelOf } = useThreadWiring({
     host,
     reading,
@@ -163,7 +163,20 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
     viewer,
     deletions,
     marks: shell.marks,
+    answers: () => words,
   });
+  useEffect(() => {
+    // A window that ends runs no React cleanup: what the viewer and a word's card asked is let go as the page goes. The card alone
+    // is closed: a composer dropped here would no longer set its last typed text.
+    const stop = () => {
+      composers.of({ channel, thread }).closeAnswer();
+      viewer.stop();
+      panels.exchange.stop();
+      words.stop();
+    };
+    addEventListener("pagehide", stop);
+    return () => removeEventListener("pagehide", stop);
+  }, [composers, channel, thread, panels, viewer, words]);
   const viewed = useSyncExternalStore(viewer.subscribe, viewer.get);
   const { target, take } = useWantedRow(shell, subject, wanted);
   const open = useReadingValue(reading, (read) =>

@@ -18,6 +18,9 @@ export const PANELS_WORDS = {
   notMade: "Pardner could not set up the channel it asks your bot through. Try again in a moment.",
 } as const;
 
+/** What a word's answer says where no Mac has made the channel yet: the phone and a thread's window make none. */
+export const ANSWERS_UNMADE = "Open Pardner on your Mac once.";
+
 /** Where a panel's request goes: the Panels channel, or the sentence the panel shows instead. */
 export type PanelsTarget =
   | { readonly is: "channel"; readonly channel: Hex }

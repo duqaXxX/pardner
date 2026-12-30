@@ -56,8 +56,8 @@ fields of the `Config`, and each holds only non-enumerable properties, so a log 
 
 `StateStore` (in `state`) keeps, for each channel, its directory and, for each of its threads,
 the folder it was opened in, its Claude Code session id, its bypass choice (on, off, or never
-chosen), the effort level set with `/effort`, the advisor set with `/advisor` (`advisor`, written only while one is set, so that a restart passes it at the start) and `ended`, the status of its root once it is done or
-in error (cleared when the root turns working or waiting again; read by the channel's `/status`, by `threadsAtWork` and by the crash repair), the cut of a rewind no prompt has followed yet (`pending_cut`: the prompt's id and the agent's token), what its sessions did on git (`register`, [below](#the-register-of-a-thread)), what a restart cut of the thread's work (`restart`, written only when set: the background tasks counted by kind, the ids of the cut prompts, the devices whose prompts made the thread work as words the chat gives, and, for a session in plan mode, the bypass that waited for the approval), the terminals the owner chose **Send here** for (`terminals_allowed`: ids of the agent's processes, which hold the start time besides the pid so that a reused pid is another terminal; written only when some are set, replaced at each answer, cleared when the thread's session id changes, and gone with the thread), whether the session's title was given to the chat to hold apart from the thread's messages (`title_published`: a flag, written only when true and kept when the session id changes; a start gives the title of a thread without it), what the thread starts with when the owner chose it with the message that opened it (`start`: `model`, `effort`, `mode` and, beside plan, `bypass: true`, and `advisor` while one is set, as a channel's `defaults` are written; kept until the thread's first session id is stored, so that a message sent after a hold's Cancel, a stop or a restart still starts the thread with it, and removed then, and with the thread when it is pruned), the text of its root as the owner wrote it, kept when the root is replaced by the session's title (`root_prompt`), and for a thread `/fork` opened the session its own is a copy of and when the copy was made (`fork_of`, `session_id` and `at`, written only when set; a copy made with no prompt adds `ran` and `named`, each written only while false: no turn has started in it, and its first message has not named it), in
+chosen), the effort level set with `/effort` and `ended`, the status of its root once it is done or
+in error (cleared when the root turns working or waiting again; read by the channel's `/status`, by `threadsAtWork` and by the crash repair), what its sessions did on git (`register`, [below](#the-register-of-a-thread)), what a restart cut of the thread's work (`restart`, written only when set: the background tasks counted by kind, the ids of the cut prompts, the devices the cut work came from, as words the chat gives, and, for a session in plan mode, the bypass that waited for the approval), the terminals the owner chose **Send here** for (`terminals_allowed`: ids of the agent's processes, which hold the start time besides the pid so that a reused pid is another terminal; written only when some are set, replaced at each answer, cleared when the thread's session id changes, and gone with the thread), what the thread starts with when the owner chose it with the message that opened it (`start`: `model`, `effort`, `mode` and, beside plan, `bypass: true`, as a channel's `defaults` are written; kept until the thread's first session id is stored, so that a message sent after a hold's Cancel, a stop or a restart still starts the thread with it, and removed then, and with the thread when it is pruned), the text of its root as the owner wrote it, kept when the root is replaced by the session's title (`root_prompt`), in
 `state.json` in the instance's configuration folder (version 3, which names the agent
 and the chat that wrote the file). `bypass` is `true` for on and `false` for not on; an
 explicit off also writes `bypass_off: true`, and a thread with `bypass` false and no `bypass_off`
@@ -66,9 +66,8 @@ written to a temporary file beside it, synced, and renamed over it, so a crash l
 file or the new one; the directory is synced after the rename. A file that cannot be read, or has an
 unknown version, stops the daemon with a `StateError` instead of being replaced, and so does a
 version 3 file written for another agent or another chat than the ones selected: a session id and a
-thread's name mean nothing to others, and the message names both pairs. A file with version 1 or 2, or with
-no version, was written by an older version before the relay chat: the daemon reads version 3 alone, refuses it the same
-way with a message that says to move the file aside, and never converts, deletes or rewrites it.
+thread's name mean nothing to others, and the message names both pairs. The daemon reads version 3
+alone: it never converts, deletes or rewrites a file of another version.
 
 Each thread also carries three fields for crash repair, ids only, never message content:
 
@@ -83,9 +82,8 @@ Each thread also carries three fields for crash repair, ids only, never message 
 - `requests`: the id of every approval, question, same-folder hold and shell confirmation
   message still carrying buttons (added on post, removed on delete or answer), and `request_kinds`,
   one word for each id: `approval`, `question`, `hold` or `shell` (a word, never the
-  content; `setup`, the form an older daemon asked, is still read and withdrawn like an entry with no
-  kind). The repair reads the word
-  to tell a request that stands for a turn from one that waits before the owner's message is sent.
+  content). The repair reads the word to tell a request that stands for a turn from one that
+  waits before the owner's message is sent.
   An entry written before the kinds existed has none and is read as a request to delete.
 - `status`: the root's status while it is ⏳ or ✋ (cleared once ✅ or ❌ is requested). The session
   asks the chat for a status by one of four words (`SessionStatus`), and the file keeps that word:
@@ -236,8 +234,7 @@ with a remote helper's `<helper>::<address>`). For each commit it keeps the hash
 seconds, whether it is pushed, `held: false` once no branch holds it, and `change`, the number of
 its change request. These are references alone: no commit subject, title, address, command text or
 output. A thread keeps the newest 100 commits, those no branch holds dropped first (a commit of a
-merged change request counts as held), and `total` counts all of them. A thread `/fork` opens
-starts with none, a rewind keeps them, and they leave with the thread. [What the chat is
+merged change request counts as held), and `total` counts all of them. They leave with the thread. [What the chat is
 told](#what-the-chat-is-told) says how the register reaches the app (issue #709).
 
 A repository's `items` are the change requests and issues the thread worked on. A repository known

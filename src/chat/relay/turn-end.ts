@@ -31,20 +31,18 @@ const tail = (folder: string) => folder.split(/[\\/]/).filter(Boolean).slice(-2)
 /** The session's line, its known parts joined by ` · `; undefined when none is known. */
 function sessionLine(turnEnd: TurnEndFields, now: number): string | undefined {
   const fields = new Map(turnEndFields(turnEnd, now).map((f) => [f.key, f]));
-  const value = (key: "model" | "advisor" | "effort" | "context" | "tokens") => {
+  const value = (key: "model" | "effort" | "context" | "tokens") => {
     const field = fields.get(key);
     return field && valueWithDetail(field);
   };
   const git = [fields.get("branch")?.value, fields.get("changes")?.value].filter(Boolean).join(" ");
   const untrusted = fields.get("git_untrusted");
-  const advisor = value("advisor");
   const effort = value("effort");
   const context = value("context");
   const tokens = value("tokens");
   const parts = [
     turnEnd.planning ? "⏸ plan mode on" : turnEnd.bypass ? "⚡ bypass permissions on" : undefined,
     value("model"),
-    advisor && `advisor ${advisor}`,
     effort && `effort ${effort}`,
     git || undefined,
     untrusted && `git ${untrusted.value}`,

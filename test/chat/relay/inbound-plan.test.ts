@@ -62,10 +62,10 @@ const rest = async (r: Rig, first = true) => {
 test("a thread whose newest settings read back say plan is told at the first rest, with them", async () => {
   const r = rig();
   const told = listening(r);
-  await wrote(r, settings({ advisor: "small" }));
+  await wrote(r, settings({ model: "small" }));
   assert.deepEqual(told, [], "nothing before the rest");
   await rest(r);
-  assert.deepEqual(told, [[ref(), settings({ advisor: "small" })]]);
+  assert.deepEqual(told, [[ref(), settings({ model: "small" })]]);
 });
 
 test("the core takes up what a restart cut only after it was told the lost plan modes", async () => {

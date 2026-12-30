@@ -2,7 +2,7 @@
  * A scheduled run's line and the suggested next prompt (step E1 design 3.1 and 3.2), through the
  * message flow with the plain agent and the memory chat: the line is handed to the chat before the
  * run's reply, only by a chat that declares it and no loop card; the guess is handed to the chat
- * under the condition `/next` holds it under, and held for `/next` as before.
+ * only while no turn runs and no prompt is owed.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -68,9 +68,9 @@ test("an agent with no scheduled jobs cannot say a run started", async (t) => {
   assert.ok(!world.shown(ref).some((line) => LINE.test(line)));
 });
 
-test("the guess is handed to the chat once the turn ended, and held for /next as before", async (t) => {
+test("the guess is handed to the chat once the turn ended", async (t) => {
   const agent = new PlainAgent({ suggestions: true });
-  const world = await MessagesWorld.make(t, { agent, hints: true, lists: true });
+  const world = await MessagesWorld.make(t, { agent, hints: true });
   agent.next(say("done"), suggest(GUESS));
   const ref = await world.opened("add the feature");
   await world.settle();
@@ -78,7 +78,6 @@ test("the guess is handed to the chat once the turn ended, and held for /next as
     world.chat.calls("suggestNext").map((call) => call.args),
     [[GUESS]],
   );
-  assert.equal(world.sessions.suggestions.held(ref)?.text, GUESS);
   assert.ok(!world.shown(ref).join("\n").includes(GUESS), "the chat shows nothing of its own");
 });
 
@@ -93,17 +92,16 @@ test("a turn with no guess hands the chat none", async (t) => {
 
 test("a chat that declares no hint is never offered the guess", async (t) => {
   const agent = new PlainAgent({ suggestions: true });
-  const world = await MessagesWorld.make(t, { agent, lists: true });
+  const world = await MessagesWorld.make(t, { agent });
   agent.next(say("done"), suggest(GUESS));
-  const ref = await world.opened("add the feature");
+  await world.opened("add the feature");
   await world.settle();
   assert.deepEqual(world.chat.calls("suggestNext"), []);
-  assert.equal(world.sessions.suggestions.held(ref)?.text, GUESS);
 });
 
 test("a guess that arrives while a prompt is owed is handed to nobody", async (t) => {
   const agent = new PlainAgent({ suggestions: true });
-  const world = await MessagesWorld.make(t, { agent, hints: true, lists: true });
+  const world = await MessagesWorld.make(t, { agent, hints: true });
   agent.next(say("first answer"), hold(), suggest("too early"));
   const ref = await world.opened("first prompt");
   // Queued behind the turn that runs: owed its answer when the first turn ends.
@@ -113,12 +111,11 @@ test("a guess that arrives while a prompt is owed is handed to nobody", async (t
   world.agentSession().release();
   await world.settle();
   assert.deepEqual(world.chat.calls("suggestNext"), []);
-  assert.equal(world.sessions.suggestions.held(ref), null);
 });
 
-test("a guess is handed to the chat only when the core held it: none while a prompt is on its way", async (t) => {
+test("a guess is handed to nobody while a prompt is on its way", async (t) => {
   const agent = new PlainAgent({ suggestions: true });
-  const world = await MessagesWorld.make(t, { agent, hints: true, lists: true });
+  const world = await MessagesWorld.make(t, { agent, hints: true });
   agent.next(say("first answer"), hold(), suggest("too early"));
   const ref = await world.opened("first prompt");
   // Handed over, its content still being read: no prompt is owed yet, but one is on its way.
@@ -136,7 +133,6 @@ test("a guess is handed to the chat only when the core held it: none while a pro
   world.agentSession().release();
   await world.settle();
   assert.deepEqual(world.chat.calls("suggestNext"), []);
-  assert.equal(world.sessions.suggestions.held(ref), null);
   read.set();
   await typed;
   await world.settle();

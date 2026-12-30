@@ -48,7 +48,7 @@ export interface StartView extends PickersView {
   readonly offline: string | undefined;
   readonly sending: boolean;
   readonly canSend: boolean;
-  /** What Send sends as `start`: the five values, or none while the pickers are off. */
+  /** What Send sends as `start`: the four values, or none while the pickers are off. */
   readonly sends: SessionChoice | undefined;
   readonly problem: string | undefined;
 }

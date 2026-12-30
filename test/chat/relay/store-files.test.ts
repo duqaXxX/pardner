@@ -1,6 +1,6 @@
 /**
  * The files the bot's store appends to: what a write costs at any size, a process that dies at each call
- * to the disk, a disk that fails, files that are short, and a store of version 1 (bot 0.23.0).
+ * to the disk, a disk that fails and files that are short.
  */
 import assert from "node:assert/strict";
 import fs, {
@@ -28,7 +28,6 @@ import { ConfigError } from "../../../src/core/port.ts";
 import { WriteAtFailed, writeAt } from "../../../src/platform-node/write-at.ts";
 import type { AppPersist } from "../../../src/protocol/app-link-types.ts";
 import type { Decision } from "../../../src/protocol/bot-reader.ts";
-import { isBytes } from "../../../src/protocol/bytes.ts";
 import { idKey } from "../../../src/protocol/device-log.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { KeptItem } from "../../../src/protocol/records.ts";
@@ -132,52 +131,6 @@ async function stoppedAt(at: number, how: "dies" | "fails", body: () => unknown)
 }
 const NEVER = Number.POSITIVE_INFINITY;
 
-/** Writes a store as bot 0.23.0 did: one file, of version 1. */
-function writeFirst(dir: string, o: Record<string, unknown>) {
-  const text = JSON.stringify(
-    { ...o, version: 1 },
-    function (this: Record<string, unknown>, key, value) {
-      const raw = this[key];
-      if (isBytes(raw)) return { $hex: Buffer.from(raw).toString("hex") };
-      if (raw instanceof Map) return { $map: [...raw] };
-      if (raw instanceof Set) return { $set: [...raw] };
-      return value;
-    },
-  );
-  writeFileSync(join(dir, "store.json"), text, { mode: 0o600 });
-}
-const firstStore = (n = 5) => ({
-  ...who,
-  decided: new Map<string, Decision>([
-    [ref(1), "done"],
-    [ref(2), "started"],
-    [ref(3), "removed"],
-  ]),
-  kept: {
-    ids: Array.from({ length: n }, (_, i) => bytes(i + 1)),
-    items: Array.from({ length: n }, (_, i) => item(i)),
-    head: { head: { relay: bytes(9), n, chain: bytes(n) }, sig: bytes(n, 64) },
-    putBack: false,
-    fed: [{ channel: bytes(5), device: bytes(6), name: bytes(7, 16) }],
-  },
-  incarnation: bytes(4, 16),
-  fault: false,
-  outboxes: new Map([[channel, [message(1)]]]),
-  faults: new Set([channel]),
-  clocks: new Map([[channel, { epoch: bytes(3), since: 12 }]]),
-});
-const firstState = (n = 5) => {
-  const { decided, kept, ...rest } = firstStore(n);
-  const { ids, items, head, putBack, fed } = kept;
-  return {
-    ...rest,
-    decided: Object.fromEntries(decided),
-    ids,
-    items,
-    kept: { head: { n: head.head.n, chain: head.head.chain, sig: head.sig }, putBack, fed },
-  };
-};
-
 test("a write holds what changed and no more: the same bytes at 1,000 messages and at 100,000", async () => {
   const costs = [];
   for (const n of [1_000, 100_000]) {
@@ -232,33 +185,45 @@ test("a decision that has not changed is not written again, and the files are th
   );
 });
 
-test("a start that cannot write names the file and the cause, and does not add the old bot's decisions once more each time", () => {
+test("a write that cannot be made names the file and the cause, at the start and after it", async () => {
   const dir = folder();
-  writeFirst(dir, firstStore());
   mkdirSync(join(dir, "store.json.tmp")); // `store.json` cannot be replaced
-  for (let i = 0; i < 3; i++) {
-    assert.throws(() => Store.open(dir, who), /store\.json cannot be written: ./);
-    assert.equal(statSync(join(dir, "store-decided")).size, 3 * SIZES["store-decided"]);
-  }
-  rmSync(join(dir, "store-ids"));
-  symlinkSync("elsewhere", join(dir, "store-ids"));
-  assert.throws(() => Store.open(dir, who), /store-ids cannot be opened: E/);
-  rmSync(join(dir, "store-ids"));
+  assert.throws(() => Store.open(dir, who), /store\.json cannot be written: ./);
   rmSync(join(dir, "store.json.tmp"), { recursive: true });
-  Store.open(dir, who);
-  assert.deepEqual(state(dir), firstState());
+  const store = Store.open(dir, who);
+  symlinkSync("elsewhere", join(dir, "store-ids"));
+  await assert.rejects(
+    store.change((_, lists) => lists.append(reading(0, 1))),
+    /store-ids cannot be opened: E/,
+  );
 });
 
-test("a stored head that no relay gives is refused, naming the file", () => {
-  const { kept, ...rest } = firstStore();
-  const { head } = kept.head;
+test("a stored head that no relay gives is refused, naming the file", async () => {
+  const head = { n: 1, chain: bytes(1), sig: bytes(1, 64) };
   for (const wrong of [
-    { head: { ...head, n: -1 }, sig: kept.head.sig },
-    { head: { ...head, chain: bytes(1, 31) }, sig: kept.head.sig },
-    { head, sig: bytes(1, 63) },
+    { ...head, n: -1 },
+    { ...head, chain: bytes(1, 31) },
+    { ...head, sig: bytes(1, 63) },
   ]) {
     const dir = folder();
-    writeFirst(dir, { ...rest, kept: { ...kept, head: wrong } });
+    const store = Store.open(dir, who);
+    await assert.rejects(
+      store.change((s) => {
+        s.kept.head = wrong;
+      }),
+      /the store has a wrong head/,
+    );
+    await store.change((s) => {
+      s.kept.head = head;
+    });
+    const path = join(dir, "store.json");
+    const json = JSON.parse(readFileSync(path, "utf8"));
+    json.kept.head = {
+      n: wrong.n,
+      chain: { $hex: Buffer.from(wrong.chain).toString("hex") },
+      sig: { $hex: Buffer.from(wrong.sig).toString("hex") },
+    };
+    writeFileSync(path, JSON.stringify(json));
     assert.throws(() => Store.open(dir, who), /store\.json does not parse/);
   }
 });
@@ -335,72 +300,12 @@ for (const [what, edit] of Object.entries(EDITS))
       edit,
     ));
 
-test("a store of version 1 reads as it was, field by field, and the start makes it this version", async () => {
-  const dir = folder();
-  writeFirst(dir, firstStore());
-  assert.deepEqual(state(dir), firstState());
-  assert.deepEqual(state(dir), firstState(), "and as this version");
-  const json = JSON.parse(readFileSync(join(dir, "store.json"), "utf8"));
-  assert.deepEqual([json.version, json.count], [2, { ids: 5, items: 5, decided: 3 }]);
-  await Store.open(dir, who).change((_, lists) => lists.append(reading(5, 7)));
-  assert.equal(state(dir).ids.length, 7);
-});
-
-test("a store of version 1 written before the items and the fed names has none", () => {
-  const dir = folder();
-  const { kept, ...rest } = firstStore();
-  writeFirst(dir, { ...rest, kept: { ids: kept.ids, putBack: true } });
-  const { ids, items, kept: read } = state(dir);
-  assert.equal(ids.length, 5);
-  assert.deepEqual(items, []);
-  assert.deepEqual(read, { head: undefined, putBack: true, fed: [] });
-});
-
-test("a process that dies at any call of the start that converts a version 1 leaves it whole, in one version or the other", async () => {
-  const make = () => {
-    const dir = folder();
-    writeFirst(dir, firstStore(3));
-    return dir;
-  };
-  const whole = make();
-  const { calls } = await stoppedAt(NEVER, "dies", () => Store.open(whole, who));
-  assert.ok(calls >= 12, `${calls} calls`);
-  for (let at = 1; at <= calls; at++) {
-    const dir = make();
-    await stoppedAt(at, "dies", () => Store.open(dir, who));
-    assert.deepEqual(state(dir), firstState(3), `stopped at call ${at} of ${calls}`);
-  }
-});
-
 test("a first write cut half way in a folder that had no store leaves no decision without its answer", async () => {
   const dir = folder();
   const store = Store.open(dir, who); // a folder with no store: the start writes one
   await stoppedAt(5, "dies", () => store.change(EDITS["an answer with its decision"]?.() as Edit));
   assert.ok(existsSync(join(dir, "store-decided")), "the decision was appended");
   assert.deepEqual([state(dir).decided, state(dir).outboxes.size], [{}, 0]);
-});
-
-test("a bot put back to version 1 and then forward again keeps the decisions of both, the older bot's last", async () => {
-  const dir = folder();
-  await Store.open(dir, who).change((_, lists) => {
-    lists.append(reading(0, 4));
-    lists.decide(
-      new Map([
-        [ref(1), "started"],
-        [ref(8), "done"],
-      ]),
-    );
-  });
-  writeFirst(dir, firstStore()); // the older bot's own store, in the place of the one it refused
-  const expected = {
-    [ref(1)]: "done",
-    [ref(8)]: "done",
-    [ref(2)]: "started",
-    [ref(3)]: "removed",
-  };
-  assert.deepEqual(state(dir).decided, expected);
-  await Store.open(dir, who).change(() => {});
-  assert.deepEqual(state(dir), { ...firstState(), decided: expected });
 });
 
 test("the decisions outlive a store.json that is gone, and one that does not parse at a new pairing", async () => {
@@ -520,7 +425,6 @@ test("random changes, disk failures, deaths, reopenings and new pairings give th
     const below = (n: number) => Math.floor(next() * n);
     const dir = folder();
     let me = who;
-    if (seed % 3 === 0) writeFirst(dir, firstStore());
     let store = Store.open(dir, me);
     let memory: Plain = state(dir);
     let disk = structuredClone(memory);

@@ -196,22 +196,13 @@ test("what was read at each position is given back, appended as the ids are", ()
   assert.equal(mode(path(place, "link-items")), 0o600);
 });
 
-test("a store written before the items loads with none, and its next write gives them all from 0", () => {
+test("a link.json with no count of the items does not read: a fresh device", () => {
   const place = folder();
   write(open(place), kept(0, [id(1), id(2)], 2));
   edit(place, "link.json", (o) => {
-    delete o.items; // as an app before them wrote it
+    delete o.items;
   });
-  const loaded = reload(place);
-  assert.deepEqual(loaded?.ids, [id(1), id(2)]);
-  assert.deepEqual(loaded?.items, []);
-  const store = stores[0] as LinkStore;
-  mismatch(
-    () => write(store, kept(2, [], 2, items(1, [item(1)]))),
-    "items from past the stored count",
-  );
-  write(store, kept(2, [], 2, items(0, [item(1), item(4, 5, 6)])));
-  assert.deepEqual(reload(place)?.items, [item(1), item(4, 5, 6)]);
+  assert.equal(reload(place), undefined);
 });
 
 test("an item of another shape is a mismatch, and a short items file gives the whole records it holds", () => {

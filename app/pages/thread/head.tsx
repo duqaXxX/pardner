@@ -52,7 +52,7 @@ export interface HeadMenus {
 
 /** A part of the session's line, each kind drawn its own way; `right` starts the row's right side. */
 function Part({ part, right }: { part: Fact; right: true | undefined }) {
-  const value = ["mark", "model", "advisor", "effort"].includes(part.is);
+  const value = ["mark", "model", "effort"].includes(part.is);
   // A value is drawn as the channel's header draws its own.
   const look = {
     className: `pd-session-${part.is}${value ? " pd-fact-value" : ""}`,
@@ -106,9 +106,6 @@ export function sessionData(
   profile: BotProfile | undefined,
 ): SessionFacts | undefined {
   const line = sessionLine(thread.session, thread.costUsage, profile);
-  // The advisor the thread runs with, by the name of the bot's list; none when its newest settings name none.
-  const stored = thread.settings?.choice.advisor;
-  const advisor = stored && (profile?.models.find((m) => m.value === stored)?.name ?? stored);
   const { settings } = thread;
   const marked =
     settings !== undefined &&
@@ -116,9 +113,9 @@ export function sessionData(
       settings.runs !== undefined ||
       settings.choice.model !== DEFAULT_WORD ||
       settings.choice.effort !== DEFAULT_WORD);
-  if (line === undefined && advisor === undefined && !marked) return undefined;
-  const facts = sessionFacts(line, advisor, settings, !thread.settingsBehind, profile?.models);
-  // A line of an `advisor` part alone, with no advisor in the settings, has nothing left to draw.
+  if (line === undefined && !marked) return undefined;
+  const facts = sessionFacts(line, settings, !thread.settingsBehind, profile?.models);
+  // Settings that are behind the line can leave a thread with no line nothing to draw.
   return facts.parts.length > 0 ? facts : undefined;
 }
 
@@ -135,21 +132,18 @@ export function SessionData({
 }
 
 /**
- * What the desktop head moves off its row, behind an `ⓘ`: the advisor, the effort and the folder, each drawn when the session says it, and
+ * What the desktop head moves off its row, behind an `ⓘ`: the effort and the folder, each drawn when the session says it, and
  * no button with none. The list is the platform's popover.
  */
 function SessionDetails({
-  advisor,
   effort,
   folder,
 }: {
-  advisor: string | undefined;
   effort: string | undefined;
   folder: string | undefined;
 }) {
   const popover = usePopoverNames("details");
   const rows = [
-    { label: "Advisor", value: advisor },
     { label: "Effort", value: effort },
     { label: "Folder", value: folder },
   ].filter((row): row is { label: string; value: string } => row.value !== undefined);
@@ -348,7 +342,7 @@ export function ThreadHead({
     <StateTag store={store} sources={notes} channel={channel} thread={key} status={!onAgent} />
   );
   const facts = sessionData(thread, profile);
-  const { row, advisor, effort } = headFacts(facts);
+  const { row, effort } = headFacts(facts);
   const kept = (content: ReactNode) =>
     agent && <Activity mode={covered ? "hidden" : "visible"}>{content}</Activity>;
   return (
@@ -385,11 +379,7 @@ export function ThreadHead({
                 </Button>
               )}
               {notable && <NoteButton target={popover.id} anchor={popover.anchor} note={note} />}
-              <SessionDetails
-                advisor={advisor}
-                effort={effort}
-                folder={sessionFolder(thread.session)}
-              />
+              <SessionDetails effort={effort} folder={sessionFolder(thread.session)} />
             </span>
             {(views || gitView) && (
               <span className="pd-head-group">

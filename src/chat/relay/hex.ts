@@ -18,3 +18,9 @@ export const referenceOf = (id: string): Reference | undefined =>
 
 /** The id of a message: the sender's 64 hex digits and then the name's, as a thread's id holds its root. */
 export const idOf = (m: Reference): string => toHex(m.device) + toHex(m.name);
+
+/** The device that sent the message `id`, in hex (`ChatProvider.originOf`); `undefined` for text that is no id. */
+export const senderOf = (id: string): string | undefined => {
+  const message = referenceOf(id);
+  return message && toHex(message.device);
+};

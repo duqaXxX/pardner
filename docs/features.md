@@ -23,9 +23,9 @@ how a reply looks there is checked by hand.
 A feature that depends on what the agent can do is offered when the agent declares that
 capability (`Capabilities` in `src/agent/seam.ts`), and its section describes the Claude Code module,
 the one agent this release has. The functions concerned, by capability: `/bypass-permissions` (`permissionModes.bypass`),
-`/plan` (`permissionModes.plan`), `/goal` (`goals`), the advisor (`advisor`), the compaction line
-(`compaction`), scheduled jobs (`scheduledJobs`), `/fork` (`sessionForks`), `/rewind` (`fileRestore` and `conversationRewind`), `/next` (`nextPrompts`), the session's tag
-(`sessionTags`), its title (`sessionTitles`), `!<command>` (`shellCommands`),
+`/plan` (`permissionModes.plan`), `/goal` (`goals`), the compaction line
+(`compaction`), scheduled jobs (`scheduledJobs`), the hint of the next prompt (`nextPrompts`), the
+session's title (`sessionTitles`), `!<command>` (`shellCommands`),
 `/memory` and `/skills` (`loadedContext`), a session open in a terminal (`sessionHolders` and
 `foreignTurns`), `/resume` (`sessionListing`), the model of a thread's start and the model list read at the bot's start (`models`), the folder list's
 trust (`folderTrust`), the usage fields of the turn-end message (`usageLimits`), background tasks
@@ -41,11 +41,11 @@ Facts about a feature that neither `setup.md` nor `architecture.md` states, kept
 
 ## Pages
 
-- [Threads and sessions](features/threads-and-sessions.md): the owner check, how a thread opens and keeps its session (folder, defaults, hold, idle close and resume, effort, title, Chrome), the login, and what a restart or a failed save does (17 functions)
-- [Commands](features/commands.md): the words typed in a thread or a channel (`/bypass-permissions`, `/plan`, `/model`, `/stop`, `/goal`, `/status`, `/resume`, `/fork`, `/diff`, `/rewind`, `/next`, `/help`, `!<command>` and the rest), what each does, and the commands passed through to Claude Code (27 functions)
-- [Replies](features/replies.md): what a reply shows: its text as it grows, tool calls, their cards, the summary lines of finished steps and what a call's row opens, edits, approvals and questions, status marks and the turn-end message, compaction, refusals and API errors (20 functions)
+- [Threads and sessions](features/threads-and-sessions.md): the owner check, how a thread opens and keeps its session (folder, defaults, hold, idle close and resume, effort, title, Chrome), the login, and what a restart or a failed save does (18 functions)
+- [Commands](features/commands.md): the words typed in a thread or a channel (`/bypass-permissions`, `/plan`, `/model`, `/stop`, `/goal`, `/status`, `/resume`, `/help`, `!<command>` and the rest), what each does, and the commands passed through to Claude Code (22 functions)
+- [Replies](features/replies.md): what a reply shows: its text as it grows, tool calls, their cards, the summary lines of finished steps and what a call's row opens, edits, approvals and questions, status marks and the turn-end message, compaction, refusals and API errors (19 functions)
 - [Files, images and background work](features/files-images-and-background.md): files and images going into the agent and coming out of it, the suggested next prompt, background tasks and subagent messages, and scheduled runs (12 functions)
-- [Install, update and instances](features/install-and-instances.md): what the bot tells the app at its start (models, account, profile, folders), the install and the update, `pardner setup`, the service and the relay's commands, and instances (25 functions)
+- [Install, update and instances](features/install-and-instances.md): what the bot tells the app at its start (models, account, profile, folders), the install and the update, `pardner setup`, the service and the relay's commands, and instances (24 functions)
 - [The Electron app: several persons](features/desktop-persons.md): one app with several persons, each with their own relay: the menu of the person's row that adds, switches and removes them, and what a person not in use goes on doing (2 functions)
 - [The Electron app: the link](features/desktop-link.md): the Electron app's connection to the relay, with the light's values, the sentences of its faults and the restart of its process (3 functions)
 - [The Electron app: the sidebar and the window](features/desktop-sidebar.md): the Electron app's main window once paired: channels, sections, the connection light, the New channel and Rename forms, Channel Settings, the start cover, the other-key bar and the usage boxes (9 functions)
@@ -59,7 +59,7 @@ Facts about a feature that neither `setup.md` nor `architecture.md` states, kept
 - [The Electron app: the message search](features/desktop-search.md): the Electron app's search of the messages of every channel, one channel or one thread: the bar across the window with its field and `Find…`, the dropdown, the full list with its From and Date chips, the opening of a result at its message, `← Results`, and the thread panel's own search (2 functions)
 - [The Electron app: files](features/desktop-files.md): the Electron app's Files panel in the right column, the files ticked into a message, the viewer over the window and what opens it (4 functions)
 - [The Electron app: GitHub](features/desktop-github.md): the Electron app's GitHub view of a channel, beside its conversation, and its `Repositories` page of every channel, with a repository's pull requests, issues and commits, the titles of the threads that worked on them, the repositories in a folder's subfolders, the items ticked into a message, the issue, pull request and commit cards and the New issue window (8 functions)
-- [The Electron app: the composer](features/desktop-composer.md): the card under the conversation and the thread in the Electron app: the field and its keys, the bot list and the label, the bot's guess, the formatting row, files and pictures, the messages on their way and what stops a send, the session's settings and `Stop` (8 functions)
+- [The Electron app: the composer](features/desktop-composer.md): the card under the conversation and the thread in the Electron app: the field and its keys, the bot list and the label, the bot's guess, the formatting row, files and pictures, the messages on their way and what stops a send, the session's settings and `Stop`, the card that answers `/status` or `/help` for you alone (9 functions)
 - [The Electron app: requests](features/desktop-requests.md): the cards that answer a bot's request in the Electron app and its sessions board: what each type shows, where an answer stands, the keys of a focused card, the board's groups, rows and keys, and what is read (6 functions)
 - [The Electron app: settings](features/desktop-settings.md): the Electron app's Settings window with its seven panes (General, Profile, Devices, Relay, Bots, Notifications, About), the versions and the update of a bot and of the app itself, and the `Edit bot` form (9 functions)
 - [The Electron app: the system](features/desktop-system.md): the Electron app's menu bar item, the panel under it, the notifications of a request that waits, of work that has ended and of a thread's checks that have ended, the notification of a newer version, the application menu and the places of its windows (7 functions)

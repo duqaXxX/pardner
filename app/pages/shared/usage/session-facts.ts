@@ -19,7 +19,7 @@ import { SPACES } from "../text.ts";
 
 export type Fact =
   | {
-      readonly is: "plain" | "mark" | "model" | "tokens" | "advisor" | "effort";
+      readonly is: "plain" | "mark" | "model" | "tokens" | "effort";
       readonly text: string;
     }
   | {
@@ -65,7 +65,6 @@ function changes(part: string) {
 const EFFORT = "effort ";
 const ASIDES = ["⚡ ", "⏸ ", EFFORT];
 const MARKS = ["⚡ ", "⏸ "];
-const ADVISOR = "advisor ";
 
 /** The mark of `switches`, and for the default mode the name of the mode in force when the bot says one (#328), as the terminal's status bar words it. */
 function modeMark({ plan, bypass }: Switches, runs?: string): string | undefined {
@@ -75,7 +74,7 @@ function modeMark({ plan, bypass }: Switches, runs?: string): string | undefined
 }
 
 /**
- * What a choice says in the words and the order of the head: the mode mark, the model, the advisor and the effort. A channel's header and its
+ * What a choice says in the words and the order of the head: the mode mark, the model and the effort. A channel's header and its
  * cards say what new threads start with by it, so that a channel and a thread read the same.
  */
 export function choiceFacts(
@@ -87,26 +86,22 @@ export function choiceFacts(
   return [
     modeMark(defaultSwitches(choice)),
     choice.model === DEFAULT_WORD ? "Default" : named(choice.model),
-    choice.advisor === undefined ? undefined : `${ADVISOR}${named(choice.advisor)}`,
     `effort ${shownInProse(choice.effort)}`,
   ].filter((fact) => fact !== undefined);
 }
 
 /**
- * `line` by its parts, and the thread's `advisor` as a fact of its own. Each is marked as it is drawn (#298): the branch, which is monospace,
- * as code, the others as prose. The first part that is no mode mark, effort or `git` warning is the model: the turn-end message writes it right after the mark. The
- * advisor comes from the thread's `settings`, whichever message carries them, and is drawn after the model, where the turn-end message wrote it: an
- * `advisor` part of the line itself is dropped, so that it shows once, and none for a thread whose settings name none. The mode mark comes
- * from the `settings` instead while those are `current`, not older than the line: a plan mode can end with no turn-end message to
- * write a new line, and a session that cannot name its model writes a new line with no settings. The mode in force of a Default thread is in no
+ * `line` by its parts. Each is marked as it is drawn (#298): the branch, which is monospace,
+ * as code, the others as prose. The first part that is no mode mark, effort or `git` warning is the model: the turn-end message writes it right after the mark.
+ * The mode mark comes from the `settings` instead while those are `current`, not older than the line: a plan mode can end with no
+ * turn-end message to write a new line, and a session that cannot name its model writes a new line with no settings. The mode in force of a Default thread is in no
  * line, and its bot writes settings only when they change: it is drawn from older settings too, under a line with no mark of its own.
  * While the settings are `current` they also say the model and the effort, which replace the line's, or come after the mark when the line has
  * none: the model by the name in `models`, and by its value only where the line names none, since a line's name is better than a value. The order
- * is the one `choiceFacts` writes (mark, model, advisor, effort): a channel and a thread read the same.
+ * is the one `choiceFacts` writes (mark, model, effort): a channel and a thread read the same.
  */
 export function sessionFacts(
   line: string | undefined,
-  advisor?: string,
   settings?: ThreadSettings,
   current = false,
   models?: readonly ProfileModel[],
@@ -140,7 +135,6 @@ export function sessionFacts(
   }
   let named = false;
   for (const part of split) {
-    if (part.startsWith(ADVISOR)) continue;
     if (marking !== undefined && MARKS.some((m) => part.startsWith(m))) continue;
     const found = changes(part);
     if (found) {
@@ -189,16 +183,6 @@ export function sessionFacts(
     parts.splice(at, 0, { is: "effort", text: pinned.effort });
     written.splice(at, 0, pinned.effort);
   }
-  if (advisor !== undefined) {
-    const text = shownInProse(`${ADVISOR}${advisor}`);
-    const model = parts.findIndex((part) => part.is === "model");
-    const marks = written.findIndex(
-      (part) => part !== mark && !MARKS.some((m) => part.startsWith(m)),
-    );
-    const at = model >= 0 ? model + 1 : marks < 0 ? written.length : marks;
-    parts.splice(at, 0, { is: "advisor", text });
-    written.splice(at, 0, text);
-  }
   return factsOf(parts, written);
 }
 
@@ -213,22 +197,19 @@ export interface HeadFacts {
   /** Undefined when nothing is left for it. */
   readonly row: SessionFacts | undefined;
   /** The value alone, without the word that leads it on the line. */
-  readonly advisor: string | undefined;
   readonly effort: string | undefined;
 }
 
 /**
- * `facts` for the desktop head: the advisor and the effort leave the row for the session details, and the branch keeps its counts only
+ * `facts` for the desktop head: the effort leaves the row for the session details, and the branch keeps its counts only
  * when they are not zero; a part with no name and no count is no part.
  */
 export function headFacts(facts: SessionFacts | undefined): HeadFacts {
   const parts: Fact[] = [];
   const written: string[] = [];
-  let advisor: string | undefined;
   let effort: string | undefined;
   for (const [at, part] of (facts?.parts ?? []).entries()) {
-    if (part.is === "advisor") advisor = part.text.slice(ADVISOR.length);
-    else if (part.is === "effort") effort = part.text.slice(EFFORT.length);
+    if (part.is === "effort") effort = part.text.slice(EFFORT.length);
     else if (part.is === "branch" && !part.added && !part.removed) {
       if (part.name === "") continue;
       parts.push({ is: "branch", name: part.name });
@@ -238,7 +219,7 @@ export function headFacts(facts: SessionFacts | undefined): HeadFacts {
       written.push(facts?.written[at] ?? "");
     }
   }
-  return { row: parts.length > 0 ? factsOf(parts, written) : undefined, advisor, effort };
+  return { row: parts.length > 0 ? factsOf(parts, written) : undefined, effort };
 }
 
 /** The context or the tokens as the bot writes them: after the last of the two, its line has only the folder left. */

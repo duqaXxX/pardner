@@ -1,6 +1,6 @@
 /**
  * The set-up window of a bot in a channel (P6, unit U0): the window that sends `/bind` and what new
- * threads start with (`/model`, `/effort`, `/advisor`, `/plan`, `/bypass`), so it is bound to the channel
+ * threads start with (`/model`, `/effort`, `/plan`, `/bypass`), so it is bound to the channel
  * and bot it was opened with and may send those words and nothing else; the steps it sends (`setup:step`); and who may open
  * it. Each refusal has its own case, here against the contract and the router; the one form window of
  * the main process is `form-window.window.ts`'s.
@@ -81,9 +81,6 @@ test("a set-up's window sends each of its words, to its bot in its channel", () 
     `/model ${"m".repeat(128)}`,
     "/effort high",
     `/effort ${"e".repeat(64)}`,
-    "/advisor opus",
-    "/advisor off",
-    `/advisor ${"a".repeat(128)}`,
     "/plan on",
     "/plan off",
     "/bypass on",
@@ -98,8 +95,6 @@ test("every word the set-up's pickers write is one its window may send", () => {
   const words = [
     SessionWord.model("opus"),
     SessionWord.effort("high"),
-    SessionWord.advisor("opus"),
-    SessionWord.advisor(undefined),
     ...[true, false].flatMap((on) => [SessionWord.plan(on), SessionWord.bypass(on)]),
   ];
   for (const text of words) assert.equal(may(message(text)), true, text);
@@ -126,16 +121,15 @@ test("a set-up's window is refused every other word", () => {
     "/model ",
     "/effort",
     "/effort ",
-    "/advisor",
-    "/advisor ",
-    "/advisor  off",
-    "/advisor opus\n/bypass on",
-    "/advisor opus\r!ls",
-    "/advisor opus\u2028/bypass on",
-    "/advisor opus\u0085!ls",
-    "/advisor \u0085opus",
-    "/advisor \0opus",
-    `/advisor ${"a".repeat(129)}`,
+    "/model  opus",
+    "/model opus\n/bypass on",
+    "/model opus\r!ls",
+    "/model opus\u2028/bypass on",
+    "/model opus\u0085!ls",
+    "/model \u0085opus",
+    "/model \0opus",
+    `/model ${"a".repeat(129)}`,
+    "/advisor opus",
     "/plan",
     "/bypass",
     "/bypass ON",

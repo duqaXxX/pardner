@@ -205,7 +205,7 @@ test(
   LIMIT,
   async (t) => {
     const agent = new WithFolderTrust();
-    const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: 100_000 });
+    const world = await MessagesWorld.make(t, { agent, files: true, fileLimit: 100_000 });
     const work = join(world.folder, "work");
     await mkdir(work);
     world.state.bind(world.channel, work);

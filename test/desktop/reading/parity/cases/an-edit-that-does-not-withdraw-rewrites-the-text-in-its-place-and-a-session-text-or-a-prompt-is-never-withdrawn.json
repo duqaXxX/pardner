@@ -77,7 +77,7 @@
           "blobs": [],
           "again": false,
           "files": [],
-          "text": "{\"say\":\"footer\",\"markdown\":\"3s\"}"
+          "text": "{\"say\":\"turn-end\",\"markdown\":\"3s\"}"
         }
       ]
     },

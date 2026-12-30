@@ -8,15 +8,24 @@
  */
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import type { Options, SettingSource } from "@anthropic-ai/claude-agent-sdk";
 import { resolveSettings as sdkResolveSettings } from "@anthropic-ai/claude-agent-sdk";
 import { getLogger } from "../../log.ts";
 import { shellQuote } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import type { ShellVariables } from "../seam.ts";
-import type { ResolveSettings, SettingsSource } from "./advisor.ts";
 
 const logger = getLogger("pardner.agent.claude");
+
+/** The SDK's `resolveSettings` as this module calls it: a test passes a fake. */
+export type ResolveSettings = (options: {
+  cwd: string;
+  settingSources: SettingSource[];
+}) => Promise<{
+  effective: { env?: Record<string, string> };
+  /** Each settings file apart, lowest first, the machine's managed one named. */
+  sources?: readonly { source: string; settings: { env?: Record<string, string> } }[];
+}>;
 
 /** The keys of the session's overlay that mark its shell commands. */
 export type ShellSettings = Pick<
@@ -38,7 +47,7 @@ const UNSEEN = "a thread's commits will not be seen";
  */
 export async function shellSettings(
   folder: string,
-  sources: readonly SettingsSource[],
+  sources: readonly SettingSource[],
   variables: ShellVariables,
   env: Readonly<Record<string, string | undefined>>,
   resolveSettings: ResolveSettings = sdkResolveSettings,

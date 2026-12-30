@@ -31,11 +31,8 @@ interface Tail {
   newest: number;
 }
 
-/**
- * The `say` words of a text the app draws as a row of its own; a text with none is drawn too.
- * `footer` is the word an older bot wrote for the turn-end message: another sender's may carry it.
- */
-const DRAWN = new Set(["say", "tell", "notice", "file", "run", "footer", "turn-end"]);
+/** The `say` words of a text the app draws as a row of its own; a text with none is drawn too. */
+const DRAWN = new Set(["say", "tell", "notice", "file", "run", "turn-end"]);
 
 const at = (ref: ThreadRef) => `${ref.channel}/${ref.thread}`;
 

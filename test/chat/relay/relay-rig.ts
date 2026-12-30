@@ -4,7 +4,7 @@ import type { BlobFiles } from "../../../src/chat/relay/blob-files.ts";
 import { BotStateWriters } from "../../../src/chat/relay/bot-state.ts";
 import { CardFile } from "../../../src/chat/relay/card.ts";
 import { type Clock, Connection } from "../../../src/chat/relay/connection.ts";
-import { idOf, referenceOf } from "../../../src/chat/relay/hex.ts";
+import { idOf, referenceOf, senderOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import { relayOrder } from "../../../src/chat/relay/order.ts";
 import { Outbox } from "../../../src/chat/relay/outbox.ts";
@@ -344,7 +344,7 @@ export function botOn(
     taken?: boolean;
     /** What the fake core does with an answer before it says whether it took it. */
     answered?: () => Promise<void>;
-    /** What the fake core does when told to stop a thread. */
+    /** What a thread's stop takes in the fake core, when a removal reaches it. */
     stopped?: () => Promise<void>;
     /** The fake core's `message` rejects after it took the prompt, as a `Cancelled` of a stop does. */
     rejects?: boolean;
@@ -485,10 +485,11 @@ export function botOn(
       await over.answered?.();
       return over.taken ?? true;
     },
-    stop: async () => {
-      await over.stopped?.();
-      return false;
-    },
+    // Every thread a removed device wrote in, as if its work were still in the agent.
+    removed: (origins: ReadonlySet<string>) =>
+      messages
+        .filter((m) => origins.has(senderOf(m.id as string) ?? ""))
+        .map((m) => ({ ref: m.ref, closes: true, done: Promise.resolve(over.stopped?.()) })),
   };
   inbound.start(target as unknown as ChatInbound);
   const until = async (done: () => boolean | Promise<boolean>) => {

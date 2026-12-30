@@ -26,7 +26,7 @@ export interface CallFold {
 }
 
 /**
- * Whether `line` is a step of a stretch: closed, with words to be counted by (every finished call of a newer bot has them, and the
+ * Whether `line` is a step of a stretch: closed, with words to be counted by (every finished call has them, and the
  * daemon's own notices). Any other keeps a row of its own. A step's images and failed hooks stand under it while the fold is open.
  */
 const folds = ({ fields }: WorkLine): boolean =>

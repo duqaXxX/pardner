@@ -803,46 +803,6 @@ test(
 );
 
 test(
-  "a state carries the channel's advisor in its defaults when there is one, and none when it does not read (#420)",
-  DARWIN,
-  async () => {
-    const r = await rig({ space: true });
-    const other = await r.open(8);
-    const { o, source } = fakeSource();
-    const b = botOn(r, { botState: true });
-    try {
-      o.channels.set(hex(r.talk.channel), {
-        ...STATE,
-        defaults: { ...STATE.defaults, advisor: "opus" },
-      });
-      o.channels.set(hex(other.channel), {
-        ...STATE,
-        defaults: { ...STATE.defaults, advisor: "a".repeat(129) },
-      });
-      b.botState?.source(source);
-      b.connection.start();
-      await b.until(
-        async () => (await states(r)).length === 1 && (await states(r, other.channel)).length === 1,
-      );
-      assert.deepEqual(stateBody((await states(r))[0]).defaults, {
-        model: "default",
-        effort: "default",
-        mode: "normal",
-        advisor: "opus",
-      });
-      assert.deepEqual(
-        stateBody((await states(r, other.channel))[0]).defaults,
-        { model: "default", effort: "default", mode: "normal" },
-        "an advisor that does not read is left out: off",
-      );
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test(
   "a state writes defaults that plan with bypass after it as the mode bypass with plan, which an older reader shows as bypass",
   DARWIN,
   async () => {
@@ -853,7 +813,7 @@ test(
     try {
       o.channels.set(hex(r.talk.channel), {
         ...STATE,
-        defaults: { ...STATE.defaults, mode: "plan", bypass: true, advisor: "opus" },
+        defaults: { ...STATE.defaults, mode: "plan", bypass: true },
       });
       o.channels.set(hex(other.channel), {
         ...STATE,
@@ -869,7 +829,6 @@ test(
         effort: "default",
         mode: "bypass",
         plan: true,
-        advisor: "opus",
       });
       assert.deepEqual(stateBody((await states(r, other.channel))[0]).defaults, {
         model: "default",

@@ -51,15 +51,6 @@ export type OwnerRequest =
       readonly command?: string;
     };
 
-/**
- * What a bot from before it named the subject leaves to its reader: the two inputs read then. Only for a request with no `subject`
- * field; any newer bot writes one, null when it names none.
- */
-const OLDER = [
-  { key: "command", is: "command", quiet: ["description", "timeout"] },
-  { key: "file_path", is: "file", quiet: ["offset", "limit"] },
-] as const;
-
 /** The `subject` field as written; nothing for a null or for any other shape, which names no input. */
 function readSubject(value: unknown): ToolSubject | undefined {
   if (!isRecord(value)) return undefined;
@@ -71,7 +62,6 @@ function readSubject(value: unknown): ToolSubject | undefined {
 
 /** The input a permission shows: the one the bot named, when the input holds it as text. */
 function shownSubject(field: unknown, input: Record<string, unknown>): ToolSubject | null {
-  if (field === undefined) return subjectOf(OLDER, input);
   const named = readSubject(field);
   return named ? subjectOf([named], input) : null;
 }

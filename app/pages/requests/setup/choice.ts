@@ -7,7 +7,6 @@ import { activeBot } from "../../shared/presence.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { botName, shownBot } from "../../shared/reading/naming.ts";
 import {
-  advisorOptions,
   defaultSwitches,
   effortOptions,
   modeHelp,
@@ -39,8 +38,6 @@ export interface PickersView {
   readonly models: readonly Option[];
   /** None for a model that takes no level. */
   readonly efforts: readonly Option[] | undefined;
-  /** Off, then the bot's models without its default entry. */
-  readonly advisors: readonly Option[];
   /** Why the values cannot be changed; also the pickers' tooltip. */
   readonly pickersOff: string | undefined;
   readonly modeHelp: string;
@@ -60,21 +57,18 @@ export function pickersView(
     switches,
     models: modelOptions(models, choice.model),
     efforts: effortOptions(models, choice.model, choice.effort),
-    advisors: advisorOptions(models, choice.advisor),
     pickersOff,
     modeHelp: modeHelp(switches),
     planNote: switches.plan && pickersOff === undefined ? PLAN_NOTE : undefined,
   };
 }
 
-/** `choice` after a pick: a new model settles the effort, an advisor turned off is no key. */
+/** `choice` after a pick: a new model settles the effort. */
 export function chosen(
   models: readonly ProfileModel[],
   choice: SessionChoice,
   change: Partial<SessionChoice>,
 ): SessionChoice {
-  // An advisor turned off is no key: the choice is sent as the channel's defaults are written.
-  const { advisor, ...rest } = { ...choice, ...change };
-  const next = advisor === undefined ? rest : { ...rest, advisor };
+  const next = { ...choice, ...change };
   return change.model === undefined ? next : settleChoice(models, next);
 }

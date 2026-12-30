@@ -34,7 +34,6 @@ import {
   PlainStore,
   plainAgent,
 } from "../support/plain-agent.ts";
-import { repositoryAt } from "../support/repositories.ts";
 import { heldByARunningDaemon, realWorkDone, SettledClock } from "../support/settle.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { FakeMachine } from "../support/updates.ts";
@@ -61,7 +60,6 @@ const START_TIME = 1_780_000_000;
 /** The members of the plain agent and of its sessions that a capability it lacks stands for. */
 const NOT_DECLARED = new Set([
   "usageLimits",
-  "tagSession",
   "sessionTitle",
   "folderTrusted",
   "trustedRepository",
@@ -133,16 +131,6 @@ export interface WorldOptions {
   readonly identities?: readonly string[];
   /** The plain agent reads the owner's shell commands (`shellCommands`). */
   readonly shell?: boolean;
-  /**
-   * The channel's folder is a git repository the agent trusts (`trusted` says whether it still
-   * does), and the chat posts lists in a thread and shares files into it.
-   */
-  readonly diff?: { trusted: boolean };
-  /**
-   * The agent keeps the prompts and file checkpoints of its sessions and cuts a conversation, and
-   * the chat posts lists in a thread and folds a message into its title.
-   */
-  readonly rewind?: boolean;
   /** The chat's reply writes lag by this many turns of the event loop (`MemoryChatOptions.writeDelay`). */
   readonly writeDelay?: number;
   /** More lines of the `.env`, after the selection and the allowed root. */
@@ -225,21 +213,10 @@ export class World {
       store: this.store,
       turns: this.turns,
       ...(options.shell === true && { shell: {} }),
-      ...(options.rewind === true && {
-        rewind: { files: true as const, conversation: true as const },
-      }),
-      ...(options.diff !== undefined && {
-        trust: {
-          repository: repositoryAt,
-          trusted: () => options.diff?.trusted === true,
-        },
-      }),
     });
     this.chat = memoryChat({
       ...(options.writeDelay === undefined ? {} : { writeDelay: options.writeDelay }),
       ...(options.identities === undefined ? {} : { identities: options.identities }),
-      ...(options.diff !== undefined && { lists: true, files: true }),
-      ...(options.rewind === true && { lists: true, folds: true }),
     });
     this.identityKeys = (options.identities ?? [MEMORY_IDENTITY]).length;
     this.channel = this.chat.openChannel("work");
@@ -252,16 +229,7 @@ export class World {
     if (effort !== null)
       state.setDefaults(this.channel, { model: "default", effort, mode: "normal" });
 
-    // An agent with a record of trust declares the two members that read it.
-    const absent = new Set(
-      [...NOT_DECLARED].filter(
-        (name) =>
-          !(
-            options.diff !== undefined &&
-            (name.startsWith("trusted") || name === "folderTrusted")
-          ) && !(options.rewind === true && (name === "prompts" || name === "restoreFiles")),
-      ),
-    );
+    const absent = new Set(NOT_DECLARED);
     const agent: AgentEntry = {
       required: [],
       optional: [],
