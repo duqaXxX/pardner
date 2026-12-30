@@ -23,14 +23,17 @@
 import type { ChatProvider } from "../../src/chat/seam.ts";
 import type { ChatContext, ChatEntry } from "../../src/core/port.ts";
 import { MemoryProvider, type Recorded } from "./memory-chat/provider.ts";
-import { OWNER, Room } from "./memory-chat/room.ts";
+import { OWNER, type RecordedCall, Room } from "./memory-chat/room.ts";
+
+/** The ends of work the core told the chat (`workEnded`), in order. */
+export const workEnds = (chat: { calls(call: string): readonly RecordedCall[] }) =>
+  chat.calls("workEnded");
 
 export type {
   Holdable,
   OpenList,
   OpenRequest,
   OpenSuggestion,
-  OpenThreadList,
   Person,
   RecordedCall,
   Refusable,
@@ -48,28 +51,10 @@ export interface MemoryChatOptions {
   readonly identities?: readonly string[];
   /** The provider declares `commandSuggestions` and shows a suggestion as a message. */
   readonly suggestions?: boolean;
-  /** The provider declares `threadLists` and posts a list in a thread as a message with rows. */
-  readonly lists?: boolean;
   /** The provider declares `fileUpload` and keeps the files shared into a thread (`Room.shared`). */
   readonly files?: boolean;
-  /**
-   * The thread chat has `fold` and its replies `posted`: a rewind folds a message into its title,
-   * and the message keeps its text behind it (`ShownMessage.inside`).
-   */
-  readonly folds?: boolean;
-  /** The provider declares `threadTags` and keeps each thread's tag (`Room.marks`). */
-  readonly tags?: boolean;
-  /** The provider declares `threadPins` and keeps whether each thread is pinned (`Room.marks`). */
-  readonly pins?: boolean;
   /** False: the thread chat has no `showRunning`, as one that draws no list of what still runs. */
   readonly running?: boolean;
-  /**
-   * With `lists`: the provider can draw a diff in a list's own message (`ThreadChat.fitsList`) up
-   * to this many characters of it; absent, it has no `fitsList` and a diff is shared as a file.
-   */
-  readonly fits?: number;
-  /** With `files`: the thread chat has no `unshare` (`false`). */
-  readonly unshare?: boolean;
   /** With `files`: the thread chat has no `share`, though the provider declares `fileUpload` (`false`). */
   readonly share?: boolean;
   /** With `files`: the most bytes the provider takes as one shared file (1 MiB when absent). */
@@ -85,8 +70,7 @@ export interface MemoryChatOptions {
   readonly acknowledgement?: boolean;
   readonly activityLine?: boolean;
   readonly activityRefused?: boolean;
-  /** `threadOpen` and `loopCard` are declared unless false: the relay declares neither. */
-  readonly threadOpen?: boolean;
+  /** `loopCard` is declared unless false: the relay does not. */
   readonly loopCard?: boolean;
   /**
    * The provider declares `scheduledRunLine`, which writes a line of its own, or `nextPromptHint`,
@@ -143,11 +127,8 @@ export class MemoryChat extends Room implements ChatEntry {
   readonly words = { names: [], literals: [], patterns: [] };
   readonly #identities: readonly string[];
   readonly #suggests: boolean;
-  readonly #lists: boolean;
   readonly #files: boolean;
   readonly #fileLimit: number | undefined;
-  readonly #folds: boolean;
-  readonly #fits: number | undefined;
   readonly #recorded: Recorded;
   #built: MemoryProvider | null = null;
 
@@ -157,20 +138,14 @@ export class MemoryChat extends Room implements ChatEntry {
     suggests = false,
     threadIds: "own" | "opening" = "own",
     edits = true,
-    lists = false,
     files = false,
     fileLimit?: number,
-    folds = false,
-    fits?: number,
     recorded: Recorded = {},
   ) {
     super(owner, threadIds, edits);
     this.#recorded = recorded;
-    this.#fits = fits;
-    this.#folds = folds;
     this.#identities = identities;
     this.#suggests = suggests;
-    this.#lists = lists;
     this.#files = files;
     this.#fileLimit = fileLimit;
   }
@@ -192,11 +167,8 @@ export class MemoryChat extends Room implements ChatEntry {
       this,
       this.#identities,
       this.#suggests,
-      this.#lists,
       this.#files,
       this.#fileLimit,
-      this.#folds,
-      this.#fits,
       this.#recorded,
     );
     return this.#built;
@@ -211,18 +183,14 @@ export function memoryChat(options: MemoryChatOptions = {}): MemoryChat {
     options.suggestions ?? false,
     options.threadIds ?? "own",
     options.edits ?? true,
-    options.lists ?? false,
     options.files ?? false,
     options.fileLimit,
-    options.folds ?? false,
-    options.fits,
     {
       nativeStreaming: options.nativeStreaming,
       rootStatus: options.rootStatus,
       acknowledgement: options.acknowledgement,
       activityLine: options.activityLine,
       activityRefused: options.activityRefused,
-      threadOpen: options.threadOpen,
       loopCard: options.loopCard,
       scheduledRunLine: options.scheduledRunLine,
       nextPromptHint: options.nextPromptHint,
@@ -234,11 +202,8 @@ export function memoryChat(options: MemoryChatOptions = {}): MemoryChat {
       botState: options.botState,
       resumes: options.resumes,
       running: options.running,
-      tags: options.tags,
-      pins: options.pins,
     },
   );
-  chat.noUnshare = options.unshare === false;
   chat.noShare = options.share === false;
   chat.writeDelay = options.writeDelay ?? 0;
   chat.relayRows = options.relayRows === true;

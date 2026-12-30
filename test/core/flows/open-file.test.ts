@@ -27,7 +27,7 @@ async function opening(t: Parameters<typeof MessagesWorld.make>[0], marked = fal
     asked.push(`${folder} ${session} ${path}`);
     return path === "";
   };
-  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: LIMIT, marked });
+  const world = await MessagesWorld.make(t, { agent, files: true, fileLimit: LIMIT, marked });
   const ref = await world.opened();
   const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-elsewhere-")));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
@@ -129,7 +129,7 @@ test("the click is answered from state.json after a restart, with no session liv
   writeFileSync(join(first.world.folder, "a.txt"), "after");
   const again = await MessagesWorld.make(t, {
     agent: first.agent,
-    diff: true,
+    files: true,
     fileLimit: LIMIT,
     restartOf: first.world,
   });

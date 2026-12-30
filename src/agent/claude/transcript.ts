@@ -8,8 +8,8 @@
  * #336). The SDK's `sessionStore` receives the same entries, and the SDK refuses it beside
  * `enableFileCheckpointing` ("file history backup blobs are written directly to local disk and
  * are not mirrored", code.claude.com/docs/en/agent-sdk/session-storage, read 2026-10-29), which
- * `/rewind` needs. The store is a mirror of this file, which "the subprocess always writes ... to
- * local disk first", so the file is read instead.
+ * the sessions are started with. The store is a mirror of this file, which "the subprocess
+ * always writes ... to local disk first", so the file is read instead.
  *
  * Claude Code writes the transcript through a queue it drains every 100 ms, and drains it before
  * it yields a turn's `result` when `CLAUDE_CODE_EAGER_FLUSH` is set (its own source, 2.1.312),

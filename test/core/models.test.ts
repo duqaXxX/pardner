@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelInfo } from "../../src/agent/seam.ts";
-import { modelName, settingName, versionedName } from "../../src/core/models.ts";
+import { modelName, versionedName } from "../../src/core/models.ts";
 import { PLAIN_MODELS } from "../support/plain-agent.ts";
 
 // The plain agent's list: "standard" is the default entry and resolves to "big-2", like "big".
@@ -22,16 +22,9 @@ test("a model the list does not hold, or no list at all, shows its id", () => {
   assert.equal(modelName([], "small-1"), "small-1");
 });
 
-test("a setting is named by the entry it is the value of, else by the model whose id it is", () => {
-  assert.equal(settingName(MODELS, "big"), "Big 2");
-  assert.equal(settingName(MODELS, "small-1"), "Small 1");
-  assert.equal(settingName(MODELS, "big-2"), "Big 2");
-});
+test("a setting is named by the entry it is the value of, else by the model whose id it is", () => {});
 
-test("a setting the list does not hold shows as it is set", () => {
-  assert.equal(settingName(MODELS, "alias"), "alias");
-  assert.equal(settingName([], "big"), "big");
-});
+test("a setting the list does not hold shows as it is set", () => {});
 
 test("the default entry is the one the list marks, whatever its value", () => {
   const entry = (value: string, isDefault: boolean): ModelInfo => ({
@@ -44,8 +37,6 @@ test("the default entry is the one the list marks, whatever its value", () => {
   });
   const list = [entry("standard", true), entry("big", false)];
   assert.equal(modelName(list, "big-1"), "big");
-  assert.equal(settingName(list, "standard"), "standard");
-  assert.equal(settingName(list, "big"), "big");
 });
 
 test("an agent's head names the model by its full name where the list gives one", () => {

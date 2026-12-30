@@ -19,7 +19,6 @@ import { KindIcon } from "./kind-icon.tsx";
 import {
   backgroundWords,
   bodyRow,
-  callCount,
   callKey,
   canOpen,
   type HookRow,
@@ -150,7 +149,6 @@ function CallHead({
   const words = rowWords(fields, form);
   const now = useNow(state.is === "running" && state.since !== undefined ? 1000 : undefined);
   const stands = lineStateWords(line, state, now);
-  const calls = callCount(fields);
   const background = backgroundWords(line);
   const spinner = spins && state.is === "running";
   const title = (
@@ -169,12 +167,11 @@ function CallHead({
   const stood = (
     <>
       {stands && <Standing {...stands} />}
-      {calls !== undefined && <span className="pd-call-count">{calls}</span>}
       {background !== undefined && <Background words={background} />}
       {spinner && <span className="pd-spinner" role="img" aria-label="Running" />}
     </>
   );
-  const bare = !stands && calls === undefined && background === undefined && !spinner;
+  const bare = !stands && background === undefined && !spinner;
   /** With no words either, nothing follows the title: an empty part would still take a gap of its own. */
   const silent = words === undefined && bare;
   const mark = <Mark mark={lineMark(fields)} kind={fields.kind} />;

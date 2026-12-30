@@ -1,11 +1,14 @@
 /**
- * `ChatInbound.stop(ref, { quiet, close })` (a removed device's authority, design 2026-12-22, M3):
- * `quiet` leaves the core's "nothing to stop" and stopped lines unwritten, so that the provider says
+ * The core's stop with `{ quiet, close }`, which `removed` runs on a session it stops whole (design 2026-12-22,
+ * M3): `quiet` leaves the core's "nothing to stop" and stopped lines unwritten, so that the chat says
  * why; `close` ends the agent's process in every path and keeps the thread, so that a scheduled job
  * of the stopped work cannot fire and the next message resumes the session.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { InFlight } from "../../../src/core/flows/in-flight.ts";
+import { Talk } from "../../../src/core/flows/talk.ts";
+import { inboundStop } from "../../../src/core/flows/words.ts";
 import * as texts from "../../../src/core/texts.ts";
 import {
   hold,
@@ -27,6 +30,10 @@ class Background extends PlainAgent {
   };
 }
 
+/** The flow behind `ChatInbound.stop`, which also takes the options the seam does not name. */
+const stopOf = (world: MessagesWorld) =>
+  inboundStop(world.deps, new Talk(world.deps), new InFlight());
+
 async function until(what: string, check: () => boolean): Promise<void> {
   for (let round = 0; round < 200 && !check(); round += 1) await settledTurn();
   assert.ok(check(), what);
@@ -44,7 +51,7 @@ test(
     (world.agent as PlainAgent).next(hold());
     await world.says("a long job", ref.thread);
     await world.settle();
-    assert.equal(await world.inbound.stop(ref, { quiet: true }), true);
+    assert.equal(await stopOf(world)(ref, { quiet: true }), true);
     assert.ok(!world.shown(ref).includes(texts.STOPPED_THREAD), "no stopped line of the core");
   },
 );
@@ -55,9 +62,9 @@ test("without the option the stop still says it, as before", LIMIT, async (t) =>
   (world.agent as PlainAgent).next(hold());
   await world.says("a long job", ref.thread);
   await world.settle();
-  assert.equal(await world.inbound.stop(ref), true);
+  assert.equal(await stopOf(world)(ref), true);
   assert.equal(world.shown(ref).at(-1), texts.STOPPED_THREAD);
-  assert.equal(await world.inbound.stop(ref, {}), false);
+  assert.equal(await stopOf(world)(ref, {}), false);
   assert.equal(nothingToStop(world.shown(ref)), 1);
 });
 
@@ -67,13 +74,13 @@ test(
   async (t) => {
     const world = await MessagesWorld.make(t);
     const ref = await world.opened();
-    assert.equal(await world.inbound.stop(ref, { quiet: true }), false);
+    assert.equal(await stopOf(world)(ref, { quiet: true }), false);
     assert.equal(nothingToStop(world.shown(ref)), 0, "a session with nothing running");
     world.state.removeThread(ref.channel, ref.thread); // the thread is shown, and the core keeps no session of it
     const before = nothingToStop(world.shown(ref));
-    assert.equal(await world.inbound.stop(ref, { quiet: true }), false);
+    assert.equal(await stopOf(world)(ref, { quiet: true }), false);
     assert.equal(nothingToStop(world.shown(ref)), before, "no session at all");
-    assert.equal(await world.inbound.stop(ref), false);
+    assert.equal(await stopOf(world)(ref), false);
     assert.equal(nothingToStop(world.shown(ref)), before + 1, "while the plain stop says it");
   },
 );
@@ -90,7 +97,7 @@ test(
     await world.settle();
     const id = world.state.thread(ref.channel, ref.thread)?.sessionId ?? null;
     assert.notEqual(id, null);
-    assert.equal(await world.inbound.stop(ref, { quiet: true, close: true }), true);
+    assert.equal(await stopOf(world)(ref, { quiet: true, close: true }), true);
     assert.equal(agent.sessions[0]?.closed, true, "the process is closed");
     assert.equal(
       world.state.thread(ref.channel, ref.thread)?.sessionId ?? null,
@@ -114,7 +121,7 @@ test(
     const world = await MessagesWorld.make(t, { agent });
     const ref = await world.opened();
     agent.next(
-      scheduledJobs([{ schedule: "*/10 * * * *", recurring: true, prompt: "deploy" }]),
+      scheduledJobs([{ id: "job-1", schedule: "*/10 * * * *", recurring: true, prompt: "deploy" }]),
       say("Scheduled."),
     );
     await world.says("/loop 10m deploy", ref.thread);
@@ -122,7 +129,7 @@ test(
     const session = world.sessions.get(ref.channel, ref.thread);
     assert.equal(session?.scheduledJobs.length, 1, "the job is believed");
     assert.equal(
-      await world.inbound.stop(ref, { quiet: true, close: true }),
+      await stopOf(world)(ref, { quiet: true, close: true }),
       false,
       "nothing was running",
     );
@@ -145,7 +152,7 @@ test(
     agent.next(hold());
     await world.says("a long job", ref.thread);
     await world.settle();
-    assert.equal(await world.inbound.stop(ref, { close: true }), true);
+    assert.equal(await stopOf(world)(ref, { close: true }), true);
     assert.equal(world.shown(ref).at(-1), texts.STOPPED_THREAD);
     assert.equal(agent.sessions[0]?.closed, true);
   },
@@ -166,7 +173,7 @@ test(
     session.stop = async () => {
       throw new Error("boom");
     };
-    assert.equal(await world.inbound.stop(ref, { quiet: true, close: true }), true);
+    assert.equal(await stopOf(world)(ref, { quiet: true, close: true }), true);
     assert.equal(agent.sessions[0]?.closed, true, "closed although the stop threw");
   },
 );
@@ -198,7 +205,7 @@ test(
     await settledTurn();
     agent.sessions[0]?.release();
     await until("the turn ended", () => !session.busy);
-    assert.equal(await world.inbound.stop(ref, { quiet: true, close: true }), true);
+    assert.equal(await stopOf(world)(ref, { quiet: true, close: true }), true);
     assert.equal(agent.sessions[0]?.closed, true, "the process that ran the task is closed");
   },
 );
@@ -208,6 +215,6 @@ test("a thread being deleted is neither stopped nor closed", LIMIT, async (t) =>
   const world = await MessagesWorld.make(t, { agent });
   const ref = await world.opened();
   assert.equal(world.sessions.holdDeleted(ref.channel, ref.thread), true);
-  assert.equal(await world.inbound.stop(ref, { quiet: true, close: true }), false);
+  assert.equal(await stopOf(world)(ref, { quiet: true, close: true }), false);
   assert.equal(agent.sessions[0]?.closed, false);
 });

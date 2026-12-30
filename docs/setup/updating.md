@@ -375,8 +375,9 @@ ask to pair again, or put its settings back to their defaults. Do not press `Pai
 version again. Settings the older app saved over do not come back with it.
 
 The bot's store changed after 0.23.0: `store.json` in the instance's directory is of version 2, with three files beside it
-([Reference](reference.md#the-config-directory-and-statejson)). A newer bot turns a store of 0.23.0 into the new one at
-its first start and loses nothing.
+([Reference](reference.md#the-config-directory-and-statejson)). A newer bot does not read a store of 0.23.0 either: its
+start stops with `<path>/store.json does not parse: ...`, so remove `store.json` before it starts. That loses what the next
+paragraph lists for going back to an older bot.
 
 A bot of 0.23.0 or older does not read the new store. Its start stops with
 `<path>/store.json does not parse: remove it, or move the instance's .env away, then run setup again`. To go back, stop the
@@ -387,7 +388,7 @@ relay that the run was cut, also when it had answered. The answers stay, but the
 "Interrupted": under the answer to a word, and on its session in the sessions board. That start is also slow when there are
 many prompts: more than a minute with 2,500, measured on 2026-12-25 on the newer bot, which does the same without its store
 (issue #739). If the bot had stopped because of a fault of the relay, or because the relay had been put back from a copy, it has lost that too and
-connects again. When you update again, the newer bot has its own decisions back from `store-decided`.
+connects again. When you update again, remove `store.json` first: the newer bot has its own decisions back from `store-decided`.
 
 A start that logs `holds <n> records of the <m> stored in it` found one of the three files shorter than it was, for example
 after a copy that did not finish. The bot goes on with what is there. It reads the missing ids from the relay again, and

@@ -1,7 +1,7 @@
 /**
  * `/unbind` (issue #118): the channel's folder is removed and nothing else; a new session waits for
  * `/bind`, a thread keeps working in its own folder, and the words that read the channel's folder
- * (`/status`, `/resume`, `/fork`, the old-folder notice) say what a channel with none holds.
+ * (`/status`, `/resume`, the old-folder notice) say what a channel with none holds.
  */
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -141,20 +141,6 @@ test("/resume in a channel with no folder gets the UNBOUND notice", LIMIT, async
   const notice = fill(texts.UNBOUND_ANY, { root: world.folder });
   assert.equal(world.inChannel().filter((line) => line === notice).length, 2);
 });
-
-test(
-  "/fork after /unbind is refused as a fork into a folder the channel no longer has",
-  LIMIT,
-  async (t) => {
-    const world = await MessagesWorld.make(t);
-    const origin = await world.opened("the first task");
-    await world.says("/unbind");
-    await world.says("/fork look into it", origin.thread);
-    await world.settle();
-    assert.ok(world.shown(origin).includes(texts.FORK_OLD_FOLDER), world.shown(origin).join("\n"));
-    assert.equal(world.state.threads().length, 1, "no copy's thread");
-  },
-);
 
 test("/help lists /unbind", LIMIT, async (t) => {
   const world = await MessagesWorld.make(t);

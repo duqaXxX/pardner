@@ -58,10 +58,6 @@ const FILE_SUFFIXES = new Set([
   "lock",
   "sock",
 ]);
-// Dotted names that start like a module or a class of ours and belong to a library or to the
-// daemon's own files: `files/read.ts` exports `files.read.readOpenable`, while `files` is also the
-// protocol package's module of file blobs.
-const NOT_OURS = new Set(["files.read.readOpenable"]);
 // A label of the decision log, which no file in this repository defines.
 const DECISION_LABEL = /\bD\d{1,2}\b/;
 
@@ -484,7 +480,7 @@ function ownersOfSource(): Owners {
 function unresolved(span: string): boolean {
   const parts = span.split(".");
   const [first = "", second = "", third] = parts;
-  if (FILE_SUFFIXES.has(parts.at(-1) ?? "") || NOT_OURS.has(span)) return false;
+  if (FILE_SUFFIXES.has(parts.at(-1) ?? "")) return false;
   const { modules, classes } = ownersOfSource();
   const exported = modules.get(first);
   const members = classes.get(first);

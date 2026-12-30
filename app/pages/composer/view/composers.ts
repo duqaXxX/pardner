@@ -11,7 +11,7 @@ import { joined } from "../../shared/store.ts";
 import { canCommand, stop as stopWord } from "../model/control.ts";
 import type { Place } from "../model/place.ts";
 import type { Claims } from "../model/rows.ts";
-import { type Controller, createController, type World } from "./controller.ts";
+import { type Answers, type Controller, createController, type World } from "./controller.ts";
 import { createPart, type FieldPart, type PartDeps, type PartHost } from "./field-part.ts";
 import type { LinkStore } from "./hooks.ts";
 
@@ -30,6 +30,8 @@ export interface ComposersDeps {
   newThread?: boolean;
   /** Opens a channel's settings window, for a bare `/bind`; a window that may not open one has none and shows a notice. */
   openSettings?: (channel: string) => void;
+  /** How a word's answer is asked and drawn; a window that draws no conversation has none and refuses those words. */
+  answers?: Answers;
   /** The device a refusal's line names; the Mac where none. */
   device?: Device;
   /**
@@ -151,6 +153,7 @@ export function createComposers(deps: ComposersDeps): Composers {
         frame,
         ...(deps.newThread && { newThread: true }),
         ...(deps.openSettings && { openSettings: deps.openSettings }),
+        ...(deps.answers && { answers: deps.answers }),
         ...(deps.device && { device: deps.device }),
       });
       controllers.set(key, controller);

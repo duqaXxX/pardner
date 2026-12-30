@@ -107,7 +107,7 @@ draws them (`percent` and `resetsAt`), and a `cost` only for an account with no 
 estimate a turn's end carried, the number the turn-end message carries, so such an account gets a usage with
 a cost and no limit, its `at` being when the cost was noted. Kind 8 is a
 channel's state, into each channel the bot is bound in, and into one whose folder it removed with `/unbind`: the bound `folder` (the last one, for a channel with none), the bind check's word
-(`usable`, `untrusted`, `missing` or `unreadable`), the channel's `defaults` (model, effort, mode, `plan: true` beside the mode `bypass` for plan with bypass after it, and `advisor` when one is set) and
+(`usable`, `untrusted`, `missing` or `unreadable`), the channel's `defaults` (model, effort, mode, `plan: true` beside the mode `bypass` for plan with bypass after it) and
 `working`, the roots (sender and name) of the threads where the agent works beyond what a prompt's
 own turn says (a background task that lives, a task that ended and waits for the turn that reports it, or a turn it started itself), at most 64. A channel whose folder was removed carries `unbound: true`, written only then and after `working`, with the last folder and its check; a JSON boolean is the only value a reader takes (`1` and `0` refuse the item), and a reader that does not know the field shows the bot as bound. A state may also carry `repository: true`, a JSON boolean written only when true and after `github`, read by the same rule: the folder is in a repository that no code host serves, so the app's channel shows its commits, while `github` stays false for an older reader. The core gives the writers a
 source through the optional `ChatProvider.botState` (`BotStateSource`: `usage`, `channels`,

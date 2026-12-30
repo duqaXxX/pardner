@@ -157,6 +157,10 @@ export const AGENT_NO_TRANSCRIPT = "The bot found no transcript for this agent."
 export const AGENT_ANSWER_REFUSED = "The agent's transcript could not be shared: {error}.";
 export const AGENT_ANSWER_LOST =
   "The agent's transcript could not be sent: the bot lost its copy when it stopped.";
+// The answer to a word the owner asked for in the app's card (`/status`, `/help`), which is no post.
+export const WORD_ANSWER_REFUSED = "The answer could not be shared: {error}.";
+export const WORD_ANSWER_LOST =
+  "The answer could not be sent: the bot lost its copy when it stopped.";
 export const PANEL_LIST_REFUSED = "The list of files could not be shared: {error}.";
 // The list whose copy the bot lost when it stopped, as `FILE_LOST` says for a file.
 export const PANEL_LIST_LOST =
@@ -248,25 +252,6 @@ export const SHARE_STOPPED = "The session was stopped before {path} was shared."
 export const SHARE_REFUSED = "{path} could not be shared: {error}.";
 // `{file}` is the file's name written as the chat's code span.
 export const FILE_LOST = "{file} could not be sent: the bot lost its copy when it stopped.";
-export const TAG_TOP_LEVEL =
-  "A tag belongs to one session: send `/tag <name>` or `/untag` inside its thread.";
-// Shown only by a chat that cannot tag a thread.
-export const TAG_UNAVAILABLE = naming(
-  "{chat} cannot tag a thread here, so `/tag` and `/untag` do nothing.",
-);
-// The chat refused the tag: the agent's tag was not asked for.
-export const TAG_FAILED = naming("{chat} refused the tag: `{error}`.");
-// After the chat took the word: the agent's own tag is a second step that can fail alone.
-export const TAG_AGENT_FAILED = naming(
-  "{chat} shows the change, but {agent}'s own tag for this session did not change.",
-);
-export const PIN_TOP_LEVEL =
-  "A pin belongs to one session: send `/pin` or `/unpin` inside its thread.";
-// Shown only by a chat that cannot pin a thread.
-export const PIN_UNAVAILABLE = naming(
-  "{chat} cannot pin a thread here, so `/pin` and `/unpin` do nothing.",
-);
-export const PIN_FAILED = naming("{chat} refused the pin: `{error}`.");
 export const WORD_IN_THREAD = "`/{word}` works in the channel, not inside a thread.";
 // `/stop` typed in a thread that holds no session: it would have stopped the whole channel.
 export const STOP_OUTSIDE_SESSION =
@@ -318,6 +303,8 @@ export const BECAUSE_SHUTDOWN = "pardner stopped";
 export const BECAUSE_STOPPED = naming("{agent} stopped");
 // The owner's `/stop` dropped the turns not yet sent. (`BECAUSE_STOPPED` is the agent's own stop.)
 export const BECAUSE_OWNER_STOPPED = "you stopped it";
+// The removal of the device that sent them dropped them (`ChatInbound.removed`).
+export const BECAUSE_REMOVED = "a device was removed";
 export const BECAUSE_MOVED = "the session moved to the terminal";
 // The line a reply ends with when `/terminal` took its turn to the terminal.
 export const MOVED_TO_TERMINAL = "Moved to the terminal, which continues this turn.";
@@ -593,19 +580,11 @@ export const BYPASS_NO_SESSION =
 export const DEFAULTS_SET = "New threads here start with {model} · effort {effort} · {mode}.";
 // The mode of a line above when both switches are on: plan first, bypass once the plan is approved.
 export const DEFAULTS_PLAN_THEN_BYPASS = "plan, then bypass";
-// The same lines for an agent that has an advisor: `{advisor}` is the model's name or `off`, the
-// word the owner types to turn it off.
-export const DEFAULTS_SET_ADVISOR =
-  "New threads here start with {model} · effort {effort} · {mode} · advisor {advisor}.";
-export const ADVISOR_OFF = "off";
 export const DEFAULTS_MODEL_DEFAULT = "the default model";
 export const DEFAULTS_ONE_VALUE =
   "`{word}` takes one value: `{word} <value>`, or `{word} default`.";
-// The advisor has no `default`: `off` is what takes it away.
-export const DEFAULTS_ONE_VALUE_ADVISOR =
-  "`{word}` takes one value: `{word} <model>`, or `{word} off`.";
 // The refusals of a value, said for the channel's defaults and for a thread's own settings: `{kept}`
-// is what stays as it was; `{model}`, `{effort}` and `{advisor}` are what the owner typed, written as
+// is what stays as it was; `{model}` and `{effort}` are what the owner typed, written as
 // the chat's code span.
 export const DEFAULTS_UNKNOWN_MODEL = naming(
   "{model} is not one of the models {agent} lists here: {known}. {kept}",
@@ -613,22 +592,15 @@ export const DEFAULTS_UNKNOWN_MODEL = naming(
 export const DEFAULTS_UNKNOWN_EFFORT =
   "{effort} is not an effort level that applies here: {levels}. {kept}";
 export const DEFAULTS_NO_EFFORT = "{model} takes no effort level. {kept}";
-export const DEFAULTS_UNKNOWN_ADVISOR = naming(
-  "{advisor} is not one of the models {agent} lists here: {known}. {kept}",
-);
 export const DEFAULTS_KEPT = "The default is unchanged.";
 // What `/model` and `/effort` typed in a thread answer; the line carries the thread's settings.
 export const THREAD_SET = "This thread runs {model} · effort {effort} · {mode}.";
-export const THREAD_SET_ADVISOR =
-  "This thread runs {model} · effort {effort} · {mode} · advisor {advisor}.";
 export const THREAD_KEPT = "The thread's settings are unchanged.";
 export const THREAD_SET_STOPPED = "`/stop` came before the change was made: nothing changed.";
 export const THREAD_SET_BEFORE_START =
   "This thread has no session yet: send a first message, then {words}.";
 // An effort word typed where the model the agent runs is not known: the line names no model.
 export const THREAD_SET_NO_MODEL = "This thread runs effort {effort} · {mode}.";
-export const THREAD_SET_NO_MODEL_ADVISOR =
-  "This thread runs effort {effort} · {mode} · advisor {advisor}.";
 // Shown only by an agent with no mode that skips permission requests.
 export const BYPASS_UNAVAILABLE = naming(
   "{agent} has no mode that runs tools without asking, so there is no bypass to switch.",
@@ -749,6 +721,7 @@ export const HOLD_GONE =
 export const NOT_SENT = "Not sent.";
 // Under a `!command` that ran when the owner stopped the session before it was sent.
 export const SHELL_NOT_TOLD_STOPPED = "Not told to the agent: you stopped the session.";
+export const SHELL_NOT_TOLD_REMOVED = "Not told to the agent: a device was removed.";
 export const SHELL_EXITED = "✓ exit 0 · {seconds}";
 export const SHELL_FAILED = "✗ exit {code} · {seconds}";
 export const SHELL_TIMED_OUT = "✗ timed out after {seconds}";
@@ -768,102 +741,6 @@ export const TERMINAL_SENT = "Sent here.";
 export const TERMINAL_TURN_ENDED = "The terminal's turn ended.";
 export const TERMINAL_MOVED = "Moved to the terminal.";
 export const TERMINAL_NOT_MOVED = "Not moved.";
-// `/terminal`'s answers. `{command}` is the line to run, shown as a command.
-// `/fork`'s answers. `{link}` is a link to a thread; `{session}` the copy's id.
-export const FORK_TOP_LEVEL = "`/fork` works inside a session's thread, not in the channel.";
-export const FORK_UNAVAILABLE = naming(
-  "`/fork` is not offered here: {agent} or {chat} cannot copy a session into a new thread.",
-);
-export const FORK_NOT_STARTED = "This session has not started yet: send it a message first.";
-// The new thread's root, in a reference's markup.
-export const FORK_ROOT = "Fork of {link}";
-export const FORK_ROOT_PROMPT = "Fork of {link}: {prompt}";
-// The original's last turn, first thing in a copy's thread after its root (#141).
-export const FORK_LAST_TURN = "Last in the original:\n\n{turn}";
-// Said under a last turn the owner interrupted, which would otherwise read as answered.
-export const FORK_LAST_TURN_STOPPED = "(stopped)";
-export const FORK_LAST_TURN_MORE = " (open the original for more)";
-// The line in the origin's thread, as the terminal's `/fork` confirms in one line.
-export const FORK_RUNNING = "Forked into {link} · running · session `{session}`";
-export const FORK_WAITING =
-  "Forked into {link} · waiting for your first message there · session `{session}`";
-export const FORK_COPY_LABEL = "the copy";
-export const FORK_ORIGINAL_LABEL = "the original thread"; // the link of a copy whose original has no title
-// A copy is resumed in the channel's folder, so a session of an earlier folder has nowhere to go.
-export const FORK_OLD_FOLDER =
-  "This session works in an earlier folder of the channel: a copy of it would start in the " +
-  "channel's folder, where it does not exist.";
-// `/diff`'s answers.
-export const DIFF_TOP_LEVEL = "`/diff` works inside a session's thread, not in the channel.";
-export const DIFF_UNAVAILABLE = naming(
-  "`/diff` is not offered here: {chat} cannot show a list with controls and share a file in a " +
-    "thread, or {agent} keeps no record of the folders it trusts.",
-);
-export const DIFF_NOT_STARTED = "This session has not started yet: send it a message first.";
-// The terminal's `/diff` needs git as well.
-export const DIFF_NOT_A_REPOSITORY =
-  "This folder is not a git repository, so there is no diff to show.";
-// `{command}` is the line that asks {agent} for its trust, run in a terminal.
-export const DIFF_UNTRUSTED = naming(
-  "{agent} has not trusted this repository yet, so pardner runs no git in it. Before you " +
-    "trust it, read its settings and hooks for {agent}: they run without asking once it is " +
-    "trusted. To trust it, run this line in the terminal, accept the trust dialog, then send " +
-    "`/diff` again: {command}",
-);
-export const DIFF_VIEW_CURRENT = "Current";
-// The view of what one turn edited, numbered from the first prompt of the process that runs.
-export const DIFF_VIEW_TURN = "T{turn}";
-export const DIFF_CLEAN = "No changes: the working tree matches HEAD.";
-export const DIFF_FAILED = "git could not list the changes, or took too long.";
-export const DIFF_TITLE = "Changed files";
-export const DIFF_STALE = "That list belongs to another session. Send `/diff` again.";
-// A file picked from a list. `{path}` is the file, written as the chat's code span.
-export const DIFF_FILE_GONE = "{path} no longer differs from HEAD.";
-export const DIFF_FILE_BINARY = "{path} is binary: git shows no text diff for it.";
-export const DIFF_FILE_TOO_LARGE = naming(
-  "The diff of {path} is over {limit}, the most shared as one file in {chat}.",
-);
-export const DIFF_FILE_FAILED = "git could not read the diff of {path}.";
-export const DIFF_FILE_REFUSED = naming("{chat} did not take the diff of {path}: {error}.");
-export const DIFF_VIEW_GONE = "That view is no longer available. Send `/diff` again.";
-// `/rewind`'s answers.
-export const REWIND_TOP_LEVEL = "`/rewind` works inside a session's thread, not in the channel.";
-export const REWIND_UNAVAILABLE = naming(
-  "`/rewind` is not offered here: {chat} cannot show a list with controls, or {agent} cannot go " +
-    "back to an earlier prompt.",
-);
-export const REWIND_NOT_STARTED = "This session has not started yet: send it a message first.";
-export const REWIND_NONE = "This session has no prompt to go back to yet.";
-export const REWIND_BUSY =
-  "`/rewind` waits until nothing runs here: a turn, a question or approval waiting for you, or " +
-  "background work. `/stop` ends them; then send `/rewind` again.";
-export const REWIND_TITLE = "Go back to a prompt";
-export const REWIND_ACTIONS_TITLE = "Go back to";
-export const REWIND_STALE = "That list belongs to another session. Send `/rewind` again.";
-export const REWIND_POINT_GONE = "That prompt is no longer in the session. Send `/rewind` again.";
-// At a prompt where no file changed and the conversation cannot be cut (the first prompt).
-export const REWIND_NOTHING = "There is nothing to restore at that prompt.";
-export const REWIND_CANCELLED = "Left as it was.";
-// The list, once an action ran.
-export const REWIND_DONE = "Went back.";
-// A second pick while an action runs, and a pick of a list whose action already ran.
-export const REWIND_UNDER_WAY = "`/rewind` is already going back; wait for it to finish.";
-export const REWIND_ALREADY = "That rewind is already done.";
-export const NEXT_TOP_LEVEL = "`/next` works inside a session's thread, not in the channel.";
-export const NEXT_UNAVAILABLE = naming(
-  "`/next` is not offered here: {chat} cannot show a list with controls, or {agent} suggests no " +
-    "next prompt.",
-);
-export const NEXT_NONE = naming(
-  "No suggestion yet: {author} suggests a next prompt after a turn ends, and forgets it when " +
-    "the session closes.",
-);
-export const NEXT_TITLE = "Suggested next prompt:";
-export const NEXT_NOT_SENT = "Not sent: this suggestion is out of date.";
-// A cut that waited for a prompt was not kept: the session changed since.
-export const REWIND_DROPPED_TERMINAL =
-  "The rewind you made earlier is dropped: a terminal resumes the whole conversation, the turns " +
-  "you went back over included.";
 // What the agent reported it could not save as its process exited (`ClosedReport.unsaved`);
 // `{cause}` is one of `UNSAVED_CAUSES`.
 export const UNSAVED_CONVERSATION = naming(
@@ -881,42 +758,7 @@ export const UNSAVED_CAUSES = {
   quota: "the disk quota is used up",
   other: "a write failed",
 } as const;
-export const REWIND_DROPPED =
-  "The rewind you made earlier was not kept: the session changed since, so it goes on with the " +
-  "whole conversation, the turns you went back over included.";
-// `{count}` files, with the lines the restore adds back and removes, as {agent} counted them.
-export const REWIND_CODE_DONE =
-  "Restored the code to how it was at that prompt: {count} {files}, +{insertions} −{deletions}.";
-export const REWIND_CODE_SKIPPED =
-  " {skipped} {files} left alone: a link or a file that is not a regular file is not restored.";
-export const REWIND_CODE_FAILED = naming("{agent} could not restore the code: {reason}");
-export const REWIND_FILE = "file";
-export const REWIND_FILES = "files";
-export const REWIND_CONVERSATION_DONE = naming(
-  "Went back to before that prompt: {agent} no longer sees it or anything after it. The cut " +
-    "holds once you send a message. The prompt follows, to send again.",
-);
-export const REWIND_REFUSED = naming(
-  "{agent} could not cut the conversation there, so it is as it was.",
-);
-export const REWIND_REFUSED_AFTER_CODE = naming(
-  "The code was restored, but {agent} could not cut the conversation there, so it is as it was.",
-);
-export const REWIND_BUSY_AFTER_CODE =
-  "The code was restored, but something started to run, so the conversation is as it was. " +
-  "`/rewind` again, once nothing runs.";
-// Under the replies the rewind could not mark as removed.
-export const REWIND_NOT_MARKED = naming(
-  "{chat} would not mark {count} of the replies after that prompt as removed: they stay as they were.",
-);
-export const REWIND_NO_FOLD = naming(
-  "{chat} cannot mark the replies after that prompt as removed: they stay as they were.",
-);
-export const REWIND_UNKNOWN_REPLIES =
-  "The replies of some of these turns are not marked as removed: " +
-  "pardner no longer knows which messages they were.";
-// The title of a reply's message that a rewind went back over.
-export const REWOUND_TITLE = "Removed by rewind";
+// `/terminal`'s answers. `{command}` is the line to run, shown as a command.
 export const TERMINAL_TOP_LEVEL =
   "`/terminal` works inside a session's thread, not in the channel.";
 // Shown only for an agent with no terminal to continue a session in.
@@ -1049,18 +891,6 @@ export const HELP_WORDS: readonly Named[] = [
     "the channel",
   "`/terminal` move this session to a terminal on the host: a running turn goes on there by " +
     "itself; inside a thread, refused in the channel",
-  "`/fork [prompt]` copy this session into a new thread of the channel, as the terminal's " +
-    "`/fork` does: the copy keeps this session's settings and starts on the prompt, or waits for " +
-    "your first message there; this thread goes on as it was; inside a thread, refused in the " +
-    "channel",
-  "`/diff` the files this session's repository has changed since HEAD, untracked files " +
-    "included, as the terminal's `/diff` lists them; a button per file shares its diff into the " +
-    "thread, and once the session edited files a selector shows a turn's edits; inside a " +
-    "thread, refused in the channel",
-  "`/rewind` go back to an earlier prompt of this session, as the terminal's `/rewind` does: " +
-    "pick a prompt, then restore the code, the conversation or both; the replies you went back " +
-    "over stay in the thread, marked as removed; inside a thread, refused in the channel",
-  "`/next` offer the prompt {agent} suggests after a turn; inside a thread, refused in the channel",
   "`/bind [folder]` the folders {agent} trusts, or bind this channel to one, its path " +
     "relative to the allowed root; in the channel, refused inside a thread",
   "`/unbind` remove this channel's folder: its threads keep working in their own folders and " +
@@ -1076,15 +906,6 @@ export const HELP_WORDS: readonly Named[] = [
     "thread of your `/resume` message; in the channel, refused inside a thread",
   "`/open <path>` share a file of the session's folder, or one a call of the session named, into " +
     "the thread, where {chat} opens it in its file viewer; inside a thread, refused in the channel",
-  "`/tag <name>` mark this session's thread with a tag, 1 to 40 letters, digits, `.`, `_` or " +
-    "`-`: {chat} shows it on the thread's first message, and {agent} gets it on the session; " +
-    "inside a thread, refused in the channel",
-  "`/untag` take the tag away, with or without the tag's name after it; inside a thread, refused " +
-    "in the channel",
-  "`/pin` keep this session's thread at hand: {chat} pins its first message; inside a thread, " +
-    "refused in the channel",
-  "`/unpin` take the pin off the thread's first message, however it was made; inside a thread, " +
-    "refused in the channel",
   "`!<command>` run a shell command in the session's folder, as the terminal's `!` does, " +
     "once you click Run; {agent} gets the command and its output and answers; inside a " +
     "thread, refused in the channel",
@@ -1103,7 +924,6 @@ export const HELP_WORDS_ANY: readonly Named[] = HELP_WORDS.map((word) =>
 );
 // The sentence that follows a mistyped word's own help line, on the rule its arguments broke.
 export const RULE_NO_ARGUMENT = "This word takes nothing after it.";
-export const RULE_TAG = "A tag is 1 to 40 letters, digits, `.`, `_` or `-`.";
 export const RULE_BYPASS = "Say `on` or `off` after it.";
 export const RULE_PARDNER = "Say `update` or `restart` after it, or nothing.";
 // `{query}` is what the owner typed, written as the chat's code span.
@@ -1224,9 +1044,6 @@ export const GUIDE_SESSIONS_RESUME =
 export const GUIDE_SESSIONS_LOADED =
   "Inside a thread, `/memory` lists the memory files its session loaded and `/skills` the skills " +
   "it can use, read only.";
-export const GUIDE_SESSIONS_FORK =
-  "Inside a thread, `/fork <prompt>` copies its session into a new thread of the channel, which " +
-  "starts on the prompt while this one goes on, as the terminal's `/fork` does.";
 export const GUIDE_SESSIONS_TERMINAL =
   "To continue a session in the terminal, run the `Terminal:` command `/status` shows in its " +
   "thread, or send `/terminal` there, which moves a running turn too. Write from one side at a " +
@@ -1239,28 +1056,6 @@ export const GUIDE_FILES = naming(
 );
 // `{size}` is the chat's `fileLimit`, as `sizeText` words it.
 export const GUIDE_FILES_LIMIT = "A file over {size} is not sent.";
-export const GUIDE_DIFF = naming(
-  "**Changes**\n" +
-    "`/diff`, sent inside a session's thread, lists the files that differ from HEAD in its git " +
-    "repository, untracked ones included, with the lines added and removed; **Diff** on a row " +
-    "shares that file's diff into the thread, where {chat} opens it in its file viewer. Once the " +
-    "session has edited files, a selector also shows the edits of one turn. It works in a " +
-    "repository you trusted.",
-);
-export const GUIDE_REWIND = naming(
-  "**Going back**\n" +
-    "`/rewind`, sent inside a session's thread, lists the session's prompts. Pick one to restore " +
-    "the code to how it was when you sent it, the conversation to before it, or both; the " +
-    "replies you went back over stay in the thread, folded under **Removed by rewind**, and the " +
-    "prompt is posted again to send. It waits until nothing runs.",
-);
-export const GUIDE_NEXT = naming(
-  "**Next prompt**\n" +
-    "`/next`, sent inside a session's thread, shows the prompt {agent} suggests after a turn, " +
-    "with **Send** and **Cancel**: **Send** sends those words as your own prompt. The suggestion " +
-    "is forgotten when you send a prompt, a `!command` or a command for {agent}, when a turn " +
-    "starts, or when the session closes.",
-);
 export const GUIDE_BYPASS = naming(
   "**Bypass permissions**\n" +
     "`/bypass-permissions on`, sent inside a session's thread, lets {agent} run every tool without asking in " +
@@ -1281,20 +1076,6 @@ export const GUIDE_DEFAULTS =
   "**What new threads start with**\n" +
   "Typed in the channel, outside a thread, {words} set what the next threads of that channel " +
   "start with. Each channel keeps its own, and threads already open keep theirs.";
-export const GUIDE_TAGS = naming(
-  "**Tags**\n" +
-    "`/tag <name>`, sent inside a session's thread, marks it: {chat} shows `[name]` at the start " +
-    "of the thread's first message, and where {agent} can tag a session it gets the same tag. " +
-    "The name is 1 to 40 letters, digits, `.`, `_` or `-`; a new `/tag` replaces the old one. " +
-    "`/untag` takes the tag away. A thread whose session has not started yet is marked in {chat} " +
-    "alone.",
-);
-export const GUIDE_PINS = naming(
-  "**Pins**\n" +
-    "`/pin`, sent inside a session's thread, pins its first message in {chat}, which keeps the " +
-    "thread at hand. `/unpin` takes the pin away, however it was " +
-    "made. A tag and a pin are independent.",
-);
 export const GUIDE_SHELL = naming(
   "**Shell commands**\n" +
     "`!command`, sent inside a session's thread, is the terminal's `!command`: pardner shows " +

@@ -10,8 +10,8 @@ import type {
   MessageId,
   OwnerAnswer,
   PanelAbout,
+  RemovalStop,
   RestartChoice,
-  StopOptions,
   ThreadRef,
   ThreadSettings,
 } from "../../chat/seam.ts";
@@ -31,7 +31,8 @@ export interface Flows {
   readonly deleted?: (gone: Gone) => Promise<void>;
   readonly planLost?: NonNullable<ChatInbound["planLost"]>;
   readonly caughtUp?: NonNullable<ChatInbound["caughtUp"]>;
-  readonly stop?: (ref: ThreadRef, options?: StopOptions) => Promise<boolean>;
+  readonly stop?: (ref: ThreadRef) => Promise<boolean>;
+  readonly removed?: NonNullable<ChatInbound["removed"]>;
   readonly openFile?: NonNullable<ChatInbound["openFile"]>;
   readonly panelFiles?: NonNullable<ChatInbound["panelFiles"]>;
   readonly panelAgent?: NonNullable<ChatInbound["panelAgent"]>;
@@ -44,6 +45,7 @@ export interface Flows {
   readonly panelUpdates?: NonNullable<ChatInbound["panelUpdates"]>;
   readonly panelUpdate?: NonNullable<ChatInbound["panelUpdate"]>;
   readonly panelUsage?: NonNullable<ChatInbound["panelUsage"]>;
+  readonly panelWord?: NonNullable<ChatInbound["panelWord"]>;
 }
 
 export class Inbound implements ChatInbound {
@@ -90,8 +92,12 @@ export class Inbound implements ChatInbound {
     return this.#flow("caughtUp")();
   }
 
-  stop(ref: ThreadRef, options?: StopOptions): Promise<boolean> {
-    return this.#flow("stop")(ref, options);
+  stop(ref: ThreadRef): Promise<boolean> {
+    return this.#flow("stop")(ref);
+  }
+
+  removed(origins: ReadonlySet<string>): readonly RemovalStop[] {
+    return this.#flow("removed")(origins);
   }
 
   openFile(ref: ThreadRef, path: string): ReturnType<NonNullable<ChatInbound["openFile"]>> {
@@ -154,6 +160,10 @@ export class Inbound implements ChatInbound {
 
   panelUsage(): ReturnType<NonNullable<ChatInbound["panelUsage"]>> {
     return this.#flow("panelUsage")();
+  }
+
+  panelWord(about: PanelAbout, line: string): ReturnType<NonNullable<ChatInbound["panelWord"]>> {
+    return this.#flow("panelWord")(about, line);
   }
 
   #flow<Name extends keyof Flows>(name: Name): NonNullable<Flows[Name]> {

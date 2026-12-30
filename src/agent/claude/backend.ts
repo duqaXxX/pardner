@@ -5,10 +5,8 @@
  */
 import { homedir } from "node:os";
 import {
-  forkSession as sdkForkSession,
+  type SettingSource,
   getSessionInfo as sdkGetSessionInfo,
-  getSessionMessages as sdkGetSessionMessages,
-  tagSession as sdkTagSession,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { Clock } from "../../clock.ts";
 import { shellQuote } from "../../text.ts";
@@ -18,13 +16,11 @@ import type {
   AgentRecord,
   AgentWords,
   DaemonActions,
-  ForeignTurn,
   ForeignTurns,
   ListedSession,
   PlaceOptions,
   Repository,
   RequestHandler,
-  RewindPoint,
   SavedMessage,
   SessionHolder,
   SessionPlace,
@@ -32,8 +28,6 @@ import type {
   StartOptions,
   UsageLimits,
 } from "../seam.ts";
-import { RewindRefused } from "../seam.ts";
-import type { ResolveSettings, SettingsSource } from "./advisor.ts";
 import { agentRecord, watchAgentRecord } from "./agent-record.ts";
 import { CAPABILITIES } from "./capabilities.ts";
 import { chromeEnabled } from "./chrome.ts";
@@ -43,7 +37,6 @@ import { byLastActivity, directorySessions, projectsDir } from "./listing.ts";
 import { ModelProbe } from "./model-probe.ts";
 import { newestFolder } from "./place.ts";
 import { recordPath } from "./record.ts";
-import { type RewindStart, rewindPoints, rewindStart } from "./rewind.ts";
 import {
   ClaudeSession,
   type QueryFunction,
@@ -51,7 +44,7 @@ import {
   THREAD_SETTINGS_SOURCES,
 } from "./session.ts";
 import { shellMode } from "./shell.ts";
-import { shellSettings } from "./shell-variables.ts";
+import { type ResolveSettings, shellSettings } from "./shell-variables.ts";
 import { TOOLS } from "./tools.ts";
 import { type ChangedCache, changedBy, touched } from "./touched.ts";
 import { Transcript } from "./transcript.ts";
@@ -61,7 +54,7 @@ import {
   untrustedRepository,
   workspaceTrusted,
 } from "./trust.ts";
-import { type GetSessionMessages, lastTurn, turnsAfter } from "./turns.ts";
+import { type GetSessionMessages, turnsAfter } from "./turns.ts";
 import { type BareOptions, type BareStart, UsageProbe } from "./usage-probe.ts";
 
 export const NAME = "Claude Code";
@@ -143,7 +136,6 @@ export const WORDS: AgentWords = Object.freeze({
   goalClear: GOAL_CLEAR,
   model: "model",
   effort: "effort",
-  advisor: "advisor",
 });
 
 /**
@@ -197,7 +189,7 @@ export interface ClaudeBackendOptions {
   readonly getSessionMessages?: GetSessionMessages;
   /** The SDK's `getSessionInfo`, which `sessionTitle` and `sessionPlace` read; a test passes a fake. */
   readonly getSessionInfo?: typeof sdkGetSessionInfo;
-  /** The SDK's `resolveSettings`, which reads the advisor; a test passes a fake. */
+  /** The SDK's `resolveSettings`, which reads the shell variables' file; a test passes a fake. */
   readonly resolveSettings?: ResolveSettings;
 }
 
@@ -206,7 +198,7 @@ export interface ClaudeBackendOptions {
  * reads all three, so the owner's own settings apply (`THREAD_SETTINGS_SOURCES`).
  */
 export interface ClaudeStartOptions extends StartOptions {
-  readonly settingsSources?: readonly SettingsSource[];
+  readonly settingsSources?: readonly SettingSource[];
 }
 
 export class ClaudeBackend implements AgentBackend {
@@ -263,7 +255,6 @@ export class ClaudeBackend implements AgentBackend {
   ): Promise<ClaudeSession> {
     // Read at every start, so a change in `/chrome` holds from a session's next start.
     const chrome = await chromeEnabled(this.#home, this.#configDir);
-    const rewind = await this.#rewindStart(options);
     const marked =
       options.shellVariables === undefined
         ? null
@@ -280,11 +271,6 @@ export class ClaudeBackend implements AgentBackend {
       {
         ...options,
         transcript,
-        ...(rewind !== null && {
-          resumeSessionAt: rewind.at,
-          resumeTail: rewind.tail,
-          ...(rewind.drops !== undefined && { resumeDropsTurn: rewind.drops }),
-        }),
         settingsSources: options.settingsSources ?? THREAD_SETTINGS_SOURCES,
         chrome,
         variables: this.#variables,
@@ -294,47 +280,9 @@ export class ClaudeBackend implements AgentBackend {
       },
       requests,
       this.#query,
-      this.#resolveSettings,
     );
     await session.ready();
     return session;
-  }
-
-  /**
-   * Where a start with `rewindTo` resumes: null for a start without it. Rejects with
-   * `RewindRefused` for a prompt the conversation does not hold or that is its first, which has
-   * no earlier entry to resume at.
-   */
-  async #rewindStart(
-    options: StartOptions,
-  ): Promise<(RewindStart & { readonly tail: string }) | null> {
-    if (options.rewindTo === undefined || options.resume === null) return null;
-    const read = this.#getSessionMessages ?? sdkGetSessionMessages;
-    // The system entries (compact boundaries, notices) are chain entries too: the kept turn's
-    // last entry may be one. Entries `getSessionMessages` does not list at all (attachments, the
-    // markers of an interrupted turn) stay out of sight; see `rewindStart`.
-    const messages = await read(options.resume, {
-      dir: options.folder,
-      includeSystemMessages: true,
-    });
-    // The conversation's last entry stands for it: a cut that waits for a prompt is asked for
-    // again with it, and refused once something was written after it.
-    const tail = messages.at(-1)?.uuid ?? "";
-    if (options.rewindToken !== undefined && options.rewindToken !== tail) {
-      throw new RewindRefused();
-    }
-    const start = rewindStart(messages, options.rewindTo);
-    if (start === null) throw new RewindRefused();
-    return { ...start, tail };
-  }
-
-  /**
-   * The prompts of a session of `folder`, oldest first, from its conversation as the SDK reads it
-   * (`rewindPoints`).
-   */
-  async prompts(folder: string, session: string): Promise<readonly RewindPoint[]> {
-    const read = this.#getSessionMessages ?? sdkGetSessionMessages;
-    return rewindPoints(await read(session, { dir: folder }));
   }
 
   /**
@@ -411,38 +359,6 @@ export class ClaudeBackend implements AgentBackend {
   }
 
   /**
-   * Sets or clears (`tag` null) the tag of a session of `folder`, in its transcript: the SDK
-   * appends a `tag` entry, an empty one to clear, and the last entry wins. Like the SDK's
-   * listing it finds the transcript through `CLAUDE_CONFIG_DIR` in the daemon's environment,
-   * which `module.claudeAgent` writes from the same folder it gives this back end as `configDir`
-   * (an instance with a login of its own); with none set, the SDK uses the default login's.
-   * Measured on 2026-10-19 (SDK 0.3.302, CLI 2.1.302): setting, clearing and changing the tag
-   * of a session whose query is alive holds through later turns and the close; the tag reaches
-   * none of the 8 request bodies captured, so the model never sees it; the terminal's
-   * `/resume` picker prints it as `#name`.
-   */
-  tagSession(folder: string, session: string, tag: string | null): Promise<void> {
-    return sdkTagSession(session, tag, { dir: folder });
-  }
-
-  /**
-   * Copies a session of `folder` into a new transcript with fresh message ids, as the terminal's
-   * `/fork` does, through `CLAUDE_CONFIG_DIR` as `tagSession` does. Measured on 2026-10-28 (SDK
-   * 0.3.312, CLI 2.1.312): the original is left as it was; the copy is listed beside it, named
-   * `<title> (fork)` without a `title`; a resume of the copy runs the model the original last
-   * ran, a switch included, and reads the original's prompt cache; its system prompt is the
-   * original's, with no instruction to work in a worktree of its own, which the terminal's
-   * `/fork` gives.
-   */
-  async forkSession(folder: string, session: string, title: string | null): Promise<string> {
-    const forked = await sdkForkSession(session, {
-      dir: folder,
-      ...(title === null ? {} : { title }),
-    });
-    return forked.sessionId;
-  }
-
-  /**
    * The title Claude Code shows for a session of `folder`: `customTitle`, which holds the one
    * Claude Code generated and the owner's `/rename` alike (the declaration says "/rename only";
    * measured on 2026-10-20, SDK 0.3.302, CLI 2.1.302: a generated title is there at the `result`
@@ -481,11 +397,6 @@ export class ClaudeBackend implements AgentBackend {
         getSessionMessages: this.#getSessionMessages,
       }),
     });
-  }
-
-  /** The last turn of a session of `folder` (`turns.lastTurn`). */
-  lastTurn(folder: string, session: string): Promise<ForeignTurn | null> {
-    return lastTurn(folder, session, this.#getSessionMessages);
   }
 
   /** `touched.touched`. */

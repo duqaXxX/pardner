@@ -114,7 +114,7 @@ The panel shows a spinner in place of its numbers meanwhile.
   comes too when the work ends on an error. A bot that is not updated says nothing, and then no `Work done` comes.
 - A work you end yourself gets none: `Stop` or `/stop`, moving the session to the terminal, and deleting the thread
   or the channel.
-- A word of the bot (`/model`, `/effort`, `/advisor`, `/plan`, `/bypass-permissions`, `/status` and the rest)
+- A word of the bot (`/model`, `/effort`, `/plan`, `/bypass-permissions`, `/status` and the rest)
   gets no `Work done`: no work of the agent ends with its answer. Neither do `/context`, `/usage` (also as
   `/cost` or `/stats`) and `/compact`, which report on the session or compact it. Any other command of the agent's
   own, a skill among them, does, and so does a `!command` you run, whose output the agent answers. One you decline
@@ -163,8 +163,8 @@ The panel shows a spinner in place of its numbers meanwhile.
   A session counts as running also while the bot works on the thread in the background.
 - Checks that ended no later than the bot's newest answer or message in the thread are left to the session too. The
   bot says when the checks of a head ended, and the app compares that time with the time of the thread's last answer.
-  Its own messages of the same kind count, such as the answer to `/status` or `/help` and the resume line. With a bot
-  that does not say the time, this does not apply.
+  Its own messages of the same kind count, such as the resume line. With a bot that does not say the
+  time, this does not apply.
 - For two hours after a push, an open, a reopen or a ready-for-review made in the thread, the bot reads GitHub once a
   minute while checks are pending, and after that every ten minutes. A session that waited for them has usually
   answered by the next read: only `Work done` comes then.

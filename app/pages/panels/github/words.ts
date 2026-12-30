@@ -30,8 +30,6 @@ export const noAnswer = (bot: string): string => `${bot} does not answer.`;
 export const NO_REPOSITORY = "No channel here has a repository.";
 export const ALL_UNHOSTED =
   "Every repository here is on a host with no module: a channel's Git tab reads its commits.";
-/** A group's words under `Closed` where its bot sends no closed issues. */
-export const NO_CLOSED_HERE = "Update the bot to see its closed issues here.";
 
 /** The title of the change requests' tab, in the host's words for one. */
 export const changesTitle = ({ change }: Pick<ListHost, "change">): string => `${capital(change)}s`;

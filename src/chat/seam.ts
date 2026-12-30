@@ -66,6 +66,9 @@ export interface ThreadRef {
   readonly thread: string;
 }
 
+/** One key for a thread, for a map of them. */
+export const threadKey = (ref: ThreadRef): string => `${ref.channel}\n${ref.thread}`;
+
 export type TaskStatus = "pending" | "in_progress" | "complete" | "error";
 
 /** The terminal's own view of a finished call. */
@@ -125,8 +128,7 @@ export interface TaskUpdate {
   readonly agent: string | null;
   /**
    * The type of the agent whose line this is (`implementer`; the generic word when the agent names
-   * none), written on every agent's line by a bot that sends the fields below, so that a chat can
-   * tell it from an older bot's. Absent on any other line and on an older bot's.
+   * none), written on every agent's line. Absent on any other line.
    */
   readonly agentType?: string;
   /** The display name of the model that agent ran on, when the agent said which. */
@@ -266,8 +268,6 @@ export interface TurnEndFields {
   /** The session is in plan mode: shown in place of bypass, the mode actually in force. */
   readonly planning: boolean;
   readonly model: string | null;
-  /** The model that advises the session's, by its name; null when none is set. */
-  readonly advisor: string | null;
   /** A fixed level, or the agent's word for its default. */
   readonly effort: string | null;
   /**
@@ -380,8 +380,6 @@ export interface ChatCapabilities {
   readonly activityLine: boolean;
   /** `ThreadChat.share`. */
   readonly fileUpload: boolean;
-  /** `ThreadChat.offer`: a list with a control per row, posted in a session's thread. */
-  readonly threadLists: boolean;
   /**
    * `ChannelChat.offer`: a list with a control per row, posted in a channel (`/bind` alone,
    * `/resume` alone, the update). Without it the core answers those words with a line that says
@@ -393,14 +391,8 @@ export interface ChatCapabilities {
    * no channel or thread on the chat's word and logs nothing about it.
    */
   readonly lookups: boolean;
-  /** `ChatProvider.tagThread`. */
-  readonly threadTags: boolean;
-  /** `ChatProvider.pinThread`. */
-  readonly threadPins: boolean;
   /** `ChatProvider.titleThread`. */
   readonly threadTitles: boolean;
-  /** `ChannelChat.open`. */
-  readonly threadOpen: boolean;
   /** `ChatProvider.suggestCommands`. */
   readonly commandSuggestions: boolean;
   /** `ThreadChat.showLoop`, `loopCardLast` and `endLoop`: without it a scheduled run is an ordinary reply. */
@@ -448,9 +440,6 @@ export type ChatFailure = "refused" | "failed" | "bug" | "gone";
 
 /** A message of the chat, by the id its provider gives it. The core stores it and hands it back. */
 export type MessageId = string;
-
-/** What a chat names a file it holds by (`ThreadChat.share`): opaque to the core. */
-export type FileId = string;
 
 /** What the root of a thread shows of its session. */
 export type SessionStatus = "working" | "waiting" | "done" | "error";
@@ -536,12 +525,6 @@ export interface Reply extends ReplySink {
   readonly last: boolean;
   /** Whether another reply has a message below this one: it then ends where it is, by edit. */
   readonly overtaken: boolean;
-  /**
-   * The messages of the thread this reply has posted so far, oldest first, a closing or turn-end message
-   * message included; none while it has written nothing. Present on the replies of a thread
-   * that has `ThreadChat.fold`.
-   */
-  posted?(): readonly MessageId[];
   /**
    * The session has ended everything it was doing: `turnEnd` is drawn under this reply's last
    * message, by an edit, which notifies nobody, and stays there. Written at once; true when it
@@ -639,42 +622,16 @@ export interface ThreadChat {
    */
   withdraw(request: MessageId): Promise<boolean>;
   /**
-   * Posts a list in the thread, each row with its control; `title` is the list in one line.
-   * With `replacing`, the message of an earlier list is drawn again as this one, in place.
-   * Resolves with the message that shows it; rejects with `ChatError` when the chat refused.
-   * Present with `threadLists`.
-   */
-  offer?(list: ThreadList, title: string, replacing?: MessageId): Promise<MessageId>;
-  /**
-   * Whether `list` (a diff list with its `shown` diff included) can be drawn in one message under
-   * `title`, as `offer` is called with them. The chat measures what it would send. A chat without it is never given `shown`. Present with
-   * `threadLists`.
-   */
-  fitsList?(list: ThreadList, title: string): boolean;
-  /**
-   * Rewrites a message of the daemon's in this thread into one collapsed element titled `title`
-   * that holds what the message showed, as text: the controls of the message, if any, are gone.
-   * Nothing is deleted. Resolves with false, and changes nothing, when the message cannot be read
-   * or rewritten (it is gone, or the chat refused); never rejects for that. Present for a chat
-   * that can, together with `Reply.posted`.
-   */
-  fold?(message: MessageId, title: string): Promise<boolean>;
-  /**
    * Shares a file into the thread: `name` is its file name, `title` what the chat shows for it.
-   * Nothing is posted by the daemon on success. Resolves with the file's id, or null when the
-   * chat gives none. Rejects with a `ChatError` whose name is the reason when the chat refused (a
-   * file over its own size limit, a missing permission). Present with `fileUpload`.
+   * Nothing is posted by the daemon on success. Rejects with a `ChatError` whose name is the
+   * reason when the chat refused (a file over its own size limit, a missing permission). Present
+   * with `fileUpload`.
    */
   share?(file: {
     readonly name: string;
     readonly title: string;
     readonly content: Uint8Array;
-  }): Promise<FileId | null>;
-  /**
-   * Deletes a file `share` made. Rejects with `ChatError` when the chat refused. Optional under
-   * `fileUpload`: a chat that cannot withdraw a file row leaves it out.
-   */
-  unshare?(file: FileId): Promise<void>;
+  }): Promise<void>;
   /**
    * Rewrites an answered question into the record of its answers, with nothing left to press.
    * Rejects with `ChatError` when the chat refuses the rewrite.
@@ -795,8 +752,6 @@ export interface ChannelDefaults {
   readonly mode: SessionMode;
   /** Only with `mode` plan: bypass follows the plan's approval. Absent otherwise. */
   readonly bypass?: true;
-  /** The agent's model name for the advisor; absent for none. */
-  readonly advisor?: string;
 }
 
 /**
@@ -863,10 +818,9 @@ export interface ApprovalRequest extends PermissionRequest {
    */
   readonly plan: string | null;
   /**
-   * The input a device shows (`ToolVocabulary.subjects`), null when the call holds none of them. The core always sets it; a request
-   * without it is an older bot's.
+   * The input a device shows (`ToolVocabulary.subjects`), null when the call holds none of them.
    */
-  readonly subject?: ToolSubject | null;
+  readonly subject: ToolSubject | null;
 }
 
 /** What `ThreadChat.ask` puts to the owner. */
@@ -926,79 +880,6 @@ export type OwnerList =
       readonly sharing: readonly (string | null)[];
     };
 
-/** One changed file of a diff list: its path from the repository's root, and its line counts. */
-export interface DiffRow {
-  readonly path: string;
-  readonly added: number;
-  readonly removed: number;
-  /** It has no text diff: the row shows its counts as unknown and offers no control. */
-  readonly binary: boolean;
-  /** Its diff is over the chat's `fileLimit`: the row says so in place of counts and offers no control. */
-  readonly large?: boolean;
-}
-
-/** A prompt of a session the owner can go back to (`/rewind`): the id it was sent under and its text. */
-export interface RewindRow {
-  readonly id: string;
-  readonly text: string;
-}
-
-/** A list a word posts in a session's thread (`ThreadChat.offer`), each row with a control of its own. */
-export type ThreadList =
-  /**
-   * The changed files of a session (`/diff`), one view of them: `view` is the id of the view
-   * shown, one of `views` (a list of one or more, the first being the files as they are now).
-   * Each row has a control that shares that file's diff. `session` is the session the list was
-   * made for, which a pick hands back. The provider decides how many rows it draws and how it
-   * says that more exist. `shown` is one file's diff drawn under the rows, in the same message
-   * (`ThreadChat.fitsList` says whether it fits); `path` is as the row carried it.
-   */
-  | {
-      readonly type: "diff";
-      readonly view: string;
-      readonly views: readonly { readonly id: string; readonly label: string }[];
-      readonly files: readonly DiffRow[];
-      readonly session: string;
-      readonly shown?: { readonly path: string; readonly text: string };
-    }
-  /**
-   * The prompts of a session (`/rewind`), newest first, one to pick. The provider decides how many
-   * it draws and how it says that more exist. `session` is the session the list was made for,
-   * which a pick hands back.
-   */
-  | {
-      readonly type: "rewind-points";
-      readonly session: string;
-      readonly points: readonly RewindRow[];
-    }
-  /**
-   * What can be done at `point` (`/rewind`): a control for each action offered, and one for
-   * Never mind. `files` is set when the code can be restored there, with what that changes;
-   * `conversation` when the conversation can be cut there. Restore code and conversation is
-   * offered when both are.
-   */
-  | {
-      readonly type: "rewind-actions";
-      readonly session: string;
-      readonly point: RewindRow;
-      readonly files: {
-        readonly count: number;
-        readonly insertions: number;
-        readonly deletions: number;
-      } | null;
-      readonly conversation: boolean;
-    }
-  /** The suggested next prompt (`/next`), to send or leave: a pick carries `session` and `id`, never the text. */
-  | {
-      readonly type: "suggestion";
-      readonly session: string;
-      readonly id: string;
-      readonly text: string;
-    };
-
-/** What the owner chose to do at a prompt of a rewind list. */
-export type RewindAction = "both" | "conversation" | "code" | "cancel";
-
 /** What the owner picked from an `OwnerList`. `list` is the message that showed it. */
 export type ListPick =
   | {
@@ -1023,49 +904,6 @@ export type ListPick =
       readonly type: "update";
       readonly channel: string;
       readonly version: string;
-      readonly list: MessageId;
-    }
-  /** The control of a file of a diff list: `path` as the row carried it, which is untrusted. */
-  | {
-      readonly type: "diff-file";
-      readonly ref: ThreadRef;
-      readonly session: string;
-      readonly view: string;
-      readonly path: string;
-      readonly list: MessageId;
-    }
-  /** The selection of a prompt in a rewind list: `promptId` as the option carried it, which is untrusted. */
-  | {
-      readonly type: "rewind-point";
-      readonly ref: ThreadRef;
-      readonly session: string;
-      readonly promptId: string;
-      readonly list: MessageId;
-    }
-  /** The control of an action in a rewind list: `promptId` and `action` as the control carried them. */
-  | {
-      readonly type: "rewind-action";
-      readonly ref: ThreadRef;
-      readonly session: string;
-      readonly promptId: string;
-      readonly action: RewindAction;
-      readonly list: MessageId;
-    }
-  /** Send (`send`) or Cancel of a suggestion list; `session` and `id` are as carried, untrusted. */
-  | {
-      readonly type: "suggestion";
-      readonly ref: ThreadRef;
-      readonly session: string;
-      readonly id: string;
-      readonly send: boolean;
-      readonly list: MessageId;
-    }
-  /** The selector of a diff list: `view` as the option carried it, which is untrusted. */
-  | {
-      readonly type: "diff-view";
-      readonly ref: ThreadRef;
-      readonly session: string;
-      readonly view: string;
       readonly list: MessageId;
     };
 
@@ -1155,7 +993,7 @@ export interface ChannelBind {
    * folder already bound included) while the store still holds its folder, false on a reply that
    * only carries the stored folder (a refusal, a bind held back while a thread works, a bind
    * another one replaced meanwhile).
-   * A reader tells a success from a refusal by it; an older bot writes none.
+   * A reader tells a success from a refusal by it.
    */
   applied: boolean;
 }
@@ -1182,15 +1020,6 @@ export interface ChannelChat {
   ): Promise<MessageId | null>;
   /** A reference at full size, in Markdown; a long one continues in further messages. `answers` as for `notice`. */
   say(markdown: string, answers?: MessageId): Promise<void>;
-  /**
-   * Posts `markdown` as a message of the channel that starts a thread of its own, in one message,
-   * and resolves with that thread. Present with `threadOpen`. `root`: `lead`, a prefix of
-   * `markdown`, is what a later `titleThread` keeps in front of the title (the root then reads the
-   * tag, the lead and the title); `words` is what the owner typed that the root shows, in the form
-   * the agent receives a message (empty for none), which `titleThread` hands its `keep` before
-   * the first edit, as it hands the words of any other root.
-   */
-  open?(markdown: string, root?: { lead: string; words: string }): Promise<ThreadRef>;
   /** Posts a list, each row with its control; `title` is the list in one line. Present with `channelLists`. */
   offer?(list: OwnerList, title: string): Promise<void>;
   /** Removes a list that did its job. False when the chat refused and it still shows. */
@@ -1596,21 +1425,13 @@ export interface Gone {
   readonly channels: readonly string[];
 }
 
-/**
- * How a provider asks for a stop it makes on its own account (`ChatInbound.stop`): it writes its own
- * line, and the work must not outlive the stop.
- */
-export interface StopOptions {
-  /**
-   * The core writes neither "nothing to stop" nor its stopped line; the provider says why it stopped.
-   * The line of a scheduled loop that pauses with the session stays: it tells the owner what resumes.
-   */
-  readonly quiet?: boolean;
-  /**
-   * After the stop, in every path (a stop that fails included), the session's process ends and its
-   * work with it, a scheduled job too. The thread's entry and session id stay: the next message resumes it.
-   */
-  readonly close?: boolean;
+/** A thread where a removal stopped something that ran: a session, or a shell command (`ChatInbound.removed`). */
+export interface RemovalStop {
+  readonly ref: ThreadRef;
+  /** Its session is being stopped and closed: a prompt for the thread waits for `done`. */
+  readonly closes: boolean;
+  /** Settles once it has stopped. */
+  readonly done: Promise<void>;
 }
 
 /**
@@ -1678,10 +1499,19 @@ export interface ChatInbound {
    * The owner used a control of the chat to stop the session of `ref`, as `/stop` typed there
    * does. True when something was stopped (a hold cancelled or a message not yet sent alone
    * counts). The provider checks the owner, the core does not. Called in the order described at
-   * `message`. A provider that stops on its own account, not the owner's control, passes the
-   * `options`.
+   * `message`.
    */
-  stop(ref: ThreadRef, options?: StopOptions): Promise<boolean>;
+  stop(ref: ThreadRef): Promise<boolean>;
+  /**
+   * The senders `origins` (`ChatProvider.originOf`) are no longer the owner's: what came from them
+   * stops. Their prompts on the way or queued are dropped and their questions cancelled; a session
+   * where something of theirs is in the agent (the running turn, a prompt handed over, a task, the
+   * job list) is stopped and closed whole, and any other goes on. Returns at once the threads
+   * where something that ran is stopped, a session or a shell command, so that the provider holds
+   * what it hands on for one that closes. The provider writes that line in each; the core writes
+   * none of its own for the stop, only the note of the prompts a session drops unsent.
+   */
+  removed?(origins: ReadonlySet<string>): readonly RemovalStop[];
   /**
    * The owner opened the file `path` a call's line named: read from the thread's entry in
    * `state.json`, when the session's calls named it or it is inside the folder; no session or
@@ -1787,6 +1617,13 @@ export interface ChatInbound {
    * `about`. No session or turn is reached.
    */
   panelUsage?(): Promise<BotUsage | { readonly refusal: string }>;
+  /**
+   * The owner typed `line`, a word that answers with a text, to read it alone: the core answers
+   * what a `message` of that line would post in the channel or thread `about` names, and posts
+   * nothing. It opens no session. Undefined for a line that is no such word, which runs nothing,
+   * and once the daemon stops.
+   */
+  panelWord?(about: PanelAbout, line: string): Promise<{ readonly markdown: string } | undefined>;
   /**
    * The owner asked to install the update the Updates panel showed: `expect` is the newer version
    * it showed, `null` when the request named none. The core installs the newer version it knows
@@ -1927,23 +1764,11 @@ export interface ChatProvider {
    */
   readonly fileLimit?: number;
   /**
-   * `/tag` and `/untag` typed in a session's thread: shows `tag` on the thread where the owner
-   * looks at the channel; null takes it away. Rejects with a `ChatError` when the chat refused.
-   * Present with `threadTags`.
-   */
-  tagThread?(ref: ThreadRef, tag: string | null): Promise<void>;
-  /**
-   * `/pin` and `/unpin` typed in a session's thread: keeps the thread at hand in its channel, or
-   * stops, whoever pinned it. Asking for what already holds is no failure. Rejects with a
-   * `ChatError` when the chat refused. Present with `threadPins`.
-   */
-  pinThread?(ref: ThreadRef, pinned: boolean): Promise<void>;
-  /**
    * Gives the thread `title` as its name: on its root, or beside it. A chat that replaces the
-   * root's words, and the tag it carries, with the title makes the root show nothing else: the
+   * root's words with the title makes the root show nothing else: the
    * owner's own words leave it. One that leaves them in place never calls `keep`. With `keep`, the chat reads the root once and hands `keep` the words it
    * held, in the form the agent receives a message (the chat's own markup turned to the plain
-   * text of a prompt, the tag left out), and edits only after `keep` has finished; when `keep`
+   * text of a prompt), and edits only after `keep` has finished; when `keep`
    * throws, nothing is edited and the error is rethrown. Rejects with a `ChatError` when the chat
    * refused, `permanent` when it will refuse again. Present with `threadTitles`.
    */
@@ -1952,15 +1777,6 @@ export interface ChatProvider {
     title: string,
     keep?: (text: string) => void | Promise<void>,
   ): Promise<void>;
-  /**
-   * Keeps `title` as the thread's name where the chat holds it apart from the thread's messages,
-   * with nothing shown in the thread: for a thread titled before the chat held it there, which the
-   * core gives once. A chat that has it holds every title `titleThread` gives there too. Resolves
-   * false, with nothing written, when a `titleThread` of the thread is under way or done: the
-   * title given may be older, and that call answers for the thread. Rejects with a `ChatError`
-   * when the chat refused. Absent for a chat that holds no title apart.
-   */
-  publishTitle?(ref: ThreadRef, title: string): Promise<boolean>;
   /**
    * A `/word` that is no command of the daemon's or the session's, typed in `ref`: shows the
    * owner alone, in the thread, a field holding exactly `typed` and the commands it could mean,
@@ -1972,11 +1788,11 @@ export interface ChatProvider {
    */
   suggestCommands?(ref: ThreadRef, suggestion: CommandSuggestion): Promise<void>;
   /**
-   * The devices of the owner's whose messages made `ref` work since this process started, as the
-   * chat names them: a restart that cuts the work keeps them and gives them back to `resume`.
-   * Absent for a chat whose messages come from no device.
+   * Who sent the message `id`, in the chat's own name for it (a device, say): what `removed` stops
+   * by, and what a restart that cuts work keeps and gives back to `resume`. Undefined for an id
+   * that names no sender; absent for a chat whose messages come from no device.
    */
-  origins?(ref: ThreadRef): readonly string[];
+  originOf?(id: MessageId): string | undefined;
   /**
    * Takes up again the work a restart cut in `ref`, whose cut turn held `prompts` and which
    * `origins` made work; waits for nothing. Absent for a chat that holds no prompt open.

@@ -235,29 +235,6 @@ test("a state reader skips what it does not know and refuses a known field that 
   );
 });
 
-test("the defaults' advisor is optional: absent reads as off, a model name is kept and written back, a key of another type refuses the state (#420)", () => {
-  const withAdvisor = { ...STATE.defaults, advisor: "opus" };
-  const read = readState(state({ defaults: withAdvisor }));
-  assert.ok(read.ok);
-  assert.equal(read.value.defaults.advisor, "opus");
-  assert.equal(encodeState(read.value), state({ defaults: withAdvisor }));
-  const off = readState(state());
-  assert.ok(off.ok);
-  assert.equal("advisor" in off.value.defaults, false, "an absent key stays absent");
-  assert.equal(encodeState({ ...STATE }), state(), "off writes no key");
-  for (const advisor of [1, true, null, ["opus"], {}, "", "a".repeat(129)])
-    assert.equal(
-      readState(state({ defaults: { ...STATE.defaults, advisor } })).ok,
-      false,
-      JSON.stringify(advisor),
-    );
-  assert.ok(readState(state({ defaults: { ...STATE.defaults, advisor: "a".repeat(128) } })).ok);
-  assert.throws(
-    () => encodeState({ ...STATE, defaults: { ...STATE.defaults, advisor: "" } }),
-    RangeError,
-  );
-});
-
 test("a folder reads by the folder list's rule: an emoji's variation selector and joiner stand, a hidden code point does not", () => {
   for (const folder of ["/work/\u2B50\uFE0F side", "/work/\u{1F468}\u200D\u{1F4BB} work"]) {
     const read = readState(state({ folder }));
@@ -369,11 +346,10 @@ test("encodeState writes the roots sorted and once, cut to the first 64, so one 
 
 test("wireDefaults writes plan with bypass as the mode bypass with plan, and every other pair as its mode alone", () => {
   const base = { model: "m", effort: "e" };
-  assert.deepEqual(wireDefaults({ ...base, mode: "plan", bypass: true, advisor: "a" }), {
+  assert.deepEqual(wireDefaults({ ...base, mode: "plan", bypass: true }), {
     ...base,
     mode: "bypass",
     plan: true,
-    advisor: "a",
   });
   for (const mode of ["normal", "plan", "bypass"] as const)
     assert.deepEqual(wireDefaults({ ...base, mode }), { ...base, mode });
@@ -413,8 +389,12 @@ test("each content of prompt-start-content.json reads as its case says, and a st
     const read = startRead(c.content);
     assert.deepEqual(read, c.refused ? "refused" : c.start, c.name);
     if (c.refused || read === null || read === "refused") continue;
-    // The case's own JSON is the canonical one except for a key the reader skips.
-    const { later: _later, ...canonical } = c.content.start as Record<string, unknown>;
+    // The case's own JSON is the canonical one except for the keys the reader skips.
+    const {
+      later: _later,
+      advisor: _advisor,
+      ...canonical
+    } = c.content.start as Record<string, unknown>;
     assert.deepEqual(wireDefaults(read), canonical, `${c.name}: written back`);
   }
 });
@@ -422,19 +402,13 @@ test("each content of prompt-start-content.json reads as its case says, and a st
 test("startOf is the inverse of wireDefaults for every pair of mode and bypass", () => {
   const base = { model: "m", effort: "e" };
   for (const mode of ["normal", "plan", "bypass"] as const)
-    for (const bypass of [undefined, true] as const)
-      for (const advisor of [undefined, "a"]) {
-        const given = {
-          ...base,
-          mode,
-          ...(bypass && { bypass }),
-          ...(advisor && { advisor }),
-        };
-        const back = startOf(wireDefaults(given));
-        // A bypass flag beside a mode other than plan says nothing more than the mode.
-        const { bypass: _flag, ...plain } = given;
-        assert.deepEqual(back, mode === "plan" && bypass ? given : plain);
-      }
+    for (const bypass of [undefined, true] as const) {
+      const given = { ...base, mode, ...(bypass && { bypass }) };
+      const back = startOf(wireDefaults(given));
+      // A bypass flag beside a mode other than plan says nothing more than the mode.
+      const { bypass: _flag, ...plain } = given;
+      assert.deepEqual(back, mode === "plan" && bypass ? given : plain);
+    }
 });
 
 test("defaultsOf reads the defaults of a kind 8 and of a prompt by one rule", () => {

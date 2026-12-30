@@ -80,7 +80,7 @@ const answer = holding({
   commits: listOf(commit, Number.MAX_SAFE_INTEGER),
   errors: listOf(holding({ source: words, message: words }), Number.MAX_SAFE_INTEGER),
   openIssues: maybe(whole),
-  // A bot of before the closed issues sends neither this nor an error of them.
+  // Absent where the host has no issues, and where the search failed, which `errors` then says.
   closedIssues: maybe(listOf(issue, Number.MAX_SAFE_INTEGER)),
   // Sent only for a folder that holds its repositories in subfolders.
   selected: optional,
@@ -236,22 +236,12 @@ export function repositoryMenu({
 export const sourceFolder = ({ selected, repository }: GithubList): string | undefined =>
   selected === undefined ? repository : JSON.stringify([selected, repository ?? ""]);
 
-/** The open issues of `issues`: a bot of before the open list also sent closed ones there. */
-export const openIssues = (list: GithubList): GithubIssue[] =>
-  list.issues.filter((one) => one.state.toUpperCase() === "OPEN");
-
 /** The sentence of the run that failed for a list, which the panel shows over it. */
 export const failureOf = (list: GithubList, source: "prs" | "issues" | "closed" | "commits") =>
   list.errors.find((one) => one.source === source)?.message;
 
 /** The open issues a list counts: GitHub's number where the bot sent it, else those it holds. */
-export const issueCount = (list: GithubList): number => list.openIssues ?? openIssues(list).length;
-
-/** The filters lists offer: `closed` only where a bot sent the closed issues, or the error of reading them. */
-export const issueFilters = (...lists: readonly GithubList[]): readonly IssueFilter[] =>
-  lists.some((list) => list.closedIssues !== undefined || failureOf(list, "closed") !== undefined)
-    ? ["open", "progress", "closed"]
-    : ["open", "progress"];
+export const issueCount = (list: GithubList): number => list.openIssues ?? list.issues.length;
 
 /** `chosen` where it is offered, else the first offered: a list read again may offer fewer. */
 export const offeredOr = <T>(offered: readonly T[], chosen: T): T =>
@@ -260,8 +250,9 @@ export const offeredOr = <T>(offered: readonly T[], chosen: T): T =>
 /** The issues of one filter, in the order the bot sent them. */
 export function filteredIssues(list: GithubList, filter: IssueFilter): readonly GithubIssue[] {
   if (filter === "closed") return list.closedIssues ?? [];
-  const open = openIssues(list);
-  return filter === "open" ? open : open.filter((one) => one.status === "In progress");
+  return filter === "open"
+    ? list.issues
+    : list.issues.filter((one) => one.status === "In progress");
 }
 
 /**

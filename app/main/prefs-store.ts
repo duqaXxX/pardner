@@ -111,10 +111,8 @@ export function createPrefsStore(file: PrefsFile): FileStore {
     try {
       const stored: unknown = JSON.parse(await file.read());
       if (!isRecord(stored)) return DEFAULT_PREFS;
-      // The page's fields are judged by the contract, the main process's own one by its own. An older app kept the folded sections
-      // here (`folded`) and `askBeside`, which the person's arrangement holds now (#682), and the switch of the GitHub panel
-      // (`githubPanel`), which the channel's own view replaced: none is a setting here.
-      const { updateNotified, folded: _, askBeside: __, githubPanel: ___, ...page } = stored;
+      // The page's fields are judged by the contract, the main process's own one by its own.
+      const { updateNotified, ...page } = stored;
       if (
         !REQUESTS["prefs:set"].arg.is(page) ||
         (updateNotified !== undefined && !notified.is(updateNotified))

@@ -42,17 +42,6 @@ function hasToolResult(content: unknown): boolean {
 }
 
 /**
- * Whether a user message is the record of a slash command (`/model haiku`, `/context`) rather than
- * a prompt: Claude Code runs it as a turn of no model request (`num_turns` 0, measured on 2.1.312
- * on 2026-10-29), and no checkpoint is taken for it.
- */
-export function isCommandRecord(message: SessionMessage): boolean {
-  if (message.type !== "user" || !isRecord(message.message)) return false;
-  const text = texts(message.message.content, "text");
-  return text !== null && COMMAND_NAME.test(text);
-}
-
-/**
  * What the owner typed, as the terminal shows it, for a user message that opens a turn; null for
  * a message the owner did not type (a tool's result, a notification Claude Code injected).
  */
@@ -143,18 +132,4 @@ export async function turnsAfter(
   const rest = messages.slice(index + 1);
   if (rest.length === 0) return { changed: false, turns: [], last: null };
   return { changed: true, turns: turnsOf(rest), last };
-}
-
-/**
- * The last turn of `session` of `folder` that the owner's own prompt opened, null when it has
- * none: a command record (the daemon's `/rename`, a `/model`) is no turn to show. Rejects when
- * it cannot be read.
- */
-export async function lastTurn(
-  folder: string,
-  session: string,
-  read: GetSessionMessages = sdkGetSessionMessages,
-): Promise<ForeignTurn | null> {
-  const messages = (await read(session, { dir: folder })).filter((m) => !isCommandRecord(m));
-  return turnsOf(messages).findLast((turn) => turn.prompt !== null) ?? null;
 }

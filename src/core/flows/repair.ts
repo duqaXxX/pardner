@@ -42,10 +42,9 @@ export type RepairState = Pick<
  * chat refuses falls back to the withdrawal. A thread gets the line once per start: after the
  * first successful rewrite the other requests are withdrawn. A second line can appear across two
  * starts, when a withdrawal the chat refused at the first start is rewritten at the second. The
- * same-folder hold, the shell confirmation, a setup form an older daemon left and an entry with no
- * kind are always withdrawn: the owner's message was never sent for them, and a line saying an
- * answer stopped would be false. A root left working or waiting gets the error status, only where
- * the chat has `rootStatus`; one the chat did not show keeps its word for the next start beside the error one as `ended`, which is
+ * same-folder hold and the shell confirmation are always withdrawn: the owner's message was never
+ * sent for them, and a line saying an answer stopped would be false. A root left working or waiting
+ * gets the error status, only where the chat has `rootStatus`; one the chat did not show keeps its word for the next start beside the error one as `ended`, which is
  * what a list of the sessions reads first. Work the crash cut that way, and that no restart takes
  * up, is told ended (`ThreadChat.workEnded`, with no duration).
  * `ThreadChat.withdraw` and `endReply` answer whether

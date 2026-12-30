@@ -24,7 +24,17 @@ import { emptyReading } from "../../../app/pages/shared/reading/reading.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { LIMIT } from "../../../src/notification/marks.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
-import { BOT_ID, bash, CHANNEL_ID, devices, permission, REQUEST, ROOT, session } from "./rig.ts";
+import {
+  BOT_ID,
+  bash,
+  CHANNEL_ID,
+  COMMAND,
+  devices,
+  permission,
+  REQUEST,
+  ROOT,
+  session,
+} from "./rig.ts";
 
 type Card = ReturnType<typeof session>;
 interface Fixture {
@@ -345,6 +355,7 @@ test("testACommandCardKeepsEveryOtherFieldOfTheInput", () => {
     type: "permission",
     toolName: "mcp__x__run",
     input: { command: "ls", host: "prod.example.com" },
+    subject: COMMAND,
   });
   assert.deepEqual(JSON.parse(mcp?.text ?? ""), { host: "prod.example.com" });
   const plain = bash({ command: "ls", description: "List" }, { description: "List" });
@@ -372,7 +383,7 @@ test("testAnInputDescriptionIsDroppedOnlyWhenTheCardDrawsIt", () => {
 
 test("a field named __proto__ stays among the other fields", () => {
   const request = JSON.parse(
-    '{"type":"permission","toolName":"Bash","input":{"command":"ls","__proto__":{"a":1}}}',
+    '{"type":"permission","toolName":"Bash","subject":{"key":"command","is":"command","quiet":[]},"input":{"command":"ls","__proto__":{"a":1}}}',
   );
   assert.match(rest(request)?.text ?? "", /"__proto__" : \{\n {4}"a" : 1/);
 });

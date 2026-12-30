@@ -10,7 +10,7 @@ import { type TestContext, test } from "node:test";
 import { ResumeRefused } from "../../../src/agent/seam.ts";
 import type { ThreadChat, ThreadRef, TurnEndFields } from "../../../src/chat/seam.ts";
 import { ThreadSession } from "../../../src/core/sessions/session.ts";
-import { OWNER } from "../../support/memory-chat.ts";
+import { OWNER, workEnds } from "../../support/memory-chat.ts";
 import {
   die,
   fail,
@@ -20,11 +20,10 @@ import {
   type PlainAgentOptions,
   say,
   scheduledRun,
-  suggest,
 } from "../../support/plain-agent.ts";
 import { taskEnded, taskStarted } from "../../support/task-events.ts";
 import { HoldWorld } from "./hold-world.ts";
-import { MessagesWorld } from "./messages-world.ts";
+import type { MessagesWorld } from "./messages-world.ts";
 
 const LIMIT = { timeout: 8000 };
 
@@ -43,8 +42,7 @@ const world = (t: Parameters<typeof HoldWorld.make>[0], agent: PlainAgent = new 
   HoldWorld.make(t, { agent });
 
 /** The ends of work told, as `[thread, durationMs]`. */
-const ends = (w: HoldWorld) =>
-  w.chat.calls("workEnded").map((call) => [call.ref?.thread, call.args[0]]);
+const ends = (w: HoldWorld) => workEnds(w.chat).map((call) => [call.ref?.thread, call.args[0]]);
 
 /** A turn the agent opens by itself, after the owner's work ended. */
 async function agentTurn(w: HoldWorld, text: string, run = false) {
@@ -655,40 +653,6 @@ const refuseSubmits = (t: TestContext) =>
     throw new Error("not queued");
   });
 
-test("a suggestion sent with /next that fails before it is queued is told", LIMIT, async (t) => {
-  const agent = new PlainAgent({ suggestions: true });
-  const w = await MessagesWorld.make(t, { agent, lists: true });
-  agent.next(say("done"), suggest("run the tests"));
-  const ref = await w.opened("add the feature");
-  await w.says("/next", ref.thread);
-  await w.settle();
-  const offer = w.chat.threadLists().at(-1);
-  assert.ok(offer);
-  assert.equal(endsIn(w, ref).length, 1);
-  refuseSubmits(t);
-  assert.equal(await w.chat.as(OWNER).picksSuggested(offer.message, true), true);
-  await w.settle();
-  assert.deepEqual(endsIn(w, ref).slice(1), [null]);
-});
-
-test(
-  "a /fork prompt that fails before it is queued is told in the copy's thread",
-  LIMIT,
-  async (t) => {
-    const agent = new PlainAgent();
-    const w = await MessagesWorld.make(t, { agent });
-    const origin = await w.opened("the first task");
-    await w.settle();
-    refuseSubmits(t);
-    await w.says("/fork look into it", origin.thread);
-    await w.settle();
-    const copy = w.state.threads().find(([, thread]) => thread !== origin.thread);
-    assert.ok(copy, "a second thread holds the copy");
-    assert.deepEqual(endsIn(w, { channel: copy[0], thread: copy[1] }), [null]);
-    assert.equal(endsIn(w, origin).length, 1, "the origin's own work, told before");
-  },
-);
-
 /** Makes the chat of `session` draw no turn-end message from here on. */
 function refuseTurnEnds(session: unknown) {
   const held = session as { thread: ThreadChat };
@@ -842,7 +806,7 @@ test("a prompt that fails during a scheduled run is told when the run ends", LIM
   // A job the agent lists: the turn it opens by itself is then read as a run.
   process.emit({
     type: "scheduled_jobs",
-    jobs: [{ schedule: "*/10 * * * *", recurring: true, prompt: "check" }],
+    jobs: [{ id: "job-1", schedule: "*/10 * * * *", recurring: true, prompt: "check" }],
   });
   process.emit({ type: "scheduled_run_started" });
   process.emit({ type: "text", text: "checking" });

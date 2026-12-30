@@ -1,6 +1,6 @@
 /**
- * What the link delivers of one request of an agent's view (#617), queued as `name` in the Panels channel: the relay's echo of it and
- * the bot's answer. Synthetic content.
+ * What the link delivers of one request of an agent's view (#617) or of a word for the owner alone, queued as `name` in the Panels
+ * channel: the relay's echo of it and the bot's answer. Synthetic content.
  */
 import { createHash } from "node:crypto";
 import type { ArgOf, Json } from "../../../app/host-interface.ts";
@@ -21,7 +21,10 @@ const platform = {
   sha256: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
 };
 
-/** The echo of `message` and the answer of `markdown` to it, with `agent.json` as its file when `file`; they take two positions. */
+/**
+ * The echo of `message` and the answer of `markdown` to it, with the request's own file when `file` (`agent.json`, or `word.md`);
+ * they take two positions.
+ */
 export function agentExchange(
   message: Sent,
   {
@@ -45,21 +48,28 @@ export function agentExchange(
     to: BOT,
     position,
   });
+  const panel = message.panel === "word" ? "word" : "agent";
   const said = view({
     kind: 5,
-    text: { markdown, panel: "agent" },
+    text: { markdown, panel },
     sender: BOT,
     name: name ^ 0xff,
     re: [ALICE, name],
     position: position + 1,
-    ...(file && { files: [fileView(name, "agent.json", "application/json")] }),
+    ...(file && {
+      files: [
+        panel === "word"
+          ? fileView(name, "word.md", "application/octet-stream")
+          : fileView(name, "agent.json", "application/json"),
+      ],
+    }),
   });
   return [echo, said] as unknown as Json[];
 }
 
 /**
- * Answers request `n` of an agent's view, queued as `name`, once the page has made it: the next request is queued as `name + 1`, and
- * the link delivers the echo of this one and the bot's message of `markdown`, with `value` as its `agent.json` when given.
+ * Answers request `n`, queued as `name`, once the page has made it: the next request is queued as `name + 1`, and the link delivers
+ * the echo of this one and the bot's message of `markdown`, with `value` as its `agent.json` or `text` as its `word.md` when given.
  */
 export async function answerExchange(
   page: Page,
@@ -69,18 +79,25 @@ export async function answerExchange(
     position,
     markdown = "",
     value,
-  }: { name: number; position: number; markdown?: string; value?: object },
+    text,
+  }: { name: number; position: number; markdown?: string; value?: object; text?: string },
 ): Promise<void> {
   await waitFor(`request ${n + 1}`, async () => (await calls(page, "send")).length > n, 10_000);
   const { message } = (await calls(page, "send"))[n] as ArgOf<"channels:send">;
+  const content = text ?? (value && JSON.stringify(value));
   await page.set({
-    ...(value && {
-      fetchFile: { is: "file", bytes: new TextEncoder().encode(JSON.stringify(value)) },
+    ...(content !== undefined && {
+      fetchFile: { is: "file", bytes: new TextEncoder().encode(content) },
     }),
     send: { is: "queued", name: hexOf(name + 1, 16) },
   });
   await tell(page, {
     is: "delivered",
-    views: agentExchange(message as Sent, { name, position, markdown, file: value !== undefined }),
+    views: agentExchange(message as Sent, {
+      name,
+      position,
+      markdown,
+      file: content !== undefined,
+    }),
   });
 }

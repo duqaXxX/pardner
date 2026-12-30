@@ -22,7 +22,7 @@ import {
   type SubmitKind,
 } from "../../protocol/kinds.ts";
 import { buildEntryZero, spaceNonce } from "../../protocol/member-log.ts";
-import { messageChecker, type Reference } from "../../protocol/messages.ts";
+import { messageChecker, type Reference, refusedAsOwn } from "../../protocol/messages.ts";
 import {
   append,
   build,
@@ -78,7 +78,8 @@ type ListPanel =
   | "github-item"
   | "updates"
   | "update"
-  | "usage";
+  | "usage"
+  | "word";
 const LIST_REFUSED = {
   files: texts.PANEL_LIST_REFUSED,
   agent: texts.AGENT_ANSWER_REFUSED,
@@ -89,6 +90,7 @@ const LIST_REFUSED = {
   updates: texts.UPDATES_ANSWER_REFUSED,
   update: texts.UPDATE_ANSWER_REFUSED,
   usage: texts.USAGE_ANSWER_REFUSED,
+  word: texts.WORD_ANSWER_REFUSED,
   // Nothing was created, so the issue's texts would be false.
   "issue-templates": texts.PANEL_HOST_LIST_REFUSED,
 } as const;
@@ -102,6 +104,7 @@ const LIST_LOST = {
   updates: texts.UPDATES_ANSWER_LOST,
   update: texts.UPDATE_ANSWER_LOST,
   usage: texts.USAGE_ANSWER_LOST,
+  word: texts.WORD_ANSWER_LOST,
   "issue-templates": texts.PANEL_HOST_LIST_LOST,
 } as const;
 /**
@@ -120,7 +123,8 @@ export const isListPanel = (panel: unknown): panel is ListPanel =>
   panel === "github-item" ||
   panel === "updates" ||
   panel === "update" ||
-  panel === "usage";
+  panel === "usage" ||
+  panel === "word";
 /**
  * `refusedText` for a panel's answer in the blob `file`, which has no file name the owner knows; `hosts` names the code hosts.
  */
@@ -686,9 +690,11 @@ export class Outbox {
   }
 
   /** `item` replaced by `next` in its channel's outbox, or removed when `next` is `undefined`; rejects when the write fails. */
-  #put(key: string, item: OutboxItem, next?: OutboxItem, ofRun = true): Promise<void> {
-    if (!next) this.#dropped.add(toHex(item.name));
-    if (!next && ofRun) this.#noMore(key, item);
+  #put(key: string, item: OutboxItem, next?: OutboxItem): Promise<void> {
+    if (!next) {
+      this.#dropped.add(toHex(item.name));
+      this.#noMore(key, item);
+    }
     return this.#o.store
       .change((s) =>
         s.outboxes.set(
@@ -901,12 +907,6 @@ export class Outbox {
           [reading.devices],
           view.space,
         )(built.signed, built.signature);
-        // A profile a version before the space built for a conversation channel: dropped for its class, and no reason to write no more (review K2).
-        if (!verdict.ok && verdict.rule === "class") {
-          log("relay: a message was refused for its class, not delivered");
-          await this.#put(key, item, undefined, false); // a stale profile is no profile of this run that failed to land
-          return true;
-        }
         // A relay of an earlier version does not know the kind: not a fault (design 3.2, S2). What the bot's writers make is never a fault.
         if (WRITTEN.includes(item.kind)) {
           log(`relay: the relay refused ${WRITTEN_WORDS[item.kind]}`);
@@ -914,7 +914,7 @@ export class Outbox {
           return true;
         }
         // Kind, class, `to` and `re` depend on the draft and its channel alone: a refusal by them is the bot's own, not the relay's.
-        if (!verdict.ok && ["kind", "to", "re"].includes(verdict.rule)) {
+        if (refusedAsOwn(verdict)) {
           log(
             "relay: a message was refused for its kind, its class or its recipient, not delivered",
           );

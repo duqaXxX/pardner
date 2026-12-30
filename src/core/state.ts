@@ -1,6 +1,6 @@
 /**
  * The daemon's only written file: per channel, its bound directory (kept, with `unbound`, after `/unbind`); per thread within it, the folder it was opened in, its session id, bypass switch,
- * effort level and advisor, and until its session id is stored the start its first message chose; at its top, the version of the update the owner was last told of, the message
+ * and effort level, and until its session id is stored the start its first message chose; at its top, the version of the update the owner was last told of, the message
  * a restart asked from the chat leaves to rewrite, the card of the question before a restart while it can be answered, and the id of
  * the process whose stop waits for the running work. A file names the agent and the chat it was
  * written for (version 3), since a session id and a thread's name mean nothing to others.
@@ -8,7 +8,6 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { dirname, join } from "node:path";
-import type { ForkSource } from "../agent/seam.ts";
 import type { SessionStatus, ThreadRef } from "../chat/seam.ts";
 import { errorCode, isPositiveInteger, isRecord, stringOrNull } from "../values.ts";
 import type { Choice } from "./setup.ts";
@@ -41,16 +40,14 @@ export interface StateModules {
 
 /**
  * What a request message is, one word stored beside its id for the crash repair: a question or an
- * approval of a turn, the same-folder hold, the confirmation of a shell command. `setup` is only
- * an older daemon's leftover (its setup form, which no daemon asks any more) that the repair
- * withdraws. Nothing tells `hold` from `shell` any more: both are words of the file on disk.
+ * approval of a turn, the same-folder hold, the confirmation of a shell command. Nothing tells
+ * `hold` from `shell` any more: both are words of the file on disk.
  */
-export type RequestKind = "question" | "approval" | "setup" | "hold" | "shell";
+export type RequestKind = "question" | "approval" | "hold" | "shell";
 
 /**
  * Whether a request of `kind` is a turn's question or approval: the turn stops on it, and a crash
- * that leaves it open stopped that turn. An entry with no kind (a file written before the kinds)
- * is not.
+ * that leaves it open stopped that turn.
  */
 export function asksInTurn(kind: RequestKind | undefined): boolean {
   return kind === "question" || kind === "approval";
@@ -59,7 +56,6 @@ export function asksInTurn(kind: RequestKind | undefined): boolean {
 const REQUEST_KINDS: ReadonlySet<unknown> = new Set<RequestKind>([
   "question",
   "approval",
-  "setup",
   "hold",
   "shell",
 ]);
@@ -77,8 +73,6 @@ export interface ThreadState {
   readonly bypass: boolean | null;
   /** The level the owner set by command; null when unset or set back to the default. */
   readonly effort: string | null;
-  /** The advisor's model name the owner set by command, or the channel's default at the start; null for none. Passed at every start: a resume does not keep what was set live. */
-  readonly advisor: string | null;
   // Crash repair, each an id only, never message content:
   // the id of every open reply's last message (more than one can be open at once: a background
   // task's own reply can outlive the turn that started it). Each `ReplySink` owns one entry:
@@ -86,13 +80,9 @@ export interface ThreadState {
   // known to have landed. A sink that gave up on that write leaves its entry: the next start's
   // crash repair (`repairCrash`) finishes the message and removes it.
   readonly openReplies: readonly string[];
-  /**
-   * Id of every approval, question, same-folder hold or shell request still carrying buttons, and
-   * an older daemon's `setup` entry, which the repair withdraws.
-   */
+  /** Id of every approval, question, same-folder hold or shell request still carrying buttons. */
   readonly requests: readonly string[];
-  // The kind of each request, by its message id. An entry written before the kinds existed has none; the
-  // repair treats it as a request to delete.
+  // The kind of each request, by its message id.
   readonly requestKinds: Readonly<Record<string, RequestKind>>;
   // The root's status while it is working or waiting; cleared once done or error is requested.
   readonly status: SessionStatus | null;
@@ -106,30 +96,11 @@ export interface ThreadState {
   // message content `state.json` holds, since the daemon deleted it from the chat. Null until the
   // root is titled; a file without it reads as none, as for `ended`.
   readonly rootPrompt: string | null;
-  // For a thread `/fork` opened: the session its own is a copy of and when the copy was made,
-  // passed at every start of the copy, as the terminal passes it to every launch of its own: a
-  // start without it tells the copy that the original's background commands stopped. Ids and a
-  // time, never content; null for any other thread, and in a file without it.
-  readonly forkOf: ForkSource | null;
-  // For a bare `/fork` copy (`fork_of.ran`, `fork_of.named`; each written only while false, absent
-  // means true): whether any turn has started in it, and whether it has its name from the first
-  // prompt with text. Booleans, never content.
-  readonly forkRan: boolean;
-  readonly forkNamed: boolean;
-  // The cut of a rewind no prompt has followed yet: the agent keeps a cut only once something is
-  // written after it, so a restart would lose it. Ids, never content; null when no cut waits, and
-  // in a file without it.
-  readonly pendingCut: PendingCut | null;
   // The terminal processes the owner answered `Send here` for, by the id the agent gives a
   // process (`SessionHolder.id`, stable across restarts): he is asked once per terminal, across a
   // restart and an idle close. Ids, never content; replaced at each answer, cleared when the
   // thread's session id changes; empty in a file without it.
   readonly terminalsAllowed: readonly string[];
-  // Whether the session's title was given to the chat to hold apart from the thread's messages
-  // (`ChatProvider.publishTitle`, or a `titleThread` of a chat that has it), so that a start gives
-  // the title of a thread titled before that only once. A flag, never the title; written only
-  // when true (`title_published`), false in a file without it, kept when the session changes.
-  readonly titlePublished: boolean;
   // What this thread starts with when its owner chose it with the message that opened it (the
   // message window): kept until the first session id is stored, so that a message sent after
   // a hold's Cancel, a stop or a restart still starts the thread with it. Words and a flag, in
@@ -144,7 +115,7 @@ export interface ThreadState {
   // What the thread's sessions did on git (`work/register.ts`): for each repository its folder and
   // the place of its `origin`, and the commits as hash, branch, time and whether a remote holds
   // them. References alone, never a subject or a command; on disk `register`, written only when
-  // there is something; null in a file without it. A fork starts with none, a rewind keeps it.
+  // there is something; null in a file without it.
   readonly register: Register | null;
 }
 
@@ -154,19 +125,13 @@ export interface RestartMark {
   readonly tasks: string;
   /** The messages whose prompts the cut turn held; none when only background work was cut. */
   readonly prompts: readonly string[];
-  /** The devices whose prompts made the thread work, as the chat names them (`ChatProvider.origins`). */
+  /** The senders of the work that was cut, as the chat names them (`ChatProvider.originOf`). */
   readonly origins: readonly string[];
   /**
    * Set when the session was in plan mode, with the bypass that waited for the plan's approval:
    * the owner's own, the folder's, or none.
    */
   readonly plan: { readonly bypass: "owner" | "folder" | null } | null;
-}
-
-/** A rewind's cut waiting for its prompt: the prompt it is at, and the agent's token for it. */
-export interface PendingCut {
-  readonly at: string;
-  readonly token: string | null;
 }
 
 export interface ChannelRecord {
@@ -189,19 +154,13 @@ export function threadState(
     sessionId: null,
     bypass: null,
     effort: null,
-    advisor: null,
     openReplies: [],
     requests: [],
     requestKinds: {},
     status: null,
     ended: null,
     rootPrompt: null,
-    forkOf: null,
-    forkRan: true,
-    forkNamed: true,
-    pendingCut: null,
     terminalsAllowed: [],
-    titlePublished: false,
     start: null,
     restart: null,
     register: null,
@@ -269,26 +228,6 @@ function requiredString(raw: Raw, key: string): string {
   const value = required(raw, key);
   if (typeof value !== "string") throw new Malformed(`'${key}' must be a string`);
   return value;
-}
-
-/** A thread's `fork_of`; one that is not whole is read as none. */
-function parseForkOf(value: unknown): ForkSource | null {
-  if (!isRecord(value)) return null;
-  const { session_id: session, at } = value;
-  return typeof session === "string" && typeof at === "string" ? { session, at } : null;
-}
-
-/** One of a bare fork's flags in `fork_of`: true unless written false. */
-function forkFlag(value: unknown, key: "ran" | "named"): boolean {
-  return !isRecord(value) || value[key] !== false;
-}
-
-/** A thread's `pending_cut`; one that is not whole is read as none. */
-function parsePendingCut(value: unknown): PendingCut | null {
-  if (!isRecord(value)) return null;
-  const { at, token } = value;
-  if (typeof at !== "string" || (token !== null && typeof token !== "string")) return null;
-  return { at, token };
 }
 
 /** A thread's `restart`; one that is not whole is read as none. */
@@ -380,25 +319,18 @@ function dumpBypass(bypass: boolean | null): Record<string, boolean> {
  */
 export function parseThread(raw: Raw): ThreadState {
   const requests = stringList(raw.requests);
-  const forkOf = parseForkOf(raw.fork_of);
   return {
     directory: requiredString(raw, "directory"),
     sessionId: stringOrNull(raw.session_id),
     bypass: parseBypass(raw),
     effort: stringOrNull(raw.effort),
-    advisor: typeof raw.advisor === "string" && raw.advisor !== "" ? raw.advisor : null,
     openReplies: stringList(raw.open_replies),
     requests,
     requestKinds: requestKinds(raw.request_kinds, requests),
     status: statusOrNull(raw.status),
     ended: statusOrNull(raw.ended),
     rootPrompt: stringOrNull(raw.root_prompt),
-    forkOf,
-    forkRan: forkOf === null || forkFlag(raw.fork_of, "ran"),
-    forkNamed: forkOf === null || forkFlag(raw.fork_of, "named"),
-    pendingCut: parsePendingCut(raw.pending_cut),
     terminalsAllowed: stringList(raw.terminals_allowed),
-    titlePublished: raw.title_published === true,
     start: parseDefaults(raw.start),
     restart: parseRestartMark(raw.restart),
     register: parseRegister(raw.register),
@@ -410,7 +342,7 @@ const MODES: ReadonlySet<unknown> = new Set(["normal", "plan", "bypass"]);
 /** A channel's `defaults`; one that is not whole is read as none. */
 function parseDefaults(value: unknown): Choice | null {
   if (!isRecord(value)) return null;
-  const { model, effort, mode, bypass, advisor } = value;
+  const { model, effort, mode, bypass } = value;
   return typeof model === "string" && typeof effort === "string" && MODES.has(mode)
     ? {
         model,
@@ -418,7 +350,6 @@ function parseDefaults(value: unknown): Choice | null {
         mode: mode as Choice["mode"],
         // Plan with bypass after the approval; never bypass alone, whatever else the key holds.
         ...(mode === "plan" && bypass === true && { bypass }),
-        ...(typeof advisor === "string" && advisor !== "" && { advisor }),
       }
     : null;
 }
@@ -430,7 +361,6 @@ function dumpChoice(choice: Choice): Record<string, unknown> {
     effort: choice.effort,
     mode: choice.mode,
     ...(choice.bypass === true && { bypass: true }),
-    ...(choice.advisor !== undefined && { advisor: choice.advisor }),
   };
 }
 
@@ -512,8 +442,8 @@ function threadKey(channelId: string, threadId: string): string {
 
 export interface StateStoreOptions {
   /**
-   * The agent and the chat running now. A file written for others, or before the names were
-   * written (versions 1 and 2), is refused (`StateError`) and never touched.
+   * The agent and the chat running now. A file written for others, or of another version, is
+   * refused (`StateError`) and never touched.
    */
   modules: StateModules;
   /**
@@ -738,13 +668,10 @@ export class StateStore {
     const start = sessionId === null ? current.start : null;
     if (current.sessionId !== sessionId) {
       // The terminals allowed were holders of the old session.
-      // A copy's flags belong to the session it was made as: another session is no bare copy.
       this.setThread(channelId, threadId, {
         ...current,
         sessionId,
         terminalsAllowed: [],
-        forkRan: true,
-        forkNamed: true,
         start,
       });
     } else if (current.start !== start) {
@@ -789,45 +716,6 @@ export class StateStore {
     const current = this.thread(channelId, threadId);
     if (current !== null && current.rootPrompt !== null) {
       this.setThread(channelId, threadId, { ...current, rootPrompt: null });
-    }
-  }
-
-  /**
-   * Record that a thread's session is a copy of `source` (`/fork`); a no-op for an unknown thread.
-   * `bare`: no prompt came with the fork, so the copy has not run and is not named yet.
-   */
-  setForkOf(channelId: string, threadId: string, source: ForkSource, bare = false): void {
-    const current = this.thread(channelId, threadId);
-    if (current === null) return;
-    this.setThread(channelId, threadId, {
-      ...current,
-      forkOf: source,
-      forkRan: !bare,
-      forkNamed: !bare,
-    });
-  }
-
-  /** A turn started in a bare copy (`fork_of.ran`); a no-op when it already did. */
-  markForkRan(channelId: string, threadId: string): void {
-    const current = this.thread(channelId, threadId);
-    if (current !== null && !current.forkRan) {
-      this.setThread(channelId, threadId, { ...current, forkRan: true });
-    }
-  }
-
-  /** A bare copy got its name (`fork_of.named`); a no-op when it already has it. */
-  markForkNamed(channelId: string, threadId: string): void {
-    const current = this.thread(channelId, threadId);
-    if (current !== null && !current.forkNamed) {
-      this.setThread(channelId, threadId, { ...current, forkNamed: true });
-    }
-  }
-
-  /** The thread's title was given to the chat to hold apart (`titlePublished`); a no-op when it was, or for an unknown thread. */
-  markTitlePublished(channelId: string, threadId: string): void {
-    const current = this.thread(channelId, threadId);
-    if (current !== null && !current.titlePublished) {
-      this.setThread(channelId, threadId, { ...current, titlePublished: true });
     }
   }
 
@@ -884,15 +772,6 @@ export class StateStore {
     return changed;
   }
 
-  /** Record the cut a rewind left waiting, or that none waits; a no-op for an unknown thread. */
-  setPendingCut(channelId: string, threadId: string, cut: PendingCut | null): void {
-    const current = this.thread(channelId, threadId);
-    if (current === null) return;
-    const stored = current.pendingCut;
-    if (stored?.at === cut?.at && stored?.token === cut?.token) return;
-    this.setThread(channelId, threadId, { ...current, pendingCut: cut });
-  }
-
   /** Record the terminals the owner allowed; a no-op for an unknown thread or an unchanged list. */
   setTerminalsAllowed(channelId: string, threadId: string, ids: readonly string[]): void {
     const current = this.thread(channelId, threadId);
@@ -907,14 +786,6 @@ export class StateStore {
     const current = this.thread(channelId, threadId);
     if (current !== null && current.effort !== effort) {
       this.setThread(channelId, threadId, { ...current, effort });
-    }
-  }
-
-  /** Record the advisor a command or a start set for a thread; a no-op for an unknown thread. */
-  setAdvisor(channelId: string, threadId: string, advisor: string | null): void {
-    const current = this.thread(channelId, threadId);
-    if (current !== null && current.advisor !== advisor) {
-      this.setThread(channelId, threadId, { ...current, advisor });
     }
   }
 
@@ -1131,12 +1002,6 @@ export class StateStore {
         this.top.restarted = parseRestartNotice(raw.restart_notice);
         this.top.card = parseRestartCard(raw.restart_card);
         this.top.waitingPid = processId(raw.waiting_pid);
-      } else if (version === undefined || version === 1 || version === 2) {
-        throw new StateError(
-          `${this.path} was written by an older version (${
-            version === undefined ? "no version" : `version ${version}`
-          }) and this one cannot read it; move the file aside`,
-        );
       } else {
         throw new StateError(`${this.path} has an unknown version; fix or delete it`);
       }
@@ -1216,28 +1081,15 @@ export class StateStore {
                   session_id: t.sessionId,
                   ...dumpBypass(t.bypass),
                   effort: t.effort,
-                  ...(t.advisor !== null && { advisor: t.advisor }),
                   open_replies: [...t.openReplies],
                   requests: [...t.requests],
                   request_kinds: { ...t.requestKinds },
                   status: t.status,
                   ended: t.ended,
                   root_prompt: t.rootPrompt,
-                  ...(t.forkOf !== null && {
-                    fork_of: {
-                      session_id: t.forkOf.session,
-                      at: t.forkOf.at,
-                      ...(!t.forkRan && { ran: false }),
-                      ...(!t.forkNamed && { named: false }),
-                    },
-                  }),
-                  ...(t.pendingCut !== null && {
-                    pending_cut: { at: t.pendingCut.at, token: t.pendingCut.token },
-                  }),
                   ...(t.terminalsAllowed.length > 0 && {
                     terminals_allowed: [...t.terminalsAllowed],
                   }),
-                  ...(t.titlePublished && { title_published: true }),
                   ...(t.start !== null && { start: dumpChoice(t.start) }),
                   ...(t.register !== null && { register: dumpRegister(t.register) }),
                   ...(t.restart !== null && {

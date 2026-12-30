@@ -270,6 +270,15 @@ export class Queue<T> {
     return this.items;
   }
 
+  /** Takes out the items `matches` accepts, in order; the others keep their place. */
+  takeWhere(matches: (item: T) => boolean): T[] {
+    const taken = this.items.filter(matches);
+    const left = this.items.filter((item) => !taken.includes(item));
+    this.items.splice(0, this.items.length, ...left);
+    if (left.length === 0) this.filled.clear();
+    return taken;
+  }
+
   putNowait(item: T): void {
     this.items.push(item);
     this.filled.set();

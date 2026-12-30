@@ -176,7 +176,7 @@ export function pendingRows(world: RowsWorld): Row[] {
         });
       continue;
     }
-    if (holdsControl(fields, place.thread !== undefined) || held.has(item.name)) continue;
+    if (holdsControl(fields) || held.has(item.name)) continue;
     // The call that queued it is still to answer: its row stands for it.
     if (calling.some(same)) continue;
     rows.push({ ...row, status: waiting(item) });

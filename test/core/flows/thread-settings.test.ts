@@ -614,31 +614,6 @@ test(
   },
 );
 
-test(
-  "a /model or /effort with a value the thread takes leaves the next-prompt suggestion; a prompt clears it",
-  LIMIT,
-  async (t) => {
-    const { world } = await worldOf(t);
-    const ref = await world.opened("hello");
-    const session = world.session(ref);
-    // The agent lists both as commands of its own, as Claude Code does.
-    const own = (name: string) => ({ name, description: "", argumentHint: "", aliases: [] });
-    session.commands = [...session.commands, own("model"), own("effort")];
-    const { suggestions } = world.sessions;
-    suggestions.hold(ref, "run the tests");
-    await world.says("/model big", ref.thread);
-    await world.says("/effort full", ref.thread);
-    await world.settle();
-    assert.equal(suggestions.held(ref)?.text, "run the tests");
-    await world.says("/model opsu", ref.thread); // refused by the session, not sent either
-    await world.settle();
-    assert.equal(suggestions.held(ref)?.text, "run the tests");
-    await world.says("go on", ref.thread);
-    await world.settle();
-    assert.equal(suggestions.held(ref), null, "a prompt outdates it");
-  },
-);
-
 // The second `/code-review high` (ledger rows S-1, S-4, S-5).
 
 test(

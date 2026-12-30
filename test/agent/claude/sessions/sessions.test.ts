@@ -206,8 +206,6 @@ test("the client is launched as the design says", async (t) => {
     resume: null,
     model: null,
     effort: null,
-    // The thread's own advisor, none included: no settings file decides it (#420).
-    advisor: null,
   });
 });
 
@@ -991,7 +989,7 @@ test("a background agent s end is its end line, with its card under it", async (
     at(h.bodies(), 0),
   );
   assert.deepEqual(messageTitles(cardsOf(h)), ["Message from @general-purpose"]);
-  // The card names the type too, which is how an app tells it from an older bot's reply line.
+  // The card names the type too, beside its title.
   assert.deepEqual(cardTypes(h), ["general-purpose"]);
 });
 
@@ -1021,7 +1019,7 @@ test("an agent's end line says its time and its calls, and a failed one says why
 });
 
 test("an agent the call waits for says its end on a line too, with its time and calls", async (t) => {
-  // The head of a newer bot's agent counts no calls, so this line is where the count and the
+  // An agent's head counts no calls, so this line is where the count and the
   // time are said (`subagent-foreground.jsonl`, `is_backgrounded: false`).
   const turn = sdkMessages("subagent-foreground");
   const description = String(systemRecord(turn, "task_started").description);
@@ -5879,49 +5877,4 @@ test("a posted and a removed request are logged by id and age only", async (t) =
   const everything = log.entries.map((entry) => entry.message).join("\n");
   assert.ok(!everything.includes("SECRET-PROMPT-CONTENT"));
   assert.ok(!everything.includes("SECRET-COMMAND-TEXT"));
-});
-
-test("the turn-end message and status name the advisor the settings set, by the agent's list", async (t) => {
-  const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")], advisor: () => "opus" });
-  const session = h.session();
-  await (await session.submit("list the files")).done.wait();
-  await h.idle();
-  assert.equal(lastTurnEnd(h)?.advisor, "Opus 5.5");
-  assert.ok((await session.status()).includes("Advisor: `Opus 5.5`"));
-});
-
-test("with no advisor set the turn-end message and status name none", async (t) => {
-  const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] });
-  const session = h.session();
-  await (await session.submit("list the files")).done.wait();
-  await h.idle();
-  assert.equal(lastTurnEnd(h)?.advisor, null);
-  assert.ok(!(await session.status()).includes("Advisor"));
-});
-
-test("the advisor is read again for each turn-end message and status: a terminal may set it at any time", async (t) => {
-  let advisor: string | null = "opus";
-  const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")], advisor: () => advisor });
-  const session = h.session();
-  await (await session.submit("list the files")).done.wait();
-  await h.idle();
-  assert.ok((await session.status()).includes("Advisor: `Opus 5.5`"));
-  advisor = null;
-  assert.ok(!(await session.status()).includes("Advisor"));
-});
-
-test("an advisor read that fails leaves the turn-end message drawn, and logs no more than its name", async (t) => {
-  const h = memoryHarnessFor(t)({
-    turns: [sdkMessages("tools")],
-    advisorError: new TypeError("secret detail"),
-  });
-  const warnings = logged(t, "warning");
-  const session = h.session();
-  await (await session.submit("list the files")).done.wait();
-  await h.idle();
-  assert.ok(lastTurnEnd(h) !== undefined, "a turn-end message is drawn");
-  await h.idle(); // the turn-end message is drawn once the session has ended
-  assert.equal(lastTurnEnd(h)?.advisor, null);
-  assert.ok(warnings.some((line) => line.includes("advisor") && line.includes("TypeError")));
-  assert.ok(!warnings.some((line) => line.includes("secret detail")));
 });

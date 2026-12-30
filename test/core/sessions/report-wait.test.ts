@@ -183,7 +183,7 @@ test("a prompt's turn forgets the report the agent named: the next run is the lo
   const r = await prompted(t, true, agent);
   await r.says({
     type: "scheduled_jobs",
-    jobs: [{ schedule: "*/10 * * * *", recurring: true, prompt: "check" }],
+    jobs: [{ id: "job-1", schedule: "*/10 * * * *", recurring: true, prompt: "check" }],
   });
   await r.finish();
   // A report is named, and the owner's prompt gets its turn first.
@@ -207,7 +207,7 @@ test("a run is no work of the owner's: its card notes no start for a turn-end me
   const r = await prompted(t, true, agent);
   await r.says({
     type: "scheduled_jobs",
-    jobs: [{ schedule: "*/10 * * * *", recurring: true, prompt: "check" }],
+    jobs: [{ id: "job-1", schedule: "*/10 * * * *", recurring: true, prompt: "check" }],
   });
   await r.finish();
   const work = r.session as unknown as { workStartedAt: number | null };

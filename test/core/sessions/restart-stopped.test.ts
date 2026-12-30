@@ -81,7 +81,7 @@ async function working(t: TestContext) {
   };
   const held = async (prompt: string, id: string) => {
     agent.next(say("Working."), hold());
-    await session.submit(prompt, null, undefined, null, id);
+    await session.submit(prompt, null, undefined, id);
     await until("the turn holds", () => agent.sessions.at(-1)?.holding === true);
   };
   const runs = async () => {
@@ -100,7 +100,7 @@ async function working(t: TestContext) {
   };
   const mark = () => world.state.thread(ref.channel, ref.thread)?.restart ?? null;
   agent.next(say("Ready."));
-  await session.submit("hello", null, undefined, null, "msg-1");
+  await session.submit("hello", null, undefined, "msg-1");
   await until("the first turn ended", () => agent.sessions[0]?.prompts.length === 1);
   await until("the session is idle", () => !session.busy);
   await held("start the agent", "msg-2");

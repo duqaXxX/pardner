@@ -5,7 +5,6 @@ export const turnEnd = (over: Partial<TurnEndFields> = {}): TurnEndFields => ({
   bypass: false,
   planning: false,
   model: null,
-  advisor: null,
   effort: null,
   effortObserved: null,
   folder: null,

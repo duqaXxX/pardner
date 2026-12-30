@@ -122,6 +122,7 @@ async function rig() {
     relay,
     dir,
     channel,
+    space: signedId(platform, home.signed),
     alice,
     port: target.port,
     epoch,
@@ -541,6 +542,31 @@ test(
         b.lines.includes(
           "relay: a message was refused for its kind, its class or its recipient, not delivered",
         ),
+      );
+      assert.equal(b.store.saved.faults.size, 0);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "result 1 on a class the channel does not take: the bot's own refusal, said as one",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const b = botOn(r);
+    try {
+      b.connection.start();
+      await b.rested();
+      await b.outbox.queue(r.space, text); // a conversation's kind, in the person's space
+      await b.until(() => b.lines.some((l) => l.includes("refused")));
+      assert.ok(
+        b.lines.includes(
+          "relay: a message was refused for its kind, its class or its recipient, not delivered",
+        ),
+        b.lines.join("\n"),
       );
       assert.equal(b.store.saved.faults.size, 0);
     } finally {

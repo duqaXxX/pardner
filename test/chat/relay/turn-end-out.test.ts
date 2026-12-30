@@ -34,7 +34,6 @@ const fields = (over: Partial<TurnEndFields> = {}): TurnEndFields => ({
   bypass: false,
   planning: false,
   model: null,
-  advisor: null,
   effort: null,
   effortObserved: null,
   folder: null,
@@ -74,7 +73,6 @@ const NOW = 1_764_000_000_000;
 const full = fields({
   bypass: true,
   model: "Opus 5.5",
-  advisor: "Opus",
   effort: "high",
   branch: "main",
   changes: [12, 3],

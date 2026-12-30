@@ -164,7 +164,7 @@ test("the host of a reply has the module's own words, and no issues only where t
   const rig = await MessagesWorld.make(t, {
     agent,
     hosts: [host],
-    diff: true,
+    files: true,
     fileLimit: 10_000_000,
   });
   const work = join(rig.folder, "work");

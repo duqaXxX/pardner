@@ -191,6 +191,10 @@ export function rig() {
       panels.dropped.push(signal);
       return panels.run(about, request);
     },
+    panelWord: (about: unknown, line: string) => {
+      panels.asked.push(["word", about, line]);
+      return panels.run(about, line);
+    },
     panelUsage: () => {
       panels.asked.push(["usage", undefined]);
       return panels.run();

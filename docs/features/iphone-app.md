@@ -99,8 +99,9 @@ The functions of this page:
   that started this one and then to the thread. `Copy report` is the one button at the bottom:
   there is no `Save transcript…`. While the agent shows, the thread is not on screen and its replies
   stay unread.
-- The view asks through the hidden channel the panels use, which the iPhone never makes. Until you
-  have opened an agent or a panel on a Mac, it reads `Open an agent on your Mac once.`; open one
+- The view asks through the hidden channel the panels use, which the iPhone never makes. Until a
+  Mac has made it (you opened an agent or a panel there, or sent `/status` or another word the app answers from its main window), it reads
+  `Open an agent on your Mac once.`; open one
   there, go back and tap the step again. What a page that iOS ended left in that channel is deleted
   when the page next loads.
 - The `ⓘ` in a thread's bar (`Session info`) shows the mode, the model, the effort, the branch and the
@@ -144,7 +145,7 @@ Whether a message is held at all is
 ### Details
 
 A thread is started by writing in its channel. After you mention a bot and press send, a sheet asks
-the model, the effort, the advisor, the mode and bypass permissions. `Send` starts the thread and
+the model, the effort, the mode and bypass permissions. `Send` starts the thread and
 opens it. `Cancel`, or a tap above the sheet, closes it and keeps the message in the composer.
 
 ## The iPhone app sets up a bot in a channel and shows the channel's settings

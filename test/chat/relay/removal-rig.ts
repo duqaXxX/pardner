@@ -4,13 +4,8 @@
  * is stopped in a real session. Two apps own the bot: `app`, which a test removes, and `other`.
  */
 import type { TestContext } from "node:test";
-import { referenceOf, toHex } from "../../../src/chat/relay/hex.ts";
-import type {
-  ChatInbound,
-  InboundMessage,
-  StopOptions,
-  ThreadRef,
-} from "../../../src/chat/seam.ts";
+import { referenceOf, senderOf, toHex } from "../../../src/chat/relay/hex.ts";
+import type { ChatInbound, InboundMessage, ThreadRef } from "../../../src/chat/seam.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import { MessagesWorld } from "../../core/flows/messages-world.ts";
@@ -25,22 +20,32 @@ export async function removalRig(t: TestContext, options: { agent?: PlainAgent }
   const world = await MessagesWorld.make(t, options.agent ? { agent: options.agent } : {});
   /** The threads the provider was asked to write the line of a removal's stop in. */
   const told: string[] = [];
-  /** What `Inbound` asked the core to stop, and how. */
-  const stops: { thread: string; options: StopOptions | undefined }[] = [];
+  /** The threads a removal reached in the core, and whether each session was closed. */
+  const stops: { thread: string; closes: boolean }[] = [];
+  // The core names a message's sender as the relay provider does.
+  world.deps.chat.originOf = senderOf;
+  /** The relay's channel of each thread it handed a prompt on in: the core's is the world's. */
+  const channels = new Map<string, string>();
   /** The core as the relay chat reaches it: its channel is the world's, the thread ids are the ones `Inbound` made. */
   const stopping = { gate: undefined as Promise<void> | undefined };
   const core = {
     ...r.target,
     message: (m: InboundMessage) => {
+      channels.set(m.ref.thread, m.ref.channel);
       const ref = { channel: world.channel, thread: m.ref.thread };
       world.chat.adopt(ref);
       return world.inbound.message({ ...m, ref });
     },
-    stop: async (ref: ThreadRef, stopOptions?: StopOptions) => {
-      stops.push({ thread: ref.thread, options: stopOptions });
-      await stopping.gate;
-      return world.inbound.stop({ channel: world.channel, thread: ref.thread }, stopOptions);
-    },
+    removed: (origins: ReadonlySet<string>) =>
+      (world.inbound.removed?.(origins) ?? []).map(({ ref, closes, done }) => {
+        stops.push({ thread: ref.thread, closes });
+        const gate = stopping.gate;
+        return {
+          ref: { channel: channels.get(ref.thread) ?? ref.channel, thread: ref.thread },
+          closes,
+          done: Promise.all([gate, done]).then(() => {}),
+        };
+      }),
   } as unknown as ChatInbound;
   r.inbound.start(core, async (ref) => {
     told.push(ref.thread);

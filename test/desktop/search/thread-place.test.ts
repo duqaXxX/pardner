@@ -230,7 +230,7 @@ test("a hit the thread draws no row for opens at the nearest drawn row before it
   const s = new Session();
   const reply = s.typed("a second question");
   const at = s.position - 1;
-  s.say("footer", "4s");
+  s.say("turn-end", "4s");
   const footer = s.position - 1;
   s.typed("a third question");
   assert.deepEqual(placeOf(s, open(s, reply, 1, "4s", { position: footer })), {
@@ -241,7 +241,7 @@ test("a hit the thread draws no row for opens at the nearest drawn row before it
 
 test("a hit before every row, or just after the root, brings the list to its top", () => {
   const s = new Session();
-  s.say("footer", "4s");
+  s.say("turn-end", "4s");
   const footer = s.position - 1;
   s.typed("a second question");
   assert.deepEqual(placeOf(s, open(s, [BOT, footer], 1, "4s", { position: footer })), {

@@ -67,7 +67,8 @@ export interface ProfileOptions {
  * `updates` stands for the bot's update state (the read `updates`) and for installing one (the word `update`): neither takes `about`.
  * `usage` is a read of the account's usage made now, at the owner's ask; it takes no `about` either.
  * `agent` is a subagent's transcript, opened from its line: a bot without it is never asked. It is the
- * last name `MAX_PANELS` allows.
+ * last name `MAX_PANELS` allows, so the request of a word for the owner alone (`word`) has none and
+ * rides on `files`.
  */
 export const PROFILE_PANELS = [
   "files",

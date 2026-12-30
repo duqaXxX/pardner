@@ -38,7 +38,7 @@ closed when the start returns (`ThreadSession.connect`).
   Claude Code's own record (`projects["<path>"].hasTrustDialogAccepted` in `~/.claude.json`) by its
   rules, without running git: a repository's root decides, a trusted parent does not cover it, and
   outside a repository a trusted folder covers its subdirectories. The daemon's own git (turn-end message,
-  `/status`, `/diff`, the app's Files panel and GitHub view) runs only in a repository whose key is trusted
+  `/status`, the app's Files panel and GitHub view) runs only in a repository whose key is trusted
   (`trust.trustedRepository`).
   An untrusted folder starts nothing, and the reply says to open `claude` there in the terminal
   once and accept the dialog; `/bind` runs the same checks (`directory.checkDirectory`: missing,
@@ -47,7 +47,7 @@ closed when the start returns (`ThreadSession.connect`).
   and key are found, and what the daemon has not verified on Windows, is in the header of
   `src/agent/claude/trust.ts`.
 - The session asks the back end for a start with the thread's own directory, the thread's stored
-  session id to resume, its stored effort level and its stored advisor, none included (the Claude back end turns none into the overlay value `off`, so no settings file decides it): the `StartOptions` built in
+  session id to resume and its stored effort level: the `StartOptions` built in
   `ThreadSession.connect`. `ClaudeSession` makes the SDK's options of them
   (`ClaudeSession.#options`), adds the owner's own settings sources (user, project and local:
   `THREAD_SETTINGS_SOURCES`, which a probe's `ClaudeStartOptions` can replace), and four more make the session start as a terminal
@@ -55,7 +55,7 @@ closed when the start returns (`ThreadSession.connect`).
   `markdown`, `CLAUDE_CODE_FORK_SUBAGENT=1` and `CLAUDE_CODE_WEB_SEARCH_REFILLS_PER_HOUR=100`. The
   environment is the terminal's defaults, then the daemon's own, then the Claude Code variables
   the owner's file sets (`VARIABLES` in `src/agent/claude/module.ts`), then
-  `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`, which nothing overrides, and for a copy `/fork` made, `CLAUDE_CODE_RESUME_SOURCE_ALIVE` from its thread's `fork_of` at every start (`forkSource`), as the terminal's `/fork` starts its copy: the back end passes the
+  `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`, which nothing overrides: the back end passes the
   `session_state_changed` record on as `state_changed` (`working`, `idle`, `waiting`). The session
   the usage probe starts gets none of this. The reason for each option, with the measurement and
   the date, is the comment above its constant in `src/agent/claude/session.ts`.
@@ -180,10 +180,7 @@ closed when the start returns (`ThreadSession.connect`).
   plan drops what waited, leaves the switch stored off, moves a session that is in bypass to the
   normal mode (the start fails if it stays in bypass) and tells the thread `PLAN_START_NOT_SET`.
   `startChoice` keeps it only for an
-  agent that has both modes: with no plan it is `normal`, with no bypass plan alone. The thread's stored advisor goes into
-  `StartOptions.advisor` on every start and resume (a resume does not keep what was set live), and
-  a new thread's channel default is applied after the connect with `AgentSession.setAdvisor` and
-  stored. An effort the live session does not run at is
+  agent that has both modes: with no plan it is `normal`, with no bypass plan alone. An effort the live session does not run at is
   stored and set on the live session with `AgentSession.setEffort`: the Claude back end declares
   the capability `liveEffort`, and no session is reconnected for it (measured: "Effort set on a
   live session"). A back end without that capability would get a fresh session, which loses
@@ -216,7 +213,7 @@ closed when the start returns (`ThreadSession.connect`).
   through `PermissionModes.setBypass` when the choice differs from what the live session effectively
   runs (`PermissionModes.clientBypass`: the choice, or the folder's own bypass). The choice stays on
   the session until its first prompt is queued: whatever an unsent start applied (stored effort,
-  stored advisor, bypass, the agent session with its effort and model) is undone by `ThreadSession.forgetSetup`,
+  bypass, the agent session with its effort and model) is undone by `ThreadSession.forgetSetup`,
   called when the start fails, when a stop comes before the prompt is sent, when the same-folder
   hold cancels after the start, and before each new start, but `startChoice` is not, so the thread's
   next message applies the same choice again. A choice from the channel's defaults is read again
@@ -260,8 +257,8 @@ closed when the start returns (`ThreadSession.connect`).
   `/bind`) is not a session and gets no reaction of its own.
 - `ThreadSession.workingAside` says whether the agent works in the thread beyond what a prompt's
   own turn says, which a chat that keeps the bot's state tells its app (`botState`). It is true from
-  the submit to the end of a prompt with no message of the owner's (the one after a restart, `/fork`,
-  `/next`), with or without a process, and while the agent has a process and one of these holds: a background task lives (the last
+  the submit to the end of a prompt with no message of the owner's (the one after a restart),
+  with or without a process, and while the agent has a process and one of these holds: a background task lives (the last
   `tasks_live` is not empty; for an agent without `declaredTasks`, a task that outlived its turn
   runs or ended less than 30 seconds ago with no notification yet), the report of a task is
   awaited, the line of a task's end is being written, or a turn the agent started itself runs. The
@@ -296,7 +293,7 @@ closed when the start returns (`ThreadSession.connect`).
   turn, a failed or dropped prompt, `ThreadSession.abandon`, every change of the running tasks
   through `ReportWait.showRunning`). `ThreadChat.showActivity` never waits on the chat: the provider makes its calls in order, so two
   quick changes end on the last one and a turn that ends at once sets nothing. 
-  An answer to a word typed in the thread (`/status`, `/bypass-permissions`) is posted outside the session:
+  An answer to a word typed in the thread (`/stop`, `/bypass-permissions`) is posted outside the session:
   `Answers.deliver`, the one function those posts go through, tells `SessionManager.wrote`, which
   reaches the live session's status the same way (`ThreadChat.written`). `ThreadSession.close`
   clears the status after it has cancelled its tasks (`ThreadChat.close`). Nothing about it is

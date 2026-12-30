@@ -4,10 +4,10 @@ A part of [the relay chat provider](relay-provider.md)'s page, for someone chang
 
 ## A panel request
 
-A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"`, `"usage"`, `"card"` or `"agent"`, with `about: {channel, thread?, repository?}`, ids in hex, except where a word below takes none) is
+A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"`, `"usage"`, `"card"`, `"agent"` or `"word"`, with `about: {channel, thread?, repository?}`, ids in hex, except where a word below takes none) is
 routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
 click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
-`ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem`, `panelAgent` or `panelIssue` beside the inbound's queue, for the channel and thread `about` names:
+`ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem`, `panelAgent`, `panelIssue` or `panelWord` beside the inbound's queue, for the channel and thread `about` names:
 the core serves it from its own record of them, never from the channel the request came in. The relay
 answers a panel request only when the channel it came in has the owner alone as a member, as the module read
 the channel's member log (`ownerAlone`, the check of the usage in a work's end, a read of memory with no
@@ -72,6 +72,21 @@ gets `AGENT_ANSWER_REFUSED` (`The agent's transcript could not be shared: <reaso
 
 The profile names `agent` in `panels`, so an app asks only a bot that serves it. It is the eighth name of the eight the
 profile's list takes (`MAX_PANELS`).
+
+## A word for the owner alone
+
+The word `word` answers `/status`, `/help` (with a word after it too), `/guide`, `/memory`, `/skills` and a bare `/pardner`
+without a message in the channel. Its `text` is the line the owner typed, in place of a fixed word, and it carries `about`. The
+profile does not name it, since its list is full (`MAX_PANELS`): the app sends it to a bot that names `files`, as `issue` rides
+on `github`. The request goes to `ChatInbound.panelWord`, which reads the line as a command and answers with the text the channel
+or the thread would show. It opens no session; `/status`, `/help`, `/memory` and `/skills` in a thread connect its process as they do when typed. The
+bot takes these six words and nothing else: any other line, `/bypass on` and `/pardner update` among them, gets `The bot did not
+run this prompt.` and nothing runs. The answer's blob is `word.md`, the answer as Markdown. A relay that refuses it gets
+`WORD_ANSWER_REFUSED` (`The answer could not be shared: <reason>.`) and a blob lost at a restart `WORD_ANSWER_LOST` (`The answer
+could not be sent: the bot lost its copy when it stopped.`).
+
+The app deletes the request and the answer once it has read the answer, and the request when the card is closed before that. What
+a run of the app left behind, the next start deletes, with its agent views' and card requests.
 
 ## A card request
 

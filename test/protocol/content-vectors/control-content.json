@@ -1,7 +1,7 @@
 {
   "structure": "control-content",
-  "version": 1,
-  "source": "the app's Stop and session menu (#73 step A), 2026-11-23, and its session settings (#72, #114), 2026-12-01. `content` is the JSON of a kind 2 prompt; `control` is what a reader takes from it (true only for a JSON boolean true beside one of the words the app's controls send: `/stop`, `/bypass on|off`, `/plan on|off`, and `/model` or `/effort` with one value, and `/model` alone at the top of a channel, which asks the bot for the channel's defaults); `inThread` marks a prompt whose header names a thread (paged-history design 4.7: the body holds none), which decides `/model` alone; `appBuilt` marks the bodies the app writes, which the app's tests rebuild and compare field by field. The bot reads `text` and the header's thread alone, so each case reaches its core as the same prompt with or without the flag",
+  "version": 2,
+  "source": "the app's Stop and session menu (#73 step A), 2026-11-23, and its session settings (#72, #114), 2026-12-01. `content` is the JSON of a kind 2 prompt; `control` is what a reader takes from it (true only for a JSON boolean true beside one of the words the app's controls send: `/stop`, `/bypass on|off`, `/plan on|off`, and `/model` or `/effort` with one value); `appBuilt` marks the bodies the app writes, which the app's tests rebuild and compare field by field. The bot reads `text` and the header's thread alone, so each case reaches its core as the same prompt with or without the flag",
   "cases": [
     {
       "name": "control /stop",
@@ -9,7 +9,6 @@
         "control": true,
         "text": "/stop"
       },
-      "inThread": true,
       "control": true,
       "appBuilt": true
     },
@@ -19,7 +18,6 @@
         "control": true,
         "text": "/bypass on"
       },
-      "inThread": true,
       "control": true,
       "appBuilt": true
     },
@@ -29,7 +27,6 @@
         "control": true,
         "text": "/bypass off"
       },
-      "inThread": true,
       "control": true,
       "appBuilt": true
     },
@@ -39,7 +36,6 @@
         "control": true,
         "text": "/plan on"
       },
-      "inThread": true,
       "control": true,
       "appBuilt": true
     },
@@ -49,7 +45,6 @@
         "control": true,
         "text": "/plan off"
       },
-      "inThread": true,
       "control": true,
       "appBuilt": true
     },
@@ -58,7 +53,6 @@
       "content": {
         "text": "/stop"
       },
-      "inThread": true,
       "control": false,
       "appBuilt": false
     },
@@ -68,7 +62,6 @@
         "control": 1,
         "text": "/stop"
       },
-      "inThread": true,
       "control": false,
       "appBuilt": false
     },
@@ -78,7 +71,6 @@
         "control": "true",
         "text": "/stop"
       },
-      "inThread": true,
       "control": false,
       "appBuilt": false
     },
@@ -88,7 +80,6 @@
         "control": false,
         "text": "/stop"
       },
-      "inThread": true,
       "control": false,
       "appBuilt": false
     },
@@ -98,7 +89,6 @@
         "control": true,
         "text": "/stop now"
       },
-      "inThread": true,
       "control": false,
       "appBuilt": false
     },
@@ -108,7 +98,6 @@
         "control": true,
         "text": "/model opus"
       },
-      "inThread": true,
       "control": true,
       "appBuilt": true
     },
@@ -118,7 +107,6 @@
         "control": true,
         "text": "/effort high"
       },
-      "inThread": true,
       "control": true,
       "appBuilt": true
     },
@@ -128,7 +116,6 @@
         "control": true,
         "text": "/model default"
       },
-      "inThread": true,
       "control": true,
       "appBuilt": true
     },
@@ -142,21 +129,11 @@
       "appBuilt": true
     },
     {
-      "name": "control /model with no value at the top of a channel",
-      "content": {
-        "control": true,
-        "text": "/model"
-      },
-      "control": true,
-      "appBuilt": true
-    },
-    {
       "name": "control /model with no value",
       "content": {
         "control": true,
         "text": "/model"
       },
-      "inThread": true,
       "control": false,
       "appBuilt": false
     },
@@ -166,7 +143,6 @@
         "control": true,
         "text": "/effort high max"
       },
-      "inThread": true,
       "control": false,
       "appBuilt": false
     }

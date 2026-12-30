@@ -4,23 +4,22 @@
  * `session.ts`.
  */
 
-import type { ListedSession, ModelInfo, Repository, SavedMessage } from "../../agent/seam.ts";
+import type { ListedSession, ModelInfo, SavedMessage } from "../../agent/seam.ts";
 import type { ThreadChat, ThreadRef } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
 import { bindableFolders } from "../folders.ts";
 import type { Choice } from "../setup.ts";
-import { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
 import { ThreadMarks } from "../work/marks.ts";
 import { WorkRecorder } from "../work/recorder.ts";
 import type { AgentRuns } from "./agent-runs.ts";
 import { DRAIN_POLL_SECONDS } from "./constants.ts";
 import type { SessionDeps } from "./deps.ts";
-import { checkDirectory, repositoryBy, trustedBy } from "./directory.ts";
+import { checkDirectory, trustedBy } from "./directory.ts";
 import { DirectoryUnavailable, SessionClosed } from "./errors.ts";
+import { Origins } from "./origins.ts";
 import { logger } from "./place.ts";
 import type { RestartHeld } from "./restart-marks.ts";
-import type { RewindMemory } from "./rewind-memory.ts";
 import { ThreadSession } from "./session.ts";
 import { Cancelled, type Event } from "./tasks.ts";
 
@@ -28,20 +27,17 @@ function keyOf(channelId: string, threadId: string): string {
   return `${channelId}\n${threadId}`;
 }
 
-/** What `/rewind` remembers of a thread whose session object is gone, and the thread it is for. */
-interface Kept {
-  readonly ref: ThreadRef;
-  readonly memory: RewindMemory;
-}
-
 export class SessionManager {
   private readonly deps: SessionDeps;
   private readonly names: texts.Names;
   private readonly sessions = new Map<string, ThreadSession>();
   private readonly restartsHeld = new Map<string, RestartHeld>();
+  // Whose messages made each thread work, for the run: a scheduled job outlives the session object.
+  private readonly origins = new Map<string, Origins>();
   /** Set by `markCut`: the stop under way resumes what it cuts. */
   private cutResumes = false;
-  readonly suggestions = new Suggestions();
+  /** Set by the flows: whether a prompt of the owner's is on its way in a thread. */
+  promptOnItsWay: (ref: ThreadRef) => boolean = () => false;
   /** The newest model list any session of this run connected with; empty until one did (`/model` at the top of a channel checks against it). */
   models: readonly ModelInfo[] = [];
   // The goal of a thread whose session object closed and left: the agent keeps a goal across a
@@ -52,8 +48,6 @@ export class SessionManager {
   // handed to the object built next as the goal is: a hold's Cancel or a stop keeps the choice,
   // and so must the idle close that follows.
   private readonly startChoices = new Map<string, Choice>();
-  /** What `/rewind` remembers of a thread whose session object was dropped, until it is rebuilt. */
-  private readonly rewinds = new Map<string, Kept>();
   /** The threads being deleted (`holdDeleted`, `holdGone`): none is given or builds a session. */
   private readonly heldThreads = new Set<string>();
   /** The held threads whose first message is gone (`holdGone`). */
@@ -95,15 +89,6 @@ export class SessionManager {
     if (this.deps.state.channel(channelId)?.directory == null) return null;
     const thread = this.deps.state.openThread(channelId, threadId);
     return this.session(channelId, threadId, thread.directory);
-  }
-
-  /**
-   * The repository holding `directory` when the daemon's git may run in it: the trusted
-   * half of the turn-end message's own lookup (`verdictBy`, built on `repositoryBy`), so what runs git for
-   * `/diff` is what runs it for the turn-end message.
-   */
-  repository(directory: string): Promise<Repository | null> {
-    return repositoryBy(this.deps.agent)(directory);
   }
 
   /**
@@ -186,7 +171,6 @@ export class SessionManager {
     let goal = this.goals.get(key) ?? null;
     let startChoice = this.startChoices.get(key) ?? null;
     let saved: SavedMessage | null = null;
-    let rewinds = this.rewinds.get(key)?.memory ?? null;
     let moved = false;
     if (session?.closed) {
       // Discarded as soon as closing has started, not once it finishes: a message must never
@@ -198,8 +182,6 @@ export class SessionManager {
       goal = session.goal;
       startChoice = session.startChoice;
       saved = session.saved;
-      session.rewinds.settle();
-      rewinds = session.rewinds;
       moved = session.movedMidTurn;
       session = null;
     }
@@ -207,8 +189,9 @@ export class SessionManager {
       const built = new ThreadSession(channelId, threadId, directory, this.deps, {
         predecessor,
         stopped: () => this.closed,
-        suggestions: this.suggestions,
+        promptOnItsWay: (ref) => this.promptOnItsWay(ref),
         held: this.restartHeld(channelId, threadId),
+        origins: this.originsOfThread(key),
         recorder: this.recorder,
         modelsSeen: (models) => {
           this.models = models;
@@ -219,14 +202,6 @@ export class SessionManager {
       // What the thread's first message chose, kept in its entry until its session id is stored: it outlives a restart.
       built.startChoice = startChoice ?? this.deps.state.thread(channelId, threadId)?.start ?? null;
       built.saved = saved;
-      if (rewinds !== null) built.rewinds = rewinds;
-      else {
-        // A cut a rewind left waiting when the daemon last stopped.
-        const pending = this.deps.state.thread(channelId, threadId)?.pendingCut ?? null;
-        built.rewinds.cutAt = pending?.at ?? null;
-        built.rewinds.token = pending?.token ?? null;
-      }
-      this.rewinds.delete(key);
       built.movedMidTurn = moved;
       this.goals.delete(key);
       this.startChoices.delete(key);
@@ -251,15 +226,6 @@ export class SessionManager {
     this.sessions.delete(key);
     if (session.goal !== null) this.goals.set(key, session.goal);
     if (session.startChoice !== null) this.startChoices.set(key, session.startChoice);
-    // Replies are let go of, their messages kept: a closed session holds no reply's text.
-    session.rewinds.settle();
-    // Nothing to keep, nothing kept: a thread that never rewound leaves no entry behind.
-    if (session.rewinds.empty) this.rewinds.delete(key);
-    else
-      this.rewinds.set(key, {
-        ref: { channel: session.channelId, thread: session.threadId },
-        memory: session.rewinds,
-      });
   }
 
   /**
@@ -267,14 +233,9 @@ export class SessionManager {
    * must not remove under a running session.
    */
   liveThreads(): ThreadRef[] {
-    // Asked by each pass of the cleanup: what is remembered for a thread `state.json` forgot goes.
-    for (const [key, kept] of this.rewinds) {
-      if (this.deps.state.thread(kept.ref.channel, kept.ref.thread) === null) {
-        this.rewinds.delete(key);
-      }
-    }
-    // The kept start choice and what a restart mark owes go the same way; their key is the thread's (`keyOf`).
-    for (const kept of [this.startChoices, this.restartsHeld]) {
+    // Asked by each pass of the cleanup: the start choice, what a restart mark owes and the
+    // senders go for a thread `state.json` forgot; their key is the thread's (`keyOf`).
+    for (const kept of [this.startChoices, this.restartsHeld, this.origins]) {
       for (const key of kept.keys()) {
         const cut = key.indexOf("\n");
         if (this.deps.state.thread(key.slice(0, cut), key.slice(cut + 1)) === null) {
@@ -282,9 +243,15 @@ export class SessionManager {
         }
       }
     }
-    return [...this.sessions.values()]
-      .filter((session) => !session.closed)
-      .map((session) => ({ channel: session.channelId, thread: session.threadId }));
+    return this.liveSessions().map((session) => ({
+      channel: session.channelId,
+      thread: session.threadId,
+    }));
+  }
+
+  /** Every session object that is not closed. */
+  liveSessions(): ThreadSession[] {
+    return [...this.sessions.values()].filter((session) => !session.closed);
   }
 
   /**
@@ -292,9 +259,7 @@ export class SessionManager {
    * gone resume) is left out even before the next lookup evicts it.
    */
   sessionsOf(channelId: string): ThreadSession[] {
-    return [...this.sessions.values()].filter(
-      (session) => session.channelId === channelId && !session.closed,
-    );
+    return this.liveSessions().filter((session) => session.channelId === channelId);
   }
 
   /**
@@ -365,8 +330,8 @@ export class SessionManager {
 
   /**
    * Holds a thread whose first message is gone, in one synchronous step, and says whether it did:
-   * false, with nothing held, when the thread is held already, its session is in use (a turn, a
-   * rewind or an approval; the owner's question of a same-folder hold, about to be cancelled, does
+   * false, with nothing held, when the thread is held already, its session is in use (a turn or an
+   * approval; the owner's question of a same-folder hold, about to be cancelled, does
    * not count) or a stop closed the sessions, since no thread is held for a delete the stop would
    * cut short. A caller that gets true owns the hold, and ends it with `free`: until then `get`
    * answers null for the thread and `held` says so, so a message sent in a thread that is being
@@ -388,7 +353,7 @@ export class SessionManager {
   }
 
   /**
-   * `holdGone` for a thread the owner deleted: a turn, a rewind or an approval in use do not
+   * `holdGone` for a thread the owner deleted: a turn or an approval in use does not
    * refuse it, since closing the session ends them. Still false for a thread held already (a delete
    * under way owns it) and once a stop closed the sessions.
    */
@@ -415,7 +380,7 @@ export class SessionManager {
   /**
    * Closes the held thread's session, if any, once `holdGone` or `holdDeleted` took it.
    * `deletion` closes it for a deletion, silently (`Session.close`): `forget` is false for a thread
-   * that stays (a deletion only touched it), whose `/rewind` memory stays too.
+   * that stays (a deletion only touched it), whose kept start choice stays too.
    */
   async closeHeld(
     channelId: string,
@@ -432,7 +397,6 @@ export class SessionManager {
     }
     // The thread is being deleted: nothing of it is remembered after the session let go of it.
     if (deletion?.forget ?? true) {
-      this.rewinds.delete(keyOf(channelId, threadId));
       this.startChoices.delete(keyOf(channelId, threadId));
       this.restartsHeld.delete(keyOf(channelId, threadId));
     }
@@ -450,11 +414,6 @@ export class SessionManager {
     if (session === undefined) return;
     await session.interruptStart();
     await session.startSettled();
-  }
-
-  /** How many threads' rewind memory is kept for a session object to come, for a test. */
-  get remembered(): number {
-    return this.rewinds.size;
   }
 
   /** Whether the thread is being deleted: it still has its entry, and takes no session. */
@@ -693,6 +652,17 @@ export class SessionManager {
       logger.error(`could not keep what the stop cuts: ${errorName(error)}`);
     }
     for (const { session, mark } of cut) session.marksWritten(written && mark !== null);
+  }
+
+  /** The senders `removed` are no longer the owner's: no thread's record names them any more. */
+  forgetSenders(removed: ReadonlySet<string>): void {
+    for (const origins of this.origins.values()) origins.forget(removed);
+  }
+
+  private originsOfThread(key: string): Origins {
+    const origins = this.origins.get(key) ?? new Origins();
+    this.origins.set(key, origins);
+    return origins;
   }
 
   /** What a thread's restart mark still owes, the same object for as long as the bot runs. */

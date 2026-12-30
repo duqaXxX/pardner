@@ -22,21 +22,6 @@ function memoryPerson(
     picks: async (listed, row) => {
       await person.picks(listed.message, row);
     },
-    picksFile: async (listed, path) => {
-      await person.picksFile(listed.message, path);
-    },
-    picksView: async (listed, view) => {
-      await person.picksView(listed.message, view);
-    },
-    picksPoint: async (listed, promptId) => {
-      await person.picksPoint(listed.message, promptId);
-    },
-    picksAction: async (listed, action) => {
-      await person.picksAction(listed.message, action);
-    },
-    picksSuggested: async (listed, send) => {
-      await person.picksSuggested(listed.message, send);
-    },
     deletes: async (said) => {
       await person.deletes(said);
     },
@@ -94,10 +79,6 @@ async function memoryRig(
   const chat = memoryChat({
     suggestions: true,
     threadIds,
-    lists: true,
-    folds: true,
-    tags: true,
-    pins: true,
     ...without,
   });
   const provider = await chat.build({
@@ -124,12 +105,10 @@ async function memoryRig(
     read: (scope) =>
       chat.messages(scope.channel, scope.thread).map((m) => ({
         id: m.id,
-        // A folded message shows its title, and keeps what it showed inside.
-        text: m.inside === null ? m.text : `${m.text}\n${m.inside}`,
+        text: m.text,
         pressable: m.pressable,
         ownerOnly: false,
       })),
-    marks: (thread) => chat.marks(thread),
     settle: async () => {},
     refuseWrites: () => chat.removeChannel(channel),
     removeChannel: (gone) => chat.removeChannel(gone),

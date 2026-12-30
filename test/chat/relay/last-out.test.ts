@@ -48,7 +48,6 @@ const turnEnd: TurnEndFields = {
   bypass: false,
   planning: false,
   model: null,
-  advisor: null,
   effort: null,
   effortObserved: null,
   folder: null,
@@ -288,11 +287,7 @@ test(
       await text({ say: "task", markdown: "another bot's line" });
       await says(r, b, thread, { text: "/open a.txt", open: true });
       assert.equal(reply.last, true, "a title, another bot's line and a click are not rows");
-      // The app draws another sender's turn-end message as a message, even with no text, under the older word
-      // `footer` and the new one.
-      await text({ say: "footer", markdown: "" });
-      assert.equal(reply.last, false, "another sender's message with the older word is drawn");
-      await writes(reply);
+      // The app draws another sender's turn-end message as a message, even with no text.
       await text({ say: "turn-end", markdown: "" });
       assert.equal(reply.last, false, "another sender's turn-end message is drawn");
       await writes(reply);

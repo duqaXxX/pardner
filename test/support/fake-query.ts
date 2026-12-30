@@ -22,7 +22,6 @@ import type {
   Options,
   PermissionMode,
   PermissionResult,
-  RewindFilesResult,
   SDKControlSetPermissionModeResponse,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -101,11 +100,9 @@ export type ControlCall =
   | {
       readonly method: "applyFlagSettings";
       readonly effortLevel?: EffortLevel | null;
-      readonly advisorModel?: string;
     }
   | { readonly method: "getContextUsage" }
   | { readonly method: "usage"; readonly skipBehaviors: boolean }
-  | { readonly method: "rewindFiles"; readonly id: string; readonly dryRun: boolean }
   | { readonly method: "close" };
 
 export interface FakeScript {
@@ -136,12 +133,6 @@ export interface FakeScript {
   readonly usageError?: Error;
   /** The structured usage call stays pending until the query closes, which rejects it. */
   readonly usageHangs?: boolean;
-  /**
-   * The answer to `rewindFiles`, by the prompt id and `dry` or `real` (the SDK's `dryRun`);
-   * `test/fixtures/sdk/rewind-files.json` holds recorded ones. A prompt it does not name gets the
-   * recorded answer for a prompt with no checkpoint.
-   */
-  readonly rewinds?: Readonly<Record<string, RewindFilesResult>>;
   /**
    * What `setPermissionMode` resolves to, by the mode asked for: an object, as `claude -p` answers
    * with the mode now in effect, or `undefined`, as a host that names none. A mode it does not
@@ -354,10 +345,7 @@ export class FakeQuery implements QueryHandle {
     return this.#script.modeAnswers?.[mode];
   }
 
-  async applyFlagSettings(settings: {
-    effortLevel?: EffortLevel | null;
-    advisorModel?: string;
-  }): Promise<void> {
+  async applyFlagSettings(settings: { effortLevel?: EffortLevel | null }): Promise<void> {
     if (this.#script.flagSettingsError !== undefined) throw this.#script.flagSettingsError;
     this.#record({ method: "applyFlagSettings", ...settings });
   }
@@ -368,20 +356,6 @@ export class FakeQuery implements QueryHandle {
     }
     if (this.#script.initError !== undefined) throw this.#script.initError;
     return this.#script.init ?? sdkJson("server-info");
-  }
-
-  async rewindFiles(
-    userMessageId: string,
-    options?: { dryRun?: boolean },
-  ): Promise<RewindFilesResult> {
-    const dryRun = options?.dryRun === true;
-    this.#record({ method: "rewindFiles", id: userMessageId, dryRun });
-    return (
-      this.#script.rewinds?.[`${dryRun ? "dry" : "real"} ${userMessageId}`] ?? {
-        canRewind: false,
-        error: "No file checkpoint found for this message.",
-      }
-    );
   }
 
   #usage(opts?: { skipBehaviors?: boolean }): Promise<unknown> {

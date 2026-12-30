@@ -209,9 +209,9 @@ test(
     assert.equal(options.includePartialMessages, true);
     // Makes bypass possible, not active.
     assert.equal(options.allowDangerouslySkipPermissions, true);
-    // The checkpoints `/rewind` restores the files from.
+    // Checkpoints of the files at each prompt, as a terminal session keeps them.
     assert.equal(options.enableFileCheckpointing, true);
-    // The agent's guess at the next prompt, which `/next` offers (#151).
+    // The agent's guess at the next prompt, the composer's hint (#151).
     assert.equal(options.promptSuggestions, true);
     assert.deepEqual(options.extraArgs, { "replay-user-messages": null });
     assert.deepEqual(Object.keys(options).sort(), OPTION_KEYS);
@@ -302,19 +302,6 @@ test("a session starts with the defaults of an interactive one", LIMIT, async (t
   assert.ok(own.length > 0);
   for (const [name, value] of own) assert.equal(env[name], value, name);
 });
-
-test(
-  "a copy is started as the terminal's /fork starts one, and no other session is",
-  LIMIT,
-  async (t) => {
-    const name = "CLAUDE_CODE_RESUME_SOURCE_ALIVE";
-    const at = "2026-10-28T21:09:12.578Z";
-    const { query } = await started(t, {}, { resume: "copy-1", forkOf: { session: "orig-1", at } });
-    assert.equal(query.options.env?.[name], `copy-1|${at}|orig-1`);
-    const plain = await started(t, {}, { resume: "orig-1" });
-    assert.equal(plain.query.options.env?.[name], process.env[name]);
-  },
-);
 
 // What the daemon reads from the stream is asked for whatever the owner's file says.
 test("a session is asked to say its state, over the owner's variables", LIMIT, async (t) => {
@@ -1305,62 +1292,15 @@ test("two model commands at once: the second is refused, the first settles", LIM
   assert.equal(query.sent.length, 1);
 });
 
-// `/rename <title>` sent to a live session with no turn, recorded on 2026-11-07 with the TypeScript
-// SDK 0.3.319 and Claude Code 2.1.319, with the daemon's options (`replay-user-messages`, a uuid
-// per message): `fixtures/sdk/rename-command.json`, the init record of `model-command.json` in
-// place of the recorded one. The same command turn as `/model`, with a `session_title_changed`
-// record carrying the title, ended by that uuid's `completed`.
-const RENAME_COMMAND = sdkJson("rename-command") as JsonObject[];
-const RENAME_RESULT = RENAME_COMMAND.findIndex((record) => record.type === "result");
-
-test("rename sends `/rename` and settles at its completed, not at the result", LIMIT, async (t) => {
-  const { session, query, events } = await started(t);
-  let settled = false;
-  const renaming = session.rename("Fix the timeout").then(() => {
-    settled = true;
-  });
-  await pause();
-  assert.equal(textOf(query.sent[0]), "/rename Fix the timeout");
-  assert.match(String(query.sent[0]?.uuid), /^[0-9a-f-]{36}$/);
-  // The result of a connect turn, or of the command, is not the end: only its own completed is.
-  query.answer(RENAME_COMMAND.slice(0, RENAME_RESULT + 1));
-  await pause();
-  assert.equal(settled, false);
-  query.answer(RENAME_COMMAND.slice(RENAME_RESULT + 1));
-  await renaming;
-  await pause();
-  await session.close();
-  // Nothing of the command's records reached the core; only the session's own `idle` follows.
-  assert.deepEqual(await drain({ [Symbol.asyncIterator]: () => events }), [IDLE]);
-});
-
-test("a cancelled rename fails the call", LIMIT, async (t) => {
+test("clearGoal waits for a model command, then sends `/goal clear`", LIMIT, async (t) => {
   const { session, query } = await started(t);
-  const renaming = session.rename("Fix the timeout");
-  await pause();
-  const cancelled = { ...MODEL_COMMAND[COMMAND_COMPLETED], state: "cancelled" };
-  query.answer([RUNNING, cancelled as JsonObject]);
-  await assert.rejects(renaming, /cancelled/);
-});
-
-test("a rename fails when the session is closed, and a closed one is refused", LIMIT, async (t) => {
-  const { session, query } = await started(t);
-  const renaming = session.rename("Fix the timeout");
-  await pause();
-  query.answer([RUNNING, END]);
-  await assert.rejects(renaming, SessionClosedError);
-  await assert.rejects(session.rename("again"), SessionClosedError);
-});
-
-test("clearGoal waits for a rename, then sends `/goal clear`", LIMIT, async (t) => {
-  const { session, query } = await started(t);
-  const renaming = session.rename("Fix the timeout");
+  const switching = session.setModel(null);
   await pause();
   const clearing = session.clearGoal();
   await pause();
-  assert.equal(query.sent.length, 1, "nothing is sent while the rename runs");
-  query.answer(RENAME_COMMAND);
-  await renaming;
+  assert.equal(query.sent.length, 1, "nothing is sent while the model command runs");
+  query.answer(MODEL_COMMAND);
+  await switching;
   await pause();
   assert.equal(textOf(query.sent[1]), "/goal clear");
   query.answer(MODEL_COMMAND);
@@ -1369,8 +1309,8 @@ test("clearGoal waits for a rename, then sends `/goal clear`", LIMIT, async (t) 
 
 test("clearGoal that waited out a session's end throws instead of sending", LIMIT, async (t) => {
   const { session, query } = await started(t);
-  const renaming = session.rename("Fix the timeout");
-  renaming.catch(() => {});
+  const switching = session.setModel(null);
+  switching.catch(() => {});
   await pause();
   const clearing = session.clearGoal();
   clearing.catch(() => {});
@@ -1451,71 +1391,6 @@ test("an effort level is applied to the live session, none clearing it", LIMIT, 
     { method: "applyFlagSettings", effortLevel: "high" },
     { method: "applyFlagSettings", effortLevel: null },
   ]);
-});
-
-// The advisor of a session (#420, measured 2026-12-14 on SDK 0.3.341: `Options.settings.advisorModel`
-// and `applyFlagSettings` set it for that session alone, `"off"` turns it off over any file).
-
-test(
-  "the advisor goes to the session's settings at the start: the model name, or off, never none",
-  LIMIT,
-  async (t) => {
-    const sdk = new FakeSdk({});
-    const open = async (config: Partial<SessionConfig>) => {
-      const session = new ClaudeSession({ ...CONFIG, ...config }, handlerOf(), sdk.query);
-      t.after(() => session.close());
-      await session.ready();
-      return sdk.queries.at(-1)?.options;
-    };
-    assert.deepEqual((await open({ advisor: "opus" }))?.settings, { advisorModel: "opus" });
-    assert.deepEqual((await open({ advisor: null }))?.settings, { advisorModel: "off" });
-    assert.equal(
-      "settings" in ((await open({})) ?? {}),
-      false,
-      "none asked: the settings are not touched",
-    );
-    assert.deepEqual((await open({ advisor: "sonnet", disableHooks: true }))?.settings, {
-      disableAllHooks: true,
-      advisorModel: "sonnet",
-    });
-    assert.deepEqual((await open({ disableHooks: true }))?.settings, { disableAllHooks: true });
-  },
-);
-
-test(
-  "an advisor is applied to the live session: a model name, or off, and the session says it",
-  LIMIT,
-  async (t) => {
-    const { session, query } = await started(t, {}, { advisor: null });
-    await session.setAdvisor("opus");
-    assert.equal(await session.advisor(), "opus");
-    await session.setAdvisor(null);
-    assert.equal(await session.advisor(), null);
-    assert.deepEqual(query.calls, [
-      { method: "applyFlagSettings", advisorModel: "opus" },
-      { method: "applyFlagSettings", advisorModel: "off" },
-    ]);
-  },
-);
-
-test(
-  "a session started with an advisor names it, and one started with none names none",
-  LIMIT,
-  async (t) => {
-    assert.equal(await (await started(t, {}, { advisor: "opus" })).session.advisor(), "opus");
-    assert.equal(await (await started(t, {}, { advisor: null })).session.advisor(), null);
-    assert.equal(await (await started(t, {}, {})).session.advisor(), null);
-  },
-);
-
-test("an advisor the SDK refuses leaves the one the session names as it was", LIMIT, async (t) => {
-  const { session } = await started(
-    t,
-    { flagSettingsError: new Error("refused") },
-    { advisor: "opus" },
-  );
-  await assert.rejects(session.setAdvisor("sonnet"), /refused/);
-  assert.equal(await session.advisor(), "opus");
 });
 
 test(

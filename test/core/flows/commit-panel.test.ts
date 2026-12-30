@@ -102,7 +102,7 @@ function logLines(t: TestContext): string[] {
 async function commitWorld(t: TestContext) {
   const agent = new WithFolderTrust();
   locatingUp(agent);
-  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: 10_000_000 });
+  const world = await MessagesWorld.make(t, { agent, files: true, fileLimit: 10_000_000 });
   const work = join(world.folder, "work");
   mkdirSync(work, { recursive: true });
   world.state.bind(world.channel, work);

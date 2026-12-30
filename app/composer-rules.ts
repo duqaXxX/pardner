@@ -19,6 +19,7 @@ import {
   type TickedSource,
 } from "./host-interface.ts";
 import { capital, cutSha, LINE_END } from "./pages/shared/text.ts";
+import { isWordOf } from "./word-rules.ts";
 
 const MIB = 1024 * 1024;
 
@@ -74,25 +75,12 @@ export const isCommand = (text: string): boolean => COMMAND.test(text);
 export const startsThread = (text: string, files: boolean): boolean => files || !isCommand(text);
 
 // The words the bot answers itself, with no turn of the agent: its own (`WORD` of `src/core/commands.ts`, and `bypass`, the alias the
-// app's buttons send) and the settings words. Some are its own only with nothing after them: followed by text they go to the agent.
-const WORDS = (
-  "help guide bind unbind bypass-permissions bypass plan status stop memory skills terminal fork diff rewind next resume open tag untag " +
-  "pin unpin pardner model effort advisor"
-).split(" ");
-const BARE_ONLY: ReadonlySet<string> = new Set(
-  "guide status stop memory skills terminal".split(" "),
-);
-const WORD_AND_REST = new RegExp(`^[${PY_SPACE}]*/([^${PY_SPACE}]+)[${PY_SPACE}]*([\\s\\S]*)$`);
-
-/** Whether `text` is one of `words`, typed as the bot reads a word; some words are one only with nothing after them. */
-function isWordOf(words: ReadonlySet<string>, text: string): boolean {
-  const [, word, rest] = WORD_AND_REST.exec(text) || [];
-  if (word === undefined) return false;
-  const name = word.toLowerCase();
-  return words.has(name) && (rest === "" || !BARE_ONLY.has(name));
-}
-
-const OWN: ReadonlySet<string> = new Set(WORDS);
+// app's buttons send) and the settings words.
+export const ANSWERED_WORDS =
+  "help guide bind unbind bypass-permissions bypass plan status stop memory skills terminal resume open pardner model effort".split(
+    " ",
+  );
+const OWN: ReadonlySet<string> = new Set(ANSWERED_WORDS);
 const BARE_SHELL = new RegExp(`^[${PY_SPACE}]*![${PY_SPACE}]*$`);
 
 /**

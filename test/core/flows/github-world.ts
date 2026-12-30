@@ -39,7 +39,7 @@ export function locatingUp(agent: WithFolderTrust): void {
 export async function githubWorld(t: Parameters<typeof MessagesWorld.make>[0], bound?: string) {
   const agent = new WithFolderTrust();
   locatingUp(agent);
-  const world = await MessagesWorld.make(t, { agent, diff: true, fileLimit: 10_000_000 });
+  const world = await MessagesWorld.make(t, { agent, files: true, fileLimit: 10_000_000 });
   const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "pardner-test-github-")));
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
   const work = join(bound ?? world.folder, "work");

@@ -10,7 +10,6 @@ import { mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, SERVERS_KEPT } from "../../../src/agent/claude/backend.ts";
 import { CAPABILITIES } from "../../../src/agent/claude/capabilities.ts";
 import { projectKey } from "../../../src/agent/claude/listing.ts";
@@ -145,11 +144,10 @@ test("a marked thread's session has its script and its socket in the overlay", L
     socket: "/tmp/a.sock",
     script: join(tmp, "thread.sh"),
   };
-  await (await backend.start({ ...START, shellVariables, advisor: null }, NO_REQUESTS)).close();
+  await (await backend.start({ ...START, shellVariables }, NO_REQUESTS)).close();
   assert.deepEqual(sdk.only.options.settings, {
     env: { CLAUDE_ENV_FILE: shellVariables.script },
     sandbox: { network: { allowUnixSockets: [shellVariables.socket] } },
-    advisorModel: "off",
   });
   // The variables are the shell's alone: the process and its own git carry none.
   assert.equal(sdk.only.options.env?.GIT_TRACE2_EVENT, undefined);
@@ -357,42 +355,6 @@ test(
     );
     assert.equal(await backend.sessionTitle(project, renamed), "Turn-end message work");
     assert.equal(await backend.sessionTitle(project, "68da9311-0000-4000-8000-0000000000ff"), null);
-  },
-);
-
-test(
-  "a session's tag is set, changed and cleared in its transcript through the SDK",
-  LIMIT,
-  async (t) => {
-    const previous = process.env.CLAUDE_CONFIG_DIR;
-    process.env.CLAUDE_CONFIG_DIR = join(tmp, "config");
-    t.after(() => {
-      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-      else process.env.CLAUDE_CONFIG_DIR = previous;
-    });
-    const project = join(tmp, "project");
-    const folder = join(tmp, "config", "projects", project.replace(/[^a-zA-Z0-9]/g, "-"));
-    await mkdir(folder, { recursive: true });
-    const sid = "68da9311-0000-4000-8000-0000000000e1";
-    const line = {
-      type: "user",
-      timestamp: "2026-09-21T10:00:00.000Z",
-      sessionId: sid,
-      uuid: "u1",
-      parentUuid: null,
-      message: { role: "user", content: "A question" },
-    };
-    await writeFile(join(folder, `${sid}.jsonl`), `${JSON.stringify(line)}\n`);
-    const backend = new ClaudeBackend({ home });
-    assert.equal(typeof backend.tagSession, "function");
-    const tagOf = async () => (await getSessionInfo(sid, { dir: project }))?.tag;
-    assert.equal(await tagOf(), undefined);
-    await backend.tagSession(project, sid, "devops");
-    assert.equal(await tagOf(), "devops");
-    await backend.tagSession(project, sid, "ops-2");
-    assert.equal(await tagOf(), "ops-2");
-    await backend.tagSession(project, sid, null);
-    assert.equal(await tagOf(), undefined);
   },
 );
 

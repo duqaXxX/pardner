@@ -14,7 +14,7 @@ import { getLogger } from "../../log.ts";
 import { isPrivate } from "../../private-folder.ts";
 import { utf8Prefix } from "../../protocol/bytes.ts";
 import { MAX_BLOB } from "../../protocol/files.ts";
-import { readImageList } from "../../protocol/image-list.ts";
+import type { ImageEntry } from "../../protocol/image-list.ts";
 import type { MessageFile } from "../../protocol/messages.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 import { sizeOver } from "../../text.ts";
@@ -292,33 +292,13 @@ export async function save(
 }
 
 /**
- * One entry of a prompt's `images`: the digest of an image's bytes and, in the first form, where the app put it in the text
- * (expanded composer design 4.2): the UTF-16 offset just after its marker. The second form (#585) has no `at`: the order of the list is
- * the order of the images.
- */
-export interface ImagePosition {
-  readonly at?: number;
-  readonly sha256: string;
-}
-
-/**
- * The `images` key of a prompt's content as `readImageList` reads it; undefined when the key or any entry is malformed. The first form is read
- * against `text`; the second (no `at`) does not read it, and `name` is the app reader's.
- */
-export function imagePositions(value: unknown, text: string): ImagePosition[] | undefined {
-  return readImageList(value, text)?.map(({ at, sha256 }) =>
-    at === undefined ? { sha256 } : { at, sha256 },
-  );
-}
-
-/**
- * The owner's text with the saved files' paths; with images, content parts with each placed image after its slice. An image with a `rank`
- * (its entry's place in a list of the second form) follows the whole text, in rank order, after the words `[Image N]` the bot writes (N from 1,
- * over the images it sends); an image with neither goes after the others, in file order, with no words.
+ * The owner's text with the saved files' paths; with images, content parts after the text. An image with a `rank` (its entry's place in the
+ * list) follows the whole text, in rank order, after the words `[Image N]` the bot writes (N from 1, over the images it sends); an image
+ * with none goes after the others, in file order, with no words.
  */
 export function promptFor(
   text: string,
-  images: readonly { mediaType: string; data: Bytes; at?: number; rank?: number }[],
+  images: readonly { mediaType: string; data: Bytes; rank?: number }[],
   paths: readonly string[],
 ): PromptContent {
   const listed =
@@ -328,46 +308,29 @@ export function promptFor(
     mediaType,
     data: Buffer.from(data).toString("base64"),
   });
-  // A text with words in it: a blank slice is left out of a prompt with images placed by `at` or by rank.
-  const words = (t: string): TextPart[] => (t.trim() !== "" ? [{ type: "text", text: t }] : []);
   const ranked = images.flatMap((i) => (i.rank === undefined ? [] : [{ ...i, rank: i.rank }]));
   if (ranked.length > 0) {
-    const parts: (TextPart | ImagePart)[] = words(text);
+    // A blank text is left out, and the files list ends the prompt as a part of its own.
+    const parts: (TextPart | ImagePart)[] = text.trim() !== "" ? [{ type: "text", text }] : [];
     for (const [n, i] of ranked.sort((a, b) => a.rank - b.rank).entries())
       parts.push({ type: "text", text: `[Image ${n + 1}]` }, image(i));
     for (const i of images) if (i.rank === undefined) parts.push(image(i));
     if (listed) parts.push({ type: "text", text: listed });
     return parts;
   }
-  const placed = images.flatMap((i) => (i.at === undefined ? [] : [{ ...i, at: i.at }]));
-  if (placed.length === 0) {
-    // With no position the prompt is today's, byte for byte, for an app that predates them: the text is kept as written even when blank, and the list
-    // ends it. A prompt with positions drops a blank text and puts the list after the images.
-    if (listed) text = text ? `${text}\n\n${listed}` : listed;
-    if (images.length === 0) return text;
-    const parts: (TextPart | ImagePart)[] = text ? [{ type: "text", text }] : [];
-    for (const i of images) parts.push(image(i));
-    return parts;
-  }
-  const parts: (TextPart | ImagePart)[] = [];
-  let from = 0;
-  for (const i of placed.sort((a, b) => a.at - b.at)) {
-    parts.push(...words(text.slice(from, i.at)), image(i));
-    from = i.at;
-  }
-  const rest = text.slice(from);
-  const tail = rest.trim() !== "";
-  if (tail) parts.push({ type: "text", text: listed ? `${rest}\n\n${listed}` : rest });
-  for (const i of images) if (i.at === undefined) parts.push(image(i));
-  if (!tail && listed) parts.push({ type: "text", text: listed });
+  // With no image named the text is kept as written, even when blank, and the list ends it.
+  if (listed) text = text ? `${text}\n\n${listed}` : listed;
+  if (images.length === 0) return text;
+  const parts: (TextPart | ImagePart)[] = text ? [{ type: "text", text }] : [];
+  for (const i of images) parts.push(image(i));
   return parts;
 }
 
 /**
  * The prompt for `text` and the opened `bytes` of its `files`, or the refusal to tell the owner. Nothing is saved
  * until every file passed: a refused message leaves no copy behind. `limits` are the agent's images. `positions`
- * (from `imagePositions`) say where in `text` the images sit, or in what order: each is matched by the SHA-256 of the opened bytes to
- * an image the agent accepts, equal images in turn, and an entry that matches none is dropped alone.
+ * (the message's `images`, as `readImageList` reads it) say in what order the images go: each is matched by the SHA-256 of the opened bytes to an image the agent
+ * accepts, equal images in turn, and an entry that matches none is dropped alone.
  */
 export async function attach(
   text: string,
@@ -375,7 +338,7 @@ export async function attach(
   bytes: readonly Bytes[],
   folder: string,
   limits: ImageLimits | undefined,
-  positions: readonly ImagePosition[] = [],
+  positions: readonly ImageEntry[] = [],
 ): Promise<PromptContent | { refusal: string }> {
   const items = files.map((file, i) => ({ file, type: file.type, bytes: bytes[i] as Bytes }));
   const refuse = (name: string, reason: string) => ({
@@ -390,7 +353,7 @@ export async function attach(
   }
   const together = imagesRefusal(items, limits);
   if (together !== null) return { refusal: together };
-  const images: { mediaType: string; data: Bytes; at?: number; rank?: number }[] = [];
+  const images: { mediaType: string; data: Bytes; rank?: number }[] = [];
   const paths: string[] = [];
   for (const { file, bytes: data } of items) {
     if (isImage(file.type) && limits?.types.includes(file.type)) {
@@ -410,24 +373,16 @@ export async function attach(
   return promptFor(text, images, paths);
 }
 
-/**
- * Gives each image the offset (first form) or the place in the list (second form) of the first entry, in list order, whose digest is its
- * own and that no image took yet.
- */
+/** Gives each image the place in the list of the first entry, in list order, whose digest is its own and that no image took yet. */
 function placeImages(
-  images: { data: Bytes; at?: number; rank?: number }[],
-  positions: readonly ImagePosition[],
+  images: { data: Bytes; rank?: number }[],
+  positions: readonly ImageEntry[],
 ): void {
   if (positions.length === 0) return;
   const digests = images.map((i) => createHash("sha256").update(i.data).digest("hex"));
-  positions.forEach(({ at, sha256 }, rank) => {
-    const taker = digests.findIndex(
-      (d, i) => d === sha256 && images[i]?.at === undefined && images[i]?.rank === undefined,
-    );
+  positions.forEach(({ sha256 }, rank) => {
+    const taker = digests.findIndex((d, i) => d === sha256 && images[i]?.rank === undefined);
     const image = images[taker];
-    if (image) {
-      if (at === undefined) image.rank = rank;
-      else image.at = at;
-    }
+    if (image) image.rank = rank;
   });
 }

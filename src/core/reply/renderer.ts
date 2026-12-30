@@ -729,7 +729,7 @@ export class TurnRenderer {
    * A card of the daemon's, closed with `title` and open with `body`: what a subagent said back,
    * as the terminal's `ctrl+o` opens it. A task's card, which a chat does not fold among the
    * calls; `id` keeps it one card through the reply's rewrites, `agent` is the task the agent
-   * was given and `agentType` its type, which says a newer bot wrote the card. `ended` is the
+   * was given and `agentType` its type, which marks the card as an agent's. `ended` is the
    * time and calls of a card that is also the agent's end: it then counts among the agents.
    */
   async feedCard(

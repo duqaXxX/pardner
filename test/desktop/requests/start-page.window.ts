@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Content, Events, Json, Prefs } from "../../../app/host-interface.ts";
 import { ReplayLog } from "../../../app/link/replay-log.ts";
-import { ADVISOR_HINT } from "../../../app/pages/requests/setup/model.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { problems } from "../window/components.ts";
 import { type KeyEvent, literal, openPage, type Page } from "../window/page-driver.ts";
@@ -138,14 +137,12 @@ const watchSubmits = () =>
 const submits = () => page.eval<number>("window.__submits");
 
 test("it draws the bot and the channel's defaults, with Cancel and Send, and no button has the focus", async () => {
-  await open({ defaults: { ...KNOWN, advisor: "haiku" } });
+  await open({ defaults: KNOWN });
   assert.equal(await page.eval("document.title"), "Send Message");
   assert.equal(await text("h1 > span:last-child"), "Send to mini");
   assert.equal(await text(".pd-setup-title"), "Send with");
   assert.equal(await value(0), "Opus 5.5");
   assert.equal(await value(1), "high");
-  assert.equal(await value(2), "Haiku");
-  assert.equal(await text(".pd-setup-hint"), ADVISOR_HINT);
   assert.deepEqual(await checked(), ["default", "off"]);
   assert.equal(
     await text(".pd-setup-help"),
@@ -165,7 +162,7 @@ test("it draws the bot and the channel's defaults, with Cancel and Send, and no 
   assert.deepEqual(await problems(page), []);
 });
 
-test("Return sends the five values as they were opened with, and nothing leaves the window by itself", async () => {
+test("Return sends the values as they were opened with, and nothing leaves the window by itself", async () => {
   await open();
   await watchSubmits();
   await page.keys(RETURN);
@@ -175,10 +172,10 @@ test("Return sends the five values as they were opened with, and nothing leaves 
   assert.equal(await closes(), 0, "main closes the window of a message that went");
 });
 
-test("a picked model, effort, advisor, Mode and Bypass go with Return, plan with bypass as the wire has it", async () => {
+test("a picked model, Mode and Bypass go with Return, plan with bypass as the wire has it", async () => {
   await open();
   await page.eval(
-    `(() => { for (const [i, v] of [[0, 'haiku'], [2, 'opus']]) { const s = document.querySelectorAll('select')[i]; s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } })()`,
+    `(() => { const s = document.querySelectorAll('select')[0]; s.value = 'haiku'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`,
   );
   await page.click('input[name="plan"][value="plan"]');
   await page.click('input[name="bypass"][value="on"]');
@@ -191,7 +188,7 @@ test("a picked model, effort, advisor, Mode and Bypass go with Return, plan with
   await page.keys(RETURN);
   await sends(1);
   assert.deepEqual(await asked("sendStart"), [
-    { choice: { model: "haiku", effort: "default", mode: "bypass", plan: true, advisor: "opus" } },
+    { choice: { model: "haiku", effort: "default", mode: "bypass", plan: true } },
   ]);
 });
 

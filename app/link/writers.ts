@@ -21,7 +21,7 @@ export type Written =
 
 /**
  * The `images` of a message's content, or `undefined` for an image whose name is in no file or on two. The list's order is the order of the
- * images (the second form of the list: no `at`), for a prompt and for a text to people alike.
+ * images, for a prompt and for a text to people alike.
  */
 function imagesOf(
   platform: Pick<Platform, "sha256">,

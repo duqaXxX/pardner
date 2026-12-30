@@ -37,6 +37,7 @@ import {
   detailParts,
   detailWords,
 } from "../../../src/notification/request-detail.ts";
+import { subjectOf } from "../../../src/notification/subject.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { task } from "../rows/session.ts";
 import {
@@ -57,6 +58,7 @@ import {
   TWO_ID,
 } from "./deck.ts";
 import { loadedMarks, marksHost } from "./marks-host.ts";
+import { COMMAND, FILE } from "./rig.ts";
 
 const NOW = at(1000);
 const UTC = { locale: "en-GB", timeZone: "UTC" };
@@ -526,7 +528,12 @@ test("the detail of an ended row says why a removal stopped or refused its newes
 test("the chip and the detail of each kind of request", () => {
   const deck = new Deck();
   deck.waiting("permission", bash("touch control.txt"), ONE, 0, 10);
-  const edit = { type: "permission", toolName: "Edit", input: { file_path: "a.md" } };
+  const edit = {
+    type: "permission",
+    toolName: "Edit",
+    input: { file_path: "a.md" },
+    subject: FILE,
+  };
   deck.waiting("edit", edit, ONE, 1, 11);
   deck.waiting("mcp", { type: "permission", toolName: "mcp__x__run", input: {} }, ONE, 2, 12);
   deck.waiting("shell", shell("ls -la"), ONE, 3, 13);
@@ -580,7 +587,12 @@ test("the chip and the detail of each kind of request", () => {
 
 test("a permission's file is written from the channel's bound folder, which a later bind changes", () => {
   const deck = new Deck();
-  const edit = { type: "permission", toolName: "Edit", input: { file_path: "/work/demo/a.md" } };
+  const edit = {
+    type: "permission",
+    toolName: "Edit",
+    input: { file_path: "/work/demo/a.md" },
+    subject: FILE,
+  };
   deck.waiting("edit", edit, ONE, 0, 10);
   assert.equal(built(deck).waiting[0]?.detail?.text, "/work/demo/a.md");
   const bind = deck.send(2, ONE, ALICE, { text: "/bind /work/demo", control: true }, 20, {
@@ -651,7 +663,12 @@ test("a line break of a command is a visible mark on the row, and only a line fe
     const deck = new Deck();
     deck.waiting("permission", bash(command), ONE, 0, 10);
     deck.waiting("shell", shell(command), ONE, 1, 11);
-    const file = { type: "permission", toolName: "Edit", input: { file_path: "a\r\n/etc/passwd" } };
+    const file = {
+      type: "permission",
+      toolName: "Edit",
+      input: { file_path: "a\r\n/etc/passwd" },
+      subject: FILE,
+    };
     deck.waiting("file", file, ONE, 2, 12);
     const rows = byTitle(built(deck).waiting);
     assert.equal(rows.get("permission")?.detail?.text, expected, name);
@@ -664,6 +681,7 @@ const permission = (toolName: string, input: object, more: object = {}) => ({
   type: "permission",
   toolName,
   input,
+  subject: subjectOf([COMMAND, FILE], input as Record<string, unknown>),
   ...more,
 });
 

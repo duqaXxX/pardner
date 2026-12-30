@@ -1309,7 +1309,6 @@ scenario(
 // MARK: the words the app sends and the bot's answers
 
 const OPUS_PLAN = { model: "opus", effort: "high", mode: "plan" };
-const DEFAULT = { model: "default", effort: "default", mode: "normal" };
 
 /** The bot's notice to a word: a confirmation when it carries `defaults`, a refusal when it does not. */
 function notice(
@@ -1361,20 +1360,6 @@ scenario(
 );
 
 scenario(
-  "a-bare-model-at-the-top-asks-the-defaults-and-its-answer-is-read-and-not-drawn",
-  ["SessionSettingsTests.testABareModelAtTheTopAsksTheDefaultsAndItsAnswerIsReadAndNotDrawn"],
-  (w) => {
-    own(w);
-    const ask = control(w, "/model");
-    assert.equal(ch(w).defaultsAnswered.size, 0, "not answered yet");
-    notice(w, ask, { defaults: DEFAULT });
-    assert.deepEqual(defaultsOf(w), DEFAULT);
-    assert.deepEqual([...ch(w).defaultsAnswered], [ask.name]);
-    assert.deepEqual(ch(w).timeline, [], "neither the question nor its answer is a row");
-  },
-);
-
-scenario(
   "a-bare-model-in-a-thread-is-no-control",
   ["SessionSettingsTests.testABareModelInAThreadIsNoControl"],
   (w) => {
@@ -1411,7 +1396,7 @@ scenario(
   ["SessionSettingsTests.testAnotherBotsAnswerDoesNotAnswerTheWord"],
   (w) => {
     own(w);
-    const word = control(w, "/model");
+    const word = control(w, "/model opus");
     notice(w, word, { from: OTHER_BOT });
     assert.equal(ch(w).defaultsAnswered.size, 0);
   },
@@ -1679,13 +1664,13 @@ scenario(
   (w) => {
     const root = session(w);
     tell(w, root, "x", { settings: OPUS });
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "footer", markdown: "12s" }) });
+    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "turn-end", markdown: "12s" }) });
     assert.equal(thread(w, root)?.settings?.choice.model, "opus");
     w.deliver({
       kind: 1,
       from: BOT,
       json: inThread(root, {
-        say: "footer",
+        say: "turn-end",
         markdown: "9s",
         settings: { model: "default", effort: "low", mode: "bypass", bypass: true },
       }),
@@ -2128,7 +2113,7 @@ scenario(
       kind: 1,
       from: BOT,
       json: inThread(root, {
-        say: "footer",
+        say: "turn-end",
         markdown: "1s",
         usage: { at: 9_000, session: { percent: 99, resetsAt: null }, week: null, cost: 3 },
       }),
@@ -3276,7 +3261,7 @@ scenario(
     });
     w.deliver({ kind: 11, from: BOT, json: { markdown: "A notice, rewritten." }, re: notice });
     assert.ok(ch(w).timeline.includes(11), "a rewrite is no withdrawal");
-    const turnEnd = w.deliver({ kind: 1, from: BOT, json: { say: "footer", markdown: "3s" } });
+    const turnEnd = w.deliver({ kind: 1, from: BOT, json: { say: "turn-end", markdown: "3s" } });
     w.deliver({ kind: 11, from: BOT, json: { withdrawn: true }, re: turnEnd });
     const theirs = w.deliver({
       kind: 2,

@@ -3,11 +3,19 @@
  * in a thread that holds no session) it is answered by a normal post in the channel; typed
  * inside a session's thread it is answered for the owner alone under the owner's message, or by
  * a mark on it, so nothing rings a phone; `/stop` is answered by a post that stays in the
- * thread, and `/open` shares its file there.
+ * thread, and `/open` shares its file there. A word that only answers with a text can also be
+ * asked by the app for the owner alone (`panelWord`), which posts nothing.
  */
-import { ChatError, type MessageId, type StopOptions, type ThreadRef } from "../../chat/seam.ts";
-import { errorName } from "../../values.ts";
-import { helpText, type Shell, WORD, type Word, wordHelpLine } from "../commands.ts";
+import type { ChatInbound, MessageId, ThreadRef } from "../../chat/seam.ts";
+import {
+  type Command,
+  helpText,
+  parseCommand,
+  type Shell,
+  WORD,
+  type Word,
+  wordHelpLine,
+} from "../commands.ts";
 import { guideText } from "../guide.ts";
 import { memoryText, skillsText } from "../loaded.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
@@ -22,11 +30,11 @@ import type { ThreadSession } from "../sessions/session.ts";
 import { shareFile } from "../sessions/share.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
-import type { ForkFlow, NextFlow, OtherFlows } from "./contract.ts";
-import type { InFlight, Ticket } from "./in-flight.ts";
+import type { OtherFlows } from "./contract.ts";
+import type { InFlight } from "./in-flight.ts";
 import { touchedBy } from "./open.ts";
-import { channelStatus } from "./status.ts";
-import { type FlowDeps, logger, type Talk } from "./talk.ts";
+import { channelStatus, channelWaits } from "./status.ts";
+import type { FlowDeps, Talk } from "./talk.ts";
 
 /** Where a word was typed. */
 export interface WordPlace {
@@ -40,8 +48,6 @@ export interface WordPlace {
   readonly outside: boolean;
   /** The prompts this word aborted before they reached a session (a `/stop`); 0 for any other. */
   readonly aborted: number;
-  /** The word's own ticket, taken by `/fork` only: a stop of its thread ends the wait. */
-  readonly ticket: Ticket | null;
   /** The top-level prompt this word answers, which its channel lines are drawn under; undefined elsewhere. */
   readonly answers: MessageId | undefined;
 }
@@ -91,34 +97,7 @@ export function unservedWords(deps: FlowDeps, others: OtherFlows): ReadonlySet<s
     unserved.add(WORD.memory);
     unserved.add(WORD.skills);
   }
-  if (!agent.capabilities.sessionForks || !chat.capabilities.threadOpen) unserved.add(WORD.fork);
   if (!chat.capabilities.fileUpload) unserved.add(WORD.open);
-  // The daemon's git runs only in a repository the agent's record of trust names.
-  if (
-    !chat.capabilities.fileUpload ||
-    !chat.capabilities.threadLists ||
-    !agent.capabilities.folderTrust
-  ) {
-    unserved.add(WORD.diff);
-  }
-  // The prompts are listed in the thread; the agent restores files or cuts the conversation.
-  if (
-    !chat.capabilities.threadLists ||
-    (!agent.capabilities.fileRestore && !agent.capabilities.conversationRewind)
-  ) {
-    unserved.add(WORD.rewind);
-  }
-  if (!chat.capabilities.threadLists || !agent.capabilities.nextPrompts) {
-    unserved.add(WORD.next);
-  }
-  if (!chat.capabilities.threadTags) {
-    unserved.add(WORD.tag);
-    unserved.add(WORD.untag);
-  }
-  if (!chat.capabilities.threadPins) {
-    unserved.add(WORD.pin);
-    unserved.add(WORD.unpin);
-  }
   if (!agent.capabilities.shellCommands || !deps.shellCommands) unserved.add(WORD.shell);
   // A daemon built without a way to update itself offers no `/pardner`.
   if (others.pardner === undefined) unserved.add(WORD.pardner);
@@ -142,9 +121,14 @@ function folded(result: boolean | null, aborted: number): boolean | null {
 export function threadStop(
   deps: FlowDeps,
   talk: Talk,
-): (ref: ThreadRef, session: ThreadSession, aborted: number, quiet?: boolean) => Promise<boolean> {
-  return async (ref, session, aborted, quiet = false) => {
-    let stopped = folded(await session.stop(), aborted);
+): (
+  ref: ThreadRef,
+  session: ThreadSession,
+  aborted: number,
+  options?: StopOptions,
+) => Promise<boolean> {
+  return async (ref, session, aborted, { quiet = false, removal = false } = {}) => {
+    let stopped = folded(await session.stop({ removal }), aborted);
     // The answer goes under the ending and turn-end message of the reply the stop cut short.
     if (stopped) await session.stopLanded();
     stopped = await deps.sessions.giveUp(session, stopped, quiet);
@@ -156,6 +140,22 @@ export function threadStop(
     }
     return stopped !== false;
   };
+}
+
+/** How the core asks a stop of its own to run (`removed`), which says nothing and leaves no work. */
+export interface StopOptions {
+  /**
+   * Neither "nothing to stop" nor the stopped line is written; the chat says why it stopped.
+   * The line of a scheduled loop that pauses with the session stays: it tells the owner what resumes.
+   */
+  readonly quiet?: boolean;
+  /**
+   * After the stop, in every path (a stop that fails included), the session's process ends and its
+   * work with it, a scheduled job too. The thread's entry and session id stay: the next message resumes it.
+   */
+  readonly close?: boolean;
+  /** A removal asks it (#771): what the session ends unsent says a device was removed. */
+  readonly removal?: boolean;
 }
 
 /**
@@ -172,7 +172,7 @@ export function inboundStop(
   inFlight: InFlight,
 ): (ref: ThreadRef, options?: StopOptions) => Promise<boolean> {
   const stopThread = threadStop(deps, talk);
-  return async (ref, { quiet = false, close = false } = {}) => {
+  return async (ref, { quiet = false, close = false, removal = false } = {}) => {
     // (sync) First: what was handed over before this stop and has not reached a session.
     const aborted = inFlight.abortThread(ref);
     if (deps.sessions.held(ref.channel, ref.thread)) return aborted > 0;
@@ -187,28 +187,149 @@ export function inboundStop(
       await talk.replyOnFailure(
         ref,
         async () => {
-          stopped = await stopThread(ref, session, aborted, quiet);
+          stopped = await stopThread(ref, session, aborted, { quiet, removal });
         },
         (told) => talk.tell(ref, told),
       );
     } finally {
-      if (close) await session.close(texts.ENDED_IDLE, false, true, false);
+      if (close) await session.close(texts.ENDED_IDLE, false, true, false, { removal });
     }
     return stopped;
   };
 }
 
-export function wordFlow(
+/**
+ * The text of each word that only answers with one. The channel's path posts it where the word was
+ * typed; `panelWord` hands it to the app's request.
+ */
+function wordTexts(deps: FlowDeps, talk: Talk, others: OtherFlows) {
+  const { chat, agent, names } = deps;
+  const unserved = unservedWords(deps, others);
+  const help = async (session: ThreadSession | null, query: string): Promise<string> => {
+    if (session !== null) await session.ensureConnected();
+    return helpText(
+      session === null ? null : session.commands,
+      query,
+      (text) => chat.escape(text, "reference"),
+      (text) => chat.code(text, "reference"),
+      names,
+      agent.capabilities.commands,
+      unserved,
+      agent.capabilities.folderTrust,
+    );
+  };
+  return {
+    unserved,
+    help,
+    guide(): string {
+      const have = agent.capabilities;
+      return guideText(names, {
+        folderTrust: have.folderTrust,
+        bypass: have.permissionModes.bypass !== null,
+        plan: have.permissionModes.plan !== null,
+        modelWord: have.models ? agent.words.model : null,
+        effortWord: have.effortLevels.length > 0 ? agent.words.effort : null,
+        commands: have.commands,
+        questions: have.questions,
+        backgroundTasks: have.backgroundTasks,
+        sessionListing: have.sessionListing,
+        loadedContext: have.loadedContext,
+        fileUpload: chat.capabilities.fileUpload,
+        ...(chat.fileLimit !== undefined && { fileLimit: chat.fileLimit }),
+        shell: have.shellCommands && deps.shellCommands,
+        updates: others.pardner !== undefined,
+      });
+    },
+    /** `/status` outside a session's thread: the channel's, null when it is bound to nothing. */
+    channelStatus: channelStatus(deps, talk),
+    /** What a stop waits for in that channel, which the status says apart. */
+    channelWaits: channelWaits(talk),
+    /** `/memory` or `/skills`: the list of the session, or the sentence that says why there is none. */
+    async loaded(session: ThreadSession | null, kind: "memory" | "skills"): Promise<string> {
+      if (session === null) return texts.LOADED_TOP_LEVEL;
+      if (!agent.capabilities.loadedContext) return named(texts.LOADED_UNAVAILABLE, names);
+      const loaded = await session.loaded();
+      const shown = (text: string) => chat.escape(text, "reference");
+      return kind === "memory"
+        ? memoryText(loaded, session.directory, shown)
+        : skillsText(loaded, session.commands, shown);
+    },
+    /** Bare `/pardner`: the daemon's state, or the help where it cannot update itself. */
+    pardner(session: ThreadSession | null): Promise<string> {
+      return others.pardner === undefined ? help(session, "") : others.pardner.show();
+    },
+  };
+}
+
+/** A word that answers with a text and changes nothing: what the app may ask for the owner alone. */
+type TextWord = Extract<
+  Word,
+  { kind: "help" | "guide" | "status" | "memory" | "skills" | "pardner" }
+>;
+
+const answersText = (command: Command): command is TextWord =>
+  command.kind === "help" ||
+  command.kind === "guide" ||
+  command.kind === "status" ||
+  command.kind === "memory" ||
+  command.kind === "skills" ||
+  // `/pardner update` and `restart` post their offers in the channel.
+  (command.kind === "pardner" && command.action === "show");
+
+/**
+ * `ChatInbound.panelWord`: the text the channel's path would post for the word `line`, at the
+ * place `about` names. It posts nothing and opens no session. Undefined for any other line, which
+ * does nothing, and once the daemon has stopped.
+ */
+export function panelWord(
   deps: FlowDeps,
   talk: Talk,
   others: OtherFlows,
-  fork: ForkFlow,
-  next: NextFlow,
-): WordFlow {
+): NonNullable<ChatInbound["panelWord"]> {
+  const say = wordTexts(deps, talk, others);
+  const text = async (command: TextWord, channel: string, session: ThreadSession | null) => {
+    switch (command.kind) {
+      case "help":
+        return say.help(session, command.query);
+      case "guide":
+        return say.guide();
+      case "status": {
+        if (session !== null) return session.status();
+        const status = await say.channelStatus(channel);
+        if (status === null) return talk.unboundText();
+        return [status, await say.channelWaits(channel)].filter(Boolean).join("\n\n");
+      }
+      case "memory":
+      case "skills":
+        return say.loaded(session, command.kind);
+      case "pardner":
+        return say.pardner(session);
+    }
+  };
+  return async ({ channel, thread }, line) => {
+    const command = parseCommand(line);
+    if (command === null || !answersText(command) || talk.stopped) return undefined;
+    const session = thread === undefined ? null : deps.sessions.get(channel, thread);
+    let markdown: string | undefined;
+    // A failure is the answer, in the words the thread would be told.
+    await talk.replyOnFailure(
+      { channel, thread: thread ?? "" },
+      async () => {
+        markdown = await text(command, channel, session);
+      },
+      async (told) => {
+        markdown = told;
+      },
+    );
+    return markdown === undefined || talk.stopped ? undefined : { markdown };
+  };
+}
+
+export function wordFlow(deps: FlowDeps, talk: Talk, others: OtherFlows): WordFlow {
   const { chat, agent, sessions, state, names } = deps;
-  const status = channelStatus(deps, talk);
+  const say = wordTexts(deps, talk, others);
   const stopThread = threadStop(deps, talk);
-  const unserved = unservedWords(deps, others);
+  const { unserved } = say;
 
   // `/open <path>` shares the file by the rule of a click on a call's line.
   const shareTyped = async (ref: ThreadRef, session: ThreadSession, target: string) => {
@@ -239,47 +360,15 @@ export function wordFlow(
   };
   const pardner = others.pardner;
 
-  /**
-   * The agent's own tag for the session, once the chat shows the change. A thread whose session
-   * has no id yet has nothing to tag, and an agent that declares no `sessionTags` keeps none; a
-   * failure leaves the chat's change standing and is told to the owner alone.
-   */
-  async function mirrorTag(ref: ThreadRef, session: ThreadSession, tag: string | null) {
-    if (!agent.capabilities.sessionTags || agent.tagSession === undefined) return;
-    const id = state.thread(ref.channel, ref.thread)?.sessionId;
-    if (id === null || id === undefined) return;
-    try {
-      await agent.tagSession(session.directory, id, tag);
-    } catch (error) {
-      logger.warning(
-        `could not tag the agent's session of ${ref.channel}/${ref.thread}: ${errorName(error)}`,
-      );
-      await talk.tell(ref, named(texts.TAG_AGENT_FAILED, names));
-    }
-  }
-
-  return async (ref, message, command, { session, outside, aborted, ticket, answers }) => {
+  return async (ref, message, command, { session, outside, aborted, answers }) => {
     const { channel, thread } = ref;
     const where = session === null ? null : thread;
     const quiet = session !== null;
     const showHelp = async (query: string): Promise<void> => {
-      if (session !== null) await session.ensureConnected();
-      const commands = session === null ? null : session.commands;
-      await talk.say(
-        channel,
-        where,
-        helpText(
-          commands,
-          query,
-          (text) => chat.escape(text, "reference"),
-          (text) => chat.code(text, "reference"),
-          names,
-          agent.capabilities.commands,
-          unserved,
-          agent.capabilities.folderTrust,
-        ),
-        { ownerOnly: quiet, answers },
-      );
+      await talk.say(channel, where, await say.help(session, query), {
+        ownerOnly: quiet,
+        answers,
+      });
     };
     switch (command.kind) {
       case "help":
@@ -302,37 +391,9 @@ export function wordFlow(
         }
         return;
       }
-      case "guide": {
-        const have = agent.capabilities;
-        const offered = {
-          folderTrust: have.folderTrust,
-          bypass: have.permissionModes.bypass !== null,
-          plan: have.permissionModes.plan !== null,
-          modelWord: have.models ? agent.words.model : null,
-          effortWord: have.effortLevels.length > 0 ? agent.words.effort : null,
-          advisorWord: have.advisor ? agent.words.advisor : null,
-          commands: have.commands,
-          questions: have.questions,
-          backgroundTasks: have.backgroundTasks,
-          sessionListing: have.sessionListing,
-          loadedContext: have.loadedContext,
-          forks: !unserved.has(WORD.fork),
-          fileUpload: chat.capabilities.fileUpload,
-          ...(chat.fileLimit !== undefined && { fileLimit: chat.fileLimit }),
-          diff: !unserved.has(WORD.diff),
-          rewind: !unserved.has(WORD.rewind),
-          next: !unserved.has(WORD.next),
-          threadTags: chat.capabilities.threadTags,
-          threadPins: chat.capabilities.threadPins,
-          shell: have.shellCommands && deps.shellCommands,
-          updates: pardner !== undefined,
-        };
-        await talk.say(channel, where, guideText(names, offered), {
-          ownerOnly: quiet,
-          answers,
-        });
+      case "guide":
+        await talk.say(channel, where, say.guide(), { ownerOnly: quiet, answers });
         return;
-      }
       case "bind":
         if (session !== null || (outside && command.path)) {
           await talk.tell(ref, fill(texts.WORD_IN_THREAD, { word: WORD.bind }));
@@ -456,10 +517,21 @@ export function wordFlow(
         }
         return;
       }
-      case "status":
-        if (session === null) await status(channel, answers);
-        else await talk.say(channel, thread, await session.status(), { ownerOnly: true });
+      case "status": {
+        if (session !== null) {
+          await talk.say(channel, thread, await session.status(), { ownerOnly: true });
+          return;
+        }
+        const status = await say.channelStatus(channel);
+        if (status === null) {
+          await talk.unbound(channel, answers);
+          return;
+        }
+        await talk.inChannel(channel, status, answers);
+        const waits = await say.channelWaits(channel);
+        if (waits !== null) await talk.inChannel(channel, waits, answers);
         return;
+      }
       case "stop":
         if (outside) {
           // A new thread whose prompt was still on its way: that prompt was told `Not sent.`
@@ -481,50 +553,13 @@ export function wordFlow(
         }
         return;
       case "memory":
-      case "skills":
-        if (session === null) {
-          await talk.inChannel(channel, texts.LOADED_TOP_LEVEL, answers);
-        } else if (!agent.capabilities.loadedContext) {
-          await talk.tell(ref, named(texts.LOADED_UNAVAILABLE, names));
-        } else {
-          const loaded = await session.loaded();
-          const shown = (text: string) => chat.escape(text, "reference");
-          const text =
-            command.kind === "memory"
-              ? memoryText(loaded, session.directory, shown)
-              : skillsText(loaded, session.commands, shown);
-          await talk.say(channel, thread, text, { ownerOnly: true });
-        }
+      case "skills": {
+        const text = await say.loaded(session, command.kind);
+        if (session === null) await talk.inChannel(channel, text, answers);
+        else if (!agent.capabilities.loadedContext) await talk.tell(ref, text);
+        else await talk.say(channel, thread, text, { ownerOnly: true });
         return;
-      case "fork":
-        if (session === null) {
-          await talk.inChannel(channel, texts.FORK_TOP_LEVEL, answers);
-        } else {
-          if (ticket === null) throw new TypeError("a /fork reached its flow with no ticket");
-          await fork.word(ref, message, session, command.prompt, ticket);
-        }
-        return;
-      case "diff":
-        if (session === null) {
-          await talk.inChannel(channel, texts.DIFF_TOP_LEVEL, answers);
-        } else {
-          await others.diff.word(ref, session);
-        }
-        return;
-      case "rewind":
-        if (session === null) {
-          await talk.inChannel(channel, texts.REWIND_TOP_LEVEL, answers);
-        } else {
-          await others.rewind.word(ref, session);
-        }
-        return;
-      case "next":
-        if (session === null) {
-          await talk.inChannel(channel, texts.NEXT_TOP_LEVEL, answers);
-        } else {
-          await next.word(ref, session);
-        }
-        return;
+      }
       case "terminal":
         if (session === null) {
           await talk.inChannel(channel, texts.TERMINAL_TOP_LEVEL, answers);
@@ -539,55 +574,11 @@ export function wordFlow(
           await shareTyped(ref, session, command.target);
         }
         return;
-      case "tag":
-      case "untag": {
-        if (session === null) {
-          await talk.inChannel(channel, texts.TAG_TOP_LEVEL, answers);
-          return;
-        }
-        if (!chat.capabilities.threadTags || chat.tagThread === undefined) {
-          await talk.tell(ref, named(texts.TAG_UNAVAILABLE, names));
-          return;
-        }
-        const tag = command.kind === "tag" ? command.name : null;
-        // The chat first, since it is what the owner sees. Its refusal is the chat's, not the
-        // agent's, which the reply to any other failure of a word would name.
-        try {
-          await chat.tagThread(ref, tag);
-        } catch (error) {
-          if (!(error instanceof ChatError)) throw error;
-          await talk.tell(ref, fill(named(texts.TAG_FAILED, names), { error: error.name }));
-          return;
-        }
-        await mirrorTag(ref, session, tag);
-        await talk.acknowledge(ref, message);
-        return;
-      }
-      case "pin":
-      case "unpin": {
-        if (session === null) {
-          await talk.inChannel(channel, texts.PIN_TOP_LEVEL, answers);
-          return;
-        }
-        if (!chat.capabilities.threadPins || chat.pinThread === undefined) {
-          await talk.tell(ref, named(texts.PIN_UNAVAILABLE, names));
-          return;
-        }
-        try {
-          await chat.pinThread(ref, command.kind === "pin");
-        } catch (error) {
-          if (!(error instanceof ChatError)) throw error;
-          await talk.tell(ref, fill(named(texts.PIN_FAILED, names), { error: error.name }));
-          return;
-        }
-        await talk.acknowledge(ref, message);
-        return;
-      }
       case "pardner":
         if (pardner === undefined) {
           await showHelp("");
         } else if (command.action === "show") {
-          await talk.say(channel, where, await pardner.show(), {
+          await talk.say(channel, where, await say.pardner(session), {
             ownerOnly: quiet,
             answers,
           });

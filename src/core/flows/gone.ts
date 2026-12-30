@@ -15,7 +15,7 @@ export type RootGone = (ref: ThreadRef) => Promise<void>;
 /**
  * The handler of a deleted first message: holds the thread, cancels the question that waits in it,
  * closes its session and removes its entry, then frees the hold it took. Does nothing for a
- * thread already held (a delete under way) or one a turn, a rewind or an approval keeps in use,
+ * thread already held (a delete under way) or one a turn or an approval keeps in use,
  * or while the daemon stops; the cleanup forgets those at its next pass.
  *
  * A same-folder hold waiting on the owner is cancelled first, with its form deleted and its

@@ -59,7 +59,7 @@ The functions of this page:
 - The Issues tab has `Open`, `In progress` and `Closed` at the left of `New issue`, and starts on `Open` each time the
   `GitHub` tab is opened and on another channel or bot. `In progress` lists the open issues with that status on GitHub. `Closed`
   lists up to 50 closed issues, the last closed first, each line saying `closed <age>` where an open issue's says
-  `updated <age>`. A bot too old to read the closed issues has no `Closed`.
+  `updated <age>`.
 - Past the open issues the bot sends, `Open` ends with `Showing the <n> newest of <total> open issues.`. An empty list
   says `No open pull requests.`, `No issues.`, `No issues in progress.`, `No closed issues.` or `No commits.`. A list the
   bot could not read has its sentence above it. The open issues are read in three pages: one that could not be read leaves
@@ -279,8 +279,7 @@ The functions of this page:
 - The page has the `Pull requests` and `Issues` tabs, with the counts of all the groups, and the issues' `Open`, `In
   progress` and `Closed`, which starts on `Open` each time the page appears. A group whose bot refused counts for
   nothing there. There are no commits and no `New issue`. Groups on hosts that name a pull request differently put
-  `Change requests` on the first tab. A group whose bot is too old for the closed issues says
-  `Update the bot to see its closed issues here.`
+  `Change requests` on the first tab.
 - Each channel's bot is asked when the page appears and when the channel, its bot or its picked subfolder changes, never
   on a timer. A request that still waits is then not sent again. `Refresh` asks every bot, in place of a request that
   still waits. A group is drawn as its answer comes, and shows when its list was read.

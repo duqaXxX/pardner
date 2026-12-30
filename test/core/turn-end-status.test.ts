@@ -21,7 +21,6 @@ function fields(known: Partial<TurnEndFields> = {}): TurnEndFields {
     planning: false,
     model: null,
     effort: null,
-    advisor: null,
     effortObserved: null,
     folder: null,
     branch: null,

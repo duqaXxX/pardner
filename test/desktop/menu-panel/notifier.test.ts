@@ -35,6 +35,7 @@ import {
   shell,
   TWO,
 } from "../requests/deck.ts";
+import { COMMAND } from "../requests/rig.ts";
 import { ChecksDeck, pull, repository } from "./checks-deck.ts";
 
 type Note = ArgOf<"notify:show">;
@@ -614,7 +615,7 @@ test("a permission's notification says what it does not show before a command, a
     ],
     [input("mcp__x__run", { a: 1, b: 2 }), "Ask", "mcp__x__run \u00b7 +2 more: a, b"],
     [
-      input("Bash", { command: "npm test", dangerouslyDisableSandbox: true }),
+      input("Bash", { command: "npm test", dangerouslyDisableSandbox: true }, { subject: COMMAND }),
       "Ask",
       "Bash \u00b7 +1 more: dangerouslyDisableSandbox \u00b7 npm test",
     ],
@@ -632,7 +633,7 @@ test("a permission's notification says what it does not show before a command, a
   }
 });
 
-test("a permission's notification shows the input the bot named, a notebook's file too, and an older bot's as before", async () => {
+test("a permission's notification shows the input the bot named, a notebook's file too", async () => {
   const input = (toolName: string, fields: object, subject?: object | null) => ({
     type: "permission",
     toolName,
@@ -650,7 +651,7 @@ test("a permission's notification shows the input the bot named, a notebook's fi
     [input("NotebookEdit", cell), "NotebookEdit \u00b7 +2 more: new_source, notebook_path"],
     [input("run", { line: "a\nb", summary: "s" }, run), "run a \u21b5 b"],
     [input("Bash", { command: "ls" }, null), "Bash \u00b7 +1 more: command"],
-    [input("Bash", { command: "ls", description: "d" }), "Bash ls"],
+    [input("Bash", { command: "ls", description: "d" }, COMMAND), "Bash ls"],
   ];
   for (const [request, body] of cases) {
     const r = await open();

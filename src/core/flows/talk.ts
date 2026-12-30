@@ -247,13 +247,18 @@ export class Talk {
   }
 
   /**
-   * Tells the channel it is not bound to a folder, in the words of an agent that keeps a record
-   * of trust or of one that does not.
+   * That a channel is not bound to a folder, in the words of an agent that keeps a record of
+   * trust or of one that does not.
    */
-  unbound(channel: string, answers?: MessageId): Promise<void> {
+  unboundText(): string {
     const { agent, names, allowedRoot } = this.deps;
     const text = agent.capabilities.folderTrust ? named(texts.UNBOUND, names) : texts.UNBOUND_ANY;
-    return this.inChannel(channel, fill(text, { root: allowedRoot }), answers);
+    return fill(text, { root: allowedRoot });
+  }
+
+  /** Tells the channel it is not bound to a folder (`unboundText`). */
+  unbound(channel: string, answers?: MessageId): Promise<void> {
+    return this.inChannel(channel, this.unboundText(), answers);
   }
 
   /** The request's message has done its job: removed from the chat and from what repair reads. */
@@ -269,13 +274,6 @@ export class Talk {
       },
       where: `${ref.channel}/${ref.thread}`,
     });
-  }
-
-  /** A link to a thread inside a reference, labelled with the session's title. */
-  async referenceLink(ref: ThreadRef, title = ""): Promise<string> {
-    const label = this.deps.chat.escape(title, "reference") || texts.STATUS_CHANNEL_SESSION;
-    const link = await this.thread(ref).link(label, "reference");
-    return link ?? fill(texts.STATUS_CHANNEL_LINK_FALLBACK, { thread_ts: ref.thread });
   }
 
   /** A link to a thread inside a notice; `label` is already escaped for one. */

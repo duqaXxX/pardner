@@ -7,7 +7,9 @@
  * `/usage` answers for the login of the moment, so only a session started for the read names the
  * account its limits belong to (#276).
  */
+
 import { randomUUID } from "node:crypto";
+import type { SettingSource } from "@anthropic-ai/claude-agent-sdk";
 import { type Clock, systemClock } from "../../clock.ts";
 import { getLogger } from "../../log.ts";
 import type {
@@ -17,7 +19,6 @@ import type {
   SessionEvent,
   UsageLimits,
 } from "../seam.ts";
-import type { SettingsSource } from "./advisor.ts";
 import type { ClaudeSession } from "./session.ts";
 import { parseUsage, USAGE_TIMEOUT } from "./usage.ts";
 import { type StructuredUsage, StructuredUsageMissingError } from "./usage-structured.ts";
@@ -39,7 +40,7 @@ export const NO_ANSWERS: RequestHandler = {
 
 /** What a probe's session reads of the owner's settings: none, unless it says (`ClaudeSession`). */
 export interface BareOptions {
-  readonly settingsSources?: readonly SettingsSource[];
+  readonly settingsSources?: readonly SettingSource[];
   readonly disableHooks?: boolean;
   /** No MCP server of the owner's configuration or of a plugin starts (`strictMcpConfig`). */
   readonly strictMcp?: boolean;

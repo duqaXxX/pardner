@@ -14,6 +14,7 @@ import {
 } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
 import type { HoldAnswer, HoldKind } from "../hold.ts";
+import { SenderRemoved } from "../sessions/errors.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import type { RequestKind } from "../state.ts";
 import * as texts from "../texts.ts";
@@ -117,15 +118,23 @@ export async function askOwner(
   }
   let answer: HoldAnswer | null = null;
   let sent = false;
+  // A removed sender's question goes with their prompt; `/stop` and a drain cancel the hold themselves.
+  const senderRemoved = () => question.signal?.reason instanceof SenderRemoved;
+  const removed = () => {
+    if (senderRemoved()) holds.cancel(ref.channel, ref.thread, { only: holdId });
+  };
+  question.signal?.addEventListener("abort", removed);
+  removed(); // the removal that came while the question was being posted
   try {
     if (waiting) session.holdStart();
     answer = await pending.answer;
     if (pending.cancelled) answer = null;
     else if (answer === null && question.resumption) question.resumption.refused = true;
-    // once, though a cancelled hold is also a null answer
-    if (answer === null && !waiting) await talk.removeRequest(ref, shownAt);
+    // once, though a cancelled hold is also a null answer: a `/stop` removed its question itself
+    if (answer === null && (!waiting || senderRemoved())) await talk.removeRequest(ref, shownAt);
     sent = answer !== null;
   } finally {
+    question.signal?.removeEventListener("abort", removed);
     if (waiting) await session.holdEnd({ continued: sent, gone: pending.gone });
     holds.discard(holdId); // catches a cancelled wait, and ends an answered hold
   }

@@ -11,14 +11,13 @@ export type SessionMode = "normal" | "plan" | "bypass";
 /** `default` stands for a model or a level left to the agent. */
 export const DEFAULT_WORD = "default";
 
-/** A model, an effort level and a mode, and the advisor's model name; absent for off. */
+/** A model, an effort level and a mode. */
 export interface SessionChoice {
   readonly model: string;
   readonly effort: string;
   readonly mode: SessionMode;
   /** Only in a channel's defaults and only with `mode` bypass: new threads plan first, and run in bypass once the plan is approved. */
   readonly plan?: true;
-  readonly advisor?: string;
 }
 
 /** What a channel starts from, and what the app shows until the bot has said otherwise. */
@@ -83,9 +82,9 @@ export interface ThreadSettings {
 
 /** The settings a line or a settings field carries (`settingsOf` of the protocol reads them), as the reading holds them. */
 export function threadSettings(read: FieldSettings): ThreadSettings {
-  const { model, effort, mode, advisor, bypass, runs } = read;
+  const { model, effort, mode, bypass, runs } = read;
   return {
-    choice: { model, effort, mode, ...(advisor !== undefined && { advisor }) },
+    choice: { model, effort, mode },
     bypass,
     ...(runs !== undefined && { runs }),
   };
@@ -133,26 +132,6 @@ export function modelOptions(models: readonly ProfileModel[], current: string): 
   return out;
 }
 
-/** The advisor picker's value for none: `/advisor off` is the word, and no model is called that. */
-export const ADVISOR_OFF = "off";
-
-/**
- * Off, then the models of the list without its default entry (the bot refuses it as an advisor), the first of a repeated value only; `current`
- * when it is not there, so that a picker never shows another.
- */
-export function advisorOptions(
-  models: readonly ProfileModel[],
-  current: string | undefined,
-): Option[] {
-  const out: Option[] = [{ value: ADVISOR_OFF, name: "Off" }];
-  for (const m of models)
-    if (m.value !== DEFAULT_WORD && !out.some((o) => o.value === m.value))
-      out.push({ value: m.value, name: m.name });
-  if (current !== undefined && !out.some((o) => o.value === current))
-    out.push({ value: current, name: current });
-  return out;
-}
-
 /** The levels `model` takes behind Default, with `current` added when it is not one; `undefined` for a model the list says takes none. */
 export function effortOptions(
   models: readonly ProfileModel[],
@@ -184,22 +163,20 @@ export function settleChoice(
 export const SessionWord = {
   model: (value: string): string => `/model ${value}`,
   effort: (level: string): string => `/effort ${level}`,
-  advisor: (model: string | undefined): string => `/advisor ${model ?? ADVISOR_OFF}`,
 
   // Each word moves its own switch and leaves the other, at the top of a channel and in a thread.
   plan: (on: boolean): string => `/plan ${on ? "on" : "off"}`,
   bypass: (on: boolean): string => `/bypass ${on ? "on" : "off"}`,
 
   /**
-   * The words that bring a channel's defaults from `known` (none while the bot has said none) to `to`, in the order they are sent. A bot from
-   * before the two switches takes a `/bypass` word as a choice of the whole mode, so `/bypass` goes first and a choice that plans repeats
-   * `/plan on` after it: such a bot ends in plan. Plan with bypass is the exception, `/plan on` first, so that a run that stops between the
-   * two words leaves no default of bypass without plan; such a bot ends in bypass, which the set-up reads in its answer.
+   * The words that bring a channel's defaults from `known` (none while the bot has said none) to `to`, in the order they are sent. For Plan
+   * with bypass `/plan on` goes first, also where `known` already plans, since another device may have changed the default: a run that stops
+   * between the two words leaves no default of bypass without plan. For the rest `/bypass` goes first.
    */
   defaults(to: Switches, known: Switches | undefined): string[] {
     const bypass = !known || to.bypass !== known.bypass ? [this.bypass(to.bypass)] : [];
     const plan =
-      !known || to.plan !== known.plan || (to.plan && bypass.length > 0)
+      !known || to.plan !== known.plan || (to.plan && to.bypass && bypass.length > 0)
         ? [this.plan(to.plan)]
         : [];
     return to.plan && to.bypass ? [...plan, ...bypass] : [...bypass, ...plan];
@@ -207,8 +184,7 @@ export const SessionWord = {
 
   /**
    * Whether `settings`, what the bot reports after `word`, shows the word took effect: the value it names is the one in force. `/bypass on` took
-   * effect when the mode is bypass, or when the session plans with bypass after it on a bot that names the mode in force (an older one leaves plan
-   * on this word), and `/bypass off` when neither the mode nor `bypass` is on.
+   * effect when the mode is bypass, or when the session plans with bypass after it, and `/bypass off` when neither the mode nor `bypass` is on.
    */
   confirms(word: string, settings: ThreadSettings): boolean {
     const [command, argument, ...rest] = word.split(" ");
@@ -216,11 +192,9 @@ export const SessionWord = {
     const { choice } = settings;
     if (command === "/model") return choice.model === argument;
     if (command === "/effort") return choice.effort === argument;
-    if (command === "/advisor") return (choice.advisor ?? ADVISOR_OFF) === argument;
     if (command === "/bypass") {
       return argument === "on"
-        ? choice.mode === "bypass" ||
-            (choice.mode === "plan" && settings.bypass && settings.runs !== undefined)
+        ? choice.mode === "bypass" || (choice.mode === "plan" && settings.bypass)
         : argument === "off" && choice.mode !== "bypass" && !settings.bypass;
     }
     if (command === "/plan")

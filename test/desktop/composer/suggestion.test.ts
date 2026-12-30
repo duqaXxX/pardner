@@ -107,7 +107,7 @@ test("a later message in the thread takes the guess away", () => {
 });
 
 test("a guess that begins with / or ! goes as a daemon word or a shell command: a prompt to the thread's bot", () => {
-  for (const hint of ["/status", "!ls -la"]) {
+  for (const hint of ["/stop", "!ls -la"]) {
     const text = guess(hint);
     assert.equal(text, hint);
     const made = plan(context(threadPlace(MINE)), draft(text ?? ""));

@@ -43,7 +43,7 @@
  *
  * Its parts, each in a file of its own; a part that is a class alone changes its state:
  * `end-lines.ts`, what a task's end says and how a reply writes it; `meter.ts`, the model,
- * effort, advisor, context and usage limits the session runs with, and the turn-end message's values;
+ * effort, context and usage limits the session runs with, and the turn-end message's values;
  * `prompt-queue.ts`, one prompt's life, from the queue to its turn; `restart-marks.ts`, what a stop keeps of the thread's work for the next start;
  * `owner-requests.ts`, the approvals, questions and plans put to the owner; `task-book.ts`, the
  * tasks and agents of the session; `report-wait.ts`, the wait for a background task's report;
@@ -70,7 +70,7 @@ import type {
   ShellMode,
   ShellRun,
 } from "../../agent/seam.ts";
-import { type FilesRestore, ResumeRefused, RewindRefused } from "../../agent/seam.ts";
+import { ResumeRefused } from "../../agent/seam.ts";
 import type {
   Activity,
   MessageId,
@@ -91,17 +91,14 @@ import { resolvePath } from "../paths.ts";
 import { LoopReply } from "../reply/loop-card.ts";
 import { Previews } from "../reply/previews.ts";
 import { type TaskEvent, type TurnEnded, TurnRenderer } from "../reply/renderer.ts";
-import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
 import { type Choice, DEFAULT } from "../setup.ts";
 import { printedBy, runShell, shellHead } from "../shell.ts";
-import type { PendingCut, RestartMark } from "../state.ts";
+import type { RestartMark } from "../state.ts";
 import { endsWork } from "../status.ts";
-import type { Suggestions } from "../suggestions.ts";
 import * as texts from "../texts.ts";
 import { formatStatusFields } from "../turn-end.ts";
 import type { WorkRecorder } from "../work/recorder.ts";
 import type { AgentRuns } from "./agent-runs.ts";
-import { TurnChanges, type TurnEdits } from "./changes.ts";
 import {
   IDLE_CLOSE_SECONDS,
   INJECTED_TURN_WAIT,
@@ -123,6 +120,7 @@ import {
 } from "./errors.ts";
 import { cadenceOf, promptOf } from "./loops.ts";
 import { SessionMeter } from "./meter.ts";
+import { type Origins, originsOf } from "./origins.ts";
 import { OwnerRequests } from "./owner-requests.ts";
 import { PermissionModes } from "./permission-modes.ts";
 import { logger, type Place, type StatusChange } from "./place.ts";
@@ -130,7 +128,6 @@ import { PromptQueue } from "./prompt-queue.ts";
 import { quoted } from "./quote.ts";
 import { NO_TASK, ReportWait } from "./report-wait.ts";
 import { type RestartHeld, RestartMarks } from "./restart-marks.ts";
-import { RewindMemory } from "./rewind-memory.ts";
 import { type RunningStep, RunningSteps } from "./running-step.ts";
 import { shareFile } from "./share.ts";
 import { TaskBook } from "./task-book.ts";
@@ -224,6 +221,11 @@ export class ThreadSession {
    * to `endNotes` after that has no reply left to end, so `drop` posts it.
    */
   private endNotesRead = false;
+  /**
+   * The stop asked is a removal's (#771): the session then closes and says nothing, so what it ends
+   * unsent is said at once, and as because of the removal.
+   */
+  private removal = false;
   /** The tasks and agents of this session, and what is kept of each. */
   private readonly book: TaskBook;
   /** The wait for the report of a background task, and the replies it may render into. */
@@ -234,15 +236,6 @@ export class ThreadSession {
   // session, and is never cancelled.
   private readonly cutTimers = new Set<Task>();
   private readonly recorder: WorkRecorder;
-  /** The files each turn of this process edited, for `/diff`. */
-  private readonly turnChanges = new TurnChanges();
-  /**
-   * The messages of each prompt's replies and the cut a rewind made, for `/rewind`. Memory only,
-   * handed on after a close as `goal` is (`SessionManager.session`).
-   */
-  rewinds = new RewindMemory();
-  /** A rewind's start of the agent is running: its refusal is the rewind's to tell. */
-  private rewinding = false;
   /**
    * How many turns of new work started (`startTurn`, for a turn that is neither a stop's tail nor
    * a run): tells `expectCutPrompts` whether work started after a cut, whoever started it. A
@@ -288,7 +281,7 @@ export class ThreadSession {
   // restart leaves them) and ends an empty turn; an event for a task this daemon never saw is
   // dropped then, so neither shows nor is awaited as a report.
   private resumedAtStart = false;
-  // Set while no turn is active; `nameCopy` waits on it for a turn the agent opened.
+  // Set while no turn is active; `idleUnderLock` waits on it for a turn the agent opened.
   private readonly noTurn = new Event();
   // Clear while a channel `/stop` owes the goal's drop (`oweGoalDrop`): no prompt reaches the
   // agent until `payGoal` has run, or a close has settled the debt (`settleGoalDebt`).
@@ -307,6 +300,8 @@ export class ThreadSession {
   private compacting = false;
   /** What the agent last said it is doing (`state_changed`); null before it said anything. */
   private agentState: AgentState | null = null;
+  /** Whose messages made the thread work (#771), the manager's: it outlives this object. */
+  private readonly origins: Origins;
   /** The background tasks the agent last said live (`tasks_live`), of this process. */
   private liveTasks: readonly string[] = [];
   /** A turn that ended under `Working…`, not stopped, whose end, ✅ and turn-end message are being drawn. */
@@ -321,7 +316,7 @@ export class ThreadSession {
   }
   /** The bypass and plan modes of this session, and the line owed on a plan that ended. */
   private readonly modes: PermissionModes;
-  /** The model, the effort, the advisor and the usage limits this session runs with. */
+  /** The model, the effort and the usage limits this session runs with. */
   private readonly meter: SessionMeter;
   /** The agent's own model list, for a thread's start. */
   get models(): readonly ModelInfo[] {
@@ -404,8 +399,8 @@ export class ThreadSession {
   private readonly names: texts.Names;
   /** The agent's tools the terminal shows in words of its own. */
   private readonly previews: Previews;
-  /** The agent's last guess at the next prompt (`/next`): the manager's, or the session's own. */
-  private readonly suggestions: Suggestions;
+  /** Whether a guess at the next prompt is outdated by a prompt on its way; the manager's. */
+  private readonly promptOnItsWay: (ref: ThreadRef) => boolean;
   /** The turns of the daemon's own prompts, until they end. */
   private readonly unasked = new Set<Turn>();
   private readonly modelsSeen: ((models: readonly ModelInfo[]) => void) | undefined;
@@ -419,10 +414,12 @@ export class ThreadSession {
       readonly predecessor?: Event | null;
       /** True once the manager is closed: a stop has begun. */
       readonly stopped?: () => boolean;
-      /** The store the thread's suggestion is held in; the manager's, shared with the flows. */
-      readonly suggestions: Suggestions;
+      /** Whether a prompt of the owner's is on its way in a thread: an agent's guess then belongs to the turn before. */
+      readonly promptOnItsWay: (ref: ThreadRef) => boolean;
       /** What the thread's restart mark still owes. */
       readonly held: RestartHeld;
+      /** The thread's senders, the same for every session object of the thread. */
+      readonly origins: Origins;
       /** Records what the thread's shell commands did on git; the manager's. */
       readonly recorder: WorkRecorder;
       /** Told the agent's model list at each connect that brings one. */
@@ -518,7 +515,8 @@ export class ThreadSession {
       lastRan: () => this.meter.lastRan,
     });
     this.predecessor = options.predecessor ?? null;
-    this.suggestions = options.suggestions;
+    this.origins = options.origins;
+    this.promptOnItsWay = options.promptOnItsWay;
     this.modelsSeen = options.modelsSeen;
     this.noTurn.set();
     this.goalCleared.set();
@@ -530,61 +528,6 @@ export class ThreadSession {
 
   private get ref(): ThreadRef {
     return { channel: this.channelId, thread: this.threadId };
-  }
-
-  /** False for a bare `/fork` copy in which no turn of any kind has started (`fork_of.ran`). */
-  private get forkRan(): boolean {
-    return this.deps.state.thread(this.channelId, this.threadId)?.forkRan ?? true;
-  }
-
-  /** A turn is queued or begins: a bare copy has run. Best-effort, as the root's status is. */
-  private markRan(): void {
-    if (this.forkRan) return;
-    try {
-      this.deps.state.markForkRan(this.channelId, this.threadId);
-    } catch (error) {
-      logger.warning(`could not record that ${this.where} ran in state.json: ${errorName(error)}`);
-    }
-  }
-
-  /**
-   * The first prompt with text names a bare copy (`fork_of.named`, `Turn.title`), through the live
-   * session, on an idle one: a turn the agent opened is waited out first, since the agent hides
-   * what follows a rename. Under the connect lock, so that no start or drop of the process falls
-   * in between. `named` is cleared when the agent's answer arrives; a cancel, a lost process or a
-   * refusal leaves it, and the next prompt with text tries again.
-   */
-  private async nameCopy(client: AgentSession, turn: Turn, signal: AbortSignal): Promise<void> {
-    const stored = this.deps.state.thread(this.channelId, this.threadId);
-    if (stored === null || stored.forkNamed || turn.title === null) return;
-    const title = oneLine(turn.title, TITLE_LIMIT);
-    if (
-      title === "" ||
-      client.rename === undefined ||
-      !this.deps.agent.capabilities.sessionRename
-    ) {
-      return;
-    }
-    const release = await this.idleUnderLock(signal);
-    // A stop or a drain may have come during the wait: the prompt goes no further, nor its name.
-    if (this.client !== client || this.prompts.stopped(turn) || this.draining) {
-      release();
-      return;
-    }
-    try {
-      await cancellable(client.rename(title), signal);
-    } catch (error) {
-      if (error instanceof Cancelled) throw error;
-      logger.warning(`could not name the copy ${this.where}: ${errorName(error)}`);
-      return;
-    } finally {
-      release();
-    }
-    try {
-      this.deps.state.markForkNamed(this.channelId, this.threadId);
-    } catch (error) {
-      logger.warning(`could not record that ${this.where} is named: ${errorName(error)}`);
-    }
   }
 
   /**
@@ -601,8 +544,8 @@ export class ThreadSession {
   }
 
   /**
-   * Nothing runs, nothing is sent and none is expected (a task's notification is). The title's
-   * prompt waits for this: the agent hides the records of prompts sent before a rename.
+   * Nothing runs, nothing is sent and none is expected (a task's notification is). A change of the
+   * settings, a goal's clear and a command of the agent's wait for this.
    */
   private isIdle(): boolean {
     return this.active === null && this.prompts.pending.length === 0 && this.reports.atRest;
@@ -661,11 +604,6 @@ export class ThreadSession {
     return this.resolved;
   }
 
-  /** The turns of this process that edited a file, oldest first, with what each edited. */
-  editsByTurn(): TurnEdits[] {
-    return this.turnChanges.list();
-  }
-
   get busy(): boolean {
     return this.active !== null || this.prompts.sent.length > 0;
   }
@@ -681,18 +619,18 @@ export class ThreadSession {
     return this.busy || this.runningKinds !== "" ? "working" : "idle";
   }
 
-  /** Working, rewinding or waiting for the owner. */
+  /** Working or waiting for the owner. */
   get inUse(): boolean {
-    return this.rewinding || this.waitingForOwner || !this.idle;
+    return this.waitingForOwner || !this.idle;
   }
 
   /**
    * `inUse` with the owner's same-folder hold left out (`HOLD_MARKER`): a turn,
-   * a rewind, an approval or an agent question still count. What a deleted first message may
+   * an approval or an agent question still count. What a deleted first message may
    * cancel (`SessionManager.holdGone`).
    */
   get inUseBesidesHold(): boolean {
-    return this.rewinding || this.requests.openBesidesHold || !this.idle;
+    return this.requests.openBesidesHold || !this.idle;
   }
 
   /** Whether the owner chose `Send here` for the terminal `id`: stored, so a restart keeps it. */
@@ -705,15 +643,6 @@ export class ThreadSession {
   /** Store `ids` as the terminals the owner allowed, replacing the earlier ones. */
   allowTerminals(ids: readonly string[]): void {
     this.deps.state.setTerminalsAllowed(this.channelId, this.threadId, ids);
-  }
-
-  /**
-   * The prompt a rewind cut the conversation at, while the agent has not yet kept the cut (no
-   * prompt was sent after it): the prompts from it on are gone for the agent, and `/rewind` lists
-   * none of them.
-   */
-  get pendingCut(): string | null {
-    return this.rewinds.cutAt;
   }
 
   /**
@@ -910,8 +839,8 @@ export class ThreadSession {
   /**
    * The prompts no answer comes for if the process ends now: those sent whose turn has not begun,
    * a cut turn's unanswered one, and `more`, those not sent. The ones the running turn of `active`
-   * took into it are `takenIn` and not dropped. `abandon` drops them, and `unsent` counts them
-   * before.
+   * took into it are `takenIn` and not dropped. `abandon` drops them, a removal's close names them
+   * first, and `unsent` counts them before.
    */
   private undelivered(
     active: ActiveTurn | null,
@@ -1020,7 +949,7 @@ export class ThreadSession {
    */
   private async reactAfterHold(): Promise<void> {
     const stored = this.deps.state.thread(this.channelId, this.threadId);
-    if (stored === null || stored.sessionId === null || !stored.forkRan) {
+    if (stored === null || stored.sessionId === null) {
       await this.setStatus(null);
       return;
     }
@@ -1093,10 +1022,19 @@ export class ThreadSession {
    */
   private async dropStopped(turns: readonly Turn[], lines: readonly EndLine[] = []): Promise<void> {
     try {
-      await this.drop(turns, texts.BECAUSE_OWNER_STOPPED, { lines });
+      await this.drop(turns, this.stoppedBecause(turns), { lines });
     } catch (error) {
       logger.warning(`could not post the note of a stop in ${this.where}: ${errorName(error)}`);
     }
+  }
+
+  /** Why a stop keeps `turns` from the agent, as a note of unsent prompts words it. */
+  private stoppedBecause(turns: readonly Turn[]): string {
+    return this.byRemoval(turns) ? texts.BECAUSE_REMOVED : texts.BECAUSE_OWNER_STOPPED;
+  }
+
+  private byRemoval(turns: readonly Turn[]): boolean {
+    return this.removal || turns.some((turn) => turn.senderRemoved);
   }
 
   /** Release `turns` that will never be sent, and say so once: see `dropQueued`. */
@@ -1114,7 +1052,8 @@ export class ThreadSession {
       // card, and an end that is a card alone has no text to ride.
       const texts = (options.lines ?? []).map((end) => end.text).filter((text) => text !== "");
       const note = [notSent(named, because), ...texts].join("\n");
-      if (this.busy && !this.endNotesRead) this.endNotes.push(note);
+      // A removal's close drops the notes a reply still holds.
+      if (this.busy && !this.endNotesRead && !this.removal) this.endNotes.push(note);
       else await this.post(note);
     } finally {
       for (const turn of turns) turn.end();
@@ -1192,14 +1131,17 @@ export class ThreadSession {
     prompt: PromptContent,
     shell: string | null = null,
     signal?: AbortSignal,
-    title: string | null = null,
     messageId: MessageId | null = null,
     replyFor: MessageId | null = messageId,
     /**
-     * Set for a prompt of the daemon's own (`/fork`'s, `/next`'s, a restart's), which no message
+     * Set for a prompt of the daemon's own (a restart's), which no message
      * of the owner's stands for; `restart`: the messages whose prompts it takes up and answers.
      */
-    own: { readonly restart?: readonly MessageId[] } | null = null,
+    own: {
+      readonly restart?: readonly MessageId[];
+      /** With `restart`: the senders its mark kept. */
+      readonly origins?: readonly string[];
+    } | null = null,
   ): Promise<Turn> {
     signal?.throwIfAborted();
     if (this.closedFlag) throw new SessionClosed();
@@ -1211,14 +1153,9 @@ export class ThreadSession {
     // (sync) from here to the end: the prompt is queued in the same step it arrived in, ahead of
     // whatever the reader had not read yet, and the worker made and the idle timer read with
     // nothing in between.
-    const turn = new Turn(
-      prompt,
-      this.newReply(replyFor ?? undefined),
-      shell,
-      title,
-      messageId,
-      replyFor,
-    );
+    const turn = new Turn(prompt, this.newReply(replyFor ?? undefined), shell, messageId, replyFor);
+    turn.origins = own?.origins ?? originsOf(this.deps.chat, replyFor);
+    this.origins.wrote(turn.origins);
     if (own?.restart !== undefined) turn.restart = { prompts: own.restart, answer: null };
     this.prompts.put(turn);
     for (const earlier of this.unasked) if (earlier.done.isSet) this.unasked.delete(earlier);
@@ -1226,7 +1163,6 @@ export class ThreadSession {
       this.unasked.add(turn);
       this.stateChanged();
     }
-    this.markRan();
     // Only a queued prompt uses the start's choice up: one refused by a close leaves it for the
     // thread's next session.
     if (this.startChoice !== null) {
@@ -1292,13 +1228,12 @@ export class ThreadSession {
     const stored = this.deps.state.thread(this.channelId, this.threadId);
     const sessionId = stored?.sessionId ?? null;
     const effort = stored?.effort ?? null;
-    const advisor = stored?.advisor ?? null;
     let client: AgentSession;
     // (sync) With the call of `connect` that starts the process: a block raised meanwhile
     // (an install began) must not be passed by a start that checked before it.
     if (this.startsBlocked) throw new StartsBlocked();
     try {
-      client = await this.connect(sessionId, effort, advisor, signal);
+      client = await this.connect(sessionId, effort, signal);
     } catch (error) {
       if (!(error instanceof ResumeRefused) || sessionId === null) throw error;
       // The stored session is gone (its transcript was deleted): the thread cannot continue.
@@ -1343,11 +1278,8 @@ export class ThreadSession {
     // A process started: the owner may have trusted the repository since the channel's folder was checked.
     this.recorder.repositoriesChanged(this.channelId);
     let mode: string;
-    let ran: string | null | undefined;
     try {
       const info = await cancellable(client.info(), signal);
-      // What the process runs, not the stored value: its tool may have been turned off since.
-      ran = await cancellable(this.meter.readAdvisor(client), signal);
       const offered = this.deps.agent.capabilities;
       this.commands = offered.commands ? [...info.commands] : [];
       this.meter.offered(info);
@@ -1368,86 +1300,12 @@ export class ThreadSession {
     this.client = client;
     this.liveTasks = [];
     this.resumedAtStart = sessionId !== null;
-    this.meter.connected(effort, advisor, ran);
+    this.meter.connected(effort);
     this.modes.connected(mode);
     this.workingDirectory = null; // the new process starts in the bound folder
     this.reader = new Task((reading) => this.read(client, reading));
     this.idleTimerCheck(); // a daemon word (`/status`, say) connects with no turn
     return client;
-  }
-
-  /**
-   * `/rewind`: the files as they were when the prompt `promptId` was sent, or with `preview` what
-   * restoring them would change. Starts the agent when it is not running.
-   */
-  async restoreFiles(promptId: string, preview: boolean): Promise<FilesRestore> {
-    const client = await this.ensureConnected();
-    if (client.restoreFiles === undefined) throw new Error("the agent session restores no files");
-    return client.restoreFiles(promptId, preview);
-  }
-
-  /**
-   * `/rewind`: cuts the conversation at the prompt `promptId`, everything from it on gone for the
-   * agent, the session id kept. `dropped` are the ids of the prompts the cut drops, the picked one
-   * and every later one the agent lists: what is folded and forgotten is theirs, whether or not
-   * the picked prompt was remembered. The agent process is closed and started again with the cut, so
-   * nothing may run: `busy` when a turn, a request or background work does, with nothing done.
-   * `refused` when the agent could not cut there: the session is started again as it was. On
-   * `done`, `replies` are the messages of the replies from that prompt on that this process
-   * knows, and `known` whether it knew that prompt's replies at all (a restart forgets them).
-   */
-  async rewindConversation(
-    promptId: string,
-    dropped: readonly string[],
-  ): Promise<{
-    readonly outcome: "done" | "refused" | "busy";
-    readonly replies: readonly MessageId[];
-    readonly known: boolean;
-  }> {
-    const none = { replies: [], known: false } as const;
-    if (this.inUse || this.draining || this.closedFlag) return { outcome: "busy", ...none };
-    // (sync) With the check: from here the session reads in use, so no word starts anything
-    // beside the rewind, and the lock below keeps a queued prompt from connecting in between.
-    this.rewinding = true;
-    try {
-      await this.marks.dropMark();
-      const known = this.rewinds.knows(dropped);
-      const replies = this.rewinds.messagesOf(dropped);
-      const release = await this.connectLock.acquire();
-      try {
-        this.rewinds.cutAt = promptId;
-        this.rewinds.token = null;
-        await this.dropClientLocked(true);
-        try {
-          await this.connectHeld();
-          // A move to a terminal during the hold clears the cut: the rewind did not stand.
-          // The process just started holds the cut, and the next prompt would make it stick.
-          // Closed at once: the terminal already uses the session id, as in `moveToTerminal`.
-          if (this.rewinds.cutAt !== promptId) {
-            await this.dropClientLocked(false);
-            return { outcome: "refused", ...none };
-          }
-        } catch (error) {
-          this.dropCut();
-          if (!(error instanceof RewindRefused)) throw error;
-          await this.connectHeld();
-          return { outcome: "refused", ...none };
-        }
-      } catch (error) {
-        this.dropCut();
-        throw error;
-      } finally {
-        release();
-        await this.announceUnsaved();
-      }
-      // The saved message may lie in the range just dropped, and so may a turn's edits.
-      this.saved = null;
-      this.rewinds.forgetIds(dropped);
-      this.turnChanges.forgetIds(dropped);
-      return { outcome: "done", replies, known };
-    } finally {
-      this.rewinding = false;
-    }
   }
 
   setBypass(on: boolean): Promise<void> {
@@ -1487,7 +1345,7 @@ export class ThreadSession {
    * where nothing says which runs (`knownSettings` tells).
    */
   settings(ran?: string | null): ThreadSettings {
-    const { model, effort, advisor } = this.meter.runs(ran);
+    const { model, effort } = this.meter.runs(ran);
     // The agent's word for the mode in force, which tells the owner what Normal runs as.
     const runs = this.deps.agent.capabilities.permissionModes.names?.[this.modes.mode];
     return {
@@ -1496,20 +1354,8 @@ export class ThreadSession {
       mode: this.modes.planning ? "plan" : this.modes.bypassInForce ? "bypass" : "normal",
       bypass: this.modes.bypassSwitch,
       ...(this.modes.planning && !this.modes.planLost && { planStays: true as const }),
-      ...(this.deps.agent.capabilities.advisor && advisor !== null && { advisor }),
       ...(runs !== undefined && { runs }),
     };
-  }
-
-  /**
-   * `settings` with the advisor the owner chose for the thread, which the stored value holds
-   * whether or not the agent can run one now: what a word is judged against, so that a question
-   * or a model word never drops it.
-   */
-  private ownSettings(): ThreadSettings {
-    const { advisor: _ran, ...rest } = this.settings();
-    const own = this.deps.state.thread(this.channelId, this.threadId)?.advisor ?? null;
-    return own === null || !this.deps.agent.capabilities.advisor ? rest : { ...rest, advisor: own };
   }
 
   /** `settings`, or undefined while nothing says which model runs: a line leaves out what it does not know. */
@@ -1518,17 +1364,17 @@ export class ThreadSession {
   }
 
   /**
-   * `/model`, `/effort` or `/advisor` typed in the thread: `decide` is given the settings once the session is
+   * `/model` or `/effort` typed in the thread: `decide` is given the settings once the session is
    * idle and connected, and `known` whether it says which model runs (`knownSettings`), and returns
    * what to set or the sentence that refuses the word, so that a word queued behind another is
    * judged against what the other left. It sets what changed on the
-   * live session, as `nameCopy` does, since the seam's `setModel` wants an idle session and an
+   * live session under the connect lock, since the seam's `setModel` wants an idle session and an
    * interrupt during it closes the session. A turn that runs is waited for; a stop before the
    * change is made drops it (`stopped`). `before-start`: the thread has no session yet, so
    * nothing is changed.
    */
   async changeSettings(
-    kind: "model" | "effort" | "advisor",
+    kind: "model" | "effort",
     decide: (current: Choice, known: boolean) => Choice | string,
   ): Promise<"done" | "stopped" | "before-start" | { readonly refused: string }> {
     // The start of the thread, if one is under way, finishes first, as for `/bypass-permissions`.
@@ -1549,8 +1395,8 @@ export class ThreadSession {
         }
         try {
           await this.meter.learnModel(client, wait.signal);
-          // The model, the effort and the advisor are what a word judges: the switches are no part of it.
-          const { bypass: _on, planStays: _stays, runs: _runs, ...own } = this.ownSettings();
+          // The model and the effort are what a word judges: the switches are no part of it.
+          const { bypass: _on, planStays: _stays, runs: _runs, ...own } = this.settings();
           const next = decide(own, this.knownSettings() !== undefined);
           if (typeof next === "string") return { refused: next };
           await this.meter.applySettings(client, kind, next);
@@ -1647,7 +1493,6 @@ export class ThreadSession {
     this.setupApplied = true;
     this.applying = true;
     const effort = choice.effort === DEFAULT ? null : choice.effort;
-    const advisor = this.deps.agent.capabilities.advisor ? (choice.advisor ?? null) : null;
     const bypass = choice.mode === "bypass";
     // Puts back what waits for a plan the start did not set.
     let unpend: (() => void) | null = null;
@@ -1660,7 +1505,6 @@ export class ThreadSession {
           await this.meter.changeEffort(client.setEffort.bind(client), effort);
         } else client = await this.reconnect();
       }
-      await this.meter.changeAdvisor(client, advisor);
       if (choice.model !== DEFAULT && this.deps.agent.capabilities.models) {
         await client.setModel(choice.model);
       }
@@ -1692,20 +1536,17 @@ export class ThreadSession {
 
   /**
    * Undo a thread's start whose message was not sent (a failure, a stop, a hold's Cancel, or a restart
-   * that kept what it wrote): the stored effort, advisor and bypass go back to never chosen, and the
+   * that kept what it wrote): the stored effort and bypass go back to never chosen, and the
    * client is dropped, since it carries the effort, the model and the mode, which the next
    * connect rebuilds. A no-op for a thread that ran a turn (its choices are the owner's) and
    * when there is nothing to undo.
    */
   async forgetSetup(): Promise<void> {
     const stored = this.deps.state.thread(this.channelId, this.threadId);
-    const left =
-      stored !== null &&
-      (stored.effort !== null || stored.bypass !== null || stored.advisor !== null);
+    const left = stored !== null && (stored.effort !== null || stored.bypass !== null);
     if (!this.neverRan || !(this.setupApplied || left)) return;
     this.setupApplied = false;
     this.deps.state.setEffort(this.channelId, this.threadId, null);
-    this.deps.state.setAdvisor(this.channelId, this.threadId, null);
     this.deps.state.setBypass(this.channelId, this.threadId, null);
     // The process has saved nothing worth a notice before the first turn, and a wait would
     // add its exit to every new thread's start. No line on a lost plan: the next message applies
@@ -1941,16 +1782,15 @@ export class ThreadSession {
    * once it wakes). Null when the only effects were a hold cancelled or turns dropped: the
    * owner already reads `Not sent.` or the note, and a further notice would only repeat it.
    */
-  async stop(): Promise<boolean | null> {
+  async stop({ removal = false }: { readonly removal?: boolean } = {}): Promise<boolean | null> {
+    this.removal = removal;
     this.reports.stopBegins();
     for (const wait of this.settingWaits) wait.abort(new Cancelled());
     // (sync) With no hold open, nothing waits between the call and the lines below.
     const hold = this.deps.holds.cancel(this.channelId, this.threadId);
-    const { caught, queued } = this.prompts.catchUnsent();
+    const { caught, queued, dropping } = this.dropUnsent();
     // Stopped work is the owner's act: its end is not told him, here or at a later check.
     if (hold !== null || caught !== null || queued.length > 0) this.endOwed = false;
-    // With a turn in hand the worker names the queued ones with it; with none they are dropped here.
-    const dropping = caught === null ? this.dropStopped(queued) : Promise.resolve();
     let stopped: boolean | null;
     try {
       stopped = await this.stopWork(hold);
@@ -2053,6 +1893,68 @@ export class ThreadSession {
   }
 
   /**
+   * (sync) Whether something of the senders `removed` is in the agent (#771): the running turn, a
+   * prompt handed over and not begun, a task that runs or owes its report, or the job list. The
+   * session is then stopped whole, since one task or one prompt of it cannot be stopped alone.
+   */
+  worksFor(removed: ReadonlySet<string>): boolean {
+    return [
+      this.origins.running,
+      ...this.prompts.sent.map((turn) => turn.origins),
+      this.origins.ofTasks(this.aliveTasks()),
+      this.origins.jobs,
+    ].some((senders) => [...senders].some((sender) => removed.has(sender)));
+  }
+
+  /**
+   * (sync) Takes out the prompts not yet handed to the agent, for a stop or, with `theirs`, for a
+   * removal, which takes those alone and says why (#771). With a turn in hand the worker names
+   * the queued ones with it; with none they are said here (`dropping`).
+   */
+  private dropUnsent(theirs?: (turn: Turn) => boolean) {
+    const { caught, queued } = this.prompts.catchUnsent(theirs);
+    if (theirs !== undefined) {
+      for (const turn of queued) turn.senderRemoved = true;
+      if (caught !== null) caught.senderRemoved = true;
+    }
+    const dropping = caught === null ? this.dropStopped(queued) : Promise.resolve();
+    return { caught, queued, dropping };
+  }
+
+  /**
+   * (sync) Drops the prompts of the senders `removed` not yet handed to the agent, and stops a
+   * shell command of theirs that runs: nothing else of the session is touched. Settles once that
+   * command's stop was told; null when none ran, the only thing here that is stopped.
+   */
+  dropPromptsOf(removed: ReadonlySet<string>): Promise<void> | null {
+    const { caught, queued, dropping } = this.dropUnsent((turn) =>
+      turn.origins.some((sender) => removed.has(sender)),
+    );
+    if (caught === null && queued.length === 0) return null;
+    const running = caught !== null && caught.shell !== null && this.shellStop !== null;
+    if (running) {
+      this.shellStop?.abort();
+      if (this.active === null) this.react("done", { byOwner: true });
+    }
+    const done = dropping.then(() => this.reactDoneIfIdle(undefined, { byOwner: true }));
+    if (running) return done;
+    done.catch((error: unknown) => {
+      logger.warning(`could not end a removal's drop in ${this.where}: ${errorName(error)}`);
+    });
+    return null;
+  }
+
+  private sentOrigins(): string[] {
+    return this.prompts.sent.flatMap((turn) => turn.origins);
+  }
+
+  /** The tasks that run or still owe their report. None the agent said live outlives its process. */
+  private aliveTasks(): string[] {
+    const live = this.client === null ? [] : this.liveTasks;
+    return [...live, ...this.reports.runningTaskIds(), ...this.reports.owedTasks()];
+  }
+
+  /**
    * What the live session has loaded (`loadedContext`), for `/memory` and `/skills`; its process
    * is started when it has none, as `/help` does for the commands. Called only with the
    * capability; a session that declares it and lacks the member is an error, never an empty list.
@@ -2073,16 +1975,6 @@ export class ThreadSession {
    */
   async moveToTerminal(): Promise<"cut" | "idle"> {
     await this.marks.dropMark();
-    // The terminal resumes the whole record (it ignores a cut), and what it writes lands after it.
-    const waited = this.rewinds.cutAt !== null;
-    this.dropCut();
-    if (waited) {
-      try {
-        await this.post(texts.REWIND_DROPPED_TERMINAL);
-      } catch {
-        // The move goes on; the owner is told when the chat takes the line.
-      }
-    }
     this.endOwed = false; // the owner ends the work, one a hold kept untold included
     const removal = this.cancelHold();
     if (removal !== null) await removal;
@@ -2280,7 +2172,7 @@ export class ThreadSession {
 
   /**
    * Drops the goal of a session whose agent process is still open, on an idle session under the
-   * connect lock (as `nameCopy`): a command sent into a turn would hide its records. Whether
+   * connect lock: a command sent into a turn would hide its records. Whether
    * there was a goal is not asked: one set before a restart is not known here. A closed process
    * is not started again for it; the debt is settled and its goal resumes with the next message.
    */
@@ -2499,7 +2391,9 @@ export class ThreadSession {
     awaitExit = false,
     silent = false,
     forgotten = false,
+    { removal = false }: { readonly removal?: boolean } = {},
   ): Promise<void> {
+    if (removal) this.removal = true;
     // (sync) Read before anything below settles it back to idle. A close that cuts anything
     // short (a shutdown or a restart's drain, most likely: `busy` alone misses a queued or
     // taken turn and a task that outlived its own turn, which `idle` already accounts for)
@@ -2548,7 +2442,15 @@ export class ThreadSession {
         await this.requests.settleRequests(requestsToDelete);
       }
       // A turn the worker took but had not sent yet is in no queue.
-      const unsent = this.prompts.takeUnsent();
+      let unsent = this.prompts.takeUnsent();
+      // A removal's close says nothing and cancels the worker, which may not have ended what the
+      // stop caught: ended here, with what the agent holds and has not begun. A restart's prompt is
+      // left to `abandon`, which keeps it unanswered.
+      if (removal) {
+        const own = owners(this.undelivered(this.active, unsent).dropped);
+        await this.endUnsent(own);
+        unsent = unsent.filter((turn) => !own.includes(turn));
+      }
       const line = resumes ? texts.CUT_FOR_RESTART : texts.fill(texts.ENDED, { reason });
       endedWell = await this.abandon(line, {
         more: unsent,
@@ -2659,7 +2561,6 @@ export class ThreadSession {
    * let its process exit on its own first (`AgentSession.close`). Never throws.
    */
   private async disconnect(client: AgentSession, awaitExit: boolean): Promise<void> {
-    this.suggestions.clear(this.ref);
     try {
       const { unsaved } = await client.close({ awaitExit });
       if (unsaved !== null && !this.reportedClients.has(client)) {
@@ -2696,42 +2597,29 @@ export class ThreadSession {
   private async connect(
     sessionId: string | null,
     effort: string | null,
-    advisor: string | null,
     signal?: AbortSignal,
   ): Promise<AgentSession> {
     const valid = this.meter.storedEffort(effort);
-    const forkOf = this.deps.state.thread(this.channelId, this.threadId)?.forkOf;
     // What the session's shell commands get, so that their git is the thread's.
     const shellVariables = await cancellable(this.recorder.mark(this.ref), signal);
-    const start = (rewindTo: string | null, rewindToken: string | null) =>
-      this.deps.agent.start(
-        {
-          folder: this.directory,
-          resume: sessionId,
-          // A copy `/fork` made is started as the terminal starts its copy, every time.
-          ...(forkOf != null && { forkOf }),
-          model: null,
-          // A model set by command survives a resume by itself (measured); the effort a command
-          // set does not, so the daemon stores it per thread and passes it back here.
-          effort: valid,
-          // The thread's own advisor, none included, so that no settings file decides it; a resume
-          // does not keep the one set live.
-          ...(this.deps.agent.capabilities.advisor && { advisor }),
-          ...(shellVariables !== null && { shellVariables }),
-          // The cut of a rewind, until a prompt is sent after it: the agent keeps it only then.
-          ...(rewindTo !== null && { rewindTo }),
-          ...(rewindTo !== null && rewindToken !== null && { rewindToken }),
-        },
-        {
-          permission: (request, signal) =>
-            this.requests.answering(request, signal) as Promise<PermissionAnswer>,
-          question: (request, signal) =>
-            this.requests.answering(request, signal) as Promise<QuestionAnswer>,
-        },
-        this.daemonActions(),
-      );
-    const cut = sessionId === null ? null : this.rewinds.cutAt;
-    const starting = cut === null ? start(null, null) : this.startCut(cut, start);
+    const starting = this.deps.agent.start(
+      {
+        folder: this.directory,
+        resume: sessionId,
+        model: null,
+        // A model set by command survives a resume by itself (measured); the effort a command
+        // set does not, so the daemon stores it per thread and passes it back here.
+        effort: valid,
+        ...(shellVariables !== null && { shellVariables }),
+      },
+      {
+        permission: (request, signal) =>
+          this.requests.answering(request, signal) as Promise<PermissionAnswer>,
+        question: (request, signal) =>
+          this.requests.answering(request, signal) as Promise<QuestionAnswer>,
+      },
+      this.daemonActions(),
+    );
     try {
       return await cancellable(starting, signal);
     } catch (error) {
@@ -2777,57 +2665,6 @@ export class ThreadSession {
           (text) => this.deps.chat.code(text, "notice"),
         ),
     };
-  }
-
-  /** No cut waits any more: it was kept, or it can no longer be asked for. */
-  private dropCut(): void {
-    this.rewinds.drop();
-    this.storeCut(null);
-  }
-
-  /**
-   * Stores the waiting cut. A failed write costs only what a restart would then lose, or a cut the
-   * agent refuses by its token, so it fails neither a start nor a prompt already sent.
-   */
-  private storeCut(cut: PendingCut | null): void {
-    try {
-      this.deps.state.setPendingCut(this.channelId, this.threadId, cut);
-    } catch (error) {
-      logger.warning(`could not store the rewind's cut in ${this.where}: ${errorName(error)}`);
-    }
-  }
-
-  /**
-   * A start with the cut of a rewind. A refusal is the rewind's to tell when it asked for the
-   * start; otherwise (the cut is asked again after an idle close) the thread goes on with the
-   * whole conversation, as the agent leaves it.
-   */
-  private async startCut(
-    cut: string,
-    start: (rewindTo: string | null, rewindToken: string | null) => Promise<AgentSession>,
-  ): Promise<AgentSession> {
-    try {
-      const client = await start(cut, this.rewinds.token);
-      // The token stands for the conversation as the cut found it: asked again, the agent
-      // refuses the cut once someone else wrote to the session.
-      // A move to a terminal during the start dropped the cut: it stays dropped.
-      if (this.rewinds.cutAt === cut) {
-        this.rewinds.token ??= client.rewindToken ?? null;
-        this.storeCut({ at: cut, token: this.rewinds.token });
-      }
-      return client;
-    } catch (error) {
-      if (!(error instanceof RewindRefused)) throw error;
-      this.dropCut();
-      if (this.rewinding) throw error;
-      logger.warning(`the agent refused to cut the conversation again in ${this.where}`);
-      try {
-        await this.post(texts.REWIND_DROPPED);
-      } catch {
-        // The owner is told when the chat takes it; the thread goes on either way.
-      }
-      return start(null, null);
-    }
   }
 
   /**
@@ -2894,6 +2731,8 @@ export class ThreadSession {
             // The stop that cut the command also dropped the messages queued behind it.
             const queued = this.prompts.takeCaught();
             await this.dropStopped(queued);
+            // A removal stopped it alone: another's work whose end it held is told now.
+            if (turn.senderRemoved) await this.reactDoneIfIdle(signal, { byOwner: true });
             this.idleTimerCheck();
             continue;
           }
@@ -2901,7 +2740,6 @@ export class ThreadSession {
           client = await this.ensureConnected(signal);
         }
         if (!atOnce && !this.reports.atRest) await this.reports.untilRest(signal);
-        await this.nameCopy(client, turn, signal);
         // The agent runs a command after the turn, never folded into it, and its replay can come
         // after its own text (measured 2026-11-09): it waits like a `!`, and the checks below
         // follow the wait.
@@ -2939,8 +2777,6 @@ export class ThreadSession {
         }
         this.prompts.sending(turn);
         await cancellable(client.send({ id: turn.uuid, content: turn.prompt }), signal);
-        // A prompt written after a cut is what makes the agent keep it.
-        this.dropCut();
         await this.marks.markSent(turn);
         // Nothing is sent behind a command until its turn has ended: its replay can come after
         // its own text (measured 2026-11-09), so a prompt sent now could take its turn.
@@ -3084,7 +2920,10 @@ export class ThreadSession {
     this.prompts.replayed(turn);
     if (active === null) {
       if (!this.announced.includes(turn)) this.announced.push(turn);
-    } else if (!active.taken.includes(turn)) active.taken.push(turn);
+    } else if (!active.taken.includes(turn)) {
+      active.taken.push(turn);
+      this.origins.folded(turn.origins);
+    }
     return true;
   }
 
@@ -3155,6 +2994,9 @@ export class ThreadSession {
     this.reports.followStep(event);
     const task = isTaskEvent(event) ? event : null;
     if (this.ofTaskBeforeResume(event, task)) return;
+    if (task?.type === "task_started") {
+      this.origins.taskStarts(task.taskId, task.parentTaskId, this.sentOrigins());
+    }
     let facts = NO_TASK;
     if (task !== null) {
       const said = this.reports.sayEnd(task);
@@ -3216,7 +3058,8 @@ export class ThreadSession {
       try {
         turnStopped = await this.finish(active, event, signal);
       } finally {
-        if (this.releaseTurn(active, turnStopped)) await this.marks.judgeMark();
+        const well = event.ending === "done";
+        if (this.releaseTurn(active, turnStopped, well)) await this.marks.judgeMark();
       }
       const told = this.tellTurnEnd(active, turnStopped, signal);
       if (told !== null) await told;
@@ -3237,10 +3080,11 @@ export class ThreadSession {
         this.meter.limitsChanged();
         return "over";
       case "next_prompt":
-        // Held, and offered where the owner writes, only while no turn runs and no prompt is owed:
-        // else it belongs to a turn before.
-        if (this.busy || this.promptOwed()) return "over";
-        if (!this.suggestions.hold(this.ref, event.text)) return "over";
+        // Offered where the owner writes only while no turn runs and no prompt is owed or on its
+        // way: else it belongs to a turn before.
+        if (this.busy || this.promptOwed() || this.promptOnItsWay(this.ref)) {
+          return "over";
+        }
         if (this.deps.chat.capabilities.nextPromptHint) {
           return Promise.resolve(this.thread.suggestNext?.(event.text));
         }
@@ -3299,6 +3143,7 @@ export class ThreadSession {
         return "over";
       case "scheduled_jobs":
         this.jobs = event.jobs;
+        this.origins.jobsListed(event.jobs.map((job) => job.id));
         this.jobsListedAt = this.deps.clock.time();
         // The last job going is what lets the idle close run again.
         this.idleTimerCheck();
@@ -3475,9 +3320,6 @@ export class ThreadSession {
     if (event.type === "call_started" || event.type === "text_delta" || event.type === "text") {
       active.acted = true;
     }
-    if (event.type === "call_ended" && event.fileChange !== null) {
-      this.turnChanges.note(event.fileChange);
-    }
     // Before the feed, which writes the turn's final text: a `/stop` during that write is the
     // next turn's.
     if (event.type === "turn_ended") active.ended = true;
@@ -3498,7 +3340,7 @@ export class ThreadSession {
   }
 
   /** Releases the turn whose reply closed. False for one cut before it did. */
-  private releaseTurn(active: ActiveTurn, turnStopped: boolean): boolean {
+  private releaseTurn(active: ActiveTurn, turnStopped: boolean, well: boolean): boolean {
     if (turnStopped) this.turnEnding = false;
     // A turn cut before its reply closed stays the active one, for `abandon` to end.
     if (active.cut) return false;
@@ -3507,6 +3349,7 @@ export class ThreadSession {
     this.compacting = false;
     // Before the status, so that the thread is not told idle between two report turns.
     this.reports.turnOver();
+    this.origins.turnEnds(this.aliveTasks(), well);
     this.showThreadStatus(); // whichever way it ended, `/stop` included
     return true;
   }
@@ -3660,10 +3503,7 @@ export class ThreadSession {
   ): Promise<void> {
     this.showThreadStatus();
     let done: Promise<unknown> = Promise.resolve();
-    if (!this.forkRan) {
-      // A bare copy no turn has started in: the empty turn of a connect is not work done.
-      logger.info(`no done status set in ${this.where}, no turn has started in this copy`);
-    } else if (this.sessionEnded() && !this.errorStanding) {
+    if (this.sessionEnded() && !this.errorStanding) {
       done = this.setStatus("done", { ...change, signal });
     } else {
       logger.info(`no done status set in ${this.where}, held by: ${this.doneHeldBy().join(", ")}`);
@@ -3932,14 +3772,11 @@ export class ThreadSession {
   }
 
   private async startTurn(worded: boolean, run = false, cutShaped = false): Promise<ActiveTurn> {
-    // A turn of any kind, the agent's own included, outdates the last guess.
-    this.suggestions.clear(this.ref);
     // Skipped while `stop()` is still winding an interrupt down (`finish` clears the flag once
     // that very turn's own end says so): this can be that turn's own trailing events, not a
     // new one, and `stop()`'s own ✅ must stand. `read` raises it too, while it settles a lost
     // process's requests, for the same reason.
     if (!this.interrupting && !run) {
-      this.markRan();
       this.workStarts += 1;
       this.errorStanding = false; // a turn is sent, or a report turn starts: new work
       // A background task's own report turn can start while a hold waits on this very
@@ -4001,6 +3838,12 @@ export class ThreadSession {
       startedAt: this.now(),
     };
     this.active = active;
+    this.origins.turnStarts(
+      turn?.origins ?? null,
+      this.sentOrigins(),
+      this.deps.agent.capabilities.scheduledJobs,
+    );
+    for (const taken of behind) this.origins.folded(taken.origins);
     // The stop given in the gap before this turn cut it: its calls read as the stop's.
     if (active.afterStop || (turn !== null && this.stopAtBoundary)) renderer.stopAsked();
     if (turn !== null) this.stopAtBoundary = false;
@@ -4008,12 +3851,7 @@ export class ThreadSession {
     this.noTurn.clear();
     this.endNotesRead = false;
     this.takenIds = [];
-    if (turn !== null) this.turnChanges.begin(turn.uuid);
     const reply = this.reply(renderer);
-    if (!(reply instanceof LoopReply)) {
-      if (turn !== null) this.rewinds.begin(turn.uuid, reply);
-      else this.rewinds.add(reply);
-    }
     this.worksIn(reply);
     if (opening !== null) await renderer.feedOpening(opening, openingAside);
     await writeEnds(renderer, openingEnds, (text) => renderer.feedOpening(text, openingAside));
@@ -4066,7 +3904,10 @@ export class ThreadSession {
         this.reports.runningTaskIds().filter((taskId) => !this.reports.isStopped(taskId)),
       ),
       prompts: [...new Set(prompts.filter((id): id is MessageId => id !== null))],
-      origins: this.deps.chat.origins?.(this.ref) ?? [],
+      origins: this.origins.mark(
+        held.flatMap((turn) => (turn ? [turn.origins] : [])),
+        this.aliveTasks(),
+      ),
       plan: this.modes.planMark,
     };
   }
@@ -4211,7 +4052,7 @@ export class ThreadSession {
       // note stands in the reply where the turn's own empty `Stopped.` would.
       if (this.cutAtStart(active, result) && active.turn !== null) {
         if (active.turn.restart === null) {
-          this.endNotes.push(notSent([active.turn], texts.BECAUSE_OWNER_STOPPED));
+          this.endNotes.push(notSent([active.turn], this.stoppedBecause([active.turn])));
         }
       }
       // What a restart dropped meanwhile is said where the running turn ends.
@@ -4411,9 +4252,11 @@ export class ThreadSession {
       // guessed to be the report: the owner turn's own reply is never written.
       this.prompts.unsend(waiting);
       waiting.end();
+      this.origins.folded(waiting.origins); // the turn was that prompt's, and so is what it created
       this.reports.expectInjectedTurn();
     } else if (turn !== null && injected && !released.includes(turn)) {
       logger.warning(`a background reply in ${this.where} went to an owner reply`);
+      this.origins.folded(this.origins.held(this.sentOrigins())); // the agent opened it itself
       // That reply is spent: the owner's own turn gets a fresh one.
       turn.sink = this.newReply(turn.replyFor ?? undefined);
       this.prompts.putBack(turn);
@@ -4469,6 +4312,7 @@ export class ThreadSession {
     const active = this.active;
     this.active = null;
     this.noTurn.set();
+    this.origins.turnEnds([], false); // its process is gone, and the tasks with it
     const ended = active?.cut ? active : null;
     const whole = ended !== null;
     const released = ended?.released ?? [];
@@ -4556,23 +4400,31 @@ export class ThreadSession {
     return endedWell;
   }
 
-  /**
-   * Ends the turn a stop caught in the worker's hands. One whose command already ran shows its
-   * run and says it was not told to the agent; any other is dropped with the note.
-   */
+  /** Ends the turn a stop caught in the worker's hands, and the ones queued behind it. */
   private async endStopped(turn: Turn, signal: AbortSignal): Promise<void> {
     this.prompts.letGo();
-    const queued = this.prompts.takeCaught();
-    if (turn.shellStarted) {
+    await this.endUnsent([turn, ...this.prompts.takeCaught()]);
+    this.idleTimerCheck();
+    await this.reactDoneIfIdle(signal, { byOwner: true });
+  }
+
+  /**
+   * Ends turns a stop keeps from the agent, and those it had not begun when a removal closes the
+   * session: one whose command already ran shows its run and says it was not told, the others are
+   * dropped with the note.
+   */
+  private async endUnsent(turns: readonly Turn[]): Promise<void> {
+    for (const turn of turns.filter((one) => one.shellStarted)) {
+      const line = this.byRemoval([turn])
+        ? texts.SHELL_NOT_TOLD_REMOVED
+        : texts.SHELL_NOT_TOLD_STOPPED;
       try {
-        await this.fail(turn, texts.SHELL_NOT_TOLD_STOPPED);
+        await this.fail(turn, line);
       } catch (error) {
         logger.warning(`could not end a stopped command in ${this.where}: ${errorName(error)}`);
       }
-      await this.dropStopped(queued);
-    } else await this.dropStopped([turn, ...queued]);
-    this.idleTimerCheck();
-    await this.reactDoneIfIdle(signal, { byOwner: true });
+    }
+    await this.dropStopped(turns.filter((turn) => !turn.shellStarted));
   }
 
   /** Drops `turn`, which a drain will never send, with a note. */
@@ -4625,8 +4477,12 @@ export class ThreadSession {
     }
     const partly = run.exitCode !== 0 || run.cut === true;
     this.recorder.ran(this.ref, command, printedBy(run), partly, this.resolved);
-    // A close cancelled the worker: whoever closes ends the turn.
-    if (signal.aborted) throw signal.reason;
+    // A close cancelled the worker: whoever closes ends the turn. The run stays on it, for a close
+    // that says something about it.
+    if (signal.aborted) {
+      turn.head = shellHead(run);
+      throw signal.reason;
+    }
     if (run.end === "stopped") {
       await this.fail(turn, shellHead(run));
       return false;

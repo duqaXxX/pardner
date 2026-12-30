@@ -54,18 +54,10 @@ The steps from the package to a paired daemon are in [docs/setup.md](docs/setup.
 | `/memory` | Lists the memory files a thread's session loaded |
 | `/skills` | Lists the skills a thread's session can use |
 | `/terminal` | Moves a thread's session to a terminal on your Mac, a running turn with it |
-| `/fork [prompt]` | Copies a thread's session into a new thread, as the terminal's `/fork` does |
 | `/resume` | Lists the folder's sessions, the terminal's included, to resume one |
 | `/bypass-permissions on` / `off` | Switches a session to `bypassPermissions` and back |
 | `/plan` / `/plan off` | Switches a session to plan mode and back |
 | `/open <path>` | Shares a file of the session's folder into the thread |
-| `/diff` | Lists the files the session's git repository changed since HEAD |
-| `/rewind` | Goes back to an earlier prompt of the session: restores its code, its conversation or both |
-| `/next` | Offers the agent's suggested next prompt to send |
-| `/tag <name>` | Tags the thread's first message and the session |
-| `/untag` | Takes the tag away |
-| `/pin` | Pins the thread's first message |
-| `/unpin` | Takes the pin away |
 | `!<command>` | Runs a shell command in the session's folder once you confirm; Claude Code answers its output |
 | `/pardner` | Shows the version that runs and the latest; `update` installs the newer one, `restart` restarts |
 | `/help` | Lists the commands a session offers |

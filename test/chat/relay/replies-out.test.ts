@@ -454,7 +454,10 @@ test(
       await b.rested();
       const { message } = await prompted(r, b, "/plan on");
       const channel = provider(r, b).channel(message.ref.channel);
-      const written = defaultsVectors.cases.filter((c) => c.defaults !== null);
+      // A case with an `advisor` is what an older bot wrote: a reader case, this bot writes none.
+      const written = defaultsVectors.cases.filter(
+        (c) => c.defaults !== null && !("advisor" in (c.content.defaults ?? {})),
+      );
       for (const { content } of written)
         await channel.notice(
           content.markdown,
@@ -543,7 +546,6 @@ test("a channel notice cuts its defaults to what the app reads, as the channel's
     effort: "e".repeat(33),
     mode: "plan",
     bypass: true,
-    advisor: "a\u2028b",
   });
   assert.deepEqual(cut, { model: "default", effort: "default", mode: "bypass", plan: true });
   assert.ok(defaultsOf(cut), "the app's reader takes them");

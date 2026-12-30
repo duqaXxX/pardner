@@ -64,7 +64,7 @@ export function afterRestart(
         continue;
       }
       sessions.restartHeld(channel, thread).handled = taken.handled;
-      const ticket = inFlight.take(ref);
+      const ticket = inFlight.take(ref, mark.origins);
       void send(ref, resumePrompt(mark), ticket, mark.prompts)
         .catch((error: unknown) => {
           logger.warning(`could not take up ${channel}/${thread} again: ${errorName(error)}`);

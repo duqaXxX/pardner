@@ -13,13 +13,12 @@ import {
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { openPath } from "../../../src/core/files/openable.ts";
 import {
   NotAFile,
   type Opened,
   readOnce,
-  readOpenable,
   realpathLoose,
-  scanOpenable,
   TooLarge,
   titleOf,
 } from "../../../src/core/files/read.ts";
@@ -29,6 +28,10 @@ import { POSIX, scratch, write } from "../../support/files.ts";
 const CAP = 1 << 20;
 
 const tmp = scratch();
+
+/** A file of `folder` read through the openable check, as `/open` reads it. */
+const readOpenable = async (folder: string, relative: string, limit: number): Promise<Buffer> =>
+  (await openPath(folder, folder, relative, limit)).content;
 
 /** The session's folder: `app` under the scratch folder. */
 function app(): string {
@@ -109,37 +112,6 @@ test("an empty file reads as no bytes", async () => {
   const folder = app();
   write(folder, "empty.txt", "");
   assert.equal((await readOpenable(folder, "empty.txt", CAP)).length, 0);
-});
-
-/** Every chunk `scanOpenable` hands over, joined; `stopAfter` chunks then stop. */
-async function scanned(folder: string, relative: string, stopAfter = Infinity): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  await scanOpenable(folder, relative, (chunk) => {
-    chunks.push(Buffer.from(chunk));
-    return chunks.length < stopAfter;
-  });
-  return Buffer.concat(chunks);
-}
-
-test("scanOpenable hands a file of any size over in chunks, and stops when asked", async () => {
-  const folder = app();
-  const content = Buffer.alloc(3 * CAP + 7, "ab\n");
-  writeFileSync(join(folder, "big.txt"), content);
-  assert.deepEqual(await scanned(folder, "big.txt"), content);
-  assert.ok((await scanned(folder, "big.txt", 1)).length < content.length);
-  assert.deepEqual(await scanned(folder, "empty.txt").catch(() => "refused"), "refused");
-  write(folder, "empty.txt", "");
-  assert.deepEqual(await scanned(folder, "empty.txt"), Buffer.alloc(0));
-});
-
-test("scanOpenable refuses what readOpenable refuses", POSIX, async () => {
-  const folder = app();
-  const outside = write(tmp.dir, "outside/secret.txt");
-  symlinkSync(outside, join(folder, "scan-link.txt"));
-  write(folder, "docs/a.md");
-  for (const relative of ["", "..", "docs", "scan-link.txt", outside, "a\0b"]) {
-    await assert.rejects(scanned(folder, relative), NotAFile, relative);
-  }
 });
 
 test("a path swapped for a link after it was resolved is not followed", POSIX, async () => {

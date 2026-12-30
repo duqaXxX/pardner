@@ -80,20 +80,13 @@ test("every case of the shared notice fixture reads the reason or skips it, and 
 // MARK: control content
 
 test("every case of the shared control fixture reads as it says", () => {
-  const cases = fixture<{ name: string; content: unknown; inThread?: boolean; control: boolean }>(
+  const cases = fixture<{ name: string; content: unknown; control: boolean }>(
     "content-vectors",
     "control-content",
   );
   assert.ok(cases.length >= 10);
-  for (const c of cases) {
-    const message = read({
-      kind: 2,
-      text: c.content,
-      // The header names a thread, which the body no longer does.
-      thread: c.inThread === true ? [5, 6] : null,
-    });
-    assert.equal(message.control, c.control, c.name);
-  }
+  for (const c of cases)
+    assert.equal(read({ kind: 2, text: c.content }).control, c.control, c.name);
 });
 
 test("a control flag on a kind that is no prompt marks nothing", () => {
@@ -113,8 +106,6 @@ test("the words of the controls, and what each one hides and changes", () => {
     "/bind /srv/x",
     "/model a",
     "/effort b",
-    "/advisor opus",
-    "/advisor off",
   ])
     assert.equal(isControlWord(word), true, word);
   for (const word of [
@@ -125,9 +116,7 @@ test("the words of the controls, and what each one hides and changes", () => {
     "/model",
     "/model  ",
     "/effort a b",
-    "/advisor",
-    "/advisor ",
-    "/advisor a b",
+    "/advisor opus",
     "/stop ",
     "stop",
     "",
@@ -144,7 +133,6 @@ test("the words of the controls, and what each one hides and changes", () => {
   assert.equal(changesSettings("/stop"), false);
   assert.equal(changesSettings("/bind /srv/x"), false);
   assert.equal(changesSettings("/model opus"), true);
-  assert.equal(changesSettings("/advisor off"), true);
 });
 
 // MARK: message threads
@@ -194,16 +182,6 @@ test("a thread of the wrong shape is none", () => {
   );
 });
 
-test("a bare model is a control at the top and the agent's own word in a thread", () => {
-  const text = { text: "/model", control: true };
-  assert.equal(read({ kind: 2, text }).control, true, "at the top of a channel");
-  assert.equal(
-    read({ kind: 2, text, thread: [5, 6] }).control,
-    false,
-    "in a thread, by the header",
-  );
-});
-
 // MARK: prompt images content
 
 interface ImageCase {
@@ -225,7 +203,7 @@ function prompt(content: unknown, files: [string, string][], kind = 2): Message 
 
 test("every case of the shared prompt images fixture gives its order", () => {
   const cases = fixture<ImageCase>("content-vectors", "prompt-images-content");
-  assert.ok(cases.length >= 25);
+  assert.ok(cases.length >= 19);
   let reordered = 0;
   for (const c of cases) {
     const files = (c.files ?? []).map((f): [string, string] => [f.name ?? "", f.type ?? ""]);
@@ -245,10 +223,10 @@ test("every case of the shared prompt images fixture gives its order", () => {
 test("the files keep their blobs when they are reordered", () => {
   const read = prompt(
     {
-      text: "[Image 1][Image 2]",
+      text: "these two",
       images: [
-        { at: 9, sha256: sha("a"), name: "b.png" },
-        { at: 18, sha256: sha("b"), name: "a.png" },
+        { sha256: sha("a"), name: "b.png" },
+        { sha256: sha("b"), name: "a.png" },
       ],
     },
     [
@@ -267,25 +245,9 @@ test("the files keep their blobs when they are reordered", () => {
   );
 });
 
-test("a first form list has a text to be read against: a kind 1 has none and keeps its order", () => {
-  const content = { markdown: "[Image 1]", images: [{ at: 9, sha256: sha("a"), name: "b.png" }] };
-  const read = prompt(
-    content,
-    [
-      ["a.png", "image/png"],
-      ["b.png", "image/png"],
-    ],
-    1,
-  );
-  assert.deepEqual(
-    read.files.map((f) => f.name),
-    ["a.png", "b.png"],
-  );
-});
-
 const second = (name: string, extra: object = {}) => ({ sha256: sha("a"), name, ...extra });
 
-test("a list with no at orders the files by its entries, then the others in body order, for both kinds", () => {
+test("a list orders the files by its entries, then the others in body order, for both kinds", () => {
   const files: [string, string][] = [
     ["a.png", "image/png"],
     ["notes.txt", "text/plain"],
@@ -304,7 +266,7 @@ test("a list with no at orders the files by its entries, then the others in body
     );
 });
 
-test("a list with no at does not read the text, and a repeated digest is valid", () => {
+test("a list does not read the text, and a repeated digest is valid", () => {
   const files: [string, string][] = [
     ["a.png", "image/png"],
     ["b.png", "image/png"],
@@ -318,29 +280,13 @@ test("a list with no at does not read the text, and a repeated digest is valid",
     );
 });
 
-test("a list that mixes the forms, or breaks one, keeps the body order", () => {
+test("a list that breaks a rule keeps the body order", () => {
   const files: [string, string][] = [
     ["a.png", "image/png"],
     ["b.png", "image/png"],
   ];
-  const order = (images: unknown[], kind = 2) =>
-    prompt(
-      kind === 2 ? { text: "[Image 1][Image 2]", images } : { markdown: "x", images },
-      files,
-      kind,
-    ).files.map((f) => f.name);
-  const first = { at: 9, sha256: sha("a"), name: "b.png" };
-  assert.deepEqual(order([first, second("a.png")]), ["a.png", "b.png"], "an at, then none");
-  assert.deepEqual(
-    order([second("b.png"), { ...first, name: "a.png" }]),
-    ["a.png", "b.png"],
-    "none, then an at",
-  );
-  assert.deepEqual(
-    order([second("b.png", { at: null })]),
-    ["a.png", "b.png"],
-    "an at that is null",
-  );
+  const order = (images: unknown[]) =>
+    prompt({ text: "x", images }, files).files.map((f) => f.name);
   assert.deepEqual(
     order([second("b.png", { sha256: "ab" })]),
     ["a.png", "b.png"],
@@ -348,18 +294,14 @@ test("a list that mixes the forms, or breaks one, keeps the body order", () => {
   );
   assert.deepEqual(order([second("b.png"), 7]), ["a.png", "b.png"], "an entry that is no object");
   assert.deepEqual(order([{ sha256: sha("a") }]), ["a.png", "b.png"], "an entry with no name");
+  assert.deepEqual(order([second("b.png", { name: 7 })]), ["a.png", "b.png"], "a name no string");
   assert.deepEqual(order([second("b.png"), second("b.png")]), ["a.png", "b.png"], "a name twice");
   assert.deepEqual(order([second("gone.png")]), ["a.png", "b.png"], "a name that is no file");
   assert.deepEqual(order([second("b.png")]), ["b.png", "a.png"], "the list alone is valid");
-  assert.deepEqual(
-    order([second("b.png"), { ...first, name: "a.png" }], 1),
-    ["a.png", "b.png"],
-    "kind 1, mixed",
-  );
 });
 
 test("two files of one name are ambiguous and keep today's order", () => {
-  const read = prompt({ text: "[Image 1]", images: [{ at: 9, sha256: sha("a"), name: "a.png" }] }, [
+  const read = prompt({ text: "x", images: [second("a.png")] }, [
     ["b.png", "image/png"],
     ["a.png", "image/png"],
     ["a.png", "image/png"],
@@ -381,66 +323,6 @@ test("an empty list and an absent one change nothing", () => {
     );
 });
 
-test("the number and the name are read as the bot reads them", () => {
-  const files: [string, string][] = [
-    ["a.png", "image/png"],
-    ["b.png", "image/png"],
-  ];
-  const order = (images: unknown[]) =>
-    prompt({ text: "[Image 1]", images }, files).files.map((f) => f.name);
-  const hash = sha("c");
-  // A whole number written with a fraction is a whole number to the bot's `Number.isInteger`; a boolean is none.
-  assert.deepEqual(order([{ at: 9.0, sha256: hash, name: "b.png" }]), ["b.png", "a.png"]);
-  assert.deepEqual(order([{ at: true, sha256: hash, name: "b.png" }]), ["a.png", "b.png"]);
-  assert.deepEqual(order([{ at: 9, sha256: hash, name: 7 }]), ["a.png", "b.png"]);
-  assert.deepEqual(
-    order([
-      { at: 9, sha256: hash, name: "b.png" },
-      { at: 12, sha256: hash, name: "b.png" },
-    ]),
-    ["a.png", "b.png"],
-    "a name once",
-  );
-});
-
-test("a marker inside a surrogate pair, a past end, a bad hash and a non object entry keep the order", () => {
-  const files: [string, string][] = [
-    ["a.png", "image/png"],
-    ["b.png", "image/png"],
-  ];
-  const order = (text: string, images: unknown[]) =>
-    prompt({ text, images }, files).files.map((f) => f.name);
-  const entry = (at: number, extra: object = {}) => ({
-    at,
-    sha256: sha("c"),
-    name: "b.png",
-    ...extra,
-  });
-  assert.deepEqual(order("a\u{1F600}b", [entry(1)]), ["b.png", "a.png"], "before the pair");
-  assert.deepEqual(order("a\u{1F600}b", [entry(2)]), ["a.png", "b.png"], "between its halves");
-  assert.deepEqual(order("a\u{1F600}b", [entry(3)]), ["b.png", "a.png"], "after the pair");
-  assert.deepEqual(order("abc", [entry(3)]), ["b.png", "a.png"], "at the end");
-  assert.deepEqual(order("abc", [entry(4)]), ["a.png", "b.png"], "past the end");
-  assert.deepEqual(order("abc", [entry(0)]), ["b.png", "a.png"]);
-  assert.deepEqual(order("abc", [entry(-1)]), ["a.png", "b.png"]);
-  assert.deepEqual(
-    order("abc", [entry(1, { sha256: "C".repeat(64) })]),
-    ["a.png", "b.png"],
-    "upper case hash",
-  );
-  assert.deepEqual(order("abc", [entry(1, { sha256: sha("c").slice(1) })]), ["a.png", "b.png"]);
-  assert.deepEqual(order("abc", [entry(1), 7]), ["a.png", "b.png"], "an entry that is no object");
-  assert.deepEqual(
-    order("abc", [entry(1), entry(1, { name: "a.png" })]),
-    ["a.png", "b.png"],
-    "rising offsets only",
-  );
-  assert.deepEqual(
-    prompt({ text: 7, images: [entry(0)] }, files).files.map((f) => f.name),
-    ["a.png", "b.png"],
-  );
-});
-
 test("files each named by an entry are placed in a time that grows with their number, not with its square", () => {
   // A blob of its own for each file: the first four bytes count them.
   const blobOf = (n: number): Uint8Array => {
@@ -456,10 +338,9 @@ test("files each named by an entry are placed in a time that grows with their nu
       name: `${n}.png`,
     }));
     // Named from the last file to the first, so that the order of the files is not the order of the entries.
-    const images = Array.from({ length: count }, (_, at) => ({
-      at,
+    const images = Array.from({ length: count }, (_, n) => ({
       sha256: sha("a"),
-      name: `${count - 1 - at}.png`,
+      name: `${count - 1 - n}.png`,
     }));
     return messageView({ kind: 2, text: { text: "x".repeat(count), images }, files });
   };
@@ -471,7 +352,7 @@ test("files each named by an entry are placed in a time that grows with their nu
 });
 
 test("a file that is no image is not placed", () => {
-  const read = prompt({ text: "[Image 1]", images: [{ at: 9, sha256: sha("a"), name: "b.txt" }] }, [
+  const read = prompt({ text: "x", images: [second("b.txt")] }, [
     ["a.png", "image/png"],
     ["b.txt", "text/plain"],
   ]);
@@ -571,13 +452,13 @@ test("a usage whose numbers no drawing could turn into an integer is not read", 
     { at: 1, session: null, week: null, cost: null },
   ];
   for (const [index, usage] of cases.entries()) {
-    const text = read({ kind: 1, text: { say: "footer", markdown: "5s", usage } }).sessionText;
+    const text = read({ kind: 1, text: { say: "turn-end", markdown: "5s", usage } }).sessionText;
     assert.equal(text?.is, "turn-end", `case ${index}`);
     assert.equal(text?.is === "turn-end" ? text.usage : "no", undefined, `case ${index}`);
   }
   const zero = read({
     kind: 1,
-    text: { say: "footer", markdown: "5s", usage: { at: 1, cost: -0 } },
+    text: { say: "turn-end", markdown: "5s", usage: { at: 1, cost: -0 } },
   }).sessionText;
   assert.ok(zero?.is === "turn-end" && Object.is(zero.usage?.cost, 0), "-0 reads as 0");
 });
@@ -956,16 +837,15 @@ test("a call's body is cut into rows of 200 lines, a record in one", () => {
   assert.deepEqual(preview({ body: "a\r\nb" })?.rows, ["a\r\nb"], "a line end is \\n alone");
 });
 
-test("every advisor case of the bot-state vectors reads in the app as the codec reads it", () => {
-  const cases = fixture<{ name: string; op: string; text: string; output?: string }>(
+test("an older bot's state with an advisor reads in the app as the codec reads it: the advisor ignored", () => {
+  const cases = fixture<{ name: string; op: string; text: string; output: string }>(
     "vectors",
     "bot-state",
   ).filter((c) => c.op === "state-read" && /advisor/.test(c.name));
-  assert.ok(cases.length >= 10, "the vectors name the advisor");
+  assert.equal(cases.length, 3, "the vectors name the advisor");
   for (const c of cases) {
     const state = read({ kind: 8, text: c.text }).channelState;
-    const written = c.output === undefined ? undefined : JSON.parse(c.output).defaults;
-    assert.deepEqual(state?.defaults, written, c.name);
+    assert.deepEqual(state?.defaults, JSON.parse(c.output).defaults, c.name);
   }
 });
 
@@ -1088,7 +968,6 @@ test("the defaults of a bot's answer are read as its state's: a model past 128 c
   for (const [name, defaults] of Object.entries({
     "a model of 129": { ...content.defaults, model: "x".repeat(129) },
     "an effort of 33": { ...content.defaults, effort: "e".repeat(33) },
-    "an advisor of 129": { ...content.defaults, advisor: "x".repeat(129) },
     "a model with an invisible code point": { ...content.defaults, model: "a\u200bb" },
   })) {
     const message = read({ kind: 1, text: { ...content, defaults } });
@@ -1195,7 +1074,7 @@ test("a notice, and what leaves a thread's hint", () => {
   assert.equal(isNotice(read({ kind: 1, text: { markdown: "Stopped.", say: "notice" } })), true);
   assert.equal(isNotice(read({ kind: 1, text: { markdown: "Stopped." } })), false);
   assert.equal(isNotice(read({ kind: 2, text: { text: "x" } })), false);
-  assert.equal(leavesHint(read({ kind: 1, text: { say: "footer", markdown: "5s" } })), true);
+  assert.equal(leavesHint(read({ kind: 1, text: { say: "turn-end", markdown: "5s" } })), true);
   assert.equal(leavesHint(read({ kind: 1, text: { say: "turn-end", markdown: "5s" } })), true);
   assert.equal(leavesHint(read({ kind: 1, text: { say: "title", markdown: "T" } })), true);
   assert.equal(leavesHint(read({ kind: 1, text: { say: "run", at: 5 } })), false);

@@ -636,7 +636,7 @@ test("a word or a shell command to a bot set up and a text with no mention open 
   const r = rig();
   r.world.channels = undefined;
   const controller = await r.of();
-  for (const text of ["/model opus", "!ls", " /status", "\n!ls"]) {
+  for (const text of ["/model opus", "!ls", " /stop", "\n!ls"]) {
     controller.edit(say(text, id(MINI)));
     await controller.send();
   }

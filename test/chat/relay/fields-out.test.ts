@@ -1,13 +1,11 @@
 /**
  * The bot's field messages (thread fields design 5 and 10): the title beside the title text, the settings beside each
- * message that carries them when they changed, the session's line and cost beside a turn-end message, and the title
- * alone for a thread titled before the bot wrote fields. Each is queued before the call that writes its message
+ * message that carries them when they changed, and the session's line and cost beside a turn-end message. Each is queued before the call that writes its message
  * resolves, since a stop waits only on what is queued by then. The outbox is a record.
  */
 
 import assert from "node:assert/strict";
-import { join } from "node:path";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
@@ -15,16 +13,13 @@ import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { Owner } from "../../../src/chat/relay/turn-end.ts";
 import { ChatError, type ThreadSettings } from "../../../src/chat/seam.ts";
 import { planLost } from "../../../src/core/flows/plan-lost.ts";
-import { logger, publishTitles, ThreadTitle } from "../../../src/core/sessions/title.ts";
-import { StateStore } from "../../../src/core/state.ts";
+import { logger } from "../../../src/core/sessions/title.ts";
 import { setWriter } from "../../../src/log.ts";
 import { fieldSlot } from "../../../src/protocol/fields.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { PLAIN_NAMES } from "../../core/flows/messages-world.ts";
 import { fill } from "../../protocol/sequence.ts";
 import { platform } from "../../relay/support.ts";
-import { STATE_MODULES } from "../../support/state-modules.ts";
-import { tempDirSync } from "../../support/temp.ts";
 import { tick } from "../../support/tick.ts";
 import { OWNER_ALONE } from "./inbound-rig.ts";
 import { inertOrder } from "./inert-order.ts";
@@ -116,78 +111,6 @@ test("a title whose field was not queued fails the call, and the same title is w
   await w.provider.titleThread(ref, "Fix the login");
   assert.equal(fields(w.queued).length, 2, "the field was asked again");
   assert.equal(texts(w.queued).length, 2);
-});
-
-test("the title alone: a field and no text, and a field not queued rejects", async () => {
-  const w = setup();
-  assert.equal(typeof w.provider.publishTitle, "function");
-  await w.provider.publishTitle(ref, "Fix the login");
-  assert.deepEqual(texts(w.queued), [], "no title text: a live text would fetch the thread whole");
-  assert.deepEqual(fields(w.queued), [["title", { title: "Fix the login" }]]);
-  const refused = setup([false]);
-  await assert.rejects(refused.provider.publishTitle(ref, "Fix the login"), ChatError);
-});
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
-/**
- * A start's backfill whose agent read ends while a turn's title field is being queued. The outbox records each draft
- * at the call, as the real one places it at the call, and holds its answer for the turn's field until `end`.
- */
-async function backfillBesideATurn(t: TestContext, queued: boolean) {
-  t.mock.method(logger, "warning", () => {});
-  const dir = tempDirSync("pardner-test-title-race-");
-  const state = new StateStore(join(dir, "state.json"), { modules: STATE_MODULES });
-  state.bind(ref.channel, dir);
-  state.openThread(ref.channel, ref.thread, "session-1");
-  const drafts: Draft[] = [];
-  const asked = deferred<void>();
-  const answer = deferred<boolean>();
-  const outbox = {
-    queue: (_: unknown, draft: Draft) => {
-      drafts.push(draft);
-      if (draft.kind !== 11 || !draft.content.includes("New words")) return Promise.resolve(true);
-      asked.resolve();
-      return answer.promise;
-    },
-    holds: () => true,
-  } as unknown as Outbox;
-  const inbound = { closed: () => false, mine: new Set<string>() } as unknown as Inbound;
-  const chat = new RelayProvider(self, outbox, inbound, platform, inertOrder(self));
-  const read = deferred<string>();
-  let reads = 0;
-  const agent = {
-    capabilities: { sessionTitles: true },
-    sessionTitle: () => (++reads === 1 ? read.promise : Promise.resolve("New words")),
-  };
-  const deps = { agent, chat, state } as never;
-  const published = publishTitles(deps, new AbortController().signal);
-  const shown = new ThreadTitle(deps, ref.channel, ref.thread, dir).refresh();
-  await asked.promise;
-  read.resolve("Old words");
-  // The backfill goes on to its end while the turn's field still waits for its answer.
-  await published;
-  answer.resolve(queued);
-  await shown;
-  return { drafts, flag: state.thread(ref.channel, ref.thread)?.titlePublished };
-}
-
-test("a backfill whose read ends while a turn's title field is in flight writes no older title after it", async (t) => {
-  const { drafts, flag } = await backfillBesideATurn(t, true);
-  assert.deepEqual(fields(drafts), [["title", { title: "New words" }]]);
-  assert.deepEqual(texts(drafts), [{ say: "title", markdown: "New words" }]);
-  assert.equal(flag, true);
-});
-
-test("a backfill that wrote nothing beside a turn leaves the thread for the next start when the turn's field fails", async (t) => {
-  const { flag } = await backfillBesideATurn(t, false);
-  assert.equal(flag, false);
 });
 
 test("a tell with settings writes them as the field beside it before it resolves, and again only when they change", async () => {

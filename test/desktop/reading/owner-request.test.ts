@@ -157,7 +157,7 @@ test("a permission's input is indented JSON with its keys sorted, nested and emp
   });
 });
 
-test("a permission's subject is the one the bot named; a message with no field is read as before it named one", () => {
+test("a permission's subject is the one the bot named, and none where it named none", () => {
   const subject = (input: object, field: object = {}) => {
     const read = request({ type: "permission", toolName: "T", input, ...field });
     assert.ok(read?.is === "permission");
@@ -170,7 +170,7 @@ test("a permission's subject is the one the bot named; a message with no field i
   // An input that holds no text under the named key has no subject.
   assert.equal(subject({ line: 1 }, { subject: named }), null);
   assert.equal(subject({}, { subject: named }), null);
-  // A field that does not read names nothing, and is no older message.
+  // A field that does not read names nothing.
   for (const broken of [
     "command",
     {},
@@ -181,18 +181,8 @@ test("a permission's subject is the one the bot named; a message with no field i
     { key: "command", is: "command" },
   ])
     assert.equal(subject({ command: "ls" }, { subject: broken }), null, JSON.stringify(broken));
-  // An older bot: `command`, else `file_path`, and nothing else.
-  assert.deepEqual(subject({ command: "ls", file_path: "a" }), {
-    key: "command",
-    is: "command",
-    quiet: ["description", "timeout"],
-  });
-  assert.deepEqual(subject({ command: 1, file_path: "a" }), {
-    key: "file_path",
-    is: "file",
-    quiet: ["offset", "limit"],
-  });
-  assert.equal(subject({ notebook_path: "n" }), null);
+  // With no field there is no subject.
+  assert.equal(subject({ command: "ls", file_path: "a" }), null);
 });
 
 /**

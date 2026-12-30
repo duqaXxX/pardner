@@ -4,7 +4,6 @@
  *   says it, and the list the agent gave at the connect names it;
  * - the effort: the level the owner fixed, the one the live client runs and the one a turn
  *   reported;
- * - the advisor: the one the live client was asked to run and the one the agent says it runs;
  * - the context: the model and share of the window the last live read gave;
  * - the account's usage limits, read in the background, and the tokens and cost the client's
  *   process counted;
@@ -24,7 +23,7 @@ import type {
 } from "../../agent/seam.ts";
 import type { ThreadSettings, TurnEndFields } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
-import { modelName, settingName } from "../models.ts";
+import { modelName } from "../models.ts";
 import type { TurnEnded } from "../reply/renderer.ts";
 import { type Choice, DEFAULT, modelEntry } from "../setup.ts";
 import * as texts from "../texts.ts";
@@ -59,13 +58,6 @@ export class SessionMeter {
   private readonly host: MeterHost;
   // The newest usage refresh this session started (`refreshUsage`), never cancelled.
   private usageRefresh: Task | null = null;
-  // The advisor the session runs with: what the connect started it with, then what the agent
-  // named at each read (null when none, or when the tool cannot run). A turn-end message drawn with no
-  // process shows it, as `lastContext`, and `settings` carries it.
-  private lastAdvisor: string | null = null;
-  // The last read said none for a process asked to run one: its tool cannot run (the owner turned
-  // it off in the settings). Unconnected, the stored advisor is then not the one a line names.
-  private advisorToolOff = false;
   // The full id of the last model the session knew, which `forgetContext` keeps: a plan mode can
   // end with the process during a compaction, and the line on it names the model.
   private lastModel: string | null = null;
@@ -100,8 +92,6 @@ export class SessionMeter {
   // The effort the live client was started with or switched to. A start's choice is compared with
   // it (`runsAt`), not with what was stored, which a restart can have moved.
   private clientEffort: string | null = null;
-  // The advisor the live client was started with or switched to, as `clientEffort` is.
-  private clientAdvisor: string | null = null;
   // The level the owner fixed (the start's choice, `/effort`, `/model ... with X effort`, the stored one), or
   // null for the agent's default. Kept apart from `effort`: a default setting still runs at some
   // level, and the turn-end message says both (`auto (medium)`), as the terminal's `/effort` does.
@@ -149,16 +139,9 @@ export class SessionMeter {
     this.account = info.account;
   }
 
-  /**
-   * The client is the session's: what it was started with (`ran`: the advisor it says it runs,
-   * undefined when it cannot say), and what it counts from zero. (sync)
-   */
-  connected(effort: string | null, advisor: string | null, ran: string | null | undefined): void {
+  /** The client is the session's: what it was started with, and what it counts from zero. (sync) */
+  connected(effort: string | null): void {
     this.clientEffort = effort;
-    this.clientAdvisor = advisor;
-    if (!this.place.deps.agent.capabilities.advisor) this.lastAdvisor = null;
-    else if (ran === undefined) this.lastAdvisor = advisor;
-    else this.takeAdvisorRead(ran);
     // A resumed session runs at the settings' level (measured), unknown until reported,
     // unless the daemon itself just asked for a stored level: that request is shown at once,
     // until the agent's own report (every turn ends with one) corrects it.
@@ -182,24 +165,14 @@ export class SessionMeter {
   }
 
   /**
-   * The model, the effort and the advisor the thread runs, for its settings: each null where
-   * nothing says. `ran` is the full id of the model the agent last reported, which names the model
-   * of a session whose own choice a close or a restart lost.
+   * The model and the effort the thread runs, for its settings: each null where nothing says.
+   * `ran` is the full id of the model the agent last reported, which names the model of a session
+   * whose own choice a close or a restart lost.
    */
   runs(ran: string | null = this.lastContext?.model ?? null): {
     model: string | null;
     effort: string | null;
-    advisor: string | null;
   } {
-    // Unconnected, the advisor a connect will start with is the stored one, none once a read said
-    // its tool cannot run; connected, the one the agent last said it runs.
-    const advisor =
-      this.host.client() === null
-        ? this.advisorToolOff
-          ? null
-          : (this.place.deps.state.thread(this.place.channelId, this.place.threadId)?.advisor ??
-            null)
-        : this.lastAdvisor;
     return {
       model: this.chosenModel ?? this.modelOf(ran),
       // Unconnected, the level a connect will start with is the stored one.
@@ -210,7 +183,6 @@ export class SessionMeter {
                 null,
             )
           : this.effortSetting,
-      advisor,
     };
   }
 
@@ -413,17 +385,9 @@ export class SessionMeter {
   /**
    * What the word changed, by the word's kind: a model word sets the model (always, while it is
    * not known or only learned from the agent) and the effort it leaves differing, an effort word
-   * the effort alone, an advisor word the advisor alone.
+   * the effort alone.
    */
-  async applySettings(
-    client: AgentSession,
-    kind: "model" | "effort" | "advisor",
-    next: Choice,
-  ): Promise<void> {
-    if (kind === "advisor") {
-      await this.changeAdvisor(client, next.advisor ?? null);
-      return;
-    }
+  async applySettings(client: AgentSession, kind: "model" | "effort", next: Choice): Promise<void> {
     if (
       kind === "model" &&
       (this.chosenModel === null || this.modelLearned || next.model !== this.runs().model)
@@ -460,23 +424,6 @@ export class SessionMeter {
     this.clientEffort = effort;
     this.effortSetting = level;
     this.forgetEffort();
-  }
-
-  /**
-   * Set the thread's advisor on the live client when it differs from the one the client runs, and
-   * store it: a restart passes it at the start, since a resume does not keep what was set live. Then
-   * read back what the client says it runs, which is none while its tool cannot run.
-   */
-  async changeAdvisor(client: AgentSession, advisor: string | null): Promise<void> {
-    if (!this.place.deps.agent.capabilities.advisor) return;
-    // The client first: a value it rejects is stored nowhere, so state.json and the session agree.
-    if (advisor !== this.clientAdvisor && client.setAdvisor !== undefined) {
-      await client.setAdvisor(advisor);
-      this.clientAdvisor = advisor;
-      this.lastAdvisor = advisor;
-    }
-    this.place.deps.state.setAdvisor(this.place.channelId, this.place.threadId, advisor);
-    await this.advisorSetting(true);
   }
 
   /**
@@ -639,12 +586,10 @@ export class SessionMeter {
     // new model the usage names it, and from then on the usage alone speaks.
     if (context.model === this.modelSwitched) this.modelSwitched = null;
     const model = this.modelSwitched ?? context.model;
-    const advisor = await this.advisorSetting(live);
     const fields: TurnEndFields = {
       bypass: this.host.bypassInForce(),
       planning: this.host.planning(),
       model: model === null ? null : modelName(this.modelList, model),
-      advisor: advisor === null ? null : settingName(this.modelList, advisor),
       ...this.effortFields(),
       folder: this.place.directory,
       branch,
@@ -681,38 +626,5 @@ export class SessionMeter {
     this.modelSwitched = id;
     this.forgetContext();
     this.forgetEffort();
-  }
-
-  /**
-   * The advisor the session runs with, read at every turn-end message and `/status`: the thread's own, which
-   * the agent names as none while its tool cannot run (the owner may turn it off in the settings
-   * at any moment). With no live process to read through, or a failed read, the last one read.
-   */
-  private async advisorSetting(live: boolean): Promise<string | null> {
-    const client = this.host.client();
-    if (!live || client === null || !this.place.deps.agent.capabilities.advisor) {
-      return this.lastAdvisor;
-    }
-    const ran = await this.readAdvisor(client);
-    if (ran !== undefined) this.takeAdvisorRead(ran);
-    return this.lastAdvisor;
-  }
-
-  /** What `client` says it runs; undefined when it cannot say or the read failed. */
-  async readAdvisor(client: AgentSession): Promise<string | null | undefined> {
-    if (!this.place.deps.agent.capabilities.advisor || client.advisor === undefined)
-      return undefined;
-    try {
-      return await client.advisor();
-    } catch (error) {
-      logger.warning(`could not read the advisor in ${this.place.where}: ${errorName(error)}`);
-      return undefined;
-    }
-  }
-
-  /** Keep a read of the advisor; none from a client asked to run one says its tool cannot run. */
-  private takeAdvisorRead(ran: string | null): void {
-    this.lastAdvisor = ran;
-    if (this.clientAdvisor !== null) this.advisorToolOff = ran === null;
   }
 }

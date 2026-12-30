@@ -9,8 +9,8 @@ import { test } from "node:test";
 import { type ArgOf, REQUESTS } from "../../../app/host-interface.ts";
 import { writeDraft, writeNote, writeState } from "../../../app/link/writers.ts";
 import { MAX_CONTENT } from "../../../app/message-content.ts";
-import { imagePositions } from "../../../src/chat/relay/attachments.ts";
 import { fieldName } from "../../../src/protocol/fields.ts";
+import { readImageList } from "../../../src/protocol/image-list.ts";
 import { fits } from "../../../src/protocol/messages.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { platform as nodePlatform } from "../../relay/support.ts";
@@ -68,8 +68,8 @@ test("a prompt's start is written as a sorted key, in the shape of the channel's
   const start = (choice: object) =>
     written({ is: "prompt", channel, bot, text: "go", files: [], start: choice as never }).content;
   assert.equal(
-    start({ model: "opus", effort: "high", mode: "plan", advisor: "sonnet" }),
-    '{"start":{"advisor":"sonnet","effort":"high","mode":"plan","model":"opus"},"text":"go"}',
+    start({ model: "opus", effort: "high", mode: "plan" }),
+    '{"start":{"effort":"high","mode":"plan","model":"opus"},"text":"go"}',
   );
   // Plan with bypass is mode `bypass` with `plan: true`, as `wireDefaults` writes it.
   assert.equal(
@@ -242,11 +242,15 @@ test("a list of images is written in its order, a digest for each, for a prompt 
   assert.equal(text.content, `{"images":${entries},"markdown":"look"}`);
   assert.deepEqual(text.files, [png, second]);
   // The bot reads the list the app writes, the text not read.
-  assert.deepEqual(imagePositions(JSON.parse(prompt.content).images, ""), [
-    { sha256: digest(second.bytes) },
-    { sha256: digest(png.bytes) },
-    { sha256: digest(png.bytes) },
-  ]);
+  const read = readImageList(JSON.parse(prompt.content).images);
+  assert.deepEqual(
+    read?.map(({ sha256 }) => ({ sha256 })),
+    [
+      { sha256: digest(second.bytes) },
+      { sha256: digest(png.bytes) },
+      { sha256: digest(png.bytes) },
+    ],
+  );
   // Nothing to say: a text to people with no images is as before, an empty list included.
   for (const none of [undefined, []])
     assert.equal(

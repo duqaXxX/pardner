@@ -122,7 +122,7 @@ test("a key left out is refused when the field is required and takes the same an
   assert.equal(REQUESTS["window:open"].arg.is({ content: { kind: "settings" } }), true);
 });
 
-test("a prompt's images are a list of names, in the order of the row; a text to people takes the same list; the first form's `at` is refused", () => {
+test("a prompt's images are a list of names, in the order of the row; a text to people takes the same list; an `at` is refused", () => {
   const send = REQUESTS["channels:send"].arg;
   const message = (over: object) => ({
     message: { is: "text", channel: ID, text: "x", files: [], ...over },
@@ -1432,14 +1432,13 @@ const sent = (start: unknown) => ({
   files: [],
 });
 
-test("a prompt's start is the five values of a channel's defaults, validated as kind 8 reads them", () => {
+test("a prompt's start is the values of a channel's defaults, validated as kind 8 reads them", () => {
   for (const good of [
     START,
     { ...START, mode: "plan" },
     { ...START, mode: "bypass" },
     { ...START, mode: "bypass", plan: true },
-    { ...START, advisor: "sonnet" },
-    { model: "m".repeat(128), effort: "e".repeat(32), mode: "normal", advisor: "a".repeat(128) },
+    { model: "m".repeat(128), effort: "e".repeat(32), mode: "normal" },
   ])
     assert.equal(startOk(good), true, inspect(good));
   assert.equal(startOk(undefined), true, "a prompt with no start");
@@ -1452,8 +1451,6 @@ test("a prompt's start is the five values of a channel's defaults, validated as 
     { ...START, mode: "bypass", plan: false },
     { ...START, mode: "normal", plan: true },
     { ...START, mode: "plan", plan: true },
-    { ...START, advisor: "" },
-    { ...START, advisor: "a".repeat(129) },
     { ...START, extra: 1 },
     { model: "opus", effort: "high" },
     "opus",

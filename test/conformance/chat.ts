@@ -26,10 +26,8 @@ import {
   type OwnerAnswer,
   type OwnerList,
   type OwnerRequest,
-  type RewindAction,
   type TaskUpdate,
   type ThreadChat,
-  type ThreadList,
   type ThreadRef,
   type TurnEndFields,
 } from "../../src/chat/seam.ts";
@@ -101,13 +99,6 @@ export interface Listed {
   readonly message: MessageId;
 }
 
-/** A list the daemon offered in a thread, as `ThreadChat.offer` showed it. */
-export interface ThreadListed {
-  readonly ref: ThreadRef;
-  readonly list: ThreadList;
-  readonly message: MessageId;
-}
-
 /**
  * Somebody in the chat. What a person does reaches the provider the way it would in the chat:
  * the provider alone decides whether it reaches the daemon.
@@ -118,16 +109,6 @@ export interface Person {
   answers(asked: Asked, answer: OwnerAnswer): Promise<void>;
   /** Uses the control of the row `row` (a folder's path, a session's id) of a list. */
   picks(listed: Listed, row: string): Promise<void>;
-  /** Uses the control of the file `path` of a list offered in a thread. */
-  picksFile(listed: ThreadListed, path: string): Promise<void>;
-  /** Uses the selector of a list offered in a thread to show the view `view`. */
-  picksView(listed: ThreadListed, view: string): Promise<void>;
-  /** Uses the selector of a rewind list offered in a thread to pick the prompt `promptId`. */
-  picksPoint(listed: ThreadListed, promptId: string): Promise<void>;
-  /** Uses the control of `action` in the actions of a rewind list offered in a thread. */
-  picksAction(listed: ThreadListed, action: RewindAction): Promise<void>;
-  /** Uses Send (`send` true) or Cancel of a suggestion offered in a thread (`/next`). */
-  picksSuggested(listed: ThreadListed, send: boolean): Promise<void>;
   /**
    * Deletes the message `said` (the first message of a thread when its id is the thread's own),
    * the way the chat lets a person delete one.
@@ -177,8 +158,6 @@ export interface ChatRig {
   readonly ownerOnlyNotices: boolean;
   /** What `scope` shows now, in the order the messages were written. */
   read(scope: Scope): readonly Shown[];
-  /** What the chat shows of `thread` where the owner looks at the channel: its tag, and whether it is pinned. */
-  marks(thread: ThreadRef): { readonly tag: string | null; readonly pinned: boolean };
   /** Lets the provider write what it holds back (a chat that streams writes a text after a pause). */
   settle(): Promise<void>;
   /** From now on the chat refuses what is written in it. */
@@ -220,6 +199,7 @@ function permission(): OwnerRequest {
     title: "Run the listing",
     description: null,
     plan: null,
+    subject: null,
   };
 }
 
@@ -304,7 +284,6 @@ const TURN_END: TurnEndFields = {
   planning: false,
   model: "model-a",
   effort: null,
-  advisor: null,
   effortObserved: null,
   folder: FOLDER,
   branch: null,
@@ -344,64 +323,6 @@ const UPDATE: OwnerList = {
   changelog: "https://example.test/changelog/v0.3.1",
   sharing: [null, "work2"],
 };
-
-const DIFF_LIST: ThreadList = {
-  type: "diff",
-  view: "current",
-  views: [
-    { id: "current", label: "Current" },
-    { id: "turn-1", label: "T1" },
-  ],
-  files: [
-    { path: "src/a.ts", added: 3, removed: 1, binary: false },
-    { path: "logo.png", added: 0, removed: 0, binary: true },
-  ],
-  session: "session-1",
-};
-
-const REWIND_POINTS: ThreadList = {
-  type: "rewind-points",
-  session: "session-1",
-  points: [
-    { id: "prompt-2", text: "fix the second bug" },
-    { id: "prompt-1", text: "add the first feature" },
-  ],
-};
-
-const REWIND_ACTIONS: ThreadList = {
-  type: "rewind-actions",
-  session: "session-1",
-  point: { id: "prompt-2", text: "fix the second bug" },
-  files: { count: 2, insertions: 3, deletions: 1 },
-  conversation: true,
-};
-
-const SUGGESTION: ThreadList = {
-  type: "suggestion",
-  session: "session-1",
-  id: "suggestion-1",
-  text: "commit this",
-};
-
-/** Offers `list` in the check's thread and finds the message that shows it. */
-async function offerList(s: Started, list: ThreadList, title: string): Promise<ThreadListed> {
-  const message = await s.provider.thread(s.ref).offer?.(list, title);
-  assert.ok(message, "the list is a message");
-  const where = { channel: s.rig.channel, thread: s.ref.thread };
-  const shown = s.rig.read(where).find((m) => m.id === message);
-  assert.ok(shown?.pressable, "the list has controls");
-  return { ref: s.ref, list, message };
-}
-
-/** Offers `DIFF_LIST` in the check's thread and finds the message that shows it. */
-async function offerDiff(s: Started): Promise<ThreadListed> {
-  const message = await s.provider.thread(s.ref).offer?.(DIFF_LIST, "Changed files");
-  assert.ok(message, "the list is a message");
-  const where = { channel: s.rig.channel, thread: s.ref.thread };
-  const shown = s.rig.read(where).find((m) => m.id === message);
-  assert.ok(shown?.pressable, "the list has controls");
-  return { ref: s.ref, list: DIFF_LIST, message };
-}
 
 /** The members a chat that declares `channelLists` and `lookups` has; a chat that lacks one fails here. */
 function offerOf(channel: ChannelChat): NonNullable<ChannelChat["offer"]> {
@@ -632,10 +553,6 @@ export function chatConformance(
           "nextPromptHint",
           "rootStatus",
           "scheduledRunLine",
-          "threadLists",
-          "threadOpen",
-          "threadPins",
-          "threadTags",
           "threadTitles",
         ]);
         for (const [flag, value] of flags) assert.equal(typeof value, "boolean", flag);
@@ -672,18 +589,11 @@ export function chatConformance(
         all(present("showLoop", "loopCardLast", "endLoop"), capabilities.loopCard, "loopCard");
         all(present("scheduledRun"), capabilities.scheduledRunLine, "scheduledRunLine");
         all(present("suggestNext"), capabilities.nextPromptHint, "nextPromptHint");
-        // Folding is offered by presence alone: the call and the ids it takes come together.
-        assert.equal(
-          thread.openReply(() => {}).posted !== undefined,
-          thread.fold !== undefined,
-          "ThreadChat.fold and Reply.posted",
-        );
         assert.equal(
           thread.openReply(() => {}).image !== undefined,
           capabilities.lineImages,
           "lineImages",
         );
-        all(present("offer"), capabilities.threadLists, "threadLists");
       });
 
       check("has statusMark exactly when it declares rootStatus", async ({ provider }) => {
@@ -707,21 +617,13 @@ export function chatConformance(
         if (rules !== undefined) assert.ok(Number.isInteger(rules.limit) && rules.limit > 0);
       });
 
-      check(
-        "has offer and share exactly when it declares threadLists and fileUpload",
-        async (s) => {
-          const thread = s.provider.thread(s.rig.thread);
-          assert.equal(typeof thread.offer === "function", s.provider.capabilities.threadLists);
-          assert.equal(typeof thread.share === "function", s.provider.capabilities.fileUpload);
-          // Optional members the core uses only with their base: a diff drawn in a list needs
-          // lists, deleting a shared file needs sharing.
-          if (thread.fitsList !== undefined) assert.ok(thread.offer, "fitsList without offer");
-          if (thread.unshare !== undefined) assert.ok(thread.share, "unshare without share");
-          const limit = s.provider.fileLimit;
-          assert.equal(limit !== undefined, s.provider.capabilities.fileUpload, "fileLimit");
-          if (limit !== undefined) assert.ok(Number.isInteger(limit) && limit > 0, String(limit));
-        },
-      );
+      check("has share exactly when it declares fileUpload", async (s) => {
+        const thread = s.provider.thread(s.rig.thread);
+        assert.equal(typeof thread.share === "function", s.provider.capabilities.fileUpload);
+        const limit = s.provider.fileLimit;
+        assert.equal(limit !== undefined, s.provider.capabilities.fileUpload, "fileLimit");
+        if (limit !== undefined) assert.ok(Number.isInteger(limit) && limit > 0, String(limit));
+      });
 
       check("has offer on a channel exactly when it declares channelLists", async (s) => {
         const channel = s.provider.channel(s.rig.channel);
@@ -734,19 +636,6 @@ export function chatConformance(
           (m) => typeof m === "function",
         );
         assert.deepEqual(has, [provider.capabilities.lookups, provider.capabilities.lookups]);
-      });
-
-      check("has open on a channel exactly when it declares threadOpen", async (s) => {
-        const channel = s.provider.channel(s.rig.channel);
-        assert.equal(typeof channel.open === "function", s.provider.capabilities.threadOpen);
-      });
-
-      check("has tagThread exactly when it declares threadTags", async ({ provider }) => {
-        assert.equal(typeof provider.tagThread === "function", provider.capabilities.threadTags);
-      });
-
-      check("has pinThread exactly when it declares threadPins", async ({ provider }) => {
-        assert.equal(typeof provider.pinThread === "function", provider.capabilities.threadPins);
       });
 
       check("has titleThread exactly when it declares threadTitles", async ({ provider }) => {
@@ -1399,58 +1288,6 @@ export function chatConformance(
       });
     });
 
-    describe("a thread's tag and pin", () => {
-      const tag = (s: Started, value: string | null): Promise<void> => {
-        assert.ok(s.provider.tagThread !== undefined, "threadTags declared, tagThread absent");
-        return s.provider.tagThread(s.ref, value);
-      };
-      const pin = (s: Started, pinned: boolean): Promise<void> => {
-        assert.ok(s.provider.pinThread !== undefined, "threadPins declared, pinThread absent");
-        return s.provider.pinThread(s.ref, pinned);
-      };
-
-      gated("shows a tag on the thread, replaces it and takes it away", "threadTags", async (s) => {
-        for (const value of ["ops", "devops", null]) {
-          await tag(s, value);
-          await s.rig.settle();
-          assert.equal(s.rig.marks(s.ref).tag, value);
-        }
-        s.rig.refuseWrites();
-        await assert.rejects(tag(s, "ops"), ChatError);
-      });
-
-      gated(
-        "pins and unpins a thread, and asking for what holds is no failure",
-        "threadPins",
-        async (s) => {
-          for (const pinned of [true, true, false, false]) {
-            await pin(s, pinned);
-            await s.rig.settle();
-            assert.equal(s.rig.marks(s.ref).pinned, pinned);
-          }
-          s.rig.refuseWrites();
-          await assert.rejects(pin(s, true), ChatError);
-        },
-      );
-
-      check(
-        "keeps a thread's tag and pin apart: taking one away leaves the other",
-        async (s, t) => {
-          const { threadTags, threadPins } = s.provider.capabilities;
-          if (!threadTags || !threadPins) return t.skip(`${name} lacks tags or pins`);
-          await tag(s, "ops");
-          await pin(s, true);
-          await tag(s, null);
-          await s.rig.settle();
-          assert.deepEqual(s.rig.marks(s.ref), { tag: null, pinned: true });
-          await tag(s, "ops");
-          await pin(s, false);
-          await s.rig.settle();
-          assert.deepEqual(s.rig.marks(s.ref), { tag: "ops", pinned: false });
-        },
-      );
-    });
-
     describe("the scheduled run's line and the next prompt hint", () => {
       gated(
         "a run's line is a message of the thread, and writing it never rejects",
@@ -1667,46 +1504,6 @@ export function chatConformance(
           );
         },
       );
-
-      check("open starts a thread whose root is the message it posted", async (s) => {
-        const channel = s.provider.channel(s.rig.channel);
-        if (channel.open === undefined) return;
-        const ref = await channel.open("Fork of the first thread: look into the timeout");
-        assert.equal(ref.channel, s.rig.channel);
-        const main = s.rig.read({ channel: s.rig.channel });
-        assert.ok(
-          main.some((m) => m.text.includes("look into the timeout")),
-          "posted in the channel",
-        );
-        await s.provider.thread(ref).say("Under the root");
-        const under = s.rig.read({ channel: s.rig.channel, thread: ref.thread });
-        assert.ok(
-          under.some((m) => m.text.includes("Under the root")),
-          "said in the new thread",
-        );
-      });
-
-      check("open with a lead posts the root whole, and a title keeps the lead", async (s) => {
-        const channel = s.provider.channel(s.rig.channel);
-        if (channel.open === undefined) return;
-        const lead = "Fork of the first thread";
-        const ref = await channel.open(`${lead}: look into the timeout`, {
-          lead,
-          words: "look into the timeout",
-        });
-        const root = () =>
-          s.rig.read({ channel: s.rig.channel }).find((m) => m.text.includes(lead));
-        assert.ok(root()?.text.includes("look into the timeout"), "posted whole");
-        if (s.provider.titleThread === undefined) return;
-        await s.provider.titleThread(ref, "Fix the timeout");
-        assert.ok(root()?.text.includes("Fix the timeout"), "shows the title");
-        assert.ok(root()?.text.includes(lead), "keeps the lead");
-        if (s.provider.tagThread === undefined) return;
-        await s.provider.tagThread(ref, "ops");
-        const tagged = root()?.text ?? "";
-        assert.ok(tagged.includes("ops"), "shows the tag");
-        assert.ok(tagged.includes(lead) && tagged.includes("Fix the timeout"), "keeps both");
-      });
 
       check("notice and say reject with ChatError when the chat refused", async (s) => {
         s.rig.refuseWrites();
@@ -2109,160 +1906,6 @@ export function chatConformance(
           assert.equal(message?.topLevel, false);
           assert.equal(message?.literal, false, "read as typed text");
           assert.equal(promptText((await message?.content()) ?? null), "/model opus");
-        },
-      );
-
-      gated(
-        "a control of a list in a thread arrives with the thread, the session and the list's message",
-        "threadLists",
-        async (s) => {
-          const listed = await offerDiff(s);
-          await s.rig.owner.picksFile(listed, "src/a.ts");
-          await s.rig.owner.picksView(listed, "turn-1");
-          assert.deepEqual(s.inbound.picks, [
-            {
-              type: "diff-file",
-              ref: s.ref,
-              session: "session-1",
-              view: "current",
-              path: "src/a.ts",
-              list: listed.message,
-            },
-            {
-              type: "diff-view",
-              ref: s.ref,
-              session: "session-1",
-              view: "turn-1",
-              list: listed.message,
-            },
-          ]);
-        },
-      );
-
-      gated(
-        "a control of a list in a thread from somebody else never arrives",
-        "threadLists",
-        async (s) => {
-          const listed = await offerDiff(s);
-          for (const person of strangers(s.rig)) {
-            await person.picksFile(listed, "src/a.ts");
-            await person.picksView(listed, "turn-1");
-            assert.ok(s.inbound.empty);
-          }
-          await s.rig.owner.picksFile(listed, "src/a.ts");
-          assert.equal(s.inbound.picks.length, 1, "the owner's does, on the same control");
-        },
-      );
-
-      gated(
-        "a prompt picked and an action chosen in a rewind list arrive with the session and the prompt",
-        "threadLists",
-        async (s) => {
-          const points = await offerList(s, REWIND_POINTS, "Go back to a prompt");
-          await s.rig.owner.picksPoint(points, "prompt-2");
-          const actions = await offerList(s, REWIND_ACTIONS, "Rewind");
-          for (const action of ["both", "conversation", "code", "cancel"] as const) {
-            await s.rig.owner.picksAction(actions, action);
-          }
-          assert.deepEqual(s.inbound.picks, [
-            {
-              type: "rewind-point",
-              ref: s.ref,
-              session: "session-1",
-              promptId: "prompt-2",
-              list: points.message,
-            },
-            ...(["both", "conversation", "code", "cancel"] as const).map((action) => ({
-              type: "rewind-action" as const,
-              ref: s.ref,
-              session: "session-1",
-              promptId: "prompt-2",
-              action,
-              list: actions.message,
-            })),
-          ]);
-        },
-      );
-
-      gated(
-        "a control of a rewind list from somebody else never arrives",
-        "threadLists",
-        async (s) => {
-          const points = await offerList(s, REWIND_POINTS, "Go back to a prompt");
-          const actions = await offerList(s, REWIND_ACTIONS, "Rewind");
-          for (const person of strangers(s.rig)) {
-            await person.picksPoint(points, "prompt-2");
-            await person.picksAction(actions, "both");
-            assert.ok(s.inbound.empty);
-          }
-          await s.rig.owner.picksAction(actions, "code");
-          assert.equal(s.inbound.picks.length, 1, "the owner's does, on the same control");
-        },
-      );
-
-      gated(
-        "Send and Cancel of a suggestion arrive with the session and the suggestion's id, never its text",
-        "threadLists",
-        async (s) => {
-          const offered = await offerList(s, SUGGESTION, "Suggested next prompt:");
-          await s.rig.owner.picksSuggested(offered, true);
-          await s.rig.owner.picksSuggested(offered, false);
-          assert.deepEqual(s.inbound.picks, [
-            ...[true, false].map((send) => ({
-              type: "suggestion" as const,
-              ref: s.ref,
-              session: "session-1",
-              id: "suggestion-1",
-              send,
-              list: offered.message,
-            })),
-          ]);
-        },
-      );
-
-      gated(
-        "a control of a suggestion from somebody else never arrives",
-        "threadLists",
-        async (s) => {
-          const offered = await offerList(s, SUGGESTION, "Suggested next prompt:");
-          for (const person of strangers(s.rig)) {
-            await person.picksSuggested(offered, true);
-            await person.picksSuggested(offered, false);
-            assert.ok(s.inbound.empty);
-          }
-          await s.rig.owner.picksSuggested(offered, true);
-          assert.equal(s.inbound.picks.length, 1, "the owner's does, on the same control");
-        },
-      );
-
-      check(
-        "folds a message into its title with what it showed inside, and a message that is gone is not folded",
-        async (s, t) => {
-          const thread = s.provider.thread(s.ref);
-          if (thread.fold === undefined) return t.skip("no fold: the chat folds no message");
-          await thread.notice("an answer to fold");
-          const where = { channel: s.rig.channel, thread: s.ref.thread };
-          const old = s.rig.read(where).find((m) => m.text.includes("an answer to fold"));
-          assert.ok(old?.id, "the notice is a message");
-          assert.equal(await thread.fold(old.id, "Removed by rewind"), true);
-          const folded = s.rig.read(where).find((m) => m.id === old.id);
-          assert.ok(folded?.text.includes("Removed by rewind"));
-          assert.ok(folded?.text.includes("an answer to fold"), "what it showed is kept inside");
-          assert.equal(await thread.fold("not-a-message", "Removed by rewind"), false);
-        },
-      );
-
-      gated(
-        "redraws a list in place, and shares a file without posting a line",
-        "threadLists",
-        async (s) => {
-          const listed = await offerDiff(s);
-          const thread = s.provider.thread(s.ref);
-          const again = await thread.offer?.(DIFF_LIST, "Changed files", listed.message);
-          assert.equal(again, listed.message, "the same message");
-          const where = { channel: s.rig.channel, thread: s.ref.thread };
-          const shown = s.rig.read(where).filter((m) => m.text.includes("Changed files"));
-          assert.equal(shown.length, 1, "no second list");
         },
       );
 

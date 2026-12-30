@@ -11,7 +11,7 @@ import type { StateStore } from "../../../src/core/state.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { named } from "../../../src/core/texts.ts";
 import { AsyncEvent } from "../../support/fake-clock.ts";
-import { OWNER } from "../../support/memory-chat.ts";
+import { OWNER, workEnds } from "../../support/memory-chat.ts";
 import {
   authFail,
   call,
@@ -249,7 +249,7 @@ test("threads that were at work side by side are both taken up, with no question
   for (const [index, ref] of refs.entries()) {
     agent.next(say("Working."), hold());
     const session = first.sessions.get(ref.channel, ref.thread);
-    await session?.submit("publish", null, undefined, null, `msg-${index}`);
+    await session?.submit("publish", null, undefined, `msg-${index}`);
     await until("the turn holds", () => agent.sessions[index]?.holding === true);
   }
   first.sessions.markCut();
@@ -421,16 +421,12 @@ test("/stop in a marked thread with nothing running says the work will not be re
   assert.equal(mark(world, stopped.ref), null);
 });
 
-test("a move to the terminal and a rewind drop a mark that waits", async (t) => {
-  for (const how of ["terminal", "rewind"] as const) {
-    const agent = new PlainAgent();
-    const stopped = await cut(t, agent);
-    const world = await stopped.start();
-    const session = world.sessions.get(stopped.ref.channel, stopped.ref.thread);
-    if (how === "terminal") await session?.moveToTerminal();
-    else await session?.rewindConversation("point-1", []);
-    assert.equal(mark(world, stopped.ref), null, how);
-  }
+test("a move to the terminal drops a mark that waits", async (t) => {
+  const agent = new PlainAgent();
+  const stopped = await cut(t, agent);
+  const world = await stopped.start();
+  await world.sessions.get(stopped.ref.channel, stopped.ref.thread)?.moveToTerminal();
+  assert.equal(mark(world, stopped.ref), null);
 });
 
 test("a second restart before the prompt is sent finds the mark and resumes later", async (t) => {
@@ -877,7 +873,7 @@ test("work given up while the failed turn's end is drawn is not given back", asy
   }
 });
 
-const ends = (world: MessagesWorld) => world.chat.calls("workEnded");
+const ends = (world: MessagesWorld) => workEnds(world.chat);
 
 test("work a restart takes up is told ended once, when the resumed turn ends, after the answer", async (t) => {
   const agent = new PlainAgent();

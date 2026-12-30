@@ -132,7 +132,7 @@ The functions of this page:
 - The second row is the bot's session line, with 12 points of room under it, in the bot's order: the mode, the model,
   the branch, `Context N%` with a bar, the tokens. The row is its own tooltip. The lines added and removed stand
   beside the branch unless both are zero.
-- `Session details` (`ⓘ`) lists `Advisor`, `Effort` and `Folder`, each when known, and has no button with none. The
+- `Session details` (`ⓘ`) lists `Effort` and `Folder`, each when known, and has no button with none. The
   folder is the one the bot writes at the end of its line. A line with no context, tokens or git part is shown whole
   on the row, as its last part cannot be told from the model or the branch.
 - The mode mark of the data (`⏸ plan mode on`, `⏸ plan mode on, then ⚡ bypass permissions on`, `⚡ bypass permissions on`) comes from the thread's `settings` while they
@@ -146,8 +146,6 @@ The functions of this page:
   does not hold keeps the name the last line gave, and shows as its value where there is none). A model or an effort that the settings leave at `default` is the line's, which names what ran. Once a
   turn's end has written a newer line, it is the one that line holds. The context, the tokens and the branch come only from the line. The mode mark, the model and the tokens are in bold, and the rest of the row in the muted colour, apart from the branch's added and removed counts.
 - For a bot whose account has no plan, `API · $X.XX this session` follows.
-- The advisor comes from the thread's `settings`, by the name in the bot's model list; `Off` lists none. One that ranks
-  below the session's model is listed although Claude Code does not attach it.
 - The title, the `settings`, the session line and the cost each come from the newest
   [field message](../architecture/field-messages.md#a-threads-field-messages) of the thread's bot, which the app holds whenever
   it holds the opening message, so they do not depend on how much of the thread is loaded. A value with no readable

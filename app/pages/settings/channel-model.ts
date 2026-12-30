@@ -41,7 +41,7 @@ export interface BotCard {
   readonly folder: string;
   /** The folder as the channel's header says it: its path below the bot's root, or its last part, drawn as `folder` is. */
   readonly inRoot: string;
-  /** The model, the effort, the mode and, while one is set, the advisor its new threads start with, or `not known yet`. */
+  /** The model, the effort and the mode its new threads start with, or `not known yet`. */
   readonly starts: string;
   /** The facts of `starts` one by one, for drawing each as a value; none while `starts` is `not known yet`. */
   readonly facts: readonly string[];
@@ -49,7 +49,7 @@ export interface BotCard {
   readonly canChange: boolean;
 }
 
-/** What new threads start with, in the words of a thread's head (`⏸ plan mode on · Opus 5.5 · advisor Haiku 5.5 · effort high`); a model the bot's list no longer holds shows as its value. */
+/** What new threads start with, in the words of a thread's head (`⏸ plan mode on · Opus 5.5 · effort high`); a model the bot's list no longer holds shows as its value. */
 function startsFacts(
   choice: SessionChoice | undefined,
   bot: Hex,

@@ -110,69 +110,16 @@ test("Plan with On sends /plan on before /bypass on, and ends when the bot's ans
   assert.equal(w.closed, 1);
 });
 
-test("Plan with On on a bot that answers anything else puts plan back and says to update the bot", async () => {
-  for (const mode of ["bypass", "plan", "normal"]) {
-    const w = ready({ defaults: { ...KNOWN, model: "default", effort: "default" } });
-    w.setup.flip({ plan: true });
-    w.setup.flip({ bypass: true });
-    const { flow } = await w.submit();
-    await w.answer(0, bound());
-    await w.answer(1, took("default", "default", "plan"));
-    assert.equal(w.texts()[2], "/bypass on");
-    await w.answer(2, took("default", "default", mode));
-    assert.equal(w.texts()[3], "/plan on", mode);
-    assert.equal(w.view.problem, undefined, "the run is not over before plan is put back");
-    assert.deepEqual(w.steps, ["started"], mode);
-    await w.answer(3, took("default", "default", "plan"));
-    await flow;
-    assert.equal(w.sent.length, 4, mode);
-    assert.equal(w.view.problem, "Update mini to combine Plan and Bypass permissions", mode);
-    assert.equal(w.view.editing, true, mode);
-    assert.deepEqual(w.steps, ["started", "failed"], mode);
-    assert.equal(w.closed, 0, mode);
-    assert.equal(w.listening, 0, mode);
-  }
-});
-
-test("Plan with On from Bypass sends the plan word alone, and its answer is the one compared", async () => {
+test("Plan with On from Bypass sends the plan word alone", async () => {
   const w = ready({ defaults: { ...KNOWN, model: "default", effort: "default", mode: "bypass" } });
   w.setup.flip({ plan: true });
   const { flow } = await w.submit();
   await w.answer(0, bound());
   assert.equal(w.texts()[1], "/plan on");
   await w.answer(1, took("default", "default", "plan"));
-  assert.equal(w.texts()[2], "/plan on", "the older bot left bypass");
-  await w.answer(2, took("default", "default", "plan"));
   await flow;
-  assert.equal(w.view.problem, "Update mini to combine Plan and Bypass permissions");
-  assert.equal(w.sent.length, 3);
-});
-
-test("a plan word that is not queued again keeps its own words, and a window closed while it waits says nothing", async () => {
-  const chosen = async () => {
-    const w = ready({ defaults: { ...KNOWN, model: "default", effort: "default" } });
-    w.setup.flip({ plan: true });
-    w.setup.flip({ bypass: true });
-    const { flow } = await w.submit();
-    await w.answer(0, bound());
-    await w.answer(1, took("default", "default", "plan"));
-    return { w, flow };
-  };
-  const unsent = await chosen();
-  unsent.w.refuse({ is: "ended" });
-  await unsent.w.answer(2, took("default", "default", "bypass"));
-  await unsent.flow;
-  assert.equal(unsent.w.view.problem, "Pardner is not connected. Try again in a moment.");
-  assert.deepEqual(unsent.w.steps, ["started", "failed"]);
-
-  const closed = await chosen();
-  await closed.w.answer(2, took("default", "default", "bypass"));
-  assert.equal(closed.w.texts()[3], "/plan on");
-  closed.w.setup.stop();
-  await closed.flow;
-  assert.equal(closed.w.view.problem, undefined);
-  assert.deepEqual(closed.w.steps, ["started"]);
-  assert.equal(closed.w.closed, 0);
+  assert.equal(w.view.problem, undefined);
+  assert.equal(w.sent.length, 2);
 });
 
 test("nothing chosen with the defaults known sends the bind alone", async () => {
@@ -255,13 +202,13 @@ test("a bind answer that carries the old folder but was not applied is a refusal
   assert.equal(w.sent.length, 1);
 });
 
-test("a bind answer with no applied is an older bot's, and says so", async () => {
+test("a bind answer with no applied did not take effect, and the bot's words show", async () => {
   const w = ready();
   const { flow } = await w.submit();
-  // `bound` takes a default for an `applied` of undefined.
+  // `bound` takes a default for an `applied` of undefined, so the answer is written out.
   await w.answer(0, { say: "notice", markdown: "Bound.", bind: { folder: API, state: "usable" } });
   await flow;
-  assert.equal(w.view.problem, "mini is too old to be set up from the app. Update it.");
+  assert.equal(w.view.problem, "Bound.");
   assert.equal(w.sent.length, 1);
   assert.deepEqual(w.steps, ["started", "failed"]);
 });
@@ -579,31 +526,6 @@ test("a set-up opened from Channel Settings tells no step, as no message waits f
   await flow;
   assert.deepEqual(w.steps, [], "the composer's flow is the first mention's alone");
   assert.equal(w.closed, 1, "the window closes when the run ends");
-});
-
-test("a change of the advisor alone sends its word, and Save closes on the bot's answer", async () => {
-  const w = rig({ bound: [API, "usable", true], defaults: KNOWN, mode: "change" });
-  w.setup.choose({ advisor: "opus" });
-  const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), ["/advisor opus"]);
-  await w.answer(0, took("opus", "high", "normal", "opus"));
-  await flow;
-  assert.equal(w.closed, 1);
-});
-
-test("turning the advisor off sends /advisor off, and a refusal of it stays in the window", async () => {
-  const w = rig({
-    bound: [API, "usable", true],
-    defaults: { ...KNOWN, advisor: "opus" },
-    mode: "change",
-  });
-  w.setup.choose({ advisor: undefined });
-  const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), ["/advisor off"]);
-  await w.answer(0, refusal("Not now."));
-  await flow;
-  assert.equal(w.view.problem, "Not now.");
-  assert.equal(w.closed, 0);
 });
 
 test("bypass added after a plan goes as /plan on, then /bypass on once the bot answered", async () => {

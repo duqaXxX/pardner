@@ -1018,7 +1018,6 @@ export function agentLiterals(words: AgentWords, offered: readonly string[] = []
     ...(words.goalClear === null ? [] : [words.goalClear]),
     ...(words.model === null ? [] : [words.model]),
     ...(words.effort === null ? [] : [words.effort]),
-    ...(words.advisor === null ? [] : [words.advisor]),
   ];
   const bare = [
     ...words.newSession,
@@ -1069,7 +1068,6 @@ test("the strings of an agent's AgentWords are found in the core and the chat", 
     goalClear: "goal clear",
     model: "model",
     effort: null,
-    advisor: null,
     commandPrefix: "/",
     notOffered: { rewind: null, memory: null },
     upkeep: [],

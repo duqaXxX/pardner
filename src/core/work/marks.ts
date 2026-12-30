@@ -9,7 +9,7 @@ import { chmodSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync } from 
 import { basename, dirname, join } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { ShellVariables } from "../../agent/seam.ts";
-import type { ThreadRef } from "../../chat/seam.ts";
+import { type ThreadRef, threadKey } from "../../chat/seam.ts";
 import { getLogger } from "../../log.ts";
 import { isPrivate } from "../../private-folder.ts";
 import { sibling } from "../../sibling.ts";
@@ -17,7 +17,6 @@ import { errorName } from "../../values.ts";
 import { configDirOf, DEFAULT_INSTANCE, isConfigDirName } from "../instance.ts";
 import { SOCKET_PATH_LIMIT } from "../lock.ts";
 import { resolvePath } from "../paths.ts";
-import { threadKey } from "../suggestions.ts";
 import type { FromWorker, GitProcess, ToWorker } from "./trace-events.ts";
 
 const logger = getLogger("pardner.core.work");

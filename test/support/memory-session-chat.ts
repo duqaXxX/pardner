@@ -13,10 +13,10 @@ import { SettledClock } from "./settle.ts";
 
 /**
  * What the relay chat declares (`src/chat/relay/provider.ts`, `NONE`): no capability at all, so
- * `threadOpen` and `loopCard`, which the memory chat otherwise declares, are off. Every harness on
+ * `loopCard`, which the memory chat otherwise declares, is off. Every harness on
  * the memory chat starts from it: a block turns on what it reads.
  */
-export const RELAY_SET: MemoryChatOptions = { threadOpen: false, loopCard: false };
+export const RELAY_SET: MemoryChatOptions = { loopCard: false };
 
 /** `memoryChats` with a chat that marks what `escape` and `code` write (`marking`). */
 export function markedChats(options: MemoryChatOptions = {}): ChatSetup {

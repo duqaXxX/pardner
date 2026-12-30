@@ -68,7 +68,7 @@ import {
   signedBy,
   signedDeletion,
 } from "../relay/world.ts";
-import { idList, idRecords, itemList } from "../support/records.ts";
+import { idList, idRecords, itemList, itemRecords } from "../support/records.ts";
 import { BINDING, deviceOf, getsOf, rig } from "./app-link-rig.ts";
 import { makeProof } from "./proof.ts";
 import {
@@ -128,11 +128,13 @@ test("what was read at each position is written as the ids are, and a store writ
   const more = kept(r.writes.at(-1));
   assert.deepEqual([more.itemsFrom, more.items.length], [n, 1]);
 
-  // A store an app wrote before the items: the ids, no items. The next pass writes them all, once.
+  // A store that lost its items: the ids alone. The next pass writes them all, once.
   const ids = [...first.ids, ...more.ids];
   const old = rig(s, {
     stored: {
       ids: idRecords(ids),
+      items: itemRecords([]),
+      fed: [],
       head: more.head,
       putBack: false,
       fault: false,
@@ -171,7 +173,14 @@ test("the stored state is given back: an id that differs from the relay's is a r
   const w = kept(r.writes.at(-1));
   const ids = w.ids.map((id, i) => (i === 1 ? fill(77) : id));
   const again = rig(s, {
-    stored: { ids: idRecords(ids), head: w.head, putBack: false, fault: false },
+    stored: {
+      ids: idRecords(ids),
+      items: itemRecords([]),
+      fed: [],
+      head: w.head,
+      putBack: false,
+      fault: false,
+    },
   });
   const fx = again.connect();
   assert.ok(
@@ -184,7 +193,13 @@ test("the stored state is given back: an id that differs from the relay's is a r
     person: s.alice.id,
     signing: s.bot.keys.signing,
     receiving: s.bot.keys.receiving,
-    stored: { ids: idRecords([]), putBack: false, fault: true },
+    stored: {
+      ids: idRecords([]),
+      items: itemRecords([]),
+      fed: [],
+      putBack: false,
+      fault: true,
+    },
   });
   const start = faulted.start(0);
   assert.ok(!start.some((e) => e.do === "dial"));
@@ -699,6 +714,8 @@ test("device pairing 4.2 a link that remembers no read tells the devices of a cu
   const ids = r.writes.flatMap((w) => idList(w.kept.ids));
   const stored = {
     ids: idRecords(ids),
+    items: itemRecords([]),
+    fed: [],
     head: kept(r.writes.at(-1)).head,
     putBack: false,
     fault: false,
@@ -4921,6 +4938,7 @@ function deleting(gone?: Uint8Array) {
   say(app, 23);
   const stored = gone && {
     ids: idRecords([]),
+    items: itemRecords([]),
     putBack: false,
     fault: false,
     fed: [{ channel: s.channel, device: s.bot.id, name: gone }],
@@ -5137,9 +5155,10 @@ test("deletion 3.2 the names the store gave back as fed count: what names one is
           appRig(s, {
             stored: {
               ids: idRecords([]),
+              items: itemRecords([]),
               putBack: false,
               fault: false,
-              ...(fed && { fed: [{ channel: s.channel, device: s.bot.id, name: gone }] }),
+              fed: fed ? [{ channel: s.channel, device: s.bot.id, name: gone }] : [],
             },
           }).connect(),
         )
@@ -6808,6 +6827,7 @@ test("ORDER sweep: at one rest the entries a verdict drops leave before a sweep 
     {
       stored: {
         ids: idRecords([]),
+        items: itemRecords([]),
         putBack: false,
         fault: false,
         fed: [{ channel: talked.id, device: s.bot.id, name: gone }],

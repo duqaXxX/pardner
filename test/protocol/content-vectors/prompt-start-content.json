@@ -1,7 +1,7 @@
 {
   "structure": "prompt-start-content",
-  "version": 1,
-  "source": "a new thread's settings chosen in a window before its first message (new thread settings window design, 2026-12-18), section 5. `content` is the JSON of a kind 2 prompt; `start` is what the bot takes from it: the settings the prompt's thread starts with, in the core's shape (plan with bypass is the mode `plan` with `bypass: true`), or null when the prompt carries none. The five fields are the channel's defaults' own (`defaults-content.json`): `model` 1 to 128 and `effort` 1 to 32 code points, `mode` one of normal, plan and bypass, `plan` true and only beside the mode bypass (plan with bypass, written so that a reader that does not know it shows bypass), `advisor` optional, 1 to 128 code points. They are read together. A `start` that does not read (`refused`) is never run with other settings: the bot does not run the prompt and answers `The bot did not run this prompt.`. The bot reads the key only in a prompt that opens a thread, never in one inside a thread or in a reply; a key it does not know beside it, or inside it, is skipped. Every readable `start` is written back to the same JSON by `wireDefaults`",
+  "version": 2,
+  "source": "a new thread's settings chosen in a window before its first message (new thread settings window design, 2026-12-18), section 5. `content` is the JSON of a kind 2 prompt; `start` is what the bot takes from it: the settings the prompt's thread starts with, in the core's shape (plan with bypass is the mode `plan` with `bypass: true`), or null when the prompt carries none. The five fields are the channel's defaults' own (`defaults-content.json`): `model` 1 to 128 and `effort` 1 to 32 code points, `mode` one of normal, plan and bypass, `plan` true and only beside the mode bypass (plan with bypass, written so that a reader that does not know it shows bypass), They are read together. An `advisor`, which an older app writes, is skipped as any key a reader does not know (#601). A `start` that does not read (`refused`) is never run with other settings: the bot does not run the prompt and answers `The bot did not run this prompt.`. The bot reads the key only in a prompt that opens a thread, never in one inside a thread or in a reply; a key it does not know beside it, or inside it, is skipped. Every readable `start` is written back to the same JSON by `wireDefaults`",
   "cases": [
     {
       "name": "normal",
@@ -70,7 +70,7 @@
       }
     },
     {
-      "name": "an advisor",
+      "name": "an older app's start with an advisor: the advisor is ignored",
       "content": {
         "text": "ship it",
         "start": {
@@ -83,12 +83,11 @@
       "start": {
         "model": "default",
         "effort": "default",
-        "mode": "normal",
-        "advisor": "opus"
+        "mode": "normal"
       }
     },
     {
-      "name": "plan with bypass and an advisor",
+      "name": "an older app's plan with bypass and an advisor: the advisor is ignored",
       "content": {
         "text": "ship it",
         "start": {
@@ -103,8 +102,7 @@
         "model": "default",
         "effort": "default",
         "mode": "plan",
-        "bypass": true,
-        "advisor": "opus"
+        "bypass": true
       }
     },
     {
@@ -153,24 +151,6 @@
         "model": "default",
         "effort": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
         "mode": "normal"
-      }
-    },
-    {
-      "name": "an advisor of 128 code points",
-      "content": {
-        "text": "ship it",
-        "start": {
-          "model": "default",
-          "effort": "default",
-          "mode": "normal",
-          "advisor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        }
-      },
-      "start": {
-        "model": "default",
-        "effort": "default",
-        "mode": "normal",
-        "advisor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
     {
@@ -349,21 +329,7 @@
       "refused": true
     },
     {
-      "name": "an empty advisor",
-      "content": {
-        "text": "ship it",
-        "start": {
-          "model": "default",
-          "effort": "default",
-          "mode": "normal",
-          "advisor": ""
-        }
-      },
-      "start": null,
-      "refused": true
-    },
-    {
-      "name": "an advisor that is a number",
+      "name": "an advisor of any type is ignored",
       "content": {
         "text": "ship it",
         "start": {
@@ -373,22 +339,11 @@
           "advisor": 5
         }
       },
-      "start": null,
-      "refused": true
-    },
-    {
-      "name": "an advisor that is null",
-      "content": {
-        "text": "ship it",
-        "start": {
-          "model": "default",
-          "effort": "default",
-          "mode": "normal",
-          "advisor": null
-        }
-      },
-      "start": null,
-      "refused": true
+      "start": {
+        "model": "default",
+        "effort": "default",
+        "mode": "normal"
+      }
     },
     {
       "name": "an empty model",
@@ -478,20 +433,6 @@
             "high"
           ],
           "mode": "normal"
-        }
-      },
-      "start": null,
-      "refused": true
-    },
-    {
-      "name": "an advisor of 129 code points",
-      "content": {
-        "text": "ship it",
-        "start": {
-          "model": "default",
-          "effort": "default",
-          "mode": "normal",
-          "advisor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         }
       },
       "start": null,

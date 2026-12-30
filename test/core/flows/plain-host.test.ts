@@ -24,7 +24,7 @@ async function plainWorld(t: TestContext, remote = PLAIN_REMOTE, others: CodeHos
   locatingUp(agent);
   const host = new PlainHost();
   const hosts = [...others, host];
-  const world = await MessagesWorld.make(t, { agent, hosts, diff: true, fileLimit: 10_000_000 });
+  const world = await MessagesWorld.make(t, { agent, hosts, files: true, fileLimit: 10_000_000 });
   const work = join(world.folder, "work");
   mkdirSync(work);
   world.state.bind(world.channel, work);

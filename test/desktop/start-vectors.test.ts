@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { REQUESTS } from "../../app/host-interface.ts";
 
-const FIELDS = ["model", "effort", "mode", "plan", "advisor"];
+const FIELDS = ["model", "effort", "mode", "plan"];
 const vectors = JSON.parse(
   readFileSync(
     new URL("../protocol/content-vectors/prompt-start-content.json", import.meta.url),
@@ -28,6 +28,6 @@ test("the app's start check gives the verdict of every vector the bot reads or r
     const app = REQUESTS["start:send"].arg.is({ choice: content.start });
     if (app !== (start !== null)) differ.push(`${name}: app ${app ? "accepts" : "refuses"}`);
   }
-  assert.ok(judged > 30, "the vectors were read");
+  assert.ok(judged > 25, "the vectors were read");
   assert.deepEqual(differ, []);
 });

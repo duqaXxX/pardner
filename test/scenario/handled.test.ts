@@ -63,7 +63,7 @@ test("a reply is opened for the owner's message its turn answers, a `!command` i
 
 test("a turn keeps the message its reply is for, so a reply opened again has it; a `!command` turn has its own", () => {
   const sink = {} as never;
-  assert.equal(new Turn("p", sink, null, null, "m-1").replyFor, "m-1");
-  assert.equal(new Turn("!ls", sink, "ls", null, null, "m-2").replyFor, "m-2");
+  assert.equal(new Turn("p", sink, null, "m-1").replyFor, "m-1");
+  assert.equal(new Turn("!ls", sink, "ls", null, "m-2").replyFor, "m-2");
   assert.equal(new Turn("p", sink).replyFor, null);
 });

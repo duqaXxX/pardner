@@ -23,7 +23,6 @@ import {
   type IssueFilter,
   isGithub,
   issueCount,
-  issueFilters,
   issueLine,
   issuePills,
   type ListHost,
@@ -82,20 +81,21 @@ const FILTERS: Readonly<Record<IssueFilter, string>> = {
   closed: "Closed",
 };
 
-/** The choice of which issues are listed, among `filters`. */
+/** The choice of which issues are listed. */
 export function IssueFilters({
-  filters,
   value,
   onChange,
 }: {
-  filters: readonly IssueFilter[];
   value: IssueFilter;
   onChange(filter: IssueFilter): void;
 }) {
   return (
     <Selector
       label="Issues listed"
-      options={filters.map((value) => ({ value, title: FILTERS[value] }))}
+      options={(Object.keys(FILTERS) as IssueFilter[]).map((value) => ({
+        value,
+        title: FILTERS[value],
+      }))}
       value={value}
       onChange={onChange}
     />
@@ -128,7 +128,6 @@ type TabRowsProps = GithubOpeners & {
   list: GithubList;
   place: PanelPlace;
   tab: GithubTab;
-  /** One `list` offers (`issueFilters`). */
   filter: IssueFilter;
   /** The line over the rows: the wait for the bot, the update line or what the last request came to. */
   status: string | undefined;
@@ -276,7 +275,7 @@ export function TabRows({
 export function Listed({
   tab: chosenTab,
   onTab,
-  filter: chosen,
+  filter,
   onFilter,
   onNewIssue,
   ...rows
@@ -293,9 +292,6 @@ export function Listed({
   const offered = offeredBy(host);
   // The tab held may be one this repository does not offer: another one of the folder was picked, or the bot is another now.
   const tab = offeredOr(offered, chosenTab);
-  const filters = issueFilters(list);
-  // A bot that is older now offers no `closed`.
-  const filter = offeredOr(filters, chosen);
   return (
     <>
       <Tabs
@@ -312,7 +308,7 @@ export function Listed({
       <p className="pd-github-hint">{ticks.off ? HINT_FILES_OPEN : HINT}</p>
       {tab === "issues" && (
         <div className="pd-github-new">
-          <IssueFilters filters={filters} value={filter} onChange={onFilter} />
+          <IssueFilters value={filter} onChange={onFilter} />
           <Button disabled={onNewIssue === undefined} onClick={onNewIssue}>
             New issue
           </Button>

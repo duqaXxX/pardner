@@ -38,7 +38,7 @@ import {
   REMOVED,
   threadPlace,
 } from "./rig.ts";
-import { where, withLabelled, withNames, withProfile, withSettings } from "./world.ts";
+import { where, withProfile, withSettings } from "./world.ts";
 
 const MODELS = [
   { value: "default", name: "Default (recommended)", effort: ["low", "high"] },
@@ -198,7 +198,6 @@ test("a value already in force sends nothing", () => {
   const w = world({ model: "opus", effort: "low", mode: "plan", bypass: false });
   assert.equal(chooseModel(w, "opus"), undefined);
   assert.equal(chooseEffort(w, "low"), undefined);
-  assert.equal(chooseSwitch(w, "bypass", true), undefined, "the gate, on a bot with no `runs`");
 });
 
 // The four states of a thread, as a bot that names the mode in force reports them.
@@ -281,59 +280,15 @@ test("from any state of a thread to any other: Mode first into plan, Bypass firs
   }
 });
 
-test("while a thread plans on a bot that names no mode in force, Bypass On is off and says to update the bot, and Off can be pressed", () => {
-  const old = (mode: string, bypass: boolean) =>
-    world({ model: "default", effort: "default", mode, bypass });
-  for (const bypass of [false, true]) {
-    const w = old("plan", bypass);
-    assert.equal(chooseSwitch(w, "bypass", true), undefined, "no word goes");
-    assert.equal(text(chooseSwitch(w, "bypass", false)), "/bypass off");
-    assert.equal(text(chooseSwitch(w, "plan", false)), "/plan off", "Mode stays on");
-    const view = settingsView(w);
-    assert.equal(view.bypass.off, undefined, "the control is on");
-    assert.deepEqual(
-      view.bypass.options.map((option) => [option.value, option.off]),
-      [
-        ["off", undefined],
-        ["on", "Update mini to combine Plan and Bypass permissions"],
-      ],
-    );
-    assert.equal(view.bypass.note, "Update mini to combine Plan and Bypass permissions");
-    assert.equal(view.bypass.value, bypass ? "on" : "off");
-    assert.equal(view.mode.off, undefined);
-  }
-  for (const [mode, bypass] of [
-    ["normal", false],
-    ["bypass", true],
-  ] as const)
-    assert.equal(onOff(old(mode, bypass)), undefined, `not planning: ${mode}`);
-  for (const state of ["P", "PB"] as const)
-    assert.equal(onOff(inState(state)), undefined, `a bot that says runs: ${state}`);
-  assert.equal(onOff(world()), undefined, "nothing reported: not known to plan");
-});
-
-/** Why the On of Bypass cannot be pressed, none when it can. */
-function onOff(w: ReturnType<typeof where>) {
-  const { bypass } = settingsView(w);
-  return bypass.off ?? bypass.options.find((option) => option.value === "on")?.off;
-}
-
-test("the gate names the bot as the person knows it, a pairing label in quotes", () => {
-  const settings = { model: "default", effort: "default", mode: "plan", bypass: false };
-  const named = where(
-    withNames(withSettings(conversation(), settings), [[MINI, "Stu\u202Edio"]]),
-    threadPlace(MINE),
-  );
-  assert.equal(onOff(named), "Update Stu[U+202E]dio to combine Plan and Bypass permissions");
-  const list = withLabelled(devices(), 0x7a, "zeta");
-  const labelled = {
-    ...list,
-    rows: list.rows
-      .filter((row) => row.id !== id(MINI))
-      .map((row) => (row.label === "zeta" ? { ...row, id: id(MINI) } : row)),
-  };
-  const byLabel = where(withSettings(conversation(), settings), threadPlace(MINE), labelled);
-  assert.equal(onOff(byLabel), "Update \u201czeta\u201d to combine Plan and Bypass permissions");
+test("while a thread plans, Bypass On can be pressed whether or not the bot's settings name the mode in force", () => {
+  const w = world({ model: "default", effort: "default", mode: "plan", bypass: false });
+  assert.equal(text(chooseSwitch(w, "bypass", true)), "/bypass on");
+  const view = settingsView(w);
+  assert.equal(view.bypass.off, undefined);
+  assert.deepEqual(view.bypass.options, [
+    { value: "off", name: "Off" },
+    { value: "on", name: "On" },
+  ]);
 });
 
 test("the two switches show what the bot reported, with the help line of the pair and the note under Plan", () => {
@@ -448,7 +403,6 @@ test("a composer that cannot command has the whole popover off, with no reason",
   assert.equal(removed.off, "");
   assert.equal(removed.mode.off, "");
   assert.equal(removed.bypass.off, "");
-  assert.equal(removed.bypass.note, undefined);
 });
 
 test("a model's name is the bot's text: a direction override is a number, a stack of marks is counted", () => {

@@ -303,20 +303,20 @@ test("an agent's task is its head and its calls stand on lines of their own unde
   await draw(page, [
     call("Agent(look)", {
       agent: "Run ls",
+      agentType: "Explore",
       details: "Bash: ls -la\nRead: a.txt",
       task: true,
       calls: 2,
     }),
   ]);
-  assert.deepEqual(await texts(page, ".pd-call-verb"), ["Asked an agent"]);
-  assert.deepEqual(await texts(page, ".pd-call-words"), ["Run ls"]);
-  assert.deepEqual(await texts(page, ".pd-call-count"), ["2 calls"]);
+  assert.deepEqual(await texts(page, ".pd-call-verb"), ["Explore"]);
+  assert.deepEqual(await texts(page, ".pd-call-subject"), ["Run ls"]);
   assert.deepEqual(await texts(page, ".pd-call-text"), ["Bash: ls -la\nRead: a.txt"]);
   assert.ok((await rect(page, ".pd-call-text")).top >= (await rect(page, ".pd-call-head")).bottom);
   assert.ok((await rect(page, ".pd-call-text")).height >= 32, "two lines");
 });
 
-test("a newer bot's agent head is type(task), its model and its effort, and counts no calls", async () => {
+test("an agent's head is type(task), its model and its effort, and counts no calls", async () => {
   await draw(page, [
     call("Agent(look)", {
       agent: "Fix the fold",
@@ -334,7 +334,6 @@ test("a newer bot's agent head is type(task), its model and its effort, and coun
     "Agent(Fix the fold)",
   ]);
   assert.deepEqual(await texts(page, ".pd-call-words"), ["\u00b7 Sonnet 5.5 \u00b7 high"]);
-  assert.equal(await count(page, ".pd-call-count"), 0, "its end line says the calls");
 });
 
 test("a failed call has a red triangle and its output, a stopped one a square, any other the call's mark", async () => {
@@ -363,7 +362,11 @@ test("a failed call has a red triangle and its output, a stopped one a square, a
 function closedCommand(status: string, seconds?: number) {
   const s = new Session();
   const at = 1_700_000_000_000 + (s.position + 1) * 1000;
-  const fields = { task: true, ...(seconds !== undefined && { startedAt: at - seconds * 1000 }) };
+  const fields = {
+    task: true,
+    background: true,
+    ...(seconds !== undefined && { startedAt: at - seconds * 1000 }),
+  };
   const ref = s.line("Run: sleep", { ...fields, status: "in_progress" });
   s.edit(ref, "Run: sleep", { ...fields, status });
   return { is: "line", line: s.firstLine, state: lineState(s.thread, s.firstLine) };
@@ -416,17 +419,16 @@ test("a running call's time counts on, alone, in digits of one width", async () 
 
 test("a line in the background has an icon after its time, whose words are its tooltip and its name", async () => {
   const runs = "Running in background";
+  const marked = { task: true, details: runs, background: true, status: "in_progress" };
   const running = {
-    ...call("Bash: sleep 300", { task: true, details: runs, status: "in_progress" }),
+    ...call("Bash: sleep 300", marked),
     state: { is: "running", since: Date.now() - 12_000 },
   };
   const agent = call("Agent(look)", {
-    task: true,
+    ...marked,
     agent: "Fix the fold",
     agentType: "implementer",
     model: "Sonnet 5.5",
-    details: runs,
-    status: "in_progress",
   });
   await draw(page, [running, agent, closedCommand("complete", 5), call("Bash")], { width: 600 });
   const icons = ".pd-call-background";
@@ -449,9 +451,7 @@ test("a line in the background has an icon after its time, whose words are its t
   assert.ok(!(await page.eval<string>("document.body.textContent")).includes("background"));
   // A row whose rest is a button, and that rest holds the icon alone, takes its name from the icon.
   const launched = call("Read: /srv/a.txt", {
-    task: true,
-    details: runs,
-    status: "in_progress",
+    ...marked,
     path: "/srv/a.txt",
     detail: { input: "x" },
   });
@@ -501,8 +501,7 @@ test("a row that opens is drawn at the size of one that does not, its chevron af
     Array.from({ length: 4 }, () => "12.5px 16px"),
   );
   // From the end of what the row says, the last of its parts.
-  const said =
-    ".pd-call-title, .pd-call-words, .pd-call-state, .pd-call-count, .pd-call-background";
+  const said = ".pd-call-title, .pd-call-words, .pd-call-state, .pd-call-background";
   const gaps = await all<number>(
     page,
     ".pd-call-chevron",

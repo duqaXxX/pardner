@@ -143,17 +143,9 @@ test("Starts names plan with bypass after it as one mode", () => {
   );
 });
 
-test("Starts names the advisor only while one is set, by the bot's name for it or by its value", () => {
+test("an older bot's advisor is not said in what new threads start with", () => {
   assert.equal(
     first(bind(MINI, A), started(MINI, "opus", "high", "normal", "opus")).starts,
-    "Opus 5.5 · advisor Opus 5.5 · effort high",
-  );
-  assert.equal(
-    first(bind(MINI, A), started(MINI, "opus", "high", "normal", "retired-advisor")).starts,
-    "Opus 5.5 · advisor retired-advisor · effort high",
-  );
-  assert.equal(
-    first(bind(MINI, A), started(MINI, "opus", "high", "normal")).starts,
     "Opus 5.5 · effort high",
   );
 });
@@ -367,11 +359,11 @@ test("a set-up is offered but off while the channel takes none", () => {
 const facts = (...steps: Step[]) => channelFacts(reading(...steps), CHANNEL_ID);
 
 test("the header says the folder and what new threads start with, the whole folder in the tooltip", () => {
-  assert.deepEqual(facts(bind(MINI, A), started(MINI, "opus", "high", "normal", "opus")), {
-    text: "api · New threads: Opus 5.5 · advisor Opus 5.5 · effort high",
-    title: `mini: ${A} · Opus 5.5 · advisor Opus 5.5 · effort high`,
+  assert.deepEqual(facts(bind(MINI, A), started(MINI, "opus", "high", "normal")), {
+    text: "api · New threads: Opus 5.5 · effort high",
+    title: `mini: ${A} · Opus 5.5 · effort high`,
     lead: "api · New threads:",
-    values: ["Opus 5.5", "advisor Opus 5.5", "effort high"],
+    values: ["Opus 5.5", "effort high"],
   });
   assert.equal(facts(bind(MINI, A))?.text, "api · New threads: not known yet");
   assert.deepEqual(facts(bind(MINI, A))?.values, [], "nothing to draw as a value");

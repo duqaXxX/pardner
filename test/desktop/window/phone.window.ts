@@ -337,6 +337,38 @@ test("a reply in a thread is sent from its composer, and Stop sends the word", a
   await clean();
 });
 
+test("a word typed in a thread shows its answer in a card above the composer, and sends nothing to the channel", async () => {
+  await launchedThread({ served: ["files"] });
+  await until("main:not([inert]) .pd-composer-field [contenteditable]");
+  await tap(".pd-composer-field [contenteditable]");
+  await page.type("/status");
+  await tap(".pd-send");
+  await until("main:not([inert]) .pd-composer-answer");
+  await answerExchange(page, 0, {
+    name: AGENT_NAME,
+    position: 1000,
+    text: "**bound** to the folder",
+  });
+  await until("main:not([inert]) .pd-composer-answer strong");
+  assert.equal((await calls(page, "sendDraft")).length, 0, "no message of the channel");
+  const [sent] = await requested(1);
+  assert.deepEqual(
+    [sent?.channel, sent?.text, sent?.panel, sent?.about?.channel],
+    [PANELS, "/status", "word", GENERAL],
+  );
+  const inside = await page.eval<boolean>(
+    `(() => {
+      const box = (selector) => document.querySelector("main:not([inert]) " + selector).getBoundingClientRect();
+      const card = box(".pd-composer-answer"), composer = box(".pd-composer-card");
+      return card.top >= 0 && card.bottom <= composer.top + 1 && composer.bottom <= innerHeight + 1;
+    })()`,
+  );
+  assert.equal(inside, true, "the card stands above the composer, both on the screen");
+  await tap('.pd-composer-answer [aria-label="Close answer"]');
+  await gone(".pd-composer-answer");
+  await clean();
+});
+
 test("a thread folds its finished steps into a line, which a tap opens, and a step opens in place", async () => {
   await open();
   await tap(".phone-tile");
@@ -1971,7 +2003,7 @@ async function toStart(fixtures: Fixtures = {}): Promise<void> {
 test("a new thread's settings are a sheet over its message, and Send leaves it", async () => {
   await toStart();
   const text = await shown();
-  for (const word of ["Send to atlas", "Send with", "Model", "Effort", "Advisor", "Mode"])
+  for (const word of ["Send to atlas", "Send with", "Model", "Effort", "Mode"])
     assert.ok(text.includes(word), `${word} in ${text}`);
   assert.ok(text.includes("The channel's defaults stay."), text);
   // The message stays in sight under the sheet, which stands on the lower edge.
@@ -1987,7 +2019,7 @@ test("a new thread's settings are a sheet over its message, and Send leaves it",
     assert.ok(height >= 40, `${selector}: ${height}`);
   }
   assert.equal(await page.style(".phone-start select", "font-size"), "16px");
-  // Plan is picked, and Send sends the five values.
+  // Plan is picked, and Send sends the four values.
   await tap('.pd-setup-modes input[value="plan"]');
   await tap('.pd-form-actions button[type="button"]:last-child');
   const [start] = await asked<{ choice: Record<string, unknown> }>("sendStart");

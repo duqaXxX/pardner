@@ -33,7 +33,7 @@ test("a Stop hook gives the effort the session runs at, its scheduled jobs, then
 test("a Stop hook lists the jobs the session has scheduled, whole", () => {
   assert.deepEqual(stopHookEvents(STOP_WITH_JOB)[1], {
     type: "scheduled_jobs",
-    jobs: [{ schedule: "*/1 * * * *", recurring: true, prompt: "check the build" }],
+    jobs: [{ id: "a1b2c3d4", schedule: "*/1 * * * *", recurring: true, prompt: "check the build" }],
   });
 });
 
@@ -54,7 +54,7 @@ test("a Stop hook that lists no jobs, or a job it cannot read, keeps what the se
     ...STOP_WITH_JOB,
     session_crons: [
       { id: "a", schedule: "0 9 * * *", recurring: false, prompt: "once" },
-      // The id is not read: a job without one is a job.
+      // The id says which job is new on a later list.
       { schedule: "0 9 * * *", recurring: true, prompt: "no id" },
       { id: "b", schedule: 7, recurring: true, prompt: "no schedule" },
       "x",
@@ -62,10 +62,7 @@ test("a Stop hook that lists no jobs, or a job it cannot read, keeps what the se
   });
   assert.deepEqual(listed[1], {
     type: "scheduled_jobs",
-    jobs: [
-      { schedule: "0 9 * * *", recurring: false, prompt: "once" },
-      { schedule: "0 9 * * *", recurring: true, prompt: "no id" },
-    ],
+    jobs: [{ id: "a", schedule: "0 9 * * *", recurring: false, prompt: "once" }],
   });
 });
 

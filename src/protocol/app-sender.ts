@@ -21,7 +21,7 @@ import {
   KIND_PROFILE,
 } from "./kinds.ts";
 import type { Effect, Link } from "./link.ts";
-import { botOnly, decodeMessage, messageChecker } from "./messages.ts";
+import { botOnly, decodeMessage, messageChecker, refusedAsOwn } from "./messages.ts";
 import {
   build,
   chainedTo,
@@ -362,7 +362,7 @@ export class Sender {
         r.channel(channel)?.space ||
         held.kind === KIND_PROFILE ||
         isNameKind(held.kind) ||
-        (!verdict.ok && ["kind", "class", "to", "re"].includes(verdict.rule))
+        refusedAsOwn(verdict)
       )
         this.#outbox.drop(channel, [held]);
       else this.#fault(channel);

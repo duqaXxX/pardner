@@ -25,6 +25,7 @@ import {
   TWO,
   TWO_ID,
 } from "../requests/deck.ts";
+import { COMMAND } from "../requests/rig.ts";
 import { task } from "../rows/session.ts";
 import { contrast, LEAST_CONTRAST, readChip, THEMES } from "../window/chip-colours.ts";
 import { computed } from "../window/components.ts";
@@ -793,7 +794,12 @@ for (const [what, toolName] of [
 ] as const)
   test(`at this width the command of ${what} has a whole line under what the row leaves out`, async () => {
     await paired(
-      waiting({ type: "permission", toolName, input: { command: WIDE_COMMAND, ...FIELDS } }),
+      waiting({
+        type: "permission",
+        toolName,
+        input: { command: WIDE_COMMAND, ...FIELDS },
+        subject: COMMAND,
+      }),
     );
     const [notice, subject, detail] = await page.eval<
       { y: number; bottom: number; width: number; cut: boolean }[]

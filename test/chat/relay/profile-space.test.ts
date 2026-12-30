@@ -6,7 +6,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
-import { encodeProfile } from "../../../src/protocol/profile.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, hex, rig, settled } from "./relay-rig.ts";
 
@@ -119,42 +118,6 @@ test(
       b.connection.start();
       await b.until(async () => (await profilesBy(r)).length === 2);
       assert.equal(b.store.saved.faults.size, 0);
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test(
-  "personal space, review K2: a built profile left in a conversation channel by the version before is dropped for its class, and the space's profile still goes",
-  DARWIN,
-  async () => {
-    const r = await rig({ bare: true });
-    // Run 1 stands for the version before the change: no space made, a profile built for a conversation channel and never answered.
-    let b = botOn(r, {
-      submit: (real) => async (k, s, g) => (k === 2 || k === 4 ? undefined : real(k, s, g)),
-    });
-    try {
-      b.connection.start();
-      await b.rested();
-      await b.outbox.queue(r.channel, {
-        kind: KIND_PROFILE,
-        name: new Uint8Array(16).fill(7),
-        content: encodeProfile({ name: "old" }),
-      });
-      await b.until(() => b.queued().some((i) => i.kind === KIND_PROFILE && i.built));
-      await b.stop();
-      b = botOn(r, { profile: { name: "mini" } });
-      b.connection.start();
-      await b.until(async () => {
-        const space = b.connection.reading.space();
-        return (
-          space !== undefined && (await profilesBy(r)).some((m) => hex(m.channel) === hex(space))
-        );
-      });
-      assert.equal(b.outbox.profileDropped, false, "a class refusal is not a dropped profile");
-      assert.deepEqual(b.queued(), [], "the stale profile left the outbox");
     } finally {
       await b.stop();
       await r.stop();

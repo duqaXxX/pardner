@@ -28,7 +28,6 @@ The functions of this page:
 - [The bot's profile carries the version it runs and, for a pack from a checkout, the commit: `version` and `build`, each left out when the codec refuses it](#the-bots-profile-carries-the-version-it-runs-and-for-a-pack-from-a-checkout-the-commit-version-and-build-each-left-out-when-the-codec-refuses-it)
 - [The bot serves the `updates` panel: a read of the version it runs, the newest its last check found, the phase of an update and why it cannot install, answered with no npm and no `about`](#the-bot-serves-the-updates-panel-a-read-of-the-version-it-runs-the-newest-its-last-check-found-the-phase-of-an-update-and-why-it-cannot-install-answered-with-no-npm-and-no-about)
 - [The bot installs the update an app asks for: the word `update` carries `expect`, the newer version shown, and installs only that one; nothing else names a version](#the-bot-installs-the-update-an-app-asks-for-the-word-update-carries-expect-the-newer-version-shown-and-installs-only-that-one-nothing-else-names-a-version)
-- [The agent keeps a session's tag: `AgentBackend.tagSession` sets it or clears it, and Claude Code writes it into the session's transcript](#the-agent-keeps-a-sessions-tag-agentbackendtagsession-sets-it-or-clears-it-and-claude-code-writes-it-into-the-sessions-transcript)
 
 ## The bot reads its models and its account at its start, before any thread connects, and tells the profile
 
@@ -49,7 +48,7 @@ The functions of this page:
 - Test suite: `test/core/flows/lists-bind-field.test.ts`, `test/chat/relay/replies-out.test.ts`
 - Probe: n/a: the relay chat
 - Rests on:
-- By hand: `true` on the answer of a bind that took effect (a pick of the folder already bound included) while the store still holds its folder, `false` on every reply that only carries the stored folder (a refusal, a bind held back while a thread works). The app reads it: the setup window's flow goes on only on `true` with a usable folder, and the answer to its own hidden `/bind` is drawn in no row only when `applied` is `true` and the state is `usable`; a refusal, `applied: false`, an unusable folder, or an answer with no `applied` (an older bot) is drawn as a refused word, and its folder is still read
+- By hand: `true` on the answer of a bind that took effect (a pick of the folder already bound included) while the store still holds its folder, `false` on every reply that only carries the stored folder (a refusal, a bind held back while a thread works). The app reads it: the setup window's flow goes on only on `true` with a usable folder, and the answer to its own hidden `/bind` is drawn in no row only when `applied` is `true` and the state is `usable`; a refusal, `applied: false`, an unusable folder, or an answer with no `applied` is drawn as a refused word, and its folder is still read
 
 ## Configuration: `.env` private, every missing variable named
 
@@ -197,10 +196,3 @@ The functions of this page:
 - Probe: n/a: the relay chat
 - Rests on:
 - By hand: Not run by hand yet: the app's About pane shows it, to try after the merge
-
-## The agent keeps a session's tag: `AgentBackend.tagSession` sets it or clears it, and Claude Code writes it into the session's transcript
-
-- Test suite: `test/agent/claude/backend.test.ts`, `test/agent/claude/capabilities.test.ts`, `test/conformance/agent.ts`, `test/probe/probe.test.ts`
-- Probe: P31
-- Rests on: `tagSession`
-- By hand: Tag a session with `/tag` from its thread, then read the last `tag` entry of its transcript (the terminal's `/resume` picker prints it as `#name` but leaves out sessions started through the SDK); not run yet

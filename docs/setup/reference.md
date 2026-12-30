@@ -29,9 +29,8 @@ Detail that the install sequence links to, kept out of its way.
 ```
 
 `state.json` belongs to the agent and the chat named in it, since a session id and a thread's name
-mean nothing to another. A file of version 1 or 2, or one with no version, was written by an older version
-before the relay chat: pardner does not start and the message says to move the file aside. It never
-converts, deletes or rewrites such a file. If
+mean nothing to another. With a file of another version pardner does not start, the message says
+that the version is unknown, and the file is never converted, deleted or rewritten. If
 the chat or the agent running is not the one the file names, pardner does not start and the
 message names both pairs. When the chat changed, move the file aside and bind the channels again;
 when only the agent changed, choose the agent the file names, or move the file aside.
@@ -47,7 +46,7 @@ line with its ids and the reason. The rules are in
 
 #### `state.json`
 
-the names of the agent and the chat that wrote it; for each channel, its directory and, once you set them with `/model`, `/effort`, `/bypass-permissions` or `/plan` at its top, the `defaults` a new thread starts with (`model`, `effort` and `mode`: `normal`, `plan` or `bypass`; `bypass: true` beside `plan` when bypass follows the plan's approval; and `advisor`, written only while one is set and typed with `/advisor` at the channel's top); for each of its threads, the folder it was opened in, its Claude Code session id, its bypass choice, the `/effort` level, its advisor (only while one is set), the status of its root message, the ids and kinds of the replies and requests a crash repair needs, and the text the root message had before pardner replaced it with the session's title (`root_prompt`, the only message content in the file), and for a thread `/fork` opened, the session it copies and when (`fork_of`; for a copy made with no prompt, `ran` and `named` while false: whether a turn has started in it and whether its first message has named it), and for a rewind no message has followed yet, the prompt it cut at and the agent's token for it (`pending_cut`: two ids), and the terminals you chose **Send here** for (`terminals_allowed`: one id of a process and its start time each, replaced at the next answer, cleared when the thread's session id changes), and whether the thread's title was given to the app as a value of its own (`title_published`: a flag, never the title), what its sessions did on git and on the code host (`register`: folders, `origin`'s host and path, hashes, branch names, the numbers and states of pull requests and issues, and times; never a title, a commit's subject or a command), and, until its first session id is stored, the settings you chose for it with its first message (`start`, written like a channel's `defaults` and removed once the thread has a session), and, for work a restart cut and the next start takes up, `restart` (the background work by kind, the ids of the cut messages and of the devices that wrote, and whether it was in plan mode: no text); at the top of the file, `update_notice` and `restart_notice`. The fields one by one and how they are written are in [State and the single-instance lock](../architecture/configuration-and-state.md#state-and-the-single-instance-lock)
+the names of the agent and the chat that wrote it; for each channel, its directory and, once you set them with `/model`, `/effort`, `/bypass-permissions` or `/plan` at its top, the `defaults` a new thread starts with (`model`, `effort` and `mode`: `normal`, `plan` or `bypass`; `bypass: true` beside `plan` when bypass follows the plan's approval); for each of its threads, the folder it was opened in, its Claude Code session id, its bypass choice, the `/effort` level, the status of its root message, the ids and kinds of the replies and requests a crash repair needs, and the text the root message had before pardner replaced it with the session's title (`root_prompt`, the only message content in the file), and the terminals you chose **Send here** for (`terminals_allowed`: one id of a process and its start time each, replaced at the next answer, cleared when the thread's session id changes), what its sessions did on git and on the code host (`register`: folders, `origin`'s host and path, hashes, branch names, the numbers and states of pull requests and issues, and times; never a title, a commit's subject or a command), and, until its first session id is stored, the settings you chose for it with its first message (`start`, written like a channel's `defaults` and removed once the thread has a session), and, for work a restart cut and the next start takes up, `restart` (the background work by kind, the ids of the cut messages and of the devices that wrote, and whether it was in plan mode: no text); at the top of the file, `update_notice` and `restart_notice`. The fields one by one and how they are written are in [State and the single-instance lock](../architecture/configuration-and-state.md#state-and-the-single-instance-lock)
 ### Restarts and shutdown
 
 On `SIGTERM` pardner stops starting turns and lets everything already running finish: the
@@ -58,7 +57,7 @@ the same request. Under that sentence the refusal lists each thread the restart 
 with a link to it and what holds it there (a turn, an approval or a question waiting for you,
 background tasks), so you know where to answer or send `/stop`; `/status` typed in a channel
 lists that channel's threads the same way and counts those of other channels without naming
-them, since its answer is a post every member of the channel reads. An approval or a question Claude asks meanwhile stays open and can be answered, so
+them. An approval or a question Claude asks meanwhile stays open and can be answered, so
 a session that restarts the daemon can still finish its turn. The daemon's `/words` keep working:
 `/stop` ends a long turn so the restart goes on. `/pardner restart` with work running asks
 first whether to cut it, to wait for it or not to restart, and typed while a restart already waits
@@ -131,7 +130,7 @@ uses.
 
 A worktree is covered by its main checkout while git registers it there: after moving a
 worktree's folder by hand, run `git worktree repair` in it. The turn-end message and `/status` show the
-branch and the uncommitted lines, and `/diff` lists the changed files and their diffs, only where git may run: in
+branch and the uncommitted lines only where git may run: in
 a repository you trusted in Claude Code. A trusted folder does not stand for a repository inside
 it. A bound folder that is not a repository itself and holds one a level or two below it shows
 them for that repository once you open `claude` in it and accept the trust dialog. Without that
@@ -140,8 +139,7 @@ trust the turn-end message says `git: not trusted` in place of the branch and th
 in the thread for it. This also covers a folder that becomes a repository mid-session (after `git init`) when
 Claude Code trusted it only through a parent folder: a folder trusted at its own path becomes a trusted
 repository and shows its branch at once. Once you open `claude` in the folder and accept the trust dialog,
-the next turn-end message shows the branch again with no restart. Without the trust `/diff` is refused
-there, and the app's Files panel reads that repository from disk, the files its `.gitignore` names included.
+the next turn-end message shows the branch again with no restart. Without the trust the app's Files panel reads that repository from disk, the files its `.gitignore` names included.
 
 The answer to `/bind`, and `/status` inside a thread, name the repositories one or two levels
 below the folder that have no trust of their own yet, at most ten, each with the line to run in

@@ -124,7 +124,7 @@ export interface LineFields {
   readonly startedAt?: number;
   /** The task an agent was given, on that agent's line and on its reply. */
   readonly agent?: string;
-  /** The type of the agent whose line it is: only a newer bot writes it, on every agent's line. */
+  /** The type of the agent whose line it is: on every agent's line, and on no other. */
   readonly agentType?: string;
   /** The display name of the model that agent ran on, and the effort its call asked for. */
   readonly model?: string;
@@ -141,9 +141,9 @@ export interface LineFields {
   readonly denied?: true;
   /** A step of the daemon's own (a task's end, a message between agents, a resume): its title is a whole sentence. */
   readonly step?: true;
-  /** The line runs or ran in the background. An older bot writes none: `backgroundWords` then reads the rest of the line. */
+  /** The line runs or ran in the background. */
   readonly background?: true;
-  /** What the row shows when opened; only a newer bot writes it. */
+  /** What the row shows when opened. */
   readonly detail?: LineDetail;
   /** The run of the agent whose launch this line is, opaque: what its view asks the bot's `agent` panel about. */
   readonly run?: string;
@@ -259,40 +259,30 @@ const CONTROL_WORDS: ReadonlySet<string> = new Set([
   "/plan off",
 ]);
 /** The words the app's controls send with one value. */
-const VALUE_WORDS: ReadonlySet<string> = new Set(["/model", "/effort", "/advisor"]);
+const VALUE_WORDS: ReadonlySet<string> = new Set(["/model", "/effort"]);
 const BIND_PREFIX = "/bind ";
-
-/** The word an earlier release sent to ask the bot what a channel's new threads start with: `/model` alone, at the top of a channel; history still holds it, so it stays a control there. In a thread a bare `/model` is the agent's own. */
-export const ASKS_DEFAULTS = "/model";
 
 /** Whether `text` is `/bind` with a path that is not all blanks: the path is everything after the first space, blanks inside it included. */
 export const isBind = (text: string) =>
   text.startsWith(BIND_PREFIX) && !/^\p{White_Space}*$/u.test(text.slice(BIND_PREFIX.length));
 
-/** Whether `text` is a control word: one of the fixed words, `/bind` with a path, or `/model`, `/effort` or `/advisor` with one value. */
+/** Whether `text` is a control word: one of the fixed words, `/bind` with a path, or one of the words with one value. */
 export function isControlWord(text: string): boolean {
   if (CONTROL_WORDS.has(text) || isBind(text)) return true;
   const parts = text.split(" ");
   return parts.length === 2 && VALUE_WORDS.has(parts[0] ?? "") && parts[1] !== "";
 }
 
-/** Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is a control word. `inThread` is whether its header names a thread. */
-export function holdsControl(
-  fields: Record<string, unknown> | undefined,
-  inThread: boolean,
-): boolean {
+/** Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is a control word. */
+export function holdsControl(fields: Record<string, unknown> | undefined): boolean {
   const text = fields?.text;
-  return (
-    fields?.control === true &&
-    typeof text === "string" &&
-    (isControlWord(text) || (text === ASKS_DEFAULTS && !inThread))
-  );
+  return fields?.control === true && typeof text === "string" && isControlWord(text);
 }
 
 /** Whether the bot's answer to this word is hidden whatever it says: `/stop`'s effect is seen elsewhere. A word that changes a value has its confirmation read and not drawn, and its refusal drawn. */
 export const hidesAnswer = (text: string): boolean => text === "/stop";
 
-/** Whether the word changes the model, the effort, the advisor or the mode of a thread or of a channel's new threads: `/stop` and `/bind` do not. */
+/** Whether the word changes the model, the effort or the mode of a thread or of a channel's new threads: `/stop` and `/bind` do not. */
 export const changesSettings = (text: string): boolean => text !== "/stop" && !isBind(text);
 
 /** A file of an opened body, without the key that opens its blob. */
@@ -355,7 +345,7 @@ export type Body =
 export interface Bind {
   readonly folder: string;
   readonly state: BindState;
-  /** Whether the bind took effect (true), or the reply only carries the stored folder (false); absent from a bot older than the field. */
+  /** Whether the bind took effect (true), or the reply only carries the stored folder (false). */
   readonly applied?: boolean;
 }
 
@@ -364,7 +354,7 @@ function readBind(value: unknown): Bind | undefined {
   if (!isRecord(value) || typeof value.folder !== "string") return undefined;
   const state = BIND_STATES.find((known) => known === value.state);
   if (!state) return undefined;
-  // Only a JSON boolean is `applied`: any other value is skipped alone, and the bind reads as an older bot's.
+  // Only a JSON boolean is `applied`: any other value is skipped alone.
   return {
     folder: value.folder,
     state,
@@ -450,7 +440,7 @@ export interface Message {
   readonly bind?: Bind;
   /** A kind 8 whose content reads as a channel's state; absent for any other message and for a state the codec refuses. */
   readonly channelState?: ChannelState;
-  /** A kind 1 whose `say` is `turn-end` (or `footer`, an earlier bot's word for it), `title`, `run` or `next`: what the session's bot says around its turn. It is still a `text` body, drawn so when it comes from anyone but the session's bot. */
+  /** A kind 1 whose `say` is `turn-end`, `title`, `run` or `next`: what the session's bot says around its turn. It is still a `text` body, drawn so when it comes from anyone but the session's bot. */
   readonly sessionText?: SessionText;
   /** A kind 2 whose content says `"control": true` with one of the words the app's controls send. Whether it is the owner's is the reading's to decide: the prompt is never drawn. */
   readonly control: boolean;
@@ -485,7 +475,7 @@ export const leavesHint = (message: Message): boolean =>
 
 /**
  * `files` with the images the content's `images` names first, in the order of its entries, then the others as they were; `files` as they were when
- * the list is malformed (`readImageList`, the rules the bot reads it by: a first-form list needs a `text`, which a kind 1's content does not have) or an
+ * the list is malformed (`readImageList`, the rules the bot reads it by) or an
  * entry's `name` is not the name of exactly one file of the message, of an image type, which no other entry names. A prompt and a text to people
  * (kind 1) both carry it.
  */
@@ -493,10 +483,7 @@ function placed(
   files: readonly FileInfo[],
   fields: Record<string, unknown> | undefined,
 ): readonly FileInfo[] {
-  const entries = readImageList(
-    fields?.images,
-    typeof fields?.text === "string" ? fields.text : undefined,
-  );
+  const entries = readImageList(fields?.images);
   if (!entries) return files;
   // How many files carry each name, and the file when it is the only one: an entry names one file or none.
   const byName = new Map<string, { file: FileInfo; count: number }>();
@@ -685,7 +672,7 @@ export function readMessage(view: unknown): Message | undefined {
     ...(bind && { bind }),
     ...(channelState && { channelState }),
     ...(sessionText && { sessionText }),
-    control: k === KIND_PROMPT && holdsControl(fields, thread !== undefined),
+    control: k === KIND_PROMPT && holdsControl(fields),
     ...(defaults && { defaults }),
     ...(settings && { settings }),
     ...(answers && { answers }),

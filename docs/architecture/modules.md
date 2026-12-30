@@ -78,25 +78,19 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `declaredTasks` | a `tasks_live` event is ignored, with a warning in the log; which background tasks live is known by pairing each task's start with its end, so a task whose end is never said counts until its process goes |
 | `questions` | `/guide` leaves out the sentence about the question form and titles its approvals section "Approvals"; no other code of the core reads it, and the conformance suite runs its question checks only for a back end that declares it |
 | `usageLimits` | `AgentBackend.usageLimits` is absent and the turn-end message shows no limit |
-| `sessionTags` | `AgentBackend.tagSession` is absent and `/tag` and `/untag` change the chat's tag alone; a thread whose session has no id yet is tagged in the chat alone as well. A rejection of `tagSession` leaves the chat's tag and is told to the owner (`texts.TAG_AGENT_FAILED`) |
 | `sessionTitles` | `AgentBackend.sessionTitle` is absent: the core shows no title on the root and `/status` has no `Title:` |
-| `sessionForks` | `AgentBackend.forkSession` is absent and `/fork` answers that the agent cannot copy a session (`texts.FORK_UNAVAILABLE`); it is left out of `/help` and `/guide`, as it is for a chat with no `threadOpen` |
-| `sessionRename` | `AgentSession.rename` is never called: a copy `/fork` made with no prompt is not named after the owner's first prompt |
-| `fileRestore` | `AgentSession.restoreFiles` is absent and `/rewind` does not offer to restore the code; with neither this nor `conversationRewind` `/rewind` is not offered |
-| `conversationRewind` | `StartOptions.rewindTo` is never passed and `/rewind` does not offer to restore the conversation |
 | `goals` | a `goal_changed` event is ignored, with a warning in the log: a reply shows no goal line, `/stop` never says a goal is still set, and a channel's `/stop` drops no goal (`AgentSession.clearGoal` is never called) |
 | `scheduledJobs` | a `scheduled_jobs` or `scheduled_run_started` event is ignored, with a warning in the log: the session knows of no loop, `/status` lists none and no loop card or scheduled-run line is drawn |
 | `shellCommands` | `AgentBackend.shell` is absent and a `!command` answers that the agent cannot be told of it (`texts.SHELL_UNAVAILABLE`); the word is left out of `/help` and `/guide` (the `.env` switch of the instance turns it off as well) |
 | `sessionHolders` | `AgentBackend.sessionHolders` is never called: the core cannot tell that a session is open in a terminal and says nothing about one |
-| `foreignTurns` | a `message_saved` event is ignored, with a warning in the log, `AgentBackend.turnsAfter` and `lastTurn` are never called: a turn written in a terminal is not shown in the thread, a live session is not resumed to see it, and a copy shows nothing of its original |
-| `advisor` | `/advisor` is no word of the daemon's (`AgentWords.advisor` is not read), `StartOptions.advisor` and `AgentSession.setAdvisor` are never used and `AgentSession.advisor` is never read: the turn-end message and `/status` name no advisor |
+| `foreignTurns` | a `message_saved` event is ignored, with a warning in the log, `AgentBackend.turnsAfter` is never called: a turn written in a terminal is not shown in the thread and a live session is not resumed to see it |
 | `models` | `AgentInfo.models` is ignored: a start reads every model as `default` and `AgentSession.setModel` is never called |
 | `commands` | `AgentInfo.commands` is ignored: a `/name` that is no word of the daemon is sent as typed, and `/help` lists no command of the agent |
 | `promptDuringTurn` | every prompt is sent at once: the agent takes it into the running turn or runs it next (the contract is on the seam) |
 | `sessionListing` | `/resume` answers that the agent keeps no list of its sessions (`texts.RESUME_UNLISTED`), and the cleanup never reads the agent's session list |
 | `folderTrust` | every folder counts as trusted, `/bind` offers every folder under the root (`texts.BIND_LIST_ANY`; the notice of an unbound channel, `texts.UNBOUND_ANY`, and the `/bind` line of `/help`, `texts.HELP_WORDS_ANY`, say nothing of trust either), and the daemon's own git runs in no folder, so the turn-end message shows no branch and no changes |
 | `loadedContext` | `AgentSession.loaded` is absent: `/memory` and `/skills` answer that the agent does not list what a session loaded (`texts.LOADED_UNAVAILABLE`), and neither `/help`, the suggestions nor `/guide` offer them |
-| `nextPrompts` | no `next_prompt` event is read, and `/next` answers that it is not offered (`texts.NEXT_UNAVAILABLE`); neither `/help` nor `/guide` offers it |
+| `nextPrompts` | a `next_prompt` event is ignored, with a warning in the log: the chat's hint is never given a guess |
 | `daemonActions` | the third argument of `start` is ignored: the model is offered no tool for an action of the daemon's own (`DaemonActions`) |
 | `images` | optional: the types, the bytes of one image, its side, the images and the bytes of one message the agent reads (`ImageLimits`). The relay chat is built with it (`ChatContext.images`) and, when a prompt has files, applies it to the owner's files; absent, every image is refused with the refusal of an unreadable type and no limit is read |
 
@@ -106,24 +100,18 @@ the same capabilities. A part appears when the pair declares what it describes: 
 | `rootStatus` | the session asks for no status on the root, the crash repair sets no error status, `ChatProvider.statusMark` is absent and a channel's `/status` writes each session's status as a word |
 | `acknowledgement` | `ThreadChat.acknowledge` is absent and a word that took effect is not marked on the owner's message |
 | `activityLine` | `ThreadChat.showActivity` and `activityRefused` are absent, the session shows no activity line, and one message says that a restart waits (`texts.RESTART_WAITS_MESSAGE`) |
-| `fileUpload` | `ThreadChat.share` is absent, `/open` and `ChatInbound.openFile` (which the core always provides) answer that the chat cannot show a file (`texts.OPEN_UNAVAILABLE`), and `/diff` is not offered |
-| `threadLists` | `ThreadChat.offer` is absent and `/diff`, `/rewind` and `/next` are not offered: `/help`, `/guide` and the suggestions leave them out, and typing one answers `texts.DIFF_UNAVAILABLE`, `texts.REWIND_UNAVAILABLE` or `texts.NEXT_UNAVAILABLE`. The picks of such a list reach the core as `diff-file`, `diff-view`, `rewind-point` and `rewind-action` (`ListPick`) |
+| `fileUpload` | `ThreadChat.share` is absent, `/open` and `ChatInbound.openFile` (which the core always provides) answer that the chat cannot show a file (`texts.OPEN_UNAVAILABLE`) |
 | `channelLists` | `ChannelChat.offer` is absent: `/bind`, `/resume` and the update notice answer with a line that says what each needs (`texts.BIND_NO_LIST`, `texts.RESUME_NO_LIST`, `texts.UPDATE_NOTICE_NO_LIST`), and `/pardner` does not offer the update from the chat |
 | `lookups` | `ChatProvider.channelState` and `threadState` are never called: the cleanup forgets no channel or thread on the chat's word (`cleanup.clean`'s `lookups` option) |
-| `threadTags` | `ChatProvider.tagThread` is absent, `/tag` and `/untag` answer that the chat cannot tag a thread (`texts.TAG_UNAVAILABLE`), and `/help` and `/guide` leave them out |
-| `threadPins` | `ChatProvider.pinThread` is absent, `/pin` and `/unpin` answer that the chat cannot pin a thread (`texts.PIN_UNAVAILABLE`), and `/help` and `/guide` leave them out |
 | `threadTitles` | `ChatProvider.titleThread` is absent and the core reads no title for the root, whatever the agent declares |
-| `threadOpen` | `ChannelChat.open` is absent and `/fork` answers `texts.FORK_UNAVAILABLE`, whatever the agent declares; the word is left out of `/help` and `/guide` |
 | `commandSuggestions` | `ChatProvider.suggestCommands` is absent: a `/word` that is no command goes to the agent as typed, and `/` alone is a prompt. [More](#commandsuggestions) |
 | `loopCard` | `ThreadChat.showLoop`, `loopCardLast` and `endLoop` are never called: a scheduled run is an ordinary reply, with the `scheduledRunLine` line before it when the chat declares that |
 | `scheduledRunLine` | `ThreadChat.scheduledRun` is absent and a `scheduled_run_started` event draws nothing; a chat with a `loopCard` gets no call either, since the card shows the run |
-| `nextPromptHint` | `ThreadChat.suggestNext` is absent: the guess is held for `/next` alone |
+| `nextPromptHint` | `ThreadChat.suggestNext` is absent: the core drops the guess |
 | `lineImages` | `ReplySink.image` is absent and a call's images (`call_ended.images`) reach no chat; the renderer hands them over once after the call's line has its end, for a call of the turn's own and not a subagent's |
 
-Two members a chat may lack have no flag, since their presence says it. With no `ThreadChat.fold`,
-and so no `Reply.posted`, `/rewind` still goes back and a line says the replies after the prompt
-were not marked as removed (`texts.REWIND_NO_FOLD`). With no `ThreadChat.showRunning` the core
-builds no list of what still runs, and keeps no subagent's steps, which only that list reads.
+One member a chat may lack has no flag, since its presence says it. With no
+`ThreadChat.showRunning` the core builds no list of what still runs, and keeps no subagent's steps, which only that list reads.
 
 A chat is required to receive a message, to write a reply it can edit, and to put a request or a
 form to the owner, and a session is a thread: none of these has a capability. Showing a line to

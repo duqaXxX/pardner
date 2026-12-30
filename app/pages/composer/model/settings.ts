@@ -13,7 +13,7 @@ import {
   threadSwitches,
 } from "../../shared/reading/session-settings.ts";
 import { sessionBot, type Where } from "./availability.ts";
-import { bypassGate, canCommand, threadSettings } from "./control.ts";
+import { canCommand, threadSettings } from "./control.ts";
 
 export const NOT_REPORTED =
   "Available once the bot has reported this thread's settings, with its first reply";
@@ -63,12 +63,9 @@ export interface SettingsView {
     readonly off: string | undefined;
   };
   readonly bypass: {
-    /** An option may be off on its own, with its reason. */
-    readonly options: readonly (Option & { readonly off?: string })[];
+    readonly options: readonly Option[];
     readonly value: string | undefined;
     readonly off: string | undefined;
-    /** Why Bypass is off, when that is the bot's doing: said under the controls as well. */
-    readonly note: string | undefined;
   };
   /** What the two reported switches do, and what is added while they plan; none before a report. */
   readonly help: string | undefined;
@@ -85,7 +82,6 @@ export function settingsView(world: Where): SettingsView {
   const settings = threadSettings(world);
   const choice = settings?.choice;
   const switches = settings && threadSwitches(settings);
-  const gate = off === undefined ? bypassGate(world) : undefined;
   const bot = sessionBot(world);
   const models = (bot && world.reading.profiles.get(bot.id)?.models) ?? [];
   const efforts = choice && effortOptions(models, choice.model, choice.effort);
@@ -112,10 +108,9 @@ export function settingsView(world: Where): SettingsView {
       off,
     },
     bypass: {
-      options: BYPASS.map((one) => (gate && one.value === "on" ? { ...one, off: gate } : one)),
+      options: BYPASS,
       value: switches && (switches.bypass ? "on" : "off"),
       off,
-      note: gate,
     },
     help: switches && modeHelp(switches),
     planNote: switches?.plan ? PLAN_NOTE : undefined,

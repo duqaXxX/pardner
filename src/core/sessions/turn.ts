@@ -25,6 +25,10 @@ export class Turn {
   head: string | null = null;
   /** Set when the worker enters the shell command's run: past it, a stop no longer drops the turn. */
   shellStarted = false;
+  /** The senders of the prompt, as the chat names them (`Origins`); set as it is submitted. */
+  origins: readonly string[] = [];
+  /** Set when the removal of its sender drops it: the note that says it was not sent says why. */
+  senderRemoved = false;
   /**
    * Set at the end of a cut at start that may have taken this prompt with it; cleared by its
    * replay, which proves it runs. While set, it is not owed (`PromptQueue.owed`).
@@ -48,12 +52,6 @@ export class Turn {
     this.done.set();
   }
 
-  /**
-   * What the owner typed, in the chat's plain text, for a prompt that may name a bare `/fork`
-   * copy; null for a command, a `!command` or a message with no typed text.
-   */
-  readonly title: string | null;
-
   /** The owner's message this prompt came in; null for a prompt of the daemon's or a `!command`. */
   readonly messageId: MessageId | null;
 
@@ -64,12 +62,10 @@ export class Turn {
     prompt: PromptContent,
     sink: Reply,
     shell: string | null = null,
-    title: string | null = null,
     messageId: MessageId | null = null,
     replyFor: MessageId | null = messageId,
   ) {
     this.replyFor = replyFor;
-    this.title = title;
     this.messageId = messageId;
     this.prompt = prompt;
     this.sink = sink;

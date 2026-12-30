@@ -1820,7 +1820,7 @@ const everyKindOfTheBot = (w: World, root: Ref, from: number) => {
   w.deliver({
     kind: 1,
     from,
-    json: inThread(root, { say: "footer", markdown: "1m", session: "a line" }),
+    json: inThread(root, { say: "turn-end", markdown: "1m", session: "a line" }),
   });
   w.deliver({ kind: 1, from, json: inThread(root, { say: "next", next: "a guess" }) });
   w.deliver({ kind: 6, from, json: {}, re: root });
@@ -2027,7 +2027,7 @@ scenario(
     w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "Done." }), re: root });
     guess("run the tests");
     assert.equal(w.t.hint, "run the tests", "the guess follows the bot's answer");
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "footer", markdown: "2m" }) });
+    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "turn-end", markdown: "2m" }) });
     assert.equal(w.t.hint, "run the tests", "a work's end lets it stand");
     w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "title", markdown: "A title" }) });
     assert.equal(w.t.hint, "run the tests", "a title too");
@@ -2057,7 +2057,7 @@ scenario("a-guess-made-before-a-prompt-already-in-the-thread-is-stale", [NOT_TES
   });
   w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "a stale guess" }) });
   assert.equal(w.t.hint, undefined, "the person's prompt is the newest item");
-  w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "footer", markdown: "1m" }) });
+  w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "turn-end", markdown: "1m" }) });
   w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "still stale" }) });
   assert.equal(w.t.hint, undefined, "a work's end after the prompt is passed over");
   start(w, second);
@@ -2095,7 +2095,7 @@ scenario("the-thread-keeps-the-newest-usage-that-carries-a-cost", [NOT_TESTED], 
       kind: 1,
       from: BOT,
       json: inThread(root, {
-        say: "footer",
+        say: "turn-end",
         markdown: "1m",
         usage: { at, ...(cost !== undefined && { cost }), session: { percent: 5, resetsAt: null } },
         ...(session && { session }),
@@ -2321,9 +2321,9 @@ scenario(
     w.deliver({
       kind: 1,
       from: BOT,
-      json: inThread(root, { say: "footer", markdown: "", session: "Claude Max" }),
+      json: inThread(root, { say: "turn-end", markdown: "", session: "Claude Max" }),
     });
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "footer", markdown: "3m" }) });
+    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "turn-end", markdown: "3m" }) });
   },
 );
 
@@ -2360,7 +2360,7 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "a guess" }) });
-    w.deliver({ kind: 1, from: OTHER, json: inThread(root, { say: "footer", markdown: "1m" }) });
+    w.deliver({ kind: 1, from: OTHER, json: inThread(root, { say: "turn-end", markdown: "1m" }) });
     w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "a guess 2" }) });
     w.deliver({ kind: 1, from: ALICE, json: inThread(root, { say: "title", markdown: "t" }) });
   },

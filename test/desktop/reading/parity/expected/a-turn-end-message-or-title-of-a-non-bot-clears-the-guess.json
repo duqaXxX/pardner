@@ -748,7 +748,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "1m",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,
@@ -1005,7 +1005,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "1m",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,
@@ -1269,7 +1269,7 @@
                       "body" : {
                         "is" : "text",
                         "markdown" : "1m",
-                        "say" : "footer"
+                        "say" : "turn-end"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
                       "control" : false,

@@ -123,8 +123,7 @@ same session started with `--chrome` listed
 Claude in Chrome as connected, which is a different server.
 
 Where the SDK has a way of its own, pardner uses it: the permission mode switch to `plan` for
-`/plan`, `forkSession` for `/fork`, and for `/rewind` the SDK's `rewindFiles` and a resume that cuts
-the conversation at a prompt (measured on the TypeScript SDK 0.3.303 on 2026-10-20 and again on
+`/plan` (measured on the TypeScript SDK 0.3.303 on 2026-10-20 and again on
 0.3.312, Claude Code 2.1.312, on 2026-10-29).
 
 ## Limits of the relay chat
@@ -148,7 +147,7 @@ it they cannot be done.
 |---|---|---|
 | Logging Claude Code in or out | `claude` and `/login` on the machine. `/login` and `/logout` answer with that pointer | none |
 | Configuring Claude Code: adding an MCP server or signing in to one, turning a plugin on, changing its settings | Done in the terminal, with `claude mcp`, `claude plugin`, `/mcp` or `/config`; pardner offers no way of its own. A session started from the chat loads the result from your Claude Code settings. Signing in from the chat would carry an authorization code through a chat message | none |
-| Trusting a folder or a repository you have not used before | Claude Code shows its trust dialog in the terminal only. A session starts only in a trusted folder, and the turn-end message, `/status`, `/diff`, the app's Files panel and its GitHub view read git only in a repository trusted by itself, one inside a trusted folder too | none |
+| Trusting a folder or a repository you have not used before | Claude Code shows its trust dialog in the terminal only. A session starts only in a trusted folder, and the turn-end message, `/status`, the app's Files panel and its GitHub view read git only in a repository trusted by itself, one inside a trusted folder too | none |
 | Updating pardner when it is a checkout, a link, a build in another prefix, or a daemon no service runs | `/pardner` says why. The update from the chat replaces the copy `npm install -g` replaces, with a version npm publishes, and the daemon stops to do it, which only a service starts again (`pardner service install`). A copy of any other kind is updated in the terminal | none |
 | Updating pardner from the chat or the app when a relay service is loaded from the copy | Refused: a relay serves several people, so it is updated by hand with `pardner update` in a terminal on that machine, which also restarts it. The terminal's update does not refuse | none |
 
@@ -179,9 +178,6 @@ it they cannot be done.
 | Notes on an answer | The terminal offers Notes only on a question whose options have previews (measured 2026-10-16, Claude Code 2.1.301) | The form offers a Notes field on any question once a real option is chosen, not for an answer typed under Other alone | none |
 | A goal when you stop a whole channel | No channels: Esc stops one session and keeps its goal | `/stop` in the channel drops the goal of every session whose Claude Code process is open, with its own `/goal clear`, which nothing in the threads shows. [More](#a-goal-when-you-stop-a-whole-channel) | none |
 | Stopping background work | Esc interrupts the turn that runs. Stopping a background subagent from `/tasks` leaves the agent alive: it opens a turn of its own and reacts, and may go on (observed by the maintainer on 2026-10-18) | `/stop` with no turn running and a background task alive, or one that has just ended and whose report turn has not started, closes the agent's process, which ends every background command and agent and any work they would have continued. [More](#stopping-background-work) | none |
-| Going back while work runs | `/rewind` | `/rewind` is refused while a turn runs, a request waits or background work runs: the session is closed and started again to cut the conversation, which would end them | none |
-| Replies from before a restart of the daemon | The conversation is the record | The messages of a reply are listed in memory only (no message id is stored: `state.json` keeps ids of open replies, never of finished ones), for the last 50 prompts the daemon ran. [More](#replies-from-before-a-restart-of-the-daemon) | none |
-
 
 ### A pasted or dropped text with one character of more than 30 combining marks
 
@@ -205,20 +201,14 @@ Not offered, though the SDK could (`Options.onElicitation`): `src/` sets none, s
 
 ### A goal when you stop a whole channel
 
-`/stop` in the channel drops the goal of every session whose Claude Code process is open, with its own `/goal clear`, which nothing in the threads shows. A message of yours already sent to Claude Code runs after the stop, and the goal extends its turn (to the ninth check, about 27 seconds when measured on Claude Code 2.1.319); the goal is cleared once that turn has ended, and a message you write meanwhile waits for the clear. A session whose process closed (after an hour with nothing to do, in the stop itself because only background tasks ran, after a rewind or a terminal read) is not started again for it, and keeps its goal until you write there
+`/stop` in the channel drops the goal of every session whose Claude Code process is open, with its own `/goal clear`, which nothing in the threads shows. A message of yours already sent to Claude Code runs after the stop, and the goal extends its turn (to the ninth check, about 27 seconds when measured on Claude Code 2.1.319); the goal is cleared once that turn has ended, and a message you write meanwhile waits for the clear. A session whose process closed (after an hour with nothing to do, in the stop itself because only background tasks ran, after a terminal read) is not started again for it, and keeps its goal until you write there
 
 ### Stopping background work
 
 `/stop` with no turn running and a background task alive, or one that has just ended and whose report turn has not started, closes the agent's process, which ends every background command and agent and any work they would have continued. The next message resumes the same session, and the agent may mention the tasks that were cut (measured 2026-10-18, Claude Code 2.1.302). The resumed process's own word on those tasks is not shown, and the same holds for a task cut by a forced restart of the daemon.
 
-### Replies from before a restart of the daemon
-
-The messages of a reply are listed in memory only (no message id is stored: `state.json` keeps ids of open replies, never of finished ones), for the last 50 prompts the daemon ran. A rewind folds the replies of every prompt it drops (the agent's own list from the picked prompt on) that the daemon remembers: after a restart, or past 50 prompts, the older ones stay as they were, and the later ones are folded all the same. A prompt sent in the middle of a turn has no reply of its own: its answer is in the reply of the prompt before it, which is folded only when that prompt is dropped too
 ## Not checked
 
-- How long the SDK keeps the file checkpoints of a session. The terminal keeps 100 checkpoints for
-  about 30 days (checkpointing page, read 2026-10-29); a session started by the SDK was not
-  measured past one run.
 - A session that runs for hours. Its first request and the one after a compaction were compared
   with the terminal's (the rows above). Claude Code's own source shows no check on the kind of
   session for the reminders a later request can carry (the date, the to-do list, recalled

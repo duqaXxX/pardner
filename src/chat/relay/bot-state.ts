@@ -353,9 +353,9 @@ export function usageContent(usage: BotUsage): string | undefined {
   });
 }
 
-/** The defaults with each value cut to what `defaultsOf` reads: a model or an effort that does not read is `default`, an advisor that does not is left out (off). */
+/** The defaults with each value cut to what `defaultsOf` reads: a model or an effort that does not read is `default`. */
 export function readableDefaults(defaults: StateDefaults): StateDefaults {
-  const { model, effort, mode, plan, advisor } = defaults;
+  const { model, effort, mode, plan } = defaults;
   const base: StateDefaults = {
     model: "default",
     effort: "default",
@@ -367,7 +367,6 @@ export function readableDefaults(defaults: StateDefaults): StateDefaults {
     ...base,
     ...(reads({ model }) && { model }),
     ...(reads({ effort }) && { effort }),
-    ...(advisor !== undefined && reads({ advisor }) && { advisor }),
   };
 }
 

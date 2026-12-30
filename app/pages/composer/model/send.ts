@@ -4,6 +4,7 @@
  */
 import { KIND_PROMPT, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
 import { blank, composedWith, isCommand, type Outgoing } from "../../../composer-rules.ts";
+import { isAnswerWord } from "../../../word-rules.ts";
 import { isActiveBot } from "../../shared/presence.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
 import { REMOVED_BOT } from "../../shared/sentences.ts";
@@ -22,6 +23,8 @@ export interface Context extends Where {
   readonly addressed?: string;
   /** The page can open the channel's settings window: the main window's composers can, the composer's own window cannot. */
   readonly opensSettings?: boolean;
+  /** The page draws a word's answer in a card above the composer: every composer's but the composer's own window's. */
+  readonly showsAnswers?: boolean;
 }
 
 /** Where a draft goes: a text to the people, a prompt to a bot, or nowhere (the field is off). */
@@ -39,6 +42,13 @@ export type Plan =
   | { readonly is: "refused"; readonly notice: string }
   /** A bare `/bind` to a bot of the channel: the page opens the channel's settings, where the folder is chosen, and sends nothing. */
   | { readonly is: "settings"; readonly channel: string }
+  /** A word the owner reads alone (`isAnswerWord`): `line` is asked of `bot` about `about`, and nothing goes to the channel. */
+  | {
+      readonly is: "answer";
+      readonly bot: string;
+      readonly about: { readonly channel: string; readonly thread?: string };
+      readonly line: string;
+    }
   | {
       readonly is: "send";
       /** The wire's kind: a text or a prompt. */
@@ -60,6 +70,8 @@ const REFUSED_NOTICES = {
   commandWithItems: "A command takes no ticked items. Untick them to send it.",
   bindInThread: "/bind works in the channel, not inside a thread.",
   bindFromSidebar: "Open Channel Settings from the sidebar to choose a folder.",
+  answerInConversation:
+    "Close this window and send it from the conversation: the answer shows there.",
 } as const;
 
 // The bot reads the word in any case, after blanks, and the argument as empty when only blanks or empty code marks follow it.
@@ -114,6 +126,17 @@ export function plan(context: Context, draft: Draft): Plan {
       return context.opensSettings
         ? { is: "settings", channel: place.channel }
         : refuse(REFUSED_NOTICES.bindFromSidebar);
+  }
+  // A message with files is a prompt: the bot reads no word in it.
+  if (where.is === "prompt" && draft.pieces.length === 0 && isAnswerWord(draft.text)) {
+    if (!context.showsAnswers) return refuse(REFUSED_NOTICES.answerInConversation);
+    const { channel, thread } = place;
+    return {
+      is: "answer",
+      bot: where.bot,
+      about: { channel, ...(thread !== undefined && { thread }) },
+      line: draft.text,
+    };
   }
   const text = composedWith(draft.text, items);
   const made = assemble(text, draft.pieces, where.is === "prompt");

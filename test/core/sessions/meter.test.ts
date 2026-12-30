@@ -52,7 +52,6 @@ function processOf(agent: ModeAgent) {
 const turnEnd = (world: HoldWorld) =>
   world.chat.calls("showTurnEnd").at(-1)?.args[0] as {
     sessionCost: number | null;
-    advisor: string | null;
   };
 
 /** The line of `/status` that starts with `name`. */
@@ -194,46 +193,6 @@ test(
     assert.deepEqual(agent.recorded.at(-1)?.efforts, [null]);
   },
 );
-
-test(
-  "the turn end of a session closing asks the agent nothing of the advisor",
-  LIMIT,
-  async (t) => {
-    const { world, agent } = await worldOf(t, { advisor: true });
-    const ref = await world.opened("hello");
-    await world.says("/advisor big", ref.thread);
-    await world.settle();
-    agent.next(say("Half"), hold());
-    await world.says("again", ref.thread);
-    await world.settle();
-    const ends = world.chat.calls("showTurnEnd").length;
-    // The advisor's tool is turned off while the turn runs: a read would now say none.
-    agent.advisorOff = true;
-    await world.session(ref).close();
-    await world.settle();
-    assert.equal(
-      world.chat.calls("showTurnEnd").length,
-      ends + 1,
-      "precondition: the cut end drew",
-    );
-    assert.ok(turnEnd(world).advisor !== null);
-  },
-);
-
-test("no advisor read before one was asked for does not say the tool is off", LIMIT, async (t) => {
-  const { world, agent } = await worldOf(t, { advisor: true });
-  const ref = await world.opened("hello");
-  // The first turn read none, from a process asked to run none. The one after the word fails.
-  processOf(agent).advisor = async () => {
-    throw new Error("unreadable");
-  };
-  await world.says("/advisor big", ref.thread);
-  await world.settle();
-  const session = world.session(ref);
-  await session.close();
-  assert.equal(session.connected, false, "precondition: the process was closed");
-  assert.equal(session.settings().advisor, "big");
-});
 
 test("the context is read for a later stop between turns, under background work, once", async () => {
   let reads = 0;

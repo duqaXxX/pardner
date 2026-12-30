@@ -789,7 +789,7 @@ test("an honest relay faults nothing on a read again from 0: messages erased sin
   assert.deepEqual(same.at(-1), { do: "rest", first: true });
 });
 
-test("a store written before items were kept is not checked and is filled from the next read, whose kept holds then", () => {
+test("a store that lost its items is not checked and is filled from the next read, whose kept holds then", () => {
   const t = rig();
   const carol = keyed("app");
   t.s.entry(t.s.alice.add(t.s.log, carol));

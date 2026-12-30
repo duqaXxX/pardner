@@ -80,15 +80,18 @@ export class PromptQueue {
   /**
    * (sync) A `/stop`: the queued prompts leave the queue, and the one in hand, if any, is caught
    * with them, for the worker to end (`takeCaught`). With none in hand they are the caller's to
-   * drop.
+   * drop. With `matches`, a removal's (#771), only the turns it accepts.
    */
-  catchUnsent(): { readonly caught: Turn | null; readonly queued: readonly Turn[] } {
-    const queued = this.takeQueued();
-    const caught = this.taken;
+  catchUnsent(matches?: (turn: Turn) => boolean): {
+    readonly caught: Turn | null;
+    readonly queued: readonly Turn[];
+  } {
+    const queued = matches === undefined ? this.takeQueued() : this.queue.takeWhere(matches);
+    const caught = this.taken !== null && (matches?.(this.taken) ?? true) ? this.taken : null;
     if (caught !== null) {
       // One note, naming the taken turn first: the worker posts it when it ends that turn.
       this.stopTaken = caught;
-      this.stopQueued = queued;
+      this.stopQueued.push(...queued);
     }
     return { caught, queued };
   }

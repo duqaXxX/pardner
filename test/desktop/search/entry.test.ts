@@ -94,9 +94,8 @@ test("the text of each kind is what the design says: S7, and nothing of a call's
   for (const [kind, body, want, why] of kinds) assert.equal(textOf(1, kind, body), want, why);
 });
 
-test("what the body alone marks as never drawn is skipped: the footer, run and guess of a session, a control word and a click on a path", () => {
+test("what the body alone marks as never drawn is skipped: the work's end, run and guess of a session, a control word and a click on a path", () => {
   const skipped: [number, string, string][] = [
-    [1, json({ say: "footer", markdown: "needle" }), "the footer"],
     [1, json({ say: "turn-end", markdown: "needle" }), "the work's end"],
     [1, json({ say: "next", next: "needle" }), "the guess at the next prompt"],
     [1, json({ say: "run", at: 1_700_000_000_000, markdown: "needle" }), "a scheduled run"],
@@ -140,12 +139,6 @@ test("a body the conversation hides because of another message is searched all t
   });
   assert.equal(textOf(2, 1, confirmation)?.includes("needle"), true);
   assert.equal(textOf(1, 1, say("a withdrawn needle")), "a withdrawn needle");
-});
-
-test("a bare model word is a control at the top of a channel and the agent's own in a thread", () => {
-  const word = json({ text: "/model", control: true });
-  assert.equal(textOf(1, 2, word), undefined, "at the top of a channel: a control, skipped");
-  assert.equal(textOf(2, 2, word, 9), "/model", "in a thread the conversation draws it: searched");
 });
 
 test("a text and its folded copy are kept together, and a body with no text keeps neither", () => {

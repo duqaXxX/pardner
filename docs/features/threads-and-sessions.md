@@ -20,7 +20,7 @@ The functions of this page:
 - [A logged-out Claude Code gets the login instructions](#a-logged-out-claude-code-gets-the-login-instructions)
 - [A session starts as a terminal session does: Claude Code's own system prompt, every subagent in the background, web searches that refill; `BASH_DEFAULT_TIMEOUT_MS` in `.env` reaches Claude Code as written](#a-session-starts-as-a-terminal-session-does-claude-codes-own-system-prompt-every-subagent-in-the-background-web-searches-that-refill-bash_default_timeout_ms-in-env-reaches-claude-code-as-written)
 - [The session's title (generated, or set by `/rename`) as a text of the bot the app reads as the thread's name; the owner's message stays as written](#the-sessions-title-generated-or-set-by-rename-as-a-text-of-the-bot-the-app-reads-as-the-threads-name-the-owners-message-stays-as-written)
-- [On a chat that replaces the thread's first message (none today: the relay chat keeps it), once the session has a title, that message reads only the title in bold, after the tag when there is one; the owner's words leave it then, kept in `state.json` for `/status`](#on-a-chat-that-replaces-the-threads-first-message-none-today-the-relay-chat-keeps-it-once-the-session-has-a-title-that-message-reads-only-the-title-in-bold-after-the-tag-when-there-is-one-the-owners-words-leave-it-then-kept-in-statejson-for-status)
+- [On a chat that replaces the thread's first message (none today: the relay chat keeps it), once the session has a title, that message reads only the title in bold; the owner's words leave it then, kept in `state.json` for `/status`](#on-a-chat-that-replaces-the-threads-first-message-none-today-the-relay-chat-keeps-it-once-the-session-has-a-title-that-message-reads-only-the-title-in-bold-the-owners-words-leave-it-then-kept-in-statejson-for-status)
 - [A notice in the thread when the agent could not save the session to disk as its process exited: one text for the conversation, one for its settings, with the cause (disk full, quota, a failed write); none when nothing was lost, any background task still ran, or the daemon stopped](#a-notice-in-the-thread-when-the-agent-could-not-save-the-session-to-disk-as-its-process-exited-one-text-for-the-conversation-one-for-its-settings-with-the-cause-disk-full-quota-a-failed-write-none-when-nothing-was-lost-any-background-task-still-ran-or-the-daemon-stopped)
 
 ## Owner only: a message, button or form from anyone else does nothing
@@ -119,7 +119,7 @@ delivered, and after `Don’t send`. Search does not find the card's question.
 
 - The refusal lists each thread the restart still waits for: its channel, a link labelled with the session's title and what holds it there (`a turn is running`, `an approval or a question is waiting for you`, `2 shells running`, `a background task is about to report, within 30 seconds`). It shows eight rows at most and a count of the rest.
 - Under the rows it adds `` `/stop` in a thread ends the wait there. ``, unless every listed thread only waits for a report, which ends by itself.
-- `/status` typed in a channel adds, in a message of its own, the rows of that channel's threads and a count of those in other channels, which it does not name.
+- `/status` asked in a channel gives in the same answer, under the channel's status, the rows of that channel's threads and a count of those in other channels, which it does not name.
 - At the 29-minute limit an approval or a question still open gets no answer in a thread that is taken up again, and is denied elsewhere.
 - Closing a session deletes any approval, question or same-folder hold message it denies, not just the ones `/stop` denies.
 
@@ -162,10 +162,10 @@ delivered, and after `Don’t send`. Search does not find the card's question.
 - Messages that had not reached the session are listed in the thread, to be sent again.
 - The thread says when the work is not taken up:
   - `Not resumed after the restart: send a message to go on.` when no device of yours had made the thread work since the daemon started, when you answered no to writing beside a terminal, or when plan mode could not be put back.
-  - `Not resumed after the restart: a device that wrote here was removed.` when one of those devices is no longer paired.
+  - `Not resumed after the restart: a device that wrote here was removed.` when a device whose work was cut is no longer paired.
   - The line that says why, when the folder is no longer trusted or the session is gone.
   - Nothing, when you deleted one of the cut messages.
-- A start that fails for a while keeps the work for the next restart. So does an expired login, when the agent did nothing in the resumed turn before it failed; the thread says how to log in. A message you send in the thread, `/stop`, `/terminal` or `/rewind` gives the work up. `/stop` with nothing running says `The work the restart cut will not be resumed.`
+- A start that fails for a while keeps the work for the next restart. So does an expired login, when the agent did nothing in the resumed turn before it failed; the thread says how to log in. A message you send in the thread, `/stop` or `/terminal` gives the work up. `/stop` with nothing running says `The work the restart cut will not be resumed.`
 - `/plan off` or `/bypass-permissions` typed before the work is taken up sets the mode it goes on in.
 - A second restart before the prompt reaches the session takes the work up at the start after it. A restart that cuts the resumed turn marks the thread again.
 
@@ -196,12 +196,12 @@ delivered, and after `Don’t send`. Search does not find the card's question.
   of the running turn, so a first turn's title reaches the app while that turn works. After a read or a send
   that fails, only the turn's end asks.
 
-## On a chat that replaces the thread's first message (none today: the relay chat keeps it), once the session has a title, that message reads only the title in bold, after the tag when there is one; the owner's words leave it then, kept in `state.json` for `/status`
+## On a chat that replaces the thread's first message (none today: the relay chat keeps it), once the session has a title, that message reads only the title in bold; the owner's words leave it then, kept in `state.json` for `/status`
 
 - Test suite: `test/core/flows/messages-titles.test.ts`, `test/core/state.test.ts`, `test/agent/claude/backend.test.ts`, `test/agent/claude/capabilities.test.ts`, `test/conformance/agent.ts`, `test/conformance/chat.ts`
 - Probe: P32
 - Rests on:
-- By hand: Measured 2026-10-20 on Claude Code 2.1.302: the title is readable at the end of the turn that wrote it, and claim P32 proves on each release that `getSessionInfo().customTitle` holds the generated one. Run on a dev workspace on 2026-10-20 (Claude Code 2.1.303): the first message became the bold title with `(edited)`; `/rename x` replaced it; `/tag` put the tag before it and pinned it; a first message with an image attached kept the image after the edit. A first message as short as `ciao` got no title from Claude Code, so it stayed as written until a later turn
+- By hand: Measured 2026-10-20 on Claude Code 2.1.302: the title is readable at the end of the turn that wrote it, and claim P32 proves on each release that `getSessionInfo().customTitle` holds the generated one. Run on a dev workspace on 2026-10-20 (Claude Code 2.1.303): the first message became the bold title with `(edited)`; `/rename x` replaced it; a first message with an image attached kept the image after the edit. A first message as short as `ciao` got no title from Claude Code, so it stayed as written until a later turn
 
 ## A notice in the thread when the agent could not save the session to disk as its process exited: one text for the conversation, one for its settings, with the cause (disk full, quota, a failed write); none when nothing was lost, any background task still ran, or the daemon stopped
 

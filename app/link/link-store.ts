@@ -53,7 +53,7 @@ type Fed = AppPersist["kept"]["fed"][number];
 /** What `link.json` holds besides the identity. */
 interface State {
   count: number;
-  /** How many records `link-items` holds: 0 in a store written before it, which the link fills again from its next read. */
+  /** How many records `link-items` holds. */
   items: number;
   head: Stored["head"];
   putBack: boolean;
@@ -262,7 +262,7 @@ export class LinkStore {
   #read(data: Bytes): State {
     const o = jsonObject(this.#host.crypto, data) ?? unreadable();
     if (o.version !== VERSION || !this.#belongsHere(o)) unreadable();
-    const { count, items = 0, putBack, fault, head, fed = [] } = o;
+    const { count, items, putBack, fault, head, fed = [] } = o;
     if (
       !isIdCount(count) ||
       !isItemCount(items) ||

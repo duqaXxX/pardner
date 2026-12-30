@@ -127,14 +127,14 @@ function rig(
 }
 
 test("the window opens on the channel's defaults for the bot, with the bot's name and every picker on", () => {
-  const w = rig({ defaults: { ...KNOWN, advisor: "haiku" } });
+  const w = rig({ defaults: KNOWN });
   const { view } = w;
   assert.equal(view.title, "Send to mini");
-  assert.deepEqual(view.choice, { ...KNOWN, advisor: "haiku" });
+  assert.deepEqual(view.choice, KNOWN);
   assert.equal(view.pickersOff, undefined);
   assert.equal(view.canSend, true);
   assert.equal(view.offline, undefined);
-  assert.deepEqual(view.sends, { ...KNOWN, advisor: "haiku" }, "Send sends all five values");
+  assert.deepEqual(view.sends, KNOWN, "Send sends every value");
   assert.deepEqual(
     view.models.map((m) => m.value),
     ["default", "haiku", "opus"],
@@ -155,7 +155,6 @@ test("a pick changes the window's copy: the model settles the effort, and Plan w
   assert.equal(w.view.efforts, undefined);
   w.run.choose({ model: "opus" });
   w.run.choose({ effort: "low" });
-  w.run.choose({ advisor: "haiku" });
   w.run.flip({ plan: true });
   assert.equal(w.view.planNote !== undefined, true, "Plan says what it does not hold back");
   assert.equal(w.view.sends?.mode, "plan");
@@ -165,16 +164,13 @@ test("a pick changes the window's copy: the model settles the effort, and Plan w
     effort: "low",
     mode: "bypass",
     plan: true,
-    advisor: "haiku",
   });
   w.run.flip({ plan: false });
   assert.deepEqual(w.view.sends, {
     model: "opus",
     effort: "low",
     mode: "bypass",
-    advisor: "haiku",
   });
-  w.run.choose({ advisor: undefined });
   await w.run.send();
   assert.deepEqual(w.calls, [{ choice: { model: "opus", effort: "low", mode: "bypass" } }]);
 });

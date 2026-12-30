@@ -24,19 +24,10 @@ const FULL_GUIDE = [
   "When Plain asks permission, the request shows what will run, with **Approve** and **Deny**; a very long one shows its start and its end and says how much it leaves out. A question from Plain comes with **Answer**, which opens a short form, and **Skip**.",
   "",
   "**Sessions**",
-  "`/status` typed in the channel lists the folder and every session still live, each linked to its thread; inside a thread it shows that session's directory, mode and the session's values. `/stop` typed in the channel stops every running session and its background tasks; inside a thread it stops only that one. `/resume`, typed in the channel only, lists this folder's twenty newest sessions, from the terminal too, each with the start of its id and a **Resume** button; `/resume <id>` (that start is enough), or `/resume <title>` for a session that has one, resumes it in the thread of your `/resume` message. Inside a thread, `/memory` lists the memory files its session loaded and `/skills` the skills it can use, read only. Inside a thread, `/fork <prompt>` copies its session into a new thread of the channel, which starts on the prompt while this one goes on, as the terminal's `/fork` does. To continue a session in the terminal, run the `Terminal:` command `/status` shows in its thread, or send `/terminal` there, which moves a running turn too. Write from one side at a time: a terminal left open does not see what you write here, and is reopened before you write there again.",
+  "`/status` typed in the channel lists the folder and every session still live, each linked to its thread; inside a thread it shows that session's directory, mode and the session's values. `/stop` typed in the channel stops every running session and its background tasks; inside a thread it stops only that one. `/resume`, typed in the channel only, lists this folder's twenty newest sessions, from the terminal too, each with the start of its id and a **Resume** button; `/resume <id>` (that start is enough), or `/resume <title>` for a session that has one, resumes it in the thread of your `/resume` message. Inside a thread, `/memory` lists the memory files its session loaded and `/skills` the skills it can use, read only. To continue a session in the terminal, run the `Terminal:` command `/status` shows in its thread, or send `/terminal` there, which moves a running turn too. Write from one side at a time: a terminal left open does not see what you write here, and is reopened before you write there again.",
   "",
   "**Files**",
   "`/open <path>`, sent inside a session's thread, sends that file into the thread when a call of the session read, created or changed it, or when it is inside the session's folder. A file over 1 MB is not sent.",
-  "",
-  "**Changes**",
-  "`/diff`, sent inside a session's thread, lists the files that differ from HEAD in its git repository, untracked ones included, with the lines added and removed; **Diff** on a row shares that file's diff into the thread, where Memory chat opens it in its file viewer. Once the session has edited files, a selector also shows the edits of one turn. It works in a repository you trusted.",
-  "",
-  "**Going back**",
-  "`/rewind`, sent inside a session's thread, lists the session's prompts. Pick one to restore the code to how it was when you sent it, the conversation to before it, or both; the replies you went back over stay in the thread, folded under **Removed by rewind**, and the prompt is posted again to send. It waits until nothing runs.",
-  "",
-  "**Next prompt**",
-  "`/next`, sent inside a session's thread, shows the prompt Plain suggests after a turn, with **Send** and **Cancel**: **Send** sends those words as your own prompt. The suggestion is forgotten when you send a prompt, a `!command` or a command for Plain, when a turn starts, or when the session closes.",
   "",
   "**Bypass permissions**",
   "`/bypass-permissions on`, sent inside a session's thread, lets Plain run every tool without asking in that session, until `/bypass-permissions off`; a restart of pardner keeps it. The thread's header shows ⚡ bypass permissions on while it is on. Sent during plan mode, it keeps the plan and turns bypass on for after you approve it.",
@@ -45,13 +36,7 @@ const FULL_GUIDE = [
   "`/plan`, sent inside a session's thread, makes Plain plan before it acts: it proposes a plan and asks you to approve it. While it plans, shell commands can still run without asking when auto mode is available, and an edit you approve is written. Approving the plan or `/plan off` leaves plan mode; with bypass on, the work after the approval runs without asking. It belongs to the running session: a restart of pardner or an idle close puts the session back in its normal mode.",
   "",
   "**What new threads start with**",
-  "Typed in the channel, outside a thread, `/model <name>`, `/effort <level>`, `/advisor <name>|off`, `/bypass-permissions on|off` and `/plan on|off` set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.",
-  "",
-  "**Tags**",
-  "`/tag <name>`, sent inside a session's thread, marks it: Memory chat shows `[name]` at the start of the thread's first message, and where Plain can tag a session it gets the same tag. The name is 1 to 40 letters, digits, `.`, `_` or `-`; a new `/tag` replaces the old one. `/untag` takes the tag away. A thread whose session has not started yet is marked in Memory chat alone.",
-  "",
-  "**Pins**",
-  "`/pin`, sent inside a session's thread, pins its first message in Memory chat, which keeps the thread at hand. `/unpin` takes the pin away, however it was made. A tag and a pin are independent.",
+  "Typed in the channel, outside a thread, `/model <name>`, `/effort <level>`, `/bypass-permissions on|off` and `/plan on|off` set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.",
   "",
   "**Shell commands**",
   "`!command`, sent inside a session's thread, is the terminal's `!command`: pardner shows it with **Run** and **Cancel**, then runs it with Bash in the session's folder and shows its output; Plain gets the command and its output, and answers. `/stop` stops a command that runs.",
@@ -91,17 +76,12 @@ const COMMANDS = ["**Commands**", line("Plain's commands start")];
 const APPROVALS = line("When Plain asks permission");
 const SESSIONS = line("`/status` typed in the channel");
 const FILES = ["**Files**", line("`/open <path>`, sent inside")];
-const CHANGES = ["**Changes**", line("`/diff`, sent inside")];
-const REWIND = ["**Going back**", line("`/rewind`, sent inside")];
-const NEXT = ["**Next prompt**", line("`/next`, sent inside")];
 const BYPASS = ["**Bypass permissions**", line("`/bypass-permissions on`")];
 const PLAN = ["**Plan mode**", line("`/plan`, sent inside")];
 const DEFAULTS_HEAD = "Typed in the channel, outside a thread, ";
 const DEFAULTS_TAIL =
   " set what the next threads of that channel start with. Each channel keeps its own, and threads already open keep theirs.";
-const DEFAULTS_ALL = `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`;
-const TAGS = ["**Tags**", line("`/tag <name>`, sent inside")];
-const PINS = ["**Pins**", line("`/pin`, sent inside")];
+const DEFAULTS_ALL = `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`;
 const SHELL = ["**Shell commands**", line("`!command`, sent inside")];
 
 test("with everything offered the guide is the one the owner reads today", () => {
@@ -135,7 +115,7 @@ test("without bypass the Bypass section leaves out, and the defaults name the ot
   const { removed, added } = difference(linesOf({ bypass: false }));
   assert.deepEqual(removed, [...BYPASS, DEFAULTS_ALL]);
   assert.deepEqual(added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 
@@ -143,7 +123,7 @@ test("without plan the Plan mode section is gone", () => {
   const { removed, added } = difference(linesOf({ plan: false }));
   assert.deepEqual(removed, [...PLAN, DEFAULTS_ALL]);
   assert.deepEqual(added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/advisor <name>|off\` and \`/bypass-permissions on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\` and \`/bypass-permissions on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 
@@ -151,19 +131,11 @@ test("without a word for the model or the effort the section names the others", 
   const model = difference(linesOf({ modelWord: null }));
   assert.deepEqual(model.removed, [DEFAULTS_ALL]);
   assert.deepEqual(model.added, [
-    `${DEFAULTS_HEAD}\`/effort <level>\`, \`/advisor <name>|off\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/effort <level>\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
   const effort = difference(linesOf({ effortWord: null }));
   assert.deepEqual(effort.added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/advisor <name>|off\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
-  ]);
-});
-
-test("without a word for the advisor the section names the others", () => {
-  const { removed, added } = difference(linesOf({ advisorWord: null }));
-  assert.deepEqual(removed, [DEFAULTS_ALL]);
-  assert.deepEqual(added, [
-    `${DEFAULTS_HEAD}\`/model <name>\`, \`/effort <level>\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
+    `${DEFAULTS_HEAD}\`/model <name>\`, \`/bypass-permissions on|off\` and \`/plan on|off\`${DEFAULTS_TAIL}`,
   ]);
 });
 
@@ -172,7 +144,6 @@ test("with nothing to set the section is gone", () => {
     linesOf({
       modelWord: null,
       effortWord: null,
-      advisorWord: null,
       bypass: false,
       plan: false,
     }),
@@ -220,16 +191,7 @@ test("without loadedContext the Sessions section says nothing of /memory and /sk
   const { removed, added } = difference(linesOf({ loadedContext: false }));
   assert.deepEqual(removed, [SESSIONS]);
   const from = SESSIONS.indexOf(" Inside a thread, `/memory`");
-  const to = SESSIONS.indexOf(" Inside a thread, `/fork");
-  assert.ok(from > 0 && to > from);
-  assert.deepEqual(added, [SESSIONS.slice(0, from) + SESSIONS.slice(to)]);
-});
-
-test("without forks the Sessions section says nothing of /fork", () => {
-  const { removed, added } = difference(linesOf({ forks: false }));
-  assert.deepEqual(removed, [SESSIONS]);
-  const from = SESSIONS.indexOf(" Inside a thread, `/fork");
-  const to = SESSIONS.indexOf(" To continue a session in the terminal");
+  const to = SESSIONS.indexOf(" To continue a session");
   assert.ok(from > 0 && to > from);
   assert.deepEqual(added, [SESSIONS.slice(0, from) + SESSIONS.slice(to)]);
 });
@@ -243,36 +205,6 @@ test("without updates the Updates section is gone", () => {
 test("without fileUpload the Files section is gone", () => {
   const { removed, added } = difference(linesOf({ fileUpload: false }));
   assert.deepEqual(removed, FILES);
-  assert.deepEqual(added, []);
-});
-
-test("without diff the Changes section is gone", () => {
-  const { removed, added } = difference(linesOf({ diff: false }));
-  assert.deepEqual(removed, CHANGES);
-  assert.deepEqual(added, []);
-});
-
-test("without rewind the Going back section is gone", () => {
-  const { removed, added } = difference(linesOf({ rewind: false }));
-  assert.deepEqual(removed, REWIND);
-  assert.deepEqual(added, []);
-});
-
-test("without next the Next prompt section is gone", () => {
-  const { removed, added } = difference(linesOf({ next: false }));
-  assert.deepEqual(removed, NEXT);
-  assert.deepEqual(added, []);
-});
-
-test("without threadTags the Tags section is gone", () => {
-  const { removed, added } = difference(linesOf({ threadTags: false }));
-  assert.deepEqual(removed, TAGS);
-  assert.deepEqual(added, []);
-});
-
-test("without threadPins the Pins section is gone", () => {
-  const { removed, added } = difference(linesOf({ threadPins: false }));
-  assert.deepEqual(removed, PINS);
   assert.deepEqual(added, []);
 });
 

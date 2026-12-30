@@ -19,6 +19,7 @@ The functions of this page:
 - [The Electron app's composer attaches files and pictures](#the-electron-apps-composer-attaches-files-and-pictures)
 - [The Electron app's composer shows what stops a message and where its send stands](#the-electron-apps-composer-shows-what-stops-a-message-and-where-its-send-stands)
 - [The Electron app's composer sets a session's model, effort and mode, and stops it](#the-electron-apps-composer-sets-a-sessions-model-effort-and-mode-and-stops-it)
+- [The Electron app's composer shows the answer to `/status`, `/help` and four more words in a card only you see](#the-electron-apps-composer-shows-the-answer-to-status-help-and-four-more-words-in-a-card-only-you-see)
 
 ## The Electron app's composer takes your text and sends it with Return
 
@@ -141,11 +142,11 @@ The functions of this page:
   something new in it meanwhile.
 - A message that mentions a bot already set up in the channel, and so opens a thread, is not sent at once. A window
   opens first, `Send Message`, titled `Send to mini`, with `Send with` over the same controls as the set-up window:
-  Model, Effort, Advisor, Mode (`Default` or `Plan`) and Bypass permissions (`Off` or `On`). They open on the channel's
+  Model, Effort, Mode (`Default` or `Plan`) and Bypass permissions (`Off` or `On`). They open on the channel's
   defaults for that bot, read once when the window opens: a change of the defaults while the window is open is not
   followed. What they say holds for the thread the message opens. `The channel's defaults stay.` stands beside the
   buttons, and nothing the window changes touches the channel's defaults.
-- `Send` sends the message with the five values, whether or not one was changed, and ends the window and the composer's
+- `Send` sends the message with the four values, whether or not one was changed, and ends the window and the composer's
   own window. Return presses `Send` wherever the focus is, on a button, a radio or a picker as well, except in a picker's
   open menu, which keeps its own; a Return held down in the composer, whose repeats reach the new window, sends nothing. `Cancel`, Escape and the window's
   red button close it and send nothing: the text, its formatting, its files and its pictures stay in the composer.
@@ -309,10 +310,30 @@ The functions of this page:
   answered yet. A press on `Plan` does the same: it sends `/plan on` whatever the last report says. Before the bot has reported the thread's settings, `Default` sends `/bypass off` and then `/plan off`.
   With `Plan` and `On`, the thread runs in bypass once you approve its plan, or at once when you pick `Default`. A line
   under the two says what the reported pair does, and while the thread plans a second one says what can still run.
-- While the thread plans and its bot's settings do not name the mode in force, `On` under `Bypass permissions` cannot be picked and
-  says `Update <bot> to combine Plan and Bypass permissions`: such a bot is from before the two switches and takes `/bypass on` as
-  leaving plan for bypass. `Off` stays available.
 - The model and the effort are off until the bot has reported the thread's settings, with its first reply.
 - `Stop` on the thread's activity row and on the sessions board sends `/stop` to the session's bot once for a press,
   and is off while the thread cannot take commands. A `/stop` that fails leaves a row with `Not sent.` and `Dismiss`
   in the thread.
+
+## The Electron app's composer shows the answer to `/status`, `/help` and four more words in a card only you see
+
+- Test suite: `test/desktop/composer/send.test.ts`, `test/desktop/composer/answer.test.ts`, `test/desktop/composer/answer.window.ts`, `test/desktop/window/phone.window.ts`, `test/desktop/phone-main.test.ts`, `test/desktop/panels/agent.test.ts`, `test/chat/relay/panel-word.test.ts`, `test/chat/relay/outbox-files.test.ts`, `test/core/flows/word-panel.test.ts`, `test/daemon.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: not run yet: the card with a real bot, on a Mac and on an iPhone
+
+### Details
+
+- The words are `/status`, `/help` (with a word after it too), `/guide`, `/memory`, `/skills` and `/pardner` alone. Typed where
+  the text would be a prompt to your bot, they are not sent to the conversation: the app asks the bot in its Panels channel,
+  which only you can read, and draws the answer in a card above the composer, in the main window, in a thread's own window and
+  on the iPhone. `/pardner update` and `/pardner restart` go to the channel, and so does a message with files.
+- The card shows the line you typed and the bot's name, and `Waiting for <bot>…` until the bot answers. The answer is the text
+  the bot would have posted for that channel or thread. A new word takes the card's place, its close button removes it, and a
+  composer that shows another channel or thread forgets it. The card is not kept anywhere.
+- The request and the answer are deleted from the relay once the answer is read. Closing the card, or the thread's own
+  window it is in, while the bot is offline deletes the request. When the app quits before it read the answer, both stay
+  in the Panels channel until the next start of the app.
+- A thread's own window and the iPhone make no Panels channel: while no Mac has made it, the card says
+  `Open Pardner on your Mac once.` The composer's own window (⌃G) shows no card and says
+  `Close this window and send it from the conversation: the answer shows there.`

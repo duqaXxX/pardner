@@ -19,13 +19,10 @@ pardner runs Claude Code on the owner's machine on behalf of one owner, the pers
   shell command's confirmation that shows something other than what Run runs;
 - a shell command (`!`) that runs without the owner's Run, runs again after an edit of its
   message, or runs on an instance whose `PARDNER_SHELL` is `off`;
-- a suggested next prompt (`/next`) sent without the owner's Send, or with words other than the
-  ones its offer showed;
 - a session started in a folder the owner has not trusted in Claude Code;
-- the daemon's own git (the turn-end message, `/status`, `/diff`, the app's Files panel and GitHub view, the reading of a thread's commits) run in a
-  repository the owner has not trusted in Claude Code, or `/diff` run git with an external diff or a text conversion filter: it
-  reads the repository with plumbing commands, `--no-ext-diff` and `--no-textconv`, and never
-  writes its index;
+- the daemon's own git (the turn-end message, `/status`, the app's Files panel and GitHub view, the reading of a thread's commits) run in a
+  repository the owner has not trusted in Claude Code, or the diff of a commit in the app's GitHub view
+  run with an external diff or a text conversion filter (`--no-ext-diff`, `--no-textconv`);
 - from 0.16.0 on, a version of the npm package that `.github/workflows/release.yml` did not
   publish for a `v*` tag the owner pushed, or that it published with a version other than the
   tag's (0.15.0 and the placeholder `0.0.0-stage` were published by the owner by hand).

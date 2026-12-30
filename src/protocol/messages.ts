@@ -338,6 +338,14 @@ export function senderKind(
   return view?.recipients.has(idKey(sender)) ? view.kinds.get(idKey(sender))?.kind : undefined;
 }
 
+// The rules that read the draft and its channel alone.
+const OWN_RULES: readonly MessageRule[] = ["kind", "class", "to", "re"];
+
+/** Whether the check refuses by one of them: the refusal is then the sender's own, never the relay's (SD 4, I3). */
+export function refusedAsOwn(verdict: MessageVerdict): boolean {
+  return !verdict.ok && OWN_RULES.includes(verdict.rule);
+}
+
 /**
  * The check of a message (security design 5.6, conditions 2 and 3, and 6.4's table), built once for
  * `epochs` and the device logs `devices`. A caller builds a new one when an epoch is added. A log

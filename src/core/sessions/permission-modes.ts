@@ -69,7 +69,7 @@ export class PermissionModes {
    * Set only while the session plans with bypass waiting for the approval (PB), or while that
    * plan is being applied: `choice` is what the stored switch goes back to at the approval, `true`
    * for the owner's word, null where the bypass was the folder's own. The stored switch reads off
-   * meanwhile, so that a fork, a restart and an older bot never run bypass before the approval.
+   * meanwhile, so that a restart never runs bypass before the approval.
    * Dropped by every report of a mode other than plan and by every loss of the client
    * (`takePlanLoss`). Bypass is never set on the agent while it is set, but by `/plan off`.
    */

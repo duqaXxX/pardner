@@ -9,16 +9,19 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import type { HostApi } from "../../host-interface.ts";
 import { inFrame } from "../composer/view/animation-frame.ts";
+import { AnswerCard } from "../composer/view/answer-card.tsx";
 import {
   type ComposersDeps,
   composerSources,
   createComposers,
 } from "../composer/view/composers.ts";
+import type { Answers } from "../composer/view/controller.ts";
 import { opensComposer } from "../composer/view/expand.ts";
 import type { PartHost } from "../composer/view/field-part.ts";
 import { PlacePending } from "../composer/view/place.tsx";
@@ -83,6 +86,7 @@ export function useThreadWiring({
   marks,
   sending,
   newThread = false,
+  answers: words,
 }: {
   host: WiringHost;
   reading: ReadingStore;
@@ -95,6 +99,8 @@ export function useThreadWiring({
   sending?: ComposersDeps["sending"];
   /** A window whose thread composers can open a thread. */
   newThread?: boolean;
+  /** The exchange a word's answer is asked through, as it stands now: the main window makes one for each pairing. */
+  answers: Answers["exchange"];
 }) {
   const { devices } = useSyncExternalStore(link.subscribe, link.get);
   const presence = usePresence(link);
@@ -106,6 +112,9 @@ export function useThreadWiring({
     [answers],
   );
 
+  // The composers are made once, and ask through the exchange of the last render.
+  const latestWords = useRef(words);
+  latestWords.current = words;
   // One controller for each place the window has shown, and the stores they read their world from.
   const stores = useMemo(() => ({ reading, link }), [reading, link]);
   // What a thread's note and state are written through: the head writes both, a channel's summary and a board's row the state.
@@ -115,6 +124,7 @@ export function useThreadWiring({
       host,
       ...(sending && { sending }),
       newThread,
+      answers: { exchange: () => latestWords.current(), Card: AnswerCard },
       frame: inFrame,
       field: webField,
       // Control-G, the window button and the stub's `Show`: the place's window of its own.

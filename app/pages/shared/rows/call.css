@@ -158,8 +158,7 @@ button.pd-call-head {
   font-family: var(--font-mono);
 }
 
-.pd-call-state,
-.pd-call-count {
+.pd-call-state {
   flex: none;
   font-size: 12px;
   white-space: nowrap;

@@ -6,9 +6,7 @@ The sections of this page:
 
 - [The files of a folder](#the-files-of-a-folder)
 - [Claude sharing a file, `DaemonActions`](#claude-sharing-a-file-daemonactions)
-- [Changed files of `/diff`](#changed-files-of-diff)
-- [Going back with `/rewind`](#going-back-with-rewind)
-- [The suggested next prompt with `/next`](#the-suggested-next-prompt-with-next)
+- [The suggested next prompt](#the-suggested-next-prompt)
 
 ## The files of a folder
 
@@ -20,7 +18,7 @@ The Files panel's list (`flows/files-panel.ts`) reads the folder from disk, and 
 come from git:
 
 - **Repositories.** `listing.repositoriesOf` takes the one holding the folder when
-  `SessionManager.repository` finds it usable, else the usable ones at most two levels below it
+  `repositoryBy` finds it usable, else the usable ones at most two levels below it
   (the walk `/bind` uses, which never enters a repository). A repository deeper is not looked up,
   so its files are walked like any folder.
 - **The listing.** Inside a repository the files are `ls-files --cached --others
@@ -44,8 +42,7 @@ come from git:
 A file is opened by `openPath` (`src/core/files/openable.ts`): the file is inside the
 session's folder, or `AgentBackend.touched` says a call of the session named it and ended with no error (an
 agent without `touched` opens the files inside the folder alone). Three paths use it with `touched`: a click on a call's line, the Files panel's open and a typed `/open`; the model's
-`share_file` calls it with the folder alone. `/diff` reads what it shows through `readOpenable`
-(`src/core/files/read.ts`):
+`share_file` calls it with the folder alone:
 
 - **A click on a call's line.** The chat sends `ChatInbound.openFile(ref, path)` with the `TaskUpdate.path`
   of the line. `flows/open.ts` answers from the thread's entry in `state.json` (its folder and session id),
@@ -181,106 +178,11 @@ The tool is the agent module's, what it does is the core's, and the upload is th
 A call is an ordinary tool call to the permission flow: `ClaudeSession`'s `canUseTool` decides
 nothing on the tool's name.
 
-## Changed files of `/diff`
+## The suggested next prompt
 
-`/diff` is the core's (`src/core/flows/diff.ts`); the chat draws a list and shares a file
-(`ThreadChat.offer`, `ThreadChat.share`). The word runs git only in the repository the agent's
-record of trust names for the session's folder (`SessionManager.repository`); an agent that keeps
-no record (`folderTrust` false) does not offer it. A repository still to trust is refused with the
-agent's own line (`AgentWords.trust`).
-
-- **The list.** `files/diff.diffStats` compares the work tree with `HEAD` (the empty tree while the
-  repository has no commit) with `diff-index --numstat -z --no-renames --no-ext-diff
-  --no-textconv`, and adds the untracked files that `ls-files --others --exclude-standard` names,
-  counted from their content a chunk at a time (`read.scanOpenable`: one with a NUL byte in its
-  first 8,000 bytes is `binary`, one with more text than the chat's `fileLimit` is `large` and
-  not counted on, so that a log of several GB cannot hold the list up to its timeout). Paths are from the repository's root, so the totals agree
-  with the turn-end message's. Every command runs through `runGit`, under `GIT_TIMEOUT`, with
-  `--no-optional-locks` and `--literal-pathspecs`, and none writes the index.
-- **The patch.** `files/diff.diffPatch` runs `diff-index -p` for one literal path; an untracked
-  file's is a new-file patch written in TypeScript, since `git diff --no-index` exits 1 and
-  `runGit` reads that as a failure. A pick carries the session and the path and nothing else; the
-  patch is read when the control is used, for a path the tree lists at that moment only. The
-  bytes collected are bounded by `ChatProvider.fileLimit`, which the chat declares with
-  `fileUpload`; a larger diff is told, not shared. Both
-  `diff-index` calls take `--ignore-submodules=dirty`, so no submodule's config or filters run.
-- **What a click does.** `diffFlow` runs the picks of one list (the channel and the list's message)
-  one after another, so the last click is the last applied, and a failed pick does not stop the
-  next. A diff goes into the list's own message (`ThreadList.shown`) when `ThreadChat.fitsList`
-  says the chat can draw it there; otherwise it is shared, and the id `ThreadChat.share` answers
-  with is kept in memory for the list's next pick to delete with `ThreadChat.unshare`. The list's entry also
-  says whether its message shows a diff, so a pick that ends in a refusal, or a file share,
-  redraws the list only when it does. A pick refused as stale deletes the file and drops the entry;
-  an idle close keeps it, a restart forgets it.
-- **The turns.** `ThreadSession` records the `fileChange` of every `call_ended` under the prompt of
-  the running turn (`sessions/changes.TurnChanges`), a subagent's calls included, and a turn the
-  agent starts itself under the prompt before it. `files/diff.groupEdits`, `statOfEdits` and
-  `patchOfEdits` turn those hunks into rows and a patch for files inside the repository. They are
-  not stored: a restart, an idle close of the process and a turn typed in a terminal leave none,
-  and a change made by a shell command is under `Current` only.
-
-## Going back with `/rewind`
-
-`/rewind` is the core's (`src/core/flows/rewind.ts`); the agent lists the prompts and restores
-the files or cuts the conversation, the chat draws two lists and folds messages
-(`ThreadChat.offer`, `ThreadChat.fold`). The agent declares `fileRestore` and
-`conversationRewind` (either is enough for the word to be offered), the chat `threadLists`.
-
-- **The list.** `AgentBackend.prompts` returns the session's prompts oldest first, each as
-  `RewindPoint { id, text, conversation }`; the core hands the chat the newest first. `id` is the
-  id the prompt was sent under (`Prompt.id`, the turn's `uuid`). A pick carries the session and
-  the prompt id and nothing else; the prompts are read again when a control is used, and an id
-  the agent no longer lists is told (`texts.REWIND_POINT_GONE`).
-- **The actions.** A pick of a prompt asks `restoreFiles(id, true)` (a preview that changes
-  nothing); the code actions are offered when it says `possible` and lists files, and the
-  conversation action when `conversationRewind` is declared and `RewindPoint.conversation` is true
-  (Claude: not for the session's first prompt, which has no earlier entry to resume at). Restore
-  code and conversation restores the files first, on the live session, whose checkpoints they are,
-  then cuts. The terminal's Summarize options are not offered: no seam member compacts part of a
-  conversation.
-- **The cut.** `ThreadSession.rewindConversation` refuses while the session is in use (a turn, a
-  request or a background task), and reads in use while it runs; it drops the client and starts the
-  agent again with `StartOptions.rewindTo` under one hold of the connect lock, so no queued prompt
-  connects between the two. The session id is kept. The agent keeps a cut only once a prompt is
-  written after it (Claude: measured 2026-10-29, SDK 0.3.312), so `RewindMemory.cutAt` stays set,
-  stored as `pending_cut` in `state.json` so that a restart keeps it,
-  and every start asks for it again until a prompt is sent, with the agent's token for the
-  conversation as the cut found it (`AgentSession.rewindToken`, `StartOptions.rewindToken`, opaque
-  to the core): the agent refuses the cut once someone else wrote to the session, the thread goes
-  on without it and the owner is told (`texts.REWIND_DROPPED`). A move to a terminal drops the cut too (and tells the owner,
-  `texts.REWIND_DROPPED_TERMINAL`); the turns a terminal wrote are kept by the token alone, since
-  the foreign-turn check has no saved message to compare with until the next prompt. `/rewind` lists only the prompts before a cut that waits. `RewindRefused` (the agent could not
-  cut there) starts the session without the cut; a refusal when the cut is asked again after an
-  idle close is logged and the thread goes on with the whole conversation. The saved message of
-  the foreign-turn check and the turns' edits of `/diff` of the dropped prompts are forgotten. What is
-  folded and forgotten is the dropped prompts' (the agent's list from the picked one on), found by
-  id.
-- **The replies.** `sessions/rewind-memory.RewindMemory` remembers, per prompt, the replies its
-  turn wrote into (`Reply.posted`, the messages each has posted) and, for a turn the agent
-  started, the prompt before it. After a cut the core folds every message from the picked prompt
-  on (`ThreadChat.fold(message, texts.REWOUND_TITLE)`), posts the prompt again with `say`, and
-  tells the owner. It keeps the last 50 prompts and is handed to the session that replaces a
-  closed one, as the goal is, with its replies let go of into ids. Replies are not stored in
-  `state.json` (the bot stores only what is strictly necessary): after a restart of pardner the replies of earlier turns are not
-  known and are not folded (`texts.REWIND_UNKNOWN_REPLIES`).
-- **Claude.** `claude/rewind.ts` reads `getSessionMessages`: the prompts are the user entries
-  `promptOf` reads, minus the slash-command records (`<command-name>`); the cut resumes at the
-  entry before the prompt (`resumeSessionAt`) and declares the turn it drops (`resumeDropsTurn`)
-  only when no prompt follows, since the SDK's guard accepts one turn and refused two (measured
-  2026-10-29). Every non-bare session starts with `enableFileCheckpointing`. A start the CLI
-  refuses arrives through `initializationResult()` and is `RewindRefused` when a cut was asked.
-
-## The suggested next prompt with `/next`
-
-`/next` is the core's (`src/core/flows/next.ts`); the agent says its guess after a turn (the event
-`next_prompt`, said after the turn's `turn_ended` and before the next turn's first event), the
-chat draws a list with Send and Cancel. The guess is held in memory only, per thread, in
-`Suggestions` (`src/core/suggestions.ts`, owned by `SessionManager`), under a fresh UUID for each.
-It is dropped when a message of the owner's enters a session's thread (`route`, at the ticket it
-takes before any await), when a turn starts, and when the agent's process closes or starts. An event
-that arrives while a turn runs, a prompt is owed (`promptOwed`) or a ticket of the thread is in
-flight (`InFlight.has`) is dropped. A chat that declares `nextPromptHint` is also handed the guess (`ThreadChat.suggestNext`) when no turn runs and no prompt is owed, as the core holds it; the relay chat writes it as a text of the bot that the app's composer reads. Send, checked against the stored session id and the held id,
-takes the suggestion and a ticket and calls `sendPrompt` in one synchronous step, so the prompt has
-its place in the thread's arrival line before a message typed while the offer is rewritten; the
-guards of a typed prompt then apply. The offer is no request: no `Holds` entry, root status or
-`state.json` field.
+The agent says its guess after a turn (the event `next_prompt`, said after the turn's `turn_ended`
+and before the next turn's first event). The core hands it to a chat that declares
+`nextPromptHint` (`ThreadChat.suggestNext`) when no turn runs, no prompt is owed (`promptOwed`)
+and no ticket of the thread is in flight (`SessionManager.promptOnItsWay`, which the flows set);
+otherwise it is dropped, and the core keeps none of it. The relay chat writes
+it as a text of the bot that the app's composer reads.

@@ -201,8 +201,7 @@ The functions of this page:
   thread card's answer: one press, on the row, in the popover or in the panel, sends one answer and disables the
   others. A question, a held message and the other requests have no button on their row.
 - The bot says which input of a permission is its command or file, by what the agent declares for any tool: for
-  Claude Code `command`, else `file_path`, else `notebook_path`, so a notebook edit shows its file. A request written
-  by an older bot names none, and the app shows its `command` or `file_path`.
+  Claude Code `command`, else `file_path`, else `notebook_path`, so a notebook edit shows its file.
 - A row says what of a permission it does not show: `+1 more: run_in_background` names up to three fields of the
   input, on the tool's line, and the command or file has a line of its own under it, `+1 more: plan` stands for a plan, and `then bypass` comes first of what is left out when approving
   the plan turns bypass on. With no command and no file, the tool's name comes first and what is left out after it. A field's name

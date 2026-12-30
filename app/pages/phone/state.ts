@@ -7,12 +7,14 @@
 import type { WorkState } from "../../../src/protocol/fields.ts";
 import type { HostOf, Prefs } from "../../host-interface.ts";
 import { inFrame } from "../composer/view/animation-frame.ts";
+import { AnswerCard } from "../composer/view/answer-card.tsx";
 import { composerSources, createComposers } from "../composer/view/composers.ts";
 import { webField } from "../composer/view/web-field.ts";
 import { shownStates, toggled } from "../conversation/state-filter.ts";
 import { startAgentSweep } from "../panels/agent/sweep.ts";
 import type { Agents } from "../panels/agent/view.tsx";
-import { namedChannel } from "../panels/exchange/panels-channel.ts";
+import { createExchange } from "../panels/exchange/exchange.ts";
+import { ANSWERS_UNMADE, namedChannel } from "../panels/exchange/panels-channel.ts";
 import { startPersons } from "../persons/model.ts";
 import { tellPerson } from "../persons/tell.ts";
 import { boardInputs } from "../requests/board/board.ts";
@@ -104,8 +106,13 @@ export function startPhone(pageHost: HostOf<"phone">) {
       },
     },
   });
+  // What a word's answer is asked through, one for each pairing, in the Panels channel a Mac made.
+  const newWords = () =>
+    createExchange({ host, reading, link, gate: namedChannel(host, reading, ANSWERS_UNMADE) });
+  let words = newWords();
   const composers = createComposers({
     host,
+    answers: { exchange: () => words, Card: AnswerCard },
     frame: inFrame,
     field: { ...webField, choose: pickFiles },
     // Return makes a new line and the button sends.
@@ -124,6 +131,8 @@ export function startPhone(pageHost: HostOf<"phone">) {
     // The pairing ended: its drafts' controllers, its fetched images and its answers go with it.
     if (was && !nav.get().paired) {
       composers.drop();
+      words.stop();
+      words = newWords();
       files.drop();
       answers.drop();
     }

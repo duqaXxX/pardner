@@ -371,7 +371,7 @@ export const GOOD: Record<string, unknown[]> = {
   "start:send": [
     {},
     { choice: { model: "default", effort: "default", mode: "normal" } },
-    { choice: { model: "opus", effort: "high", mode: "bypass", plan: true, advisor: "sonnet" } },
+    { choice: { model: "opus", effort: "high", mode: "bypass", plan: true } },
   ],
 };
 

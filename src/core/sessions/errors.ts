@@ -141,3 +141,6 @@ export class StoppedByOwner extends Error {
     this.name = "StoppedByOwner";
   }
 }
+
+/** As `StoppedByOwner`, for the prompt of a sender who was removed (#771): its question goes with it. */
+export class SenderRemoved extends StoppedByOwner {}

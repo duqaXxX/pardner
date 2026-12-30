@@ -10,7 +10,7 @@
  * in memory; the register keeps only whether an item is open or merged, and the change request of
  * each commit.
  */
-import type { ThreadRef } from "../../chat/seam.ts";
+import { type ThreadRef, threadKey } from "../../chat/seam.ts";
 import type { Clock } from "../../clock.ts";
 import {
   type BranchChange,
@@ -29,7 +29,6 @@ import { getLogger } from "../../log.ts";
 import { serial, tracked } from "../../serial.ts";
 import { errorName } from "../../values.ts";
 import type { StateStore } from "../state.ts";
-import { threadKey } from "../suggestions.ts";
 import { RUN_SECONDS } from "../turn-end.ts";
 import { addFound, addWrites, answered, askable, isAt, type RanIn, renewed } from "./items.ts";
 import {

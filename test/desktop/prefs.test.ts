@@ -45,37 +45,6 @@ test("a change keeps the other settings, is written to the file and read by a ne
   assert.deepEqual(readdirSync(folder), ["prefs.json"], "no temporary file is left");
 });
 
-test("a file of a released app, which kept `askBeside`, keeps every other value and is written without it (#682)", async () => {
-  const folder = fresh();
-  const file = join(folder, "prefs.json");
-  mkdirSync(folder, { recursive: true });
-  const channel = "ab".repeat(32);
-  // Every field a released app wrote, none at its default: a file read as the defaults would lose them all.
-  const kept: Prefs = {
-    appearance: "Dark",
-    menuBarItem: false,
-    notifications: false,
-    notifyWaiting: false,
-    notifyDone: false,
-    notifyChecks: false,
-    notifyUpdates: false,
-    updateNotified: "1.2.3",
-    columns: { sidebar: 240, panel: 360 },
-    lastChannel: channel,
-    read: { floor: 1_000, marks: { [`${channel}/${"cd".repeat(48)}`]: 2_000 } },
-    githubRepositories: { [`${channel}/${"ef".repeat(32)}`]: "web" },
-    openUsage: [channel],
-    folds: { [channel]: { folded: true } },
-  };
-  for (const askBeside of [false, true]) {
-    writeFileSync(file, JSON.stringify({ ...kept, askBeside }));
-    const prefs = createPrefs(file);
-    assert.deepEqual(await prefs.get(), kept, String(askBeside));
-    await prefs.set({ notifyDone: true });
-    assert.deepEqual(stored(folder), { ...kept, notifyDone: true }, String(askBeside));
-  }
-});
-
 test("Checks done is on for a file written before it, and Off is kept by a new start", async () => {
   const folder = fresh();
   const file = join(folder, "prefs.json");
@@ -88,44 +57,12 @@ test("Checks done is on for a file written before it, and Off is kept by a new s
   assert.equal((await createPrefs(file).get()).notifyChecks, false);
 });
 
-test("a file that holds the removed `githubPanel` setting, on or off, keeps every other value and is written without it", async () => {
-  const folder = fresh();
-  const file = join(folder, "prefs.json");
-  mkdirSync(folder, { recursive: true });
-  const kept: Prefs = {
-    ...DEFAULT_PREFS,
-    appearance: "Dark",
-    menuBarItem: false,
-    columns: { panel: 360 },
-  };
-  for (const githubPanel of [true, false]) {
-    writeFileSync(file, JSON.stringify({ ...kept, githubPanel }));
-    const prefs = createPrefs(file);
-    assert.deepEqual(await prefs.get(), kept, String(githubPanel));
-    await prefs.set({ notifyDone: false });
-    assert.deepEqual(stored(folder), { ...kept, notifyDone: false }, String(githubPanel));
-  }
-});
-
 test("the columns merge one width at a time", async () => {
   const prefs = createPrefs(join(fresh(), "prefs.json"));
   await prefs.set({ columns: { sidebar: 240 } });
   const after = await prefs.set({ columns: { panel: 320 } });
   assert.deepEqual(after.columns, { sidebar: 240, panel: 320 });
   assert.deepEqual((await prefs.set({})).columns, { sidebar: 240, panel: 320 }, "an empty change");
-});
-
-test("a file of an older app, which kept the folded sections, is read without them and written without them", async () => {
-  const folder = fresh();
-  const file = join(folder, "prefs.json");
-  mkdirSync(folder, { recursive: true });
-  for (const folded of [["aa".repeat(16)], [], "x"]) {
-    writeFileSync(file, JSON.stringify({ ...DEFAULT_PREFS, appearance: "Dark", folded }));
-    const prefs = createPrefs(file);
-    assert.deepEqual(await prefs.get(), { ...DEFAULT_PREFS, appearance: "Dark" });
-    await prefs.set({ notifyDone: false });
-    assert.equal("folded" in (stored(folder) as object), false);
-  }
 });
 
 test("a field that is present and undefined changes nothing", async () => {

@@ -57,7 +57,7 @@ export const SEARCHED_KINDS: ReadonlySet<number> = new Set<number>([
 ]);
 
 /**
- * The text S7 searches in a message, absent for one that is never a row or has none: the session's footer, scheduled run and guess, a control word, a click on a path, a
+ * The text S7 searches in a message, absent for one that is never a row or has none: the session's turn-end message, scheduled run and guess, a control word, a click on a path, a
  * hold's request (the bot's own question, which the thread draws no more once sent anyway, #575) and the
  * kinds the search does not read. The session's title of a thread is searched, as the thread's name, though no row draws it (an empty one, or one with no thread to open, has no text).
  * Bodies the conversation hides because of another message are searched like any other (S9).

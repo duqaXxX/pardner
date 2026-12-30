@@ -10,11 +10,8 @@ import {
   backgroundWords,
   bodyRow,
   bounded,
-  callCount,
-  callsWords,
   canOpen,
   endWords,
-  formWords,
   headWords,
   hookRows,
   isStop,
@@ -104,7 +101,7 @@ test("every other closed line says nothing at its end", () => {
   for (const kind of ["read", "write", "skill", "agent", "message"])
     for (const status of ["complete", "error"] as const)
       assert.equal(endWords(closedTask(status, 5, { kind })), undefined, `${kind} ${status}`);
-  // A background command keeps it, and so does the task line of an older bot, which has no kind.
+  // A background command keeps it, and so does a task line with no kind (the Monitor).
   assert.equal(endWords(closedTask("complete", 300, { kind: "shell" }))?.time, "5m 00s");
   assert.equal(endWords(closedTask("error", 12, { kind: "shell" }))?.failed, true);
   assert.deepEqual(
@@ -121,6 +118,7 @@ test("a line in the background says so for its icon, not as words", () => {
     task: true,
     status: "in_progress",
     details: RUNS,
+    background: true,
   });
   assert.equal(backgroundWords(running), RUNS);
   assert.equal(rowWords(running.fields, "call"), undefined);
@@ -135,6 +133,7 @@ test("a line in the background says so for its icon, not as words", () => {
     agentType: "implementer",
     model: "Sonnet 5.5",
     details: RUNS,
+    background: true,
   });
   assert.equal(backgroundWords(agent), RUNS);
   assert.equal(agentDetails(agent.fields, "agent-asked"), undefined);
@@ -145,31 +144,13 @@ test("a line in the background says so for its icon, not as words", () => {
   assert.equal(rowWords(other.fields, "call"), `${RUNS} of the bots`);
 });
 
-test("a finished line that ran in the background keeps the icon", () => {
-  for (const status of ["complete", "error"] as const) {
-    assert.equal(backgroundWords(closedTask(status, 5)), RAN, status);
-    assert.equal(backgroundWords(closedTask(status, undefined)), RAN, `${status}, not timed`);
-    // An agent's line keeps its start only where its task went to the background.
-    assert.equal(backgroundWords(closedTask(status, 5, { agent: "look", kind: "agent" })), RAN);
-    // A line closed with the words still on it (the owner's stop cut the launch).
-    assert.equal(backgroundWords(closedTask(status, 5, { details: RUNS })), RAN);
-  }
-  const no = (fields: Record<string, unknown>, seconds: number | null = 5) =>
-    assert.equal(
-      backgroundWords(closedTask("complete", seconds ?? undefined, fields)),
-      undefined,
-      JSON.stringify(fields),
-    );
-  // An agent the call waited for has no start, and one that never went to a task is no task.
-  no({ agent: "look", kind: "agent" }, null);
-  no({ agent: "look", kind: "agent", task: false });
-  no({ agent: "look", kind: "message", message: true });
-  no({ agent: "look", kind: "agent", output: "Stopped" });
-  no({ output: "Stopped" });
-  no({ task: false });
-  no({ kind: "skill" });
-  no({ step: true });
-  assert.equal(backgroundWords(closedTask("in_progress", 5)), undefined, "running, no words");
+test("a line the bot does not mark says nothing of the background, whatever else it holds", () => {
+  for (const fields of [
+    {},
+    { agent: "look", agentType: "Explore", kind: "agent" },
+    { details: RUNS },
+  ])
+    assert.equal(backgroundWords(closedTask("complete", 5, fields)), undefined);
 });
 
 test("a line the bot marks `background` says so while it runs and after, whatever else it holds", () => {
@@ -217,49 +198,15 @@ test("the mark and the end words agree on what is a stop", () => {
   assert.equal(mark("in_progress"), "call");
 });
 
-test("the form of a line is chosen by its fields, and the words of an agent's row are the app's own", () => {
+test("the form of a line is chosen by its fields", () => {
   assert.equal(lineForm(of()), "call");
   assert.equal(lineForm(of({ agent: "look" })), "agent-asked");
   assert.equal(lineForm(of({ agent: "look", message: true })), "agent-replied");
   assert.equal(lineForm(of({ message: true })), "message");
   assert.equal(lineForm(of({ agent: "" })), "agent-asked");
-  assert.equal(formWords("agent-asked"), "Asked an agent");
-  assert.equal(formWords("agent-asked", true), undefined, "a newer bot names the agent's type");
-  assert.equal(formWords("agent-replied"), "Agent replied", "an older bot's reply line");
-  assert.equal(formWords("agent-replied", true), undefined, "a newer bot's card has its own title");
-  assert.equal(formWords("call"), undefined);
-  assert.equal(formWords("message"), undefined);
 });
 
-test("the calls of an agent are counted once it is closed", () => {
-  assert.equal(callsWords(1), "1 call");
-  assert.equal(callsWords(4), "4 calls");
-  const count = (fields: Record<string, unknown>) => callCount(of(fields));
-  assert.equal(count({ agent: "look", calls: 3 }), "3 calls");
-  assert.equal(count({ agent: "look", status: "error", calls: 1 }), "1 call");
-  assert.equal(count({ agent: "look", status: "in_progress", calls: 3 }), undefined);
-  assert.equal(count({ agent: "look", status: "pending", calls: 3 }), undefined);
-  assert.equal(count({ agent: "look", calls: 0 }), undefined);
-  assert.equal(count({ agent: "look", calls: -2 }), undefined);
-  assert.equal(count({ agent: "look", message: true, calls: 3 }), undefined);
-  assert.equal(count({ calls: 3 }), undefined);
-});
-
-test("a newer bot's agent says its calls on its end line, so its head counts none", () => {
-  const count = (fields: Record<string, unknown>) => callCount(of(fields));
-  assert.equal(count({ agent: "look", agentType: "Agent", calls: 3 }), undefined);
-  assert.equal(
-    count({ agent: "look", agentType: "implementer", status: "error", calls: 3 }),
-    undefined,
-  );
-  assert.equal(
-    count({ agent: "look", calls: 3 }),
-    "3 calls",
-    "an older bot's line keeps its count",
-  );
-});
-
-test("a newer bot's agent head is its type, its task, its model and its effort", () => {
+test("an agent's head is its type, its task, its model and its effort", () => {
   const f = of({
     agent: "Fix the fold",
     agentType: "implementer",
@@ -284,9 +231,6 @@ test("a newer bot's agent head is its type, its task, its model and its effort",
     verb: "Agent",
     subject: "Fix the fold",
   });
-  const older = of({ agent: "Fix the fold", model: "Sonnet 5.5" });
-  assert.deepEqual(shownTitle(older, "agent-asked", undefined), { verb: "Asked an agent" });
-  assert.equal(headWords(older, "agent-asked"), "Fix the fold", "no type: today's head");
 });
 
 test("a type and a task are drawn as words, their marks written out", () => {
@@ -356,8 +300,8 @@ test("a described command leaves the command to the opened row", () => {
 });
 
 test("an agent's task is its head and its details stand apart", () => {
-  const f = of({ agent: "Run ls", details: "Bash: ls -la\nRead: a.txt" });
-  assert.equal(headWords(f, "agent-asked"), "Run ls");
+  const f = of({ agent: "Run ls", agentType: "Explore", details: "Bash: ls -la\nRead: a.txt" });
+  assert.equal(headWords(f, "agent-asked"), undefined);
   assert.equal(agentDetails(f, "agent-asked"), "Bash: ls -la\nRead: a.txt");
   assert.equal(agentDetails(f, "call"), undefined);
   assert.equal(agentDetails(of({ agent: "Run ls" }), "agent-asked"), undefined);
@@ -382,10 +326,6 @@ test("every head's tooltip holds its title and its details in full", () => {
   assert.equal(
     tooltip(f, "call", "/a/b/c.swift"),
     "/a/b/c.swift\nls -la /srv/example/project && cat a.txt",
-  );
-  assert.equal(
-    tooltip(of({ agent: "look at the tests" }), "agent-asked"),
-    "Asked an agent\nlook at the tests",
   );
   const hidden = call("Run: a\u202Eb\u200B", { details: "$ a\u202Eb\u200B" });
   assert.equal(tooltip(hidden, "call"), "Run(a[U+202E]b[U+200B])\n$ a[U+202E]b[U+200B]");
@@ -414,14 +354,11 @@ test("a head's title marks its verb as prose and its subject as code", () => {
   );
 });
 
-test("a head's title writes the call's path from the bound folder, and an agent's row has the app's words", () => {
+test("a head's title writes the call's path from the bound folder", () => {
   const path = "/srv/example/project/a.txt";
   const f = call(`Read: ${path}`, { path });
   assert.equal(shownTitle(f, "call", "/srv/example/project").subject, "a.txt");
   assert.equal(tooltip(f, "call"), `Read(${path})`, "the tooltip keeps the whole path");
-  assert.deepEqual(shownTitle(of({ agent: "x" }), "agent-asked", undefined), {
-    verb: "Asked an agent",
-  });
 });
 
 const subject = (title: string, fields: Record<string, unknown> = {}) =>
@@ -477,9 +414,13 @@ test("a head's details are marked by what they are", () => {
   );
   const asked = of({
     agent: "look \u2764\uFE0F at \u202Ex",
+    agentType: "Explore",
     details: "Bash: ls \u2764\uFE0F\u202E\nRead: a.txt",
   });
-  assert.equal(headWords(asked, "agent-asked"), "look \u2764\uFE0F at [U+202E]x");
+  assert.equal(
+    shownTitle(asked, "agent-asked", undefined).subject,
+    "look \u2764\uFE0F at [U+202E]x",
+  );
   assert.equal(agentDetails(asked, "agent-asked"), "Bash: ls \u2764\uFE0F[U+202E]\nRead: a.txt");
   const said = call("Message from @x\u2764\uFE0F\u202E", {
     agent: "x",

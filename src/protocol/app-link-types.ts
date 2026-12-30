@@ -38,20 +38,19 @@ export interface StoredHead {
 /** What a store gives back at launch (design 3.1): every field as the last confirmed write left it. The reading takes the records over and goes on with them. */
 export interface Stored {
   ids: Records;
-  /** What was read at each position from 0, absent or shorter in a store written before it (`Kept.items`). */
-  items?: Records;
+  /** What was read at each position from 0, shorter than `ids` where the store lost records (`Kept.items`). */
+  items: Records;
   head?: StoredHead | undefined;
   putBack: boolean;
   /** The names covered outside the relay's sequence (deletion design 3.2), given back as they were stored. */
-  fed?: Fed[];
+  fed: Fed[];
   incarnation?: Bytes | undefined;
   fault: boolean;
 }
 
 /**
  * A store write (design 3.3): `kept` on every write, since `Link` counts it stored after any, with only
- * the records of the ids after the `from` the store last confirmed, those of the items after `itemsFrom` likewise (all of them once
- * after a store written before them), and the whole list of `fed` names, which a deletion of a
+ * the records of the ids after the `from` the store last confirmed, those of the items after `itemsFrom` likewise, and the whole list of `fed` names, which a deletion of a
  * channel shortens; `incarnation` or `fault` when that is what is asked.
  */
 export interface AppPersist {
