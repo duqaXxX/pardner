@@ -65,7 +65,7 @@ enum PrimitivesObject {
             return v.bool(try key.isValidSignature(value, for: v.view(a[1])))
         }
         // ML-KEM-768 (FIPS 203) and ML-DSA-65 (FIPS 204). A private key crosses as its seed, 64 and 32 bytes;
-        // CryptoKit refuses any other length, of a seed, a public key or a ciphertext.
+        // CryptoKit refuses any other length of an ML-DSA seed, a public key or a ciphertext; `mlkem` checks its own seed.
         values.method(crypto, "mlkemPublic") { v, a in
             try v.bytes(mlkem(v.view(a[0])).publicKey.rawRepresentation)
         }
@@ -124,8 +124,10 @@ enum PrimitivesObject {
         return crypto
     }
 
+    /// The seed of FIPS 203 is 64 bytes. CryptoKit of iOS 26.0 traps on another length, where a later system throws.
     private static func mlkem(_ seed: UnsafeRawBufferPointer) throws -> MLKEM768.PrivateKey {
-        try MLKEM768.PrivateKey(seedRepresentation: seed, publicKey: nil)
+        guard seed.count == 64 else { throw HostFault("ml-kem-768: a 64-byte seed") }
+        return try MLKEM768.PrivateKey(seedRepresentation: seed, publicKey: nil)
     }
 
     private static func mldsa(_ seed: UnsafeRawBufferPointer) throws -> MLDSA65.PrivateKey {
