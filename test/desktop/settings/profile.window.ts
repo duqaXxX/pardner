@@ -25,7 +25,7 @@ const CHOOSE = "button[aria-label='Choose a picture']";
 const REMOVE = "button[aria-label='Remove your picture']";
 const FIELDS: Fixtures = {
   setProfile: { is: "queued", name: "01".repeat(16) },
-  handoff: { relayAddress: "relay.example:8443", relayKey: "04", person: PERSON },
+  handoff: { person: PERSON },
   personNameFits: true,
   writeClipboard: undefined,
 };
@@ -115,7 +115,7 @@ test("before the profile is read the field and the picture are off, with the lin
   assert.deepEqual(await texts(page, ".pd-picture-hint, .pd-settings-hint"), [
     "A square picture, 256 pixels at most. Click it to choose one, or drop an image on it.",
     "The name your other devices show for you. Your profile needs one before it can be saved.",
-    "Your person id on this relay. A new device is given it, with the relay's address and key, when it is paired.",
+    "Your person id on this relay. A new device is given it when it is paired.",
   ]);
   await write();
   await says(".pd-settings-hint", "The name your other devices show for you.");

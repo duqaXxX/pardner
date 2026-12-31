@@ -51,8 +51,10 @@ import {
   readPush,
   type WalkStep,
   waitsForKey,
+  withNoteKey,
+  withoutNoteKey,
 } from "./profile.ts";
-import type { PushRegistration } from "./push.ts";
+import { NOTE_KEY, type PushRegistration } from "./push.ts";
 import type { Reading } from "./reading.ts";
 import type { Result } from "./result.ts";
 import { Told } from "./told.ts";
@@ -101,6 +103,7 @@ interface NamesLink {
   reading: Pick<Reading, "channel" | "channels" | "devices" | "space">;
   ownName: string | undefined;
   typedName: string | undefined;
+  noteKey?: (() => Bytes | undefined) | undefined;
 }
 
 /** The walks over the space's kinds 17 and 15, taken once for a list. */
@@ -121,6 +124,7 @@ export class AppNames {
   #shown = new Told<Shown, Named>(({ kind, target }) => `${kind} ${idKey(target)}`); // the names last told to the app, by kind and target
   #ownName: string | undefined;
   #typedName: string | undefined;
+  #noteKey: NamesLink["noteKey"];
   #nameRefused = false; // the relay refused a name on this connection (names design 2.2): none goes out until the next connection or incarnation
   #written = new Set<string>(); // the message names queued on this connection (4.3)
   #reached = false; // the reading reached rest on this connection (sections design 3.1): a push keeps it; a drop, a rewind and any reading state but reading and rest clear it
@@ -141,15 +145,16 @@ export class AppNames {
   #rechecking = false; // a rewind began and the pass has not reached rest: the tree told stands until then (sections design 4.1)
   #arrangementRefused = false; // the relay refused an arrangement on this connection (sections design 5): none goes out until the next connection or incarnation, and no name is held by it
 
-  constructor({ platform, person, self, state, outbox, reading, ownName, typedName }: NamesLink) {
+  constructor({ platform, person, self, state, outbox, reading, ...o }: NamesLink) {
     this.#platform = platform;
     this.#person = person;
     this.#self = self;
     this.#state = state;
     this.#outbox = outbox;
     this.#reading = reading;
-    this.#ownName = ownName;
-    this.#typedName = typedName;
+    this.#ownName = o.ownName;
+    this.#typedName = o.typedName;
+    this.#noteKey = o.noteKey;
   }
 
   /** The Panels channel last told, in hex. */
@@ -212,10 +217,7 @@ export class AppNames {
   // Whether this device is the person's first: entry 0 of its log names it.
   #first(): boolean {
     const g = this.#reading.devices[0]?.entry;
-    return (
-      g?.kind === "genesis" &&
-      bytesEqual(deviceId(this.#platform, g.device.signing, g.device.receiving), this.#self)
-    );
+    return g?.kind === "genesis" && bytesEqual(deviceId(this.#platform, g.device), this.#self);
   }
 
   /** A new connection: no name was refused or queued on it, and it has not reached rest. */
@@ -259,10 +261,10 @@ export class AppNames {
     // A rename keeps this device's push registration (push design 5): a pending entry that has decided it keeps its own, a removal
     // included. Else it is not decided here, since the space may not be read yet: `write` takes the one read back.
     const pushUndecided = !named && (!old || old.pushUndecided);
-    const push = !named && old ? readPush(old.content) : undefined;
+    const push = !named && old ? this.#registered(old.content) : undefined;
     let content: string;
     try {
-      content = encodeName(kind, text, push);
+      content = withoutNoteKey(encodeName(kind, text, push));
     } catch {
       return "bad-input";
     }
@@ -299,7 +301,7 @@ export class AppNames {
     if (name === undefined) return "not-ready";
     let content: string;
     try {
-      content = encodeName(KIND_DEVICE_NAME, name, push);
+      content = withoutNoteKey(encodeName(KIND_DEVICE_NAME, name, push));
     } catch {
       return "bad-input";
     }
@@ -319,9 +321,20 @@ export class AppNames {
       .at(-1);
     return {
       registration: space && this.#names.push(space, this.#self),
-      pending: entry && { name: entry.name, registration: readPush(entry.content) },
+      pending: entry && { name: entry.name, registration: this.#registered(entry.content) },
       refused: this.#nameRefused,
     };
+  }
+
+  // The registration a stored content holds, with the note key its message would take: zeros while there is none, which equal no phone's key.
+  #registered(content: string): PushRegistration | undefined {
+    const key = () => this.#noteKey?.() ?? new Uint8Array(NOTE_KEY);
+    return readPush(withNoteKey(content, key) as string);
+  }
+
+  /** What the message of `item` says as it is built (keys design 7): a registration takes its note key then. `undefined` while there is none to take. */
+  content(item: OutboxItem): string | undefined {
+    return item.kind === KIND_DEVICE_NAME ? withNoteKey(item.content, this.#noteKey) : item.content;
   }
 
   /** A name to send is kept after `beside`, the entries that stay, under a fresh message name, which is returned. */
@@ -402,11 +415,12 @@ export class AppNames {
   }
 
   /**
-   * Whether `item`, of a channel's `items`, stays where it is for now: a name while the relay refused one on this connection, and a pending
-   * entry's item while an earlier entry of its kind goes first.
+   * Whether `item`, of a channel's `items`, stays where it is for now: a name while the relay refused one on this connection, a pending
+   * entry's item while an earlier entry of its kind goes first, and a registration not built yet while there is no note key for it.
    */
   waits(item: OutboxItem, items: readonly OutboxItem[]): boolean {
-    return this.#refused(item.kind) || this.#entryAhead(item, items);
+    if (this.#refused(item.kind) || this.#entryAhead(item, items)) return true;
+    return !item.built && this.content(item) === undefined;
   }
 
   // A name is held in place while the relay refused one on this connection (names design 2.2), an arrangement while it refused one.
@@ -763,10 +777,11 @@ export class AppNames {
     }
   }
 
-  // A rename's registration (push design 5), decided where it is known: `write` runs once the reading is loaded, `space` read. The entry keeps it from then on.
+  // A rename's registration (push design 5), decided where it is known: `write` runs once the reading is loaded, `space` read. The entry keeps it from then on, without its key.
   #decidePush(entry: PendingName, space: Bytes): string {
     const { value: name } = readName(entry.kind, entry.content) as { value: string };
-    const content = encodeName(entry.kind, name, this.#names.push(space, this.#self));
+    const push = this.#names.push(space, this.#self);
+    const content = withoutNoteKey(encodeName(entry.kind, name, push));
     const decided = { ...entry, content, pushUndecided: undefined };
     this.#outbox.setNames(this.#outbox.boxes.names.map((n) => (n === entry ? decided : n)));
     return content;

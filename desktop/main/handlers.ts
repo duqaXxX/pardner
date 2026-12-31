@@ -180,8 +180,8 @@ export function createMainHandlers(deps: {
   versions: Pick<VersionsStore, "tell" | "act" | "master">;
   /** The name of a save's stage; tests pin it to make two saves meet. */
   stageName?: () => string;
-  // `shareText` and `scanCode` are the iPhone's: the router answers them on no window of the Mac.
-}): Omit<MainHandlers, "appInfo" | "shareText" | "scanCode"> {
+  // `scanCode` is the iPhone's: the router answers it on no window of the Mac.
+}): Omit<MainHandlers, "appInfo" | "scanCode"> {
   const { windows, system, previews, pictures, qrCode, prefs, drafts, setups, starts, persons } =
     deps;
   const { menuBar, appMenu, notifications, versions } = deps;

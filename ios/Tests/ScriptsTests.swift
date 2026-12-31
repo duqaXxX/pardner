@@ -3,7 +3,7 @@ import JavaScriptCore
 import XCTest
 
 /// The two scripts a phone runs, built from `app/` by `ios/build-contexts.ts`, over the Swift host
-/// objects: the main half forks the link, and the link starts a join, which makes the keys, writes
+/// objects: the main half forks the link, and the link enters by a text, which makes the keys, writes
 /// the stores and dials. A member a script needs and a host object lacks, or gives in another shape,
 /// fails here.
 final class ScriptsTests: XCTestCase {
@@ -15,7 +15,7 @@ final class ScriptsTests: XCTestCase {
         return ShellScripts(main: try script("main.js"), link: try script("link.js"))
     }
 
-    func testTheBuiltScriptsStartAndTheLinkJoins() throws {
+    func testTheBuiltScriptsStartAndTheLinkEnters() throws {
         let scripts = try built()
         // The shell's own main context runs nothing: the test's own takes the script, to be read.
         let harness = try Harness(enclave: SoftwareEnclave(), scripts: ShellScripts(main: "", link: scripts.link))
@@ -31,19 +31,18 @@ final class ScriptsTests: XCTestCase {
         main.until("exited || told.some((m) => m.is === 'ready')")
         XCTAssertFalse(main.bool("exited"), "the link's context failed")
 
-        let relayKey = P256.Signing.PrivateKey().publicKey.x963Representation.map { String(format: "%02x", $0) }.joined()
+        // A new device's text for a relay at 127.0.0.1:1, all of it made up.
+        let text = "AQsxMjcuMC4wLjE6MQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwNHeang"
         main.run("""
         var answer;
-        PardnerMain.main.link.join({ id: 1, kind: "main", binding: null }, { address: "127.0.0.1:1", relayKey: "\(relayKey)", person: "\(String(repeating: "9f", count: 32))", name: "Phone" })
+        PardnerMain.main.link.enterText({ id: 1, kind: "main", binding: null }, { text: "\(text)", pasted: false })
           .then((value) => { answer = JSON.stringify(value); }, (error) => { answer = String(error); });
         """)
         main.until("exited || answer !== undefined")
         XCTAssertEqual(main.string("answer"), "{}")
-        main.until("told.some((m) => m.event === 'link:phase' && m.payload.is === 'joining')")
-        // A connection that cannot start ends in a fault after `joining`: wait for the dial's own outcome.
-        main.run("var after = () => told.slice(told.findIndex((m) => m.event === 'link:phase' && m.payload.is === 'joining'));")
-        main.until("after().some((m) => m.event === 'link:relay' || m.payload?.is === 'fault')")
-        XCTAssertEqual(main.strings("after().filter((m) => m.event === 'link:phase').map((m) => m.payload.is)"), ["joining"])
+        // Nothing listens there: the knock's dial fails, and the phase says so.
+        main.until("told.some((m) => m.event === 'link:phase' && (m.payload.unanswered || m.payload.is === 'fault'))")
+        XCTAssertEqual(main.strings("[...new Set(told.filter((m) => m.event === 'link:phase').map((m) => m.payload.is))].filter((is) => is !== 'unpaired' && is !== 'starting')"), ["setting-up", "entering"])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: harness.path("keys")).filter { !$0.hasPrefix(".") }.count, 2)
         XCTAssertFalse(main.bool("exited"))
         XCTAssertEqual(harness.mainFaults.all, [])

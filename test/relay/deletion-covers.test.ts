@@ -258,7 +258,13 @@ async function compared(seed: number): Promise<{ codes: Set<number>; stopped: bo
   const later = [keyed(), keyed("bot"), keyed()];
   const all = [...active, ...later];
   const named = new Set(active.map((k) => idKey(k.id)));
-  const known = () => ({ ...r.epoch(), devices: new Set(active.map((k) => idKey(k.id))) });
+  // Who an epoch's check knows: the devices active under its generation, those added after it included (keys design 5).
+  let generation = 0;
+  const known = () => ({
+    ...r.epoch(),
+    generation,
+    devices: new Set(active.map((k) => idKey(k.id))),
+  });
   const epochs = [known()];
   // Few names, and the answers' names of some of them: two copies of one name occur.
   const names = Array.from({ length: 7 }, (_, i) => numbered(40 + i));
@@ -303,10 +309,12 @@ async function compared(seed: number): Promise<{ codes: Set<number>; stopped: bo
       r.join(device);
       active.push(device);
       named.add(idKey(device.id));
+      for (const e of epochs) if (e.generation === generation) e.devices.add(idKey(device.id));
       epochs.push(known());
     } else if (what < 8 && active.length > 2) {
       const [device] = active.splice(2 + rand.int(active.length - 2), 1);
       r.remove(device as Keyed);
+      generation++;
       epochs.push(known());
     } else if (what < 24) {
       const drawn = Array.from({ length: 1 + rand.int(2) }, any);

@@ -27,7 +27,7 @@ const MARKS: Record<Phase["is"], PersonRow["mark"]> = {
   "setting-up": "not-set-up",
   sheet: "not-set-up",
   enrolling: "not-set-up",
-  joining: "not-set-up",
+  entering: "not-set-up",
   recovering: "not-set-up",
   removed: "removed",
   "keys-missing": "keys-missing",

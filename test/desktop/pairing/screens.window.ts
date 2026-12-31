@@ -1,7 +1,7 @@
 /**
- * The screens before this Mac is paired, on the app's own page with real input (P9 design 4.2): the first screen, the two forms, the
- * wait, the joining screen and the dead ends, all by the contract's events. The decisions are the model's (`pairing.test.ts`); here, what
- * is drawn, what a press and Return ask, the secret's field, and the form that stays while the phases pass over it. Synthetic content.
+ * The screens before this Mac is paired, on the app's own page with real input (P9 design 4.2, entry design 7): the first screen's
+ * one field, the name, the wait, the new device's screens and the dead ends, all by the contract's events. The decisions are the
+ * model's (`pairing.test.ts`); here, what is drawn, what a press and Return ask, and the text field. Synthetic content.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -19,15 +19,14 @@ before(async () => {
 });
 after(() => page.close());
 
-const KEY = "04".padEnd(130, "a");
-const SECRET = "cd".repeat(32);
+const TEXT = "a-synthetic-entry-text_".repeat(12);
 const ADDRESS = "relay.example:7443";
-const INFO = { version: "1", computerName: "Mac A", userName: "Ada Lovelace" };
+const FIELD = "Paste the text";
+const INFO = { version: "1", userName: "Ada Lovelace" };
 const PAIRING: Fixtures = {
   appInfo: INFO,
-  setUp: {},
-  join: {},
-  retypeSecret: { retyped: true },
+  enterText: {},
+  confirmEntry: undefined,
   cancel: { is: "abandoning" },
   retry: true,
   pairAgain: true,
@@ -59,6 +58,20 @@ const says = (line: string) =>
   page.until(
     `[...document.querySelectorAll(".pd-pairing p, .pd-pairing h2")].some((e) => e.textContent === ${literal(line)})`,
   );
+
+/** An `entering` phase, with nothing shown unless `more` says so. */
+const entering = (
+  more: Partial<Extract<Phase, { is: "entering" }>> = {},
+): Extract<Phase, { is: "entering" }> => ({
+  is: "entering",
+  address: ADDRESS,
+  name: "Alice's Mac",
+  asking: false,
+  reading: false,
+  closed: false,
+  unanswered: false,
+  ...more,
+});
 
 /** The button whose text is `said`, pressed with the mouse. */
 async function press(said: string) {
@@ -96,15 +109,18 @@ const asked = async (method: string, times = 1) => {
   return calls(page, method);
 };
 
-test("the first screen offers the three ways, under the mark, and its buttons are clicked", async () => {
+test("the first screen is one field under the mark, and Recover", async () => {
   await at({ is: "unpaired" });
-  assert.equal(await title(), "Pardner needs a relay of your own");
+  assert.equal(await title(), "Welcome to Pardner");
   assert.deepEqual(await all(".pd-pairing-mark"), ["Pardner"]);
-  assert.deepEqual(await buttons(), [
-    "This is my first device",
-    "I already use Pardner on another device",
-    "Recover with your recovery key",
-  ]);
+  assert.deepEqual(await buttons(), ["Continue", "Recover with your recovery key"]);
+  assert.deepEqual(
+    await page.eval(
+      `[...document.querySelectorAll(".pd-pairing input")].map((i) => [i.type, i.autocomplete, i.spellcheck, i.placeholder, i.ariaLabel])`,
+    ),
+    [["text", "off", false, FIELD, FIELD]],
+  );
+  assert.equal(await page.eval(`document.activeElement === ${input(FIELD)}`), true);
   assert.equal(
     await page.style(".pd-gate", "app-region"),
     "drag",
@@ -112,59 +128,45 @@ test("the first screen offers the three ways, under the mark, and its buttons ar
   );
   assert.equal(await page.style(".pd-gate-body", "app-region"), "no-drag");
   assert.equal(await page.style(".pd-pairing button", "cursor"), "pointer");
-  // Nothing is read of the Mac before a form asks.
+  // Nothing is read of the Mac before the name is asked.
   assert.deepEqual(await calls(page, "appInfo"), []);
 });
 
-test("the first device's form opens focused and filled with the user's name, and the secret is masked", async () => {
-  await at({ is: "unpaired" });
-  await press("This is my first device");
-  await titled("Your first device");
-  await holds("Your name", "Ada Lovelace");
-  assert.equal(await page.eval(`document.activeElement === ${input("Relay address")}`), true);
-  assert.deepEqual(
-    await page.eval(
-      `[...document.querySelectorAll(".pd-pairing input")].map((i) => [i.type, i.autocomplete, i.spellcheck, i.placeholder])`,
-    ),
-    [
-      ["text", "off", false, "relay.example.net:7443"],
-      ["text", "off", false, "04…"],
-      ["password", "off", false, ""],
-      ["text", "off", false, "Your name"],
-    ],
-  );
-  assert.deepEqual(await buttons(), ["Back", "Set up"]);
-  assert.equal(await page.eval("document.querySelector('.pd-pairing-mark') === null"), true);
-});
-
-test("Return sends the form; a refused field is named in place of its hint and typing takes it back", async () => {
-  await at({ is: "unpaired" }, { setUp: { refused: "address" } });
-  await press("This is my first device");
-  await holds("Your name", "Ada Lovelace");
-  await type("Relay address", ADDRESS);
-  await type("Relay public key", KEY);
-  await type("Enrolment secret", SECRET);
+test("Return sends the text; a refused text is named under its field, and typing takes it back", async () => {
+  await at({ is: "unpaired" }, { enterText: { refused: "damaged" } });
+  await type(FIELD, TEXT);
   await page.type("\r");
-  const refusal = "Enter host:port, with a port from 1 to 65535. No scheme, no path.";
-  await says(refusal);
-  assert.deepEqual(await asked("setUp"), [
-    { address: ADDRESS, relayKey: KEY, secret: SECRET, name: "Ada Lovelace" },
-  ]);
-  assert.equal(await value("Enrolment secret"), SECRET, "kept for the next try");
-  assert.equal(await page.eval(`${input("Relay address")}.getAttribute("aria-invalid")`), "true");
-  await type("Relay address", "other.example:1");
-  await page.until(`${input("Relay address")}.getAttribute("aria-invalid") === null`);
+  await says("This text is cut or changed. Copy the whole of it and paste it again.");
+  assert.deepEqual(await asked("enterText"), [{ text: TEXT, pasted: true }]);
+  assert.equal(await value(FIELD), TEXT, "kept for a look");
+  assert.equal(await page.eval(`${input(FIELD)}.getAttribute("aria-invalid")`), "true");
+  await type(FIELD, "other");
+  await page.until(`${input(FIELD)}.getAttribute("aria-invalid") === null`);
 });
 
-test("the form is still filled after a setup that ended unpaired, and says why", async () => {
-  await at({ is: "unpaired" });
-  await press("This is my first device");
+test("the first person's name opens focused and filled with the user's, and goes with the text", async () => {
+  await at({ is: "unpaired" }, { enterText: { asksName: true } });
+  await type(FIELD, TEXT);
+  await press("Continue");
+  await titled("What is your name?");
+  await says("You are the first person on this relay.");
   await holds("Your name", "Ada Lovelace");
-  await type("Relay address", ADDRESS);
-  await type("Relay public key", KEY);
-  await type("Enrolment secret", SECRET);
-  await press("Set up");
-  await asked("setUp");
+  assert.equal(await page.eval(`document.activeElement === ${input("Your name")}`), true);
+  assert.deepEqual(await buttons(), ["Back", "Continue"]);
+  assert.equal(await page.eval("document.querySelector('.pd-pairing-mark') === null"), true);
+  await press("Continue");
+  assert.deepEqual((await asked("enterText", 2))[1], {
+    text: TEXT,
+    pasted: true,
+    name: "Ada Lovelace",
+  });
+});
+
+test("a setup that was declined says why, and the field holds no secret", async () => {
+  await at({ is: "unpaired" });
+  await type(FIELD, TEXT);
+  await press("Continue");
+  await asked("enterText");
   await show({ is: "setting-up" });
   assert.equal(await title(), "Setting up");
   // The recovery key's sheet opens over this screen (`sheet.window.ts`); its Cancel declines the sheet.
@@ -174,98 +176,90 @@ test("the form is still filled after a setup that ended unpaired, and says why",
   await page.press("Escape");
   await asked("sheetAnswer");
   await show({ is: "unpaired" });
-  assert.equal(await title(), "Your first device");
-  assert.equal(await value("Relay address"), ADDRESS);
-  assert.equal(await value("Relay public key"), KEY);
+  assert.equal(await title(), "Welcome to Pardner");
+  assert.equal(await value(FIELD), "");
   await says("Setup was stopped before it finished. Nothing was kept; start again.");
 });
 
-test("the join form sends its four values and the joining screen shows the string to copy", async () => {
-  await at({ is: "unpaired" });
-  await press("I already use Pardner on another device");
-  await titled("Add this Mac to your devices");
-  await holds("This Mac's name", "Mac A");
-  await type("Relay address", ADDRESS);
-  await type("Relay public key", KEY);
-  await type("Person id", "ef".repeat(32));
-  await press("Join");
-  assert.deepEqual(await asked("join"), [
-    { address: ADDRESS, relayKey: KEY, person: "ef".repeat(32), name: "Mac A" },
-  ]);
-  const string = "0a1b".repeat(300);
-  // A name is the pairing string's, so it is text whatever it holds.
-  const name = hostileTexts("1").find((t) => t.includes("<img")) ?? "<img src=x onerror=alert(1)>";
-  await show({
-    is: "joining",
-    pairingString: string,
-    shortForm: "0000-1111-2222-3333",
-    waiting: false,
-    name,
-  });
-  assert.equal(await title(), "Add this Mac from your other device");
-  assert.deepEqual(
-    await page.eval(
-      `(() => { const t = document.querySelector(".pd-pairing textarea");
-        return [t.value, t.readOnly, t.ariaLabel, t.rows, t.spellcheck]; })()`,
-    ),
-    [string, true, "Pairing string", 5, false],
-  );
-  assert.equal(await page.text(".pd-pairing-name"), `“${name}”`);
-  assert.equal(
-    await page.eval("document.querySelectorAll('.pd-pairing img, .pd-pairing a').length"),
-    0,
-  );
-  assert.equal(await page.text(".pd-pairing-short"), "0000-1111-2222-3333");
-  for (const selected of [".pd-pairing-string", ".pd-pairing-short"])
-    assert.equal(await page.style(selected, "user-select"), "text", selected);
-  await says("Connecting to your relay…");
-  await press("Copy");
-  assert.deepEqual(await asked("writeClipboard"), [{ text: string }]);
-  await press("Cancel");
-  assert.deepEqual(await asked("cancel"), [{ confirmedUnreachable: false }]);
+test("the new device shows its code, then asks by the other device's name, which is text", async () => {
+  await at(entering({ code: "7K2M-QX4T-9RWDE" }));
+  assert.equal(await title(), "Type this code on your other device");
+  assert.equal(await page.text(".pd-pairing-code"), "7K2M-QX4T-9RWDE");
+  assert.equal(await page.style(".pd-pairing-code", "user-select"), "text");
+  assert.deepEqual(await buttons(), ["Cancel"]);
   assert.equal(
     await page.eval("document.documentElement.scrollWidth <= window.innerWidth"),
     true,
     "nothing is wider than the window",
   );
+  // The name is the other side's, so it is text whatever it holds.
+  const name = hostileTexts("1").find((t) => t.includes("<img")) ?? "<img src=x onerror=alert(1)>";
+  await show(entering({ name, asking: true }));
+  await titled(`Does your other device say “${name}” is added?`);
+  assert.equal(
+    await page.eval("document.querySelectorAll('.pd-pairing img, .pd-pairing a').length"),
+    0,
+  );
+  assert.deepEqual(await buttons(), ["No", "Yes"]);
+  // A Return answers nothing.
+  await page.type("\r");
+  await press("Yes");
+  await asked("confirmEntry");
+  assert.deepEqual(await calls(page, "cancel"), []);
+  await press("No");
+  assert.deepEqual(await asked("cancel"), [{ confirmedUnreachable: false }]);
+  assert.equal((await calls(page, "confirmEntry")).length, 1);
 });
 
-test("a refused secret is typed again, and the wait's Cancel asks before it erases", async () => {
+test("a closed text is started again, and a relay that does not answer is named", async () => {
+  await at(entering({ closed: true }));
+  assert.equal(await title(), "This text is closed or was already used");
+  await press("Start again");
+  await asked("cancel");
+  await show(entering({ unanswered: true }));
+  await titled("Your relay does not answer");
+  await says(
+    `Pardner is trying ${ADDRESS}. Check that the relay is running and that this Mac can reach it.`,
+  );
+});
+
+test("a refused first entry takes the text again, and the wait's Cancel asks before it erases", async () => {
   await at({ is: "enrolling", asksSecret: true }, { cancel: { is: "confirm-unreachable" } });
-  await titled("The relay did not take the enrolment secret");
+  await titled("Paste your relay's text again");
   assert.equal(
-    await page.eval("document.activeElement.type"),
-    "password",
+    await page.eval(`document.activeElement === ${input(FIELD)}`),
+    true,
     "the field has the focus",
   );
-  await page.type(SECRET);
+  await page.type(TEXT);
   await page.type("\r");
-  assert.deepEqual(await asked("retypeSecret"), [{ text: SECRET }]);
-  await holds("Enrolment secret", "");
+  assert.deepEqual(await asked("enterText"), [{ text: TEXT, pasted: true }]);
+  await holds(FIELD, "");
   await press("Cancel");
   await says("The relay does not answer.");
-  assert.deepEqual(await buttons(), ["Send the secret", "Keep waiting", "Erase and cancel"]);
+  assert.deepEqual(await buttons(), ["Continue", "Keep waiting", "Erase and cancel"]);
   await press("Keep waiting");
-  assert.deepEqual(await buttons(), ["Send the secret", "Cancel"]);
+  assert.deepEqual(await buttons(), ["Continue", "Cancel"]);
   await press("Cancel");
   await press("Erase and cancel");
   assert.deepEqual((await asked("cancel", 3))[2], { confirmedUnreachable: true });
 });
 
-test("the wait names a relay that does not answer, and Cancel from it reopens the form with that relay", async () => {
+test("the wait names a relay that does not answer, and Cancel from it leaves the first screen", async () => {
   await at({ is: "enrolling", asksSecret: false });
-  const relay = { address: ADDRESS, key: KEY };
-  await page.emit("link:relay", { reachable: false, relay });
+  await page.emit("link:relay", {
+    reachable: false,
+    relay: { address: ADDRESS, key: "a".repeat(64) },
+  });
   await page.emit("link:light", "unreached");
   await says(
-    `Nothing answers at ${ADDRESS}. Check the address and that the relay is running, then Cancel to type it again.`,
+    `Nothing answers at ${ADDRESS}. Check the address and that the relay is running, then Cancel to paste the text again.`,
   );
   // The link's erase says no relay before it says the phase.
   await page.emit("link:relay", { reachable: true });
   await show({ is: "unpaired" });
-  assert.equal(await title(), "Your first device");
-  assert.equal(await value("Relay address"), ADDRESS);
-  assert.equal(await value("Relay public key"), KEY);
+  assert.equal(await title(), "Welcome to Pardner");
+  assert.equal(await value(FIELD), "");
 });
 
 test("a dead end's Pair again is one press, and says when it did not", async () => {
@@ -278,12 +272,8 @@ test("a dead end's Pair again is one press, and says when it did not", async () 
   await titled("Recover with your recovery key");
   await press("Back");
   await titled("This Mac was removed from your devices");
-  await show({
-    is: "fault",
-    kind: "join-unmade",
-    advice: "This Mac cannot make its pairing string.",
-  });
-  assert.deepEqual(await buttons(), ["Pair again", "Retry"]);
+  await show({ is: "fault", kind: "failed", advice: "Pardner could not start." });
+  assert.deepEqual(await buttons(), ["Retry"]);
   await press("Retry");
   await asked("retry");
 });
@@ -333,28 +323,27 @@ test("no rule of the screens' sheets reaches the paired window", async () => {
   );
 });
 
-test("a long screen scrolls in the least window, and a paired Mac leaves the screens", async () => {
+test("the screens are reached when they are taller than the window, and a paired Mac leaves them", async () => {
   await at({ is: "unpaired", note: "stale-sheet" });
-  await page.resize(942, 560);
+  // Shorter than the least window, so that the screen overflows whatever its words take.
+  await page.resize(942, 320);
   const [content, room] = await page.eval<[number, number]>(
     `(() => { const b = document.querySelector(".pd-gate-body"); return [b.scrollHeight, b.clientHeight]; })()`,
   );
-  assert.ok(content > room, `the screen overflows the least window: ${content} in ${room}`);
+  assert.ok(content > room, `the screen overflows: ${content} in ${room}`);
   assert.equal(await page.style(".pd-gate-body", "overflow-y"), "auto");
   await page.eval(`void document.querySelector(".pd-pairing > :last-child").scrollIntoView()`);
   const [bottom, height] = await page.eval<[number, number]>(
     `[document.querySelector(".pd-pairing > :last-child").getBoundingClientRect().bottom, window.innerHeight]`,
   );
   assert.ok(bottom <= height, "the last way in is reached");
-  await press("This is my first device");
-  await titled("Your first device");
   await page.resize(1280, 800);
+  await type(FIELD, "left behind");
   await paired(page);
   assert.equal(await page.eval("document.querySelector('.pd-gate')"), null);
   // The screens of the next pairing start empty.
   await show({ is: "removed" });
   await show({ is: "unpaired" });
-  await press("This is my first device");
-  assert.equal(await value("Relay address"), "");
+  assert.equal(await value(FIELD), "");
   assert.equal(FIXTURES.windowContent, null);
 });

@@ -1,5 +1,5 @@
 /**
- * The relay on the crash images of the six cases and of `init` (crash images design 4, 5, 7.2): each case's
+ * The relay on the crash images of the five cases and of `init` (crash images design 4, 5, 7.2): each case's
  * script is recorded once, its record check must be met (a case that did not reach its state is a failure of the
  * workload, never a pass), and the images at the state the check names are started and judged. `npm test` judges a
  * few of them per case; PARDNER_CRASH_FULL=1 judges every image of every case under every configuration.

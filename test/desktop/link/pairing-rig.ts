@@ -4,11 +4,10 @@
  * connection that says what the test makes it say.
  */
 import assert from "node:assert/strict";
-import { createECDH } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { decode, encode } from "../../../app/codec.ts";
-import type { Events, Phase } from "../../../app/host-interface.ts";
+import type { Device, Events, Phase } from "../../../app/host-interface.ts";
 import type {
   Built,
   DeviceRequest,
@@ -19,6 +18,7 @@ import type {
   RelayOptions,
   Submitted,
 } from "../../../app/link/connection.ts";
+import type { LinkHost } from "../../../app/link/host.ts";
 import { Hub } from "../../../app/link/hub.ts";
 import { createPairing, type LinkEnvironment } from "../../../app/link/pairing.ts";
 import type { PairingStage, PairingState } from "../../../app/link/pairing-store.ts";
@@ -26,7 +26,10 @@ import { openStores } from "../../../app/link/stores.ts";
 import { createLink } from "../../../app/link/table.ts";
 import type { ToMain } from "../../../app/link-wire.ts";
 import type { Addon } from "../../../desktop/link-node/enclave.ts";
+import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
+import { encodeEntryText } from "../../../src/protocol/entry-text.ts";
+import { encodeFrame } from "../../../src/protocol/frames.ts";
 import {
   type PushRegistration,
   type PushState,
@@ -35,18 +38,14 @@ import {
   SIGN,
   type View,
 } from "../../../src/protocol/index.ts";
+import { relayKeys } from "../../../src/relay/directory.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
 import { testHost } from "../../support/link-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { fill, until } from "./driver-rig.ts";
 
-const point = () => {
-  const ecdh = createECDH("prime256v1");
-  ecdh.generateKeys();
-  return new Uint8Array(ecdh.getPublicKey());
-};
-
-export const RELAY_KEY = point();
+/** The id of the rig's relay key, as a device is given it. */
+export const RELAY_KEY = fill(5);
 export const PERSON = fill(7);
 export const relay = () => ({ host: "relay.example", port: 8443, key: RELAY_KEY });
 
@@ -63,7 +62,17 @@ export function stored(stage: PairingStage, more: Partial<PairingState> = {}): P
     ...(stage === "enrolling" && {
       genesis: { signed: fill(1, 120), sig: fill(1, 64), id: PERSON },
     }),
-    ...(stage === "joining" && { proof: fill(3, 64), name: "this Mac" }),
+    ...(stage === "joining" && {
+      name: "this Mac",
+      entry: {
+        token: fill(2),
+        box: fill(3, 100),
+        code: fill(4, 13),
+        pasted: false,
+        shown: false,
+        asking: false,
+      },
+    }),
     ...more,
   };
 }
@@ -74,6 +83,8 @@ export class FakeConnection {
   started = false;
   stopped = false;
   networkUps = 0;
+  /** The token hashes `invite` was given, `undefined` for a stop. */
+  readonly invites: (Uint8Array | undefined)[] = [];
   readonly retyped: { secret: Uint8Array; signed: Uint8Array }[] = [];
   takesEnrol = true;
   /** Told from inside `enrol`, as the driver tells a dial that its call starts. */
@@ -81,7 +92,7 @@ export class FakeConnection {
   /** The recovery keys given to open with, and whether the next is taken. */
   readonly held: { id: Uint8Array; receiving: string }[] = [];
   takesRecovery = true;
-  reading: RecoveryReading = { epochs: [], recoveries: [], current: undefined };
+  reading: RecoveryReading = { epochs: [], recoveries: [], current: undefined, renewOwed: false };
   /** A `recoveryReading` answers once this does. */
   readingGate: Promise<void> | undefined;
   submitted = 0;
@@ -91,8 +102,7 @@ export class FakeConnection {
   readonly sent: { kind: number; signed: Uint8Array; sig: Uint8Array }[] = [];
   /** Runs inside each `submit`, before its answer. */
   onSubmit: (() => void) | undefined;
-  /** What a `check` is answered, and the next `add`s and `remove`s; with none left, `busy`. */
-  checked: Built = { is: "checked" };
+  /** What the next `add`s and `remove`s are answered; with none left, `busy`. */
   built: Built[] = [];
   readonly builds: DeviceRequest[] = [];
   /** A `build` answers once this does. */
@@ -136,6 +146,9 @@ export class FakeConnection {
     this.emit(...this.atEnrol);
     return Promise.resolve(this.takesEnrol);
   }
+  invite(hashed: Uint8Array | undefined) {
+    this.invites.push(hashed);
+  }
   submit(kind: number, signed: Uint8Array, sig: Uint8Array) {
     this.submitted++;
     this.sent.push({ kind, signed, sig });
@@ -166,9 +179,57 @@ export class FakeConnection {
   async build(request: DeviceRequest): Promise<Built> {
     this.builds.push(request);
     await this.buildGate;
-    if (request.act === "check") return this.checked;
     return this.built.shift() ?? { is: "refused", why: "busy" };
   }
+}
+
+/**
+ * No test of the rig reaches a relay by its own dial: an entry's knock is refused there. The timers keep no
+ * process alive, so a test may leave a page or a knock open.
+ */
+const QUIET: Partial<LinkHost> = {
+  dial: () => ({ is: "failed" }),
+  onNetworkUp: () => () => {},
+  timer(ms, fire) {
+    const timer = setTimeout(fire, ms).unref();
+    return () => clearTimeout(timer);
+  },
+};
+
+const platform = createNodePlatform();
+/** The relay of `addingRelay`, whose key the knock checks. */
+const knockedKey = relayKeys(fill(4));
+
+/**
+ * A relay for the knock of an entry: `text` is a new device's, scanned; `added` proves the key of that text on
+ * the knock's connection and says the device is added.
+ */
+export function addingRelay() {
+  let dialed: Parameters<LinkHost["dial"]>[1] | undefined;
+  const host: Partial<LinkHost> = {
+    dial(_, events) {
+      dialed = events;
+      return { is: "socket", socket: { send() {}, close() {} } };
+    },
+  };
+  const tell = (frame: Parameters<typeof encodeFrame>[0]) =>
+    dialed?.received(encodeFrame(frame, false));
+  return {
+    host,
+    text: encodeEntryText(platform, {
+      address: "relay.example:8443",
+      relay: knockedKey.id,
+      person: PERSON,
+      secret: fill(8),
+    }),
+    added() {
+      assert.ok(dialed, "nothing was dialled");
+      dialed.opened(fill(1), fill(2));
+      const nonce = fill(3);
+      tell({ type: "hello", relayNonce: nonce, ...knockedKey.proof(nonce, fill(2)) });
+      tell({ type: "knock-is", state: "added" });
+    },
+  };
 }
 
 export interface RigOptions {
@@ -184,6 +245,12 @@ export interface RigOptions {
   alone?: boolean;
   /** The push folder of the app group, which the iPhone alone has: `Rig.pushFolder`. */
   push?: boolean;
+  /** What the link runs on, a Mac by default. */
+  device?: Device;
+  /** Parts of the machine the test drives itself. */
+  host?: Partial<LinkHost>;
+  /** This machine's name, `mini` by default; `undefined` for none. */
+  ownName?: string | undefined;
 }
 
 function alone(env: LinkEnvironment): ReturnType<typeof createLink> {
@@ -211,14 +278,15 @@ export function rig(o: RigOptions = {}) {
   const atStart: RelayEvent[] = [];
   const failing: { connect?: Error } = {};
   const hub = new Hub((message) => said.push(message));
-  const host = testHost(addon);
+  const host = { ...testHost(addon), ...QUIET, ...o.host };
   const pushFolder = join(dirname(data), "group", "io.example.app", "push");
   const env: LinkEnvironment = {
     host,
     data,
     ...(o.push && { pushFolder, codec: { encode, decode } }),
     set: "dev",
-    ownName: "mini",
+    device: o.device ?? "Mac",
+    ownName: "ownName" in o ? o.ownName : "mini",
     hub,
     openStores: () => openStores(data, host),
     connect: (options) => {
@@ -318,7 +386,6 @@ export const devices = (self = fill(9), listed = true, person = PERSON): RelayEv
           active: true,
           position: 0,
           short: "0909-0909-0909-0909",
-          onlyHolder: [],
         } as never,
       ]
     : [],

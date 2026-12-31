@@ -6,7 +6,7 @@
  * last frame and answers one log request and one submit, so nothing waits on the person here.
  * Sans-I/O like `Upload`: frames in with the time, frames to send or the outcome out.
  */
-import { bytesEqual, noBytes, sized } from "./bytes.ts";
+import { bytesEqual, MLDSA_SIGNATURE, noBytes, sized } from "./bytes.ts";
 import { buildReset } from "./device-builders.ts";
 import {
   activeDevices,
@@ -19,6 +19,7 @@ import {
   shapedKeys,
 } from "./device-log.ts";
 import type { Frame } from "./frames.ts";
+import { secretsOf } from "./generations.ts";
 import { ITEM } from "./kinds.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
 import type { Bytes } from "./platform.ts";
@@ -27,15 +28,15 @@ import type { Who } from "./reading.ts";
 import type { Step } from "./upload.ts";
 
 /**
- * What a recovery is given. `key` is the recovery key the person typed: its id and the name its signing
- * key is held under. With no `reset` the connection reads the log and ends. With one, `proof` is this
+ * What a recovery is given. `key` is the recovery key the person typed: its id and the names its signing
+ * and receiving keys are held under; what it opens goes into the reset's block of earlier secrets (keys design 4). With no `reset` the connection reads the log and ends. With one, `proof` is this
  * device's proof of possession, made once, `trusted` the devices the person kept (empty after a `Yes`) and
  * `replacement` the new recovery key's public keys: the set is this device and the trusted ones still
  * active in the log read, so a rebuild never asks again (2.4). `floor` is the length of the device log
  * and the id of its last entry as this device last read them: a log that does not extend it is refused.
  */
 export interface RecoverOptions {
-  key: { id: Bytes; sign: string };
+  key: { id: Bytes; sign: string; receiving: string };
   reset?: { proof: Bytes; trusted: readonly Bytes[]; replacement?: PublicKeys };
   floor?: { length: number; last: Bytes };
 }
@@ -54,9 +55,10 @@ export function shapedRecover(o: RecoverOptions | undefined): boolean {
   return (
     sized(key?.id, 32) &&
     typeof key?.sign === "string" &&
+    typeof key.receiving === "string" &&
     (!f || (Number.isSafeInteger(f.length) && f.length >= 1 && sized(f.last, 32))) &&
     (!r ||
-      (sized(r.proof, 64) &&
+      (sized(r.proof, MLDSA_SIGNATURE) &&
         Array.isArray(r.trusted) &&
         r.trusted.every((id) => sized(id, 32)) &&
         (!r.replacement || shapedKeys(r.replacement))))
@@ -88,6 +90,7 @@ export class Recovery {
     return this.#phase !== "dial";
   }
 
+  /** TLS is up; `binding` is the device's exporter of this connection. */
   opened(binding: Bytes): void {
     if (this.#phase === "dial") [this.#binding, this.#phase] = [binding, "hello"];
   }
@@ -171,6 +174,7 @@ export class Recovery {
       this.#log,
       key.id,
       set,
+      secretsOf(who.platform, this.#log, [{ id: key.id, receiving: key.receiving }]),
       { device: keys, proof: reset.proof },
       reset.replacement,
     );

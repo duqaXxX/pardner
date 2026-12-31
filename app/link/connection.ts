@@ -32,7 +32,7 @@ import {
   type View,
 } from "../../src/protocol/index.ts";
 import type { ITEM, SubmitKind } from "../../src/protocol/kinds.ts";
-import { EXPORTER_LABEL } from "../../src/protocol/labels.ts";
+import { EXPORTER_LABEL, RELAY_EXPORTER_LABEL } from "../../src/protocol/labels.ts";
 import type { Reference } from "../../src/protocol/messages.ts";
 import type { Draft } from "../../src/protocol/outbox.ts";
 import type { Bytes, Platform } from "../../src/protocol/platform.ts";
@@ -46,7 +46,7 @@ import type { StoreHost } from "./store-disk.ts";
 /** What a connection asks of the machine. */
 export type ConnectionHost = Pick<LinkHost, "dial" | "monotonic" | "timer" | "onNetworkUp" | "log">;
 
-/** Where the relay is and the key it was paired with (the 65-byte uncompressed point). */
+/** Where the relay is and the id of the key it was paired with. */
 export interface RelayEndpoint {
   host: string;
   port: number;
@@ -54,7 +54,15 @@ export interface RelayEndpoint {
 }
 
 type Performed =
-  "dial" | "send" | "close" | "wake" | "deliver" | "persist" | "write" | "device-name-answered";
+  | "dial"
+  | "relay-proof"
+  | "send"
+  | "close"
+  | "wake"
+  | "deliver"
+  | "persist"
+  | "write"
+  | "device-name-answered";
 
 /**
  * What the connection tells its owner, in order: each dial and how it went, a run of the link's
@@ -63,9 +71,9 @@ type Performed =
  */
 export type RelayEvent =
   | { do: "dialing"; purpose: Extract<AppEffect, { do: "dial" }>["purpose"] }
-  /** TLS is up with the pinned key, before anything the relay answers. */
+  /** The relay proved the pinned key over this connection, before anything it answers. */
   | { do: "reached" }
-  /** A dial ended without ever getting there. `otherKey`: a certificate was read and its key was not the pin. */
+  /** A dial ended without ever getting there. `otherKey`: a relay answered and did not prove the pinned key. */
   | { do: "unreached"; otherKey: boolean }
   | { do: "delivered"; views: View[] }
   | { do: "dropped"; channel: Bytes; gone: Reference[] }
@@ -79,11 +87,10 @@ export type Submitted = number | "unanswered" | "busy" | "invalid" | "ended";
 type Ended = { is: "ended" };
 type Refused<Why> = { is: "refused"; why: Why } | Ended;
 
-/** A device act on the log the link holds: a pairing checked or its add built, or a removal built. */
+/** A device act on the log the link holds: an add built, or a removal built. */
 export type DeviceRequest =
-  { act: "check" | "add"; device: DeviceKeys; proof: Bytes } | { act: "remove"; target: Bytes };
-export type Built =
-  { is: "checked" } | { is: "built"; entry: SignedEntry } | Refused<DeviceActError>;
+  { act: "add"; device: DeviceKeys; proof: Bytes } | { act: "remove"; target: Bytes };
+export type Built = { is: "built"; entry: SignedEntry } | Refused<DeviceActError>;
 /** A change of the app's outbox. `not-saved`: the write that held it failed, so the caller keeps what was typed. */
 export type Queued<Why> = { is: "queued"; name: Bytes } | { is: "not-saved" } | Refused<Why>;
 export type Created = { is: "created" | "not-saved"; channel: Bytes } | Refused<CreateError>;
@@ -100,6 +107,8 @@ export interface RecoveryReading {
   epochs: ReturnType<AppLink["epochs"]>;
   recoveries: Bytes[];
   current: Bytes | undefined;
+  /** The last generation's block lacks a secret this device holds: an old key may still be needed. */
+  renewOwed: boolean;
 }
 
 /** The frames of one get so far, and the caller waiting for the file. */
@@ -129,11 +138,24 @@ export interface RelayOptions {
   recover?: RecoverOptions;
   ownName?: string;
   typedName?: string;
+  /** The phone's note key, as the link asks for it (`AppLinkOptions.noteKey`). */
+  noteKey?: AppLinkOptions["noteKey"];
   /** Tests shorten the link's `first`, `max`, `patience` and `ask`. */
   constants?: AppLinkOptions["constants"];
   /** Tests give their own link. */
   makeLink?: typeof appLink;
 }
+
+/** `host.dial` of a relay under Pardner's two labels, a binding that fails said in the log. */
+export const dialAt = (
+  link: Pick<LinkHost, "dial" | "log">,
+  { host, port }: Pick<RelayEndpoint, "host" | "port">,
+  events: Omit<DialEvents, "failed">,
+) =>
+  link.dial(
+    { host, port, exporterLabel: EXPORTER_LABEL, relayExporterLabel: RELAY_EXPORTER_LABEL },
+    { ...events, failed: () => link.log("dial-failed") },
+  );
 
 /** The link's store as the link opens it: what a load starts again from is logged. */
 export const openLinkStore = (
@@ -172,6 +194,7 @@ export class RelayConnection {
   #ending: (() => void)[] = [];
   #sockets = new Map<number, RelaySocket>();
   #ready = new Set<number>(); // the dials that reached the relay and have not ended
+  #otherKey = 0; // the last dial whose relay did not prove the pinned key
   #conn = 0; // the last connection dialled
   #pending = new Map<number, (code: number | "unanswered" | "ended") => void>();
   #fetches = new Map<number, Get>();
@@ -195,7 +218,7 @@ export class RelayConnection {
     this.#store = o.store;
     this.#on = o.on;
     const { signing, receiving } = o.keys;
-    this.self = deviceId(o.platform, signing, receiving);
+    this.self = deviceId(o.platform, o.keys);
     const { identity } = o.store;
     if (
       !bytesEqual(identity.signing, signing) ||
@@ -217,6 +240,7 @@ export class RelayConnection {
         ...(o.enrol && { enrol: o.enrol }),
         ...(o.ownName !== undefined && { ownName: o.ownName }),
         ...(o.typedName !== undefined && { typedName: o.typedName }),
+        ...(o.noteKey && { noteKey: o.noteKey }),
         ...(o.constants && { constants: o.constants }),
       });
       if (o.recover && !this.#link.recover(o.recover).ok)
@@ -300,6 +324,11 @@ export class RelayConnection {
     });
   }
 
+  /** The token's hash of an open text (entry design 4), or `undefined` to stop saying it. */
+  invite(hashed: Bytes | undefined): void {
+    this.#push(() => this.#perform(this.#link.invite(hashed, this.#time())));
+  }
+
   /** Builds and signs a device's entry against the log the link holds and sends nothing: the caller keeps it pending, then `submit`s kind 1. */
   build(request: DeviceRequest): Promise<Built> {
     return this.#call<Built>({ is: "ended" }, (answer) => {
@@ -310,15 +339,8 @@ export class RelayConnection {
           made.ok ? { is: "built", entry: made.value } : { is: "refused", why: made.error },
         );
       }
-      const pairing = { device: request.device, proof: request.proof };
-      if (request.act === "add") {
-        const made = this.#link.addDevice(pairing, now);
-        return answer(
-          made.ok ? { is: "built", entry: made.value } : { is: "refused", why: made.error },
-        );
-      }
-      const checked = this.#link.checkPairing(pairing, now);
-      answer(checked.ok ? { is: "checked" } : { is: "refused", why: checked.error });
+      const made = this.#link.addDevice({ device: request.device, proof: request.proof }, now);
+      answer(made.ok ? { is: "built", entry: made.value } : { is: "refused", why: made.error });
     });
   }
 
@@ -436,6 +458,7 @@ export class RelayConnection {
         epochs: this.#link.epochs(),
         recoveries: this.#link.recoveries(),
         current: this.#link.currentRecovery(),
+        renewOwed: this.#link.renewOwed(),
       }),
     );
   }
@@ -664,6 +687,15 @@ export class RelayConnection {
       case "dial":
         this.#dial(fx.conn, fx.purpose);
         break;
+      case "relay-proof":
+        if (!fx.holds) {
+          this.#otherKey = fx.conn;
+          this.#host.log("relay-other-key");
+        } else if (this.#sockets.has(fx.conn)) {
+          this.#ready.add(fx.conn);
+          this.#tell({ do: "reached" });
+        }
+        break;
       case "send":
         // A chunk of a put is reported once written out: the link sends the next one then. A write
         // that failed reports nothing: the socket's `closed` starts the put again.
@@ -684,7 +716,8 @@ export class RelayConnection {
         this.#sockets.delete(fx.conn);
         socket.close();
         // Its `closed` finds the socket gone, so a dial that never reached the relay is told here.
-        if (!this.#ready.has(fx.conn)) this.#tell({ do: "unreached", otherKey: false });
+        if (!this.#ready.has(fx.conn))
+          this.#tell({ do: "unreached", otherKey: this.#otherKey === fx.conn });
         break;
       }
       case "wake":
@@ -692,6 +725,9 @@ export class RelayConnection {
         break;
       case "persist":
         this.#persisted(fx.what);
+        break;
+      case "key-store-failed":
+        this.#host.log("call-failed"); // a call of the protocol package threw, and it went on
         break;
       case "write":
         this.#written(fx.outbox);
@@ -799,32 +835,21 @@ export class RelayConnection {
     this.#conn = conn;
     this.#tell({ do: "dialing", purpose });
     if (this.#stopped) return; // the owner stopped it from inside that event
-    let otherKey = false;
-    const events: DialEvents = {
-      opened: (binding) =>
-        this.#push(() => {
-          if (this.#sockets.has(conn)) {
-            this.#ready.add(conn);
-            this.#tell({ do: "reached" });
-          }
-          this.#perform(this.#link.opened(conn, binding, this.#time()));
-        }),
+    const dialed = dialAt(this.#host, this.#endpoint, {
+      opened: (binding, relayBinding) =>
+        this.#push(() =>
+          this.#perform(this.#link.opened(conn, binding, relayBinding, this.#time())),
+        ),
       received: (bytes) =>
         this.#push(() => this.#perform(this.#link.received(conn, bytes, this.#time()))),
       closed: () =>
         this.#push(() => {
           // One the `close` effect ended was told then.
           const known = this.#sockets.delete(conn);
-          if (!this.#ready.delete(conn) && known) this.#tell({ do: "unreached", otherKey });
+          if (!this.#ready.delete(conn) && known) this.#tell({ do: "unreached", otherKey: false });
           this.#perform(this.#link.closed(conn, this.#time()));
         }),
-      unpinned: (read) => {
-        otherKey = read;
-        this.#host.log(read ? "relay-other-key" : "relay-certificate-unread");
-      },
-      failed: () => this.#host.log("dial-failed"),
-    };
-    const dialed = this.#host.dial({ ...this.#endpoint, exporterLabel: EXPORTER_LABEL }, events);
+    });
     if (dialed.is === "socket") {
       this.#sockets.set(conn, dialed.socket);
       return;

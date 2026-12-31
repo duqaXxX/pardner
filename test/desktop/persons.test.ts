@@ -1109,7 +1109,7 @@ const PUSH = "/group/push";
 const DEVICE_1 = "a1".repeat(32);
 const DEVICE_2 = "b2".repeat(32);
 const inGroup = (device: string) =>
-  ["entry.json", "push.receive"].map((name) => `${PUSH}/${device}/${name}`);
+  ["entry.json", "push.p256-receive"].map((name) => `${PUSH}/${device}/${name}`);
 const marker = (device: string) => JSON.stringify({ version: 1, device });
 const groupFiles = (r: { disk: MemoryDisk }) =>
   [...r.disk.files.keys()].filter((path) => path.startsWith(`${PUSH}/`)).sort();

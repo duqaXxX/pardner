@@ -20,9 +20,9 @@ import {
 import { dropCovered, KIND_DELETION, type OutboxItem } from "../../src/protocol/outbox.ts";
 import { type Kept, newKept, Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
-import { fill, type Keyed, keyed, signedBy, signedDeletion } from "../relay/world.ts";
+import { fill, type Keyed, keyed, sentBy, signedBy, signedDeletion } from "../relay/world.ts";
 import { copyKept, itemList } from "../support/records.ts";
-import { addChannel, historySeal, kinds, play, scene } from "./reading-world.ts";
+import { addChannel, kinds, play, scene } from "./reading-world.ts";
 
 function rig() {
   const s = scene();
@@ -44,7 +44,7 @@ function rig() {
     };
     return s.wire.put(
       4,
-      signedBy(by, sealMessage(platform, epoch.key, header, { files: [], content })),
+      sentBy(by, sealMessage(platform, epoch.key, header, { files: [], content })),
     );
   };
   const alice = s.alice.first;
@@ -204,11 +204,8 @@ test("a tombstone a deletion covers only through the closure is covered [model r
   assert.equal(loose.read([stray]).r.state, "fault");
 });
 
-test("a channel's deletion ends its epochs, keys and seals, and every later message; its tombstones are all covered [model X7, X11]", () => {
+test("a channel's deletion ends its epochs and keys, and every later message; its tombstones are all covered [model X7, X11]", () => {
   const t = rig();
-  const e = t.s.epochs[0];
-  assert.ok(e);
-  t.s.wire.seals = [historySeal(e, t.s.alice.first, t.s.bot, t.epoch.key)];
   t.prompt(1);
   t.del(9, []);
   t.part(3, 1);
@@ -216,7 +213,6 @@ test("a channel's deletion ends its epochs, keys and seals, and every later mess
   assert.equal(r.deleted.deleted(t.s.channel), true);
   assert.equal(r.channel(t.s.channel), undefined);
   assert.deepEqual(r.channels(), []);
-  assert.deepEqual(r.seals, [], "the seals of its epochs go");
   assert.equal(r.key(t.s.channel, t.epoch.id), undefined);
   assert.deepEqual(shown(outs), [name(1)], "the part placed after it never shows");
   // After the relay erased the channel, a read from 0 meets its epoch entry and message as tombstones.
@@ -639,7 +635,7 @@ test("a target read signed in another channel is still refused [tombstone header
   };
   t.s.wire.put(
     4,
-    signedBy(t.alice, sealMessage(platform, e.key, header, { files: [], content: "{}" })),
+    sentBy(t.alice, sealMessage(platform, e.key, header, { files: [], content: "{}" })),
   );
   t.del(9, [t.ref(t.alice, 70)]);
   const outs = play(new Reading(t.who), [t.s.wire.served(), ...t.frames()]);
@@ -655,7 +651,9 @@ test("a message item the relay made up, naming a device of the person but not si
   t.say(t.s.bot, 3, { thread: root });
   t.del(9, [target]);
   // The header names the root and answers the deleted message; the checker refuses its signature before the reading notes anything.
-  const forged = t.say({ ...t.alice, sign: keyed().sign } as Keyed, 1, { re: target });
+  const stray = keyed();
+  const wrong = { ...t.alice, sign: stray.sign, messageSign: stray.messageSign } as Keyed;
+  const forged = t.say(wrong, 1, { re: target });
   assert.ok(forged > 3, "it is placed after the real ones");
   const r = new Reading(t.who);
   const outs = play(r, [t.s.wire.served(), ...t.frames()]);
@@ -708,8 +706,8 @@ test("on a read again from 0, a tombstone where this device read a device, membe
   const erased = t.prompt(1);
   t.prompt(2);
   const deletion = t.del(9, [target]);
-  const removal = t.s.entry(t.s.alice.remove(t.s.log, carol));
   const message = t.prompt(3);
+  const removal = t.s.entry(t.s.alice.remove(t.s.log, carol));
   const first = t.read([erased]);
   assert.equal(first.r.state, "rest");
   assert.equal(first.r.devices.length, 4, "the removal is read");

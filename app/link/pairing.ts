@@ -2,7 +2,7 @@
  * The pairing's controller (P1 design 2.5): the launch table,
  * the one connection and its events, the light, the relay's state, the retyped secret, Cancel, Pair
  * again, Retry, the relay's address, the erase, and the recovery key's sheet and entry (`sheet.ts`).
- * The two forms are `setup.ts`'s, and the stored recovery's resume is `recovery.ts`'s.
+ * The first device's set-up is `setup.ts`'s, and the stored recovery's resume is `recovery.ts`'s.
  *
  * There is no lock: the process is one thread, so what runs between two awaits is not interrupted.
  * Four things order what does await: the events of a connection are
@@ -19,29 +19,21 @@ import { RenamedOnly } from "../../src/platform-js/key-files.ts";
 import { KeyStoreFault } from "../../src/platform-js/key-store.ts";
 import { type ComposedPlatform, createPlatform } from "../../src/platform-js/platform.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
-import {
-  inspectPairingString,
-  pairingString,
-  RECEIVE,
-  SIGN,
-  type View,
-} from "../../src/protocol/index.ts";
+import { RECEIVE, SIGN, type View } from "../../src/protocol/index.ts";
 import type { ITEM, SubmitKind } from "../../src/protocol/kinds.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import type { RecoverOptions } from "../../src/protocol/recover.ts";
 import { readAddress, relayAddress } from "../../src/relay-address.ts";
 import { serial } from "../../src/serial.ts";
 import {
+  type Device,
   type DevicesState,
   type Events,
   failedPhase,
   type Phase,
   type Results,
 } from "../host-interface.ts";
-import { readJoinCode } from "../join-code.ts";
 import {
-  JOIN_MISMATCH,
-  JOIN_UNMADE,
   KEYS_WITHOUT_STORE,
   LINK_FAULT,
   MALFORMED_STORE,
@@ -58,26 +50,24 @@ import {
   type Submitted,
 } from "./connection.ts";
 import { NO_DEVICES } from "./devices-state.ts";
+import { createEntering } from "./entering.ts";
 import type { Codec, LinkHost } from "./host.ts";
 import type { Hub } from "./hub.ts";
 import { PairingFault, type PairingState } from "./pairing-store.ts";
-import { ProtocolFault, reason, sentence } from "./problem.ts";
+import { reason, sentence } from "./problem.ts";
 import { dropRecoveryKeys, launchRecovery } from "./recovery.ts";
-import { readHex, readJoinValues } from "./relay-address.ts";
-import { type Forms, join, setUp } from "./setup.ts";
+import type { Forms } from "./setup.ts";
 import { type Answered, createAsks } from "./sheet.ts";
 import type { Stores } from "./stores.ts";
 import type { Handlers } from "./table.ts";
 
 /** The requests this controller answers; the recovery's are `devices.ts`'s. */
 export type PairingChannel =
-  | "pairing:set-up"
-  | "pairing:retype-secret"
   | "pairing:cancel"
   | "pairing:pair-again"
   | "pairing:retry"
-  | "pairing:join"
-  | "pairing:read-code"
+  | "pairing:enter"
+  | "pairing:confirm-entry"
   | "pairing:change-relay"
   | "pairing:sheet-answer"
   | "pairing:key-answer"
@@ -89,7 +79,9 @@ export interface LinkEnvironment {
   readonly host: Omit<LinkHost, "port">;
   readonly data: string;
   readonly set: "release" | "dev";
-  /** This Mac's name, as the join form shows it. */
+  /** What this link runs on. */
+  readonly device: Device;
+  /** This Mac's name, which the device that lets it in is shown. */
   readonly ownName?: string | undefined;
   /** `<app group>/<app>/push`, which the iPhone alone has: its notification extension reads what the link writes there. */
   readonly pushFolder?: string | undefined;
@@ -116,6 +108,8 @@ export interface LinkHooks {
   erasing?(): void | Promise<void>;
   /** The devices as they read with no connection yet: said at launch, over what main kept. */
   devices?(): DevicesState;
+  /** The phone's note key now, for the running connection (`AppLinkOptions.noteKey`). */
+  noteKey?(): Bytes | undefined;
   /**
    * `pairing:cancel` while the phase is `recovering`, except at `type-key`: there, as at a sheet,
    * the pairing ends what is asked as `cancelled` and the code that asked it decides.
@@ -240,8 +234,8 @@ export function createPairing(env: LinkEnvironment): Pairing {
   let ending: Promise<void> = Promise.resolve();
   const serially = serial();
   /**
-   * `Pair again`, `Retry` and a recovery's start, which one screen offers together: each reads the
-   * phase once the one before it ended. Apart from `serially`, which each may take for an erase.
+   * `Pair again`, `Retry` and a recovery's start: each reads the phase once the one before it ended.
+   * Apart from `serially`, which each may take for an erase.
    */
   const inTurn = serial();
   /** A refusal 2 asked for the secret and none was retyped yet. */
@@ -372,6 +366,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
         person: next.person as Bytes, // every stage that connects holds one (`pairing-store.ts`)
         endpoint: { host: next.relay.host, port: next.relay.port, pin: next.relay.key },
         store,
+        noteKey: () => hooks.find((hook) => hook.noteKey)?.noteKey?.(),
         on: (event) => on(mine, event),
         ...options,
         ...(env.ownName !== undefined && { ownName: env.ownName }),
@@ -391,7 +386,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
     mine.connection.start();
   }
 
+  /** The connection and, with an entry under way, its knock. */
   function stopConnection(): Promise<void> {
+    entering.leave();
+    return dropConnection();
+  }
+
+  function dropConnection(): Promise<void> {
     const mine = run;
     run = undefined;
     setPresent(null);
@@ -429,6 +430,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
   }
 
   async function handle(mine: Run, event: RelayEvent): Promise<void> {
+    entering.heard(event);
     switch (event.do) {
       case "dialing":
         secretRetyped = false;
@@ -479,6 +481,8 @@ export function createPairing(env: LinkEnvironment): Pairing {
   /** What of a delivered view the pairing acts on; the pages get it whole from the hub. */
   async function deliver(view: View): Promise<void> {
     setReachable(true);
+    // An entry's log that is refused, put back or at fault: not in it, as far as this device can tell (entry design 7).
+    if (state?.entry && ["refused", "put-back", "fault"].includes(view.do)) return entering.notIn();
     switch (view.do) {
       case "rest":
         setLight("connected");
@@ -498,8 +502,6 @@ export function createPairing(env: LinkEnvironment): Pairing {
       case "refused":
         setLight("unreached");
         if (view.reason === 2 && state?.stage === "enrolling") askForSecret();
-        else if (view.reason === 2 && phase.is === "joining" && !phase.waiting)
-          setPhase({ ...phase, waiting: true });
         else if (view.reason === 1 && removable(state)) await markRemoved();
         break;
       case "put-back":
@@ -524,13 +526,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
     if (save({ ...rest, stage: "paired" })) setPhase({ is: "paired" });
   }
 
-  /** The join ends on a log of this person that holds this device (design 3.7). */
+  /** An entry ends on a log of this person that holds this device (design 3.7), and goes on until one does. */
   async function completeJoin(read: Extract<RelayEvent, { do: "devices" }>): Promise<void> {
     if (state?.stage !== "joining") return;
     const listed = read.devices.some((d) => d.active && bytesEqual(d.id, read.self));
-    if (!listed || !state.person || !bytesEqual(read.person, state.person))
-      return end({ is: "fault", kind: "join-mismatch", advice: JOIN_MISMATCH });
-    const { proof: _, ...rest } = state;
+    if (!listed || !state.person || !bytesEqual(read.person, state.person)) return entering.notIn();
+    entering.leave(); // nothing more is knocked
+    const { proof: _, entry: __, ...rest } = state;
     if (save({ ...rest, stage: "paired", device: read.self })) setPhase({ is: "paired" });
   }
 
@@ -543,23 +545,6 @@ export function createPairing(env: LinkEnvironment): Pairing {
     const at = floor && entries[floor.length - 1];
     if (floor && !(at && bytesEqual(at, floor.last) && length > floor.length)) return;
     save({ ...state, log: { length, last } });
-  }
-
-  /** The joining screen of a stored join: the string is made again from the kept proof, signed once. */
-  function joining(next: PairingState): Phase {
-    const platform = platformMade();
-    const device = deviceKeys();
-    const { proof, name = "" } = next;
-    const text = proof && pairingString(platform, device, proof, name);
-    const read = text?.ok ? inspectPairingString(platform, text.value) : undefined;
-    if (!text?.ok || !read?.ok) throw new ProtocolFault("no pairing string");
-    return {
-      is: "joining",
-      pairingString: text.value,
-      shortForm: read.value.short,
-      waiting: false,
-      name,
-    };
   }
 
   // MARK: launch
@@ -600,16 +585,10 @@ export function createPairing(env: LinkEnvironment): Pairing {
         return setPhase({ is: "unpaired", ...note });
       }
       if (!hasKeys) return setPhase({ is: "keys-missing" });
-      let next: Phase = { is: "paired" };
-      if (loaded.stage === "enrolling") next = { is: "enrolling", asksSecret: false };
-      if (loaded.stage === "joining") {
-        try {
-          next = joining(loaded);
-        } catch {
-          // `joining` stays on disk: Retry resumes it, Pair again starts over.
-          return setPhase({ is: "fault", kind: "join-unmade", advice: JOIN_UNMADE });
-        }
-      }
+      // An entry under way knocks; the log is read once it is told added.
+      if (loaded.entry) return shutDown ? undefined : entering.resume(loaded);
+      const next: Phase =
+        loaded.stage === "enrolling" ? { is: "enrolling", asksSecret: false } : { is: "paired" };
       // A restart holds no enrolment secret: the proof decides.
       startConnection(loaded);
       if (!shutDown) setPhase(next);
@@ -620,7 +599,9 @@ export function createPairing(env: LinkEnvironment): Pairing {
             ? { is: "fault", kind: "newer-store", advice: NEWER_STORE }
             : { is: "fault", kind: "malformed-store", advice: MALFORMED_STORE },
         );
-      failed(sentence(env.host, "Pardner could not read its pairing", error, RETRY));
+      const advice = sentence(env.host, "Pardner could not read its pairing", error, RETRY);
+      const stuck = state?.entry && error instanceof KeyStoreFault && { pairAgain: true as const };
+      setPhase({ is: "fault", kind: "failed", advice, ...stuck });
     }
   }
 
@@ -683,9 +664,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     if (shutDown) return false;
     if (phase.is === "paired") return light === "other-key" && !reachable;
     if (phase.is === "fault")
-      return ["malformed-store", "keys-without-store", "join-mismatch", "join-unmade"].includes(
-        phase.kind,
-      );
+      return phase.pairAgain || ["malformed-store", "keys-without-store"].includes(phase.kind);
     return ["removed", "keys-missing", "put-back", "link-faulted"].includes(phase.is);
   }
 
@@ -707,8 +686,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     launching = true;
     try {
       return await inTurn(async () => {
-        const again =
-          phase.is === "fault" && (phase.kind === "failed" || phase.kind === "join-unmade");
+        const again = phase.is === "fault" && phase.kind === "failed";
         if (!again || shutDown) return false;
         if (stores) dropRecoveryKeys(core);
         await stopConnection();
@@ -723,15 +701,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
   }
 
   /**
-   * The person typed the enrolment secret again after the relay refused it, or after a restart: the
-   * connection sends it on a new dial. `retyped: false` when it could not take it.
+   * The relay's text was pasted again after the relay refused its secret, or after a restart: the
+   * connection sends the secret on a new dial. `retyped: false` when it could not take it.
    */
-  async function retypeSecret(text: string): Promise<Results["pairing:retype-secret"]> {
+  async function retypeSecret(secret: Bytes): Promise<Results["pairing:enter"]> {
     const mine = run;
     const genesis = state?.genesis;
     if (phase.is !== "enrolling" || !mine || !genesis) return { refused: "notReady" };
-    const secret = readHex(text, 32);
-    if (!secret) return { refused: "enrolmentSecret" };
     // The call starts its dial before it answers, and what that dial tells is the new secret's: the
     // mark takes its place among the events first.
     let settle!: (taken: boolean) => void;
@@ -792,7 +768,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       return (await hook?.cancelRecovery?.()) ?? { is: "not-cancellable" };
     }
     // An add that lands later names a device nobody holds: the person removes it (design 3.7).
-    if (phase.is === "joining") return eraseForCancel();
+    if (phase.is === "entering") return eraseForCancel();
     if (phase.is !== "enrolling") return { is: "not-cancellable" };
     if (refused) return eraseForCancel();
     if (reachable) return { is: "wait-for-answer" };
@@ -895,19 +871,17 @@ export function createPairing(env: LinkEnvironment): Pairing {
     },
   };
 
-  const forms: Forms = { core, joining, enrol: (next, enrol) => startConnection(next, { enrol }) };
+  const forms: Forms = { core, enrol: (next, enrol) => startConnection(next, { enrol }) };
+  const entering = createEntering(forms, { retype: retypeSecret, drop: dropConnection });
 
   return {
     core,
     handlers: {
-      "pairing:set-up": (form) => setUp(forms, form),
-      "pairing:retype-secret": ({ text }) => retypeSecret(text),
       "pairing:cancel": ({ confirmedUnreachable }) => cancel(confirmedUnreachable),
       "pairing:pair-again": () => inTurn(pairAgain),
       "pairing:retry": retry,
-      "pairing:join": (form) => join(forms, form),
-      "pairing:read-code": ({ text }) =>
-        readJoinCode(text, (values) => readJoinValues(env.host.crypto, values)) ?? null,
+      "pairing:enter": entering.enter,
+      "pairing:confirm-entry": entering.confirm,
       "pairing:change-relay": ({ address }) => changeRelay(address),
       "pairing:sheet-answer": ({ confirmed }) => {
         asks.answerSheet(confirmed);
@@ -920,7 +894,10 @@ export function createPairing(env: LinkEnvironment): Pairing {
       "pairing:recovery-key": () => asks.shownKey(),
     },
     launch,
-    networkUp: () => run?.connection.networkUp(),
+    networkUp: () => {
+      entering.networkUp();
+      run?.connection.networkUp();
+    },
     stop() {
       if (stopping) return stopping;
       shutDown = true;

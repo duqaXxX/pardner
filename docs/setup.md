@@ -5,14 +5,14 @@ The sections of this page:
 - [Requirements](#requirements)
 - [A Node of its own](#a-node-of-its-own)
 - [Part 0: install](#part-0-install)
-- [Part 1: the relay's values](#part-1-the-relays-values)
+- [Part 1: the bot's text](#part-1-the-bots-text)
 - [Part 2: configuration](#part-2-configuration)
 - [Part 3: Claude Code](#part-3-claude-code)
 - [Part 4: starting pardner on macOS](#part-4-starting-pardner-on-macos)
 - [Pages](#pages)
 
 This guide takes a Mac from installing the package to a daemon paired with a relay. It covers the
-relay's values, the configuration pardner reads, how it starts on macOS, and the security
+text that lets the bot in, the configuration pardner reads, how it starts on macOS, and the security
 settings the design relies on.
 
 Status: an early release (0.x); [CHANGELOG.md](CHANGELOG.md) lists each one, and
@@ -32,14 +32,14 @@ sequence leaves out.
 
 - macOS 13 or later, with a user account that stays logged in on the machine that runs the
   sessions. The floor is Claude Code's (its system requirements, read 2026-10-12); pardner
-  itself has been run on macOS 27 only. The app needs macOS 13 or later too. The Mac has to stay awake: a
+  itself has been run on macOS 27 only. The app needs macOS 26 or later. The Mac has to stay awake: a
   sleeping machine answers nothing until it wakes.
 - Claude Code installed and logged in with a claude.ai subscription: run `claude`, then `/login`.
   The 5-hour and weekly usage figures in `/status` exist only with a subscription.
 - [Node.js](https://nodejs.org/) 26.5.1 or later, which brings `npm`. It does not have to be the
   Node your terminal uses: see [A Node of its own](#a-node-of-its-own).
-- A relay to pair the bot with: its address as `host:port`, its public key, and your person id
-  (Part 1); [A relay on this Mac](setup/relay.md#a-relay-on-this-mac) runs one.
+- A relay, and the app already in it, to copy the bot's text from (Part 1);
+  [A relay on this Mac](setup/relay.md#a-relay-on-this-mac) runs a relay.
 - Full Disk Access for the Node executable that runs pardner, only if your projects
   live in a folder macOS protects, such as `~/Documents` or `~/Desktop`. Without it a session
   there fails to start. The step is under [Folders macOS protects](#folders-macos-protects).
@@ -52,9 +52,9 @@ other projects. On a Node older than 26.5.1, `pardner` ends at once with status 
 points here.
 
 The service runs the Node that was first on the `PATH` of the command that installed it: `pardner
-service install` writes that Node's path into the plist (Part 4, "Install the service"). So the
-Node to use is the one you install the package and the service with, whatever your shell's default
-is.
+setup` and `pardner service install` write that Node's path into the plist (Part 4, "Install the
+service"). So the Node to use is the one you install the package and set the bot up with, whatever
+your shell's default is.
 
 With [nvm](https://github.com/nvm-sh/nvm), whose README gives `nvm install`, `nvm exec` and
 `nvm which` (read 2026-10-17):
@@ -63,7 +63,7 @@ With [nvm](https://github.com/nvm-sh/nvm), whose README gives `nvm install`, `nv
 nvm install 26
 nvm exec 26 -- npm install -g pardner
 nvm exec 26 -- pardner --version
-nvm exec 26 -- pardner service install
+nvm exec 26 -- pardner setup
 ```
 
 `nvm install 26` installs the latest 26.x beside your other versions. `nvm exec 26 -- <command>` runs
@@ -98,7 +98,7 @@ goes into that folder too:
 
 ```bash
 PATH="<folder>/bin:$PATH" npm install -g pardner
-PATH="<folder>/bin:$PATH" pardner service install
+PATH="<folder>/bin:$PATH" pardner setup
 ```
 
 The same warning holds: the plist records the path of that folder's Node, so moving or deleting the
@@ -143,26 +143,18 @@ a line that starts `ERROR pardner.main: pardner needs Node 26.5.1 or later and t
 followed by the version found and the address of [A Node of its own](#a-node-of-its-own), and also
 with status 1: install a newer Node, beside the one you have if you like.
 
-## Part 1: the relay's values
+## Part 1: the bot's text
 
 The daemon's chat is the relay chat: the bot talks through a relay, and the relay chat is the
-only chat this build holds. Nothing selects it. Collect three values before Part 2; the setup asks
-for them and pairs the bot with them.
+only chat this build holds. Nothing selects it. A bot enters by one text that your app makes, so
+your first Mac has to be in the relay before the bot is: it enters by the text `pardner relay init`
+prints ([A relay on this Mac](setup/relay.md#a-relay-on-this-mac)), pasted in the app
+([Setup: installing the app](setup/installing-the-app.md)).
 
-2. Note the relay's values and your own:
-
-   - the relay's address, as `host:port` (`RELAY_ADDRESS`), for example `127.0.0.1:4433`;
-   - the relay's public key (`RELAY_KEY`): 130 hex digits that start with `04` and name a point
-     of the P-256 curve;
-   - your person id (`RELAY_OWNER`): 64 hex digits. The bot obeys the person with this id and
-     nobody else.
-
-After the file is written, the setup makes the bot's own keys, pairs the bot with the relay and
-the person id, and prints the string you copy and paste into the app, under Settings, Bots, Add a bot. The string
-carries the bot's keys, a proof that the bot holds them and the bot's handle, so the setup also
-prints the handle and a short form of the bot's id, and you compare both with what the app shows
-before you confirm.
-The bot's keys stay in the instance's configuration folder (Part 2).
+2. In the app, open Settings, Bots, Add a bot, and copy the text. It holds the relay's address, the
+   hash of the relay's key, your person id and a secret; the bot obeys the person with that id and
+   nobody else. One text lets one bot in, within one hour and while the app stays on that page.
+   Leave the app open there: in step 3 you type the bot's code into it.
 
 ## Part 2: configuration
 
@@ -176,99 +168,95 @@ belongs to another user. It also refuses a missing variable, named in the messag
 `RELAY_ADDRESS` that is not `host:port`, and an `ALLOWED_ROOT` that is not an absolute path (or
 one starting with `~/`) or is not a directory.
 
-3. Let `pardner setup` write the file, or write it by hand (step 4 below):
+3. Run `pardner setup`:
 
    ```bash
    pardner setup
    ```
 
-   In a terminal, it first asks which agent to use, as a numbered list: type a number and press Enter, or press
-   Enter alone for the first, which is the default (a list of one name is still shown).
-   It then says what the pairing needs and asks, in this order:
-
-   - the relay's address (`RELAY_ADDRESS`), as `host:port`.
-   - the relay's public key (`RELAY_KEY`): 130 hex digits that name a point of the P-256 curve.
-   - your person id (`RELAY_OWNER`): 64 hex digits.
-   - the bot's handle (`PARDNER_BOT_HANDLE`) and the path of its icon (`PARDNER_BOT_ICON`), each
-     skipped with Enter; a skipped one is not written.
-   - the folder your projects live under (`ALLOWED_ROOT`), by the rule the daemon applies when it
-     starts.
-   - two questions about Claude Code: how long a command may run, in hours
-     (`BASH_DEFAULT_TIMEOUT_MS`; Enter means 4, a number of hours with a dot for decimals such
-     as `1.5`, from 0.02 (72 seconds) to 596.5), written in milliseconds, and the folder of a login of its own
-     (`CLAUDE_CONFIG_DIR`, skipped with Enter, absolute or starting with `~/`; it need not exist
-     yet, see [Part 6](setup/second-instance.md#an-instance-with-its-own-claude-code-login)). A skipped one is not
-     written. The 4 hours replace the 30 minutes after which Claude Code stops a command left in
-     the background, and the 2 minutes a command in the foreground is waited for (the
-     `BASH_DEFAULT_TIMEOUT_MS` paragraph below).
-
-   Each answered question is replaced by one line, with the check's verdict:
+   In a terminal it takes one paste, one folder and one `Yes`:
 
    ```text
-   ? Folder your projects live under (ALLOWED_ROOT): ~/code   ✔
-   ? Bash command timeout in hours (BASH_DEFAULT_TIMEOUT_MS, Enter for 4): 4   ✔ 14400000 ms
+   In the app, open Settings, Bots, Add a bot, and copy the text.
+
+   ? Paste the text: ********   ✔
+   ? Folder your projects live under: ~/code   ✔
+
+   Type this code in the app:   7K2M-QX4T-9RWDE
+
+   ? Does the app say that "mac-mini" is added? Yes   ✔
+   mac-mini is running, and starts again at every login.
    ```
 
-   The pick comes first and is written as `PARDNER_AGENT`:
-
-   ```text
-   ? Agent (PARDNER_AGENT): claude   ✔
-   ```
-
-   The questions that follow are those of the relay chat and of the agent you picked.
-
-   Before it writes, it lists every variable the file will hold.
+   - `Paste the text:` takes the text of step 2 and does not show it. A text that no bot enters by
+     is refused: `This is not a text of Pardner: copy it in the app.`,
+     `This text was cut or changed: copy it again.`, or, for the text `pardner relay init` printed,
+     `This text is for your first Mac: paste it in Pardner.`
+   - `Folder your projects live under:` is written as `ALLOWED_ROOT`, by the rule the daemon applies
+     when it starts.
 
    A refused answer prints `   ✖` and the reason on its line, and the question is asked again.
 
-   It then writes `~/.config/pardner/.env` readable by you only (a named instance writes its
-   own folder: `pardner setup --instance work`, see [Part 6](setup/second-instance.md#part-6-a-second-instance)),
-   pairs the bot with the relay and prints `Paired. Copy the string below and paste it into the
-   app, under Settings, Bots, Add a bot:`, the string, and two lines to check against what the app
-   shows when it reads the string: `Name: <the bot's handle>` and `Device: <four groups of four hex digits>`, the
-   first 8 bytes of the bot's device id. The name is `PARDNER_BOT_HANDLE`, or the default below when
-   it is empty; it travels in the string, takes 64 bytes of UTF-8 at most and holds no control,
-   format or line-separator character, and a handle that does not fit is refused at the question.
-   Setting the bot up again makes new keys, and so a new device: the old bot stays under Settings,
-   Bots until you remove it there. On macOS the setup then asks whether to install the service now (a list: Yes, No), which is `pardner service install` for that
-   instance. Ctrl-C, or Ctrl-D on an empty line, at any question before the write ends it with nothing written; at
-   the service question the file is already written and stays.
+   Setup then asks the relay to let the bot in, with new keys, and prints a code of 13 characters.
+   Type it in the app and add the bot there. When the app says it is added, answer `Yes` (the list
+   has no default, so Enter alone asks again). The bot's name is the Mac's host name up to its
+   first dot, followed by `-<instance>` for a named instance; the app changes it and gives the bot
+   a picture.
+
+   | What happens | What setup does |
+   |---|---|
+   | Setup cannot reach the relay, or the relay refuses this bot | Says `Setup cannot reach the relay at <address>, or the relay refuses this bot. It goes on trying; Ctrl-C stops it.` |
+   | The text is closed or already used | Says `This text is closed or was already used: make a new one in the app, and paste it here.` and asks for the paste again |
+   | The text closes after the code was shown | Says `If the app no longer asks for this code, press Ctrl-C and run setup again.` and goes on trying |
+   | You answer `No`, or press Ctrl-C at that question | Says `Nothing was kept. If the app lists this bot, remove it there.` and ends with status 130 |
+   | You answer `Yes` and the relay's log does not hold the bot, or cannot be read | Says `The relay's list of devices cannot be read, or does not hold this bot. Answer Yes to read it again; Ctrl-C stops setup.` and asks the same question again |
+
+   Setup writes no file before your `Yes`: until then the new keys are in memory, and Ctrl-C, or
+   Ctrl-D on an empty line, at the two questions above ends it with nothing written. After `Yes` it writes the
+   keys and the pairing in the instance's configuration folder (Part 2), then
+   `~/.config/pardner/.env`, readable by you only (a named instance writes its own folder:
+   `pardner setup --instance work`, see [Part 6](setup/second-instance.md#part-6-a-second-instance)).
+   On macOS it then installs the service and starts it, as `pardner service install` does;
+   `pardner service uninstall` takes it away. Elsewhere it ends with ``Start it with `pardner`.``
+   When the service does not install, setup prints what failed, then
+   `<name> is added and .env is written: pardner service install starts it.`
+
+   When the folder already holds the keys of a bot that the relay still serves, made for the relay
+   and the person of the pasted text, setup shows no code and asks no `Yes`: it says
+   `This is still <name>: nothing to add in the app.`, writes `.env` and starts the bot, which keeps
+   its threads and settings. So an `.env` moved away, or a Mac restored from a backup, costs one
+   paste. The new `.env` holds only what setup writes, so once the file is written it also says
+   `Copy any other setting of your earlier .env into the new one, then run pardner service restart.`
+   Where setup installs no service, the line ends after `into the new one.`
+   For a named instance, the commands setup names carry `--instance <name>`.
+   A bot that you removed in the app, that the relay does not know, or whose `store.json` is broken
+   enters as a new bot.
 
    `pardner setup` refuses before it asks anything when `.env` exists already (it never
-   overwrites one) and when stdin or stdout is not a terminal. The pairing is the last step, so
-   ending the setup before the file is written leaves no keys. If the pairing fails, the file is
-   written: move it away, then run setup again. On Windows, Node ignores the file modes, so the
-   file is not restricted to you there.
+   overwrites one), when stdin or stdout is not a terminal, and while the instance's daemon or
+   another setup runs. It looks for `.env` again after the two questions and at your `Yes`: a file
+   put there meanwhile stops setup before it replaces the bot's keys. On Windows, Node ignores the
+   file modes, so the file is not restricted to you there.
 
-   By hand instead, create the directory and the file, readable by you only:
-
-   ```bash
-   mkdir -m 700 -p ~/.config/pardner
-   touch ~/.config/pardner/.env
-   chmod 600 ~/.config/pardner/.env
-   ```
-
-4. Open the file in an editor (`nano ~/.config/pardner/.env` works) and write the
-   variables, one `NAME=value` per line. Replace each `<...>` placeholder, brackets included,
-   with the value from Part 1:
+4. To change what setup wrote, open the file in an editor (`nano ~/.config/pardner/.env` works):
+   one `NAME=value` per line. A first setup writes these:
 
    ```
+   PARDNER_AGENT=claude
    RELAY_ADDRESS=<host:port>
-   RELAY_KEY=<public key>
-   RELAY_OWNER=<person id>
    ALLOWED_ROOT=~/code
+   BASH_DEFAULT_TIMEOUT_MS=14400000
    ```
 
-   A file written by hand holds no pairing: the bot refuses to start until the pairing exists, so
-   run `pardner setup` for an instance that has no `.env` yet.
+   The daemon reads the file when it starts, so restart the service after a change
+   (`pardner service restart`). A file written by hand holds no pairing: the bot refuses to start
+   until the pairing exists, so run `pardner setup` for an instance that has no `.env` yet.
 
 The `RELAY_*` and `PARDNER_BOT_*` variables are the relay chat's; the others belong to the daemon.
 
 | Variable | Value |
 |---|---|
-| `RELAY_ADDRESS` | the relay's address as `host:port` |
-| `RELAY_KEY` | the relay's public key, 130 hex digits |
-| `RELAY_OWNER` | your person id, 64 hex digits; the setup pairs the bot with it and prints the string you paste into the app |
+| `RELAY_ADDRESS` | the relay's address as `host:port`; setup writes the one of the pasted text |
 | `PARDNER_BOT_HANDLE` | optional: the bot's handle, the name that tells this machine and instance apart on your devices, 1 to 32 characters (64 bytes of UTF-8 at most) with no `@`, no control character and no invisible one (a zero width space, a directional mark, a variation selector), the rule of a device's name; when absent, the Mac's host name up to its first dot, followed by `-<instance>` for a named instance |
 | `PARDNER_BOT_ICON` | optional: the absolute path of the bot's icon, a square PNG or JPEG of 16 to 256 pixels a side and 65,536 bytes at most; none when absent |
 | `ALLOWED_ROOT` | the directory `/bind` accepts paths under, for example `~/code` |
@@ -291,10 +279,8 @@ start, and the message names the variable and the rule. A relay of an earlier ve
 profile: the bot logs `relay: the relay refused the bot's profile`, goes on, and tries again at its
 next start, so update the relay and restart the bot.
 
-The bot's start is checked against the pairing: `RELAY_OWNER` and `RELAY_KEY` must be the ones the
-bot was paired with, or the start stops and the message says so. A `.env` that no longer matches
-the pairing, or a relay that was put back from an older copy, is fixed by moving the instance's
-`.env` away and running setup again.
+A relay that was put back from an older copy, or that is at fault, stops the bot's start, and the
+message says so: recreate the relay, move the instance's `.env` away and run setup again.
 
 The variables of the Claude Code module, the agent this release has, are read only when it is the
 selected agent:
@@ -310,8 +296,8 @@ running in the background after 30 minutes, where a terminal session lets it run
 `1800000` replaces those 30 minutes, up to 24.8 days: `BASH_DEFAULT_TIMEOUT_MS=14400000` gives a
 dev server or a long build 4 hours. The same value becomes how long a command in the foreground
 may run before Claude Code stops waiting for it, 2 minutes when the variable is absent. Claude
-Code reads the value and decides what an invalid one means. `pardner setup` checks the hours
-it asks for; the daemon does not check the value in the file.
+Code reads the value and decides what an invalid one means. `pardner setup` writes `14400000`,
+4 hours; the daemon does not check the value in the file.
 
 `CLAUDE_CONFIG_DIR` is a variable of Claude Code too, and pardner reads it as well: it looks in
 that folder for Claude Code's trust record, its Chrome setting and the transcripts of the
@@ -357,26 +343,25 @@ How the file is read:
   told where Claude Code keeps them. The other value pardner puts there is not from the file:
   `PARDNER_INSTANCE`, the instance's name ([Part 6](setup/second-instance.md#choosing-the-instance-a-command-is-about)).
 
-### Checkpoint 2: the daemon reads `.env` and starts
+### Checkpoint 2: setup added the bot
 
-Run the daemon in the foreground once, before the LaunchAgent exists:
+`pardner setup` ends with status 0. On macOS its last line is
+`<name> is running, and starts again at every login.`, and the app lists the bot under Settings,
+Bots.
 
-```bash
-pardner
-```
-
-The daemon dials the relay and stays running. Each line of the log starts
-with the local date and time, then the level and the name of the part that wrote it. Press Ctrl-C
-to stop it: it logs `shutting down` and exits. A problem in `.env` ends the start at once with a
+The daemon dials the relay and stays running. Each line of its log starts
+with the local date and time, then the level and the name of the part that wrote it. A problem in
+`.env`, such as a hand edit, ends a start at once with a
 line that holds `ERROR pardner.main:` and ends with what to fix, for example:
 
 ```
 2026-10-10 09:05:03,042 ERROR pardner.main: RELAY_ADDRESS: write the address as host:port, for example 127.0.0.1:4433.
 ```
 
-and exit status 1. `another pardner is running` means another daemon of the same instance
-holds the lock: stop it first. Leave no foreground run going when you start the LaunchAgent in
-Part 4.
+and exit status 1. In a terminal, `pardner` runs the daemon in the foreground, and Ctrl-C stops it:
+it logs `shutting down` and exits. `another pardner is running` means another daemon of the same
+instance holds the lock, the service among them: `pardner service stop` unloads the service, and
+`pardner service start` loads it again.
 
 ## Part 3: Claude Code
 
@@ -425,13 +410,14 @@ default instance; a second daemon on the Mac is a second instance, under
 ### Folders macOS protects
 
 6. Give Full Disk Access to Node, only if your projects live in `~/Documents`, `~/Desktop`,
-    `~/Downloads` or another folder macOS protects. Do this before the LaunchAgent starts, or the
-    first session in such a folder fails.
+    `~/Downloads` or another folder macOS protects. `pardner setup` starts the LaunchAgent at the
+    end of step 3: give the permission before it, or restart the service after
+    (`pardner service restart`). Without the permission the first session in such a folder fails.
 
 macOS keeps `~/Documents`, `~/Desktop`, `~/Downloads` and a few other folders private to the
 apps you allowed. A program started from Terminal uses Terminal's permission; pardner,
 started by launchd, has none, and Claude Code fails to start in a directory there. The permission
-goes to the Node executable that runs pardner, the one the service of the next step starts:
+goes to the Node executable that runs pardner, the one the service starts:
 
 - Show the executable in Finder (it can sit in a folder Finder does not show, so this is the
   simplest way to reach it):
@@ -454,7 +440,8 @@ all.
 
 ### Install the service
 
-7. Install and start the service:
+7. `pardner setup` installed and started the service at the end of step 3. Run this yourself when
+    setup reported a failure there, or after `pardner service uninstall`:
 
     ```bash
     pardner service install

@@ -1,17 +1,14 @@
 /**
- * Personal space design 2.3 and 2.4 on the relay: S1, S2, S5 and S6 at submit, and none of them at
+ * Personal space design 2.3 and 2.4 on the relay: S1, S2 and S5 at submit, and none of them at
  * restore. A test named after one of the model's `personal space:` tests ends with ` [model]`.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idKey } from "../../src/protocol/device-log.ts";
-import { encodeHistorySeal } from "../../src/protocol/epochs.ts";
 import { encodeMemberEntry, spaceNonce } from "../../src/protocol/member-log.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { Seals } from "../../src/relay/seals.ts";
-import { SealsFile } from "../../src/relay/seals-file.ts";
 import { Code } from "../../src/relay/sequence.ts";
-import { openAppending, platform } from "./support.ts";
+import { platform } from "./support.ts";
 import {
   enrolled,
   epochEntry,
@@ -21,7 +18,6 @@ import {
   memberEntry,
   message,
   person,
-  secondPerson,
   signedBy,
 } from "./world.ts";
 
@@ -152,71 +148,4 @@ test("personal space: a profile outside the space and a prompt inside it are ref
   assert.equal(say(w, w.alice.first, w.chat, w.epochs.chat, prompt).code, Code.accepted);
   assert.equal(say(w, w.alice.first, w.space, w.epochs.space, prompt).code, Code.refused);
   assert.equal(say(w, w.alice.first, w.space, w.epochs.space, { kind: 1 }).code, Code.refused);
-});
-
-/** A seals file over a restart that also holds bob's log, as a relay that held two persons would. */
-async function sealing(w: World) {
-  const bob = secondPerson(w.journal);
-  await w.flush();
-  const started = await w.restart();
-  const path = `${w.dir}/seals`;
-  const seals = await Seals.open(
-    platform,
-    w.s.rounds,
-    started.seq,
-    openAppending(path),
-    w.relay,
-    w.s.log,
-  );
-  const seal = (channel: Bytes, epoch: Bytes, maker: Keyed, to: Keyed, id = to.id) =>
-    signedBy(
-      maker,
-      encodeHistorySeal({
-        channel,
-        epoch,
-        recipient: id,
-        enc: to.keys.receiving,
-        sealed: fill(7, 48),
-        maker: maker.id,
-      }),
-    );
-  return { bob, seals, seal, seq: started.seq };
-}
-
-test("personal space: the relay keeps no history seal of a space epoch to another person's device or recovery key [model]", async () => {
-  const w = await world();
-  const { bob, seals, seal } = await sealing(w);
-  const give = (s: { signed: Bytes; sig: Bytes }) => seals.give(w.a, s.signed, s.sig).code;
-  const home = (to: Keyed, id?: Bytes) => seal(w.space, w.epochs.space.id, w.alice.first, to, id);
-  assert.equal(give(home(bob.first)), Code.refused);
-  assert.equal(give(home(bob.recovery, bob.recovery.recoveryId)), Code.refused);
-  // The person's own other device and recovery key are kept.
-  assert.equal(give(home(w.second)), Code.accepted);
-  assert.equal(give(home(w.alice.recovery, w.alice.recovery.recoveryId)), Code.accepted);
-  // The same seal for a conversation channel is kept: a log the relay holds names bob's device.
-  assert.equal(give(seal(w.chat, w.epochs.chat.id, w.alice.first, bob.first)), Code.accepted);
-});
-
-test("personal space, review K6: a seal the relay already holds is accepted again, whatever S6 says of it now", async () => {
-  const w = await world();
-  const { bob, seal, seq } = await sealing(w);
-  const old = seal(w.space, w.epochs.space.id, w.alice.first, bob.first);
-  // What an older relay kept: the file holds a seal of a space epoch to another person's device.
-  const { file } = await SealsFile.open(
-    platform,
-    w.s.rounds,
-    openAppending(`${w.dir}/seals`),
-    w.relay,
-  );
-  file.append(old);
-  await w.flush();
-  const again = await Seals.open(
-    platform,
-    w.s.rounds,
-    seq,
-    openAppending(`${w.dir}/seals`),
-    w.relay,
-    w.s.log,
-  );
-  assert.equal(again.give(w.a, old.signed, old.sig).code, Code.accepted);
 });

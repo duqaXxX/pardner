@@ -56,10 +56,10 @@ test("the link's drivers of two devices: the second is added, served, removed an
 
     const added = { kind: "app" as const, signing: two.signing, receiving: two.receiving };
     const pairing = { device: added, proof: makeProof(two.platform, SIGN, person, added) };
-    let checked = await first.connection.build({ act: "check", ...pairing });
-    for (let tries = 0; tries < 200 && checked.is === "refused"; tries++, await delay(50))
-      checked = await first.connection.build({ act: "check", ...pairing });
-    assert.deepEqual(checked, { is: "checked" });
+    let built = await first.connection.build({ act: "add", ...pairing });
+    for (let tries = 0; tries < 200 && built.is === "refused"; tries++, await delay(50))
+      built = await first.connection.build({ act: "add", ...pairing });
+    assert.equal(built.is, "built");
     await signed(first.connection, { act: "add", ...pairing });
 
     await second.wait(delivered("rest"), 0, 60);
@@ -71,7 +71,7 @@ test("the link's drivers of two devices: the second is added, served, removed an
     const told = first.events[devices] as Extract<RelayEvent, { do: "devices" }>;
     const target2 = told.devices.find((d) => !Buffer.from(d.id).equals(told.self));
     assert.ok(target2);
-    assert.deepEqual(await first.connection.build({ act: "check", ...pairing }), {
+    assert.deepEqual(await first.connection.build({ act: "add", ...pairing }), {
       is: "refused",
       why: "named",
     });

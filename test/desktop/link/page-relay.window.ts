@@ -8,11 +8,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { deviceId } from "../../../src/protocol/ids.ts";
-import { decodePairingString } from "../../../src/protocol/pairing-string.ts";
 import { rig } from "../../chat/relay/relay-rig.ts";
 import { platform } from "../../relay/support.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
 import { openApp } from "./app-driver.ts";
+import { letIn } from "./let-in.ts";
 import { type Heard, light, phase, reading, view } from "./page-side.ts";
 
 const skip = enclaveAddon() === undefined && NO_ENCLAVE;
@@ -30,29 +30,8 @@ test("a page's app joins a relay's person, follows, sends, reads on after a rest
   assert.match(await app.chromium(), /ERR_NAME_NOT_RESOLVED/);
   await app.until("the unpaired screen", phase("unpaired"));
   await app.launched();
-  assert.deepEqual(
-    await app.call("join", {
-      address: `localhost:${r.port}`,
-      relayKey: toHex(r.relayKey),
-      person: toHex(r.alice.id),
-      name: "Mac mini",
-    }),
-    {},
-  );
   // The proof binds the exporter of this connection: the relay reads it, and refuses a device its log does not name.
-  const asked = await app.until(
-    "the wait for the other device",
-    (h) => phase("joining")(h) && h.value.waiting === true,
-  );
-  const { pairingString, name } = (app.heard[asked] as Heard).value as {
-    pairingString: string;
-    name: string;
-  };
-  assert.equal(name, "Mac mini");
-  const joiner = decodePairingString(platform, pairingString);
-  assert.ok(joiner.ok);
-  await r.entry({ kind: "add", device: joiner.value.device, proof: joiner.value.proof });
-  await app.until("paired", phase("paired"), asked, 60_000);
+  const joined = await letIn(r, app);
   await app.until("the connected light", light("connected"));
 
   // A channel made after the add: its first epoch is sealed to the app too.
@@ -76,7 +55,7 @@ test("a page's app joins a relay's person, follows, sends, reads on after a rest
   );
 
   // A message of the page's own: the relay holds it, the other device opens it, and it comes back.
-  const id = deviceId(platform, joiner.value.device.signing, joiner.value.device.receiving);
+  const id = deviceId(platform, joined.device);
   const self = toHex(id);
   const send = (text: string) =>
     app.answered("queued", () =>

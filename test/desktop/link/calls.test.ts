@@ -107,29 +107,26 @@ test("createChannel answers the channel, also when its write failed, and the lin
 
 // MARK: the devices and the recovery
 
-test("build checks a pairing, or builds an add or a remove and sends nothing", async () => {
+test("build builds an add or a remove and sends nothing", async () => {
   const entry = { signed: fill(7, 100), sig: fill(8, 64), id: fill(9) };
   const {
     connection: c,
     given,
     link,
   } = running({
-    checkPairing: () => ({ ok: true }),
     addDevice: () => ({ ok: true, value: entry }),
     removeDevice: () => ({ ok: false, error: "busy" }),
   });
-  assert.deepEqual(await c.build({ act: "check", ...pairing }), { is: "checked" });
   assert.deepEqual(await c.build({ act: "add", ...pairing }), { is: "built", entry });
   assert.deepEqual(await c.build({ act: "remove", target: fill(3) }), {
     is: "refused",
     why: "busy",
   });
-  assert.deepEqual(given("checkPairing")?.[0], pairing);
   assert.deepEqual(given("addDevice")?.[0], pairing);
   assert.deepEqual(given("removeDevice")?.[0], fill(3));
-  assert.deepEqual(link.names(), ["start", "checkPairing", "addDevice", "removeDevice"]);
-  const refused = running({ checkPairing: () => ({ ok: false, error: "proof" }) });
-  assert.deepEqual(await refused.connection.build({ act: "check", ...pairing }), {
+  assert.deepEqual(link.names(), ["start", "addDevice", "removeDevice"]);
+  const refused = running({ addDevice: () => ({ ok: false, error: "proof" }) });
+  assert.deepEqual(await refused.connection.build({ act: "add", ...pairing }), {
     is: "refused",
     why: "proof",
   });
@@ -157,6 +154,7 @@ test("the readings of the recovery and of a channel's members are the link's own
     epochs: () => epochs,
     recoveries: () => [fill(3)],
     currentRecovery: () => fill(3),
+    renewOwed: () => true,
     aloneIn: () => true,
     ownAloneNamed: () => [channel],
   });
@@ -164,6 +162,7 @@ test("the readings of the recovery and of a channel's members are the link's own
     epochs,
     recoveries: [fill(3)],
     current: fill(3),
+    renewOwed: true,
   });
   assert.equal(await c.aloneIn(channel), true);
   assert.deepEqual(await c.ownAloneNamed("Panels"), [channel]);

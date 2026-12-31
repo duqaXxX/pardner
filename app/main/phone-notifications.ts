@@ -40,7 +40,7 @@ export interface NotifiedPersons<H extends Notified> {
   readonly whole: boolean;
 }
 
-/** A notification iOS shows, with the device its envelope is sealed for. */
+/** A notification iOS shows, with the device its envelope is encrypted for. */
 type Shown = Delivered & { readonly device: string };
 
 /** What the links are told for what iOS says: nothing while the token is not known, which removes no registration. */

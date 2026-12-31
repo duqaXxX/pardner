@@ -27,4 +27,4 @@ const messages = (port: TextPort): LinkPort => ({
   },
 });
 
-serveLink({ ...linkHost, port: messages(linkHost.port) }, { encode, decode });
+serveLink({ ...linkHost, port: messages(linkHost.port) }, { encode, decode }, "iPhone");

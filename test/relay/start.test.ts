@@ -5,23 +5,23 @@ import {
   fstatSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { idKey } from "../../src/protocol/device-log.ts";
-import { encodeHistorySeal } from "../../src/protocol/epochs.ts";
-import { lockDirectory } from "../../src/relay/directory.ts";
+import { checkDeviceEntry, idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
+import type { Bytes } from "../../src/protocol/platform.ts";
+import { lockDirectory, relayKeys } from "../../src/relay/directory.ts";
 import { ExclusionFailed, type Exec } from "../../src/relay/exclusion.ts";
 import { fileHeader } from "../../src/relay/journal.ts";
 import { StorageFailed } from "../../src/relay/round.ts";
-import { SealsFile } from "../../src/relay/seals-file.ts";
 import { start } from "../../src/relay/start.ts";
 import { tempDirSync } from "../support/temp.ts";
-import { DARWIN, fakeSeam, makeRelayDir, openAppending, platform, track } from "./support.ts";
-import { channelled, fill, keyed, person, signedBy } from "./world.ts";
+import { DARWIN, fakeSeam, makeRelayDir, platform, track } from "./support.ts";
+import { channelled, keyed, person } from "./world.ts";
 
 const noExec: Exec = () => {};
 
@@ -41,13 +41,15 @@ async function whole(count: number) {
     const fd = openAppending(join(dir, "journal"));
     const { journal } = await Journal.open(platform, s.rounds, fd, relay);
     const alice = person();
-    const log = [{ id: platform.sha256(alice.genesis.signed) }];
-    journal.append({ kind: 1, ...alice.genesis });
-    for (let i = 1; i < count; i++) {
-      const added = alice.add(log as never, keyed());
-      journal.append({ kind: 1, ...added });
-      log.push({ id: platform.sha256(added.signed) });
-    }
+    const log: LoggedEntry[] = [];
+    const place = (e: { signed: Bytes; sig: Bytes }) => {
+      const done = checkDeviceEntry(platform, log, e.signed, e.sig);
+      assert.ok(done.ok);
+      log.push(done.value);
+      journal.append({ kind: 1, ...e });
+    };
+    place(alice.genesis);
+    for (let i = 1; i < count; i++) place(alice.add(log, keyed()));
     await s.rounds.wait(s.rounds.written);
     closeSync(fd);
   }
@@ -61,11 +63,11 @@ test("a path that is none or not whole waits: no lock, nothing written", async (
   assert.equal(missing.state, "waiting");
   const broken = join(root, "broken");
   const relay = makeRelayDir(broken);
-  rmSync(join(broken, "seals"));
+  rmSync(join(broken, "journal"));
   const before = readdirSync(broken);
   const found = await start(broken, d);
   assert.equal(found.state, "waiting");
-  assert.match(found.state === "waiting" ? found.why : "", /seals/);
+  assert.match(found.state === "waiting" ? found.why : "", /journal/);
   assert.deepEqual(readdirSync(broken), before);
   assert.equal(s.stops.length, 0);
   void relay;
@@ -84,7 +86,7 @@ test(
     assert.equal(first.journal.placed.length, 3);
     assert.equal(first.journal.durable, 3);
     assert.equal(first.incarnation.length, 16);
-    assert.ok(a.s.syncs.length >= 4, "journal, seals, blobs and the directory");
+    assert.ok(a.s.syncs.length >= 3, "journal, blobs and the directory");
     assert.ok(a.s.syncs.includes(first.lock), "the directory's descriptor is synced");
     closeSync(first.lock);
     const second = await start(dir, deps().deps);
@@ -265,70 +267,36 @@ test("a directory removed between the check and the lock waits (2-R2-3)", DARWIN
   assert.equal(found.state, "waiting");
 });
 
+test("a start reads the journal through the sequence (3a-N1)", DARWIN, async () => {
+  const w = await channelled();
+  w.open();
+  await w.flush();
+  const a = deps();
+  const started = await start(w.dir, a.deps);
+  assert.equal(started.state, "serving");
+  if (started.state !== "serving") return;
+  track(started.lock);
+  assert.ok(started.seq.devices.has(idKey(w.alice.id)), "the indexes are built at the start");
+});
+
 test(
-  "a start reads the journal through the sequence and loads the seals file (3a-N1, 4a-CR4)",
+  "a failed-closed start proves the key of the folder it locked, not of one swapped out before the lock",
   DARWIN,
   async () => {
-    const w = await channelled();
-    const epoch = w.open().id;
-    const next = w.open().id;
-    const second = keyed();
-    w.join(second);
-    const seal = (maker: ReturnType<typeof keyed>) =>
-      signedBy(
-        maker,
-        encodeHistorySeal({
-          channel: w.channel,
-          epoch,
-          recipient: second.id,
-          enc: second.keys.receiving,
-          sealed: fill(7, 48),
-          maker: maker.id,
-        }),
-      );
-    const kept = seal(w.alice.first);
-    const { Seals } = await import("../../src/relay/seals.ts");
-    const seals = await Seals.open(
-      platform,
-      w.s.rounds,
-      w.seq,
-      openAppending(join(w.dir, "seals")),
-      w.relay,
-    );
-    assert.equal(seals.give(w.a, kept.signed, kept.sig).code, 0);
-    await w.flush();
-    // A seal whose maker no log names, as a power cut can leave it: the start cuts the file there.
-    const { file } = await SealsFile.open(
-      platform,
-      w.s.rounds,
-      openAppending(join(w.dir, "seals")),
-      w.relay,
-    );
-    file.append(seal(keyed()));
-    await w.flush();
-    const a = deps();
-    const started = await start(w.dir, a.deps);
-    assert.equal(started.state, "serving");
-    if (started.state !== "serving") return;
-    track(started.lock);
-    assert.ok(started.seq.devices.has(idKey(w.alice.id)), "the indexes are built at the start");
-    assert.deepEqual(started.seals.list(w.a), [kept]);
-    assert.equal(started.seals.dropped.seals, 1);
-    // The file stays open for appending: a seal given now is written and served.
-    const third = signedBy(
-      w.alice.first,
-      encodeHistorySeal({
-        ...{
-          channel: w.channel,
-          epoch: next,
-          recipient: second.id,
-          enc: second.keys.receiving,
-          sealed: fill(7, 48),
-          maker: w.alice.first.id,
-        },
-      }),
-    );
-    assert.equal(started.seals.give(w.a, third.signed, third.sig).code, 0);
+    const { dir } = await whole(0);
+    const other = await whole(0);
+    writeFileSync(join(other.dir, "failed-closed"), "x");
+    const lock = (path: string) => {
+      renameSync(path, `${path}.gone`);
+      renameSync(other.dir, path);
+      return lockDirectory(path);
+    };
+    const found = await start(dir, { ...deps().deps, lock });
+    rmSync(`${dir}.gone`, { recursive: true, force: true });
+    assert.equal(found.state, "failed closed");
+    if (found.state !== "failed closed") return;
+    track(found.lock);
+    assert.deepEqual(found.keys.id, other.relay);
   },
 );
 
@@ -342,7 +310,7 @@ test(
       const found = await start(dir, deps().deps);
       assert.equal(found.state, marked ? "failed closed" : "serving");
       track(found.lock);
-      assert.deepEqual(found.key, readFileSync(join(dir, "key.pem")));
+      assert.deepEqual(found.keys.id, relayKeys(readFileSync(join(dir, "key"))).id);
     }
   },
 );

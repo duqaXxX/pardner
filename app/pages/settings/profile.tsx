@@ -54,8 +54,7 @@ function Identity({ person }: { person: string }) {
         </Button>
       </div>
       <p className="pd-settings-hint">
-        Your person id on this relay. A new device is given it, with the relay's address and key,
-        when it is paired.
+        Your person id on this relay. A new device is given it when it is paired.
       </p>
     </div>
   );

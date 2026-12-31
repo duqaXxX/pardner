@@ -58,8 +58,6 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     openExternal(url: string, done: (ok: boolean) => void): void;
     /** The address a link opens, as the platform's parser writes it: `http:` and `https:` alone, else undefined. */
     checkedLink(url: string): string | undefined;
-    /** Shows the system's share sheet with `text`; `done` once it closed. */
-    share(text: string, done: () => void): void;
     /** Shows the camera's QR code scanner; `done` once it closed, with the text of the code it read. */
     scanCode(done: (scanned: Scanned) => void): void;
     /** iOS's request for alerts and sounds, while it has not been answered; `onNotifications` says the answer. */

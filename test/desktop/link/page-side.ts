@@ -5,6 +5,8 @@
  * (`app-driver.ts`) or the packed app's debugging port (`packed-link.window.ts`).
  */
 import assert from "node:assert/strict";
+import { createNodePlatform } from "../../../src/platform-node/platform.ts";
+import { encodeEntryText } from "../../../src/protocol/entry-text.ts";
 import { literal } from "../window/page-driver.ts";
 import { waitFor } from "../window/wait.ts";
 
@@ -55,6 +57,21 @@ export const view =
       h.event === "reading" &&
       h.value.is === "delivered" &&
       h.value.views.some((v: { do: string }) => v.do === kind && holds(v));
+
+/** What a new relay prints for its first device: the address, the key and the secret, in hex as a test holds them. */
+export interface FirstDevice {
+  address: string;
+  relayKey: string;
+  secret: string;
+  name?: string;
+}
+
+export const firstText = ({ address, relayKey, secret }: FirstDevice) =>
+  encodeEntryText(createNodePlatform(), {
+    address,
+    relay: Buffer.from(relayKey, "hex"),
+    secret: Buffer.from(secret, "hex"),
+  });
 
 export function pageSide(evaluate: Evaluate) {
   const heard: Heard[] = [];
@@ -114,24 +131,20 @@ export function pageSide(evaluate: Evaluate) {
   const launched = () => call("sync");
 
   /**
-   * A first device's setup as the sheet's page makes it: the form, the recovery key read and the
+   * A first device's setup as the pages make it: the relay's text with the person's name, the recovery key read and the
    * sheet confirmed. Gives the key shown, in hex; the phase that follows is the caller's to wait for.
    */
-  async function setUp(form: {
-    address: string;
-    relayKey: string;
-    secret: string;
-    name?: string;
-  }): Promise<string> {
+  async function setUp(form: FirstDevice): Promise<string> {
     await launched();
     const from = await mark();
-    // One expression, whose value is not the form's answer: that comes once the sheet is answered.
-    await evaluate(`(window.setting = host.setUp(${literal(form)}), 0)`);
+    // One expression, whose value is not the request's answer: that comes once the sheet is answered.
+    const asked = { text: firstText(form), pasted: true, name: form.name ?? "Alice" };
+    await evaluate(`(window.setting = host.enterText(${literal(asked)}), 0)`);
     await until("the recovery key's sheet", phase("sheet"), from);
     const key = await call<string>("recoveryKey");
     assert.match(key, /^[0-9a-f]{64}$/, "the sheet shows a key of 32 bytes");
     await call("sheetAnswer", { confirmed: true });
-    assert.deepEqual(await evaluate("window.setting"), {}, "the form was taken");
+    assert.deepEqual(await evaluate("window.setting"), {}, "the text was taken");
     return key;
   }
 

@@ -15,6 +15,7 @@ import type { KeyStore } from "../../src/platform-js/key-store.ts";
 import { gcmOpen, gcmSeal } from "../../src/platform-node/aead.ts";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { nodePrimitives } from "../../src/platform-node/primitives.ts";
+import { toHex } from "../../src/protocol/bytes.ts";
 import { ok } from "../../src/protocol/result.ts";
 
 const { vector: v } = JSON.parse(
@@ -192,7 +193,7 @@ test("a seal under a fresh one-time key leaves its private scalar nowhere in Nod
 
 test("the platform's hpkeOpen leaves no copy of what it opened in Node's pool", () => {
   const platform = createNodePlatform();
-  assert.ok(platform.importKey("r", "receive", own(v.skRm)).ok);
+  assert.ok(platform.importKey("r", "p256-receive", own(v.skRm)).ok);
   let opened: Uint8Array | undefined;
   const pool = pooledBy(() => {
     const answer = platform.hpkeOpen("r", enc, info, aad, ct);
@@ -206,7 +207,7 @@ test("an hpkeOpen through a key store leaves no copy of what it opened in Node's
   const key = createECDH("prime256v1");
   key.setPrivateKey(own(v.skRm));
   const keyStore = {
-    has: () => true,
+    has: (_name: string, use?: string) => use === "p256-receive",
     publicKey: () => ok(new Uint8Array(pkR)),
     agree: (_name: string, peer: Uint8Array) => ok(key.computeSecret(peer)),
   } as unknown as KeyStore;
@@ -278,4 +279,58 @@ test("the platform's aesGcmOpen leaves no copy of what it opened in Node's pool"
   });
   assert.deepEqual(opened, new Uint8Array(own(opening)));
   assertNotPooled(pool, { "the opened plaintext": opening });
+});
+
+// The hybrid seal and the derivation from one secret (keys design 3 and 6).
+const a4 = (
+  JSON.parse(
+    readFileSync(join(import.meta.dirname, "..", "protocol", "vectors", "hybrid.json"), "utf8"),
+  ) as { cases: { op: string; s: string; sk: string; bytes: string; output: string }[] }
+).cases.find((c) => c.op === "hybrid-secret") as {
+  s: string;
+  sk: string;
+  bytes: string;
+  output: string;
+};
+
+test("a hybrid open leaves neither shared secret nor their mix in Node's pool", {}, () => {
+  const [seed, sk, enc4] = [own(a4.s), own(a4.sk), own(a4.bytes)];
+  const hpke = createHpke(nodePrimitives);
+  const pair = hpke.hybridKeyPairOf(seed, sk);
+  const ecdh = createECDH("prime256v1");
+  ecdh.setPrivateKey(sk);
+  const secrets = {
+    "ML-KEM's secret": toHex(nodePrimitives.mlkemDecapsulate(seed, enc4.subarray(0, 1088))),
+    "P-256's secret": ecdh.computeSecret(enc4.subarray(1088)).toString("hex"),
+    "the shared secret": a4.output,
+  };
+  let mixed: Uint8Array | undefined;
+  const pool = pooledBy(() => {
+    mixed = hpke.hybridSecretWith(
+      pair.pk,
+      (point) => nodePrimitives.p256Agree(sk, point),
+      (ciphertext) => nodePrimitives.mlkemDecapsulate(seed, ciphertext),
+      enc4,
+    );
+  });
+  assert.equal(toHex(mixed as Uint8Array), a4.output);
+  assertNotPooled(pool, secrets);
+});
+
+test("a derivation leaves no seed in Node's pool", () => {
+  const hpke = createHpke(nodePrimitives);
+  const secret = own("07".repeat(32));
+  const expected = hpke.deriveHybridKeyPair(secret);
+  const parts = {
+    "ML-KEM's seed": toHex(expected.seed),
+    "P-256's scalar": toHex(expected.sk),
+    "ML-DSA's seed": toHex(hpke.deriveSigningSeed(secret)),
+  };
+  assertNotPooled(
+    pooledBy(() => {
+      hpke.deriveHybridKeyPair(secret);
+      hpke.deriveSigningSeed(secret);
+    }),
+    parts,
+  );
 });

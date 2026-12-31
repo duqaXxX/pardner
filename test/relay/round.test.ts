@@ -24,19 +24,16 @@ test("one round covers every write made before it began", async () => {
 test("a round syncs the files in the order of the design", async () => {
   const dir = tempDirSync("pardner-test-relay-");
   const open = (name: string) => openSync(join(dir, name), "a+");
-  const [data, blobs, seals, journal, mark, directory] = ["a", "b", "c", "d", "e", "f"].map(
-    open,
-  ) as number[];
+  const [data, blobs, journal, mark, directory] = ["a", "b", "c", "d", "e"].map(open) as number[];
   const { rounds, syncs } = fakeSeam();
   rounds.touch("directory", directory as number);
   rounds.write("mark", mark as number, bytes(1));
   rounds.write("journal", journal as number, bytes(1));
-  rounds.write("seals", seals as number, bytes(1));
   rounds.touch("blobs", blobs as number);
   const last = rounds.touch("blob-data", data as number);
   await rounds.wait(last);
-  assert.deepEqual(syncs, [data, blobs, seals, journal, mark, directory]);
-  for (const fd of [data, blobs, seals, journal, mark, directory]) rounds.close(fd as number);
+  assert.deepEqual(syncs, [data, blobs, journal, mark, directory]);
+  for (const fd of [data, blobs, journal, mark, directory]) rounds.close(fd as number);
 });
 
 test("a write made during a round waits for the next one", async () => {
@@ -120,7 +117,7 @@ test("a write that throws is an fsync error and logs its code", () => {
       });
     },
   });
-  assert.throws(() => rounds.write("seals", fd, bytes(10)), StorageFailed);
+  assert.throws(() => rounds.write("journal", fd, bytes(10)), StorageFailed);
   assert.deepEqual(stops, [75]);
   assert.match(lines.join("\n"), /ENOSPC/);
   closeSync(fd);
@@ -278,25 +275,25 @@ test("written is the latest ticket, which an answer waits for (1a-CR3)", async (
   assert.equal(rounds.synced, b);
 });
 
-test("answers are released under a steady load of seals and records (1a-N1)", async () => {
+test("answers are released under a steady load of blobs and records (1a-N1)", async () => {
   const dir = tempDirSync("pardner-test-relay-");
-  const seals = openSync(join(dir, "s"), "a+");
+  const data = openSync(join(dir, "d"), "a+");
   const journal = openSync(join(dir, "j"), "a+");
-  // Each sync takes 4 ms (F_FULLFSYNC's median, design 3.6); a handler writes a seal and the
-  // record that follows it every 2 ms, so a write always arrives mid-round.
+  // Each sync takes 4 ms (F_FULLFSYNC's median, design 3.6); a handler asks for a blob's data to be synced and
+  // writes the record that follows it every 2 ms, so a write always arrives mid-round.
   const { rounds } = fakeSeam({
     sync: () => new Promise<void>((resolve) => setTimeout(resolve, 4)),
   });
   let answered = 0;
   const timer = setInterval(() => {
-    rounds.write("seals", seals, bytes(4));
+    rounds.touch("blob-data", data);
     void rounds.wait(rounds.write("journal", journal, bytes(4))).then(() => answered++);
   }, 2);
   await new Promise((resolve) => setTimeout(resolve, 1000));
   clearInterval(timer);
   assert.ok(answered > 0, `no answer was released in one second (synced ${rounds.synced})`);
   await rounds.wait(rounds.written);
-  rounds.close(seals);
+  rounds.close(data);
   rounds.close(journal);
 });
 
@@ -339,16 +336,16 @@ test("a descriptor closed at once after a write never fails a real sync (1a-CR1)
 
 test("a descriptor closed while queued behind another file's sync is synced, then closed", async () => {
   const dir = tempDirSync("pardner-test-relay-");
-  const seals = openSync(join(dir, "s"), "a+");
+  const data = openSync(join(dir, "d"), "a+");
   const journal = openSync(join(dir, "j"), "a+");
   let release: () => void = () => {};
   const { rounds, stops } = fakeSeam({
     sync: async (fd) => {
-      if (fd === seals) await new Promise<void>((resolve) => (release = resolve));
+      if (fd === data) await new Promise<void>((resolve) => (release = resolve));
       return nodeSeam.sync(fd);
     },
   });
-  rounds.write("seals", seals, bytes(1));
+  rounds.touch("blob-data", data);
   const ticket = rounds.write("journal", journal, bytes(1));
   await tick();
   rounds.close(journal);
@@ -358,7 +355,7 @@ test("a descriptor closed while queued behind another file's sync is synced, the
   assert.deepEqual(stops, []);
   assert.equal(rounds.synced, ticket);
   assert.throws(() => fstatSync(journal), /EBADF/);
-  rounds.close(seals);
+  rounds.close(data);
 });
 
 test("write refuses the blob-data role: a blob's write error is not fatal (1a-C3)", () => {

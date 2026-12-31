@@ -1,7 +1,7 @@
 // The notification service extension (push design 7): it opens the envelope of one push and answers
 // with a notification composed from it. It writes nothing, connects to nothing and logs nothing.
 // `app/push/`, as `push.js`, opens and composes in a JavaScriptCore context over the contexts' own
-// primitives and two uses of the phone's push key.
+// primitives and two uses of the enclave key that opens the phone's note keys.
 import Foundation
 import JavaScriptCore
 import os
@@ -79,9 +79,11 @@ final class NotificationService: UNNotificationServiceExtension {
               let device = push.invokeMethod("device", withArguments: [bytes]), device.isString else { return nil }
         let phone = folder.appendingPathComponent(device.toString(), isDirectory: true)
         // A file that cannot be read, as before the first unlock since a restart, gives the fixed text.
-        guard let key = Self.keyBlob(phone).flatMap({ try? values.bytes($0) }),
+        let read = { (file: URL) in (try? Data(contentsOf: file)).flatMap { try? values.bytes($0) } }
+        guard let key = read(phone.appendingPathComponent("push.p256-receive")),
+              let noteKeys = read(phone.appendingPathComponent("note-keys")),
               let entry = try? String(contentsOf: phone.appendingPathComponent("entry.json"), encoding: .utf8),
-              let note = push.invokeMethod("notification", withArguments: [bytes, key, values.text(entry)]),
+              let note = push.invokeMethod("notification", withArguments: [bytes, key, noteKeys, values.text(entry)]),
               context.exception == nil, note.isObject else { return nil }
         let text = { (name: String) in note.forProperty(name).flatMap { $0.isString ? $0.toString() : nil } ?? "" }
         let content = UNMutableNotificationContent()
@@ -90,11 +92,6 @@ final class NotificationService: UNNotificationServiceExtension {
         content.body = text("body")
         content.threadIdentifier = text("thread")
         return content
-    }
-
-    /// The blob of the push key of the phone whose folder is `phone`: the one place it is read from.
-    private static func keyBlob(_ phone: URL) -> Data? {
-        try? Data(contentsOf: phone.appendingPathComponent("push.receive"))
     }
 
     /// The app's bundle identifier, of the extension's: its own without `.notifications`.

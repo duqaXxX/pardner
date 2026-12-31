@@ -11,7 +11,9 @@ import { Hub } from "../../../app/link/hub.ts";
 import { openStores } from "../../../app/link/stores.ts";
 import { createLink } from "../../../app/link/table.ts";
 import type { ToMain } from "../../../app/link-wire.ts";
+import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
+import { encodeEntryText } from "../../../src/protocol/entry-text.ts";
 import { testHost } from "../../support/link-host.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
@@ -25,6 +27,7 @@ function link(data: string) {
     host: testHost(),
     data,
     set: "dev",
+    device: "Mac",
     ownName: "Mac",
     hub,
     openStores: () => openStores(data, testHost()),
@@ -53,15 +56,12 @@ test("the controller sets up a first device on a fresh relay, and a restart stay
     await first.pairing.launch();
     await first.phase("unpaired");
 
-    const asked = first.table["pairing:set-up"](
-      {
-        address: `localhost:${target.port}`,
-        relayKey: toHex(target.relay),
-        secret: toHex(target.secret),
-        name: "Alice",
-      },
-      1,
-    );
+    const text = encodeEntryText(createNodePlatform(), {
+      address: `localhost:${target.port}`,
+      relay: target.relay,
+      secret: target.secret,
+    });
+    const asked = first.table["pairing:enter"]({ text, pasted: true, name: "Alice" }, 1);
     await first.phase("sheet");
     await first.table["pairing:sheet-answer"]({ confirmed: true }, 1);
     assert.deepEqual(await asked, {});

@@ -16,7 +16,7 @@ import {
 
 export type Link = Parameters<typeof createPairing>[1] extends { get(): infer L } ? L : never;
 
-export const RELAY = { address: "relay.example:8443", key: "04".padEnd(130, "a") };
+export const RELAY = { address: "relay.example:8443", key: "a".repeat(64) };
 
 /** The request each method of the host is: the argument a call gives must be one the contract takes. */
 const SHAPES = new Map(
@@ -57,13 +57,11 @@ export function rig(phase: Phase = { is: "unpaired" }, link: Partial<Link> = {},
     (
       [
         "appInfo",
-        "setUp",
-        "join",
-        "retypeSecret",
+        "enterText",
+        "confirmEntry",
         "cancel",
         "pairAgain",
         "retry",
-        "writeClipboard",
         "recover",
         "answerDevices",
         "answerNewKey",
@@ -73,8 +71,6 @@ export function rig(phase: Phase = { is: "unpaired" }, link: Partial<Link> = {},
         "earlierKey",
         "giveUp",
         "scanCode",
-        "readJoinCode",
-        "shareText",
       ] as const
     ).map((name) => [name, method(name)]),
   ) as unknown as PairingHost;
@@ -103,7 +99,7 @@ export function rig(phase: Phase = { is: "unpaired" }, link: Partial<Link> = {},
     listeners,
     tell,
     to: (next: Phase) => tell({ phase: next }),
-    screen: () => screenOf(model.get()),
+    screen: () => screenOf(model.get(), device),
     /** The arguments of each call of `name`, in order. */
     calls: (name: keyof PairingHost) =>
       asked.filter((call) => call.method === name).map((call) => call.argument),

@@ -122,9 +122,8 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
   port.say(init);
   for (const [index, channel] of CHANNELS.entries()) call(index + 1, channel);
   await until(() => port.answers().length === CHANNELS.length);
-  // The 41 of the design's 3.1, `link:sync` (3.3), the iPhone's `pairing:read-code`, the two of a bot's card and its three
-  // of the notifications.
-  assert.equal(CHANNELS.length, 48);
+  // A request added to or taken from the contract is counted here, so that the link's answer to it is looked at.
+  assert.equal(CHANNELS.length, 47);
   const answered = Object.fromEntries(
     port.answers().map((a) => [CHANNELS[(a as { id: number }).id - 1], a]),
   );
@@ -136,10 +135,8 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
   // On an unpaired Mac there is nothing to retry, to cancel, to erase, to move or to add, and the
   // forms sent here do not read.
   const built = {
-    "pairing:set-up": { refused: "relayKey" },
-    "pairing:join": { refused: "relayKey" },
-    "pairing:read-code": null,
-    "pairing:retype-secret": { refused: "notReady" },
+    "pairing:enter": { refused: "not-a-text" },
+    "pairing:confirm-entry": undefined,
     "pairing:cancel": { is: "not-cancellable" },
     "pairing:retry": false,
     "pairing:pair-again": false,
@@ -148,8 +145,9 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
     "pairing:sheet-answer": undefined,
     "pairing:key-answer": undefined,
     "pairing:recovery-key": null,
-    "devices:inspect": { is: "refused", refusal: { is: "not-ready" } },
-    "devices:confirm-add": { refused: { is: "not-ready" } },
+    "devices:entry-open": { refused: { is: "not-ready" } },
+    "devices:entry-add": { refused: { is: "ended" } },
+    "devices:entry-leave": undefined,
     "devices:confirm-removal": { refused: "not-ready" },
     "devices:handoff": null,
     "bots:set-note": "not-ready",

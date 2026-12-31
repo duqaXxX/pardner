@@ -6,7 +6,7 @@
  * reader of the variable.
  */
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -52,6 +52,8 @@ import {
   type ServiceManager,
 } from "./host/service/seam.ts";
 import { holdsRelay } from "./platform-node/relay-folder.ts";
+import { MAX_ADDRESS } from "./protocol/entry-text.ts";
+import { BAD_ADDRESS, readAddress, relayAddress } from "./relay-address.ts";
 import { sibling } from "./sibling.ts";
 import { errorCode, joined } from "./values.ts";
 import { changelogOf, installedVersion } from "./version.ts";
@@ -61,7 +63,7 @@ export const USAGE = [
   `       pardner service <${SERVICE_ACTIONS.join("|")}> [--instance <name>]`,
   "       pardner setup [--instance <name>]",
   "       pardner update [--check] [--yes]",
-  "       pardner relay init [--instance <name>]",
+  "       pardner relay init [--address <host>:<port>] [--instance <name>]",
   "       pardner relay serve --listen <host>:<port> [--instance <name>]",
   "       pardner relay push-key --environment <sandbox|production> --key <file>",
   "                              --key-id <id> --team-id <id> --topic <bundle id> [--instance <name>]",
@@ -70,7 +72,7 @@ export const USAGE = [
   "",
   `--instance picks one of the machine's daemons; ${INSTANCE_VARIABLE} does the same when the flag`,
   "is absent. `service list` shows every instance and takes no --instance.",
-  "`setup` asks for the tokens and writes the instance's `.env`; it refuses a file that exists.",
+  "`setup` asks for the text copied in the app and writes the instance's `.env`; it refuses a file that exists.",
   "`update` installs the latest version of the copy that `npm install -g` replaces and restarts",
   "the services that run it, asking first unless --yes; --check only prints the versions.",
   "`relay` makes and runs a relay on this machine; its `--instance` names a relay and",
@@ -84,7 +86,8 @@ export type Invocation =
   | { kind: "service"; action: ServiceAction; instance: Instance }
   | { kind: "setup"; instance: Instance }
   | { kind: "update"; check: boolean; yes: boolean }
-  | { kind: "relay"; action: "init" | "uninstall" | "list"; instance: Instance }
+  | { kind: "relay"; action: "uninstall" | "list"; instance: Instance }
+  | { kind: "relay"; action: "init"; instance: Instance; address?: string }
   | { kind: "relay"; action: "serve" | "install"; instance: Instance; listen: string }
   | { kind: "relay"; action: "push-key"; instance: Instance; flags: string[] }
   | { kind: "invalid"; reason: string };
@@ -100,7 +103,7 @@ const invalid = (reason: string): Invalid => ({ kind: "invalid", reason });
 /** The arguments without the flag `name` and its value, and the value when it was given. */
 function takeFlag(
   args: readonly string[],
-  name: "--instance" | "--listen",
+  name: "--instance" | "--listen" | "--address",
 ): { rest: string[]; flag: string | undefined } | Invalid {
   const rest: string[] = [];
   let flag: string | undefined;
@@ -134,7 +137,9 @@ function parseRelay(args: readonly string[], flag: string | undefined): Invocati
     if ("refusal" in instance) return invalid(`--instance: ${instance.refusal}`);
     return { kind: "relay", action: "push-key", instance, flags: args.slice(1) };
   }
-  const taken = takeFlag(args, "--listen");
+  const addressed = takeFlag(args, "--address");
+  if ("kind" in addressed) return addressed;
+  const taken = takeFlag(addressed.rest, "--listen");
   if ("kind" in taken) return taken;
   const [first, ...more] = taken.rest;
   const service = first === "service";
@@ -154,10 +159,17 @@ function parseRelay(args: readonly string[], flag: string | undefined): Invocati
   if (action === "list" && flag !== undefined) {
     return invalid("relay service list takes no --instance: it lists every relay job");
   }
+  if (action !== "init" && addressed.flag !== undefined) {
+    return invalid(`${words} takes no --address`);
+  }
   if (action !== "serve" && action !== "install") {
     if (listen !== undefined) return invalid(`${words} takes no --listen`);
     if ("refusal" in instance) return invalid(`--instance: ${instance.refusal}`);
-    return { kind: "relay", action, instance };
+    if (action !== "init" || addressed.flag === undefined)
+      return { kind: "relay", action, instance };
+    const read = textAddress(addressed.flag);
+    if ("refusal" in read) return invalid(`--address: ${read.refusal}`);
+    return { kind: "relay", action, instance, address: read.address };
   }
   // The relay's own check, which this file cannot import (`src/relay/main.ts`, `parse`).
   const port = /^.+:(\d{1,5})$/.exec(listen ?? "")?.[1];
@@ -166,6 +178,32 @@ function parseRelay(args: readonly string[], flag: string | undefined): Invocati
   }
   if ("refusal" in instance) return invalid(`--instance: ${instance.refusal}`);
   return { kind: "relay", action, instance, listen };
+}
+
+/**
+ * Whether `host` is an address a server listens on and no device can dial, in any spelling the platform reads as one
+ * (`0`, `00.00.00.00`, `::0.0.0.0`): `0.0.0.0`, `::` and the first mapped into IPv6.
+ */
+function isUnspecified(host: string): boolean {
+  const bare = host.replace(/%.*$/, "");
+  const url = `http://${bare.includes(":") ? `[${bare}]` : bare}`;
+  return URL.canParse(url) && ["0.0.0.0", "[::]", "[::ffff:0:0]"].includes(new URL(url).hostname);
+}
+
+/**
+ * The address a relay's text holds, as `readAddress` reads it, in 255 characters at most; else why it cannot go into
+ * one.
+ */
+function textAddress(typed: string): { address: string } | { refusal: string } {
+  const read = readAddress(typed);
+  if (!read) return { refusal: BAD_ADDRESS };
+  if (isUnspecified(read.host)) {
+    return {
+      refusal: `no device can reach a relay at ${read.host}: give the name or address your devices call. What the relay listens on is set by "service install --listen".`,
+    };
+  }
+  const address = relayAddress(read);
+  return address.length <= MAX_ADDRESS ? { address } : { refusal: BAD_ADDRESS };
 }
 
 /** The instance the flag names, else the variable, else the default; the refusal says which. */
@@ -382,9 +420,9 @@ export const machineRestartHost: RestartHost = {
 };
 
 /** Ctrl-C and Ctrl-D end a question like any answer the question does not offer. */
-async function reply(host: RestartHost, question: string): Promise<string> {
+async function reply(host: Pick<RestartHost, "ask">, question: string, ended = "") {
   const line = await host.ask(question).catch((error: unknown) => {
-    if (isAbort(error)) return "";
+    if (isAbort(error)) return ended;
     throw error;
   });
   return line.trim();
@@ -512,6 +550,10 @@ export interface RelayHost {
   relayServiceProgram(): RelayProgram;
   /** The job manager of the relay instance named (null: the default one); null where pardner has none. */
   relayService(name: string | null): RelayManager | null;
+  /** What `relay init` asks the address with, and what names this Mac in its default. */
+  interactive(): boolean;
+  ask(question: string): Promise<string>;
+  hostname(): string;
 }
 
 /** What the relay's job manager needs of this machine. */
@@ -528,7 +570,24 @@ export const machineRelayHost: RelayHost = {
     entry: relayEntry(),
   }),
   relayService: machineRelayManager,
+  interactive: () => machineRestartHost.interactive(),
+  ask: (question) => machineRestartHost.ask(question),
+  hostname,
 };
+
+/** The address for `relay init`'s text, Enter taking this Mac's name and the relay's port; null when the owner ends the question. */
+async function askAddress(host: RelayHost, output: Output): Promise<string | null> {
+  const own = textAddress(`${host.hostname().split(".")[0]}.local:4433`);
+  const offered = "address" in own ? own.address : "";
+  const enter = offered ? ` (Enter for ${offered})` : "";
+  for (;;) {
+    const typed = await reply(host, `Address your devices reach this relay at${enter}: `, "\x03");
+    if (typed === "\x03") return null;
+    const read = textAddress(typed || offered);
+    if ("address" in read) return read.address;
+    output.err(`pardner relay: ${read.refusal}\n`);
+  }
+}
 
 /** The relay jobs, for an update to restart beside the daemons. */
 export const machineJobs = (): CopyJobs | null =>
@@ -551,6 +610,18 @@ export async function answerRelay(
   try {
     const { action } = invocation;
     if (action === "init" || action === "serve" || action === "push-key") {
+      let address: string | undefined;
+      if (invocation.action === "init") {
+        address = invocation.address;
+        if (address === undefined) {
+          if (!host.interactive()) {
+            return refuse("without a terminal, give --address <host>:<port>.");
+          }
+          const asked = await askAddress(host, output);
+          if (asked === null) return 130;
+          address = asked;
+        }
+      }
       // `init` makes the directory and not the folder it is in, `~/.local/share`: 0700 when made
       // here, and `~/.local` with the default mode.
       const parent = dirname(directory);
@@ -563,7 +634,9 @@ export async function answerRelay(
           ? ["--listen", invocation.listen]
           : "flags" in invocation
             ? invocation.flags
-            : [];
+            : address !== undefined
+              ? ["--address", address]
+              : [];
       const args = [action, "--dir", directory, ...own];
       return await runRelayChild(host.relayProgram(), args, output.err);
     }
@@ -618,8 +691,8 @@ export interface SetupHost extends Host {
   interactive: boolean;
   /** The line the owner types after `message`, or null when they end the wizard. */
   ask(message: string, secret: boolean): Promise<string | null>;
-  /** The name the owner picks from `names`, `preselected` first, or null when they end the wizard. */
-  choose(message: string, names: readonly string[], preselected: string): Promise<string | null>;
+  /** The name the owner picks from `names`, or null when they end the wizard. */
+  choose(message: string, names: readonly string[]): Promise<string | null>;
 }
 
 export const machineSetupHost: SetupHost = {
@@ -633,10 +706,7 @@ export const machineSetupHost: SetupHost = {
   choose: chooseTerminal,
 };
 
-/**
- * Answers `pardner setup` with `modules`, the one chat and the agents the registry holds; the
- * owner picks the agent. Returns the wizard's exit status.
- */
+/** Answers `pardner setup` with `modules`, the one chat and the agents the registry holds; returns the wizard's exit status. */
 export function answerSetup(
   invocation: Extract<Invocation, { kind: "setup" }>,
   modules: SetupModules,

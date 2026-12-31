@@ -170,5 +170,5 @@ export function emptyHint({
   if (!devicesRead || creating) return undefined;
   return hasBot
     ? "Make one with + beside Channels: it binds a folder on your bot's machine."
-    : "Add your bot first: in Bots, Add a bot takes the pairing string pardner setup printed on the bot's machine.";
+    : "Add your bot first: in Bots, Add a bot gives the text pardner setup asks for on the bot's machine.";
 }

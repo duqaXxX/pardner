@@ -15,7 +15,6 @@
  * - after its context ended, a method of `disk`, `enclave` or `dial` does nothing and answers its
  *   failure (the code `ENDED`); `timer`, `onNetworkUp`, `port` and `log` do nothing.
  */
-import type { KeyUse } from "../../src/platform-js/key-store.ts";
 import type { Primitives } from "../../src/platform-js/primitives.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import type { LogWord } from "./log.ts";
@@ -83,14 +82,22 @@ export type Enclaved =
 /** The Secure Enclave: a key is a blob only this machine's enclave can use. */
 export interface Enclave {
   available(): boolean;
-  /** The blob of a new signing key. */
-  makeSigning(): Enclaved;
-  /** The blob of a new agreement key. */
+  /** The blob of a new P-256 agreement key. */
   makeAgreement(): Enclaved;
-  /** 65 bytes. */
-  publicKey(blob: Bytes, use: KeyUse): Enclaved;
-  /** 64 bytes, r then s. */
-  sign(blob: Bytes, message: Bytes): Enclaved;
+  /** The blob of a new ML-DSA-65 signing key. */
+  makeMldsa(): Enclaved;
+  /** The blob of a new ML-KEM-768 key. */
+  makeMlkem(): Enclaved;
+  /** The 65-byte public key of an agreement key. */
+  publicKey(blob: Bytes): Enclaved;
+  /** 1,952 bytes. */
+  mldsaPublic(blob: Bytes): Enclaved;
+  /** 1,184 bytes. */
+  mlkemPublic(blob: Bytes): Enclaved;
+  /** 3,309 bytes, with an empty context. */
+  mldsaSign(blob: Bytes, message: Bytes): Enclaved;
+  /** The 32-byte shared secret; a ciphertext that is not 1,088 bytes is a fault. */
+  mlkemDecapsulate(blob: Bytes, ciphertext: Bytes): Enclaved;
   /** 32 bytes; `bad-peer` for a point off the curve, read before the blob. */
   agree(blob: Bytes, peer: Bytes): Enclaved | { readonly is: "bad-peer" };
   excludeFromBackup(
@@ -175,20 +182,18 @@ export interface Disk {
 export interface DialOptions {
   readonly host: string;
   readonly port: number;
-  /** The relay's key as pinned at pairing: the 65-byte uncompressed point. */
-  readonly pin: Bytes;
   /** `EXPORTER_LABEL` of `src/protocol/labels.ts`. */
   readonly exporterLabel: string;
+  /** `RELAY_EXPORTER_LABEL` of it, which the relay's signature is over (keys design 6). */
+  readonly relayExporterLabel: string;
 }
 
 export interface DialEvents {
-  /** TLS 1.3 is up with the pinned key: `binding` is this connection's exporter, 32 bytes. */
-  opened(binding: Bytes): void;
+  /** TLS 1.3 is up: `binding` and `relayBinding` are this connection's exporters under the two labels, 32 bytes each. */
+  opened(binding: Bytes, relayBinding: Bytes): void;
   received(bytes: Bytes): void;
   /** The connection's one end, whatever ended it, also after `close`. */
   closed(): void;
-  /** The key is not the pin (`read`: a certificate did read). `closed` follows. */
-  unpinned(read: boolean): void;
   /** No binding could be made. `closed` follows. */
   failed(): void;
 }

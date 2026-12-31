@@ -8,8 +8,7 @@ are in [architecture.md](architecture.md).
 
 ## What a start builds
 
-`relayChat().build` checks the `.env` against the pairing (`RELAY_OWNER` and `RELAY_KEY` must be the
-ones the bot was paired with), opens the store, and builds one `Run` that the reading of the owner's
+`relayChat().build` reads the pairing and `RELAY_ADDRESS`, opens the store, and builds one `Run` that the reading of the owner's
 messages (`BotReader`, defined in `src/protocol/bot-reader.ts` and built in `inbound.ts`) and the outbox (`outbox.ts`) share, so that a start read back
 is of this run. The connection dials when the daemon starts the provider and ends in `stop`, before the
 sessions close; `close` erases the keys held in memory.
@@ -158,30 +157,25 @@ it was removed.` and `Stopped: the device that started it was removed.` where it
 A session closed this way writes neither line of a `/stop`, and its process ends even when it is idle. A request
 that the app's panel has in flight is not stopped.
 
-## Epochs and history seals
+## Epochs
 
 The outbox takes its epoch decisions from the keeper (`src/protocol/keeper.ts`), the function the app runs
 too, so the two never disagree. At each rest it asks `startOf` of each channel whether it needs a new epoch: none yet,
-closed by the relay, no key held for the current one, 30 days old by the clock the store keeps, or a sender
+closed by the relay, no key held for the current one, or a sender
 out of counters (`rollover`, reported by the build). The bot builds the entry, submits it and reads the answer
 back; an epoch another device started first is refused at its position, and the bot then answers in that one.
+
+An epoch holds one seal for each member, to that person's current reading key. A removal, a recovery or a new
+reading key in a member's device log closes the epoch of each of their channels; an added device closes none and
+writes in the open one. A bot writes no device-log entry: where it holds no reading key of its owner, its seal not
+opening, it starts no epoch, logs `relay: this bot holds no reading key, so it takes no prompt until its person's
+apps give it one` once, and works again at the next key that opens.
 
 The person's space is a channel of its own (its entry 0 carries a nonce derived from the person). At a rest that
 finds none, the bot creates it: entry 0 is a function of the person and this device, so asking again places the
 same bytes, and a relay that answers 2 has another device's space. A refusal in the space is never a channel fault:
 a message is dropped, an epoch entry is owed again at the next rest, and a fault stored on the space is dropped at
 the first rest that names it.
-
-The bot also gives history seals. For each epoch, the current one included, whose key it holds, and each active device of its
-owner and the owner's current recovery key, it makes one seal when no seal counts: an epoch entry's seal or a
-history seal counts only while the device that made it is not removed. So a device added after an epoch gets
-that epoch's key from the bot, and after the owner removes a device the bot seals again what only that device
-had sealed. The seals go through `Connection.giveSeal` at each rest. One seal is given at a time, and what is owed is
-worked out again after each answer, so a removal read meanwhile stops the seals to that device. A seal
-is not given again while its answer is pending; after any answer, or none, it is owed again at the next
-rest unless the relay's list of seals, which every pass brings up to date, holds it, and the relay
-answers a repeat `accepted`. The bot logs `relay: a history seal was answered with <code>` for any
-answer but `accepted`.
 
 ## The bot's profile, usage and channel states
 
@@ -195,7 +189,7 @@ opens finds it. It reads what it needs from the sequence and keeps it in memory,
 
 - A phone is an active device of the owner whose latest name message in the person's space holds a `push` field. A
   name message without the field, and a removal, end it. A name message or an arrangement the bot cannot open is
-  kept and opened once a history seal brings its key.
+  kept, and tried again at each ring.
 - One token is rung once. A phone paired again is a new device with the token of the old one, so among the active
   devices that registered one token the bot rings the one whose registration was written last.
 - As the app, `Pushes` takes nothing from a device removed before the message's place in the sequence. What a device
@@ -210,7 +204,8 @@ opens finds it. It reads what it needs from the sequence and keeps it in memory,
   yet, as for a bot added after it was written) has no such line, so its push has a title only if the bot gave it
   one. A deletion of a thread or of its channel drops what headed it.
 - A file's path is written from the channel's stored folder, and a held message names the thread at work.
-- Each phone gets its own envelope, sealed to its push key and signed by the bot (`sealPush`), in a `ring` frame
+- Each phone gets its own envelope, encrypted under the note key of its registration, with the bot's id in the
+  authenticated bytes and no signature (`sealPush`), in a `ring` frame
   with the SHA-256 of the notification's id as collapse id and an expiry of 24 hours. A request's id is the one the
   Mac gives it. Each work's end has an id of its own, which is not the Mac's.
 

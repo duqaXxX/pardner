@@ -5,29 +5,28 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DeviceRow, DevicesState, Results } from "../../../app/host-interface.ts";
-import { writeJoinCode } from "../../../app/join-code.ts";
+import type { DeviceRow, DevicesState, EntryPage, Results } from "../../../app/host-interface.ts";
 import {
   canAdd,
   canConfirm,
   canRemove,
+  canSend,
   createDevicesModel,
   type DevicePane,
   pageIn,
+  stepOf,
 } from "../../../app/pages/settings/devices-model.ts";
 import {
   adder,
-  addHint,
-  addIntro,
   addingNote,
   apps,
   choices,
   confirmLabel,
+  entryWords,
   isClaim,
   notice,
   removingNote,
   shownName,
-  soleWarning,
   titleOf,
 } from "../../../app/pages/settings/devices-words.ts";
 import {
@@ -47,7 +46,6 @@ const row = (byte: number, more: Partial<DeviceRow> = {}): DeviceRow => ({
   position: byte,
   active: true,
   isThisMac: false,
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
   ...more,
@@ -55,9 +53,9 @@ const row = (byte: number, more: Partial<DeviceRow> = {}): DeviceRow => ({
 const by = (byte: number) => ({ is: "device", id: id(byte) }) as const;
 
 /** This Mac (1), a bot (2), a Mac named "Studio" (3), a removed device (4) and a Mac the bot added (5): newest first. */
-const state = (more: Partial<DevicesState> = {}, solo = 0): DevicesState => ({
+const state = (more: Partial<DevicesState> = {}): DevicesState => ({
   rows: [
-    row(5, { adder: by(2), onlyHolderEpochs: solo }),
+    row(5, { adder: by(2) }),
     row(4, { label: "Old", active: false }),
     row(3, { label: "Studio", adder: by(1) }),
     row(2, { kind: "bot", adder: by(1) }),
@@ -73,14 +71,11 @@ const state = (more: Partial<DevicesState> = {}, solo = 0): DevicesState => ({
 });
 const NONE: DevicesState = { ...state(), rows: [] };
 
-const CANDIDATE = {
-  is: "candidate",
-  token: "t1",
-  kind: "app",
-  name: "Laptop",
-  shortForm: "aaaa-bbbb-cccc-dddd",
-} as const;
-const HANDOFF = { relayAddress: "relay.example:8443", relayKey: "04ab", person: "cd" };
+const TEXT = "AXBhcmRuZXIubG9jYWw6NDQzM5f1c0mE2q";
+const CODE = "7K2M-QX4T-9RWDE";
+const PICTURE = new Uint8Array([137, 80, 78, 71]);
+const entry = (step: EntryPage["step"], kind: "app" | "bot" = "app"): DevicesState =>
+  state({ entry: { step, ...(step !== "open" && { device: { name: "iPhone", kind } }) } });
 
 interface Asked {
   method: string;
@@ -110,11 +105,11 @@ function rig(devices: DevicesState = state()) {
       });
     });
   const model = createDevicesModel({
-    inspect: call("inspect"),
-    confirmAdd: call("confirmAdd"),
     confirmRemoval: call("confirmRemoval"),
-    handoff: call("handoff"),
     qr: call("qr"),
+    openEntry: call("openEntry"),
+    addEntry: call("addEntry"),
+    leaveEntry: call("leaveEntry"),
   });
   model.apply(devices);
   const of = (method: string) => asked.filter((a) => a.method === method);
@@ -128,18 +123,18 @@ function rig(devices: DevicesState = state()) {
 }
 type Rig = ReturnType<typeof rig>;
 
-/** The add page with `text` pasted. */
-function adding(text = "00", devices?: DevicesState, pane: DevicePane = "Devices"): Rig {
-  const made = rig(devices);
+/** The add page with its text given. */
+async function adding(pane: DevicePane = "Devices"): Promise<Rig> {
+  const made = rig();
   made.model.showAdd(pane);
-  made.model.type(text);
+  await made.last("openEntry").answer({ text: TEXT });
   return made;
 }
-/** The add page with the candidate of its string shown. */
-async function shownCandidate(text = "00"): Promise<Rig> {
-  const made = adding(text);
-  made.model.check();
-  await made.last("inspect").answer(CANDIDATE);
+/** The add page of a device that asks to join, its code typed. */
+async function asked(code = CODE): Promise<Rig> {
+  const made = await adding();
+  made.model.apply(entry("asked"));
+  made.model.type(code);
   return made;
 }
 const chosen = (made: Rig) => [...made.model.get().chosen].sort();
@@ -281,120 +276,213 @@ test("a notice says what failed, names a device with no name in the app's words,
   assert.deepEqual(notice(bots, "Bots", emptyReading())?.quoted, true);
 });
 
-test("the pairing string's hint follows the pane that opened the page", () => {
-  assert.equal(
-    addHint("Bots"),
-    "Run pardner setup on the bot's machine. It prints this string at its end. Paste it here.",
-  );
-  assert.equal(
-    addHint("Devices"),
-    "The new device shows it when its values are set. Paste it here.",
-  );
-});
-
 // MARK: the add
 
-test("a good string shows the candidate, and typing takes it back", async () => {
-  const made = adding(" aaaa ");
-  made.model.check();
-  assert.deepEqual(made.last("inspect").argument, "aaaa");
-  assert.equal(made.model.get().checking, true);
-  await made.last("inspect").answer(CANDIDATE);
-  assert.deepEqual(made.model.get().candidate, CANDIDATE);
-  assert.equal(made.model.get().checking, false);
-  made.model.type("00");
-  assert.equal(made.model.get().candidate, undefined);
+test("the add page asks a text, and the Devices one its QR code", async () => {
+  const made = await adding();
+  assert.equal(made.model.get().text, TEXT);
+  assert.equal(made.last("qr").argument, TEXT);
+  await made.last("qr").answer(PICTURE);
+  assert.equal(made.model.get().qr, PICTURE);
+  const bot = await adding("Bots");
+  assert.equal(bot.of("qr").length, 0, "a bot's machine scans nothing");
 });
 
-test("each refusal has its sentence, the string's own ones under its field", async () => {
-  for (const [refusal, line, field] of [
+test("a text refused or not given says so, and a code that cannot be drawn leaves the text", async () => {
+  for (const [answer, line] of [
     [
-      { is: "not-a-pairing-string" },
-      "This is not a pairing string. Copy it again from the new device.",
-      true,
+      { refused: { is: "not-ready" } },
+      "Pardner is still reading your devices. Try again in a moment.",
     ],
-    [
-      { is: "bad-name" },
-      "The name in this string cannot be used. Make a new string on the device with another name.",
-      true,
-    ],
-    [
-      { is: "other-person" },
-      "This string was made for another person id. Check the values you gave the device.",
-      true,
-    ],
-    [{ is: "already-added" }, "This device was already added once. Make a new string on it.", true],
-    [{ is: "not-ready" }, "Pardner is still reading your devices. Try again in a moment.", false],
+    [undefined, "Pardner could not do this. Try again."],
+  ] as const) {
+    const made = rig();
+    made.model.showAdd("Devices");
+    if (answer) await made.last("openEntry").answer(answer);
+    else await made.last("openEntry").fail();
+    assert.deepEqual([made.model.get().text, made.model.get().refusal], [undefined, line]);
+  }
+  const drawn = await adding();
+  await drawn.last("qr").fail();
+  assert.equal(drawn.model.get().text, TEXT);
+});
+
+test("leaving the add page drops its text, once; the list and a removal drop none", async () => {
+  for (const [what, leave] of [
+    ["Cancel", (made: Rig) => made.model.back()],
+    ["the pane or the window left", (made: Rig) => made.model.leave()],
+  ] as const) {
+    const made = await adding();
+    leave(made);
+    assert.equal(made.of("leaveEntry").length, 1, what);
+    assert.deepEqual([made.model.get().page, made.model.get().text], ["list", undefined], what);
+    leave(made);
+    assert.equal(made.of("leaveEntry").length, 1, what);
+  }
+  const removal = rig();
+  removal.model.askRemoval(id(3), "Devices");
+  removal.model.leave();
+  assert.equal(removal.model.get().page, "remove", "a removal's page stays");
+  removal.model.back();
+  assert.equal(removal.of("leaveEntry").length, 0);
+});
+
+test("an answer for a page that was left is dropped", async () => {
+  const made = rig();
+  made.model.showAdd("Devices");
+  const late = made.last("openEntry");
+  made.model.back();
+  await late.answer({ text: TEXT });
+  assert.equal(made.model.get().text, undefined);
+  made.model.showAdd("Devices");
+  await made.last("openEntry").answer({ text: TEXT });
+  const drawn = made.last("qr");
+  made.model.renew();
+  await drawn.answer(PICTURE);
+  assert.equal(made.model.get().qr, undefined, "the code of the text before");
+});
+
+test("Add is sent once the typed text is a code, and once at a time", async () => {
+  for (const typed of ["", "7K2M-QX4T", `${CODE}1`, "7K2M-QX4T-9RWDU"]) {
+    const made = await asked(typed);
+    assert.equal(canSend(made.model.get()), false, typed);
+    made.model.add();
+    assert.equal(made.of("addEntry").length, 0, typed);
+  }
+  const made = await asked("7k2m qx4t 9rwde");
+  made.model.add();
+  made.model.add();
+  assert.equal(made.of("addEntry").length, 1);
+  assert.equal(made.last("addEntry").argument, "7k2m qx4t 9rwde");
+  assert.equal(canSend(made.model.get()), false);
+  made.model.back();
+  assert.equal(canAdd(made.model.get()), false, "the add that was asked will stand");
+  await made.last("addEntry").answer({});
+  assert.equal(canAdd(made.model.get()), true);
+});
+
+test("an add not taken says why, until something is typed, and nothing to a page left", async () => {
+  for (const [refused, line] of [
+    [{ is: "wrong-code" }, "This is not the code the new device shows."],
+    [{ is: "ended" }, "This text has ended."],
+    [{ is: "other-person" }, "The new device was made for another person. Make a new text."],
+    [{ is: "already-added" }, "This device was already added once. Make a new text."],
+    [{ is: "not-ready" }, "Pardner is still reading your devices. Try again in a moment."],
     [
       { is: "entry-pending" },
       "A change to your devices is still being confirmed. Try again in a moment.",
-      false,
     ],
     [
       { is: "removal-running" },
       "Finish removing first. A device is being removed, and an add waits for it.",
-      false,
     ],
     [
       { is: "failed", why: "no disk" },
       "The device could not be added: no disk. Try again in a moment.",
-      false,
     ],
   ] as const) {
-    const checked = adding();
-    checked.model.check();
-    await checked.last("inspect").answer({ is: "refused", refusal });
-    assert.deepEqual(checked.model.get().refusal, { line, field }, refusal.is);
-    assert.equal(checked.model.get().candidate, undefined);
-    const confirmed = await shownCandidate();
-    confirmed.model.confirmAdd();
-    await confirmed.last("confirmAdd").answer({ refused: refusal });
-    assert.deepEqual(confirmed.model.get().refusal, { line, field }, refusal.is);
-    assert.equal(confirmed.model.get().page, "add", "a refused add leaves the form where it is");
+    const made = await asked();
+    made.model.add();
+    await made.last("addEntry").answer({ refused });
+    assert.equal(made.model.get().refusal, line, refused.is);
+    made.model.type("7");
+    assert.equal(made.model.get().refusal, undefined);
+  }
+  const failed = await asked();
+  failed.model.add();
+  await failed.last("addEntry").fail();
+  assert.equal(failed.model.get().refusal, "Pardner could not do this. Try again.");
+  for (const act of [(made: Rig) => made.model.type("7"), (made: Rig) => made.model.back()]) {
+    const made = await asked();
+    made.model.add();
+    act(made);
+    await made.last("addEntry").answer({ refused: { is: "wrong-code" } });
+    assert.equal(made.model.get().refusal, undefined);
   }
 });
 
-test("a request the host refuses says so and leaves the form usable", async () => {
-  const made = adding();
-  made.model.check();
-  await made.last("inspect").fail();
-  assert.equal(made.model.get().refusal?.line, "Pardner could not do this. Try again.");
-  assert.equal(made.model.get().checking, false);
-  const confirmed = await shownCandidate();
-  confirmed.model.confirmAdd();
-  await confirmed.last("confirmAdd").fail();
-  assert.equal(confirmed.model.get().refusal?.line, "Pardner could not do this. Try again.");
-  assert.equal(confirmed.model.get().addAsked, false);
+test("a text the link no longer holds is ended, as after the link started again", async () => {
+  const made = rig();
+  made.model.showAdd("Devices");
+  assert.equal(stepOf(made.model.get()), "open", "the text is awaited");
+  made.model.apply(entry("open"));
+  await made.last("openEntry").answer({ text: TEXT });
+  assert.equal(stepOf(made.model.get()), "open");
+  made.model.apply(entry("asked"));
+  made.model.apply(state()); // the new process holds no page
+  assert.equal(stepOf(made.model.get()), "ended");
+  made.model.renew();
+  assert.equal(stepOf(made.model.get()), "open", "the new one is awaited");
 });
 
-test("a string the host takes no request for is refused by the page", async () => {
-  for (const text of [" \n ", "a".repeat(4097)]) {
-    const made = adding(text);
-    made.model.check();
-    assert.equal(made.of("inspect").length, 0);
-    assert.equal(
-      made.model.get().refusal?.line,
-      "This is not a pairing string. Copy it again from the new device.",
-    );
-  }
-  const longest = adding(` ${"a".repeat(4096)} `);
-  longest.model.check();
-  assert.equal(longest.of("inspect").length, 1);
+test("a line about an add goes when the step changes, and stays while it does not", async () => {
+  const made = await asked();
+  made.model.add();
+  await made.last("addEntry").answer({ refused: { is: "wrong-code" } });
+  made.model.apply(entry("asked"));
+  assert.equal(made.model.get().refusal, "This is not the code the new device shows.");
+  made.model.apply(entry("ended"));
+  assert.equal(made.model.get().refusal, undefined);
 });
 
-test("a written add returns to the list, and its line follows the link's state", async () => {
-  const made = await shownCandidate();
-  made.model.confirmAdd();
-  assert.equal(made.last("confirmAdd").argument, "t1");
-  await made.last("confirmAdd").answer({});
+test("a new one starts with no code typed and no line", async () => {
+  const made = await asked();
+  made.model.add();
+  await made.last("addEntry").answer({ refused: { is: "ended" } });
+  made.model.renew();
   const now = made.model.get();
-  assert.deepEqual([now.page, now.pasted, now.candidate], ["list", "", undefined]);
-  assert.equal(addingNote(now.devices), undefined, "no entry pending is known yet");
+  assert.deepEqual([now.page, now.text, now.code, now.refusal], ["add", undefined, "", undefined]);
+  assert.equal(made.of("openEntry").length, 2);
+  assert.equal(made.of("leaveEntry").length, 0, "the link replaces its page");
+});
+
+test("each moment of the page has its title and its line", () => {
+  const words = (devices: DevicesState, owner: DevicePane = "Devices") =>
+    entryWords(devices, owner, stepOf({ devices }));
+  assert.deepEqual(words(state()), {
+    title: "Add a device",
+    lead: "Open Pardner on the new device. Scan this with an iPhone, or paste the text on a Mac.",
+  });
+  assert.deepEqual(words(entry("open"), "Bots"), {
+    title: "Add a bot",
+    lead: "Run pardner setup on the bot's machine and paste this text there.",
+  });
+  for (const [devices, title, lead] of [
+    [entry("asked"), "“iPhone” wants to join", "It is an app. Type the code it shows."],
+    [entry("asked", "bot"), "“iPhone” wants to join", "It is a bot. Type the code it shows."],
+    [entry("adding"), "Adding “iPhone”", undefined],
+    [entry("added"), "“iPhone” is added", "It reads everything you can read."],
+    [entry("added", "bot"), "“iPhone” is added", undefined],
+    [entry("connected"), "“iPhone” is added and connected", "It reads everything you can read."],
+    [entry("not-added"), "“iPhone” was not added", "Your devices changed meanwhile."],
+    [entry("ended"), "This text has ended", "A text works for one hour."],
+  ] as const)
+    assert.deepEqual(words(devices), { title, ...(lead && { lead }) }, title);
+  const notice = { is: "add-refused", subject: { ...SUBJECT, label: "iPhone" } } as const;
+  assert.equal(
+    words({ ...entry("not-added"), notice }).lead,
+    "The log refused the entry. If the device shows in the list, it was added.",
+  );
+  const other = { is: "remove-refused", subject: { ...SUBJECT, label: "iPhone" } } as const;
+  assert.equal(
+    words({ ...entry("not-added"), notice: other }).lead,
+    "Your devices changed meanwhile.",
+  );
+  const unsent = { is: "entry-invalid", subject: { is: "unknown" } } as const;
+  assert.equal(
+    words({ ...entry("not-added"), notice: unsent }).lead,
+    "A change to this device could not be sent.",
+  );
+  const hidden = state({ entry: { step: "asked", device: { name: "a\u202eb", kind: "app" } } });
+  assert.ok(!words(hidden).title.includes("\u202e"));
+});
+
+test("a pending add shows its line, which follows the link's state", () => {
+  assert.equal(addingNote(state()), undefined);
   assert.deepEqual(addingNote(state({ pendingEntry: true, pendingAddName: "Laptop" })), {
     lead: "Adding this device",
     name: "Laptop",
   });
-  assert.equal(addingNote(state()), undefined);
   assert.deepEqual(addingNote(state({ pendingEntry: true })), { lead: "Adding a device" });
 });
 
@@ -402,110 +490,6 @@ test("an add during a removal shows its progress, and a removal's entry does not
   const during = state({ pendingEntry: true, removing: [id(3)], pendingAddName: "Laptop" });
   assert.equal(addingNote(during)?.name, "Laptop");
   assert.equal(addingNote(state({ pendingEntry: true, removing: [id(3)] })), undefined);
-});
-
-test("a check that ends after the field changed or the page left is dropped", async () => {
-  for (const [what, act] of [
-    ["typed", (made: Rig) => made.model.type("abd")],
-    [
-      "typed back to the same text",
-      (made: Rig) => {
-        made.model.type("abd");
-        made.model.type("abc");
-      },
-    ],
-    ["back", (made: Rig) => made.model.back()],
-    [
-      "back and opened again",
-      (made: Rig) => {
-        made.model.back();
-        made.model.showAdd("Devices");
-        made.model.type("abc");
-      },
-    ],
-  ] as const) {
-    const made = adding("abc");
-    made.model.check();
-    act(made);
-    await made.last("inspect").answer(CANDIDATE);
-    assert.equal(made.model.get().candidate, undefined, what);
-    assert.equal(made.model.get().checking, false, what);
-  }
-  const same = adding("  abc\n");
-  same.model.check();
-  await same.last("inspect").answer({ is: "refused", refusal: { is: "already-added" } });
-  assert.ok(same.model.get().refusal, "an untouched form takes its answer");
-});
-
-test("an older check's answer does not end the newer one", async () => {
-  const made = adding("abc");
-  made.model.check();
-  made.model.type("abd");
-  made.model.check();
-  const [first, second] = made.of("inspect") as [Asked, Asked];
-  await first.answer({ is: "refused", refusal: { is: "bad-name" } });
-  assert.deepEqual([made.model.get().checking, made.model.get().refusal], [true, undefined]);
-  await second.answer(CANDIDATE);
-  assert.equal(made.model.get().checking, false);
-  assert.ok(made.model.get().candidate);
-});
-
-test("an add that ends after the field changed or the page left shows no refusal", async () => {
-  for (const act of [(made: Rig) => made.model.type("abd"), (made: Rig) => made.model.back()]) {
-    const made = await shownCandidate("abc");
-    made.model.confirmAdd();
-    act(made);
-    await made.last("confirmAdd").answer({ refused: { is: "entry-pending" } });
-    assert.equal(made.model.get().refusal, undefined);
-    assert.equal(made.model.get().addAsked, false);
-  }
-});
-
-test("an add that ends late closes no form opened after it", async () => {
-  const made = await shownCandidate("abc");
-  made.model.confirmAdd();
-  made.model.type("abd");
-  await made.last("confirmAdd").answer({});
-  assert.deepEqual([made.model.get().page, made.model.get().pasted], ["add", "abd"]);
-});
-
-test("while an add is asked no other is asked, also after Back", async () => {
-  const made = await shownCandidate();
-  made.model.confirmAdd();
-  made.model.confirmAdd();
-  assert.equal(made.of("confirmAdd").length, 1);
-  made.model.back();
-  assert.equal(canAdd(made.model.get()), false, "the add that was asked will stand");
-  made.model.showAdd("Devices");
-  assert.equal(made.model.get().page, "list");
-  await made.last("confirmAdd").answer({});
-  assert.equal(canAdd(made.model.get()), true);
-});
-
-test("while an answer is awaited the other pane opens no page of its own", async () => {
-  const checking = adding("abc");
-  checking.model.check();
-  assert.equal(canAdd(checking.model.get()), false);
-  checking.model.showAdd("Bots");
-  assert.equal(checking.model.get().owner, "Devices", "a check");
-  await checking.last("inspect").answer(CANDIDATE);
-  assert.equal(canAdd(checking.model.get()), true);
-
-  const added = await shownCandidate();
-  added.model.confirmAdd();
-  const row = added.model.get().devices.rows.find((one) => one.id === id(1)) as DeviceRow;
-  assert.equal(canRemove(added.model.get(), row), false);
-  added.model.askRemoval(id(1), "Bots");
-  assert.equal(added.model.get().page, "add", "an add");
-  await added.last("confirmAdd").answer({ refused: { is: "entry-pending" } });
-  assert.ok(added.model.get().refusal, "its refusal is on its page");
-});
-
-test("one check is asked at a time", () => {
-  const made = adding();
-  made.model.check();
-  made.model.check();
-  assert.equal(made.of("inspect").length, 1);
 });
 
 test("Add opens only when the link would take it", () => {
@@ -517,110 +501,10 @@ test("Add opens only when the link would take it", () => {
   assert.equal(quiet.model.get().page, "add");
 });
 
-test("the add page asks the three values, and asks them again when its pane comes back", async () => {
-  const made = rig();
-  made.model.showAdd("Devices");
-  await made.last("handoff").answer(HANDOFF);
-  assert.deepEqual(made.model.get().handoff, HANDOFF);
-  made.model.enter("Devices");
-  assert.equal(made.of("handoff").length, 2, "the relay's address may have changed meanwhile");
-  await made.last("handoff").answer(null);
-  assert.equal(made.model.get().handoff, undefined);
-  made.model.enter("Bots");
-  assert.equal(made.of("handoff").length, 2, "the other pane shows no add page");
-});
-
-/** The join code of a hand-over: what the pane asks to be drawn. */
-const codeOf = (handoff: typeof HANDOFF) =>
-  writeJoinCode({
-    address: handoff.relayAddress,
-    relayKey: handoff.relayKey,
-    person: handoff.person,
-  });
-const PICTURE = new Uint8Array([137, 80, 78, 71]);
-const OTHER_RELAY = { ...HANDOFF, relayAddress: "other.example:8443" };
-
-/** The Devices add page with its values and their QR code. */
-async function drawn() {
-  const made = rig();
-  made.model.showAdd("Devices");
-  await made.last("handoff").answer(HANDOFF);
-  await made.last("qr").answer(PICTURE);
-  return made;
-}
-
-test("the Devices add page asks a QR code of the three values, written as a join code", async () => {
-  const made = await drawn();
-  assert.deepEqual(
-    made.of("qr").map((one) => one.argument),
-    [codeOf(HANDOFF)],
-  );
-  assert.equal(made.model.get().qr?.png, PICTURE);
-});
-
-test("the Bots add page asks no QR code: a bot's machine scans nothing", async () => {
-  const made = rig();
-  made.model.showAdd("Bots");
-  await made.last("handoff").answer(HANDOFF);
-  assert.equal(made.of("qr").length, 0);
-});
-
-test("the same values asked again keep their QR code, and other values get their own", async () => {
-  const made = await drawn();
-  made.model.enter("Devices");
-  await made.last("handoff").answer(HANDOFF);
-  assert.equal(made.of("qr").length, 1);
-  assert.equal(made.model.get().qr?.png, PICTURE);
-
-  made.model.enter("Devices");
-  await made.last("handoff").answer(OTHER_RELAY);
-  assert.equal(made.model.get().qr, undefined, "the old code is not shown over the new values");
-  assert.equal(made.of("qr").at(-1)?.argument, codeOf(OTHER_RELAY));
-});
-
-test("a QR code answered after the values changed or went is dropped", async () => {
-  const made = rig();
-  made.model.showAdd("Devices");
-  await made.last("handoff").answer(HANDOFF);
-  const late = made.last("qr");
-  made.model.enter("Devices");
-  await made.last("handoff").answer(OTHER_RELAY);
-  await late.answer(PICTURE);
-  assert.equal(made.model.get().qr, undefined);
-
-  const gone = made.last("qr");
-  made.model.enter("Devices");
-  await made.last("handoff").answer(null);
-  await gone.answer(PICTURE);
-  assert.equal(made.model.get().qr, undefined);
-});
-
-test("values that go take their QR code with them, and a code that cannot be drawn leaves the values", async () => {
-  const made = await drawn();
-  made.model.enter("Devices");
-  await made.last("handoff").answer(null);
-  assert.equal(made.model.get().qr, undefined);
-  made.model.enter("Devices");
-  await made.last("handoff").answer(HANDOFF);
-  await made.last("qr").fail();
-  assert.deepEqual(made.model.get().handoff, HANDOFF);
-  assert.equal(made.model.get().qr, undefined);
-});
-
-test("the Devices add page names the iPhone beside the Mac, the Bots one the bot's machine", () => {
-  assert.equal(
-    addIntro("Devices"),
-    "On the new Mac or iPhone, choose I already use Pardner on another device on its first screen, and give these three values.",
-  );
-  assert.match(addIntro("Bots"), /^On the bot's machine/);
-});
-
-test("a half made add of one pane does not show in the other", () => {
-  const made = adding("abc", undefined, "Devices");
+test("an add page of one pane does not show in the other", async () => {
+  const made = await adding("Devices");
   assert.equal(pageIn(made.model.get(), "Devices"), "add");
   assert.equal(pageIn(made.model.get(), "Bots"), "list");
-  made.model.showAdd("Bots");
-  assert.deepEqual([pageIn(made.model.get(), "Bots"), made.model.get().pasted], ["add", ""]);
 });
 
 // MARK: the removal
@@ -662,24 +546,6 @@ test("this Mac, a removed device and a running removal cannot be asked", () => {
     made.model.askRemoval(id(target), "Devices");
     assert.equal(made.model.get().page, "list");
   }
-});
-
-test("the warning counts the chosen devices that alone hold some keys", () => {
-  const made = rig(state({}, 2));
-  made.model.askRemoval(id(3), "Devices");
-  assert.equal(soleWarning(made.model.get()), undefined, "that device is not chosen");
-  made.model.toggle(id(5));
-  assert.equal(
-    soleWarning(made.model.get()),
-    "A device you chose alone holds the keys to some earlier messages. Only your recovery key will open them after the removal. The removal goes on either way.",
-  );
-  assert.equal(canConfirm(made.model.get()), true, "the removal goes on either way");
-  const two = state({}, 2);
-  two.rows[2] = row(3, { label: "Studio", onlyHolderEpochs: 1 });
-  const both = rig(two);
-  both.model.askRemoval(id(3), "Devices");
-  both.model.toggle(id(5));
-  assert.match(soleWarning(both.model.get()) ?? "", /^2 devices you chose alone hold the keys/);
 });
 
 test("the button counts the devices, and nothing chosen cannot be confirmed", () => {

@@ -1,6 +1,7 @@
 import {
   bytesEqual,
   decode,
+  isSignature,
   type Reader,
   readRef,
   refuse,
@@ -8,8 +9,8 @@ import {
   Writer,
   writeRef,
 } from "./bytes.ts";
-import { activeDevices, type DeviceKeys, idKey, type LoggedEntry } from "./device-log.ts";
-import { cut, type LoggedEpoch } from "./epochs.ts";
+import { type DeviceKeys, idKey, type LoggedEntry, logOf, writersOf } from "./device-log.ts";
+import type { LoggedEpoch } from "./epochs.ts";
 import { signedId } from "./ids.ts";
 import {
   KIND_ARRANGEMENT,
@@ -300,42 +301,31 @@ export const unreadName = (platform: Platform, prompt: Reference): Bytes =>
 export const answerName = (platform: Platform, prompt: Reference): Bytes =>
   noticeName(platform, "answer-name", prompt);
 
-/** The recipients of an epoch and the kinds of the devices its members' logs show active at its heads. */
-interface View {
-  recipients: Set<string>;
-  kinds: Map<string, DeviceKeys>;
-}
-
-/** The view of `epoch`, or `undefined` when a member's log is missing or does not reach its head. */
-function viewOf(
+/** Who writes in `epoch`, with their keys, at a place where each member's log held `length` entries (`writersOf`); `undefined` when a member's log is missing or does not hold the generation the epoch names. */
+function writersIn(
   platform: Platform,
   epoch: LoggedEpoch,
   devices: readonly (readonly LoggedEntry[])[],
-): View | undefined {
-  const kinds = new Map<string, DeviceKeys>();
-  const twice = new Set<string>();
-  for (const head of epoch.entry.deviceHeads) {
-    const log = devices.find((l) => l[0] && bytesEqual(l[0].id, head.person));
-    const seen = log && cut(log, head);
-    if (!seen) return undefined;
-    for (const [id, d] of activeDevices(platform, seen)) {
-      if (kinds.has(id) && kinds.get(id)?.kind !== d.kind) twice.add(id);
-      kinds.set(id, d);
-    }
+  length?: number,
+): Map<string, DeviceKeys> | undefined {
+  const writers = new Map<string, DeviceKeys>();
+  for (const seal of epoch.entry.seals) {
+    const log = logOf(devices, seal.person);
+    const own = log && writersOf(platform, log, seal.generation, length);
+    if (!own) return undefined;
+    for (const [id, d] of own) writers.set(id, d);
   }
-  for (const id of twice) kinds.delete(id);
-  return { recipients: new Set(epoch.entry.seals.map((s) => idKey(s.recipient))), kinds };
+  return writers;
 }
 
-/** The kind of `sender`'s device as the check of a message of `epoch` reads it (`viewOf`); `undefined` for a sender the check refuses. */
+/** The kind of `sender`'s device if it wrote under `epoch`, wherever the message is placed (`writersIn`); `undefined` for any other. */
 export function senderKind(
   platform: Platform,
   epoch: LoggedEpoch,
   devices: readonly (readonly LoggedEntry[])[],
   sender: Bytes,
 ): DeviceKeys["kind"] | undefined {
-  const view = viewOf(platform, epoch, devices);
-  return view?.recipients.has(idKey(sender)) ? view.kinds.get(idKey(sender))?.kind : undefined;
+  return writersIn(platform, epoch, devices)?.get(idKey(sender))?.kind;
 }
 
 // The rules that read the draft and its channel alone.
@@ -348,15 +338,17 @@ export function refusedAsOwn(verdict: MessageVerdict): boolean {
 
 /**
  * The check of a message (security design 5.6, conditions 2 and 3, and 6.4's table), built once for
- * `epochs` and the device logs `devices`. A caller builds a new one when an epoch is added. A log
- * that grows changes no verdict, since each epoch's heads cut the logs where they were, so a caller
- * may keep one checker while the logs grow (the arrays it passed may be appended to). The epoch is one of `epochs` and of the message's channel, and each
- * member's log reaches its head; the sender is a recipient of it and a device active in its log at
- * the heads (a recovery key is none), whose signature verifies; the counter is at most 100,000; the
- * sender's kind is the one 6.4 gives the message's kind; `to` is a bot among the recipients; and
+ * `epochs` and the device logs `devices`. A caller builds a new one when an epoch is added; the logs
+ * it passed may be appended to meanwhile, since each call reads them. The epoch is one of `epochs` and
+ * of the message's channel, and each member's log holds the generation it names; the sender is a
+ * device active in its person's log, at the message's place, under that generation (keys design 5),
+ * whose signature verifies with its message key (a bot) or its signing key (an app); `length` is how
+ * many entries each log held at that place, the end of the generation when not given; the counter is
+ * at most 100,000; the sender's kind is the one 6.4 gives the message's kind; `to` is a bot that may
+ * write too; and
  * `re` names the sender's own message (or a field name of the sender's) for an edit, its own message for a part, the message of `to` for a reply, and
  * another sender's for a start, an answer, a cut, a not-read notice or a request; a text may answer
- * any message, its sender's own included. An id two logs name with two kinds is no device. A message
+ * any message, its sender's own included. A message
  * belongs to the class of its channel: `space` is whether the channel is a person's space, where a
  * profile (and a name) goes and no other kind, while a conversation channel takes the rest (design 4,
  * S5). Holding the epoch's key (condition 1) is `openMessage`'s; a counter seen before (condition 4)
@@ -367,27 +359,24 @@ export function messageChecker(
   epochs: readonly LoggedEpoch[],
   devices: readonly (readonly LoggedEntry[])[],
   space: boolean,
-): (signed: Bytes, signature: Bytes) => MessageVerdict {
-  const held = new Map(
-    epochs.map((e) => [
-      idKey(e.id),
-      { channel: e.entry.channel, view: viewOf(platform, e, devices) },
-    ]),
-  );
-  return (signed, signature) => {
+): (signed: Bytes, signature: Bytes, length?: number) => MessageVerdict {
+  const held = new Map(epochs.map((e) => [idKey(e.id), e]));
+  return (signed, signature, length) => {
     const refused = (rule: MessageRule): MessageVerdict => ({ ok: false, rule });
     const decoded = decodeMessage(signed);
     if (!decoded.ok) return refused("decode");
     const { header: h } = decoded.value;
     const epoch = held.get(idKey(h.epoch));
-    if (!epoch || !bytesEqual(epoch.channel, h.channel)) return refused("epoch");
-    const { view } = epoch;
-    if (!view) return refused("heads");
-    const device = (id: Bytes) =>
-      view.recipients.has(idKey(id)) ? view.kinds.get(idKey(id)) : undefined;
+    if (!epoch || !bytesEqual(epoch.entry.channel, h.channel)) return refused("epoch");
+    const writers = writersIn(platform, epoch, devices, length);
+    if (!writers) return refused("heads");
+    const device = (id: Bytes) => writers.get(idKey(id));
     const sender = device(h.sender);
     if (!sender) return refused("sender");
-    if (!sized(signature, 64) || !platform.verify(sender.signing, signed, signature))
+    if (
+      !isSignature(signature) ||
+      !platform.verify(sender.message ?? sender.signing, signed, signature)
+    )
       return refused("signature");
     if (h.counter > MAX_COUNTER) return refused("counter");
     const by = (KINDS[h.kind - 1] as readonly [number, number, string | undefined, boolean])[2];

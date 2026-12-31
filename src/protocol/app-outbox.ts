@@ -4,7 +4,7 @@
  * `Boxes` is what is kept, `Outbox` its one writer while the link runs.
  */
 import type { AppEffect } from "./app-link-types.ts";
-import { bytesEqual, isBytes, isRecord, sized } from "./bytes.ts";
+import { bytesEqual, isBytes, isRecord, isSignature, sized } from "./bytes.ts";
 import type { Deleted } from "./deleted.ts";
 import { decodeDeletion } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
@@ -74,7 +74,7 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
   // sender, run and counter): rare, since it needs bytes damaged after they were accepted, and better than
   // a channel stopped for good.
   const own = (b: unknown): b is { signed: Bytes; signature: Bytes } => {
-    if (!sized(name, 16) || !isRecord(b) || !isBytes(b.signed) || !sized(b.signature, 64))
+    if (!sized(name, 16) || !isRecord(b) || !isBytes(b.signed) || !isSignature(b.signature))
       return false;
     const m = decodeMessage(b.signed);
     return m.ok && bytesEqual(m.value.header.name, name as Bytes);
@@ -112,7 +112,12 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
  */
 function cleanDeletion(raw: Record<string, unknown>, channel: Bytes): OutboxItem | undefined {
   const { name, built } = raw;
-  if (!sized(name, 16) || !isRecord(built) || !isBytes(built.signed) || !sized(built.signature, 64))
+  if (
+    !sized(name, 16) ||
+    !isRecord(built) ||
+    !isBytes(built.signed) ||
+    !isSignature(built.signature)
+  )
     return undefined;
   const d = decodeDeletion(built.signed);
   if (!d.ok || !bytesEqual(d.value.name, name as Bytes) || !bytesEqual(d.value.channel, channel))
@@ -166,10 +171,10 @@ export class Boxes {
   constructor(stored?: AppOutbox) {
     const p: unknown = stored?.pending;
     this.pending =
-      isRecord(p) && isBytes(p.signed) && sized(p.sig, 64) ? (p as Boxes["pending"]) : null;
+      isRecord(p) && isBytes(p.signed) && isSignature(p.sig) ? (p as Boxes["pending"]) : null;
     const h: unknown = stored?.space;
     this.space =
-      isRecord(h) && isBytes(h.signed) && sized(h.sig, 64) ? (h as Boxes["space"]) : null;
+      isRecord(h) && isBytes(h.signed) && isSignature(h.sig) ? (h as Boxes["space"]) : null;
     const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
     for (const c of list(stored?.channels))
       if (isRecord(c) && sized(c.channel, 32))

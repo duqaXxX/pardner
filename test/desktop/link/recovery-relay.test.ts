@@ -11,7 +11,9 @@ import { Hub } from "../../../app/link/hub.ts";
 import { openStores } from "../../../app/link/stores.ts";
 import { createLink } from "../../../app/link/table.ts";
 import type { ToMain } from "../../../app/link-wire.ts";
+import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
+import { encodeEntryText } from "../../../src/protocol/entry-text.ts";
 import { testHost } from "../../support/link-host.ts";
 import { formatRecoveryKey } from "../../support/recovery-text.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
@@ -27,6 +29,7 @@ function link() {
     host: testHost(),
     data,
     set: "dev",
+    device: "Mac",
     ownName: "Mac",
     hub,
     openStores: () => openStores(data, testHost()),
@@ -66,10 +69,12 @@ test("a second Mac recovers with the key, removes the first, takes a new key and
     const address = `localhost:${target.port}`;
     const relayKey = toHex(target.relay);
     await first.pairing.launch();
-    const asked = first.table["pairing:set-up"](
-      { address, relayKey, secret: toHex(target.secret), name: "Alice" },
-      1,
-    );
+    const text = encodeEntryText(createNodePlatform(), {
+      address,
+      relay: target.relay,
+      secret: target.secret,
+    });
+    const asked = first.table["pairing:enter"]({ text, pasted: true, name: "Alice" }, 1);
     const start = await first.shownKey();
     await first.table["pairing:sheet-answer"]({ confirmed: true }, 1);
     await asked;

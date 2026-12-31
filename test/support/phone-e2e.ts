@@ -26,8 +26,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { DevicesState, Events } from "../../app/host-interface.ts";
 import { buildResources } from "../../ios/build-resources.ts";
-import { pair } from "../../src/chat/relay/pairing.ts";
-import { fromHex } from "../../src/protocol/bytes.ts";
+import { enterByText } from "../../src/chat/relay/enter.ts";
+import { entryCodeText } from "../../src/protocol/symbols.ts";
 import { daemon, until, world } from "../relay/bot-rig.ts";
 import { resultBundle } from "./failures.ts";
 import { macLink } from "./mac-link.ts";
@@ -190,21 +190,32 @@ async function startWorld() {
   try {
     const target = await relay.open();
     // By its number: in the simulator `localhost` also gives `::1`, which the relay does not listen on.
-    const values = await mac.setUp(`127.0.0.1:${target.port}`, target);
+    await mac.setUp(`127.0.0.1:${target.port}`, target);
 
-    /** Adds the candidate `token` and waits until the Mac lists `devices` devices. */
-    const add = async (token: string, devices: number) => {
-      await mac.add(token);
+    /** `Add` for the device that shows `code`, then until the Mac lists `devices` devices; returns its name. */
+    const add = async (code: string, devices: number) => {
+      const name = await mac.add(code);
       await mac.wait(() => {
         const list: DevicesState = mac.list();
         return list.rows.length === devices && !list.pendingEntry;
       }, "the device was not added");
+      return name;
     };
 
-    // The bot: paired in a folder of its own and added as a device, as `pardner init` leaves it.
+    // The bot: entered by the Mac's text in a folder of its own, as `pardner setup` leaves it.
     const config = tempDirSync("pardner-test-e2e-bot-");
-    const string = await pair(config, fromHex(values.person), target.relay, "helper");
-    await add((await mac.inspect(string)).token, 2);
+    const entry = enterByText({
+      directory: config,
+      text: await mac.openEntry(),
+      name: "helper",
+      changed: () => {},
+    });
+    assert.ok("done" in entry, JSON.stringify(entry));
+    await until(() => entry.view().code !== undefined, "the bot has no code");
+    await add(entryCodeText(entry.view().code as Uint8Array<ArrayBuffer>), 2);
+    await until(() => entry.view().asking, "the bot was not told added");
+    entry.yes();
+    await entry.done;
     const botId = mac.list().rows.find((row) => row.kind === "bot")?.id;
     assert.ok(botId, "the Mac lists no bot");
 
@@ -245,24 +256,10 @@ async function startWorld() {
     );
     await say("hello from the Mac");
 
-    let token: string | undefined;
     const commands: Record<string, (body: Record<string, unknown>) => Promise<object>> = {
-      join: async () => ({
-        address: values.relayAddress,
-        relayKey: values.relayKey,
-        person: values.person,
-        channel: CHANNEL,
-      }),
-      inspect: async ({ pairingString }) => {
-        const shown = await mac.inspect(pairingString as string);
-        token = shown.token;
-        return { shortForm: shown.shortForm, name: shown.name };
-      },
-      add: async () => {
-        assert.ok(token, "nothing was inspected");
-        await add(token, 3);
-        return {};
-      },
+      /** The text the phone pastes. */
+      entry: async () => ({ text: await mac.openEntry(), channel: CHANNEL }),
+      add: async ({ code }) => ({ name: await add(code as string, 3) }),
       say: async ({ text }) => {
         await say(text as string);
         return {};

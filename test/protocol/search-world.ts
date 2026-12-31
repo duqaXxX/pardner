@@ -16,7 +16,7 @@ import {
 } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { platform } from "../relay/support.ts";
-import { fill, type Keyed, signedBy } from "../relay/world.ts";
+import { fill, type Keyed, sentBy } from "../relay/world.ts";
 import { rig } from "./app-link-rig.ts";
 import { addChannel, scene } from "./reading-world.ts";
 
@@ -62,7 +62,7 @@ export function world() {
     const n = ++counter;
     const position = s.wire.put(
       4,
-      signedBy(
+      sentBy(
         from,
         sealMessage(
           platform,

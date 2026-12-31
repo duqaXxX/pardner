@@ -10,9 +10,6 @@ export const NEWER_STORE =
   "This Mac's pairing file was written by a newer version of Pardner. Update Pardner.";
 export const KEYS_WITHOUT_STORE =
   "This Mac holds device keys that no pairing owns. Pair again makes it a new device; remove the old one from another device.";
-export const JOIN_MISMATCH =
-  "The relay did not serve a log that holds this Mac. Pair again starts over; remove any entry this attempt left from another of your devices.";
-export const JOIN_UNMADE = "This Mac cannot make its pairing string. Pair again to start over.";
 export const PUT_BACK =
   "This relay was put back. Set up a new relay with pardner relay init under a new --instance name, or after moving the old relay's folder away, then pair this Mac again.";
 export const LINK_FAULT =

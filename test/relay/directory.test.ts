@@ -38,22 +38,22 @@ const DIRECTORY = new URL("../../src/relay/directory.ts", import.meta.url).href;
 test("a path that is missing, empty, or holds only dot names is none", () => {
   const root = tempDirSync("pardner-test-relay-");
   const { log } = fakeSeam();
-  assert.deepEqual(inspect(platform, join(root, "missing"), log), { state: "none" });
+  assert.deepEqual(inspect(join(root, "missing"), log), { state: "none" });
   mkdirSync(join(root, "empty"));
-  assert.deepEqual(inspect(platform, join(root, "empty"), log), { state: "none" });
+  assert.deepEqual(inspect(join(root, "empty"), log), { state: "none" });
   mkdirSync(join(root, "finder"));
   writeFileSync(join(root, "finder", ".DS_Store"), "x");
-  assert.deepEqual(inspect(platform, join(root, "finder"), log), { state: "none" });
+  assert.deepEqual(inspect(join(root, "finder"), log), { state: "none" });
 });
 
-test("a directory with its key, journal, seals and blobs is whole, and names the key's id", () => {
+test("a directory with its key, journal and blobs is whole, and names the key's id", () => {
   const dir = tempDirSync("pardner-test-relay-");
   const relay = makeRelayDir(dir);
   const { log, lines } = fakeSeam();
   writeFileSync(join(dir, ".DS_Store"), "x");
-  const found = inspect(platform, dir, log);
+  const found = inspect(dir, log);
   assert.equal(found.state, "whole");
-  assert.deepEqual(found.state === "whole" ? Array.from(found.relay) : [], Array.from(relay));
+  assert.deepEqual(found.state === "whole" ? Array.from(found.keys.id) : [], Array.from(relay));
   assert.equal(lines.length, 0, "a dot name is ignored silently");
 });
 
@@ -62,17 +62,16 @@ test("a file the relay does not know is ignored and logged once", () => {
   makeRelayDir(dir);
   writeFileSync(join(dir, "notes.txt"), "x");
   const { log, lines } = fakeSeam();
-  assert.equal(inspect(platform, dir, log).state, "whole");
-  assert.equal(inspect(platform, dir, log).state, "whole");
+  assert.equal(inspect(dir, log).state, "whole");
+  assert.equal(inspect(dir, log).state, "whole");
   assert.equal(lines.filter((l) => l.includes("unknown file")).length, 1);
 });
 
 test("anything else is not whole, and says which file by its role", () => {
   const { log } = fakeSeam();
   const cases: [string, (dir: string, relay: Uint8Array) => void][] = [
-    ["key", (d) => rmSync(join(d, "key.pem"))],
+    ["key", (d) => rmSync(join(d, "key"))],
     ["journal", (d) => rmSync(join(d, "journal"))],
-    ["seals", (d) => rmSync(join(d, "seals"))],
     ["blobs", (d) => rmSync(join(d, "blobs"), { recursive: true })],
     [
       "blobs",
@@ -81,19 +80,15 @@ test("anything else is not whole, and says which file by its role", () => {
         writeFileSync(join(d, "blobs"), "a file");
       },
     ],
-    [
-      "journal",
-      (d) => writeFileSync(join(d, "journal"), fileHeader("journal", new Uint8Array(32))),
-    ],
-    ["seals", (d) => writeFileSync(join(d, "seals"), fileHeader("seals", new Uint8Array(32)))],
-    ["key", (d) => writeFileSync(join(d, "key.pem"), "not a key")],
+    ["journal", (d) => writeFileSync(join(d, "journal"), fileHeader(new Uint8Array(32)))],
+    ["key", (d) => writeFileSync(join(d, "key"), "not a key")],
     ["journal", (d) => writeFileSync(join(d, "journal"), "short")],
   ];
   for (const [role, damage] of cases) {
     const dir = tempDirSync("pardner-test-relay-");
     const relay = makeRelayDir(dir);
     damage(dir, relay);
-    const found = inspect(platform, dir, log);
+    const found = inspect(dir, log);
     assert.equal(found.state, "not whole");
     assert.match(found.state === "not whole" ? found.why : "", new RegExp(role));
     assert.doesNotMatch(found.state === "not whole" ? found.why : "", /pardner-test-relay-/);
@@ -296,6 +291,6 @@ test("the temporary mark name is a known file, not logged as unknown (N3)", () =
   makeRelayDir(dir);
   writeFileSync(join(dir, "tmp-failed-closed"), "half");
   const { log, lines } = fakeSeam();
-  assert.equal(inspect(platform, dir, log).state, "whole");
+  assert.equal(inspect(dir, log).state, "whole");
   assert.deepEqual(lines, []);
 });

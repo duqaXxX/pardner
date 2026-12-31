@@ -9,15 +9,14 @@
 import { RenamedOnly } from "../../src/platform-js/key-files.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
 import { readDeviceEntry } from "../../src/protocol/device-builders.ts";
-import type { DeviceKeys } from "../../src/protocol/device-log.ts";
-import { inspectPairingString } from "../../src/protocol/index.ts";
+import type { EntryRequest } from "../../src/protocol/index.ts";
 import { ITEM } from "../../src/protocol/kinds.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { relayAddress } from "../../src/relay-address.ts";
 import type { ArgOf, DevicesState, PendingCard, Results } from "../host-interface.ts";
 import { defined, sameValue } from "../same-value.ts";
 import type { RelayConnection, RelayEvent } from "./connection.ts";
 import { deviceSubject, devicesState, NO_DEVICES, takeDeviceNames } from "./devices-state.ts";
+import { createLettingIn, type PageAdd, placeTaken } from "./letting-in.ts";
 import type { PairingCore } from "./pairing.ts";
 import type { PairingState } from "./pairing-store.ts";
 import { EntryRefused, reason } from "./problem.ts";
@@ -25,8 +24,9 @@ import { createRecovery, type RecoveryChannel } from "./recovery.ts";
 import type { Handlers } from "./table.ts";
 
 export type DevicesChannel =
-  | "devices:inspect"
-  | "devices:confirm-add"
+  | "devices:entry-open"
+  | "devices:entry-add"
+  | "devices:entry-leave"
   | "devices:confirm-removal"
   | "devices:handoff"
   | "bots:set-note"
@@ -41,17 +41,7 @@ export interface Devices {
 
 type Read = Extract<RelayEvent, { do: "devices" }>;
 type Notice = NonNullable<DevicesState["notice"]>;
-type DeviceRefusal = Extract<Results["devices:inspect"], { is: "refused" }>["refusal"];
-
-/** A string shown for confirmation: what its add is built from. */
-interface Candidate {
-  device: DeviceKeys;
-  proof: Bytes;
-  name: string;
-}
-
-/** The strings a person was shown and may still confirm; the oldest goes first. */
-const CANDIDATES = 8;
+type DeviceRefusal = NonNullable<Results["devices:entry-add"]["refused"]>;
 const NOT_WRITTEN = "the pairing could not be written";
 
 /** The devices and the recovery over `core`, hung on the pairing. Call it once, before the launch. */
@@ -68,7 +58,6 @@ export function createDevices(core: PairingCore): Devices {
   let pendingAdd: string | undefined;
   let avatars: Record<string, Bytes> | undefined;
   let cards: DevicesState["cards"] | undefined;
-  const candidates = new Map<string, Candidate>();
   let notice: Notice | undefined;
   /** The list as last told. */
   let shown: DevicesState = NO_DEVICES;
@@ -84,8 +73,12 @@ export function createDevices(core: PairingCore): Devices {
     return { snapshot, state, names, pendingAdd, avatars: avatars ?? {}, cards: cards ?? {} };
   }
   function built(): DevicesState {
-    const { notice: _, ...previous } = shown;
-    return devicesState({ ...previous, ...(notice && { notice }) }, look());
+    const { notice: _, entry: __, ...previous } = shown;
+    const entry = letting.view();
+    return devicesState(
+      { ...previous, ...(notice && { notice }), ...(entry && { entry }) },
+      look(),
+    );
   }
   function publish(): void {
     if (core.isShutDown) return; // the stores close, and nothing more is said
@@ -214,7 +207,7 @@ export function createDevices(core: PairingCore): Devices {
     } catch {
       return; // the platform failed, not the entry: it stays kept
     }
-    if (!read.ok) return dropPending(); // bytes that read as no entry
+    if (!read.ok) return dropPending("unsaid"); // bytes that read as no entry
     const entry = read.value;
     const id = toHex(entry.device);
     pendingAdd = entry.kind === "add" ? id : undefined;
@@ -223,15 +216,15 @@ export function createDevices(core: PairingCore): Devices {
     const landed = entry.kind === "add" ? named !== undefined : named?.active !== true;
     if (landed || bytesEqual(now.read.last, pending.id)) return dropPending();
     if (acceptedOn === now.link) return;
-    const { length, last } = now.read;
-    if (length > entry.seq || (length === entry.seq && !bytesEqual(last, entry.prev))) {
+    const { length } = now.read;
+    if (placeTaken(now.read, entry)) {
       // Its position is taken: it can never land.
       const { keys, proof } = entry;
       const request =
         entry.kind === "remove"
           ? ({ act: "remove", target: entry.device } as const)
           : keys && proof && ({ act: "add", device: keys, proof } as const);
-      if (!request) return dropPending();
+      if (!request) return dropPending("unsaid");
       const answer = await now.link.build(request);
       const state = ready()?.state;
       if (!state) return;
@@ -248,8 +241,8 @@ export function createDevices(core: PairingCore): Devices {
     await submitPending(entry.kind, entry.device, kind);
   }
 
-  /** Forgets the pending entry; a device whose removal the log refused leaves the act. */
-  function dropPending(next?: Notice, leaving?: Bytes): void {
+  /** Forgets the pending entry, `next` saying that it did not land; a device whose removal the log refused leaves the act. */
+  function dropPending(next?: Notice | "unsaid", leaving?: Bytes): void {
     const current = core.state();
     if (!current) return;
     const { pending: _, removal, ...state } = current;
@@ -262,10 +255,13 @@ export function createDevices(core: PairingCore): Devices {
           ? { ...act, devices, left: [...act.left.filter(kept), leaving] }
           : undefined;
     }
+    const added = pendingAdd;
     pendingAdd = undefined;
     if (!save({ ...state, ...(act && { removal: act }) })) return;
     [acceptedOn, heldAtLength] = [undefined, undefined];
-    if (next) notice = next;
+    if (!next) return;
+    if (next !== "unsaid") notice = next;
+    if (added) letting.dropped(added); // the page that added it says so
   }
 
   async function submitPending(
@@ -312,7 +308,6 @@ export function createDevices(core: PairingCore): Devices {
 
   // MARK: the acts
 
-  const refused = (refusal: DeviceRefusal) => ({ is: "refused" as const, refusal });
   const failed = (error: unknown) => ({ is: "failed" as const, why: reason(core.env.host, error) });
 
   /** The link's refusal of a device, as the page names it. */
@@ -322,48 +317,23 @@ export function createDevices(core: PairingCore): Devices {
     return why === "busy" ? { is: "not-ready" } : failed(why);
   }
 
-  async function inspect(text: string): Promise<Results["devices:inspect"]> {
-    const now = ready();
-    if (!now) return refused({ is: "not-ready" });
-    try {
-      const read = inspectPairingString(core.platform(), text);
-      if (!read.ok) {
-        return refused({
-          is: read.error === "bad-name" ? "bad-name" : "not-a-pairing-string",
-        });
-      }
-      const { device, proof, name, short } = read.value;
-      const answer = await now.link.build({ act: "check", device, proof });
-      // The string is offered only on the connection that checked it, with its pairing still there.
-      if (ready()?.link !== now.link || answer.is === "ended") return refused({ is: "not-ready" });
-      if (answer.is === "refused") return refused(refusalOf(answer.why));
-      // Any text of 1 to 64 units names a candidate (the contract's shape).
-      const token = toHex(core.env.host.crypto.random(16));
-      candidates.set(token, { device, proof, name });
-      if (candidates.size > CANDIDATES) candidates.delete(candidates.keys().next().value as string);
-      return { is: "candidate", token, kind: device.kind, name, shortForm: short };
-    } catch (error) {
-      return refused(failed(error));
-    }
-  }
-
-  function confirmAdd(token: string): Promise<Results["devices:confirm-add"]> {
-    const no = (refusal: DeviceRefusal) => ({ refused: refusal });
+  /** The add of the device an open text's box holds, in a turn: signed, kept as the pending entry and sent. */
+  function addDevice(
+    { device, proof, name }: EntryRequest,
+    page: PageAdd<{ is: "ended" }>,
+  ): Promise<Results["devices:entry-add"]> {
+    const no = (refusal: NonNullable<Results["devices:entry-add"]["refused"]>) => ({
+      refused: refusal,
+    });
     return core.serially(async () => {
       try {
         const now = ready();
         if (!now) return no({ is: "not-ready" });
-        const candidate = candidates.get(token);
-        if (!candidate) {
-          return no({
-            is: "failed",
-            why: "the pairing string is no longer held: paste it again",
-          });
-        }
         if (now.state.pending) return no({ is: "entry-pending" });
         // A pending add does not hold a removal back, and an add does not start behind one (3.9).
         if (now.state.removal) return no({ is: "removal-running" });
-        const { device, proof, name } = candidate;
+        const unsigned = page.stale();
+        if (unsigned) return no(unsigned);
         const answer = await now.link.build({ act: "add", device, proof });
         const state = ready()?.state;
         if (answer.is === "refused") return no(refusalOf(answer.why));
@@ -372,10 +342,13 @@ export function createDevices(core: PairingCore): Devices {
         if (!read.ok) return no(failed(new EntryRefused(read.error)));
         const id = toHex(read.value.device);
         const labels = { ...state.labels, [id]: name };
+        const unkept = page.stale();
+        if (unkept) return no(unkept);
         pendingAdd = id;
         if (!save({ ...state, pending: answer.entry, labels })) {
           return no({ is: "failed", why: NOT_WRITTEN });
         }
+        page.kept(id);
         notice = undefined;
         await submitPending("add", read.value.device, device.kind);
         publish();
@@ -420,12 +393,14 @@ export function createDevices(core: PairingCore): Devices {
         try {
           kept = state.pending && readDeviceEntry(core.platform(), state.pending.signed);
         } catch {} // the platform failed, not the entry: it stays kept, and the removal is stored
-        if (kept?.ok && kept.value.kind === "add") {
+        const dropped = kept?.ok && kept.value.kind === "add" ? kept.value : undefined;
+        if (dropped) {
           const { pending: _, ...rest } = state;
           state = rest;
           [pendingAdd, acceptedOn, heldAtLength] = [undefined, undefined, undefined];
         }
         if (!save(state)) return { refused: { failed: NOT_WRITTEN } };
+        if (dropped) letting.dropped(toHex(dropped.device), dropped);
         notice = undefined;
         // A remove already pending is read back first.
         if (!state.pending) await advanceRemoval();
@@ -502,19 +477,22 @@ export function createDevices(core: PairingCore): Devices {
     });
   }
 
-  /** The three public values a new device is given. */
+  /** This person's id, which Profile shows. */
   function handoff(): Results["devices:handoff"] {
     const state = core.state();
     if (state?.stage !== "paired" || !state.person) return null;
-    return {
-      relayAddress: relayAddress(state.relay),
-      relayKey: toHex(state.relay.key),
-      person: toHex(state.person),
-    };
+    return { person: toHex(state.person) };
   }
 
   // First, so that at a rest the recovery declares done before the devices settle on it.
   const recovery = createRecovery(core);
+
+  const letting = createLettingIn(core, {
+    ready,
+    add: addDevice,
+    read: () => snapshot,
+    publish,
+  });
 
   core.use({
     connecting() {
@@ -522,7 +500,12 @@ export function createDevices(core: PairingCore): Devices {
       names.clear();
       [acceptedOn, heldAtLength] = [undefined, undefined];
     },
+    // A quit, an erase, another relay or a fault: the text's page goes with the connection, its secret and its hour.
+    stopped() {
+      if (letting.drop()) publish();
+    },
     heard(event) {
+      if (event.do === "invite-is") letting.heard(event.hashed, event.box);
       if (event.do !== "names") return;
       takeDeviceNames(names, event.names);
       publish();
@@ -540,7 +523,6 @@ export function createDevices(core: PairingCore): Devices {
     erasing() {
       snapshot = undefined;
       names.clear();
-      candidates.clear();
       [pendingAdd, avatars, cards, notice] = [undefined, undefined, undefined, undefined];
       shown = NO_DEVICES;
       core.env.hub.publish("link:devices", shown);
@@ -553,8 +535,13 @@ export function createDevices(core: PairingCore): Devices {
 
   return {
     handlers: {
-      "devices:inspect": ({ pairingString }) => inspect(pairingString),
-      "devices:confirm-add": ({ token }) => confirmAdd(token),
+      "devices:entry-open": () => letting.open(),
+      "devices:entry-add": ({ code }) => letting.add(code),
+      "devices:entry-leave": () => {
+        letting.drop();
+        publish();
+        return undefined;
+      },
       "devices:confirm-removal": confirmRemoval,
       "devices:handoff": handoff,
       "bots:set-note": setNote,

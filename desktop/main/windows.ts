@@ -90,6 +90,8 @@ export interface Watch extends ThreadWatch {
   composer(place: PlaceRef): void;
   /** A set-up's window `id` ended, by any means. */
   setupClosed(id: number): void;
+  /** The Settings window `id` ended, by any means: a destroyed one runs no `beforeunload`. */
+  settingsClosed?(id: number): void;
   /** A message window `id` ended, by any means. */
   startClosed(id: number): void;
   /** Whether Settings opens, told at each phase: what the menu's items for it follow. */
@@ -424,6 +426,7 @@ export function createWindows(options: {
       }
       if (content?.kind === "form" && content.form.is === "setup") watch?.setupClosed(id);
       if (content?.kind === "form" && content.form.is === "start") watch?.startClosed(id);
+      if (kind === "settings") watch?.settingsClosed?.(id);
     });
     try {
       await loaded;

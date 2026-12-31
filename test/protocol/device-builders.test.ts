@@ -1,45 +1,60 @@
 /** The device-log entry builders (device pairing design 3.6, 3.9, 4.2): each entry is one the log accepts. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { HYBRID_ENC, KEM_KEY } from "../../src/protocol/bytes.ts";
 import {
-  buildAdd,
+  buildAdd as add,
   buildGenesis,
-  buildRemove,
-  buildReset,
+  buildRenew,
   readDeviceEntry,
+  buildRemove as remove,
+  buildReset as reset,
   type SignedEntry,
 } from "../../src/protocol/device-builders.ts";
 import {
   checkDeviceEntry,
   currentRecovery,
+  type DeviceEntry,
   type DeviceKeys,
   decodeDeviceEntry,
   encodeDeviceEntry,
+  idKey,
   type LoggedEntry,
   type PublicKeys,
 } from "../../src/protocol/device-log.ts";
 import { deviceId, recoveryKeyId, signedId } from "../../src/protocol/ids.ts";
+import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import type { Result } from "../../src/protocol/result.ts";
+import { platform } from "../relay/support.ts";
+import { keyed, secretOfLog, secretsOfLog } from "../relay/world.ts";
 import { makeProof } from "./proof.ts";
 
-const platform = createNodePlatform();
-let counter = 0;
-
 function party(kind: "app" | "bot" = "app") {
-  const n = counter++;
-  const signing = platform.makeKeyPair(`build.${n}.s`, "sign");
-  const receiving = platform.makeKeyPair(`build.${n}.r`, "receive");
-  assert.ok(signing.ok && receiving.ok);
-  const keys: PublicKeys = { signing: signing.value, receiving: receiving.value };
-  const device: DeviceKeys = { kind, ...keys };
-  return {
-    name: `build.${n}.s`,
-    keys,
-    device,
-    id: deviceId(platform, keys.signing, keys.receiving),
-  };
+  const k = keyed(kind);
+  return { name: k.sign, keys: k.keys as PublicKeys, device: k.device, id: k.id };
 }
+
+// The builders take the reading secrets a device holds: here every one the log made.
+type Log = readonly LoggedEntry[];
+const buildAdd = (
+  p: Platform,
+  name: string,
+  log: Log,
+  signer: Bytes,
+  device: DeviceKeys,
+  proof: Bytes,
+) => add(p, name, log, signer, device, proof, log.length ? secretOfLog(log) : p.random(32));
+const buildRemove = (p: Platform, name: string, log: Log, signer: Bytes, target: Bytes) =>
+  remove(p, name, log, signer, target, secretsOfLog(log));
+const buildReset = (
+  p: Platform,
+  name: string,
+  log: Log,
+  recovery: Bytes,
+  set: readonly Bytes[],
+  newDevice?: { device: DeviceKeys; proof: Bytes },
+  replacement?: PublicKeys,
+) => reset(p, name, log, recovery, set, secretsOfLog(log), newDevice, replacement);
 
 /** Appends a built entry to `log` as a device reading the log would. */
 function append(log: LoggedEntry[], built: Result<SignedEntry>): SignedEntry {
@@ -147,7 +162,7 @@ test("a builder given a value outside its field returns a failure and does not t
       { ...other.device, kind: "x" as "app" },
       makeProof(platform, other.name, log[0]?.id as Uint8Array, other.device),
     ),
-    buildAdd(platform, first.name, log, first.id, other.device, new Uint8Array(63)),
+    buildAdd(platform, first.name, log, first.id, other.device, new Uint8Array(3308)),
     buildGenesis(
       platform,
       first.name,
@@ -214,7 +229,7 @@ test("a reset is signed by the recovery key named by the caller, at the log's en
     ),
   );
   const proof = makeProof(platform, fresh.name, person, fresh.device);
-  const recoveryId = recoveryKeyId(platform, recovery.keys.signing, recovery.keys.receiving);
+  const recoveryId = recoveryKeyId(platform, recovery.keys);
   const kept = append(
     log,
     buildReset(platform, recovery.name, log, recoveryId, [fresh.id, second.id], {
@@ -243,7 +258,7 @@ test("a reset the log would refuse, or built from a value outside its field, is 
   const fresh = party();
   const person = log[0]?.id as Uint8Array;
   const proof = makeProof(platform, fresh.name, person, fresh.device);
-  const recoveryId = recoveryKeyId(platform, recovery.keys.signing, recovery.keys.receiving);
+  const recoveryId = recoveryKeyId(platform, recovery.keys);
   const cases = [
     buildReset(platform, recovery.name, log, first.id, [first.id]), // a device is not the recovery key
     buildReset(platform, recovery.name, log, recoveryId, []), // an empty set
@@ -252,7 +267,7 @@ test("a reset the log would refuse, or built from a value outside its field, is 
     buildReset(platform, recovery.name, log, recoveryId, [new Uint8Array(31)]),
     buildReset(platform, recovery.name, log, recoveryId, [fresh.id], {
       device: fresh.device,
-      proof: new Uint8Array(63),
+      proof: new Uint8Array(3308),
     }),
     buildReset(platform, recovery.name, [], recoveryId, [first.id]),
     buildReset(platform, first.name, log, recoveryId, [first.id]), // signed by another key
@@ -267,3 +282,91 @@ test("a reset the log would refuse, or built from a value outside its field, is 
     "the same call with a new device in the set is taken",
   );
 });
+
+test("keys design 4: an add takes the current generation's secret alone, and a renew makes a generation that holds the earlier ones", () => {
+  const { first, log } = started();
+  const second = party();
+  const person = log[0]?.id as Uint8Array;
+  const proof = makeProof(platform, second.name, person, second.device);
+  const before = secretOfLog(log);
+  const added = append(log, add(platform, first.name, log, first.id, second.device, proof, before));
+  const renewed = append(log, buildRenew(platform, first.name, log, first.id, secretsOfLog(log)));
+  const held = secretsOfLog(log);
+  assert.equal(held.size, 2, "the new secret and the genesis's");
+  assert.notDeepEqual(secretOfLog(log), before);
+  const third = party();
+  const late = makeProof(platform, third.name, person, third.device);
+  assert.deepEqual(add(platform, first.name, log, first.id, third.device, late, before), {
+    ok: false,
+    error: "bad-input",
+  });
+  assert.equal(readDeviceEntry(platform, renewed.signed).ok, false, "no add and no remove");
+  assert.notDeepEqual(added.id, renewed.id);
+});
+
+for (const half of ["kem", "point"] as const)
+  test(`keys design 4: a device whose receiving key has a ${half} half that takes no seal does not stop a later generation, its own removal included`, () => {
+    const { first, recovery, log } = started();
+    const thief = party();
+    const person = log[0]?.id as Uint8Array;
+    const thiefs = makeProof(platform, thief.name, person, thief.device);
+    append(log, buildAdd(platform, first.name, log, first.id, thief.device, thiefs));
+    // The thief signs the entry itself: its own builder refuses such a key, a log does not read it.
+    const made = party();
+    const receiving = Uint8Array.from(made.device.receiving);
+    if (half === "kem")
+      receiving.fill(0xff, 0, 1100); // coefficients out of range: FIPS 203 refuses the key
+    else receiving.fill(1, KEM_KEY + 1); // the point is off the curve
+    const device = { ...made.device, receiving };
+    const entry: DeviceEntry = {
+      person,
+      seq: log.length,
+      prev: log.at(-1)?.id,
+      kind: "add",
+      device,
+      proof: makeProof(platform, made.name, person, device),
+      seal: { enc: platform.random(HYBRID_ENC), sealed: platform.random(48) },
+      signer: thief.id,
+    };
+    const signed = encodeDeviceEntry(entry);
+    const sig = platform.sign(thief.name, signed);
+    assert.ok(sig.ok);
+    const verdict = checkDeviceEntry(platform, log, signed, sig.value);
+    assert.ok(verdict.ok, "the log takes it");
+    log.push(verdict.value);
+    const broken = deviceId(platform, device);
+    assert.equal(buildRenew(platform, first.name, log, first.id, secretsOfLog(log)).ok, true);
+    assert.equal(buildRemove(platform, first.name, log, first.id, broken).ok, true);
+    // The thief goes first, and the entry is sealed to the broken key still.
+    const removed = append(log, buildRemove(platform, first.name, log, first.id, thief.id));
+    append(log, buildRemove(platform, first.name, log, first.id, broken));
+    const read = decodeDeviceEntry(removed.signed);
+    assert.ok(read.ok && read.value.kind === "remove");
+    assert.deepEqual(
+      read.value.reading.seals.map((s) => idKey(s.to)).sort(),
+      [first.id, broken, recoveryKeyId(platform, recovery.keys)].map(idKey).sort(),
+    );
+  });
+
+for (const half of ["kem", "point"] as const)
+  test(`keys design 4: a genesis and a reset whose own new device has a ${half} half that takes no seal are refused`, () => {
+    const { first, recovery, log } = started();
+    const made = party();
+    const receiving = Uint8Array.from(made.device.receiving);
+    if (half === "kem") receiving.fill(0xff, 0, 1100);
+    else receiving.fill(1, KEM_KEY + 1);
+    const bad = { ...made.device, receiving };
+    assert.equal(buildGenesis(platform, made.name, bad, recovery.keys).ok, false);
+    const person = log[0]?.id as Uint8Array;
+    const back = (device: DeviceKeys) =>
+      buildReset(
+        platform,
+        recovery.name,
+        log,
+        recoveryKeyId(platform, recovery.keys),
+        [first.id, deviceId(platform, device)],
+        { device, proof: makeProof(platform, made.name, person, device) },
+      );
+    assert.equal(back(bad).ok, false);
+    assert.equal(back(made.device).ok, true, "a good key builds");
+  });

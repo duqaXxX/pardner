@@ -5,6 +5,7 @@
  * `fault`, `network-up` and `stop`. The main half posts its calls right after `init`, so each waits
  * here until the stores are open, in the order it came.
  */
+import type { Device } from "../host-interface.ts";
 import { isToLink, type ToLink, type ToMain } from "../link-wire.ts";
 import type { Codec, LinkHost } from "./host.ts";
 import { Hub } from "./hub.ts";
@@ -12,7 +13,7 @@ import { openStores } from "./stores.ts";
 import { createLink } from "./table.ts";
 
 /** Serves one main half over `host`'s port; `codec` is the phone's, which its link writes `entry.json` with. */
-export function serveLink(host: LinkHost, codec?: Codec): void {
+export function serveLink(host: LinkHost, codec?: Codec, device: Device = "Mac"): void {
   let receive: ((message: Exclude<ToLink, { is: "init" }>) => void) | undefined;
   const post = (message: ToMain) => host.port.post(message);
 
@@ -23,6 +24,7 @@ export function serveLink(host: LinkHost, codec?: Codec): void {
       host,
       data,
       set,
+      device,
       ownName,
       pushFolder,
       codec,

@@ -110,6 +110,8 @@ for (const set of Object.keys(SETS) as SetName[]) {
     assert.equal(plist(app, "LSFileQuarantineEnabled"), "true");
     // The app's icon is the committed one, and Electron's is gone.
     assert.equal(plist(app, "CFBundleIconFile"), "icon.icns");
+    // The floor of the key store's addon.
+    assert.equal(plist(app, "LSMinimumSystemVersion"), "26.0");
     const resources = join(app, "Contents", "Resources");
     assert.ok(
       readFileSync(join(resources, "icon.icns")).equals(

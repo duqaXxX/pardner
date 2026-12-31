@@ -32,7 +32,7 @@ const POSIX_ONLY = {
     "file modes, owners, links, the home and paths are read by POSIX rules",
 };
 
-const KEY = "relay-key-fake";
+const HANDLE = "handle-fake";
 const ADDRESS = "127.0.0.1:4433";
 
 const made: string[] = [];
@@ -61,8 +61,7 @@ function writeEnv(
 ): string {
   const values: Record<string, string> = {
     RELAY_ADDRESS: ADDRESS,
-    RELAY_KEY: KEY,
-    RELAY_OWNER: "owner-alice",
+    PARDNER_BOT_HANDLE: HANDLE,
     ALLOWED_ROOT: root,
     ...overrides,
   };
@@ -82,7 +81,7 @@ test("loads a private env", () => {
   const directory = scratch();
   writeEnv(directory, directory);
   const config = load(directory);
-  assert.equal(config.chatVariables.RELAY_OWNER, "owner-alice");
+  assert.equal(config.chatVariables.PARDNER_BOT_HANDLE, HANDLE);
   assert.equal(config.allowedRoot, directory);
   assert.equal(config.configDir, directory);
 });
@@ -143,7 +142,7 @@ test("reads an env that starts with a byte order mark", () => {
   const directory = scratch();
   const env = writeEnv(directory, directory);
   writeFileSync(env, `\ufeff${readFileSync(env, "utf8")}`, { mode: 0o600 });
-  assert.equal(load(directory).chatVariables.RELAY_KEY, KEY);
+  assert.equal(load(directory).chatVariables.RELAY_ADDRESS, ADDRESS);
 });
 
 test("a value is stripped as Python strips it", () => {
@@ -151,14 +150,14 @@ test("a value is stripped as Python strips it", () => {
   // byte order mark inside a value stays.
   const directory = scratch();
   writeEnv(directory, directory, {
-    RELAY_OWNER: "\u001cowner-alice\u001c",
+    PARDNER_BOT_HANDLE: "\u001calice\u001c",
     RELAY_ADDRESS: "\u001c",
   });
   assert.throws(() => load(directory), /missing in .*RELAY_ADDRESS/);
-  writeEnv(directory, directory, { RELAY_OWNER: "\u001cowner-alice\u001c" });
-  assert.equal(load(directory).chatVariables.RELAY_OWNER, "owner-alice");
-  writeEnv(directory, directory, { RELAY_OWNER: "owner-alice\ufeff" });
-  assert.equal(load(directory).chatVariables.RELAY_OWNER, "owner-alice\ufeff");
+  writeEnv(directory, directory, { PARDNER_BOT_HANDLE: "\u001calice\u001c" });
+  assert.equal(load(directory).chatVariables.PARDNER_BOT_HANDLE, "alice");
+  writeEnv(directory, directory, { PARDNER_BOT_HANDLE: "alice\ufeff" });
+  assert.equal(load(directory).chatVariables.PARDNER_BOT_HANDLE, "alice\ufeff");
 });
 
 for (const mode of [0o640, 0o604, 0o660, 0o644]) {
@@ -213,11 +212,11 @@ test("missing env points to the setup guide", () => {
 
 test("names every missing variable", () => {
   const directory = scratch();
-  writeEnv(directory, directory, { RELAY_KEY: "", RELAY_OWNER: "" });
+  writeEnv(directory, directory, { RELAY_ADDRESS: "", ALLOWED_ROOT: "" });
   assert.throws(
     () => load(directory),
     (error: unknown) =>
-      error instanceof ConfigError && error.message.includes("RELAY_KEY, RELAY_OWNER"),
+      error instanceof ConfigError && error.message.includes("RELAY_ADDRESS, ALLOWED_ROOT"),
   );
 });
 
@@ -289,16 +288,16 @@ test("repr never shows a token", () => {
   writeEnv(directory, directory);
   const config = load(directory);
   for (const text of [inspect(config), JSON.stringify(config), `${JSON.stringify(config)}`]) {
-    assert.ok(!text.includes(KEY));
+    assert.ok(!text.includes(HANDLE));
   }
-  assert.equal(config.chatVariables.RELAY_KEY, KEY);
+  assert.equal(config.chatVariables.PARDNER_BOT_HANDLE, HANDLE);
 });
 
 test("does not touch the process environment", () => {
   const directory = scratch();
   writeEnv(directory, directory);
   load(directory);
-  assert.ok(!("RELAY_KEY" in process.env));
+  assert.ok(!("PARDNER_BOT_HANDLE" in process.env));
 });
 
 // Review round 2026-10-10: `ALLOWED_ROOT` is made absolute as text and resolved on the disk, so a

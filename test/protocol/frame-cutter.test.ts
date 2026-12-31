@@ -4,7 +4,12 @@ import { test } from "node:test";
 import { encodeFrame, type Frame, FrameCutter } from "../../src/protocol/frames.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 
-const hello: Frame = { type: "hello", relayNonce: new Uint8Array(32).fill(4) };
+const hello: Frame = {
+  type: "hello",
+  relayNonce: new Uint8Array(32).fill(4),
+  relayKey: new Uint8Array(1952).fill(6),
+  sig: new Uint8Array(3309).fill(7),
+};
 const refused: Frame = { type: "refused", reason: 5 };
 const bytesOf = (...frames: Frame[]): Bytes =>
   new Uint8Array(frames.flatMap((f) => [...encodeFrame(f, false)]));
@@ -51,14 +56,14 @@ test("a prefix split across chunks is read once its four bytes are in", () => {
   assert.deepEqual(drain(cutter), [frame]);
 });
 
-test("the limit is the caller's: 4,096 before a proof, 1 MiB after it", () => {
+test("the limit is the caller's: 16,384 before a proof, 1 MiB after it", () => {
   const prefix = (n: number) => {
     const p = new Uint8Array(4);
     new DataView(p.buffer).setUint32(0, n);
     return p;
   };
   for (const [proven, over, at] of [
-    [false, 4097, 4096],
+    [false, 16_385, 16_384],
     [true, 1_048_577, 1_048_576],
   ] as const) {
     const bad = new FrameCutter();

@@ -1,8 +1,8 @@
 /**
  * `pardner setup`: the terminal wizard that writes an instance's `.env`. The flow is the core's
- * (refuse a file that exists, ask, check each answer and ask again when it is refused, list what
- * the file will hold, write it, offer the service); what to ask for the chat and the agent is each
- * module's (`ModuleSetup`), and how a line is read from the terminal is the host's (`Prompter`).
+ * (refuse a file that exists, take the instance lock, ask, check each answer and ask again when it is
+ * refused, run the chat's last step, write the file, start the service); what to ask for the chat is
+ * its module's (`ModuleSetup`), and how a line is read from the terminal is the host's (`Prompter`).
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { join, sep } from "node:path";
 import { parseEnv } from "node:util";
-import type { Check, ModuleSetup, SetupQuestion } from "../module-setup.ts";
+import type { Check, ModuleSetup, SetupQuestion, SetupTerminal } from "../module-setup.ts";
 import { errorCode } from "../values.ts";
 import { allowedRootOf, ConfigError, privateConfigDir, REQUIRED, SELECTORS } from "./config.ts";
 import { configDirOf, type Instance } from "./instance.ts";
@@ -29,8 +29,8 @@ import { AlreadyRunning, type InstanceLock, singleInstance } from "./lock.ts";
  */
 export interface Prompter {
   ask(message: string, secret: boolean): Promise<string | null>;
-  /** One of `names` picked from a list, `preselected` first; the answer is cleared like the others. */
-  choose(message: string, names: readonly string[], preselected: string): Promise<string | null>;
+  /** One of `names` picked from a list, with no default; the answer is cleared like the others. */
+  choose(message: string, names: readonly string[]): Promise<string | null>;
 }
 
 /** What one action of the service manager printed and its exit status. */
@@ -61,7 +61,7 @@ export const INTERRUPTED = 130;
 
 const [VARIABLE_ALLOWED_ROOT] = REQUIRED;
 
-/** The one chat, and the agents the owner picks from by name, with the one listed first. */
+/** The one chat, the agents by name, and the one setup writes. */
 export interface SetupModules {
   readonly chat: {
     readonly name: string;
@@ -71,7 +71,7 @@ export interface SetupModules {
     Record<
       string,
       {
-        readonly setup?: () => ModuleSetup;
+        readonly setupValues?: Readonly<Record<string, string>>;
         readonly executable?: string;
         readonly brand?: readonly string[];
       }
@@ -178,29 +178,18 @@ function answerLine(message: string, shown: string, verdict: string): string {
 /** Thrown inside the wizard when the owner ends it; never leaves `answerWizard`. */
 class Ended extends Error {}
 
-/**
- * Asks `message` until `check` accepts the answer, and returns the answer with what the check
- * set; `value` is what is written for the question's variable (the check's, else the answer). Null
- * when an optional question is skipped. Throws `Ended` when the owner ends the wizard.
- */
+/** Asks `question` until its check accepts the answer, and returns what is written for its variable. Throws `Ended` when the owner ends the wizard. */
 async function ask(
   host: WizardHost,
   output: WizardOutput,
-  question: Pick<
-    SetupQuestion,
-    "variable" | "message" | "secret" | "optional" | "default" | "check"
-  >,
-): Promise<{ value: string; set: Readonly<Record<string, string>> } | null> {
+  question: SetupQuestion,
+): Promise<string> {
   for (;;) {
     const typed = await host.prompter.ask(question.message, question.secret);
     if (typed === null) throw new Ended();
-    const value = typed.trim() === "" ? (question.default ?? "") : typed.trim();
+    const value = typed.trim();
     const shown = question.secret ? HIDDEN : value;
     if (value === "") {
-      if (question.optional) {
-        output.out(answerLine(question.message, "skipped", ""));
-        return null;
-      }
       output.out(answerLine(question.message, "", "✖ Nothing was typed; this one is needed."));
       continue;
     }
@@ -209,11 +198,10 @@ async function ask(
       output.out(answerLine(question.message, shown, `✖ ${checked.refusal}`));
       continue;
     }
-    // Refused here, not at the write step after every token was pasted.
-    const set = checked.set ?? {};
+    // Refused here, not at the write step after the rest was done.
     const written = checked.value ?? value;
     try {
-      envText({ ...set, [question.variable]: written });
+      envText({ [question.variable]: written });
     } catch (error) {
       output.out(
         answerLine(
@@ -224,19 +212,16 @@ async function ask(
       );
       continue;
     }
-    output.out(
-      answerLine(question.message, shown, checked.note === undefined ? "✔" : `✔ ${checked.note}`),
-    );
-    return { value: written, set };
+    output.out(answerLine(question.message, shown, "✔"));
+    return written;
   }
 }
 
 /** The root question: the same rule the daemon applies when it starts. */
 const ALLOWED_ROOT_QUESTION: SetupQuestion = {
   variable: VARIABLE_ALLOWED_ROOT,
-  message: "Folder your projects live under (ALLOWED_ROOT):",
+  message: "Folder your projects live under:",
   secret: false,
-  optional: false,
   check: async (answer): Promise<Check> => {
     try {
       allowedRootOf(answer);
@@ -254,51 +239,12 @@ function cancelled(output: WizardOutput): number {
   return INTERRUPTED;
 }
 
-/** Asks which of `entries` to use, `preselected` first, and prints the answer line; null when ended. */
-async function pick(
-  host: WizardHost,
-  output: WizardOutput,
-  message: string,
-  entries: Readonly<Record<string, unknown>>,
-  preselected: string,
-): Promise<string | null> {
-  const chosen = await host.prompter.choose(message, Object.keys(entries), preselected);
-  if (chosen === null) return null;
-  output.out(answerLine(message, chosen, "✔"));
-  return chosen;
-}
-
 /**
- * Asks `questions` in order, adding to `values`. A variable an earlier answer settled is not
- * asked; a check that sets a variable its question did not declare is a defect of the module.
- */
-async function asked(
-  questions: readonly SetupQuestion[],
-  values: Record<string, string>,
-  host: WizardHost,
-  output: WizardOutput,
-): Promise<void> {
-  for (const question of questions) {
-    if (Object.hasOwn(values, question.variable)) continue;
-    const answered = await ask(host, output, question);
-    if (answered === null) continue;
-    const undeclared = Object.keys(answered.set).filter((name) => !question.sets?.includes(name));
-    if (undeclared.length > 0) {
-      throw new Error(
-        `the check of ${question.variable} set ${undeclared.join(", ")} without declaring it in "sets"`,
-      );
-    }
-    values[question.variable] = answered.value;
-    Object.assign(values, answered.set);
-  }
-}
-
-/**
- * Answers `pardner setup` for `instance`: asks which agent to use and writes its selector, asks
- * what the chat needs, the allowed root, then what the agent needs, lists the file's variables,
- * writes `.env` and offers the service. Refuses before asking anything when there is no terminal
- * or the file exists; refuses after the pick when the chat offers no setup. Returns the exit status: 0, 1 for a refusal or a failed write, 130 when the
- * owner ended it.
+ * Answers `pardner setup` for `instance`: asks what the chat needs and the allowed root, runs the
+ * chat's last step, writes `.env` with the default agent's selector and values, and starts the
+ * service. Refuses before asking anything when there is no terminal, the file exists, the chat
+ * offers no setup or the instance is running. Returns the exit status: 0, 1 for a refusal or a
+ * failure, 130 when the owner ended it.
  */
 export async function answerWizard(
   instance: Instance,
@@ -310,17 +256,21 @@ export async function answerWizard(
     output.err(`pardner setup: ${sentence}\n`);
     return 1;
   };
-  const { defaults } = modules;
+  const { chat, defaults } = modules;
   if (!host.interactive) return refuse("it needs a terminal to ask on.");
   const folder = configDirOf(instance, host.home);
   const file = join(folder, ".env");
   const name = shown(file, host.home);
   // The folder is named with `~` like every other line of the setup. A failure is a refusal that
-  // says what it is, at both places this runs.
-  const guarded = (): void =>
+  // says what it is, at every place this runs.
+  const appeared = `${name} appeared while you answered; it was left as it is.`;
+  const guarded = (): void => {
     privateConfigDir(folder, (line) => output.out(`pardner setup: ${line}\n`), {
       label: shown(folder, host.home),
     });
+    // A `.env` put back meanwhile is found before the last step replaces the keys of its bot.
+    if (exists(file)) throw new ConfigError(appeared);
+  };
   const failure = (error: unknown): string =>
     error instanceof ConfigError
       ? error.message
@@ -333,125 +283,90 @@ export async function answerWizard(
     if (!(error instanceof Unreadable)) throw error;
     return refuse(`cannot look at ${name} (${errorCode(error.reason) ?? "unknown error"}).`);
   }
-  // After the refusal for an existing file, so that a refused setup changes nothing.
-  try {
-    guarded();
-  } catch (error) {
-    return refuse(failure(error));
-  }
-  output.out(`\npardner setup: writes ${name}\n\n`);
-  const [agentSelector] = SELECTORS;
-  // A list of one is still shown: the owner sees what the build holds and confirms it.
-  const agentName = await pick(
-    host,
-    output,
-    `Agent (${agentSelector}):`,
-    modules.agents,
-    defaults.agent,
-  );
-  if (agentName === null) return cancelled(output);
-  const { chat } = modules;
   if (chat.setup === undefined) {
     return refuse(`the chat ${chat.name} offers no setup; write .env by hand (docs/setup.md).`);
   }
-  const agent = modules.agents[agentName] as SetupModules["agents"][string];
-  const chatSetup = chat.setup(instance, agent.brand);
-  const agentSetup = agent.setup?.();
-  output.out("\n");
-  for (const line of chatSetup.intro) output.out(`${line}\n`);
-  output.out("\n");
-  const values: Record<string, string> = { [agentSelector]: agentName };
-  // Secret is known from the question that asks for the variable, never from its value.
-  const secrets = new Set(
-    [...chatSetup.questions, ...(agentSetup?.questions ?? [])]
-      .filter((q) => q.secret)
-      .map((q) => q.variable),
-  );
+  const agent = modules.agents[defaults.agent] as SetupModules["agents"][string];
+  const setup = chat.setup(instance, agent.brand);
+  // The lock is held from before anything is asked until `.env` is written: a bot still running is
+  // said at once, and no daemon starts on the file meanwhile.
+  let lock: InstanceLock;
   try {
-    await asked([...chatSetup.questions, ALLOWED_ROOT_QUESTION], values, host, output);
-    if (agentSetup !== undefined) {
-      for (const line of agentSetup.intro) output.out(`${line}\n`);
-      await asked(agentSetup.questions, values, host, output);
-    }
-  } catch (error) {
-    if (!(error instanceof Ended)) throw error;
-    return cancelled(output);
-  }
-  output.out("\nThe file holds:\n");
-  for (const [variable, value] of Object.entries(values)) {
-    output.out(`  ${variable}=${secrets.has(variable) ? HIDDEN : shown(value, host.home)}\n`);
-  }
-  // The folder is checked again, since another process may have made or swapped it while the
-  // questions ran, before the mkdir (which throws ENOENT on a dangling link) and after it, and
-  // before the lock or any file is put in it.
-  try {
+    // After the refusal for an existing file, so that a refused setup changes nothing. Checked again
+    // after the mkdir (which throws ENOENT on a dangling link), before the lock is put in it.
     guarded();
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     guarded();
+    lock = await singleInstance(folder);
   } catch (error) {
-    return refuse(failure(error));
+    return refuse(
+      error instanceof AlreadyRunning
+        ? "this instance is running, or another setup is: stop it, then run setup again."
+        : failure(error),
+    );
   }
-  // A module with a last step holds the instance lock from before `.env` exists until that step is
-  // done, so that no daemon starts on the file while the step still runs.
-  let lock: InstanceLock | null = null;
-  if (chatSetup.finish !== undefined) {
-    try {
-      lock = await singleInstance(folder);
-    } catch (error) {
-      return refuse(
-        error instanceof AlreadyRunning
-          ? "this instance is running, or another setup is: stop it, then run setup again."
-          : `could not write ${name}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
+  let bot = "pardner";
+  let stillIn = false;
   try {
+    for (const line of setup.intro) output.out(`${line}\n`);
+    output.out("\n");
+    const [agentSelector] = SELECTORS;
+    const values: Record<string, string> = { [agentSelector]: defaults.agent };
+    const terminal: SetupTerminal = {
+      say: (line) => output.out(`${line}\n`),
+      async confirm(question) {
+        const picked = await host.prompter.choose(question, ["No", "Yes"]);
+        if (picked !== null) output.out(answerLine(question, picked, "✔"));
+        // Checked again, since another process may swap the folder meanwhile: it is written next.
+        if (picked === "Yes") guarded();
+        return picked === "Yes";
+      },
+    };
+    let pending = [...setup.questions, ALLOWED_ROOT_QUESTION];
+    for (;;) {
+      for (const question of pending) {
+        values[question.variable] = await ask(host, output, question);
+      }
+      guarded();
+      const end = await setup.finish?.(folder, terminal);
+      if (end === null) return INTERRUPTED;
+      if (end !== "again") {
+        bot = end?.name ?? bot;
+        stillIn = end?.stillIn === true;
+        break;
+      }
+      pending = [...setup.questions];
+    }
+    Object.assign(values, agent.setupValues);
+    guarded();
     try {
       createPrivateFile(file, folder, envText(values));
     } catch (error) {
-      return refuse(
-        errorCode(error) === "EEXIST"
-          ? `${name} appeared while you answered; nothing was changed.`
-          : `could not write ${name}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      return refuse(errorCode(error) === "EEXIST" ? appeared : failure(error));
     }
-    output.out(
-      `\nWrote ${name}${process.platform === "win32" ? "" : " (readable by you only)"}.\n\n`,
-    );
-    if (chatSetup.finish !== undefined) {
-      try {
-        for (const line of await chatSetup.finish(folder, values)) output.out(`${line}\n`);
-      } catch (error) {
-        return refuse(
-          `the last step of the chat setup failed: ${error instanceof Error ? error.message : String(error)}\n` +
-            `${name} is written. Move it away, then run setup again.`,
-        );
-      }
-      output.out("\n");
-    }
+  } catch (error) {
+    return error instanceof Ended
+      ? cancelled(output)
+      : refuse(error instanceof Error ? error.message : String(error));
   } finally {
-    await lock?.release();
+    await lock.release();
   }
-  const later = `Start it with \`pardner${instanceFlag(instance)}\`.\n`;
+  if (stillIn) {
+    const restart = `, then run pardner service restart${instanceFlag(instance)}`;
+    const then = host.installService ? restart : "";
+    output.out(`Copy any other setting of your earlier .env into the new one${then}.\n`);
+  }
   if (host.installService === null) {
-    output.out(later);
-    return 0;
-  }
-  const message = "Start pardner now and at every login?";
-  const picked = await host.prompter.choose(message, ["Yes", "No"], "Yes");
-  if (picked === null) {
-    output.out("\nThe file is written; the service is not installed.\n");
-    return INTERRUPTED;
-  }
-  output.out(answerLine(message, picked, "✔"));
-  if (picked !== "Yes") {
-    output.out(
-      `Not installed. \`pardner service install${instanceFlag(instance)}\` does it later.\n`,
-    );
+    output.out(`Start it with \`pardner${instanceFlag(instance)}\`.\n`);
     return 0;
   }
   const report = host.installService();
-  for (const line of report.out) output.out(`${line}\n`);
+  for (const line of report.code === 0 ? [] : report.out) output.out(`${line}\n`);
   for (const line of report.err) output.err(`${line}\n`);
+  if (report.code === 0) output.out(`${bot} is running, and starts again at every login.\n`);
+  else
+    output.out(
+      `${bot} is added and .env is written: pardner service install${instanceFlag(instance)} starts it.\n`,
+    );
   return report.code;
 }

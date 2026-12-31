@@ -41,8 +41,8 @@ const bytes = (n: number, length = 32) => {
   new DataView(out.buffer).setUint32(0, n);
   return out;
 };
-const who: Identity = { device: bytes(1), relay: new Uint8Array(65).fill(7) };
-const otherRelay: Identity = { ...who, relay: new Uint8Array(65).fill(8) };
+const who: Identity = { device: bytes(1), relay: new Uint8Array(32).fill(7) };
+const otherRelay: Identity = { ...who, relay: new Uint8Array(32).fill(8) };
 /** A prompt's `refKey`, bytes above 127 among them. */
 const ref = (n: number) => idKey(bytes(n)) + idKey(bytes(n + 200, 16));
 const channel = "ab".repeat(32);
@@ -65,7 +65,7 @@ const reading = (from: number, to: number): AppPersist["kept"] => {
     ids: idRecords(at.map((n) => bytes(n + 1))).since(0),
     itemsFrom: from,
     items: itemRecords(at.map(item)).since(0),
-    head: { n: to, chain: bytes(to), sig: bytes(to, 64) },
+    head: { n: to, chain: bytes(to), mark: bytes(to) },
     putBack: false,
     fed: [],
   };
@@ -199,11 +199,11 @@ test("a write that cannot be made names the file and the cause, at the start and
 });
 
 test("a stored head that no relay gives is refused, naming the file", async () => {
-  const head = { n: 1, chain: bytes(1), sig: bytes(1, 64) };
+  const head = { n: 1, chain: bytes(1), mark: bytes(1) };
   for (const wrong of [
     { ...head, n: -1 },
     { ...head, chain: bytes(1, 31) },
-    { ...head, sig: bytes(1, 63) },
+    { ...head, mark: bytes(1, 31) },
   ]) {
     const dir = folder();
     const store = Store.open(dir, who);
@@ -221,7 +221,7 @@ test("a stored head that no relay gives is refused, naming the file", async () =
     json.kept.head = {
       n: wrong.n,
       chain: { $hex: Buffer.from(wrong.chain).toString("hex") },
-      sig: { $hex: Buffer.from(wrong.sig).toString("hex") },
+      mark: { $hex: Buffer.from(wrong.mark).toString("hex") },
     };
     writeFileSync(path, JSON.stringify(json));
     assert.throws(() => Store.open(dir, who), /store\.json does not parse/);

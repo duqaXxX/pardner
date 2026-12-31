@@ -1,3 +1,4 @@
+import { createHpke } from "../platform-js/hpke.ts";
 import type { KeyStore } from "../platform-js/key-store.ts";
 import {
   type ComposedPlatform,
@@ -8,6 +9,7 @@ import { keyFileAt } from "./key-file.ts";
 import { nodePrimitives } from "./primitives.ts";
 
 export type { RecoveryPerson };
+export const nodeHpke = createHpke(nodePrimitives); // the relay derives its keys' secrets with it
 /** The platform on Node. */
 export type NodePlatform = ComposedPlatform;
 

@@ -13,16 +13,14 @@ const { parentPort } = process as unknown as {
 };
 
 parentPort.once("message", async ({ data }) => {
-  const { port, pin } = data as { port: number; pin: string };
+  const { port } = data as { port: number };
   const { address } = await lookup("localhost");
   dialRelay({
     host: "localhost",
     port,
-    pin: new Uint8Array(Buffer.from(pin, "hex")),
     opened: (binding) => parentPort.postMessage({ address, bound: binding.length }),
     received: () => {},
     closed: () => parentPort.postMessage({ address, closed: true }),
-    unpinned: () => parentPort.postMessage({ address, unpinned: true }),
     failed: (error) => parentPort.postMessage({ address, failed: error.message }),
   });
 });

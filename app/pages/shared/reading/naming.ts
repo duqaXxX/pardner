@@ -62,7 +62,7 @@ const namesOf = (id: Hex, reading: ReadingState): BotNames => ({
   label: reading.botLabels.get(id),
 });
 
-/** A bot's name without its short id: the chosen one, else the label its pairing string gave. */
+/** A bot's name without its short id: the chosen one, else the name it gave as it was let in. */
 export const namedBot = (id: Hex, reading: ReadingState): string | undefined =>
   chosenName(namesOf(id, reading)) ?? reading.botLabels.get(id);
 
@@ -74,7 +74,7 @@ export const botDescription = (id: Hex, reading: ReadingState, old?: string): st
 export const botName = (id: Hex, reading: ReadingState): string =>
   bareBot(id, namesOf(id, reading));
 
-/** Whether `botName` came down to the pairing label, a claim of the pairing string and not a name the owner or the bot chose. */
+/** Whether `botName` came down to the pairing label, a claim of the bot's own and not a name the owner or the bot chose. */
 export const isLabel = (id: Hex, reading: ReadingState): boolean =>
   onlyLabelled(namesOf(id, reading));
 

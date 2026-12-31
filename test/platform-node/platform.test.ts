@@ -3,14 +3,11 @@ import { generateKeyPairSync, sign as signDer } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createHpke } from "../../src/platform-js/hpke.ts";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
-import { nodePrimitives } from "../../src/platform-node/primitives.ts";
 import type { Result } from "../../src/protocol/result.ts";
 import { pointInForm } from "../support/p256-points.ts";
 
 const platform = createNodePlatform();
-const { deriveKeyPair } = createHpke(nodePrimitives);
 const bytes = (hex: string) => new Uint8Array(Buffer.from(hex, "hex"));
 const text = (s: string) => platform.utf8Encode(s);
 
@@ -56,19 +53,32 @@ test("aes-gcm keeps the 16-byte tag after the ciphertext, and refuses a changed 
   });
 });
 
-test("a signature is 64 bytes, r then s, and verifies under its public key only", () => {
-  const publicKey = value(platform.makeKeyPair("a.sign", "sign"));
+test("a p256-sign signature is 64 bytes, r then s, and verifies under its public key only", () => {
+  const publicKey = value(platform.makeKeyPair("a.sign", "p256-sign"));
   assert.equal(publicKey.length, 65);
   assert.equal(publicKey[0], 4);
   const signature = value(platform.sign("a.sign", text("m")));
   assert.equal(signature.length, 64);
   assert.equal(platform.verify(publicKey, text("m"), signature), true);
   assert.equal(platform.verify(publicKey, text("n"), signature), false);
-  const other = value(platform.makeKeyPair("b.sign", "sign"));
+  const other = value(platform.makeKeyPair("b.sign", "p256-sign"));
   assert.equal(platform.verify(other, text("m"), signature), false);
   assert.equal(platform.verify(publicKey, text("m"), signature.slice(0, 63)), false);
   assert.equal(platform.verify(publicKey.slice(0, 64), text("m"), signature), false);
   assert.equal(platform.verify(new Uint8Array(65), text("m"), signature), false);
+});
+
+test("a sign signature is ML-DSA-65's 3,309 bytes and verifies under its public key only", () => {
+  const publicKey = value(platform.makeKeyPair("a.pq", "sign"));
+  assert.equal(publicKey.length, 1952);
+  const signature = value(platform.sign("a.pq", text("m")));
+  assert.equal(signature.length, 3309);
+  assert.equal(platform.verify(publicKey, text("m"), signature), true);
+  assert.equal(platform.verify(publicKey, text("n"), signature), false);
+  const other = value(platform.makeKeyPair("b.pq", "sign"));
+  assert.equal(platform.verify(other, text("m"), signature), false);
+  assert.equal(platform.verify(publicKey, text("m"), signature.slice(0, -1)), false);
+  assert.equal(platform.verify(publicKey.slice(0, -1), text("m"), signature), false);
 });
 
 test("a DER signature is no signature here, whatever its key", () => {
@@ -97,7 +107,7 @@ test("an hpke seal opens to its plaintext, under its info and aad alone", () => 
   const { enc, sealed } = value(
     platform.hpkeSeal(recipient, text("info"), text("aad"), text("secret")),
   );
-  assert.equal(enc.length, 65);
+  assert.equal(enc.length, 1153);
   const opened = platform.hpkeOpen("d.receive", enc, text("info"), text("aad"), sealed);
   assert.equal(new TextDecoder().decode(value(opened)), "secret");
   for (const [info, aad] of [
@@ -110,8 +120,8 @@ test("an hpke seal opens to its plaintext, under its info and aad alone", () => 
     });
   }
   // Well formed, and not a point of the curve: the check that fails is not told.
-  const offCurve = new Uint8Array(65);
-  offCurve[0] = 4;
+  const offCurve = enc.slice();
+  offCurve.fill(0, -64); // the P-256 point of the hybrid enc, its first byte still 4
   assert.deepEqual(platform.hpkeOpen("d.receive", offCurve, text("info"), text("aad"), sealed), {
     ok: false,
     error: "open-failed",
@@ -157,7 +167,7 @@ test("hkdf takes an info of at most 1,024 bytes and a length of 1 to 8,160", () 
 });
 
 test("a malformed public key or enc is bad-input to the hpke functions", () => {
-  const recipient = value(platform.makeKeyPair("f.receive", "receive"));
+  const recipient = value(platform.makeKeyPair("f.receive", "p256-receive"));
   // The real forms of an on-curve point: only the format check can refuse them.
   const form = (name: "compressed" | "hybrid") => new Uint8Array(pointInForm(name, recipient));
   const [compressed, hybrid] = [form("compressed"), form("hybrid")];
@@ -174,6 +184,24 @@ test("a malformed public key or enc is bad-input to the hpke functions", () => {
       },
     );
   }
+});
+
+test("a hybrid key or enc cut short, or with a point of another form, is bad-input too", () => {
+  const recipient = value(platform.makeKeyPair("f.hybrid", "receive"));
+  const { enc } = value(platform.hpkeSeal(recipient, text("i"), text("a"), text("p")));
+  const bad = { ok: false, error: "bad-input" };
+  const otherForm = (value: Uint8Array) => {
+    const changed = value.slice();
+    changed[changed.length - 65] = 2;
+    return changed;
+  };
+  for (const key of [recipient.slice(0, -1), otherForm(recipient)])
+    assert.deepEqual(platform.hpkeSeal(key, text("i"), text("a"), text("p")), bad);
+  for (const value of [enc.slice(0, -1), otherForm(enc), new Uint8Array(65).fill(4)])
+    assert.deepEqual(
+      platform.hpkeOpen("f.hybrid", value, text("i"), text("a"), new Uint8Array(32)),
+      bad,
+    );
 });
 
 test("a key pair is made for sign or receive alone", () => {
@@ -216,12 +244,11 @@ const person = (secret = new Uint8Array(32).fill(7)) => {
   });
   return { platform: made, seen };
 };
-const [signInfo, receiveInfo] = [text("sign-info"), text("receive-info")];
 const noKey = { ok: false, error: "no-such-key" };
 
-test("createRecovery shows nothing, returns the two keys DeriveKeyPair gives, and holds no key", () => {
+test("createRecovery shows nothing, returns two keys, and holds no key", () => {
   const { platform: p, seen } = person();
-  const keys = value(p.createRecovery("r", signInfo, receiveInfo));
+  const keys = value(p.createRecovery("r"));
   assert.equal(seen.showed, 0);
   assert.equal("forgetRecovery" in p, false);
   assert.deepEqual(p.publicKey("r.sign"), noKey);
@@ -234,7 +261,7 @@ test("showRecovery shows the held secret with its context, then erases the copy;
   const { platform: p, seen } = person();
   const held = new Uint8Array(32).fill(5);
   p.random = () => held;
-  const keys = value(p.createRecovery("r", signInfo, receiveInfo));
+  const keys = value(p.createRecovery("r"));
   assert.deepEqual(p.showRecovery("r", "id and relay"), { ok: true, value: undefined });
   assert.equal(seen.shown?.length, 32);
   assert.equal(seen.context, "id and relay");
@@ -242,9 +269,9 @@ test("showRecovery shows the held secret with its context, then erases the copy;
   assert.ok(held.every((b) => b === 0)); // and the held secret itself
   const again = person(new Uint8Array(32).fill(7));
   again.platform.random = () => new Uint8Array(32).fill(7);
-  assert.deepEqual(value(again.platform.createRecovery("r", signInfo, receiveInfo)), {
-    signing: value(again.platform.enterRecovery("e", signInfo, receiveInfo)).signing,
-    receiving: value(again.platform.enterRecovery("f", signInfo, receiveInfo)).receiving,
+  assert.deepEqual(value(again.platform.createRecovery("r")), {
+    signing: value(again.platform.enterRecovery("e")).signing,
+    receiving: value(again.platform.enterRecovery("f")).receiving,
   });
   assert.notDeepEqual(keys.signing, keys.receiving);
 });
@@ -253,7 +280,7 @@ test("showRecovery without a created secret, or a second time, is bad-input and 
   const { platform: p, seen } = person();
   const refused = { ok: false, error: "bad-input" };
   assert.deepEqual(p.showRecovery("r", "c"), refused);
-  value(p.createRecovery("r", signInfo, receiveInfo));
+  value(p.createRecovery("r"));
   assert.ok(p.showRecovery("r", "c").ok);
   assert.deepEqual(p.showRecovery("r", "c"), refused);
   assert.equal(seen.showed, 1);
@@ -261,32 +288,32 @@ test("showRecovery without a created secret, or a second time, is bad-input and 
 
 test("a secret made and not yet shown holds its name; shown, the name is free", () => {
   const { platform: p } = person();
-  value(p.createRecovery("r", signInfo, receiveInfo));
-  assert.deepEqual(p.createRecovery("r", signInfo, receiveInfo), {
+  value(p.createRecovery("r"));
+  assert.deepEqual(p.createRecovery("r"), {
     ok: false,
     error: "key-exists",
   });
   assert.ok(p.showRecovery("r", "c").ok);
-  assert.ok(p.createRecovery("r", signInfo, receiveInfo).ok);
+  assert.ok(p.createRecovery("r").ok);
 });
 
 test("deleteKey wipes a secret never shown: it cannot be shown and the name is free", () => {
   const { platform: p, seen } = person();
   const held = new Uint8Array(32).fill(5);
   p.random = () => held;
-  value(p.createRecovery("r", signInfo, receiveInfo));
+  value(p.createRecovery("r"));
   assert.ok(held.some((b) => b !== 0));
   assert.ok(p.deleteKey("r").ok);
   assert.ok(held.every((b) => b === 0));
   assert.deepEqual(p.showRecovery("r", "c"), { ok: false, error: "bad-input" });
   assert.equal(seen.showed, 0);
-  assert.ok(p.createRecovery("r", signInfo, receiveInfo).ok);
+  assert.ok(p.createRecovery("r").ok);
 });
 
 test("a person who declines is bad-input and the secret is gone and erased", () => {
   const { platform: p, seen } = person();
   seen.answer = false;
-  value(p.createRecovery("r", signInfo, receiveInfo));
+  value(p.createRecovery("r"));
   assert.deepEqual(p.showRecovery("r", "c"), { ok: false, error: "bad-input" });
   assert.ok(seen.shown?.every((b) => b === 0));
   assert.deepEqual(p.showRecovery("r", "c"), { ok: false, error: "bad-input" });
@@ -298,20 +325,20 @@ test("a person who answers nothing has not confirmed: the answer must be true", 
     show: (() => undefined) as unknown as (s: Uint8Array, c: string) => boolean,
     enter: () => new Uint8Array(32),
   });
-  value(p.createRecovery("r", signInfo, receiveInfo));
+  value(p.createRecovery("r"));
   assert.deepEqual(p.showRecovery("r", "c"), { ok: false, error: "bad-input" });
 });
 
 test("createRecovery refuses a name a key holds as the name itself, and enterRecovery one with an unshown secret", () => {
   const { platform: p, seen } = person();
   value(p.makeKeyPair("k", "sign"));
-  assert.deepEqual(p.createRecovery("k", signInfo, receiveInfo), {
+  assert.deepEqual(p.createRecovery("k"), {
     ok: false,
     error: "key-exists",
   });
   assert.ok(p.publicKey("k").ok); // the key is untouched
-  value(p.createRecovery("r", signInfo, receiveInfo));
-  assert.deepEqual(p.enterRecovery("r", signInfo, receiveInfo), {
+  value(p.createRecovery("r"));
+  assert.deepEqual(p.enterRecovery("r"), {
     ok: false,
     error: "key-exists",
   });
@@ -321,7 +348,7 @@ test("createRecovery refuses a name a key holds as the name itself, and enterRec
 
 test("showRecovery with a context that is not a string is bad-input and keeps the secret", () => {
   const { platform: p, seen } = person();
-  value(p.createRecovery("r", signInfo, receiveInfo));
+  value(p.createRecovery("r"));
   for (const context of [undefined, null, 7, new Uint8Array(1)]) {
     assert.deepEqual(p.showRecovery("r", context as unknown as string), {
       ok: false,
@@ -336,7 +363,7 @@ test("erase wipes a secret never shown", () => {
   const { platform: p, seen } = person();
   const made = new Uint8Array(32).fill(5);
   p.random = () => made;
-  value(p.createRecovery("r", signInfo, receiveInfo));
+  value(p.createRecovery("r"));
   assert.ok(made.some((b) => b !== 0)); // held, not yet erased
   p.erase();
   assert.ok(made.every((b) => b === 0));
@@ -346,14 +373,13 @@ test("erase wipes a secret never shown", () => {
 
 test("enterRecovery holds the two pairs under their names until deleteKey, and they match createRecovery's", () => {
   const first = person();
-  const made = value(first.platform.createRecovery("r", signInfo, receiveInfo));
+  const made = value(first.platform.createRecovery("r"));
   const secret = new Uint8Array(32).fill(7);
   const again = person(secret);
-  const entered = value(again.platform.enterRecovery("r", signInfo, receiveInfo));
-  const expected = deriveKeyPair(again.platform.hkdf(secret, receiveInfo, 32));
-  assert.deepEqual(entered.receiving, new Uint8Array(expected.pk));
+  const entered = value(again.platform.enterRecovery("r"));
+  assert.deepEqual(entered.receiving, again.platform.secretPublicKey(secret.slice()));
   assert.notDeepEqual(entered.signing, made.signing); // another secret: another keys
-  assert.equal(value(again.platform.sign("r.sign", text("m"))).length, 64);
+  assert.equal(value(again.platform.sign("r.sign", text("m"))).length, 3309);
   assert.equal(again.platform.publicKey("r.receive").ok, true);
   again.platform.deleteKey("r.sign");
   again.platform.deleteKey("r.receive");
@@ -364,11 +390,11 @@ test("enterRecovery holds the two pairs under their names until deleteKey, and t
 test("the secret is erased on every path: typed bytes, a shown copy, a refusal, an exception", () => {
   const typed = new Uint8Array(32).fill(7);
   const platformA = createNodePlatform({ show: () => true, enter: () => typed });
-  assert.ok(platformA.enterRecovery("r", signInfo, receiveInfo).ok);
+  assert.ok(platformA.enterRecovery("r").ok);
   assert.ok(typed.every((b) => b === 0));
   const short = new Uint8Array(31).fill(7);
   const platformB = createNodePlatform({ show: () => true, enter: () => short });
-  assert.deepEqual(platformB.enterRecovery("r", signInfo, receiveInfo), {
+  assert.deepEqual(platformB.enterRecovery("r"), {
     ok: false,
     error: "bad-input",
   });
@@ -381,7 +407,7 @@ test("the secret is erased on every path: typed bytes, a shown copy, a refusal, 
     },
     enter: () => new Uint8Array(32),
   });
-  assert.ok(platformC.createRecovery("r", signInfo, receiveInfo).ok);
+  assert.ok(platformC.createRecovery("r").ok);
   assert.throws(() => platformC.showRecovery("r", "c"), /screen closed/);
   assert.ok(shown?.every((b) => b === 0));
   assert.deepEqual(platformC.showRecovery("r", "c"), { ok: false, error: "bad-input" }); // wiped on the exception too
@@ -392,7 +418,7 @@ test("the recovery secret is not left in Node's shared buffer pool", () => {
   const typed = Uint8Array.from({ length: 32 }, (_, i) => 0xa0 ^ i);
   const marker = Buffer.from(typed); // one copy in the pool: this one
   const p = createNodePlatform({ show: () => true, enter: () => typed });
-  assert.ok(p.enterRecovery("r", signInfo, receiveInfo).ok);
+  assert.ok(p.enterRecovery("r").ok);
   const pool = Buffer.from(Buffer.allocUnsafe(1).buffer);
   const count = () => {
     let n = 0;
@@ -412,18 +438,16 @@ const inPool = (marker: Uint8Array) =>
 const recoveryCase = JSON.parse(
   readFileSync(join(import.meta.dirname, "..", "protocol", "vectors", "recovery.json"), "utf8"),
 ).cases[0];
+/** The P-256 private scalar the case's secret derives, written here so that computing it leaves no copy. */
+const SCALAR = "763bf19160df253e9fa6660ff56cff5a848c8ec0ddc0783bc3156b6c956549f6";
 const leaks = () =>
-  ["s", "ikmSign", "ikmReceive", "skSigning", "skReceiving"].filter((f) =>
-    inPool(heapBytes(recoveryCase[f])),
+  [recoveryCase.s, recoveryCase.ikmSign, recoveryCase.ikmReceive, SCALAR].filter((hex) =>
+    inPool(heapBytes(hex)),
   );
 
 test("enterRecovery then deleteKey leaves no secret, HKDF output or private scalar in the buffer pool", () => {
   const p = createNodePlatform({ show: () => true, enter: () => heapBytes(recoveryCase.s) });
-  const infos = [
-    text("blind-relay/1 recovery-signing"),
-    text("blind-relay/1 recovery-receiving"),
-  ].map((b) => new Uint8Array([b.length, ...b]));
-  assert.ok(p.enterRecovery("r", infos[0] as Uint8Array, infos[1] as Uint8Array).ok);
+  assert.ok(p.enterRecovery("r").ok);
   p.sign("r.sign", text("m")); // a use of the held key
   p.deleteKey("r.sign");
   p.deleteKey("r.receive");
@@ -433,11 +457,7 @@ test("enterRecovery then deleteKey leaves no secret, HKDF output or private scal
 test("createRecovery and showRecovery leave no secret, HKDF output or private scalar in the buffer pool", () => {
   const p = createNodePlatform({ show: () => true, enter: () => new Uint8Array(32) });
   p.random = () => heapBytes(recoveryCase.s);
-  const infos = [
-    text("blind-relay/1 recovery-signing"),
-    text("blind-relay/1 recovery-receiving"),
-  ].map((b) => new Uint8Array([b.length, ...b]));
-  assert.ok(p.createRecovery("r", infos[0] as Uint8Array, infos[1] as Uint8Array).ok);
+  assert.ok(p.createRecovery("r").ok);
   assert.ok(p.showRecovery("r", "c").ok);
   assert.deepEqual(leaks(), []);
 });
@@ -445,40 +465,20 @@ test("createRecovery and showRecovery leave no secret, HKDF output or private sc
 test("createRecovery draws its secret from the platform's random, and showRecovery shows that one", () => {
   const { platform: p, seen } = person();
   p.random = (length) => new Uint8Array(length).fill(0x42);
-  assert.ok(p.createRecovery("r", signInfo, receiveInfo).ok);
+  assert.ok(p.createRecovery("r").ok);
   assert.ok(p.showRecovery("r", "c").ok);
   assert.equal(seen.shown?.length, 32);
+  const keys = value(p.createRecovery("q"));
   const expected = createNodePlatform();
-  const keys = value(p.createRecovery("q", signInfo, receiveInfo));
-  const pair = deriveKeyPair(expected.hkdf(new Uint8Array(32).fill(0x42), signInfo, 32));
-  assert.deepEqual(keys.signing, new Uint8Array(pair.pk));
-});
-
-test("an info over the limit throws before the person is shown or asked anything", () => {
-  const { platform: p, seen } = person();
-  const tooLong = new Uint8Array(1025);
-  assert.throws(() => p.createRecovery("r", signInfo, tooLong), RangeError);
-  assert.throws(() => p.enterRecovery("r", tooLong, receiveInfo), RangeError);
-  assert.equal(seen.showed, 0);
-  assert.equal(seen.asked, 1); // enter asks, derives, and throws; the secret it took is erased
-  assert.deepEqual(p.publicKey("r.sign"), noKey);
-});
-
-test("one info for both halves is refused: the scalar would serve ECDSA and HPKE", () => {
-  const { platform: p, seen } = person();
-  const same = { ok: false, error: "bad-input" };
-  assert.deepEqual(p.createRecovery("r", signInfo, signInfo.slice()), same);
-  assert.deepEqual(p.enterRecovery("r", signInfo, signInfo.slice()), same);
-  assert.equal(seen.showed, 0);
-  assert.equal(seen.asked, 0);
+  assert.deepEqual(keys.receiving, expected.secretPublicKey(new Uint8Array(32).fill(0x42)));
 });
 
 test("a name taken before the person is shown or asked stops the call there", () => {
   const { platform: p, seen } = person();
   value(p.makeKeyPair("r.receive", "receive"));
   const taken = { ok: false, error: "key-exists" };
-  assert.deepEqual(p.createRecovery("r", signInfo, receiveInfo), taken);
-  assert.deepEqual(p.enterRecovery("r", signInfo, receiveInfo), taken);
+  assert.deepEqual(p.createRecovery("r"), taken);
+  assert.deepEqual(p.enterRecovery("r"), taken);
   assert.equal(seen.showed + seen.asked, 0);
 });
 
@@ -491,7 +491,7 @@ test("a name taken while the person types holds neither key", () => {
       return new Uint8Array(32).fill(7);
     },
   });
-  assert.deepEqual(holder.p.enterRecovery("r", signInfo, receiveInfo), {
+  assert.deepEqual(holder.p.enterRecovery("r"), {
     ok: false,
     error: "key-exists",
   });
@@ -501,7 +501,7 @@ test("a name taken while the person types holds neither key", () => {
 test("a recovery with no person is bad-input, for the creation and the showing", () => {
   const bare = createNodePlatform();
   const refused = { ok: false, error: "bad-input" };
-  assert.deepEqual(bare.createRecovery("r", signInfo, receiveInfo), refused);
+  assert.deepEqual(bare.createRecovery("r"), refused);
   assert.deepEqual(bare.showRecovery("r", "c"), refused);
 });
 
@@ -515,11 +515,11 @@ test("an imported key is for sign or receive alone", () => {
 test("every maker refuses a name a held secret takes, and deleteKey of a name never made is ok", () => {
   const { platform: p } = person();
   const exists = { ok: false, error: "key-exists" };
-  assert.ok(p.createRecovery("r", signInfo, receiveInfo).ok);
+  assert.ok(p.createRecovery("r").ok);
   assert.deepEqual(p.makeKeyPair("r", "sign"), exists);
   assert.deepEqual(p.importKey("r", "sign", new Uint8Array(32).fill(1)), exists);
-  assert.ok(p.createRecovery("x.sign", signInfo, receiveInfo).ok);
-  assert.deepEqual(p.enterRecovery("x", signInfo, receiveInfo), exists);
+  assert.ok(p.createRecovery("x.sign").ok);
+  assert.deepEqual(p.enterRecovery("x"), exists);
   assert.deepEqual(p.deleteKey("never-made"), { ok: true, value: undefined });
   assert.ok(p.deleteKey("r").ok);
   assert.ok(p.makeKeyPair("r", "sign").ok); // the secret is gone, the name is free

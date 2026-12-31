@@ -345,7 +345,7 @@ function one(seed: number, run: number, refuse: boolean, result: Result): void {
       connected = true;
     } else if (w.locked && x.link.loaded && what < 0.02) {
       log.push("the key arrives");
-      w.unlock();
+      x.unlock(now);
       x.drop(now);
       now += 600_000;
       given = w.s.wire.items.length;

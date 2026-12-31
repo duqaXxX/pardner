@@ -1,6 +1,6 @@
 /**
  * The bot's pushes to its owner's phones (push design 3 to 5): what a request that waits and a work that ended say, composed by the
- * composer the Mac's page uses, sealed and signed for each phone and handed to the relay with `ring`. What it needs it reads from the
+ * composer the Mac's page uses, encrypted under each phone's note key and handed to the relay with `ring`. What it needs it reads from the
  * sequence, in memory alone: each phone's registration and the shared toggles (kinds 16 and 17 of the person's space, kept until their
  * key arrives) and what heads each thread (the title the bot gave it, the first line of what opened it). As the app, it takes
  * nothing from a device removed before the message's place.
@@ -33,14 +33,13 @@ import {
   type PushRegistration,
   sealPush,
 } from "../../protocol/push.ts";
-import { activeAt, type Out, type Reading } from "../../protocol/reading.ts";
+import type { Out, Reading } from "../../protocol/reading.ts";
 import { openingLine } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import type { ThreadRef } from "../seam.ts";
 import { fromHex, idOf, referenceOf, toHex } from "./hex.ts";
 import { openByHeader } from "./order.ts";
 import type { Outbox } from "./outbox.ts";
-import { SIGN } from "./pairing.ts";
 
 /** How long Apple holds a push for a phone it does not reach (push design 5). */
 const EXPIRY_MS = 24 * 60 * 60 * 1000;
@@ -142,12 +141,9 @@ export class Pushes {
     }));
   }
 
-  #read({ message, place, position }: Extract<Out, { do: "message" }>): void {
+  #read({ message, position }: Extract<Out, { do: "message" }>): void {
     const h = message.header;
-    const { platform, self } = this.#o;
-    // The app's rule (`Reading`'s `active`), held here: the bot's connection reads a removed device's messages too, for its
-    // prompts. What a device wrote while it was active keeps its place, which a later arrangement builds over.
-    if (!activeAt(platform, place.log, place.length).has(idKey(h.sender))) return;
+    const { self } = this.#o;
     // Its app ran, so it asked iOS for its token: a dead one is tried again.
     this.#dead.delete(idKey(h.sender));
     if (h.kind === KIND_DEVICE_NAME || h.kind === KIND_ARRANGEMENT) {
@@ -239,12 +235,12 @@ export class Pushes {
     const { platform, reading } = this.#o;
     const space = reading.space();
     if (!space) return [];
-    // A history seal may have brought a key since.
+    // A key may have come since.
     this.#unopened = this.#unopened.filter((u) => !this.#take(u.message, u.position));
     if (!this.#names.rings(space, what)) return [];
     const byToken = new Map<string, { phone: Bytes; to: PushRegistration; at: number }>();
     for (const d of activeDevices(platform, reading.devices).values()) {
-      const phone = deviceId(platform, d.signing, d.receiving);
+      const phone = deviceId(platform, d);
       const to = this.#names.push(space, phone);
       if (!to) continue;
       const at = this.#names.pushedAt(space, phone) as number;
@@ -287,7 +283,7 @@ export class Pushes {
     draft: PushNote,
     collapse: Bytes,
   ): Promise<void> {
-    const { platform, self, ring, log } = this.#o;
+    const { platform, self, ring } = this.#o;
     // Asked again only when nothing was sent, and judged again then: the rest may bring a removal, a toggle or an answer.
     while (await this.#rest()) {
       const { request } = draft;
@@ -300,13 +296,7 @@ export class Pushes {
       }
       const to = this.#targets(what).find((t) => bytesEqual(t.phone, phone))?.to;
       if (!to) return;
-      const sealed = sealPush(
-        platform,
-        { id: self, sign: SIGN },
-        { id: phone, key: to.key },
-        draft,
-      );
-      if (!sealed.ok) return log(`relay: a push could not be sealed (${sealed.error})`);
+      const envelope = sealPush(platform, self, { id: phone, key: to.key }, draft);
       const { token, environment, topic } = to;
       const code = await ring({
         token,
@@ -314,7 +304,7 @@ export class Pushes {
         topic,
         collapse,
         expiry: Math.floor(platform.now()) + EXPIRY_MS,
-        envelope: sealed.value,
+        envelope,
       });
       if (code !== "busy") return this.#answered(code, phone, to);
     }

@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
 import {
   buildDeletion,
@@ -23,14 +22,8 @@ import {
   ownDevices,
   type Tombstone,
 } from "../../src/protocol/deletion.ts";
-import {
-  checkDeviceEntry,
-  type DeviceEntry,
-  type DeviceKeys,
-  encodeDeviceEntry,
-  type LoggedEntry,
-} from "../../src/protocol/device-log.ts";
-import { deviceId, signedId } from "../../src/protocol/ids.ts";
+import { checkDeviceEntry } from "../../src/protocol/device-log.ts";
+import { signedId } from "../../src/protocol/ids.ts";
 import {
   checkMemberEntry,
   encodeMemberEntry,
@@ -42,61 +35,35 @@ import { answerName, cutName } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { headerDigest } from "../../src/protocol/reading.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
-import { makeProof } from "./proof.ts";
+import { platform } from "../relay/support.ts";
+import * as made from "../relay/world.ts";
+import { genesisLog, type Keyed, keyed } from "../relay/world.ts";
 
-const platform = createNodePlatform();
 const fill = (n: number, length = 32): Bytes => new Uint8Array(length).fill(n);
-let counter = 0;
-
-/** A key pair the platform holds, and its id as a device. */
-function device() {
-  const n = counter++;
-  const signing = platform.makeKeyPair(`deletion.${n}.s`, "sign");
-  const receiving = platform.makeKeyPair(`deletion.${n}.r`, "receive");
-  assert.ok(signing.ok && receiving.ok);
-  const keys = { signing: signing.value, receiving: receiving.value };
-  return { name: `deletion.${n}.s`, keys, id: deviceId(platform, keys.signing, keys.receiving) };
-}
-
-function extend(devices: LoggedEntry[], by: { name: string }, entry: DeviceEntry) {
-  const bytes = encodeDeviceEntry(entry);
-  const signature = platform.sign(by.name, bytes);
-  assert.ok(signature.ok);
-  const verdict = checkDeviceEntry(platform, devices, bytes, signature.value);
-  assert.ok(verdict.ok);
-  devices.push(verdict.value);
-}
 
 /** A person with one device and its log; `add` and `remove` change the log as the person would. */
 function person() {
-  const first = device();
-  const recovery = device();
-  const devices: LoggedEntry[] = [];
-  extend(devices, first, {
-    seq: 0,
-    kind: "genesis",
-    device: { kind: "app", ...first.keys },
-    recovery: recovery.keys,
-    signer: first.id,
-  });
-  const who = { ...first, devices, person: (devices[0] as LoggedEntry).id };
-  const head = () => ({ person: who.person, seq: devices.length, prev: devices.at(-1)?.id });
+  const p = made.person();
+  const devices = genesisLog(p);
+  const extend = (entry: { signed: Bytes; sig: Bytes }) => {
+    const verdict = checkDeviceEntry(platform, devices, entry.signed, entry.sig);
+    assert.ok(verdict.ok);
+    devices.push(verdict.value);
+  };
+  const added = new Map<string, Keyed>();
   return {
-    ...who,
+    name: p.first.sign,
+    id: p.first.id,
+    devices,
+    person: p.id,
     add(kind: "app" | "bot" = "app") {
-      const other = device();
-      const named: DeviceKeys = { kind, ...other.keys };
-      extend(devices, first, {
-        ...head(),
-        kind: "add",
-        device: named,
-        proof: makeProof(platform, other.name, who.person, named),
-        signer: first.id,
-      });
-      return other;
+      const other = keyed(kind);
+      extend(p.add(devices, other));
+      added.set(toHex(other.id), other);
+      return { name: other.sign, id: other.id };
     },
     remove(id: Bytes) {
-      extend(devices, first, { ...head(), kind: "remove", device: id, signer: first.id });
+      extend(p.remove(devices, added.get(toHex(id)) as Keyed));
     },
   };
 }

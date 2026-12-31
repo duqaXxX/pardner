@@ -258,6 +258,6 @@ test("the empty window says what to do next, and nothing while either line could
   );
   assert.equal(
     hint(true, false, false),
-    "Add your bot first: in Bots, Add a bot takes the pairing string pardner setup printed on the bot's machine.",
+    "Add your bot first: in Bots, Add a bot gives the text pardner setup asks for on the bot's machine.",
   );
 });

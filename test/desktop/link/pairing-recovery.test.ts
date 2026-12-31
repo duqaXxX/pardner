@@ -42,7 +42,7 @@ const reset = (more: object = {}) => ({
   ...more,
 });
 const recovering = (more: object = {}) =>
-  stored("recovering", { proof: fill(3, 64), recovery: { made: [], reset: reset(more) } });
+  stored("recovering", { proof: fill(3, 3309), recovery: { made: [], reset: reset(more) } });
 const atEntry = (r: Rig) => {
   const at = r.phase();
   return at.is === "recovering" && at.step.is === "type-key";
@@ -107,9 +107,9 @@ for (const keepOthers of [true, false]) {
     await answerKey(r, ` ${START.text.toLowerCase()} `);
     await r.wait((p) => p.is === "recovering" && p.step.is === "sending");
     assert.deepEqual(r.link().options.recover, {
-      key: { id: START.id, sign: "recovery.entered.sign" },
+      key: { id: START.id, sign: "recovery.entered.sign", receiving: "recovery.entered.receive" },
       reset: {
-        proof: fill(3, 64),
+        proof: fill(3, 3309),
         trusted: keepOthers ? [fill(1), fill(2)] : [],
         replacement,
       },
@@ -158,7 +158,11 @@ function resetOn(
       keys: fresh.device,
       sign: fresh.sign,
       patience: 10 ** 9,
-      key: { id: s.alice.recovery.recoveryId, sign: s.alice.recovery.sign },
+      key: {
+        id: s.alice.recovery.recoveryId,
+        sign: s.alice.recovery.sign,
+        receiving: receivingOf(s.alice.recovery),
+      },
       reset: { proof: proof.value, trusted: [s.bot.id] },
       ...(floor && { floor }),
     },

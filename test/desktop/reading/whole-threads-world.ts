@@ -16,8 +16,6 @@ import {
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { recipientsOf } from "../../../src/protocol/device-log.ts";
-import { sealEpochKey } from "../../../src/protocol/epochs.ts";
 import { type FieldValue, fieldDraft } from "../../../src/protocol/fields.ts";
 import { decodeFrame, type Frame } from "../../../src/protocol/frames.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";
@@ -31,9 +29,9 @@ import {
 } from "../../../src/protocol/messages.ts";
 import type { Bytes, Platform } from "../../../src/protocol/platform.ts";
 import { rig } from "../../protocol/app-link-rig.ts";
-import { addChannel, historySeal, scene } from "../../protocol/reading-world.ts";
+import { addChannel, lateEpoch, scene } from "../../protocol/reading-world.ts";
 import { platform } from "../../relay/support.ts";
-import { fill, type Keyed, signedBy, signedDeletion } from "../../relay/world.ts";
+import { fill, type Keyed, sentBy, signedDeletion } from "../../relay/world.ts";
 
 /** A message put on the wire: its reference and its position. */
 export type Put = Reference & { position: number };
@@ -64,7 +62,8 @@ export function world() {
     { id: other.id, epochs: other.epochs, epoch: other.epoch() },
   ];
   let counter = 0;
-  let locked: { epoch: Bytes; key: Bytes } | undefined;
+  let locked = false;
+  let recovered = false; // the recovery key was given: a later reading holds it too
   const erased = new Set<string>();
   const rows: { own: string; names: string[] }[] = [];
   /** As the relay: what names an erased message is erased with it. */
@@ -114,7 +113,7 @@ export function world() {
     };
     const position = s.wire.put(
       4,
-      signedBy(
+      sentBy(
         by,
         sealMessage(platform, channel.epoch.key, header, {
           files: [],
@@ -170,35 +169,27 @@ export function world() {
       erased.add(idOf(target));
       closeErased();
     },
-    /** From now on channel 0 writes in an epoch whose key this app is sealed wrongly: it holds no key until `unlock`. */
+    /**
+     * From now on both channels write in epochs of a generation whose secret this app is sealed wrongly: it holds no key of
+     * theirs until `unlock`. Both, since the new generation closes every earlier epoch (keys design 5).
+     */
     lock() {
-      const wrong = platform.random(32);
-      const channel = channels[0] as (typeof channels)[number];
-      const seals = recipientsOf(platform, s.log).map((r) => {
-        const sealed = sealEpochKey(
-          platform,
-          channel.id,
-          s.epochs.at(-1)?.id,
-          r.id,
-          r.receiving,
-          wrong,
-        );
-        assert.ok(sealed.ok);
-        return sealed.value;
-      });
-      const epoch = s.epoch({ seals });
-      channel.epoch = { id: epoch.id, key: epoch.key };
-      locked = { epoch: epoch.id, key: epoch.key };
+      const { epoch } = lateEpoch(s);
+      const [locks, follows] = channels as [(typeof channels)[number], (typeof channels)[number]];
+      locks.epoch = { id: epoch.id, key: epoch.key };
+      follows.epoch = other.epoch();
+      locked = true;
     },
-    /** The bot gives the app the locked epoch's key: the next read carries the seal. */
-    unlock() {
-      const held = s.epochs.find((e) => locked && toHex(e.id) === toHex(locked.epoch));
-      if (!held || !locked) return;
-      s.wire.seals = [historySeal(held, bot, app, locked.key)];
-      locked = undefined;
+    /** The owner gave the app the recovery key, which opens what `lock` locked: `Screens.unlock` hands it to the link. */
+    unlocked() {
+      locked = false;
+      recovered = true;
     },
     get locked() {
-      return locked !== undefined;
+      return locked;
+    },
+    get recovered() {
+      return recovered;
     },
   };
 }
@@ -268,6 +259,10 @@ export function appScreens(w: World, over: { heard?: (s: Screens, fx: AppEffect[
       return fx;
     },
     connect: (now = 0, from = 0) => x.take(r.connect(now, from)),
+    unlock(now = 1) {
+      w.unlocked();
+      return x.take(r.holdRecovery(now));
+    },
     drop(now: number) {
       x.owed = [];
       return x.take(r.drop(now));
@@ -344,7 +339,9 @@ export function wholeOf(w: World, upTo = w.s.wire.items.length, on?: Platform) {
   const wire = Object.assign(Object.create(Object.getPrototypeOf(w.s.wire)), w.s.wire, {
     items: w.s.wire.items.slice(0, upTo),
   });
-  const fx = rig({ ...w.s, wire }, {}, w.app, on).connect(0, 0);
+  const r = rig({ ...w.s, wire }, {}, w.app, on);
+  if (w.recovered) r.holdRecovery(0);
+  const fx = r.connect(0, 0);
   const views = viewsOf(fx);
   const positions = new Map<number, string>();
   for (const v of views)
@@ -380,7 +377,7 @@ function verifyingOnce(): Platform {
 }
 
 /**
- * `wholeOf` of a wire that only grows, read again when its prefix or the seals moved: `upTo` never goes back from one call to the next.
+ * `wholeOf` of a wire that only grows, read again when its prefix or the keys held moved: `upTo` never goes back from one call to the next.
  * `holds` says whether it has the message at `position`. It asks no new reading for one the last reading lacked that no longer prefix can
  * bring: one a deletion read covers, as the deletion stays on the wire, and one the message check refuses, which goes by the signed bytes
  * and the logs alone. Any other absent message may still come, with the root or the key it waits for, so it is read again.
@@ -392,7 +389,7 @@ export function wholeReadings(w: World) {
   const known = new Map<number, { name: string; refused: boolean }>();
   const on = verifyingOnce();
   const read = (upTo: number) => {
-    const at = `${upTo} ${w.s.wire.seals.length}`;
+    const at = `${upTo} ${w.recovered}`;
     if (at !== lastAt) [last, lastAt, lastUpTo] = [wholeOf(w, upTo, on), at, upTo];
     return last as ReturnType<typeof wholeOf>;
   };

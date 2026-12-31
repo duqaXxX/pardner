@@ -49,23 +49,18 @@ export const STOPPED_ADVICE =
 
 const NOT_READY = { refused: "notReady" } as const;
 const ENDED = { is: "ended" } as const;
-/** For a request none of whose answers can say that no link read it: it is refused, and its page says it failed. */
-export const REFUSED = Symbol("refused");
 
 /** The answer to each request while no link can give one. */
-export const DOWN: { readonly [C in LinkChannel]: Results[C] | typeof REFUSED } = {
-  "pairing:set-up": NOT_READY,
-  "pairing:retype-secret": NOT_READY,
+export const DOWN: { readonly [C in LinkChannel]: Results[C] } = {
   "pairing:cancel": {
     is: "failed",
     why: "Pardner could not cancel: its link is not running. Retry, or quit Pardner and open it again.",
   },
   "pairing:pair-again": false,
   "pairing:retry": false,
-  "pairing:join": NOT_READY,
+  "pairing:enter": NOT_READY,
+  "pairing:confirm-entry": undefined,
   "pairing:recover": NOT_READY,
-  // `null` would say that the text is no join code.
-  "pairing:read-code": REFUSED,
   "pairing:answer-devices": false,
   "pairing:answer-new-key": NOT_READY,
   "pairing:another-key": undefined,
@@ -77,8 +72,9 @@ export const DOWN: { readonly [C in LinkChannel]: Results[C] | typeof REFUSED } 
   "pairing:sheet-answer": undefined,
   "pairing:key-answer": undefined,
   "pairing:recovery-key": null,
-  "devices:inspect": { is: "refused", refusal: { is: "not-ready" } },
-  "devices:confirm-add": { refused: { is: "not-ready" } },
+  "devices:entry-open": { refused: { is: "not-ready" } },
+  "devices:entry-add": { refused: { is: "not-ready" } },
+  "devices:entry-leave": undefined,
   "devices:confirm-removal": { refused: "not-ready" },
   "devices:handoff": null,
   "push:register": undefined,
@@ -153,14 +149,8 @@ export function createLinkClient(deps: {
   // A process ended or was forked by a retry, and no phase other than `starting` has been told.
   let returning = false;
 
-  function down(channel: LinkChannel): unknown {
-    const answer = DOWN[channel];
-    if (answer !== REFUSED) return answer;
-    return Promise.reject(new Refusal(channel, "the link is not running"));
-  }
-
   function answerDown(): void {
-    for (const { channel, resolve } of pending.values()) resolve(down(channel));
+    for (const { channel, resolve } of pending.values()) resolve(DOWN[channel]);
     pending.clear();
   }
 
@@ -255,9 +245,9 @@ export function createLinkClient(deps: {
   }
 
   function call(channel: LinkChannel, from: Sender, argument: unknown): unknown {
-    if (stopping) return down(channel);
+    if (stopping) return DOWN[channel];
     const link = child;
-    if (!link) return channel === "pairing:retry" ? retry() : down(channel);
+    if (!link) return channel === "pairing:retry" ? retry() : DOWN[channel];
     const id = ++calls;
     return new Promise((resolve, reject) => {
       pending.set(id, { channel, resolve, reject });

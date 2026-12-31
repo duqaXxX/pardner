@@ -8,12 +8,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { decodePairingString } from "../../../src/protocol/pairing-string.ts";
 import { botOn, incarnation, rig } from "../../chat/relay/relay-rig.ts";
 import { platform } from "../../relay/support.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
 import { waitFor } from "../window/wait.ts";
 import { type Notices, openApp } from "./app-driver.ts";
+import { letIn } from "./let-in.ts";
 import { type Heard, light, phase, reading } from "./page-side.ts";
 
 const skip = enclaveAddon() === undefined && NO_ENCLAVE;
@@ -32,23 +32,7 @@ test("a bot's permission request is notified, and a press on it opens the card w
   const app = openApp(t);
   await app.until("the unpaired screen", phase("unpaired"));
   await app.launched();
-  await app.call("join", {
-    address: `localhost:${r.port}`,
-    relayKey: toHex(r.relayKey),
-    person: toHex(r.alice.id),
-    name: "Mac mini",
-  });
-  const asked = await app.until(
-    "the wait for the other device",
-    (h) => phase("joining")(h) && h.value.waiting === true,
-  );
-  const joiner = decodePairingString(
-    platform,
-    ((app.heard[asked] as Heard).value as { pairingString: string }).pairingString,
-  );
-  assert.ok(joiner.ok);
-  await r.entry({ kind: "add", device: joiner.value.device, proof: joiner.value.proof });
-  await app.until("paired", phase("paired"), asked, 60_000);
+  await letIn(r, app);
   await app.until("the connected light", light("connected"));
   await app.until("the start of the history read", reading("loaded"));
 

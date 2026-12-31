@@ -123,7 +123,7 @@ test("invariant 1: a prompt with a start from a device the owner's log does not 
   const [genesis, added] = r.bot.place.log as [LoggedEntry, LoggedEntry];
   const removal = {
     id: fill(77),
-    entry: { kind: "remove", device: r.app.id },
+    entry: { ...genesis.entry, kind: "remove", device: r.app.id },
   } as unknown as LoggedEntry;
   r.prompt({ text: "plan", start: PLAN });
   await r.feed({ ...r.bot.place, log: [genesis, added, removal], length: 3 });

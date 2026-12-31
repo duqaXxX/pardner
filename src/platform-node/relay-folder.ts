@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-/** Whether `dir` holds a relay: `key.pem` is what `init` writes, and a folder without it is none. */
+/** The file of a relay's folder with the 32 bytes its keys are derived from. */
+export const KEY_FILE = "key";
+/** Whether `dir` holds a relay: `init` writes `KEY_FILE`, and a folder without it is none. */
 export function holdsRelay(dir: string): boolean {
-  return existsSync(join(dir, "key.pem"));
+  return existsSync(join(dir, KEY_FILE));
 }

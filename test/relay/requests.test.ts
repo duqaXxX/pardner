@@ -8,15 +8,13 @@ import assert from "node:assert/strict";
 import { appendFileSync, copyFileSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { decodeHistorySeal, encodeHistorySeal } from "../../src/protocol/epochs.ts";
 import { encodeFrame, type Frame } from "../../src/protocol/frames.ts";
-import { checkHead } from "../../src/protocol/proofs.ts";
 import { FrameReader, PartialBytes } from "../../src/relay/frames-in.ts";
+import { Outbox } from "../../src/relay/outbox.ts";
 import { makeProof } from "../protocol/proof.ts";
-import { heapUsed } from "../support/heap.ts";
 import { type Device, hold, relayOver, results, settle } from "./session.ts";
 import { entries, platform } from "./support.ts";
-import { addBody, channelled, fill, type Keyed, keyed, message, signedBy } from "./world.ts";
+import { addBody, channelled, fill, type Keyed, keyed, message } from "./world.ts";
 
 const DEVICE = 1;
 const MESSAGE = 4;
@@ -49,35 +47,10 @@ type World = Awaited<ReturnType<typeof world>>;
 
 const items = (d: Device) =>
   d.sent.filter((f): f is Extract<Frame, { type: "item" }> => f.type === "item");
-/** A `give seal` frame of `seal`, as the device sends it. */
-const give = (d: Device, request: number, seal: Signed, over = {}) => {
-  const decoded = decodeHistorySeal(seal.signed);
-  assert.ok(decoded.ok);
-  return d.frame({
-    type: "give-seal",
-    request,
-    seal: { ...decoded.value, ...over },
-    sig: seal.sig,
-  });
-};
 const read = async (d: Device, from = 0) => {
   d.frame({ type: "read", from });
   await settle();
 };
-
-/** A history seal of alice's first device for `recipient`. */
-const sealFor = (w: World, recipient: Keyed) =>
-  signedBy(
-    w.alice.first,
-    encodeHistorySeal({
-      channel: w.channel,
-      epoch: w.epoch.id,
-      recipient: recipient.id,
-      enc: recipient.keys.receiving,
-      sealed: fill(7, 48),
-      maker: w.alice.first.id,
-    }),
-  );
 
 test("6.2 submit: the answer carries the request id and waits for the item's round (3.6)", async () => {
   const w = await world();
@@ -141,18 +114,16 @@ test("6.2 submit: a message the relay holds is accepted again, and a second use 
   assert.equal(await w.code(w.me, MESSAGE, first), 0, "accepted after its epoch closed");
 });
 
-test("6.2 read: position, seals, every item up to durable, then the head the relay signed (6.2, 3.6)", async () => {
+test("6.2 read: position, every item up to durable, then the head the relay marked (6.2, 3.6)", async () => {
   const w = await world();
   const second = keyed();
   assert.equal(await w.code(w.me, MESSAGE, w.text(1)), 0);
   w.join(second);
-  const seal = sealFor(w, second);
-  give(w.me, 90, seal);
   await settle();
   const reader = await w.connect().prove(w.alice.first, w.alice);
   await read(reader, 2);
   const n = w.journal.placed.length;
-  assert.deepEqual(reader.types(1), ["position", "seals", ...Array(n - 2).fill("item"), "head"]);
+  assert.deepEqual(reader.types(1), ["position", ...Array(n - 2).fill("item"), "head"]);
   assert.deepEqual(reader.sent[1], { type: "position", from: 2, incarnation: fill(7, 16) });
   assert.deepEqual(
     items(reader).map((f) => f.position),
@@ -160,9 +131,7 @@ test("6.2 read: position, seals, every item up to durable, then the head the rel
   );
   const head = reader.sent.at(-1) as Extract<Frame, { type: "head" }>;
   assert.equal(head.n, n);
-  assert.ok(
-    checkHead(platform, w.publicKey, { relay: w.relay, n: head.n, chain: head.chain }, head.sig),
-  );
+  assert.ok(w.keys.marked({ relay: w.relay, n: head.n, chain: head.chain }, head.mark));
 });
 
 test("6.2 read: it gives only what a completed round covers, and waits for the round of what it was judged on (3.6)", async () => {
@@ -206,67 +175,6 @@ test("6.3 follow: a read stays open and each later round pushes the items it put
   assert.deepEqual(watcher.types(seen), ["item", "head"]);
   const pushed = watcher.sent[seen] as Extract<Frame, { type: "item" }>;
   assert.equal(pushed.position, w.journal.placed.length - 1);
-});
-
-test("6.3 follow: a seal added since the last push goes before the items of the round (6.3, PD 6.7)", async () => {
-  const w = await world();
-  const second = keyed();
-  w.join(second);
-  await w.flush();
-  const watcher = await w.connect().prove(w.alice.first, w.alice);
-  await read(watcher);
-  const seen = watcher.sent.length;
-  const seal = sealFor(w, second);
-  const release = hold(w);
-  give(w.me, 91, seal);
-  w.submit(w.me, DEVICE, w.alice.entry(w.log(), addBody(w.alice, keyed())));
-  await release();
-  assert.deepEqual(watcher.types(seen), ["seals", "item", "head"]);
-});
-
-/** A world with one seal of alice's on disk, and that seal as the relay keeps it. */
-async function sealed() {
-  const w = await world();
-  const second = keyed();
-  w.join(second);
-  await w.flush();
-  give(w.me, 91, sealFor(w, second));
-  await settle();
-  const [record] = w.seals.list(w.a);
-  assert.ok(record, "the seal is on disk");
-  return { ...w, record };
-}
-
-test("6.2 read: what a follower that waits for its socket holds does not grow with the number of seals (issue #723)", async (t) => {
-  const w = await sealed();
-  // The same record many times: each is decoded into arrays of its own, as many different ones are.
-  const many = Array.from({ length: 20_000 }, () => w.record);
-  t.mock.method(w.seals, "since", (_conn: unknown, from: number) => many.slice(from));
-  const watcher = await w.connect().prove(w.alice.first, w.alice);
-  watcher.blockAfter(2); // the first frame of seals fills the socket
-  const before = heapUsed();
-  await read(watcher);
-  const grown = (heapUsed() - before) / 1e6;
-  assert.deepEqual(watcher.types(-2), ["position", "seals"], "precondition: held at its seals");
-  // One frame of 256 decoded seals and the list of records take about 1 MB, all of them decoded about 30.
-  assert.ok(grown < 4, `a held follower grew the heap by ${grown.toFixed(1)} MB`);
-});
-
-test("6.2 read: seals past one frame are given in frames of 256, each once and in order", async (t) => {
-  const w = await sealed();
-  const many = Array.from({ length: 600 }, (_, i) => ({ ...w.record, sig: fill(i % 251, 64) }));
-  t.mock.method(w.seals, "since", (_conn: unknown, from: number) => many.slice(from));
-  const watcher = await w.connect().prove(w.alice.first, w.alice);
-  await read(watcher);
-  const given = watcher.sent.flatMap((f) => (f.type === "seals" ? [f.items] : []));
-  assert.deepEqual(
-    given.map((g) => g.length),
-    [256, 256, 88],
-  );
-  assert.deepEqual(
-    given.flat().map((g) => g.sig),
-    many.map((m) => m.sig),
-  );
 });
 
 test("6.3 follow: a new read replaces the follow, and nothing is pushed twice", async () => {
@@ -347,23 +255,6 @@ test("4.5 answers: past 64 waiting for their round a connection is paused, and r
   assert.equal(w.me.calls.resume, 1);
 });
 
-test("6.2 give seal: kept and answered after its round; a seal of another maker is refused (6.2)", async () => {
-  const w = await world();
-  const second = keyed();
-  w.join(second);
-  await w.flush();
-  const seal = sealFor(w, second);
-  const release = hold(w);
-  give(w.me, 5, seal);
-  await settle();
-  assert.deepEqual(results(w.me), []);
-  await release();
-  assert.deepEqual(results(w.me), [{ type: "result", request: 5, code: 0 }]);
-  give(w.me, 6, sealFor(w, second), { maker: second.id });
-  await settle();
-  assert.equal(results(w.me).at(-1)?.code, 1);
-});
-
 test("6.5 failing closed with requests: answers queued behind a round, a follow and a read in slices stop at the decision, and the round that follows sends nothing of them (6.5)", async () => {
   const w = await world();
   const watcher = await w.connect().prove(w.alice.first, w.alice);
@@ -374,9 +265,9 @@ test("6.5 failing closed with requests: answers queued behind a round, a follow 
   const id = w.submit(other, MESSAGE, w.text(1));
   await settle();
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length + 3, fill(4));
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  const { head, mark } = w.headOf(w.journal.placed.length + 3, fill(4));
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   await release();
   await settle();
   assert.deepEqual(watcher.sent.slice(seen[0]), [{ type: "refused", reason: 6 }], "no item pushed");
@@ -535,16 +426,16 @@ test("6.7 a submit whose got frame would pass 1 MiB is answered 8 and placed now
   const w = await world();
   const placed = w.journal.placed.length;
   const sized = (signed: number) => ({ signed: new Uint8Array(signed), sig: new Uint8Array(64) });
-  // The item frame is the submit frame and 4 bytes more, the got frame 8: 82 bytes around the signed bytes, against 74.
-  assert.equal(await w.code(w.me, MESSAGE, sized(1_048_576 - 77)), 8);
-  assert.equal(
-    await w.code(w.me, MESSAGE, sized(1_048_576 - 78)),
-    8,
-    "an item fits, its got does not",
-  );
+  // The item frame is the submit frame and 4 bytes more, the got frame 8: 86 bytes around the signed bytes, against 78.
   assert.equal(await w.code(w.me, MESSAGE, sized(1_048_576 - 81)), 8);
   assert.equal(
     await w.code(w.me, MESSAGE, sized(1_048_576 - 82)),
+    8,
+    "an item fits, its got does not",
+  );
+  assert.equal(await w.code(w.me, MESSAGE, sized(1_048_576 - 85)), 8);
+  assert.equal(
+    await w.code(w.me, MESSAGE, sized(1_048_576 - 86)),
     1,
     "a got at the limit is evaluated",
   );
@@ -569,10 +460,10 @@ test("3.7 rule 11: an answer released by a round is not sent when the journal ch
 test("3.7 rule 11: upload done is checked against the directory too (M2)", async () => {
   const w = await world();
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length, entries(w.journal).at(-1)?.chain);
-  uploader.upload(keyed(), head, sig);
+  const { head, mark } = w.headOf(w.journal.placed.length, entries(w.journal).at(-1)?.chain);
+  uploader.upload(keyed(), head, mark);
   appendFileSync(join(w.dir, "journal"), "a copy put by hand");
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   await settle();
   assert.deepEqual(uploader.sent, []);
   assert.deepEqual(w.s.stops, [75]);
@@ -797,7 +688,7 @@ test("3.7 rule 11: a round that releases no answer finds a directory renamed awa
   assert.deepEqual(w.s.stops, [75]);
 });
 
-test("6.3 follow: a read that replaces a follow held at its position or its seals leaves nothing of the old run to send (F5)", async () => {
+test("6.3 follow: a read that replaces a follow held at its position or an item leaves nothing of the old run to send (F5)", async () => {
   for (const held of [1, 2]) {
     const w = await world();
     const reader = await w.connect().prove(w.alice.first, w.alice);
@@ -824,10 +715,10 @@ test("6.3 follow: a read gives its own follow its pass and asks no other followe
   const other = await w.connect().prove(bob, w.alice);
   const reader = await w.connect().prove(w.alice.first, w.alice);
   await read(other);
-  const since = mock.method(w.seals, "since");
+  // A pass is one stream handed to a follower's outbox: a follower with nothing new asks the sequence nothing, so only that shows it was kicked.
+  const passes = mock.method(Outbox.prototype, "follow");
   await read(reader);
-  const asked = since.mock.calls.map((c) => Buffer.from(c.arguments[0].device).toString("hex"));
-  assert.deepEqual(asked, [Buffer.from(w.alice.first.id).toString("hex")], "the reader's own pass");
+  assert.equal(passes.mock.callCount(), 1, "the reader's own pass");
   assert.equal(reader.types().includes("head"), true);
   mock.restoreAll();
 });

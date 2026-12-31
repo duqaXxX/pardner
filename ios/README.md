@@ -8,7 +8,7 @@ does not do in [the limits](../docs/limits/relay-chat-iphone.md).
 
 | Folder | What it holds |
 |---|---|
-| `App/` | The app's entry and what it takes from UIKit: its life cycle, the pasteboard, the browser, the share sheet and the QR code scanner |
+| `App/` | The app's entry and what it takes from UIKit: its life cycle, the pasteboard, the browser and the QR code scanner |
 | `Shell/` | The two JavaScript contexts, their thread, and what they ask of the phone (`linkHost`, `mainHost`) over CryptoKit, POSIX files and Network.framework. The locked web view of the pages (`PageView`), the `app://phone/` scheme it loads them from (`PageScheme`) and the bridge between the page and the main context (`PageBridge`) |
 | `Notifications/` | The notification service extension `PardnerNotifications`, which the app embeds |
 | `built/` | What `build-resources.ts` writes for the app and the extension to bundle; git keeps its `.gitignore` files alone |
@@ -62,29 +62,30 @@ With a paid account you can put your build on your own TestFlight:
 
 ## Pairing
 
-`Scan QR code` on the join screen opens VisionKit's `DataScannerViewController` over the camera. The
-text of the code goes to the page and from there to the link, which reads it with the rules of the
-typed fields (`app/join-code.ts`). The button shows only where
-`DataScannerViewController.isSupported` is true. It is false in the simulator, which has no camera,
-so the three values are entered by hand there.
+`Scan QR code` on the first screen opens VisionKit's `DataScannerViewController` over the camera. The
+text of the code goes to the page and from there to the link, which reads it as a pasted text. The
+button shows only where `DataScannerViewController.isSupported` is true. It is false in the simulator,
+which has no camera, so the text is pasted there.
 
 ## Notifications
 
 The app asks iOS to show alerts and play sounds once a person is paired. At each launch and return it
 reads the permission again and gives each person's link the device token, or takes the registration
-back when notifications are refused. A build with no App Group asks nothing and registers nothing.
+back and deletes the note keys when notifications are refused. A build with no App Group asks nothing and registers nothing.
 `PardnerNotifications` is the part that reads a notification: iOS runs it on a push before showing it. It takes the encrypted envelope
-alone from what the relay sent, reads two files of the App Group and writes a new notification:
+alone from what the relay sent, reads three files of the App Group and writes a new notification:
 
 ```
-<App Group>/<app's bundle identifier>/push/<device id>/push.receive   the phone's push key
-<App Group>/<app's bundle identifier>/push/<device id>/entry.json     the bots' keys and names, the channels' names
+<App Group>/<app's bundle identifier>/push/<device id>/push.p256-receive   a key of the Secure Enclave
+<App Group>/<app's bundle identifier>/push/<device id>/note-keys     the note keys, sealed to that key
+<App Group>/<app's bundle identifier>/push/<device id>/entry.json     the bots' and the channels' names
 ```
 
+A bot encrypts a notification under the phone's note key, 32 random bytes that only your devices and
+bots can read; after you remove a device, the app makes a new key when it next reads your devices.
 `app/push/` opens the envelope and composes the text in JavaScriptCore, built as `push.js`, over the
 contexts' Swift primitives. The notification holds the thread's title, the request's state, the bot
-and the channel, the detail and the thread it groups under. When the envelope does
-not open, a file is missing or cannot be read (as before the first unlock after a restart), or iOS
+and the channel, the detail and the thread it groups under. When the envelope does not open, a file is missing or cannot be read (as before the first unlock after a restart), or iOS
 ends the time, it reads `Pardner`, `Something is waiting`. The extension writes nothing, connects to
 nothing and logs nothing.
 
@@ -141,7 +142,7 @@ listeners on the Mac and need a network interface with an IPv4 address, for WebR
 
 ## The test in the simulator
 
-`UITests/DailyFlowTests.swift` drives the built app: it pairs with the three values typed, reads,
+`UITests/DailyFlowTests.swift` drives the built app: it enters by a pasted text and its code, reads,
 writes, allows a command on its card, stops a turn, goes to the background and back, and adds a second
 person, goes back to the first and removes the second. It needs a
 relay, a bot and a second device, which `test/support/phone-e2e.ts` runs on the Mac before it starts
@@ -167,7 +168,7 @@ fails on a runtime where the test did not reach its last step. The test asks the
 happens off the phone, over `127.0.0.1`, so it cannot be run from Xcode alone.
 
 The web view runs in Lockdown Mode, and XCUITest reads its pages through accessibility, by the labels
-the pages give. Not covered: the camera and the QR code, `Share…`, the keys' use of a phone's Secure
+the pages give. Not covered: the camera and the QR code, the keys' use of a phone's Secure
 Enclave, a bot's set-up and a channel's settings, and a suspension by iOS (the simulator kept the app
 running in the background under the test).
 

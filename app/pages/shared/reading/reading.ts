@@ -85,7 +85,7 @@ export interface ReadingState {
   readonly usages: ReadonlyMap<Hex, SessionUsage>;
   /** The display names the owner gave bots, by device id. */
   readonly botNames: ReadonlyMap<Hex, string>;
-  /** The labels the pairing strings gave bots, as the Devices list names each, by device id: a claim, drawn in quotes. */
+  /** The names the bots gave as they were let in, as the Devices list names each, by device id: a claim, drawn in quotes. */
   readonly botLabels: ReadonlyMap<Hex, string>;
   /** The avatars the owner set for bots (PNG bytes), by device id. */
   readonly botAvatars: ReadonlyMap<Hex, Uint8Array>;

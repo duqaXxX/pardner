@@ -1,10 +1,7 @@
-import { bytesEqual, isBytes } from "./bytes.ts";
+import { bytesEqual, isBytes, zeroNonce } from "./bytes.ts";
 import { labelBytes } from "./labels.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, type Result } from "./result.ts";
-
-/** A file key encrypts one file once, so the nonce is fixed (SD 5.12). */
-const NONCE = new Uint8Array(12);
 
 /** What sealing adds to a file: the GCM tag, so a blob is its file's size and this. */
 export const SEAL_OVERHEAD = 16;
@@ -24,7 +21,7 @@ export interface SealedBlob {
  * the key: a key that seals twice under the fixed nonce is broken (crypto.md 1).
  */
 export function sealBlobUnderKey(platform: Platform, key: Bytes, file: Bytes): SealedBlob {
-  const blob = platform.aesGcmSeal(key, NONCE, labelBytes("file"), file);
+  const blob = platform.aesGcmSeal(key, zeroNonce(), labelBytes("file"), file);
   return { key, blob, id: platform.sha256(blob) };
 }
 
@@ -36,6 +33,6 @@ export const sealBlob = (platform: Platform, file: Bytes): SealedBlob =>
 export function openBlob(platform: Platform, id: Bytes, key: Bytes, blob: Bytes): Result<Bytes> {
   if (!isBytes(id) || !isBytes(key) || !isBytes(blob)) throw new TypeError("not bytes");
   if (!bytesEqual(platform.sha256(blob), id)) return fail("open-failed");
-  const opened = platform.aesGcmOpen(key, NONCE, labelBytes("file"), blob);
+  const opened = platform.aesGcmOpen(key, zeroNonce(), labelBytes("file"), blob);
   return opened.ok ? opened : fail("open-failed"); // a key of another length is a key that fails
 }

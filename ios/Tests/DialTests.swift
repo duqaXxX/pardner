@@ -1,7 +1,7 @@
 import Network
 import XCTest
 
-/// `linkHost.dial` (interface 3.4) against a TLS server with the relay's certificate on loopback.
+/// `linkHost.dial` (interface 3.4) against a TLS server with a certificate as the relay makes one, on loopback.
 final class DialTests: XCTestCase {
     private var server: TlsServer!
     private var harness: Harness!
@@ -13,17 +13,14 @@ final class DialTests: XCTestCase {
         link = harness.context()
         link.run("""
         var socket;
-        var dial = (pin, port = \(server.port), tag = "") => linkHost.dial(
-          { host: "127.0.0.1", port, pin: unhex(pin), exporterLabel: \(quoted(server.label)) },
+        var dial = (port = \(server.port), tag = "") => linkHost.dial(
+          { host: "127.0.0.1", port, \(server.labels) },
           {
-            opened: (b) => events.push(tag + "opened " + hex(b)),
+            opened: (b, r) => events.push(tag + "opened " + hex(b) + hex(r)),
             received: (b) => events.push(tag + "received " + hex(b)),
             closed: () => events.push(tag + "closed"),
-            unpinned: (read) => events.push(tag + "unpinned " + read),
             failed: () => events.push(tag + "failed"),
           });
-        var right = \(quoted(server.pin));
-        var wrong = right.slice(0, -1) + (right.endsWith("0") ? "1" : "0");
         var received = () => events.filter((e) => e.startsWith("received ")).map((e) => e.slice(9)).join("");
         """)
     }
@@ -34,17 +31,17 @@ final class DialTests: XCTestCase {
         server = nil
     }
 
-    func testTheBindingIsTheExporterOfTheOtherEnd() throws {
-        link.run("socket = dial(right).socket")
-        link.until("received().length >= 64")
+    func testTheTwoBindingsAreTheExportersOfTheOtherEnd() throws {
+        link.run("socket = dial().socket")
+        link.until("received().length >= 128")
         let events = link.strings("events")
         XCTAssertTrue(events[0].hasPrefix("opened "))
-        XCTAssertEqual(String(events[0].dropFirst(7)), String(link.string("received()").prefix(64)))
-        XCTAssertEqual(events[0].count, 7 + 64)
+        XCTAssertEqual(String(events[0].dropFirst(7)), String(link.string("received()").prefix(128)))
+        XCTAssertEqual(events[0].count, 7 + 128)
     }
 
     func testSendKeepsOrderAndReportsEachWrite() throws {
-        link.run("socket = dial(right).socket")
+        link.run("socket = dial().socket")
         link.until("events.length >= 2")
         link.run("""
         events = [];
@@ -63,30 +60,17 @@ final class DialTests: XCTestCase {
         XCTAssertTrue(link.bool("received() === hex(ascii('first')) + hex(big) + hex(ascii('last'))"))
     }
 
-    func testAnotherKeyIsRefusedBeforeAnythingIsSent() throws {
-        link.run("socket = dial(wrong).socket; socket.send(ascii('secret'), () => events.push('written'))")
-        link.until("events.includes('closed')")
-        link.run("linkHost.timer(100, () => events.push('sentinel'))")
-        link.until("events.includes('sentinel')")
-        XCTAssertEqual(link.strings("events"), ["unpinned true", "closed", "sentinel"])
-        XCTAssertFalse(server.lines.all.contains { $0.hasPrefix("data ") })
-    }
-
-    /// The check is each dial's own: a connection that passed it lets no other pin through, and the
-    /// second one resumes no session. This is no test of `RelaySocketOptions`' resumption setting,
-    /// which has none; the server's word catches a platform that starts to resume.
-    func testAWrongPinIsRefusedAfterARightOne() throws {
-        link.run("socket = dial(right).socket")
-        link.until("received().length >= 64")
+    /// Each dial has a handshake of its own, so bindings of its own. No certificate is checked here:
+    /// the link sends nothing until the relay's `hello` proves its key (keys design 6).
+    func testNoSessionIsResumed() throws {
+        link.run("socket = dial().socket")
+        link.until("received().length >= 128")
+        let first = link.strings("events")[0]
         link.run("socket.close(); events = []")
         link.until("events.includes('closed')")
-        link.run("events = []; dial(wrong)")
-        link.until("events.includes('closed')")
-        XCTAssertEqual(link.strings("events"), ["unpinned true", "closed"])
-        // The refused dial ends before the server's callback, which says `resumed`: a dial with
-        // the right pin reaches it, and its data line comes after every line of its handshake.
-        link.run("events = []; socket = dial(right).socket")
-        link.until("received().length >= 64")
+        link.run("events = []; socket = dial().socket")
+        link.until("received().length >= 128")
+        XCTAssertNotEqual(link.strings("events")[0], first)
         link.run("socket.send(ascii('seventh'), () => {})")
         waitUntil("the server has the bytes") { server.lines.all.contains { $0.hasPrefix("data ") && $0.hasSuffix(" 7") } }
         XCTAssertFalse(server.lines.all.contains { $0.hasPrefix("resumed ") })
@@ -94,14 +78,14 @@ final class DialTests: XCTestCase {
 
     func testARelayWithoutTls13IsNotSpokenTo() throws {
         let old = try TlsServer(version: "TLSv1.2")
-        link.run("dial(\(quoted(old.pin)), \(old.port))")
+        link.run("dial(\(old.port))")
         link.until("events.includes('closed')")
         XCTAssertEqual(link.strings("events"), ["closed"])
         XCTAssertFalse(old.lines.all.contains { $0.hasPrefix("connection ") })
     }
 
     func testCloseBeforeOpenedGivesOneClosedAlone() throws {
-        link.run("socket = dial(right).socket; socket.close(); socket.close(); events.push('returned'); socket.send(ascii('x'), () => events.push('written'))")
+        link.run("socket = dial().socket; socket.close(); socket.close(); events.push('returned'); socket.send(ascii('x'), () => events.push('written'))")
         link.until("events.includes('closed')")
         link.run("linkHost.timer(100, () => events.push('sentinel'))")
         link.until("events.includes('sentinel')")
@@ -110,8 +94,8 @@ final class DialTests: XCTestCase {
 
     /// R7: what was queued behind the `close` is dropped, `written` included.
     func testCloseSilencesWhatWasQueued() throws {
-        link.run("socket = dial(right).socket")
-        link.until("received().length >= 64")
+        link.run("socket = dial().socket")
+        link.until("received().length >= 128")
         link.run("events = []")
         let gate = DispatchSemaphore(value: 0)
         harness.shell.submit { [host = link.host] in host.context?.evaluateScript("socket.send(ascii('echo'), () => events.push('written'))") }
@@ -127,8 +111,8 @@ final class DialTests: XCTestCase {
     }
 
     func testTheOtherEndClosingGivesOneClosed() throws {
-        link.run("socket = dial(right).socket")
-        link.until("received().length >= 64")
+        link.run("socket = dial().socket")
+        link.until("received().length >= 128")
         link.run("events = []; socket.send(ascii('end-me'))")
         link.until("events.includes('closed')")
         link.run("socket.close(); linkHost.timer(100, () => events.push('sentinel'))")
@@ -139,7 +123,7 @@ final class DialTests: XCTestCase {
     func testNothingListeningGivesClosedAlone() throws {
         let port = server.port
         server.stop()
-        link.run("dial(right, \(port))")
+        link.run("dial(\(port))")
         link.until("events.includes('closed')")
         link.run("linkHost.timer(100, () => events.push('sentinel'))")
         link.until("events.includes('sentinel')")
@@ -148,15 +132,15 @@ final class DialTests: XCTestCase {
 
     func testAnEndpointNoSocketCanBeMadeOfFails() throws {
         for port in ["0", "65536", "1.5", "NaN"] {
-            XCTAssertEqual(link.string("dial(right, \(port)).is"), "failed", port)
+            XCTAssertEqual(link.string("dial(\(port)).is"), "failed", port)
         }
-        XCTAssertEqual(link.string("linkHost.dial({ host: '', port: 1, pin: unhex(right), exporterLabel: 'x' }, {}).is"), "failed")
-        XCTAssertEqual(link.string("thrown(() => linkHost.dial({ host: 'h', port: '1', pin: unhex(right), exporterLabel: 'x' }, {}))"), "Error")
-        XCTAssertEqual(link.string("thrown(() => linkHost.dial({ host: 'h', port: 1, pin: right, exporterLabel: 'x' }, {}))"), "Error")
+        XCTAssertEqual(link.string("linkHost.dial({ host: '', port: 1, exporterLabel: 'x', relayExporterLabel: 'y' }, {}).is"), "failed")
+        XCTAssertEqual(link.string("thrown(() => linkHost.dial({ host: 'h', port: '1', exporterLabel: 'x', relayExporterLabel: 'y' }, {}))"), "Error")
+        XCTAssertEqual(link.string("thrown(() => linkHost.dial({ host: 'h', port: 1, exporterLabel: 'x' }, {}))"), "Error")
     }
 
     func testTheConnectionOptions() throws {
-        let parameters = RelaySocketOptions.parameters(pin: Data(), queue: .global(), unpinned: { _ in })
+        let parameters = RelaySocketOptions.parameters(queue: .global())
         let tcp = try XCTUnwrap(parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options)
         XCTAssertTrue(tcp.enableKeepalive)
         XCTAssertEqual(tcp.keepaliveIdle, 30)
@@ -170,8 +154,8 @@ final class DialTests: XCTestCase {
 final class TlsServer: @unchecked Sendable {
     let lines = Recorder<String>()
     private(set) var port = 0
-    private(set) var pin = ""
-    private(set) var label = ""
+    /// The two labels as `linkHost.dial` takes them.
+    private(set) var labels = ""
     private let process = Process()
     private let input = Pipe()
 
@@ -189,10 +173,9 @@ final class TlsServer: @unchecked Sendable {
         }
         try process.run()
         waitUntil("the TLS server") { lines.all.contains { $0.hasPrefix("ready ") } }
-        let ready = try XCTUnwrap(lines.all.first { $0.hasPrefix("ready ") }).split(separator: " ", maxSplits: 3).map(String.init)
+        let ready = try XCTUnwrap(lines.all.first { $0.hasPrefix("ready ") }).split(separator: " ", maxSplits: 2).map(String.init)
         port = try XCTUnwrap(Int(ready[1]))
-        pin = ready[2]
-        label = ready[3]
+        labels = ready[2]
     }
 
     func stop() {

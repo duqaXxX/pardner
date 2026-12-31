@@ -99,7 +99,7 @@ test("5.8 conditions 2 and 3: a bot does not run a prompt of an ended epoch, nor
   // An entry that removes the app, after the bot was added; the reader only reads whom it shows active.
   const removal = {
     id: fill(77),
-    entry: { kind: "remove", device: app.id },
+    entry: { ...genesis.entry, kind: "remove", device: app.id },
   } as unknown as LoggedEntry;
   const kinds = (place: Place) =>
     new BotReader(bot.platform, bot.id, inc, new Run(bot.platform))
@@ -799,7 +799,7 @@ test("reply rule, 5.8 conditions 2 and 3: a reply of an ended epoch, or from a d
   const [genesis, added] = bot.place.log as [LoggedEntry, LoggedEntry];
   const removal = {
     id: fill(77),
-    entry: { kind: "remove", device: app.id },
+    entry: { ...genesis.entry, kind: "remove", device: app.id },
   } as unknown as LoggedEntry;
   const notices = (place: Place) =>
     new BotReader(bot.platform, bot.id, inc, bot.run)

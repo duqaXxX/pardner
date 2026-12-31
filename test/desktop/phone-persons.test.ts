@@ -111,7 +111,7 @@ test("a removal deletes the person's folder of the push folder the shell gave", 
   const pushFolder = "/group/io.example.app/push";
   const marker = JSON.stringify({ version: 1, device });
   const { phone, disk } = await twoOnPhone("1", { "persons/2/push.json": marker }, { pushFolder });
-  disk.files.set(`${pushFolder}/${device}/push.receive`, new Uint8Array(1));
+  disk.files.set(`${pushFolder}/${device}/push.p256-receive`, new Uint8Array(1));
   assert.equal((await phone.request("persons:remove", { person: "2" })).is, "ok");
   assert.deepEqual(filesUnder(disk, pushFolder), []);
 });

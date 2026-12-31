@@ -1,11 +1,11 @@
-import { bytesEqual, decode, type Reader, sized, Writer } from "./bytes.ts";
+import { bytesEqual, decode, isSignature, type Reader, Writer } from "./bytes.ts";
 import { type DeviceKeys, type PublicKeys, readDevice, writeDevice } from "./device-log.ts";
 import { deviceId, recoveryKeyId, relayKeyId } from "./ids.ts";
 import type { LabelName } from "./labels.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, type Result } from "./result.ts";
 
-/** The relay's head (design 6.6): the running hash of its first `n` items, which its key signs. */
+/** The relay's head (design 6.6): the running hash of its first `n` items, which it marks and alone checks (keys design 6). */
 export type RelayHead = { relay: Bytes; n: number; chain: Bytes };
 
 /** What every proof binds: the relay's key id, both nonces and the TLS session's exported binding. */
@@ -58,14 +58,14 @@ export function readProof(r: Reader, kind: ProofKind): Proof {
 
 /** The bytes a proof's signatures cover: the platform's `sign` over them signs the proof. */
 export const encodeProof = (p: Proof): Bytes => writeProof(new Writer(), p).bytes();
-/** What every proof binds, from the relay's pinned key, its nonce and this connection's binding; the device nonce is drawn here. */
+/** What every proof binds, from the pinned id of the relay's key, its nonce and this connection's binding; the device nonce is drawn here. */
 export const sessionOf = (
   platform: Platform,
   relay: Bytes,
   relayNonce: Bytes,
   binding: Bytes,
 ): Session => ({
-  relay: relayKeyId(platform, relay),
+  relay,
   deviceNonce: platform.random(32),
   relayNonce,
   binding,
@@ -81,45 +81,47 @@ export function signProof(platform: Platform, name: string, proof: Proof): Bytes
 export const decodeProof = (bytes: Bytes, kind: ProofKind): Result<Proof> =>
   Object.hasOwn(LABELS, kind) ? decode(bytes, (r) => readProof(r, kind)) : fail("bad-input");
 
-const isSig = (s: unknown): s is Bytes => sized(s, 64);
+/** What the relay signs at a connection's opening: its nonce and its own binding of that connection (keys design 6). */
+export const encodeRelayProof = (relayNonce: Bytes, relayBinding: Bytes): Bytes =>
+  new Writer().label("relay-proof").b32(relayNonce).b32(relayBinding).bytes();
 
-/** Whether `signature` is the relay key `relayKey`'s over `head`, and `head` names that key's id. */
-export const checkHead = (
+/**
+ * Whether a `hello` is the word of the relay a device was given (keys design 6): its key hashes to the
+ * pinned id `relay`, and its signature holds on this connection. Before it, a device sends nothing.
+ */
+export const checkRelayProof = (
   platform: Platform,
-  relayKey: Bytes,
-  head: RelayHead,
-  signature: Bytes,
-): boolean => headHolds(platform, relayKey, relayKeyId(platform, relayKey), head, signature);
+  relay: Bytes,
+  hello: { relayNonce: Bytes; relayKey: Bytes; sig: Bytes },
+  relayBinding: Bytes,
+): boolean =>
+  bytesEqual(relayKeyId(platform, hello.relayKey), relay) &&
+  platform.verify(hello.relayKey, encodeRelayProof(hello.relayNonce, relayBinding), hello.sig);
 
-const headHolds = (platform: Platform, key: Bytes, id: Bytes, head: RelayHead, sig: Bytes) =>
-  isSig(sig) && bytesEqual(head.relay, id) && platform.verify(key, encodeHead(head), sig);
-
-/** What the checking side knows of the connection: the pinned relay key, the nonce it sent, its binding. */
-export type Expect = { relayPublic: Bytes; relayNonce: Bytes; binding: Bytes };
-export type ProofVerdict =
-  { ok: true } | { ok: false; rule: "session" | "signer" | "signature" | "head" };
+/** What the checking side knows of the connection: the id of the relay's key, the nonce it sent, its binding. */
+export type Expect = { relay: Bytes; relayNonce: Bytes; binding: Bytes };
+export type ProofVerdict = { ok: true } | { ok: false; rule: "session" | "signer" | "signature" };
 
 /**
  * Whether a proof's signatures hold (design 6.6, security design 5.10), in this order: it names this
  * relay, this relay nonce and this binding (`session`); `signer`, the keys the caller's log gives for
  * the device an active proof names or for the current recovery key a recovery proof names, hash to
- * the id the proof names (`signer`); its signatures, one for an active proof, two for the others,
- * are 64 bytes each (`signature`); an upload's second, the relay's own over its head, holds (`head`);
- * the signatures verify, in their order (`signature`). An upload and the new device of a recovery
- * carry their own keys, and a key a proof carries reaches the platform only after a key the relay
- * already holds has verified. `proof` comes from `decodeProof`: a hand-built one with a field of the
- * wrong length throws.
+ * the id the proof names (`signer`); its signatures, two for a recovery proof and one for the others,
+ * are signatures by their length (`signature`); they verify, in their order (`signature`). An upload
+ * and the new device of a recovery carry their own keys, and a key a proof carries reaches the
+ * platform only after what the relay already holds has verified: an upload's head is checked by its
+ * mark, by the relay, before this (keys design 6). `proof` comes from `decodeProof`: a hand-built one
+ * with a field of the wrong length throws.
  */
 export function checkProof(
   platform: Platform,
   proof: Proof,
   signatures: readonly Bytes[],
   expect: Expect,
-  signer?: PublicKeys,
+  signer?: PublicKeys & Pick<DeviceKeys, "message">,
 ): ProofVerdict {
-  const relay = relayKeyId(platform, expect.relayPublic);
   if (
-    !bytesEqual(proof.relay, relay) ||
+    !bytesEqual(proof.relay, expect.relay) ||
     !bytesEqual(proof.relayNonce, expect.relayNonce) ||
     !bytesEqual(proof.binding, expect.binding)
   )
@@ -129,20 +131,12 @@ export function checkProof(
     proof.kind !== "upload" &&
     !(
       signer &&
-      bytesEqual(
-        named(platform, signer.signing, signer.receiving),
-        proof.kind === "active" ? proof.device : proof.recovery,
-      )
+      bytesEqual(named(platform, signer), proof.kind === "active" ? proof.device : proof.recovery)
     )
   )
     return { ok: false, rule: "signer" };
-  if (signatures.length !== (proof.kind === "active" ? 1 : 2) || !signatures.every(isSig))
+  if (signatures.length !== (proof.kind === "recovery" ? 2 : 1) || !signatures.every(isSignature))
     return { ok: false, rule: "signature" };
-  if (
-    proof.kind === "upload" &&
-    !headHolds(platform, expect.relayPublic, relay, proof.head, signatures[1] as Bytes)
-  )
-    return { ok: false, rule: "head" };
   const bytes = encodeProof(proof);
   const keys =
     proof.kind === "active"

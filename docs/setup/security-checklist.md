@@ -6,8 +6,8 @@ Back to [Setup](../setup.md).
 
 The bot obeys one person, and the rest of this list protects what that person owns.
 
-- `~/.config/pardner/.env` is mode `600`. It holds the relay's address and keys and your person
-  id; the bot's own keys are in the same folder.
+- `~/.config/pardner/.env` is mode `600`. It holds the relay's address and the folder your projects
+  live under; the bot's keys and your person id are in other files of the same folder.
 - `~/.config/pardner/` is mode `700` and belongs to you. At start, the daemon and `pardner setup`
   take any group or other permission off a folder of yours and say so in one line, and refuse a
   folder that belongs to another user or is a link (replace a link with a real folder). The

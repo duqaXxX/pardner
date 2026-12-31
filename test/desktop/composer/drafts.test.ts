@@ -818,19 +818,23 @@ test("the drop rule is the frozen app's: every phase but paired and a failed fau
     { is: "unpaired", note: "stale-sheet" },
     { is: "sheet", context: "c" },
     { is: "enrolling", asksSecret: true },
-    { is: "joining", pairingString: "p", shortForm: "s", waiting: false, name: "n" },
+    {
+      is: "entering",
+      address: "a",
+      name: "n",
+      asking: false,
+      reading: false,
+      closed: false,
+      unanswered: false,
+    },
     { is: "recovering", step: { is: "starting" } },
     { is: "put-back", advice: "a" },
     { is: "link-faulted", advice: "a" },
-    ...(
-      [
-        "malformed-store",
-        "newer-store",
-        "keys-without-store",
-        "join-mismatch",
-        "join-unmade",
-      ] as const
-    ).map((kind) => ({ is: "fault" as const, kind, advice: "a" })),
+    ...(["malformed-store", "newer-store", "keys-without-store"] as const).map((kind) => ({
+      is: "fault" as const,
+      kind,
+      advice: "a",
+    })),
   ];
   for (const phase of keeps) assert.equal(dropsDrafts(phase), false, JSON.stringify(phase));
   for (const phase of drops) assert.equal(dropsDrafts(phase), true, JSON.stringify(phase));

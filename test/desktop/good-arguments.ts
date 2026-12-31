@@ -24,21 +24,19 @@ export const PERSON = { address: "relay.example:7443", relayKey: "04ab", person:
 
 /** A good argument, or several where the shape is a union, for each request that takes one. */
 export const GOOD: Record<string, unknown[]> = {
-  "pairing:set-up": [{ address: PERSON.address, relayKey: "04ab", secret: "s", name: "Mac" }],
-  "pairing:retype-secret": [{ text: "s" }],
   "pairing:cancel": [{ confirmedUnreachable: true }],
-  "pairing:join": [{ address: PERSON.address, relayKey: "04ab", person: "p", name: "Mac" }],
   "pairing:recover": [PERSON],
-  "pairing:read-code": [{ text: "a code" }],
-  "share:open": [{ text: "a string" }],
+  "pairing:enter": [
+    { text: "a text", pasted: true, name: "Sam" },
+    { text: "", pasted: false },
+  ],
   "pairing:answer-devices": [{ kept: [ID] }, { kept: [] }],
   "pairing:answer-new-key": [{ make: true }],
   "pairing:give-up": [{ key: ID }],
   "pairing:change-relay": [{ address: PERSON.address }],
   "pairing:sheet-answer": [{ confirmed: true }],
   "pairing:key-answer": [{ key: "typed" }, {}],
-  "devices:inspect": [{ pairingString: "pairing" }],
-  "devices:confirm-add": [{ token: "t" }],
+  "devices:entry-add": [{ code: "0000-00000-0000" }],
   "devices:confirm-removal": [{ chosen: [ID], clicked: ID }],
   "push:register": [
     {

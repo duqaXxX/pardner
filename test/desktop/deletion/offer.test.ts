@@ -58,7 +58,6 @@ const deviceRow = (byte: number, active: boolean): DevicesState["rows"][number] 
   position: byte,
   active,
   isThisMac: false,
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
 });
@@ -124,7 +123,7 @@ test("the five subjects have the titles and texts of the design", () => {
     [
       "channel",
       "Delete this channel?",
-      `Every thread and message in it is ${REMOVED}`,
+      `Every thread and message in it is ${REMOVED} Your project files and Claude Code's own history on the bot's computer stay.`,
       [],
       CHANNEL,
     ],

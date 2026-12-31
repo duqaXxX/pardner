@@ -16,11 +16,12 @@ import { createServer, type Socket, connect as tcp } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BlobFiles, type BlobOps } from "../../../src/chat/relay/blob-files.ts";
-import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
+import { botPlatform, loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { identityOf, Store, storePath } from "../../../src/chat/relay/store.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import * as texts from "../../support/github-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
+import { pair } from "./pair.ts";
 import { botOn, hex, rig } from "./relay-rig.ts";
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7) % 251);
@@ -565,7 +566,7 @@ test("a sweep goes on past an entry it does not take", async () => {
 
 test("the store refuses a file whose key or id is not 32 bytes, or whose size is negative", async () => {
   const dir = tempDirSync("pardner-test-store-");
-  await pair(dir, new Uint8Array(32).fill(3), new Uint8Array(65).fill(7), "alice");
+  await pair(dir, new Uint8Array(32).fill(3), new Uint8Array(32).fill(7));
   const pairing = loadPairing(dir);
   const store = Store.open(dir, identityOf(botPlatform(dir), pairing.device, pairing.relay));
   const file = (over: object) => ({

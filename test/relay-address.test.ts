@@ -1,21 +1,17 @@
 /**
- * The relay's address: one table run through the two callers that read it, the bot's setup question and
- * the app's form, so that an address is taken by both or by neither; and the listen address, which the
+ * The relay's address: one table run through the two places where the owner types it, `relay init --address`
+ * and the app's form, so that an address is taken by both or by neither; and the listen address, which the
  * command line and the relay each judge on their own side of a border.
  */
 import assert from "node:assert/strict";
-import { createECDH } from "node:crypto";
 import { test } from "node:test";
 import { readRelay } from "../app/link/relay-address.ts";
-import { relayChat } from "../src/chat/relay/module.ts";
 import { parseArguments } from "../src/cli.ts";
-import { DEFAULT_INSTANCE } from "../src/core/instance.ts";
-import { nodePrimitives } from "../src/platform-node/primitives.ts";
 import { run } from "../src/relay/main.ts";
 import { tempDirSync } from "./support/temp.ts";
 
 /** A point of P-256, for the form's second field. */
-const KEY = createECDH("prime256v1").generateKeys("hex", "uncompressed");
+const KEY = "9c".repeat(32);
 
 const TAKEN: readonly (readonly [string, string, number])[] = [
   ["relay.example:8443", "relay.example", 8443],
@@ -60,24 +56,21 @@ const REFUSED = [
   "h\n.x:1",
 ];
 
-test("the bot and the app's form take and refuse the same relay addresses", async () => {
-  const question = relayChat()
-    .setup?.(DEFAULT_INSTANCE)
-    .questions.find((one) => one.variable === "RELAY_ADDRESS");
-  assert.ok(question);
-  const bot = async (text: string) => !("refusal" in (await question.check(text)));
-  const app = (text: string) => typeof readRelay(nodePrimitives, text, KEY) !== "string";
-  const got: Record<string, { bot: boolean; app: boolean }> = {};
+test("relay init and the app's form take and refuse the same relay addresses", () => {
+  const init = (text: string) =>
+    parseArguments(["relay", "init", "--address", text]).kind === "relay";
+  const app = (text: string) => typeof readRelay(text, KEY) !== "string";
+  const got: Record<string, { init: boolean; app: boolean }> = {};
   const expected: typeof got = {};
-  for (const [text] of TAKEN) expected[text] = { bot: true, app: true };
-  for (const text of REFUSED) expected[text] = { bot: false, app: false };
-  for (const text of Object.keys(expected)) got[text] = { bot: await bot(text), app: app(text) };
+  for (const [text] of TAKEN) expected[text] = { init: true, app: true };
+  for (const text of REFUSED) expected[text] = { init: false, app: false };
+  for (const text of Object.keys(expected)) got[text] = { init: init(text), app: app(text) };
   assert.deepEqual(got, expected);
 });
 
 test("an address reads as its host, with no brackets, and its port", () => {
   for (const [text, host, port] of TAKEN) {
-    const relay = readRelay(nodePrimitives, text, KEY);
+    const relay = readRelay(text, KEY);
     assert.ok(typeof relay !== "string", text);
     assert.deepEqual([relay.host, relay.port], [host, port], text);
   }

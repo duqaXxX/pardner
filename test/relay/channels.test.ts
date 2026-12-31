@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
+import { encodeEpochEntry } from "../../src/protocol/epochs.ts";
 import { decodeMessage } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { Code, UnknownItem } from "../../src/relay/sequence.ts";
@@ -25,10 +26,12 @@ import {
   person,
   secondPerson,
   signedBy,
+  signedDeletion,
 } from "./world.ts";
 
 const MEMBER = 2;
 const EPOCH = 3;
+const DELETION = 6;
 const MESSAGE = 4;
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 
@@ -37,14 +40,29 @@ type World = Awaited<ReturnType<typeof world>>;
 
 const messageKinds = (w: World) => entries(w.journal).filter((p) => p.kind === MESSAGE).length;
 
-test("6.2 device entry: a device entry closes the epoch of every channel that holds the person (duty 3)", async () => {
+test("6.2 device entry: a new generation closes the epoch of every channel that holds the person, an add does not (duty 3) [model]", async () => {
   const w = await world();
   const epoch = w.open();
   const m = () => message(w.alice.first, w.channel, epoch, { counter: m.n++ });
   m.n = 1;
   assert.equal(w.send(w.a, MESSAGE, m()).code, Code.accepted);
-  w.join(keyed());
+  const second = keyed();
+  w.join(second);
+  assert.equal(w.send(w.a, MESSAGE, m()).code, Code.accepted, "an add changes no generation");
+  w.extend({ kind: "remove", device: second.id });
   assert.equal(w.send(w.a, MESSAGE, m()).code, Code.closed);
+});
+
+test("a device added after an epoch writes in it, and the one a remove took out does not (keys design 5) [model]", async () => {
+  const w = await world();
+  const epoch = w.open();
+  const later = keyed();
+  w.join(later);
+  const m = message(later, w.channel, epoch);
+  assert.equal(w.send(w.alice.conn(later), MESSAGE, m).code, Code.accepted);
+  w.extend({ kind: "remove", device: later.id });
+  const again = message(later, w.channel, epoch, { counter: 2 });
+  assert.equal(w.send(w.alice.conn(later), MESSAGE, again).code, Code.removed);
 });
 
 test("an epoch with one recipient too many is refused by the relay and by a device [model]", async () => {
@@ -52,17 +70,64 @@ test("an epoch with one recipient too many is refused by the relay and by a devi
   const stolen = keyed();
   w.join(stolen);
   const thief = keyed();
-  const e = w.epoch(stolen, {}, [{ id: thief.recoveryId, receiving: thief.keys.receiving }]);
+  const e = w.epoch(stolen, {}, [
+    { person: thief.id, generation: thief.id, receiving: thief.keys.receiving },
+  ]);
   assert.equal(w.send(w.alice.conn(stolen), EPOCH, e).code, Code.refused);
   assert.equal(w.send(w.alice.conn(stolen), EPOCH, w.epoch(stolen)).code, Code.accepted);
 });
 
-test("an epoch built on an older state of the logs is refused by the relay [model]", async () => {
+test("an epoch at a position another took is answered position, whatever its recipients or generations are [model]", async () => {
   const w = await world();
   const second = keyed();
   w.join(second);
-  const stale = w.epoch(second);
+  const thief = keyed();
+  const extra = w.epoch(second, {}, [
+    { person: thief.id, generation: thief.id, receiving: thief.keys.receiving },
+  ]);
+  const unheld = w.epoch(second, {
+    seals: w.epoch(second).entry.seals.map((s) => ({ ...s, generation: fill(1) })),
+  });
+  w.open(); // another device was first
+  assert.equal(w.send(w.alice.conn(second), EPOCH, extra).code, Code.position);
+  assert.equal(w.send(w.alice.conn(second), EPOCH, unheld).code, Code.position);
+});
+
+test("an epoch from a person who is no member is refused, whatever its position (R11)", async () => {
+  const w = await channelled();
+  w.open();
+  await w.flush();
+  const bob = secondPerson(w.journal);
+  const { seq } = await w.restart();
+  const signer = { person: w.alice, device: w.alice.first };
+  const base = epochEntry(seq, w.channel, signer, [w.alice]).entry;
+  const codeOf = (over: object) => {
+    const theirs = { ...base, signerPerson: bob.id, signerDevice: bob.first.id, ...over };
+    const e = signedBy(bob.first, encodeEpochEntry(theirs));
+    return seq.submit(bob.conn(), EPOCH, e.signed, e.sig).code;
+  };
+  assert.equal(codeOf({}), Code.refused);
+  assert.equal(codeOf({ seq: 9 }), Code.refused);
+  assert.equal(codeOf({ prev: platform.random(32) }), Code.refused);
+  const d = signedDeletion(w.alice.first, {
+    channel: w.channel,
+    name: fill(7, 16),
+    signerPerson: w.alice.id,
+    targets: [],
+  });
+  assert.equal(seq.submit(w.alice.conn(), DELETION, d.signed, d.sig).code, Code.accepted);
+  assert.equal(codeOf({}), Code.refused, "nor told that the channel was deleted");
+});
+
+test("an epoch that names an older generation is refused by the relay, one built before an add is taken [model]", async () => {
+  const w = await world();
+  const second = keyed();
+  w.join(second);
+  const before = w.epoch(second);
   w.join(keyed());
+  assert.equal(w.send(w.alice.conn(second), EPOCH, before).code, Code.accepted);
+  const stale = w.epoch(second);
+  w.extend({ kind: "renew" });
   assert.equal(w.send(w.alice.conn(second), EPOCH, stale).code, Code.position);
   assert.equal(w.send(w.alice.conn(second), EPOCH, w.epoch(second)).code, Code.accepted);
 });
@@ -129,7 +194,7 @@ test("6.2 message: removed, malformed, another sender, ended, closed and badly s
   const old = message(w.alice.first, w.channel, { id: fill(99), key: epoch.key });
   assert.equal(w.send(w.a, MESSAGE, old).code, Code.ended);
   assert.equal(w.send(w.a, MESSAGE, m({ counter: 2 })).code, Code.accepted);
-  w.join(keyed());
+  w.extend({ kind: "renew" });
   assert.equal(w.send(w.a, MESSAGE, m({ counter: 3 })).code, Code.closed);
   w.open();
   assert.equal(w.send(w.a, MESSAGE, m({ counter: 3 })).code, Code.ended);
@@ -391,14 +456,14 @@ async function twoChannels(w: Awaited<ReturnType<typeof enrolled>>) {
   });
 }
 
-test("duty 3: a device entry closes every channel of the person, not only the first", async () => {
+test("duty 3: a new generation closes every channel of the person, not only the first", async () => {
   const w = await enrolled();
   const ids = await twoChannels(w);
-  w.join(keyed());
+  w.extend({ kind: "renew" });
   for (const c of ids) assert.equal(w.seq.channels.get(idKey(c))?.closed, true);
 });
 
-test("duty 3: a device entry of a member who joined, not the creator, closes the channel", async () => {
+test("duty 3: a new generation of a member who joined, not the creator, closes the channel", async () => {
   const w = await world();
   const bob = person();
   const members = () => w.seq.channels.get(idKey(w.channel))?.members ?? [];
@@ -413,8 +478,8 @@ test("duty 3: a device entry of a member who joined, not the creator, closes the
   const e = epochEntry(s, w.channel, { person: w.alice, device: w.alice.first }, [w.alice, bob]);
   assert.equal(s.submit(w.a, EPOCH, e.signed, e.sig).code, Code.accepted);
   assert.equal(s.channels.get(idKey(w.channel))?.closed, false);
-  const add = bob.add(s.devices.get(idKey(bob.id)) as LoggedEntry[], keyed());
-  assert.equal(s.submit(bob.conn(), DEVICE, add.signed, add.sig).code, Code.accepted);
+  const renew = bob.entry(s.devices.get(idKey(bob.id)) as LoggedEntry[], { kind: "renew" });
+  assert.equal(s.submit(bob.conn(), DEVICE, renew.signed, renew.sig).code, Code.accepted);
   assert.equal(s.channels.get(idKey(w.channel))?.closed, true);
   // The epoch after the accept: a remove of the member closes it, an invite does not.
   const next = epochEntry(s, w.channel, { person: w.alice, device: w.alice.first }, [w.alice, bob]);

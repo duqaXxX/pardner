@@ -1,7 +1,7 @@
 import Foundation
 import JavaScriptCore
 
-/// `system` of `MainHost` as `mainHost.system`: the pasteboard, the browser, the share sheet and the
+/// `system` of `MainHost` as `mainHost.system`: the pasteboard, the browser and the
 /// QR code scanner, which answer on a later turn, and iOS's request for notifications and those it still shows.
 enum SystemObject {
     static func make(_ values: Values, _ host: ContextHost) -> JSValue {
@@ -35,19 +35,6 @@ enum SystemObject {
         values.method(system, "checkedLink") { v, a in
             let link = Links.checked(try v.string(a[0]))
             return link.map { v.text($0.absoluteString) } ?? v.undefined
-        }
-        values.method(system, "share") { [weak host] v, a in
-            let (text, done) = (try v.string(a[0]), try v.function(a[1]))
-            if let host = host?.live {
-                let backend = host.shell.seams.system
-                host.ask(done) { answer in
-                    Task { @MainActor in
-                        await backend.share(text)
-                        answer { _ in [] }
-                    }
-                }
-            }
-            return v.undefined
         }
         values.method(system, "scanCode") { [weak host] v, a in
             let done = try v.function(a[0])

@@ -79,7 +79,7 @@ async function paired(t: TestContext) {
     }
     return assert.fail("the relay never held the message");
   };
-  const self = deviceId(app.platform, app.signing, app.receiving);
+  const self = deviceId(app.platform, app);
   return { r, channel: toHex(r.talk.channel), root, sent, app, self };
 }
 

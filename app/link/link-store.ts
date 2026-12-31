@@ -4,7 +4,8 @@
  * the relay's sequence (`fed`). No key. Three files: `link-ids` and `link-items`, only appended, and `link.json`,
  * written whole; its `count` and `items` are the truth, so bytes a crash left past them are ignored on load and
  * written over by the next write. A fourth, `outbox.json`, holds the app's own outbox, written whole
- * with bytes in base64: the text of the messages waiting to be sent, never a file's.
+ * with bytes in base64: the text of the messages waiting to be sent, never a file's, and the names set and not read
+ * back. A phone's push registration is in it without its note key, which no file holds in the clear (keys design 7).
  */
 
 /// <reference lib="esnext.typedarrays" />
@@ -29,7 +30,7 @@ import {
   writeStoreFile,
 } from "./store-disk.ts";
 
-/** The pairing a store belongs to: the device's two public keys and the relay's pinned key. A store of another is never read. */
+/** The pairing a store belongs to: the device's two public keys and the id of the relay's key. A store of another is never read. */
 export interface LinkIdentity {
   readonly signing: Bytes;
   readonly receiving: Bytes;
@@ -275,7 +276,7 @@ export class LinkStore {
     if (o.incarnation !== null) state.incarnation = hexed(o.incarnation, 16);
     if (head !== null) {
       if (!isRecord(head) || !isIdCount(head.n)) return unreadable();
-      state.head = { n: head.n, chain: hexed(head.chain, 32), sig: hexed(head.sig, 64) };
+      state.head = { n: head.n, chain: hexed(head.chain, 32), mark: hexed(head.mark, 32) };
     }
     if (!Array.isArray(fed)) return unreadable();
     state.fed = fed.map((entry: unknown) => {
@@ -329,7 +330,7 @@ export class LinkStore {
       if (!isStoredHead(head) || !isIdCount(head.n)) {
         return refuse("a malformed head");
       }
-      next.head = { n: head.n, chain: head.chain, sig: head.sig };
+      next.head = { n: head.n, chain: head.chain, mark: head.mark };
     }
     if (what.incarnation !== undefined) {
       if (!sized(what.incarnation, 16)) refuse("a malformed incarnation");
@@ -402,7 +403,7 @@ export class LinkStore {
       putBack: s.putBack,
       fault: s.fault,
       incarnation: s.incarnation ? toHex(s.incarnation) : null,
-      head: s.head ? { n: s.head.n, chain: toHex(s.head.chain), sig: toHex(s.head.sig) } : null,
+      head: s.head ? { n: s.head.n, chain: toHex(s.head.chain), mark: toHex(s.head.mark) } : null,
       ...(s.fed.length > 0 && {
         fed: s.fed.map((f) => ({
           channel: toHex(f.channel),

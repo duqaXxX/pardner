@@ -13,14 +13,14 @@ import { syncBuiltinESMExports } from "node:module";
 import { connect as tcp } from "node:net";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { lockDirectory, relayPublicKey } from "../../src/relay/directory.ts";
+import { lockDirectory, relayKeys } from "../../src/relay/directory.ts";
 import { FIGURES } from "../../src/relay/limits.ts";
 import { run } from "../../src/relay/main.ts";
 import { nodeSeam } from "../../src/relay/round.ts";
 import { dial } from "../support/scripted-device/link.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { relayChild as child } from "./child.ts";
-import { init, listeningOn } from "./process-support.ts";
+import { init, initArgs, listeningOn, textOf } from "./process-support.ts";
 import { DARWIN, makeRelayDir, platform } from "./support.ts";
 import { keyed, person } from "./world.ts";
 
@@ -47,7 +47,7 @@ test("a relative --dir is refused for being relative, and nothing is made (2-C7)
   const lines: string[] = [];
   const before = readdirSync(process.cwd());
   const quiet = { exec: () => {}, out: () => {}, err: (l: string) => void lines.push(l) };
-  assert.equal(await run(["init", "--dir", "relative-relay-dir"], quiet), 1);
+  assert.equal(await run(initArgs("relative-relay-dir"), quiet), 1);
   assert.match(lines.join("\n"), /absolute/);
   assert.deepEqual(readdirSync(process.cwd()), before);
 });
@@ -60,19 +60,21 @@ test("a command with a missing or wrong argument fails with 1 and says what is w
   assert.equal(await run(["serve", "--dir", tempDirSync("pardner-test-relay-")], quiet), 1);
   assert.equal(await run(["serve", "--dir", "/x", "--listen", "nowhere"], quiet), 1);
   assert.equal(await run(["serve", "--dir", "/x", "--listen", "host:99999"], quiet), 1);
-  assert.equal(await run(["init", "--dir", "/x", "--listen", "a:1"], quiet), 1);
+  assert.equal(await run([...initArgs("/x"), "--listen", "a:1"], quiet), 1);
+  assert.equal(await run(["init", "--dir", "/x"], quiet), 1); // no address for the text
+  const serve = ["serve", "--dir", "/x", "--listen", "a:1", "--address", "a:1"];
+  assert.equal(await run(serve, quiet), 1);
 });
 
-test("init prints the key and the secret and exits 0", async () => {
+test("init prints the relay's text and exits 0", async () => {
   const dir = join(tempDirSync("pardner-test-relay-"), "relay");
-  const done = await finish(child(["init", "--dir", dir]));
+  const done = await finish(child(initArgs(dir)));
   assert.equal(done.code, 0, done.err);
-  const publicHex = Buffer.from(relayPublicKey(readFileSync(join(dir, "key.pem")))).toString("hex");
-  assert.ok(done.out.includes(publicHex));
-  assert.match(done.out.replace(publicHex, ""), /[0-9a-f]{64}/);
-  const again = await finish(child(["init", "--dir", dir]));
+  const read = textOf(done.out);
+  assert.deepEqual(read?.key, Buffer.from(relayKeys(readFileSync(join(dir, "key"))).id));
+  const again = await finish(child(initArgs(dir)));
   assert.equal(again.code, 1);
-  assert.doesNotMatch(again.out, /[0-9a-f]{64}/);
+  assert.equal(textOf(again.out), undefined);
 });
 
 test("serve on a missing directory waits, and SIGTERM ends it with 0", POSIX, async () => {
@@ -96,7 +98,7 @@ test("serve picks up a directory that init makes while it waits", DARWIN, async 
     5000,
   );
   await new Promise((resolve) => setTimeout(resolve, 800));
-  assert.equal((await finish(child(["init", "--dir", dir]))).code, 0);
+  assert.equal((await finish(child(initArgs(dir)))).code, 0);
   const done = await serving;
   assert.equal(done.code, 0, done.err);
   assert.match(done.err, /waiting/);
@@ -105,7 +107,7 @@ test("serve picks up a directory that init makes while it waits", DARWIN, async 
 
 test("a second serve on one directory exits 1, naming the other relay", DARWIN, async () => {
   const dir = join(tempDirSync("pardner-test-relay-"), "relay");
-  assert.equal((await finish(child(["init", "--dir", dir]))).code, 0);
+  assert.equal((await finish(child(initArgs(dir)))).code, 0);
   const first = finish(child(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]), "SIGTERM", 3000);
   await new Promise((resolve) => setTimeout(resolve, 1200));
   const second = await finish(child(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]));
@@ -117,8 +119,8 @@ test("a second serve on one directory exits 1, naming the other relay", DARWIN, 
 test("a trailing slash in --dir is the same directory (2-CR4)", async () => {
   const root = tempDirSync("pardner-test-relay-");
   const quiet = { exec: () => {}, out: () => {}, err: () => {} };
-  assert.equal(await run(["init", "--dir", `${join(root, "relay")}/`], quiet), 0);
-  assert.ok(readdirSync(join(root, "relay")).includes("key.pem"));
+  assert.equal(await run(initArgs(`${join(root, "relay")}/`), quiet), 0);
+  assert.ok(readdirSync(join(root, "relay")).includes("key"));
 });
 
 test("a rename that fails through main exits 1 and says the values are void (9.2 #7)", async () => {
@@ -127,7 +129,7 @@ test("a rename that fails through main exits 1 and says the values are void (9.2
   mkdirSync(dir);
   const lines: string[] = [];
   let first = true;
-  const code = await run(["init", "--dir", dir], {
+  const code = await run(initArgs(dir), {
     exec: () => {},
     err: (l) => lines.push(l),
     out: () => {

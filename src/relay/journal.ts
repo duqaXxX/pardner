@@ -48,16 +48,16 @@ export class DirectoryChanged extends Error {}
 
 const TAIL = 64;
 /** The most one read or one write of a scan or a rewrite covers (bar one record): no call depends on the size of the file. */
-export const PIECE = 4 * 1024 * 1024;
+const PIECE = 4 * 1024 * 1024;
 
-/** The header of the journal or of the seals file: `L(text)`, a length byte and ASCII, then the relay's key id. */
-export function fileHeader(file: "journal" | "seals", relay: Bytes): Bytes {
-  const text = new TextEncoder().encode(`blind-relay/1 ${file}`);
+/** The header of the journal: `L(text)`, a length byte and ASCII, then the relay's key id. */
+export function fileHeader(relay: Bytes): Bytes {
+  const text = new TextEncoder().encode("blind-relay/1 journal");
   return new Writer().u8(text.length).raw(text).b32(relay).bytes();
 }
 
 /** `length` bytes of `fd` from `offset`, fewer at the end of the file. */
-export function readAt(fd: number, offset: number, length: number): Buffer {
+function readAt(fd: number, offset: number, length: number): Buffer {
   const out = Buffer.alloc(length);
   let have = 0;
   while (have < length) {
@@ -69,7 +69,7 @@ export function readAt(fd: number, offset: number, length: number): Buffer {
 }
 
 /** The record at `offset`, its length before it, in a file of `size` bytes that `read` reads; null when the file ends before the record does. */
-export function recordAt(
+function recordAt(
   read: (offset: number, length: number) => Buffer,
   offset: number,
   size: number,
@@ -80,7 +80,7 @@ export function recordAt(
 }
 
 /** What waits to be written to a file, joined so that one write takes about `piece` bytes however many parts it is made of. */
-export class Chunk {
+class Chunk {
   #waiting: Uint8Array[] = [];
   #piece: number;
   size = 0;
@@ -134,54 +134,25 @@ function encode(platform: Platform, position: number, kind: number, content: Wri
   return checked(platform, body);
 }
 
-/** `<dir>/<file>.tmp`, empty and opened for appending: the copy that will take the file's place. */
-function openCopy(rounds: Rounds, dir: string, file: "journal" | "seals"): number {
+/** `<dir>/journal.tmp`, empty and opened for appending: the copy that will take the journal's place. */
+function openCopy(rounds: Rounds, dir: string): number {
   const flags = constants.O_RDWR | constants.O_CREAT | constants.O_TRUNC | constants.O_APPEND;
-  return rounds.guard(file, () => openSync(join(dir, `${file}.tmp`), flags, 0o600));
+  return rounds.guard("journal", () => openSync(join(dir, "journal.tmp"), flags, 0o600));
 }
 
 /**
  * Adds `chunk` to the copy `fd` through `writeFileSync`, which writes it whole or throws: a bare `writeSync` can return a short
  * count, and one that falls on the last chunk would reach the rename.
  */
-function writeCopy(rounds: Rounds, file: "journal" | "seals", fd: number, chunk: Uint8Array): void {
-  rounds.guard(file, () => writeFileSync(fd, chunk));
+function writeCopy(rounds: Rounds, fd: number, chunk: Uint8Array): void {
+  rounds.guard("journal", () => writeFileSync(fd, chunk));
 }
 
-/** Syncs the copy `fd`, renames it over `<dir>/<file>` and syncs the directory through `lock`: the old file stands until the rename. */
-function placeCopy(
-  rounds: Rounds,
-  dir: string,
-  lock: number,
-  file: "journal" | "seals",
-  fd: number,
-): void {
-  rounds.guard(file, () => fsyncSync(fd));
-  rounds.guard(file, () => renameSync(join(dir, `${file}.tmp`), join(dir, file)));
-  rounds.guard(file, () => fsyncSync(lock));
-}
-
-/**
- * Writes `chunks` in order to `<dir>/<file>.tmp` and puts it in the place of `<dir>/<file>`, all before
- * it returns (deletion design 3.5). Returns the descriptor of the new file, opened for appending. The guard covers
- * the calls to the file system and not the chunks, whose maker's own error reaches the caller as it is.
- */
-export function replaceFile(
-  rounds: Rounds,
-  dir: string,
-  lock: number,
-  file: "journal" | "seals",
-  chunks: Iterable<Uint8Array>,
-): number {
-  const fd = openCopy(rounds, dir, file);
-  try {
-    for (const chunk of chunks) writeCopy(rounds, file, fd, chunk);
-    placeCopy(rounds, dir, lock, file, fd);
-  } catch (error) {
-    closeSync(fd);
-    throw error;
-  }
-  return fd;
+/** Syncs the copy `fd`, renames it over `<dir>/journal` and syncs the directory through `lock`: the old file stands until the rename. */
+function placeCopy(rounds: Rounds, dir: string, lock: number, fd: number): void {
+  rounds.guard("journal", () => fsyncSync(fd));
+  rounds.guard("journal", () => renameSync(join(dir, "journal.tmp"), join(dir, "journal")));
+  rounds.guard("journal", () => fsyncSync(lock));
 }
 
 /** What a rewrite has made so far: the bytes written, their last 64, and where each record went (`PlacedList.move`). */
@@ -271,7 +242,7 @@ export class Journal {
     relay: Bytes,
     each?: (placed: Placed, item: Item) => void,
   ): Promise<{ journal: Journal; dropped: number }> {
-    const header = fileHeader("journal", relay);
+    const header = fileHeader(relay);
     const size = fstatSync(fd).size;
     let largest = 0;
     const read = (offset: number, length: number) => {
@@ -464,13 +435,13 @@ export class Journal {
       tail: noBytes(),
       offsets: new Float64Array(this.placed.length + 1),
     };
-    const fd = openCopy(this.#rounds, dir, "journal");
+    const fd = openCopy(this.#rounds, dir);
     try {
       let done = 0;
       do {
         const end = this.placed.length;
         for (const chunk of this.#chunks(done, end, tombstones, piece, made)) {
-          writeCopy(this.#rounds, "journal", fd, chunk);
+          writeCopy(this.#rounds, fd, chunk);
           await this.#rounds.barrier([["journal", fd]]);
           if (!goesOn()) {
             closeSync(fd);
@@ -480,8 +451,8 @@ export class Journal {
         done = end;
       } while (this.#length - this.placed.startOf(done) > piece);
       const rest = this.#chunks(done, this.placed.length, tombstones, piece, made);
-      for (const chunk of rest) writeCopy(this.#rounds, "journal", fd, chunk);
-      placeCopy(this.#rounds, dir, lock, "journal", fd);
+      for (const chunk of rest) writeCopy(this.#rounds, fd, chunk);
+      placeCopy(this.#rounds, dir, lock, fd);
     } catch (error) {
       closeSync(fd);
       throw error;

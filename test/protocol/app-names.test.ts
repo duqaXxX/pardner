@@ -6,9 +6,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AppNames } from "../../src/protocol/app-names.ts";
 import { Boxes } from "../../src/protocol/app-outbox.ts";
+import { toHex } from "../../src/protocol/bytes.ts";
 import { KIND_DEVICE_NAME, KIND_PERSON_NAME } from "../../src/protocol/kinds.ts";
 import type { MessageHeader } from "../../src/protocol/messages.ts";
-import { encodeName, encodePersonProfile, readName, readPush } from "../../src/protocol/profile.ts";
+import {
+  encodeName,
+  encodePersonProfile,
+  readName,
+  readPush,
+  withNoteKey,
+} from "../../src/protocol/profile.ts";
 import { platform } from "../relay/support.ts";
 import { fill } from "../relay/world.ts";
 
@@ -74,7 +81,7 @@ test("a rename of this device keeps its push registration: the pending one first
     token: fill(3),
     environment: "production" as const,
     topic: "com.example.phone",
-    key: Uint8Array.of(4, ...fill(9), ...fill(9)),
+    key: fill(9),
   };
   const rename = (text: string) => {
     assert.ok(typeof names.set(KIND_DEVICE_NAME, undefined, text) !== "string");
@@ -83,7 +90,8 @@ test("a rename of this device keeps its push registration: the pending one first
     assert.equal(boxes.names[0]?.pushUndecided, undefined, "decided by the write");
     const { content } = boxes.names[0] as { content: string };
     assert.deepEqual(readName(KIND_DEVICE_NAME, content), { ok: true, value: text });
-    return readPush(content);
+    assert.ok(!content.includes(toHex(registration.key)), "no note key in the entry");
+    return readPush(withNoteKey(content, () => registration.key) as string);
   };
   assert.equal(rename("Before"), undefined, "nothing registered, nothing written");
   boxes.names = [];

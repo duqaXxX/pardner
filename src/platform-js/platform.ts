@@ -4,17 +4,40 @@
  * The bot, the relay and the desktop app run it over Node's (`src/platform-node/`); it uses no API
  * of Node or of a browser, so that a phone runs it over CryptoKit.
  */
-import { bytesEqual, fromHex, isPublicKey, noBytes, toHex } from "../protocol/bytes.ts";
+import {
+  fromHex,
+  isPublicKey,
+  MLDSA_SIGNATURE,
+  noBytes,
+  P256_SIGNATURE,
+  SIGNING_KEY,
+  toHex,
+} from "../protocol/bytes.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { fail, ok, type Result } from "../protocol/result.ts";
-import { createHpke, type Hpke } from "./hpke.ts";
+import {
+  createHpke,
+  eraseHybrid,
+  type Hpke,
+  type HybridKeyPair,
+  isHybridEnc,
+  isHybridPublic,
+  pointOf,
+} from "./hpke.ts";
 import { type KeyFiles, RenamedOnly, type StoredKey } from "./key-files.ts";
 import { type KeyStore, KeyStoreFault, type KeyUse } from "./key-store.ts";
 import type { KeyPair, Primitives } from "./primitives.ts";
 
+/** A key held in memory: `sk` is the file's 32 bytes, empty for a key never filed (a recovery's receiving pair). */
 interface Held extends KeyPair {
   readonly use: KeyUse;
+  readonly pair?: HybridKeyPair;
 }
+const USES: readonly unknown[] = ["sign", "receive", "p256-sign", "p256-receive"];
+const wipe = (key: Held) => {
+  key.sk.fill(0);
+  if (key.pair) eraseHybrid(key.pair);
+};
 
 /**
  * The person's side of the recovery secret: a terminal prompt for the bot. `show` gets a copy the
@@ -26,7 +49,7 @@ export interface RecoveryPerson {
   enter(): Bytes;
 }
 
-/** The composed platform, and the constructor tests use to put a known key under a name. */
+/** The composed platform, and what its tests use: the constructor that puts a known key under a name, from the 32 bytes the key file holds. */
 export interface ComposedPlatform extends Platform {
   importKey(name: string, use: KeyUse, privateKey: Bytes): Result<Bytes>;
   /** Zeroes every key held and forgets them, leaving the key file as it is. */
@@ -46,8 +69,8 @@ const BYTES: Record<string, number[]> = {
   hpkeSeal: [0, 1, 2, 3],
   sign: [1],
   hpkeOpen: [1, 2, 3, 4],
-  createRecovery: [1, 2],
-  enterRecovery: [1, 2],
+  secretPublicKey: [0],
+  secretOpen: [0, 1, 2, 3, 4],
   utf8Decode: [0],
   importKey: [2],
 };
@@ -78,18 +101,24 @@ function openInStore(
   aad: Bytes,
   sealed: Bytes,
 ): Result<Bytes> {
-  if (!store.has(name, "receive")) return fail("no-such-key");
-  if (!isPublicKey(enc)) return fail("bad-input");
-  if (!primitives.p256OnCurve(enc)) return fail("open-failed"); // read from the point alone: a damaged blob is not asked
+  const hybrid = store.has(name, "receive");
+  if (!hybrid && !store.has(name, "p256-receive")) return fail("no-such-key");
+  if (!(hybrid ? isHybridEnc(enc) : isPublicKey(enc))) return fail("bad-input");
+  if (!primitives.p256OnCurve(pointOf(enc))) return fail("open-failed"); // read from the point alone: a damaged blob is not asked
   const recipient = store.publicKey(name);
   if (!recipient.ok) return recipient;
   try {
-    const agree = (peer: Bytes) => {
-      const shared = store.agree(name, peer);
-      if (!shared.ok) throw new Error(shared.error);
-      return shared.value;
+    const asked = (made: Result<Bytes>) => {
+      if (!made.ok) throw new Error(made.error);
+      return made.value;
     };
-    return ok(hpke.openWith(recipient.value, agree, enc, info, aad, sealed));
+    const agree = (peer: Bytes) => asked(store.agree(name, peer));
+    const decapsulate = (ciphertext: Bytes) => asked(store.decapsulate(name, ciphertext));
+    return ok(
+      hybrid
+        ? hpke.hybridOpenWith(recipient.value, agree, decapsulate, enc, info, aad, sealed)
+        : hpke.openWith(recipient.value, agree, enc, info, aad, sealed),
+    );
   } catch (error) {
     if (error instanceof KeyStoreFault) throw error; // the machine failed: not a seal that did not open
     return fail("open-failed"); // no more is said of which check failed
@@ -114,6 +143,20 @@ export function createPlatform(
     throw new TypeError("a key file and a key store are not given together");
   }
   const hpke = createHpke(primitives);
+  /** The key of `use` whose 32 bytes are `sk`, which it keeps; throws on a scalar the curve refuses. */
+  function keyOf(use: KeyUse, sk: Bytes): Held {
+    if (use === "sign") return { use, sk, pk: primitives.mldsaPublic(sk) };
+    if (use === "receive") {
+      const pair = hpke.deriveHybridKeyPair(sk);
+      return { use, sk, pk: pair.pk, pair };
+    }
+    return { ...hpke.keyPairOf(sk), use };
+  }
+  /** A new key of `use` from the platform's generator. */
+  const newKey = (use: KeyUse): Held =>
+    use === "sign" || use === "receive"
+      ? keyOf(use, primitives.random(32))
+      : { ...hpke.generateKeyPair(), use };
   const keys = new Map<string, Held>();
   // Recovery secrets made and not yet shown, by name: erased when shown, deleted or at the end.
   const secrets = new Map<string, Uint8Array>();
@@ -136,28 +179,28 @@ export function createPlatform(
     let scalar: Uint8Array | undefined;
     try {
       for (const [name, key] of Object.entries(stored)) {
-        if ((key?.use !== "sign" && key?.use !== "receive") || !/^[0-9a-f]{64}$/.test(key.sk)) {
+        if (!USES.includes(key?.use) || !/^[0-9a-f]{64}$/.test(key.sk)) {
           throw new Error("shape");
         }
         scalar = fromHex(key.sk);
-        keys.set(name, { ...hpke.keyPairOf(scalar), use: key.use });
+        keys.set(name, keyOf(key.use, scalar));
         filed.add(name);
       }
     } catch {
       scalar?.fill(0);
-      for (const key of keys.values()) key.sk.fill(0);
+      for (const key of keys.values()) wipe(key);
       throw new Error("the key file holds a key that cannot be read; its content is not shown");
     }
   }
 
   // A name is held by a key in memory, a secret not yet shown or, with a store, a key of its own.
   const has = (name: string) => keys.has(name) || secrets.has(name) || keyStore?.has(name) === true;
-  const hold = (name: string, use: KeyUse, pair: KeyPair): Result<Bytes> => {
+  const hold = (name: string, key: Held): Result<Bytes> => {
     if (erased || has(name)) {
-      pair.sk.fill(0); // nothing holds a key that is refused
+      wipe(key); // nothing holds a key that is refused
       return fail(erased ? "bad-input" : "key-exists");
     }
-    keys.set(name, { ...pair, use });
+    keys.set(name, key);
     if (keyFiles !== undefined) {
       filed.add(name);
       try {
@@ -167,16 +210,12 @@ export function createPlatform(
         if (!(error instanceof RenamedOnly)) {
           keys.delete(name);
           filed.delete(name);
-          pair.sk.fill(0);
+          wipe(key);
         }
         return fail("io-failed");
       }
     }
-    return ok(plain(pair.pk));
-  };
-  const held = (name: string, use: KeyUse) => {
-    const key = keys.get(name);
-    return key?.use === use ? key : undefined;
+    return ok(plain(key.pk));
   };
   // The names a recovery holds its two keys under: the store's keys count.
   const taken = (name: string) => has(`${name}.sign`) || has(`${name}.receive`);
@@ -202,17 +241,32 @@ export function createPlatform(
       }
     },
     verify(publicKey, message, signature) {
-      if (!isPublicKey(publicKey) || signature.length !== 64) return false;
       try {
-        return primitives.p256Verify(publicKey, message, signature);
+        if (publicKey.length === 65)
+          return (
+            isPublicKey(publicKey) &&
+            signature.length === P256_SIGNATURE &&
+            primitives.p256Verify(publicKey, message, signature)
+          );
+        return (
+          publicKey.length === SIGNING_KEY &&
+          signature.length === MLDSA_SIGNATURE &&
+          primitives.mldsaVerify(publicKey, message, signature)
+        );
       } catch {
         return false;
       }
     },
     hpkeSeal(recipient, info, aad, plaintext) {
-      if (!isPublicKey(recipient)) return fail("bad-input");
+      const hybrid = isHybridPublic(recipient);
+      if (!hybrid && !isPublicKey(recipient)) return fail("bad-input");
       try {
-        const { enc, sealed } = hpke.seal(recipient, info, aad, plaintext);
+        const { enc, sealed } = (hybrid ? hpke.hybridSeal : hpke.seal)(
+          recipient,
+          info,
+          aad,
+          plaintext,
+        );
         return ok({ enc: plain(enc), sealed: plain(sealed) });
       } catch {
         return fail("bad-input");
@@ -220,18 +274,17 @@ export function createPlatform(
     },
 
     makeKeyPair(name, use) {
-      if (use !== "sign" && use !== "receive") return fail("bad-input"); // before the name
-      if (keyStore === undefined) return hold(name, use, hpke.generateKeyPair());
+      if (!USES.includes(use)) return fail("bad-input"); // before the name
+      if (keyStore === undefined) return hold(name, newKey(use));
       if (erased) return fail("bad-input");
       if (has(name)) return fail("key-exists");
       return keyStore.make(name, use);
     },
     importKey(name, use, privateKey) {
-      if (privateKey.length !== 32 || (use !== "sign" && use !== "receive"))
-        return fail("bad-input");
+      if (privateKey.length !== 32 || !USES.includes(use)) return fail("bad-input");
       const sk = plain(privateKey);
       try {
-        return hold(name, use, hpke.keyPairOf(sk));
+        return hold(name, keyOf(use, sk));
       } catch {
         sk.fill(0);
         return fail("bad-input");
@@ -244,20 +297,40 @@ export function createPlatform(
     },
     sign(name, message) {
       if (keyStore && !erased && !keys.has(name)) return keyStore.sign(name, message);
-      const key = held(name, "sign");
-      if (!key) return fail("no-such-key");
-      return ok(primitives.p256Sign(key, message));
+      const key = keys.get(name);
+      if (key?.use === "sign") return ok(primitives.mldsaSign(key.sk, message));
+      return key?.use === "p256-sign" ? ok(primitives.p256Sign(key, message)) : fail("no-such-key");
     },
     hpkeOpen(name, enc, info, aad, sealed) {
       if (keyStore && !erased && !keys.has(name))
         return openInStore(primitives, hpke, keyStore, name, enc, info, aad, sealed);
-      const key = held(name, "receive");
-      if (!key) return fail("no-such-key");
-      if (!isPublicKey(enc)) return fail("bad-input");
+      const key = keys.get(name);
+      if (key?.use !== "receive" && key?.use !== "p256-receive") return fail("no-such-key");
+      if (!(key.pair ? isHybridEnc(enc) : isPublicKey(enc))) return fail("bad-input");
       try {
-        return ok(hpke.open(key, enc, info, aad, sealed));
+        return ok(
+          key.pair
+            ? hpke.hybridOpen(key.pair, enc, info, aad, sealed)
+            : hpke.open(key, enc, info, aad, sealed),
+        );
       } catch {
         return fail("open-failed"); // no more is said of which check failed
+      }
+    },
+    secretPublicKey(secret) {
+      const pair = hpke.deriveHybridKeyPair(secret);
+      eraseHybrid(pair);
+      return pair.pk;
+    },
+    secretOpen(secret, enc, info, aad, sealed) {
+      if (secret.length !== 32 || !isHybridEnc(enc)) return fail("bad-input");
+      const pair = hpke.deriveHybridKeyPair(secret);
+      try {
+        return ok(hpke.hybridOpen(pair, enc, info, aad, sealed));
+      } catch {
+        return fail("open-failed");
+      } finally {
+        eraseHybrid(pair);
       }
     },
     deleteKey(name) {
@@ -282,7 +355,7 @@ export function createPlatform(
         }
       }
       filed.delete(name);
-      key.sk.fill(0);
+      wipe(key);
       keys.delete(name);
       return failed ? fail("io-failed") : ok(undefined);
     },
@@ -290,23 +363,21 @@ export function createPlatform(
       erased = true;
       for (const secret of secrets.values()) secret.fill(0);
       secrets.clear();
-      for (const key of keys.values()) key.sk.fill(0);
+      for (const key of keys.values()) wipe(key);
       keys.clear();
       filed.clear();
     },
 
-    createRecovery(name, signInfo, receiveInfo) {
+    createRecovery(name) {
       if (!person || erased) return fail("bad-input");
-      // One input for both halves would give one scalar for ECDSA and for HPKE (RFC 9180, 9.2.3).
-      if (bytesEqual(signInfo, receiveInfo)) return fail("bad-input");
       // The held secret lives under the bare name, which deleteKey shares with the keys.
       if (taken(name) || has(name)) return fail("key-exists");
       const secret = platform.random(32);
       try {
-        const [signing, receiving] = derive(secret, signInfo, receiveInfo);
+        const [signing, receiving] = derive(secret);
         const keys = { signing: plain(signing.pk), receiving: plain(receiving.pk) };
-        signing.sk.fill(0);
-        receiving.sk.fill(0);
+        wipe(signing);
+        wipe(receiving);
         secrets.set(name, secret); // kept until showRecovery, deleteKey or erase wipes it
         return ok(keys);
       } catch (error) {
@@ -327,28 +398,26 @@ export function createPlatform(
         secret.fill(0);
       }
     },
-    enterRecovery(name, signInfo, receiveInfo) {
+    enterRecovery(name) {
       if (erased) return fail("bad-input");
-      // One input for both halves would give one scalar for ECDSA and for HPKE (RFC 9180, 9.2.3).
-      if (bytesEqual(signInfo, receiveInfo)) return fail("bad-input");
       if (has(name) || taken(name)) return fail("key-exists"); // before the person types a secret
       const secret = person ? person.enter() : noBytes();
       try {
         if (secret.length !== 32) return fail("bad-input");
-        const [signing, receiving] = derive(secret, signInfo, receiveInfo);
+        const [signing, receiving] = derive(secret);
         let held = false;
         try {
           // a name taken while the person typed: neither key is held
           if (taken(name)) return fail("key-exists");
-          keys.set(`${name}.sign`, { ...signing, use: "sign" });
-          keys.set(`${name}.receive`, { ...receiving, use: "receive" });
+          keys.set(`${name}.sign`, signing);
+          keys.set(`${name}.receive`, receiving);
           held = true;
           return ok({ signing: plain(signing.pk), receiving: plain(receiving.pk) });
         } finally {
           // also when the check throws (a store closed while the person typed)
           if (!held) {
-            signing.sk.fill(0);
-            receiving.sk.fill(0);
+            wipe(signing);
+            wipe(receiving);
           }
         }
       } finally {
@@ -365,21 +434,14 @@ export function createPlatform(
     },
   };
 
-  /** Both pairs from the secret, or none: the first is erased when the second cannot be made. */
-  function derive(secret: Bytes, signInfo: Bytes, receiveInfo: Bytes): [KeyPair, KeyPair] {
-    const pair = (info: Bytes) => {
-      const ikm = platform.hkdf(secret, info, 32);
-      try {
-        return hpke.deriveKeyPair(ikm);
-      } finally {
-        ikm.fill(0);
-      }
-    };
-    const first = pair(signInfo);
+  /** Both keys of a recovery secret, or none: the first is erased when the second cannot be made. Neither keeps the secret. */
+  function derive(secret: Bytes): [Held, Held] {
+    const signing = keyOf("sign", hpke.deriveSigningSeed(secret));
     try {
-      return [first, pair(receiveInfo)];
+      const pair = hpke.deriveHybridKeyPair(secret);
+      return [signing, { use: "receive", sk: noBytes(), pk: pair.pk, pair }];
     } catch (error) {
-      first.sk.fill(0);
+      wipe(signing);
       throw error;
     }
   }

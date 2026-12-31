@@ -46,7 +46,6 @@ const row = (byte: number, kind: "app" | "bot", active: boolean, label?: string)
   position: byte,
   active,
   isThisMac: kind === "app",
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
 });

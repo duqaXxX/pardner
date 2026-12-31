@@ -1,6 +1,6 @@
 import type { KeyUse } from "./key-store.ts";
 
-/** A private key as the file holds it: its use and its scalar in hex. */
+/** A private key as the file holds it: its use and, in hex, its 32 bytes (the ML-DSA seed, the receiving secret or the P-256 scalar). */
 export interface StoredKey {
   readonly use: KeyUse;
   readonly sk: string;

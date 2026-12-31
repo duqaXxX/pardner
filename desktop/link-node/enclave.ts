@@ -5,17 +5,29 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Enclave, Enclaved } from "../../app/link/host.ts";
-import type { KeyUse } from "../../src/platform-js/key-store.ts";
+import { moved } from "../../src/platform-node/primitives.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 
 /** What `desktop/native/bridge.mm` exports: Node-API calls over CryptoKit, blobs in and out as buffers. */
 export interface Addon {
   available(): boolean;
-  makeSigning(): Buffer;
   makeAgreement(): Buffer;
-  publicKey(blob: Buffer, use: KeyUse): Buffer;
-  /** r then s, 64 bytes. */
-  sign(blob: Buffer, message: Bytes): Buffer;
+  /** The blob of a new ML-DSA-65 key. */
+  makeMldsa(): Buffer;
+  /** The blob of a new ML-KEM-768 key. */
+  makeMlkem(): Buffer;
+  /** 1,952 bytes. */
+  mldsaPublic(blob: Buffer): Buffer;
+  /** 1,184 bytes. */
+  mlkemPublic(blob: Buffer): Buffer;
+  /** 3,309 bytes, with an empty context. */
+  mldsaSign(blob: Buffer, message: Bytes): Buffer;
+  /** The 32-byte shared secret. */
+  mlkemDecapsulate(blob: Buffer, ciphertext: Bytes): Buffer;
+  /** SHA3-256, which Electron's Node has not: 32 bytes. */
+  sha3_256(data: Bytes): Buffer;
+  /** The 65-byte public key of an agreement key. */
+  publicKey(blob: Buffer): Buffer;
   /** The x coordinate of the shared point; throws with the code `bad-peer` for a point off the curve. */
   agree(blob: Buffer, peer: Bytes): Buffer;
   excludeFromBackup(path: Buffer): void;
@@ -50,7 +62,7 @@ export function nodeEnclave(load: () => Addon = loadAddon): Enclave {
     loaded ??= load();
     return loaded;
   };
-  /** The bytes of `body`, copied, and the addon's own buffer erased: it may hold a shared secret. */
+  /** The bytes of `body`, moved out of the addon's buffer. */
   const bytes = (body: (addon: Addon) => Buffer): Enclaved => {
     const at = addon();
     let out: Buffer;
@@ -59,16 +71,19 @@ export function nodeEnclave(load: () => Addon = loadAddon): Enclave {
     } catch (error) {
       return faultOf(error);
     }
-    const copy = new Uint8Array(out);
-    out.fill(0);
-    return { is: "ok", bytes: copy };
+    return { is: "ok", bytes: moved(out) };
   };
   return {
     available: () => addon().available(),
-    makeSigning: () => bytes((at) => at.makeSigning()),
     makeAgreement: () => bytes((at) => at.makeAgreement()),
-    publicKey: (blob, use) => bytes((at) => at.publicKey(buffer(blob), use)),
-    sign: (blob, message) => bytes((at) => at.sign(buffer(blob), message)),
+    makeMldsa: () => bytes((at) => at.makeMldsa()),
+    makeMlkem: () => bytes((at) => at.makeMlkem()),
+    mldsaPublic: (blob) => bytes((at) => at.mldsaPublic(buffer(blob))),
+    mlkemPublic: (blob) => bytes((at) => at.mlkemPublic(buffer(blob))),
+    mldsaSign: (blob, message) => bytes((at) => at.mldsaSign(buffer(blob), message)),
+    mlkemDecapsulate: (blob, ciphertext) =>
+      bytes((at) => at.mlkemDecapsulate(buffer(blob), ciphertext)),
+    publicKey: (blob) => bytes((at) => at.publicKey(buffer(blob))),
     agree(blob, peer) {
       let badPeer = false;
       const agreed = bytes((at) => {

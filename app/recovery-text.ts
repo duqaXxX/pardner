@@ -7,7 +7,7 @@
  * symbols for 32 to 36 are `*`, `~`, `$`, `=` and `U`; the 32 data symbols have no I, L, O or U.
  * Spec: https://www.crockford.com/base32.html (Douglas Crockford, "Base 32", read 2026-11-20).
  *
- * One pure module with no import: the link parses what the person typed with it, and the pages
+ * One pure module, which imports the alphabet alone: the link parses what the person typed with it, and the pages
  * draw and compare the key with it, so that the two cannot drift. The pages take and give symbol
  * values in byte arrays (`recoverySymbols`, `readRecoverySymbols`) and never a string of the secret
  * (P9 design 4.3). A JavaScript string cannot be wiped, which is the accepted case of the P1 design
@@ -16,23 +16,17 @@
  * the caller's to wipe (a refused one is zeroed here).
  */
 
+import { isSeparator, SYMBOLS as RECOVERY_SYMBOLS, symbolValue } from "../src/protocol/symbols.ts";
+
+export { RECOVERY_SYMBOLS, symbolValue };
+
 /** Why a text is no recovery key, in the order the checks are made. */
 export type RecoveryTextError = "bad-character" | "wrong-length" | "out-of-range" | "wrong-check";
 
-/** The 37 symbols by their value: the 32 data symbols, then the five of the check alone. */
-export const RECOVERY_SYMBOLS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ*~$=U";
 const SIZE = 32;
 const DIGITS = 52;
 /** The symbols of a key: its digits and the check symbol. */
 export const RECOVERY_SYMBOL_COUNT = DIGITS + 1;
-
-/** The value of one typed character (0 to 36), with Crockford's reading of I, L and O, or -1. */
-export function symbolValue(char: string): number {
-  const upper = char >= "a" && char <= "z" ? char.toUpperCase() : char;
-  return RECOVERY_SYMBOLS.indexOf(
-    upper === "I" || upper === "L" ? "1" : upper === "O" ? "0" : upper,
-  );
-}
 
 /** The check symbol's value: the secret as a number, mod 37. */
 const check = (bytes: Uint8Array): number =>
@@ -105,7 +99,7 @@ export function readRecoveryKey(
   };
   let count = 0;
   for (const char of text) {
-    if (char === "-" || char === " ") continue;
+    if (isSeparator(char)) continue;
     const v = symbolValue(char);
     if (v < 0) return refused("bad-character");
     if (count === RECOVERY_SYMBOL_COUNT) return refused("wrong-length");

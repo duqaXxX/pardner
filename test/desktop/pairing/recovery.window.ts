@@ -25,7 +25,7 @@ const SYMBOLS = WRITTEN.replaceAll("-", "");
 const GROUPS = WRITTEN.split("-").filter((group) => group.length === 4);
 const PERSON = "9d".repeat(32);
 const ADDRESS = "relay.example:7443";
-const KEY = `04${"cf".repeat(64)}`;
+const KEY = "cf".repeat(32);
 const COPIED = `Person: ${PERSON}\nRelay: ${ADDRESS}\nRelay key: ${KEY}`;
 const HOST: Fixtures = {
   recover: {},
@@ -121,7 +121,7 @@ test("the form takes the block Copy gave from a paste into any field, and Return
   await titled("Recover with your recovery key");
   assert.deepEqual(await buttons(), ["Back", "Continue"], "no Paste button");
   assert.equal(await page.eval(`document.activeElement === ${input("Person id")}`), true);
-  assert.equal(await paste("Relay public key", COPIED), false);
+  assert.equal(await paste("Relay key", COPIED), false);
   await waitFor("the three fields filled", async () => (await values())[2] === KEY);
   assert.deepEqual(await values(), [PERSON, ADDRESS, KEY]);
   assert.equal(await paste("Person id", PERSON), true, "one value is the field's own paste");

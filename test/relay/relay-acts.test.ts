@@ -237,7 +237,8 @@ test(
       '{"op":"submit","entry":"add","device":"app2","as":"a2","expect":"result 0"}',
       act("copy", ',"as":"k1"'),
       act("recreate"),
-      ENROL,
+      // A second genesis draws a reading key of its own: it is another entry, and `g` stays the copy's.
+      ENROL.replace('"as":"g"', '"as":"g2"'),
       act("put-back-under", ',"copy":"k1"'),
       act("probe"),
       '{"op":"prove","device":"app1","expect":"served"}',

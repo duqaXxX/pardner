@@ -1337,7 +1337,6 @@ async function wired(panels = SERVED, list: object = LIST) {
       position: n,
       active: true,
       isThisMac: at === 0,
-      onlyHolderEpochs: 0,
       addedWhileRemoving: false,
       isEarlierKeys: false,
     })),

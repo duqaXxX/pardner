@@ -35,8 +35,8 @@ export const nodeSeam: Seam = {
   now: Date.now,
 };
 
-/** In the order a round syncs them: a blob's data, its folder, the seals, the journal, the mark, the directory. */
-const ORDER = ["blob-data", "blobs", "seals", "journal", "mark", "directory"] as const;
+/** In the order a round syncs them: a blob's data, its folder, the journal, the mark, the directory. */
+const ORDER = ["blob-data", "blobs", "journal", "mark", "directory"] as const;
 /** What a file is for, which fixes when a round syncs it. */
 export type Role = (typeof ORDER)[number];
 

@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createECDH, createPublicKey, verify as ecdsaVerify } from "node:crypto";
+import { createECDH, createPublicKey, verify as mldsaVerify } from "node:crypto";
 import fs, {
   chmodSync,
   mkdirSync,
@@ -67,24 +67,25 @@ const refused = (result: Result<unknown>, error: string, what = "") =>
 
 function verifies(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean {
   const key = createPublicKey({
-    format: "jwk",
-    key: {
-      kty: "EC",
-      crv: "P-256",
-      x: Buffer.from(publicKey.subarray(1, 33)).toString("base64url"),
-      y: Buffer.from(publicKey.subarray(33, 65)).toString("base64url"),
-    },
+    key: publicKey,
+    format: "raw-public",
+    asymmetricKeyType: "ml-dsa-65",
   });
-  return ecdsaVerify("sha256", message, { key, dsaEncoding: "ieee-p1363" }, signature);
+  return mldsaVerify(null, message, key, signature);
 }
 
-/** The addon's seven calls as plain properties: the real one's are not enumerable, so a spread copies none. */
+/** The addon's calls as plain properties: the real one's are not enumerable, so a spread copies none. */
 const over = (addon: Addon): Addon => ({
   available: () => addon.available(),
-  makeSigning: () => addon.makeSigning(),
   makeAgreement: () => addon.makeAgreement(),
-  publicKey: (blob, use) => addon.publicKey(blob, use),
-  sign: (blob, message) => addon.sign(blob, message),
+  makeMldsa: () => addon.makeMldsa(),
+  makeMlkem: () => addon.makeMlkem(),
+  mldsaPublic: (blob) => addon.mldsaPublic(blob),
+  mlkemPublic: (blob) => addon.mlkemPublic(blob),
+  mldsaSign: (blob, message) => addon.mldsaSign(blob, message),
+  mlkemDecapsulate: (blob, ciphertext) => addon.mlkemDecapsulate(blob, ciphertext),
+  sha3_256: (data) => addon.sha3_256(data),
+  publicKey: (blob) => addon.publicKey(blob),
   agree: (blob, peer) => addon.agree(blob, peer),
   excludeFromBackup: (path) => addon.excludeFromBackup(path),
 });
@@ -109,16 +110,15 @@ for (const engine of engines) {
       return { store, folder, platform: createNodePlatform(undefined, { keyStore: store }) };
     };
 
-    test("make, sign, verify: the signature is r then s and verifies under node:crypto", {
+    test("make, sign, verify: the signing key is ML-DSA-65, and node:crypto verifies it", {
       skip,
     }, () => {
       const { store } = open();
       const publicKey = value(store.make("device", "sign"));
-      assert.equal(publicKey.length, 65);
-      assert.equal(publicKey[0], 4);
+      assert.equal(publicKey.length, 1952);
       const message = text("hello");
       const signature = value(store.sign("device", message));
-      assert.equal(signature.length, 64);
+      assert.equal(signature.length, 3309);
       assert.deepEqual(value(store.publicKey("device")), publicKey);
       assert.equal(verifies(publicKey, message, signature), true);
       assert.equal(verifies(publicKey, text("other"), signature), false);
@@ -128,7 +128,8 @@ for (const engine of engines) {
       skip,
     }, () => {
       const { store } = open();
-      const publicKey = value(store.make("device", "receive"));
+      const publicKey = value(store.make("device", "p256-receive"));
+      assert.equal(publicKey.length, 65);
       const peer = createECDH("prime256v1");
       peer.generateKeys();
       const shared = value(store.agree("device", peer.getPublicKey()));
@@ -141,7 +142,7 @@ for (const engine of engines) {
 
     test("a seal made by node:crypto opens by name through the platform", { skip }, () => {
       const { store, platform } = open();
-      const publicKey = value(store.make("device.main", "receive"));
+      const publicKey = value(store.make("device.main", "p256-receive"));
       const { enc, sealed } = seal(publicKey, text("info"), text("aad"), text("secret"));
       assert.deepEqual(
         value(platform.hpkeOpen("device.main", enc, text("info"), text("aad"), sealed)),
@@ -149,9 +150,28 @@ for (const engine of engines) {
       );
     });
 
+    test("a hybrid seal to the receiving key opens by name, its two halves made and kept as one", {
+      skip,
+    }, () => {
+      const { store, platform, folder } = open();
+      const publicKey = value(store.make("device", "receive"));
+      assert.equal(publicKey.length, 1249);
+      const { enc, sealed } = value(
+        platform.hpkeSeal(publicKey, text("info"), text("aad"), text("secret")),
+      );
+      assert.equal(enc.length, 1153);
+      assert.deepEqual(
+        value(platform.hpkeOpen("device", enc, text("info"), text("aad"), sealed)),
+        text("secret"),
+      );
+      refused(platform.hpkeOpen("device", enc, text("other"), text("aad"), sealed), "open-failed");
+      assert.deepEqual(readdirSync(folder), ["device.receive"]);
+      assert.deepEqual(value(store.publicKey("device")), publicKey);
+    });
+
     test("a wrong info and an enc off the curve are open-failed", { skip }, () => {
       const { store, platform } = open();
-      const publicKey = value(store.make("device", "receive"));
+      const publicKey = value(store.make("device", "p256-receive"));
       const { enc, sealed } = seal(publicKey, text("info"), new Uint8Array(0), text("x"));
       refused(
         platform.hpkeOpen("device", enc, text("other"), new Uint8Array(0), sealed),
@@ -171,7 +191,9 @@ for (const engine of engines) {
       const second = open(first.folder);
       assert.deepEqual(value(second.store.publicKey("a")), signing);
       assert.equal(verifies(signing, text("m"), value(second.store.sign("a", text("m")))), true);
-      const { enc, sealed } = seal(receiving, new Uint8Array(0), new Uint8Array(0), text("x"));
+      const { enc, sealed } = value(
+        second.platform.hpkeSeal(receiving, new Uint8Array(0), new Uint8Array(0), text("x")),
+      );
       assert.deepEqual(
         value(second.platform.hpkeOpen("b", enc, new Uint8Array(0), new Uint8Array(0), sealed)),
         text("x"),
@@ -183,7 +205,9 @@ for (const engine of engines) {
       const receiving = value(store.make("r", "receive"));
       value(store.make("s", "sign"));
       refused(store.sign("r", text("m")), "no-such-key");
-      const { enc, sealed } = seal(receiving, new Uint8Array(0), new Uint8Array(0), text("x"));
+      const { enc, sealed } = value(
+        platform.hpkeSeal(receiving, new Uint8Array(0), new Uint8Array(0), text("x")),
+      );
       refused(
         platform.hpkeOpen("s", enc, new Uint8Array(0), new Uint8Array(0), sealed),
         "no-such-key",
@@ -211,7 +235,9 @@ for (const engine of engines) {
           writeFileSync(path, blob.subarray(0, 5));
         }
       }
-      const { enc, sealed } = seal(receiving, new Uint8Array(0), new Uint8Array(0), text("x"));
+      const { enc, sealed } = value(
+        platform.hpkeSeal(receiving, new Uint8Array(0), new Uint8Array(0), text("x")),
+      );
       for (const call of [
         () => store.sign("s", text("m")),
         () => platform.hpkeOpen("r", enc, new Uint8Array(0), new Uint8Array(0), sealed),
@@ -415,7 +441,7 @@ for (const engine of engines) {
 
     test("a short sealed text is open-failed", { skip }, () => {
       const { store, platform } = open();
-      const publicKey = value(store.make("device", "receive"));
+      const publicKey = value(store.make("device", "p256-receive"));
       const { enc } = seal(publicKey, new Uint8Array(0), new Uint8Array(0), text("x"));
       for (const count of [0, 15]) {
         refused(
@@ -436,9 +462,9 @@ for (const engine of engines) {
       skip,
     }, () => {
       const { store, platform, folder } = open();
-      value(store.make("r", "receive"));
+      value(store.make("r", "p256-receive"));
       // A blob nothing can read: the answers below come from the enc alone, before it is read.
-      writeFileSync(join(folder, "r.receive"), "not a blob");
+      writeFileSync(join(folder, "r.p256-receive"), "not a blob");
       const none = new Uint8Array(0);
       for (const [enc, answer] of [
         [new Uint8Array(64), "bad-input"],
@@ -470,9 +496,9 @@ for (const engine of engines) {
       const folder = scratch();
       const racing: Addon = {
         ...over(addon as Addon),
-        makeSigning() {
+        makeMldsa() {
           writeFileSync(join(folder, "k.sign"), "first"); // appears after `has` said no
-          return (addon as Addon).makeSigning();
+          return (addon as Addon).makeMldsa();
         },
       };
       const { store } = open(folder, racing);
@@ -540,7 +566,7 @@ for (const engine of engines) {
     }, () => {
       const { store, folder } = open(scratch(), {
         ...over(addon as Addon),
-        sign() {
+        mldsaSign() {
           throw new TypeError("a secret detail");
         },
       });
@@ -552,7 +578,7 @@ for (const engine of engines) {
       );
       const failing = open(scratch(), {
         ...over(addon as Addon),
-        publicKey() {
+        mldsaPublic() {
           throw Object.assign(new Error("the Secure Enclave key store failed (domain code 1)"), {
             code: "fault",
           });

@@ -37,7 +37,7 @@ import { testHost } from "../../support/link-host.ts";
 
 const bytes = (n: number, length: number) => new Uint8Array(length).fill(n);
 const hex = (n: number, length: number) => Buffer.from(bytes(n, length)).toString("hex");
-const relay = { host: "relay.example", port: 8443, key: bytes(3, 65) };
+const relay = { host: "relay.example", port: 8443, key: bytes(3, 32) };
 const person = bytes(7, 32);
 const entry = (n: number) => ({ signed: bytes(n, 120), sig: bytes(n, 64), id: bytes(n, 32) });
 const state = (stage: PairingState["stage"], more: Partial<PairingState> = {}): PairingState => ({
@@ -53,9 +53,19 @@ const reset = {
   key: bytes(4, 32),
   keepOthers: true,
   active: [bytes(8, 32), bytes(9, 32)],
-  replacement: { signing: bytes(6, 65), receiving: bytes(5, 65) },
+  replacement: { signing: bytes(6, 1952), receiving: bytes(5, 1249) },
   previous: [bytes(4, 32)],
 };
+
+/** What a device keeps of its knock while it enters. */
+const kept = () => ({
+  token: bytes(1, 32),
+  box: bytes(2, 600),
+  code: bytes(31, 13),
+  pasted: true,
+  shown: false,
+  asking: false,
+});
 
 /** Every stage with the fields it holds, and the extras of the paired one. */
 function states() {
@@ -63,7 +73,7 @@ function states() {
   const recovering = () =>
     state("recovering", {
       person,
-      proof: bytes(5, 64),
+      proof: bytes(5, 3309),
       recovery: { made: [bytes(2, 32)], reset },
     });
   const { proof: _, ...recovered } = recovering();
@@ -71,7 +81,7 @@ function states() {
     enrol: state("keys-made", { intent: "enrol" }),
     join: state("keys-made", { intent: "join", person }),
     enrolling: state("enrolling", { person: genesis.id, genesis }), // the person is entry 0's id
-    joining: state("joining", { person, proof: bytes(5, 64), name: "Carol's Mac mini" }),
+    joining: state("joining", { person, name: "Carol's Mac mini", entry: kept() }),
     paired: state("paired", {
       person,
       pending: entry(2),
@@ -177,14 +187,14 @@ test("the file is version 1 and holds the fields of the stage alone", () => {
     "version",
   ]);
   assert.equal(o.version, 1);
-  assert.equal(o.relay.key, hex(3, 65));
+  assert.equal(o.relay.key, hex(3, 32));
 });
 
 test("bytes held as a Buffer are written in hex as any others", () => {
   const store = open();
-  const proof = Buffer.from(bytes(5, 64));
-  store.write({ ...states().joining, proof });
-  assert.deepEqual(store.load(), states().joining);
+  const proof = Buffer.from(bytes(5, 3309));
+  store.write({ ...states().recovering, proof });
+  assert.deepEqual(store.load(), states().recovering);
 });
 
 test("a write replaces the whole file, and erase removes it", () => {
@@ -301,7 +311,7 @@ test("a stage that lacks or holds the wrong fields is a fault", () => {
     faultFrom({ ...plain, recovery: { made: [] } }, `${plain.stage} with a recovery`);
   }
   faultFrom({ ...s.started, recovery: { made: [], reset } }, "a reset at the start");
-  faultFrom({ ...s.recovered, proof: bytes(5, 64) }, "recovered with a proof");
+  faultFrom({ ...s.recovered, proof: bytes(5, 3309) }, "recovered with a proof");
   faultFrom({ ...s.enrolling, person }, "enrolling for a person that is not entry 0");
 });
 
@@ -444,7 +454,7 @@ test("a write of a state the file would not read throws and keeps the old file",
     ["empty host", { ...s.plain, relay: { ...relay, host: "" } }],
     ["port 0", { ...s.plain, relay: { ...relay, port: 0 } }],
     ["a port that is not a number", { ...s.plain, relay: { ...relay, port: Number.NaN } }],
-    ["short relay key", { ...s.plain, relay: { ...relay, key: new Uint8Array(64) } }],
+    ["short relay key", { ...s.plain, relay: { ...relay, key: new Uint8Array(31) } }],
     ["short person", { ...s.plain, person: new Uint8Array(31) }],
     ["empty name", { ...s.joining, name: "" }],
     ["short id", { ...s.plain, pending: { ...entry(1), id: new Uint8Array(31) } }],
@@ -777,4 +787,33 @@ test("an avatars folder that cannot be looked at is a StoreError that names no p
     chmodSync(place, 0o700);
   }
   assert.deepEqual(store.avatars(), { [bot]: bytes(1, 1) });
+});
+
+test("a joining state holds an entry, each field read, and no other stage holds one", () => {
+  const s = states();
+  const entering = s.joining;
+  const store = open();
+  store.write(entering);
+  assert.deepEqual(store.load(), entering);
+  faultFrom({ ...s.joining, proof: bytes(5, 3309) }, "a proof beside the entry");
+  faultFrom(without(s.joining, "entry"), "no entry");
+  for (const other of [s.enrol, s.join, s.enrolling, s.recovering, s.recovered, s.paired, s.plain])
+    faultFrom({ ...other, entry: kept() }, `${other.stage} with an entry`);
+  for (const [what, change] of [
+    ["another field", { extra: 1 }],
+    ["a secret", { secret: hex(1, 32) }],
+    ["a short token", { token: hex(1, 31) }],
+    ["a box that is no hex", { box: "zz" }],
+    ["a short code", { code: hex(1, 12) }],
+    ["a code value past the alphabet", { code: hex(32, 13) }],
+    ["a flag that is no flag", { asking: 1 }],
+  ] as const)
+    fault(
+      edited(entering, (o) => Object.assign(o.entry, change)),
+      what,
+    );
+  fault(
+    edited(entering, (o) => delete o.entry.shown),
+    "no shown",
+  );
 });

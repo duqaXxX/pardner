@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   EVENT_METHODS,
-  MAX_JOIN_CODE,
+  MAX_QR_TEXT,
   type Phase,
   REQUESTS,
   senderMayCall,
@@ -40,10 +40,9 @@ test("the phone may send the requests its screens use, and hears their events", 
     [...WINDOWS.phone.may].sort(),
     [
       "app:info",
-      "pairing:join",
-      "pairing:read-code",
+      "pairing:enter",
+      "pairing:confirm-entry",
       "qr:scan",
-      "share:open",
       "pairing:cancel",
       "pairing:pair-again",
       "pairing:retry",
@@ -262,9 +261,8 @@ test("every request the phone may send has its answer on the phone", async () =>
     const request = REQUESTS[channel];
     for (const good of request.arg === null ? [undefined] : (GOOD[channel] ?? [])) {
       const asked = phone.request(channel, good);
-      // The two that wait for a sheet to close: the system closes it at once.
+      // The scanner's waits for it to close: the system closes it at once.
       if (channel === "qr:scan") phone.scans.at(-1)?.({ is: "cancelled" });
-      if (channel === "share:open") phone.shared.at(-1)?.close();
       // `persons:add` waits for the new person's view.
       if (channel === "persons:add") {
         await tick();
@@ -300,7 +298,6 @@ test("a request is answered to the main frame of the phone's origin alone", asyn
     value: {
       version: "1.2.3",
       build: "7",
-      computerName: "iPhone",
       userName: "",
     },
   });
@@ -499,7 +496,7 @@ test("the scanner's outcome goes to the page as the system gave it: the link jud
   phone.open();
   for (const outcome of [
     { is: "scanned", text: "{}" },
-    { is: "scanned", text: "x".repeat(MAX_JOIN_CODE + 1) },
+    { is: "scanned", text: "x".repeat(MAX_QR_TEXT + 1) },
     // A code with no text in it.
     { is: "scanned", text: "" },
     { is: "cancelled" },
@@ -513,27 +510,8 @@ test("the scanner's outcome goes to the page as the system gave it: the link jud
   }
 });
 
-test("any scanned text goes to the link, which alone says whether it is a join code", () => {
+test("any scanned text goes to the link, which alone says whether it reads", () => {
   // The request's shape bounds the text as any input of the page: a QR code holds 7089 characters at most.
-  for (const text of ["", "{}", "x".repeat(MAX_JOIN_CODE + 1), "x".repeat(8192)])
-    assert.ok(REQUESTS["pairing:read-code"].arg.is({ text }), `${text.length} units`);
-});
-
-test("a shared text reaches the system's sheet, answered once it closed", async () => {
-  const phone = phoneShell();
-  phone.open();
-  let answered = false;
-  const asked = phone.request("share:open", { text: "ab".repeat(259) }).then((answer) => {
-    answered = true;
-    return answer;
-  });
-  await tick();
-  assert.deepEqual(
-    phone.shared.map((one) => one.text),
-    ["ab".repeat(259)],
-  );
-  assert.equal(answered, false);
-  phone.shared[0]?.close();
-  assert.equal((await asked).is, "ok");
-  assert.equal((await phone.request("share:open", { text: "" })).is, "refused");
+  for (const text of ["", "{}", "x".repeat(MAX_QR_TEXT + 1), "x".repeat(8192)])
+    assert.ok(REQUESTS["pairing:enter"].arg.is({ text, pasted: false }), `${text.length} units`);
 });

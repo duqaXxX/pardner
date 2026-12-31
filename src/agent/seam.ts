@@ -8,7 +8,7 @@
  * setting of the owner's the agent cannot use.
  */
 import type { Clock } from "../clock.ts";
-import type { ModuleSetup, ModuleWords } from "../module-setup.ts";
+import type { ModuleWords } from "../module-setup.ts";
 import type { ToolSubject } from "../notification/subject.ts";
 
 /**
@@ -1478,9 +1478,6 @@ export interface AgentEntry {
    */
   readonly scriptVariable?: string;
   build(context: AgentContext): AgentBackend;
-  /**
-   * What `pardner setup` asks the owner to write the module's variables into `.env`. Absent, the
-   * module asks nothing and the owner adds its variables by hand; no substitute is invented.
-   */
-  setup?(): ModuleSetup;
+  /** The module's variables `pardner setup` writes into `.env`, asked of nobody; the owner adds any other by hand. */
+  readonly setupValues?: Readonly<Record<string, string>>;
 }

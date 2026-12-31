@@ -99,7 +99,7 @@ export function App({ phone }: { phone: Phone }) {
   const unremoved = useSyncExternalStore(phone.unremoved.subscribe, phone.unremoved.get);
   // Held here, so that the alert of one that fails stands outside the screens, whichever is on top when it comes.
   const actions = usePersonActions(phone.host);
-  // The pairing screens' phone form takes `Scan QR code` in the join form, `Share…` under the pairing string and the device's own name.
+  // The pairing screens' phone form takes `Scan QR code` on the first screen and the device's own name.
   return (
     <>
       {!paired && launched ? (

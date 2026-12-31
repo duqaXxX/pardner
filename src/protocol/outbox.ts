@@ -1,7 +1,4 @@
-/**
- * The outbox of a device (security design 5.6, 5.12). The 30-day age of an epoch (SD 5.7) is the
- * caller's: it measures it from the device's first read of the epoch entry, which carries no time.
- */
+/** The outbox of a device (security design 5.6, 5.12). */
 import { bytesEqual, sized } from "./bytes.ts";
 import type { Deleted } from "./deleted.ts";
 import { type Deletion, decodeDeletion } from "./deletion.ts";

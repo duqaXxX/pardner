@@ -19,13 +19,7 @@ import { type Tombstone, writeTombstone } from "../../src/protocol/deletion.ts";
 import { signedId } from "../../src/protocol/ids.ts";
 import { runningHash } from "../../src/protocol/proofs.ts";
 import { changed } from "../../src/relay/directory.ts";
-import {
-  DirectoryChanged,
-  fileHeader,
-  Journal,
-  NotWhole,
-  replaceFile,
-} from "../../src/relay/journal.ts";
+import { DirectoryChanged, fileHeader, Journal, NotWhole } from "../../src/relay/journal.ts";
 import type { Placed } from "../../src/relay/placed.ts";
 import { tempDirSync } from "../support/temp.ts";
 import {
@@ -90,7 +84,7 @@ test("the chain is the package's running hash over the ids", async () => {
 test("offsets and length follow the file", async () => {
   const s = setup();
   const { journal, fd } = await open(s.path, s);
-  const header = fileHeader("journal", s.relay).length;
+  const header = fileHeader(s.relay).length;
   assert.equal(journal.length, header);
   const a = journal.append(item(0)).placed;
   assert.equal(a.offset, header);
@@ -103,7 +97,7 @@ test("offsets and length follow the file", async () => {
 test("the tail is the last 64 bytes of the file, the header's when it holds no record", async () => {
   const s = setup();
   const { journal } = await open(s.path, s);
-  const header = fileHeader("journal", s.relay);
+  const header = fileHeader(s.relay);
   assert.deepEqual(Array.from(journal.tail), Array.from(header.subarray(-64)));
   journal.append(item(0));
   const file = readFileSync(s.path);
@@ -359,9 +353,9 @@ test("largestRead is the largest read since the start, the start's own included,
   assert.equal(small.journal.largestRead, longest, "an append reads nothing");
   const empty = setup();
   const fresh = await open(empty.path, empty);
-  assert.equal(fresh.journal.largestRead, fileHeader("journal", empty.relay).length);
+  assert.equal(fresh.journal.largestRead, fileHeader(empty.relay).length);
   const added = fresh.journal.append(big).placed;
-  assert.equal(fresh.journal.largestRead, fileHeader("journal", empty.relay).length);
+  assert.equal(fresh.journal.largestRead, fileHeader(empty.relay).length);
   fresh.journal.read(0);
   assert.equal(fresh.journal.largestRead, added.length, "read(i) reads the record by its length");
 });
@@ -520,7 +514,8 @@ test("a rewrite writes the tombstones and the runs between them in joined chunks
         .map((p) => [p.position, tombstoneOf(p)]),
     );
     const want = reference(readFileSync(s.path), entries(journal), tombstones);
-    // `replaceFile` guards its open, its two syncs and its rename, and each chunk's write.
+    // Beside each chunk's write, a rewrite guards its open, its two syncs and its rename.
+    const overhead = 4;
     const calls = () => {
       let n = 0;
       const guard = s.rounds.guard.bind(s.rounds);
@@ -530,10 +525,6 @@ test("a rewrite writes the tombstones and the runs between them in joined chunks
       }) as typeof guard;
       return { count: () => n, restore: () => (s.rounds.guard = guard) };
     };
-    const base = calls();
-    closeSync(replaceFile(s.rounds, s.dir, lock, "seals", []));
-    const overhead = base.count();
-    base.restore();
     const spy = calls();
     // A chunk of more than one piece is made by joining: the largest join is the largest such chunk.
     const concat = Buffer.concat;
@@ -744,42 +735,34 @@ test("a file shorter than the journal believes is a directory changed, in a scan
   assert.deepEqual(s.stops, [], "no stop: the caller maps the error");
 });
 
-test("a chunk that cannot be made stops the call before the rename, as the error it is, with no descriptor left open", async () => {
+test("a chunk that cannot be made stops a rewrite before the rename, as the error it is, with no descriptor left open", async () => {
   const s = setup();
   const { journal, lock } = await mixed(s);
   const old = readFileSync(s.path);
   const open = () => new Set(readdirSync("/dev/fd"));
   const before = open();
-  function* broken() {
-    yield Buffer.alloc(10, 1);
+  const tombstones = new Map([[0, tombstoneOf(journal.placed.at(0) as Placed)]]);
+  const readSync = fs.readSync;
+  fs.readSync = (() => {
     throw new RangeError("a chunk cannot be made");
+  }) as typeof readSync;
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(rewritten(journal, s.dir, lock, tombstones), RangeError);
+  } finally {
+    fs.readSync = readSync;
+    syncBuiltinESMExports();
   }
-  assert.throws(() => replaceFile(s.rounds, s.dir, lock, "journal", broken()), RangeError);
   assert.deepEqual(
     [...open()].filter((f) => !before.has(f)),
     [],
     "the tmp descriptor is closed",
   );
   assert.ok(readFileSync(s.path).equals(old), "the old journal stands");
-  assert.equal(s.rounds.failed, false, "a generator's error is not the guard's");
+  assert.equal(s.rounds.failed, false, "a chunk's own error is not the guard's");
   assert.deepEqual(s.stops, []);
   assert.deepEqual(s.lines, []);
   assert.equal(journal.length, old.length);
-});
-
-test("replaceFile writes every chunk whole and returns the new descriptor open for appending", async () => {
-  const s = setup();
-  const lock = openSync(s.dir, "r");
-  const fd = replaceFile(s.rounds, s.dir, lock, "journal", [
-    Buffer.from("ab"),
-    Buffer.alloc(0),
-    Buffer.from("cde"),
-  ]);
-  assert.equal(readFileSync(s.path).toString(), "abcde");
-  writeSync(fd, Buffer.from("f"));
-  assert.equal(readFileSync(s.path).toString(), "abcdef");
-  closeSync(fd);
-  closeSync(lock);
 });
 
 /**
@@ -859,30 +842,30 @@ const FIXED_JOURNAL = [
   "15626c696e642d72656c61792f31206a6f75726e616c05050505050505050505050505050505050505050505" +
     "05050505050505050505",
   // device
-  "00000093000000000000000001000000066974656d20300a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" +
-    "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0acc" +
-    "8866b9d0af85d9dd31c0dce3dc1d8d9294976d7a94e132f9656ae427ac502d652c55636f0b9d2809f458bc11" +
-    "f1550c381fb7edc914c96589d38fbbaa3989e5",
+  "00000097000000000000000001000000066974656d2030000000400a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" +
+    "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" +
+    "0a0a0acc8866b9d0af85d9dd31c0dce3dc1d8d9294976d7a94e132f9656ae427ac502de760aedd378cc1cab2" +
+    "1c5a5969a7f9521ccbb9f1485a54891f42f23db09734f2",
   // member
-  "00000093000000000000000102000000066974656d20310b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" +
-    "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b64" +
-    "0326f645c7b2bb2759f2517aa8b7700194d50af74a608f99a7ac6660a49e7ca804e31b93230f03ad0c825dfa" +
-    "4564ab3617b5356d3de86a757bc96753db4f25",
+  "00000097000000000000000102000000066974656d2031000000400b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" +
+    "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" +
+    "0b0b0b640326f645c7b2bb2759f2517aa8b7700194d50af74a608f99a7ac6660a49e7c9cd07e06c5d9730c0a" +
+    "7b64593b7f1c74ff33058821022d76f938525f5b7b3254",
   // epoch
-  "00000093000000000000000203000000066974656d20320c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" +
-    "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c04" +
-    "413fa3505a9e4510b3563e28552bb1e879d1bd7c7a1892d1c759364f7a106969f459005ad4e7d3d3de9c43c5" +
-    "85d92d69a03e0b196715bcb63a4c88cc3ad61b",
+  "00000097000000000000000203000000066974656d2032000000400c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" +
+    "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" +
+    "0c0c0c04413fa3505a9e4510b3563e28552bb1e879d1bd7c7a1892d1c759364f7a1069df42510967b2f21a64" +
+    "e8fdcb0516492fcdcf8cf409467551193ff6bbda505248",
   // message
-  "00000093000000000000000304000000066974656d20330d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" +
-    "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0df8" +
-    "6d3fa44beeb321744b5586ea4be829f20fb4a5d988e3df27d11e259e37126ad13f22ffdfee08410bf8d4dae1" +
-    "5e050de3303a7a5cca728892e2c5262a72b275",
+  "00000097000000000000000304000000066974656d2033000000400d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" +
+    "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" +
+    "0d0d0df86d3fa44beeb321744b5586ea4be829f20fb4a5d988e3df27d11e259e37126a92678c47b3399b5e93" +
+    "2555ce65933857737f137e5c7bf8311995884952f318af",
   // deletion
-  "00000093000000000000000406000000066974656d20340e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" +
-    "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e1a" +
-    "7f3cf24676e7b85c659d32e123e4df342e8120764b48be21b1b033c1068f049da56fe7088b16377bd5940ce1" +
-    "f0f3643258f080c7b8e410aa1cfb8378992fa1",
+  "00000097000000000000000406000000066974656d2034000000400e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" +
+    "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" +
+    "0e0e0e1a7f3cf24676e7b85c659d32e123e4df342e8120764b48be21b1b033c1068f0416d669a5362161c010" +
+    "a842f6edbc9b099f5910070b8273a091ffae2161e66dec",
   // tombstone
   "0000011d000000000000000505cc7ff3eb6fcf9cba8ca799bedffc224f4aaabdb0aa321c56e2e210ded3e4ad" +
     "6704070707070707070707070707070707070707070707070707070707070707070701010101010101010101" +

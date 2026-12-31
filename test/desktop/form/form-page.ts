@@ -32,7 +32,6 @@ export const DEVICES: DevicesState = {
       position: 0,
       active: true,
       isThisMac: true,
-      onlyHolderEpochs: 0,
       addedWhileRemoving: false,
       isEarlierKeys: false,
     },

@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, type TestContext, test } from "node:test";
-import { MAX_JOIN_CODE } from "../../app/host-interface.ts";
+import { MAX_QR_TEXT } from "../../app/host-interface.ts";
 import { Refusal } from "../../app/main/router.ts";
 import { createQrCode } from "../../desktop/main/qr-code.ts";
 import { tempDirSync } from "../support/temp.ts";
@@ -73,13 +73,13 @@ test("the picture is square, with a white margin of four modules around the code
 });
 
 test("the longest text the request takes is drawn", { skip }, () => {
-  const text = "x".repeat(MAX_JOIN_CODE);
+  const text = "x".repeat(MAX_QR_TEXT);
   assert.equal(scanned(text), `${text}\n`);
 });
 
 test("a text past what a QR code holds is refused, and the next one is drawn", { skip }, () => {
   // The request's bound counts UTF-16 units; three bytes each pass the code's capacity.
-  assert.throws(() => draw("€".repeat(MAX_JOIN_CODE)), refused);
+  assert.throws(() => draw("€".repeat(MAX_QR_TEXT)), refused);
   assert.equal(scanned("after"), "after\n");
 });
 

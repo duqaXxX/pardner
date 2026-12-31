@@ -101,7 +101,7 @@ const kept = (
 ): AppPersist["kept"] => ({
   from,
   ids: concat(ids),
-  head: n === undefined ? undefined : { n, chain: bytes(9, 32), sig: bytes(8, 64) },
+  head: n === undefined ? undefined : { n, chain: bytes(9, 32), mark: bytes(8, 32) },
   putBack: false,
   // As a write of a link that has none: no list is sent, and the stored one stays.
   fed: undefined as unknown as AppPersist["kept"]["fed"],
@@ -166,7 +166,7 @@ test("what is written is given back", () => {
   assert.deepEqual(reload(place), {
     ids: [id(1), id(2), id(3), id(4)],
     items: [],
-    head: { n: 4, chain: bytes(9, 32), sig: bytes(8, 64) },
+    head: { n: 4, chain: bytes(9, 32), mark: bytes(8, 32) },
     putBack: false,
     fault: false,
     fed: [],
@@ -438,8 +438,8 @@ test("a write of another shape is a mismatch, and nothing is written", () => {
     { kept: { ...kept(0, []), ids: "x" } },
     { kept: { ...kept(0, []), ids: [id(1)] } },
     { kept: { ...kept(0, []), putBack: 1 } },
-    { kept: { ...kept(0, []), head: { n: 1, chain: bytes(9, 31), sig: bytes(8, 64) } } },
-    { kept: { ...kept(0, []), head: { n: -1, chain: bytes(9, 32), sig: bytes(8, 64) } } },
+    { kept: { ...kept(0, []), head: { n: 1, chain: bytes(9, 31), mark: bytes(8, 32) } } },
+    { kept: { ...kept(0, []), head: { n: -1, chain: bytes(9, 32), mark: bytes(8, 32) } } },
     { kept: kept(0, [bytes(1, 31)]) },
     { kept: kept(0, []), incarnation: bytes(1, 15) },
   ];

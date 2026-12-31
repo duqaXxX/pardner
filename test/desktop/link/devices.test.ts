@@ -1,8 +1,8 @@
 /**
  * The devices of a person and the bots' notes on the link's controller (device pairing design 3.3,
  * 3.4, 3.6, 3.9, 3.10): the list, the add with its pending entry and the removal act.
- * The connection is a stand-in; the entries and the pairing
- * strings are the package's own. The join's cases are `pairing-setup` and `pairing-launch`'s, the
+ * The connection is a stand-in; the entries, the texts and the
+ * boxes are the package's own. The entry's cases are `entering` and `letting-in`'s, the
  * list's mapping is `devices-state`'s, and the real relay is `relay-devices`'s.
  */
 import assert from "node:assert/strict";
@@ -19,15 +19,16 @@ import {
   ADD_S3,
   ADD_X1,
   B,
-  BAD_NAME_STRING,
   BOT,
   type DevicesRig,
   effect,
+  knock,
   logOne,
   logThree,
   logTwo,
   ME,
   me,
+  openText,
   PERSON_ID,
   paired,
   REM_A3,
@@ -37,10 +38,9 @@ import {
   rowA,
   S,
   shortOf,
-  stringOf,
   X,
 } from "./devices-rig.ts";
-import { launched, RELAY_KEY, refused, rest, rig } from "./pairing-rig.ts";
+import { launched, refused, rest, rig } from "./pairing-rig.ts";
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const built = (entry: SignedEntry): Built => ({ is: "built", entry });
@@ -52,16 +52,14 @@ const gate = () => {
   return { held, open };
 };
 
-const inspect = async (r: DevicesRig, pairingString: string) =>
-  await r.table["devices:inspect"]({ pairingString }, 1);
-/** The token of a string that passes the checks. */
-async function token(r: DevicesRig, text = stringOf(A)): Promise<string> {
-  const shown = await inspect(r, text);
-  assert.ok(shown.is === "candidate", JSON.stringify(shown));
-  return shown.token;
+/** A new text, `device`'s box for it heard: the code it shows, which `add` types. */
+async function asked(r: DevicesRig, device = A) {
+  await openText(r);
+  const { event, code } = knock(r, device);
+  await r.read(event);
+  return code;
 }
-const confirm = async (r: DevicesRig, t: string) =>
-  await r.table["devices:confirm-add"]({ token: t }, 1);
+const add = async (r: DevicesRig, code: string) => await r.table["devices:entry-add"]({ code }, 1);
 const removal = async (r: DevicesRig, chosen: string[], clicked = chosen[0] ?? A.hex) =>
   await r.table["devices:confirm-removal"]({ chosen, clicked }, 1);
 const refusal = (is: string) => ({ refused: { is } });
@@ -114,15 +112,11 @@ test("a log that does not list this Mac as active records no id", async () => {
   assert.equal(r.stored().device, undefined);
 });
 
-test("the three values for a new device are the relay, its key and the person", async () => {
+test("the hand-over gives this person's id, and nothing before the link is paired", async () => {
   const unlaunched = rig({ keys: true, state: paired() });
   assert.equal(await unlaunched.table["devices:handoff"](null, 1), null);
   const r = await reading();
-  assert.deepEqual(await r.table["devices:handoff"](null, 1), {
-    relayAddress: "relay.example:8443",
-    relayKey: hex(RELAY_KEY),
-    person: hex(PERSON_ID),
-  });
+  assert.deepEqual(await r.table["devices:handoff"](null, 1), { person: hex(PERSON_ID) });
   await r.stop();
 });
 
@@ -391,11 +385,11 @@ test("a card edit that cannot be written is not saved, and nothing is told of it
 
 test("a save asked while an add waits for the link keeps both", async () => {
   const r = await reading(paired(), logTwo({ kind: "bot" }));
-  const t = await token(r, stringOf(B));
+  const t = await asked(r, B);
   const held = gate();
   r.link().buildGate = held.held;
   r.link().built = [built(ADD_B2)];
-  const added = confirm(r, t);
+  const added = add(r, t);
   const saved = note(r, A.hex, { name: "Mini" });
   await r.handled();
   assert.deepEqual(r.stored().bots, {}, "the save waits for the add: one queue");
@@ -409,97 +403,34 @@ test("a save asked while an add waits for the link keeps both", async () => {
 
 // MARK: the checks before the confirmation (3.4)
 
-test("a pasted string is checked and shown with its kind, name and short form", async () => {
+test("an add the link refuses answers its own word, and nothing is sent", async () => {
   const r = await reading(paired(), logTwo());
-  const shown = await inspect(r, `  ${stringOf(B)}\n`);
-  assert.ok(shown.is === "candidate");
-  const { token: t, ...rest } = shown;
-  assert.ok(t.length > 0 && t.length <= 64);
-  assert.deepEqual(rest, {
-    is: "candidate",
-    kind: "app",
-    name: "Studio Mac",
-    shortForm: shortOf(B),
-  });
-  assert.equal(r.link().submitted, 0);
-  assert.equal(r.link().builds.at(-1)?.act, "check");
-});
-
-test("each string that cannot be added is refused with its own word", async () => {
-  const r = await reading();
-  const is = async (text: string) => {
-    const shown = await inspect(r, text);
-    return shown.is === "refused" ? shown.refusal : shown;
-  };
-  assert.deepEqual(await is(stringOf(A)), { is: "not-ready" }, "the log is not read yet");
-  await r.read(logTwo());
-  assert.deepEqual(await is("not hex at all"), { is: "not-a-pairing-string" });
-  assert.deepEqual(await is(BAD_NAME_STRING), { is: "bad-name" });
+  const code = await asked(r, B);
   for (const [why, refused] of [
     ["proof", { is: "other-person" }],
     ["named", { is: "already-added" }],
     ["busy", { is: "not-ready" }],
     ["bad-input", { is: "failed", why: "the system's cryptography refused a value" }],
   ] as const) {
-    r.link().checked = { is: "refused", why };
-    assert.deepEqual(await is(stringOf(A)), refused, why);
+    r.link().built = [{ is: "refused", why }];
+    assert.deepEqual(await add(r, code), { refused }, why);
   }
-  r.link().checked = { is: "ended" };
-  assert.deepEqual(await is(stringOf(A)), { is: "not-ready" });
+  r.link().built = [{ is: "ended" }];
+  assert.deepEqual(await add(r, code), refusal("not-ready"));
   assert.equal(r.link().submitted, 0);
-});
-
-for (const [name, gone] of [
-  ["this Mac was removed", async (r: DevicesRig) => await r.read(refused(1))],
-  [
-    "another connection reads the log",
-    async (r: DevicesRig) => {
-      await r.table["pairing:change-relay"]({ address: "other.example:8443" }, 1);
-      await r.read(logTwo());
-    },
-  ],
-] as const) {
-  test(`a string whose check is answered after ${name} is not offered`, async () => {
-    const r = await reading(paired(), logTwo());
-    const held = gate();
-    r.link().buildGate = held.held;
-    const shown = inspect(r, stringOf(B));
-    await r.handled();
-    await gone(r);
-    held.open();
-    assert.deepEqual(await shown, { is: "refused", refusal: { is: "not-ready" } });
-  });
-}
-
-test("a token the link does not hold adds nothing and says to paste again", async () => {
-  const r = await reading(paired(), logTwo());
-  assert.deepEqual(await confirm(r, "nothing"), {
-    refused: { is: "failed", why: "the pairing string is no longer held: paste it again" },
-  });
-  assert.equal(r.link().builds.length, 0);
-});
-
-test("the link keeps the newest eight strings it showed", async () => {
-  const r = await reading(paired(), logTwo());
-  const first = await token(r, stringOf(B));
-  const second = await token(r, stringOf(B));
-  for (let i = 0; i < 7; i++) await token(r, stringOf(B));
-  assert.match(JSON.stringify(await confirm(r, first)), /no longer held/);
-  r.link().built = [built(ADD_B2)];
-  assert.deepEqual(await confirm(r, second), {});
 });
 
 // MARK: adding (3.6)
 
 test("a confirmed add is written pending with its label before it is sent", async () => {
   const r = await reading(paired(), logTwo());
-  const t = await token(r, stringOf(X));
+  const t = await asked(r, X);
   r.link().built = [built(ADD_X1)];
   let onDisk: ReturnType<DevicesRig["load"]>;
   r.link().onSubmit = () => {
     onDisk = r.load();
   };
-  assert.deepEqual(await confirm(r, t), {});
+  assert.deepEqual(await add(r, t), {});
   assert.deepEqual(onDisk?.pending, ADD_X1);
   assert.equal(onDisk?.labels[X.hex], "Studio Mac");
   assert.deepEqual(r.link().sent, [{ kind: 1, signed: ADD_X1.signed, sig: ADD_X1.sig }]);
@@ -521,7 +452,7 @@ test("a pending add shows its name from the store once the log is read; a remova
 test("an accepted entry stays pending until the log holds it, and is not sent twice", async () => {
   const r = await reading(paired(), logTwo());
   r.link().built = [built(ADD_B2)];
-  assert.deepEqual(await confirm(r, await token(r, stringOf(B))), {});
+  assert.deepEqual(await add(r, await asked(r, B)), {});
   await r.read(rest(), logTwo());
   assert.equal(r.link().submitted, 1);
   assert.deepEqual(r.stored().pending, ADD_B2);
@@ -533,21 +464,21 @@ test("an accepted entry stays pending until the log holds it, and is not sent tw
 
 test("an add waits for the pending entry", async () => {
   const r = await reading(paired(), logTwo());
-  const t = await token(r, stringOf(B));
+  const t = await asked(r, B);
   r.link().built = [built(ADD_B2)];
-  assert.deepEqual(await confirm(r, t), {});
-  assert.deepEqual(await confirm(r, t), refusal("entry-pending"));
+  assert.deepEqual(await add(r, t), {});
+  assert.deepEqual(await add(r, t), refusal("entry-pending"));
   assert.equal(r.link().builds.filter((b) => b.act === "add").length, 1);
 });
 
 test("two adds at once take turns", async () => {
   const r = await reading(paired(), logTwo());
-  const t = await token(r, stringOf(B));
+  const t = await asked(r, B);
   const held = gate();
   r.link().buildGate = held.held;
   r.link().built = [built(ADD_B2), built(ADD_X1)];
-  const first = confirm(r, t);
-  const second = confirm(r, t);
+  const first = add(r, t);
+  const second = add(r, t);
   await r.handled();
   held.open();
   assert.deepEqual(await first, {});
@@ -559,7 +490,7 @@ test("a relay that answers position is rebuilt for once the log moved", async ()
   const r = await reading(paired(), logOne());
   r.link().built = [built(ADD_A1), built(ADD_A2)];
   r.link().submitAnswers = [2];
-  assert.deepEqual(await confirm(r, await token(r)), {});
+  assert.deepEqual(await add(r, await asked(r)), {});
   await r.read(rest());
   assert.equal(r.link().submitted, 1, "the log it holds is not here yet");
   await r.read(effect(2, ADD_X1, [me, { of: X, by: ME, position: 1 }]));
@@ -577,7 +508,7 @@ test("a refused add is dropped with a notice that names the device", async () =>
   const r = await reading(paired(), logTwo());
   r.link().built = [built(ADD_B2)];
   r.link().submitAnswers = [1];
-  await confirm(r, await token(r, stringOf(B)));
+  await add(r, await asked(r, B));
   assert.deepEqual(r.list().notice, {
     is: "add-refused",
     subject: { is: "label", label: "Studio Mac", kind: "app", id: B.hex },
@@ -592,10 +523,9 @@ for (const [answer, is] of [
 ] as const) {
   test(`a bot's ${is} notice names its kind`, async () => {
     const r = await reading(paired(), logTwo());
-    const bytes = stringOf(BOT);
     r.link().built = [built(ADD_B2)]; // any real add stands for the one built
     r.link().submitAnswers = [answer];
-    await confirm(r, await token(r, bytes));
+    await add(r, await asked(r, BOT));
     // The entry names B: the string's kind is what the notice has when the log lists none.
     assert.deepEqual(r.list().notice, {
       is,
@@ -608,7 +538,7 @@ test("a submit answered removed means this device was removed", async () => {
   const r = await reading(paired(), logTwo());
   r.link().built = [built(ADD_B2)];
   r.link().submitAnswers = [5];
-  assert.deepEqual(await confirm(r, await token(r, stringOf(B))), {});
+  assert.deepEqual(await add(r, await asked(r, B)), {});
   assert.deepEqual(r.phase(), { is: "removed" });
   assert.equal(r.link().stopped, true);
 });
@@ -661,11 +591,11 @@ test("a platform that fails keeps the pending entry", async (t) => {
 
 test("an add that waits on the link writes nothing after Pair again", async () => {
   const r = await reading(paired(), logTwo());
-  const t = await token(r, stringOf(B));
+  const t = await asked(r, B);
   const held = gate();
   r.link().buildGate = held.held;
   r.link().built = [built(ADD_B2)];
-  const added = confirm(r, t);
+  const added = add(r, t);
   await r.handled();
   await r.read(refused(1));
   assert.deepEqual(r.phase(), { is: "removed" });
@@ -678,20 +608,20 @@ test("an add that waits on the link writes nothing after Pair again", async () =
   assert.deepEqual(r.phase(), { is: "unpaired" });
 });
 
-for (const act of ["confirm-add", "confirm-removal"] as const) {
+for (const act of ["entry-add", "confirm-removal"] as const) {
   test(`a ${act} that waits on the link writes nothing once the app quits`, async () => {
     const r = await reading(paired(), logThree());
-    const t = await token(r, stringOf(X));
+    const code = await asked(r, X);
     const held = gate();
     r.link().buildGate = held.held;
-    r.link().built = [built(act === "confirm-add" ? ADD_X1 : REM_A3)];
-    const asked = act === "confirm-add" ? confirm(r, t) : removal(r, [A.hex]);
+    r.link().built = [built(act === "entry-add" ? ADD_X1 : REM_A3)];
+    const acted = act === "entry-add" ? add(r, code) : removal(r, [A.hex]);
     await r.handled();
     const file = join(r.data, "pairing", "pairing.json");
     const before = readFileSync(file, "utf8");
     const stopped = r.stop();
     held.open();
-    await asked;
+    await acted;
     await stopped;
     assert.equal(readFileSync(file, "utf8"), before);
     assert.equal(r.link().submitted, 0);
@@ -701,14 +631,11 @@ for (const act of ["confirm-add", "confirm-removal"] as const) {
 test("every devices request answers before the launch and after the stop", async () => {
   const unlaunched = rig({ keys: true, state: paired() });
   const r = await reading(paired(), logThree());
-  const t = await token(r, stringOf(X));
+  const t = await asked(r, X);
   await r.stop();
   for (const table of [unlaunched.table, r.table]) {
-    assert.deepEqual(await table["devices:inspect"]({ pairingString: "x" }, 1), {
-      is: "refused",
-      refusal: { is: "not-ready" },
-    });
-    assert.deepEqual(await table["devices:confirm-add"]({ token: t }, 1), refusal("not-ready"));
+    assert.deepEqual(await table["devices:entry-open"](null, 1), refusal("not-ready"));
+    assert.deepEqual(await table["devices:entry-add"]({ code: t }, 1), refusal("ended"));
     assert.deepEqual(
       await table["devices:confirm-removal"]({ chosen: [A.hex], clicked: A.hex }, 1),
       {
@@ -719,24 +646,12 @@ test("every devices request answers before the launch and after the stop", async
   }
 });
 
-test("a failure of the platform while a string is read is answered, not thrown", async (t) => {
-  const r = await reading(paired(), logTwo());
-  const text = stringOf(B);
-  t.mock.method(r.core.platform(), "sha256", () => {
-    throw new Error("no hash");
-  });
-  assert.deepEqual(await inspect(r, text), {
-    is: "refused",
-    refusal: { is: "failed", why: "an unexpected error (Error)" },
-  });
-});
-
 for (const answer of ["unanswered", "busy", "ended", 3] as const) {
   test(`a submit answered ${answer} keeps the entry, which goes again at the next rest`, async () => {
     const r = await reading(paired(), logTwo());
     r.link().built = [built(ADD_B2)];
     r.link().submitAnswers = [answer];
-    assert.deepEqual(await confirm(r, await token(r, stringOf(B))), {});
+    assert.deepEqual(await add(r, await asked(r, B)), {});
     assert.deepEqual(r.stored().pending, ADD_B2);
     assert.equal(r.list().notice, undefined);
     await r.read(rest());
@@ -747,12 +662,12 @@ for (const answer of ["unanswered", "busy", "ended", 3] as const) {
 
 test("an add that cannot be written answers so and sends nothing", async (t) => {
   const r = await reading(paired(), logTwo());
-  const added = await token(r, stringOf(B));
+  const added = await asked(r, B);
   r.link().built = [built(ADD_B2)];
   const folder = join(r.data, "pairing");
   chmodSync(folder, 0o500);
   t.after(() => chmodSync(folder, 0o700));
-  assert.deepEqual(await confirm(r, added), {
+  assert.deepEqual(await add(r, added), {
     refused: { is: "failed", why: "the pairing could not be written" },
   });
   assert.equal(r.link().submitted, 0);
@@ -888,7 +803,7 @@ test("a removal while another runs is refused, and so is an add", async () => {
   const state = paired({ removal: { devices: [A.id], length: 3, left: [] } });
   const r = await reading(state, logThree());
   assert.deepEqual(await removal(r, [B.hex]), { refused: "running" });
-  assert.deepEqual(await confirm(r, await token(r, stringOf(X))), refusal("removal-running"));
+  assert.deepEqual(await add(r, await asked(r, X)), refusal("removal-running"));
   assert.equal(r.stored().pending, undefined);
 });
 
@@ -945,14 +860,11 @@ test("a removal that cannot be written answers so and stores nothing", async (t)
 test("a later connection reads the log again: nothing accepted on the last one holds it back", async () => {
   const r = await reading(paired(), logTwo());
   r.link().built = [built(ADD_B2)];
-  await confirm(r, await token(r, stringOf(B)));
+  await add(r, await asked(r, B));
   assert.deepEqual(await r.table["pairing:change-relay"]({ address: "other.example:8443" }, 1), {});
   assert.equal(r.links.length, 2);
   assert.equal(r.list().rows.length, 2, "the last rows stay until the new log is read");
-  assert.deepEqual(await inspect(r, stringOf(X)), {
-    is: "refused",
-    refusal: { is: "not-ready" },
-  });
+  assert.deepEqual(await openText(r), refusal("not-ready"));
   await r.read(logTwo());
   assert.deepEqual(r.link().sent[0]?.signed, ADD_B2.signed);
 });

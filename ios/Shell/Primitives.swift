@@ -14,6 +14,9 @@ enum PrimitivesObject {
         values.method(crypto, "sha256") { v, a in
             try v.bytes(SHA256.hash(data: v.borrow(a[0])))
         }
+        values.method(crypto, "sha3_256") { v, a in
+            try v.bytes(SHA3_256.hash(data: v.borrow(a[0])))
+        }
         values.method(crypto, "hmacSha256") { v, a in
             try v.bytes(HMAC<SHA256>.authenticationCode(for: v.view(a[1]), using: SymmetricKey(data: v.view(a[0]))))
         }
@@ -61,6 +64,30 @@ enum PrimitivesObject {
             guard signature.count == 64, let value = try? P256.Signing.ECDSASignature(rawRepresentation: signature) else { return v.bool(false) }
             return v.bool(try key.isValidSignature(value, for: v.view(a[1])))
         }
+        // ML-KEM-768 (FIPS 203) and ML-DSA-65 (FIPS 204). A private key crosses as its seed, 64 and 32 bytes;
+        // CryptoKit refuses any other length of an ML-DSA seed, a public key or a ciphertext; `mlkem` checks its own seed.
+        values.method(crypto, "mlkemPublic") { v, a in
+            try v.bytes(mlkem(v.view(a[0])).publicKey.rawRepresentation)
+        }
+        values.method(crypto, "mlkemEncapsulate") { v, a in
+            let made = try MLKEM768.PublicKey(rawRepresentation: v.view(a[0])).encapsulate()
+            return try v.object([("shared", v.bytes(made.sharedSecret)), ("ciphertext", v.bytes(made.encapsulated))])
+        }
+        values.method(crypto, "mlkemDecapsulate") { v, a in
+            let key = try mlkem(v.view(a[0]))
+            return try v.bytes(key.decapsulate(v.view(a[1])))
+        }
+        values.method(crypto, "mldsaPublic") { v, a in
+            try v.bytes(mldsa(v.view(a[0])).publicKey.rawRepresentation)
+        }
+        values.method(crypto, "mldsaSign") { v, a in
+            let key = try mldsa(v.view(a[0]))
+            return try v.bytes(key.signature(for: v.view(a[1]))) // with an empty context
+        }
+        values.method(crypto, "mldsaVerify") { v, a in
+            let key = try MLDSA65.PublicKey(rawRepresentation: v.view(a[0]))
+            return try v.bool(key.isValidSignature(v.view(a[2]), for: v.view(a[1])))
+        }
         values.method(crypto, "aesGcmSeal") { v, a in
             let (key, nonce) = try aes(v.view(a[0]), v.view(a[1]))
             let aad = try v.view(a[2]) // before the borrow, which no call of JavaScriptCore may follow
@@ -95,6 +122,16 @@ enum PrimitivesObject {
             v.number((Date().timeIntervalSince1970 * 1000).rounded(.down))
         }
         return crypto
+    }
+
+    /// The seed of FIPS 203 is 64 bytes. CryptoKit of iOS 26.0 traps on another length, where a later system throws.
+    private static func mlkem(_ seed: UnsafeRawBufferPointer) throws -> MLKEM768.PrivateKey {
+        guard seed.count == 64 else { throw HostFault("ml-kem-768: a 64-byte seed") }
+        return try MLKEM768.PrivateKey(seedRepresentation: seed, publicKey: nil)
+    }
+
+    private static func mldsa(_ seed: UnsafeRawBufferPointer) throws -> MLDSA65.PrivateKey {
+        try MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: nil)
     }
 
     /// An uncompressed point: 65 bytes starting with 4.

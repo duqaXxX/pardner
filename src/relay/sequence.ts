@@ -16,6 +16,7 @@ import {
   type Tombstone,
 } from "../protocol/deletion.ts";
 import {
+  activeAt,
   checkDeviceEntry,
   currentRecoveryId,
   type DeviceKeys,
@@ -27,9 +28,9 @@ import {
 } from "../protocol/device-log.ts";
 import { refKey } from "../protocol/device-reader.ts";
 import {
+  atGenerations,
   checkEpochEntry,
   decodeEpochEntry,
-  type HistorySeal,
   type LoggedEpoch,
 } from "../protocol/epochs.ts";
 import { GET_MAX } from "../protocol/frames.ts";
@@ -48,7 +49,7 @@ import {
   messageChecker,
 } from "../protocol/messages.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
-import { encodeHead, type RelayHead } from "../protocol/proofs.ts";
+import type { RelayHead } from "../protocol/proofs.ts";
 import { grown } from "../protocol/records.ts";
 import { type Item, Journal } from "./journal.ts";
 import type { Placed } from "./placed.ts";
@@ -95,7 +96,7 @@ export interface Read {
   removed: false;
   ticket: number;
   head: RelayHead;
-  sig: Bytes;
+  mark: Bytes;
   items(): Generator<{ position: number } & Item>;
 }
 /** A read, or the refusal of a device the log does not hold as active. */
@@ -109,7 +110,7 @@ export interface Channel {
   place: number;
   members: LoggedMember[];
   epochs: LoggedEpoch[];
-  /** The ids of `epochs`, for a seal's look-up. */
+  /** The ids of `epochs` and of the erased ones: an epoch's bytes given again are accepted again. */
   epochIds: Set<string>;
   closed: boolean;
   /** The position that took each: an erased message frees a slot only when it is still its own. */
@@ -160,8 +161,8 @@ type Parsed =
 export interface Deps {
   /** The relay key's id. */
   relay: Bytes;
-  /** The relay key's signature over a head. */
-  sign(message: Bytes): Bytes;
+  /** The relay's mark over a head (keys design 6). */
+  mark(head: RelayHead): Bytes;
   /** Whether a blob is held on disk (PR 4); none is until then. */
   held?: (blob: Bytes) => boolean;
 }
@@ -185,9 +186,6 @@ export class Sequence {
   #deps: Deps;
   #journal!: Journal;
   #views = new Map<string, View>();
-  /** Every device and recovery key any held log ever named, by `idKey`: what a history seal is bounded by. */
-  #deviceNames = new Set<string>();
-  #recoveryNames = new Set<string>();
   #messages = new Set<string>();
   /** The ids of the deletions placed, which are accepted again. */
   #deletions = new Set<string>();
@@ -222,7 +220,6 @@ export class Sequence {
    * it is removed or wanted (design 3.11, M4).
    */
   readonly toCheck = new Set<string>();
-  #signed: { n: number; sig: Bytes } | undefined;
 
   private constructor(platform: Platform, rounds: Rounds, deps: Deps) {
     this.#platform = platform;
@@ -300,6 +297,14 @@ export class Sequence {
     return log !== undefined && this.#view(conn.person, log).active.has(idKey(conn.device));
   }
 
+  /** Whether a log holds `device` as active by its entries on disk: what `added` is said for (entry design 4). */
+  activeOnDisk(device: Bytes): boolean {
+    const durable = this.#journal.durable;
+    return [...this.devices].some(([person, log]) =>
+      activeAt(this.#platform, log, this.#entriesBefore(person, durable)).has(idKey(device)),
+    );
+  }
+
   /** What a proof is checked against (6.1): the device the log names, removed ones too, and whether it is active, the current recovery key with its id, and every recovery key the log named, by `idKey` of its id. Null when the log is not held. */
   standing(
     person: Bytes,
@@ -324,39 +329,6 @@ export class Sequence {
     };
   }
 
-  /** Whether a held log ever named the device; true for good, as a log only grows and keeps removed devices. */
-  namesDevice(id: Bytes): boolean {
-    return this.#deviceNames.has(idKey(id));
-  }
-
-  /** Whether a held log ever named the recovery key; true for good, as a reset replaces a key and keeps it named. */
-  namesRecovery(id: Bytes): boolean {
-    return this.#recoveryNames.has(idKey(id));
-  }
-
-  /**
-   * S6 (personal space design 2.4): whether the relay may keep a history seal of its channel's epoch. A
-   * seal of a space epoch is kept only when its maker and its recipient are a device or recovery key
-   * that the space's own person's log names; any other channel's is not bounded by this.
-   */
-  keepsSeal(seal: HistorySeal): boolean {
-    const first = this.channels.get(idKey(seal.channel))?.members[0];
-    if (!first?.space) return true;
-    const owner = first.entry.signerPerson;
-    const log = this.devices.get(idKey(owner));
-    if (!log) return false;
-    const { named, recoveries } = this.#view(owner, log);
-    return (
-      named.has(idKey(seal.maker)) &&
-      (named.has(idKey(seal.recipient)) || recoveries.has(idKey(seal.recipient)))
-    );
-  }
-
-  /** Whether the channel placed the epoch; true for good, as epochs are append-only. */
-  placed(channel: Bytes, epoch: Bytes): boolean {
-    return this.channels.get(idKey(channel))?.epochIds.has(idKey(epoch)) === true;
-  }
-
   /** Duty 6: the head over what is on disk, and the items from `from` up to it; a removed device gets none. */
   fetch(conn: Conn, from: number): Fetched {
     if (!Number.isSafeInteger(from) || from < 0)
@@ -374,7 +346,7 @@ export class Sequence {
       removed: false,
       ticket,
       head,
-      sig: this.#signature(head),
+      mark: this.#deps.mark(head),
       *items() {
         for (let position = from; position < n; position++) {
           yield { position, ...journal.read(position) };
@@ -406,13 +378,6 @@ export class Sequence {
     };
   }
 
-  /** The relay's signature of the head, made once per length: every follower of a round is given the same one. */
-  #signature(head: RelayHead): Bytes {
-    if (this.#signed?.n !== head.n)
-      this.#signed = { n: head.n, sig: this.#deps.sign(encodeHead(head)) };
-    return this.#signed.sig;
-  }
-
   /**
    * The person's device-log entries up to what is on disk, as they were signed, read one at a time as
    * the caller takes them; null when the log is not held.
@@ -441,12 +406,11 @@ export class Sequence {
    * Duty 7 (deletion design 3.5), the part that decides: what the deletions placed and not erased
    * yet cover, found by the closure of each over the channel's index, and the indexes made to forget it. The
    * index holds every message of the channel that names another, the erased ones included, so a start
-   * finds again what a stop left. Reads the records it erases and no other. Returns their tombstones, and the
-   * channels whose seals go; the files are the caller's (`erase.ts`).
+   * finds again what a stop left. Reads the records it erases and no other. Returns their tombstones;
+   * the files are the caller's (`erase.ts`).
    */
-  erase(): { tombstones: Map<number, Tombstone>; channels: Bytes[] } {
+  erase(): Map<number, Tombstone> {
     const tombstones = new Map<number, Tombstone>();
-    const channels: Bytes[] = [];
     for (const { deletion: d, position } of this.#unerased.splice(0)) {
       const channel = this.channels.get(idKey(d.channel)) as Channel;
       const covered =
@@ -471,10 +435,9 @@ export class Sequence {
         channel.slots.clear();
         channel.index = new ClosureIndex();
         this.#checkers.delete(idKey(d.channel));
-        channels.push(d.channel);
       }
     }
-    return { tombstones, channels };
+    return tombstones;
   }
 
   /** The positions of the messages and epoch entries of `channel` that are not erased. */
@@ -558,7 +521,7 @@ export class Sequence {
       view = {
         active: folded.active,
         named: folded.named,
-        recovery: recovery && recoveryKeyId(this.#platform, recovery.signing, recovery.receiving),
+        recovery: recovery && recoveryKeyId(this.#platform, recovery),
         recoveryKeys: recovery,
         recoveries: folded.recoveries,
       };
@@ -581,10 +544,7 @@ export class Sequence {
       view.recovery !== undefined &&
       bytesEqual(conn.recovery, view.recovery) &&
       e.newDevice !== undefined &&
-      bytesEqual(
-        deviceId(this.#platform, e.newDevice.device.signing, e.newDevice.device.receiving),
-        conn.device,
-      );
+      bytesEqual(deviceId(this.#platform, e.newDevice.device), conn.device);
     if (!view.active.has(device) && !brings) return this.#out(Code.refused);
     const held = log[e.seq];
     if (held && bytesEqual(held.id, signedId(this.#platform, signed)))
@@ -596,7 +556,7 @@ export class Sequence {
     const after = this.#view(conn.person, log).active;
     const removed = [...view.active]
       .filter(([k]) => !after.has(k))
-      .map(([, d]) => deviceId(this.#platform, d.signing, d.receiving));
+      .map(([, d]) => deviceId(this.#platform, d));
     return { code: Code.accepted, ticket, removed };
   }
 
@@ -633,14 +593,20 @@ export class Sequence {
     const e = decoded.value;
     // An erased entry's id stays: its bytes are accepted again as a tombstone's (deletion design 3.5).
     if (held.epochIds.has(idKey(signedId(this.#platform, signed)))) return this.#out(Code.accepted);
-    if (held.deleted) return this.#out(Code.deleted);
-    if (!bytesEqual(e.signerDevice, conn.device) || !bytesEqual(e.signerPerson, conn.person))
+    // A person who is no member is refused before any answer that depends on the channel, a position included.
+    if (
+      !bytesEqual(e.signerDevice, conn.device) ||
+      !bytesEqual(e.signerPerson, conn.person) ||
+      !held.persons.has(idKey(e.signerPerson))
+    )
       return this.#out(Code.refused);
+    if (held.deleted) return this.#out(Code.deleted);
+    const devices = [...this.devices.values()];
     const verdict = checkEpochEntry(
       this.#platform,
       held.epochs,
       held.members,
-      [...this.devices.values()],
+      devices,
       signed,
       sig,
     );
@@ -648,11 +614,9 @@ export class Sequence {
       return this.#out(
         verdict.rule === "position" || verdict.rule === "prev" ? Code.position : Code.refused,
       );
-    // SD 5.7: another device was first, or a head moved meanwhile: the device fetches again.
-    const current =
-      e.memberHead.length === held.members.length &&
-      e.deviceHeads.every((h) => this.devices.get(idKey(h.person))?.length === h.length);
-    if (!current) return this.#out(Code.position);
+    // SD 5.7, keys design 5: another device was first, or the member head or a generation moved: the device fetches again.
+    if (e.memberHead.length !== held.members.length || !atGenerations(e, devices))
+      return this.#out(Code.position);
     return this.#placed(ITEM.epoch, signed, sig, { epoch: verdict.value });
   }
 
@@ -684,7 +648,7 @@ export class Sequence {
   #covered(held: Channel, h: MessageHeader, signed: Bytes, sig: Bytes): boolean {
     const epoch = held.epochs.find((e) => bytesEqual(e.id, h.epoch));
     if (held.covers.length === 0 || !epoch) return false;
-    // As `#checker`: a device log that grows changes no verdict, so one is kept for the epoch.
+    // As `#checker`, with each sender judged at the end of the epoch's generation: one removed since keeps what it wrote.
     const key = idKey(epoch.id);
     let check = this.#epochCheckers.get(key);
     if (!check) {
@@ -744,8 +708,8 @@ export class Sequence {
 
   /**
    * The package's check of a message, over the channel's current epoch, rebuilt when an epoch is
-   * placed (design 3.9), in the class of its channel (S5). A device log that grows changes no verdict:
-   * the epoch's heads cut each log where it was (`messageChecker`'s contract).
+   * placed (design 3.9), in the class of its channel (S5). The check reads each log as it stands, so a
+   * device added under the epoch's generations writes too (`messageChecker`'s contract).
    */
   #checker(held: Channel, channel: Bytes) {
     const key = idKey(channel);
@@ -831,11 +795,9 @@ export class Sequence {
       if (at) at.push(placed.position);
       else this.#at.set(key, [placed.position]);
       this.#views.delete(key);
-      const view = this.#view(parsed.device.entry.person ?? placed.id, log);
-      for (const id of view.named.keys()) this.#deviceNames.add(id);
-      for (const id of view.recoveries.keys()) this.#recoveryNames.add(id);
-      // Duty 3: a change of a person's devices closes the epoch of each channel that person is in.
-      for (const channel of this.#byPerson.get(key) ?? []) channel.closed = true;
+      // Duty 3: a new generation of a person's reading key closes the epoch of each channel that person is in (keys design 5); an `add` closes none.
+      if (parsed.device.entry.kind !== "add")
+        for (const channel of this.#byPerson.get(key) ?? []) channel.closed = true;
     } else if ("member" in parsed) {
       const e = parsed.member.entry;
       const key = idKey(e.channel ?? placed.id);

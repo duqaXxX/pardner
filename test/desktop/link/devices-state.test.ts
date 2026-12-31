@@ -24,7 +24,6 @@ const device = (id: number, position: number, over: Partial<DeviceView> = {}): D
   active: true,
   addedBy: bytes(FIRST),
   position,
-  onlyHolder: [],
   short: `short-${id}`,
   ...over,
 });
@@ -39,17 +38,13 @@ const paired = (over: Partial<PairingState> = {}): PairingState => ({
   ...over,
 });
 
-/** The first device, A (removed), B, and S which A added: S is the only holder of two epochs. */
+/** The first device, A (removed), B, and S which A added. */
 const log = (): DeviceView[] => [
   device(FIRST, 0, { addedBy: null }),
   device(A, 1, { active: false }),
   device(B, 2),
   device(S, 3, {
     addedBy: bytes(A),
-    onlyHolder: [
-      { channel: bytes(5), epoch: bytes(6) },
-      { channel: bytes(5), epoch: bytes(7) },
-    ],
   }),
 ];
 
@@ -87,7 +82,6 @@ test("the list is newest first, with labels, adder, position and this Mac", () =
     [first, a, b, s].map((r) => r?.isThisMac),
     [true, false, false, false],
   );
-  assert.deepEqual([s?.onlyHolderEpochs, b?.onlyHolderEpochs], [2, 0]);
   assert.equal(state.pendingEntry, false);
   assert.equal(state.pendingAddName, undefined);
   assert.deepEqual(state.removing, []);

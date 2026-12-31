@@ -144,7 +144,7 @@ for (const ending of ["put-back", "fault"]) {
     assert.equal(await c.submit(4, fill(1), fill(2, 64)), "ended");
     c.networkUp();
     assert.deepEqual(link.names(), ["start"], "the link is called no more");
-    storeOf(d, fill(4, 65)).close(); // the lock and the claim are free
+    storeOf(d, fill(4, 32)).close(); // the lock and the claim are free
   });
 }
 
@@ -508,7 +508,6 @@ test("testAWrongPinIsRefusedBeforeAnyFrame: nothing is sent to a relay with anot
   assert.deepEqual(events[first], { do: "unreached", otherKey: true });
   await wait(isDo("dialing"), first);
   assert.ok(!events.some((e) => e.do === "reached" || e.do === "delivered"));
-  assert.ok(!link.calls.some((call) => call.name === "opened"), "the link is never told it opened");
   assert.equal(sent, 0);
   assert.ok(words.includes("relay-other-key"));
 });
@@ -577,7 +576,7 @@ test("a stop before the start ends the connection for good", async () => {
   await delay(100);
   assert.deepEqual(events, [], "a stopped connection never dials");
   await c.stop();
-  storeOf(d, fill(4, 65)).close();
+  storeOf(d, fill(4, 32)).close();
 });
 
 test("a call made before the start is answered once the link has started", async () => {
@@ -636,7 +635,7 @@ test("a stop that the link throws at still ends the connection", async () => {
   const { connection: c, device: d } = connection({ makeLink: link.makeLink });
   c.start();
   await c.stop();
-  storeOf(d, fill(4, 65)).close();
+  storeOf(d, fill(4, 32)).close();
 });
 
 test("a second connection on one store is refused, until the first ended", async () => {
@@ -648,8 +647,8 @@ test("a second connection on one store is refused, until the first ended", async
 
 test("a store of other keys or another relay is refused, and a link that cannot be made gives the claim back", () => {
   const d = device();
-  const store = storeOf(d, fill(4, 65));
-  assert.throws(() => connection({ device: d, store, pin: fill(5, 65) }), LinkStoreMismatch);
+  const store = storeOf(d, fill(4, 32));
+  assert.throws(() => connection({ device: d, store, pin: fill(5, 32) }), LinkStoreMismatch);
   assert.throws(
     () =>
       connection({
@@ -660,7 +659,12 @@ test("a store of other keys or another relay is refused, and a link that cannot 
     RangeError,
   );
   assert.throws(
-    () => connection({ device: d, store, recover: { key: { id: fill(0, 3), sign: "r" } } }),
+    () =>
+      connection({
+        device: d,
+        store,
+        recover: { key: { id: fill(0, 3), sign: "r", receiving: "r2" } },
+      }),
     /recovery/,
   );
   store.claim();
@@ -669,7 +673,7 @@ test("a store of other keys or another relay is refused, and a link that cannot 
 
 test("a stored put-back is told and nothing is dialled", () => {
   const d = device();
-  const first = storeOf(d, fill(4, 65));
+  const first = storeOf(d, fill(4, 32));
   first.write({
     kept: {
       from: 0,
@@ -689,7 +693,7 @@ test("a stored put-back is told and nothing is dialled", () => {
 
 test("what a store started again from is logged", () => {
   const d = device();
-  const first = storeOf(d, fill(4, 65));
+  const first = storeOf(d, fill(4, 32));
   first.close();
   fs.writeFileSync(join(d.folder, "outbox.json"), "not json", { mode: 0o600 });
   const { words } = connection({ device: d });
@@ -776,7 +780,7 @@ const registration = {
   token: fill(5),
   environment: "sandbox" as const,
   topic: "io.example.app",
-  key: fill(4, 65),
+  key: fill(4, 32),
 };
 
 /**

@@ -19,7 +19,7 @@ import {
 } from "../../src/protocol/member-log.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
 import { platform } from "../relay/support.ts";
-import { fill, memberEntry, type Person, person } from "../relay/world.ts";
+import { fill, memberEntry, type Person, person, secretOfLog } from "../relay/world.ts";
 
 /** A person's device log as a device holds it: its genesis, checked. */
 function logOf(p: Person): LoggedEntry[] {
@@ -89,7 +89,7 @@ test("2.5, S2 on a device: an add and an accept after entry 0 of a space change 
   assert.deepEqual([...membersOf(conversation)].sort(), [idKey(p.id), idKey(q.id)].sort());
 });
 
-test("2.5: the next epoch of a space that holds an add and an accept is sealed to its person's devices and recovery key alone", () => {
+test("2.5: the next epoch of a space that holds an add and an accept is sealed to its person's reading key alone", () => {
   const [p, q] = [person(), person()];
   const [pLog, qLog] = [logOf(p), logOf(q)];
   const logs = new Map([
@@ -104,13 +104,14 @@ test("2.5: the next epoch of a space that holds an add and an accept is sealed t
     ],
     logs,
   );
-  const who = { person: p.id, device: p.first.id, sign: p.first.sign };
+  const who = { person: p.id, device: p.first.id, sign: p.first.sign, secret: secretOfLog(pLog) };
   // Only P's log is handed in: a membership that took Q in would need Q's too and fail.
   const built = buildEpoch(platform, members, [], [pLog], who);
   assert.ok(built.ok);
+  // One seal for each member (keys design 5), to the generation the person's log holds.
   assert.deepEqual(
-    built.value.entry.seals.map((s) => idKey(s.recipient)).sort(),
-    [idKey(p.first.id), idKey(p.recovery.recoveryId)].sort(),
+    built.value.entry.seals.map((s) => [idKey(s.person), idKey(s.generation)]),
+    [[idKey(p.id), idKey(p.id)]],
   );
   const checked = checkEpochEntry(
     platform,

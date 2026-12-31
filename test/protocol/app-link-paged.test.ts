@@ -7,8 +7,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { encodeState } from "../../src/protocol/bot-state.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { recipientsOf } from "../../src/protocol/device-log.ts";
-import { sealEpochKey } from "../../src/protocol/epochs.ts";
 import {
   type FieldSlot,
   fieldDraft,
@@ -34,15 +32,15 @@ import { threadsOf } from "../../src/protocol/paging.ts";
 const MANY = 10;
 
 import { KIND_PROFILE, KIND_STATE } from "../../src/protocol/kinds.ts";
-import type { Bytes } from "../../src/protocol/platform.ts";
+import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import { encodeName, encodeProfile } from "../../src/protocol/profile.ts";
 import { Reading, type Stub } from "../../src/protocol/reading.ts";
 import type { KeptItem } from "../../src/protocol/records.ts";
 import { platform } from "../relay/support.ts";
-import { fill, type Keyed, keyed, message, signedBy, signedDeletion } from "../relay/world.ts";
+import { fill, type Keyed, keyed, message, sentBy, signedDeletion } from "../relay/world.ts";
 import { idList, idRecords, itemList, itemRecords } from "../support/records.ts";
-import { rig } from "./app-link-rig.ts";
-import { addChannel, historySeal, scene } from "./reading-world.ts";
+import { gate, rig } from "./app-link-rig.ts";
+import { addChannel, lateEpoch, lateGap, scene, wrongSeal } from "./reading-world.ts";
 
 type Sent<T extends Frame["type"]> = Extract<Frame, { type: T }>;
 const sentFrames = (fx: AppEffect[]): Frame[] =>
@@ -107,7 +105,7 @@ function world(second?: Keyed) {
     const [channel, e] = inHome ? [home.id, homeEpoch] : [s.channel, epoch];
     return s.wire.put(
       4,
-      signedBy(
+      sentBy(
         s.bot,
         sealMessage(
           platform,
@@ -163,7 +161,7 @@ function stateField(w: World, by: Keyed, root: Reference, value: WorkState | { r
   const n = ++states;
   const position = w.s.wire.put(
     4,
-    signedBy(
+    sentBy(
       by,
       sealMessage(
         platform,
@@ -205,8 +203,8 @@ const messages = (refs: Reference[]) =>
   refs.filter((r) => (r.name[0] as number) * 256 + (r.name[1] as number) < 4000);
 
 /** The app link of `w` and its relay's side: the `get`s are left to the test, `serve` answers them as the relay does. */
-function app(w: World, over: Parameters<typeof rig>[1] = {}) {
-  const r = rig(w.s, over, w.s.alice.first);
+function app(w: World, over: Parameters<typeof rig>[1] = {}, on?: Platform) {
+  const r = rig(w.s, over, w.s.alice.first, on);
   r.answering(false);
   return {
     ...r,
@@ -1118,25 +1116,15 @@ test("a drop up to a position below the floor leaves the floor where it is: the 
   );
 });
 
-/** An epoch of the channel whose own seals hold another key: the device holds its key only once the history seal `seal` comes. */
-function lateEpoch(w: World) {
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, w.s.log).map((x) => {
-    const sealed = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = w.s.epoch({ seals });
-  const held = w.s.epochs.at(-1);
-  assert.ok(held);
-  return { epoch, seal: () => historySeal(held, w.s.bot, w.s.alice.first, epoch.key) };
-}
-
 test("a key that arrives while a batch is in flight opens the message the batch holds: the screens are told it opened, never unopened after [row 4]", () => {
   const w = world();
-  const late = lateEpoch(w);
-  const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, { kind: 2, to: w.s.bot.id });
-  for (let i = 0; i < 300; i++) w.prompt(); // open threads: two gets of the start set
+  let sealed!: ReturnType<typeof w.put>;
+  const next = lateGap(w.s, (late) => {
+    sealed = w.put(w.s.alice.first, w.s.channel, late, { kind: 2, to: w.s.bot.id });
+  });
+  // open threads: two gets of the start set
+  for (let i = 0; i < 300; i++)
+    w.put(w.s.alice.first, w.s.channel, next, { kind: 2, to: w.s.bot.id });
   const a = app(w);
   const first = a.start();
   const [one, two] = gets(first);
@@ -1154,8 +1142,8 @@ test("a key that arrives while a batch is in flight opens the message the batch 
   );
   assert.equal(views(held).length, 0, "the batch holds its views until its last answer");
   a.drop(2);
-  w.s.wire.seals = [late.seal()];
-  const done = a.serve(a.connect(60_000, w.s.wire.items.length), 60_000);
+  const taken = a.holdRecovery(3);
+  const done = [...taken, ...a.serve(a.connect(60_000, w.s.wire.items.length), 60_000)];
   const told = views(done).filter((v) => v.position === sealed.position);
   assert.deepEqual(
     told.map((v) => [v.again, v.text]),
@@ -1538,9 +1526,11 @@ test("a drop on the space is refused: its floor and the file keys of its message
 test("after a relay restart a message the screens hold unopened that the new pass opens is told again, opened; one that stays unopened is not told [row 16]", () => {
   for (const key of [true, false]) {
     const w = world();
-    const late = lateEpoch(w);
+    const late = lateEpoch(w.s);
     const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, { kind: 2, to: w.s.bot.id });
-    const a = app(w);
+    const g = gate(w.s);
+    const a = app(w, {}, g.on);
+    a.holdRecovery(0);
     const first = a.launch();
     assert.deepEqual(
       views(first).map((v) => [v.position, v.again, v.text]),
@@ -1549,7 +1539,7 @@ test("after a relay restart a message the screens hold unopened that the new pas
     );
     a.drop(1);
     w.s.wire.incarnation = fill(8, 16);
-    if (key) w.s.wire.seals = [late.seal()];
+    if (key) g.open(); // the new pass is the first to open with the key
     const done = a.serve(a.connect(60_000, 0, a.stubs), 60_000);
     assert.deepEqual(
       views(done).map((v) => [v.position, v.again, v.text]),
@@ -1561,10 +1551,12 @@ test("after a relay restart a message the screens hold unopened that the new pas
 
 test("after a relay restart a message the screens hold opened that the new pass cannot open is told again, unopened [row 16]", () => {
   const w = world();
-  const late = lateEpoch(w);
-  w.s.wire.seals = [late.seal()];
+  const late = lateEpoch(w.s);
   const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, { kind: 2, to: w.s.bot.id });
-  const a = app(w);
+  const g = gate(w.s);
+  g.open();
+  const a = app(w, {}, g.on);
+  a.holdRecovery(0);
   assert.deepEqual(
     views(a.launch()).map((v) => [v.position, v.again, v.text]),
     [[sealed.position, false, "{}"]],
@@ -1572,7 +1564,7 @@ test("after a relay restart a message the screens hold opened that the new pass 
   );
   a.drop(1);
   w.s.wire.incarnation = fill(8, 16);
-  w.s.wire.seals = []; // a relay gone back to before the seal
+  g.shut(); // the new pass cannot open it
   const done = a.serve(a.connect(60_000, 0, a.stubs), 60_000);
   assert.deepEqual(
     views(done).map((v) => [v.position, v.again, v.text]),
@@ -1582,9 +1574,11 @@ test("after a relay restart a message the screens hold opened that the new pass 
 
 test("a key that comes while a silent ask is in flight tells the message the screens hold unopened as opened again, once [row 16]", () => {
   const w = world();
-  const late = lateEpoch(w);
+  const late = lateEpoch(w.s);
   const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, { kind: 2, to: w.s.bot.id });
-  const a = app(w);
+  const g = gate(w.s);
+  const a = app(w, {}, g.on);
+  a.holdRecovery(0);
   a.launch(); // held unopened
   a.drop(1);
   w.s.wire.incarnation = fill(8, 16);
@@ -1597,8 +1591,9 @@ test("a key that comes while a silent ask is in flight tells the message the scr
   ); // unopened again: nothing is told, the batch is not answered
   assert.equal(views(heard).length, 0);
   a.drop(60_002);
-  w.s.wire.seals = [late.seal()];
-  const done = a.serve(a.connect(120_000, 0, a.stubs), 120_000);
+  g.open();
+  const taken = a.holdRecovery(60_003);
+  const done = [...taken, ...a.serve(a.connect(120_000, 0, a.stubs), 120_000)];
   assert.deepEqual(
     views(done).map((v) => [v.position, v.again, v.text]),
     [[sealed.position, true, "{}"]],
@@ -2222,11 +2217,11 @@ test("thread fields 6.6: after a relay restart a field stub that is not asked do
 test("thread fields 7: the view of a field message carries its slot and its sender's kind of device, opened or not; any other message carries none [thread fields]", () => {
   const w = world();
   const root = w.say();
-  const late = lateEpoch(w);
   const title = field(w, w.s.bot, root.ref, "title");
   const note = field(w, w.s.alice.first, root.ref, "note");
-  const sealed = field(w, w.s.bot, root.ref, "work", late.epoch);
   const edit = w.bot(11, { re: { device: w.s.bot.id, name: fill(8, 16) }, thread: root.ref });
+  const late = lateEpoch(w.s);
+  const sealed = field(w, w.s.bot, root.ref, "work", late.epoch);
   const a = app(w);
   a.launch();
   const r = a.link.page(w.s.channel, 1);
@@ -3639,11 +3634,7 @@ test("unreadable channel 14: messages of a channel in the set under an epoch who
     assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "control: in the set");
     // The hostile bot rolls an epoch whose seals hold another key: the app never opens it.
     const wrong = platform.random(32);
-    const seals = recipientsOf(platform, w.s.log).map((x) => {
-      const sealed = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-      assert.ok(sealed.ok);
-      return sealed.value;
-    });
+    const seals = [wrongSeal(w.s, wrong)];
     let from = w.s.wire.items.length;
     const late = w.s.epoch({ seals });
     a.give(w.s.wire.push(from), 2);
@@ -3670,11 +3661,7 @@ test("unreadable channel 14: a message of a channel in the set that waited for a
     const a = app(w);
     assert.equal(has(a.launch(), "loaded"), true);
     const wrong = platform.random(32);
-    const seals = recipientsOf(platform, w.s.log).map((x) => {
-      const sealed = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-      assert.ok(sealed.ok);
-      return sealed.value;
-    });
+    const seals = [wrongSeal(w.s, wrong)];
     let from = w.s.wire.items.length;
     const late = w.s.epoch({ seals });
     a.give(w.s.wire.push(from), 1);
@@ -3750,7 +3737,7 @@ let renames = 9000;
 function rename(w: World, text: string, key: Bytes = w.epoch.key, n = ++renames) {
   return w.s.wire.put(
     4,
-    signedBy(
+    sentBy(
       w.s.alice.first,
       sealMessage(
         platform,

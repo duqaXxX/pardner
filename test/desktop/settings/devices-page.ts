@@ -1,5 +1,5 @@
 /** What the page tests of the Devices and Bots panes have in common: the device list and the pane over it. */
-import type { DeviceRow, DevicesState, Results } from "../../../app/host-interface.ts";
+import type { DeviceRow, DevicesState } from "../../../app/host-interface.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { literal, type Page } from "../window/page-driver.ts";
 import { open, type PaneName } from "./settings-page.ts";
@@ -14,7 +14,6 @@ export const row = (byte: number, more: Partial<DeviceRow> = {}): DeviceRow => (
   position: byte,
   active: true,
   isThisMac: false,
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
   ...more,
@@ -37,18 +36,8 @@ export const devices = (more: Partial<DevicesState> = {}): DevicesState => ({
   ...more,
 });
 
-export const CANDIDATE: Results["devices:inspect"] = {
-  is: "candidate",
-  token: "t1",
-  kind: "app",
-  name: "Lap‮top",
-  shortForm: "aaaa-bbbb-cccc-dddd",
-};
-export const HANDOFF = {
-  relayAddress: "relay.example:8443",
-  relayKey: `04${"ab".repeat(64)}`,
-  person: "cd".repeat(32),
-};
+/** The text the add page is given. */
+export const TEXT = `AXBhcmRuZXIubG9jYWw6NDQzM5${"f1c0mE2q".repeat(20)}`;
 /** A PNG of one pixel, for the QR code the main process draws. */
 export const PICTURE = new Uint8Array(
   Buffer.from(
@@ -57,10 +46,10 @@ export const PICTURE = new Uint8Array(
   ),
 );
 export const FIELDS: Fixtures = {
-  handoff: HANDOFF,
   deviceQr: PICTURE,
-  inspectDevice: CANDIDATE,
-  confirmAdd: {},
+  openEntry: { text: TEXT },
+  addEntry: {},
+  leaveEntry: undefined,
   confirmRemoval: {},
   writeClipboard: undefined,
   openWindow: undefined,

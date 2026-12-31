@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { type Channel, type LinkChannel, REQUESTS } from "../../../app/host-interface.ts";
 import { isToLink } from "../../../app/link-wire.ts";
-import { createLinkClient, DOWN, REFUSED, STOPPED_ADVICE } from "../../../app/main/link-client.ts";
+import { createLinkClient, DOWN, STOPPED_ADVICE } from "../../../app/main/link-client.ts";
 import { Refusal, type Router, type Sender } from "../../../app/main/router.ts";
 import { nodeTime } from "../../../desktop/link-node/time.ts";
 import { stillHeld } from "../../support/heap.ts";
@@ -20,8 +20,6 @@ const CHANNELS = (Object.keys(REQUESTS) as Channel[]).filter(
 );
 const FROM: Sender = { id: 7, kind: "main", binding: null };
 const INIT = { data: "/tmp/data", set: "dev" as const, ownName: "mini" };
-/** The requests a link that is down answers: the rest it refuses. */
-const ANSWERED = CHANNELS.filter((channel) => DOWN[channel] !== REFUSED);
 
 /** A client over fake processes, with timers and the monotonic clock moved by hand. */
 function rig(t: TestContext) {
@@ -108,11 +106,11 @@ test("every request of the link is posted as a call the wire accepts, and answer
 
 test("a fault refuses the call, with the channel and the link's word and nothing of the argument", async (t) => {
   const r = rig(t);
-  const answer = r.call("pairing:retype-secret", { text: "very-secret" }) as Promise<unknown>;
+  const answer = r.call("pairing:enter", { text: "very-secret" }) as Promise<unknown>;
   r.link.say({ is: "fault", id: r.link.calls()[0]?.id, why: "not ready" });
   await assert.rejects(answer, (error: Error) => {
     assert.ok(error instanceof Refusal);
-    assert.equal(error.message, "refused: pairing:retype-secret (not ready)");
+    assert.equal(error.message, "refused: pairing:enter (not ready)");
     return true;
   });
 });
@@ -150,18 +148,15 @@ test("every request of the link has an answer for a link that is down, none of t
   const notReady = { refused: "notReady" };
   const ended = { is: "ended" };
   const expected: Record<LinkChannel, unknown> = {
-    "pairing:set-up": notReady,
-    "pairing:retype-secret": notReady,
     "pairing:cancel": {
       is: "failed",
       why: "Pardner could not cancel: its link is not running. Retry, or quit Pardner and open it again.",
     },
     "pairing:pair-again": false,
     "pairing:retry": false,
-    "pairing:join": notReady,
+    "pairing:enter": notReady,
+    "pairing:confirm-entry": undefined,
     "pairing:recover": notReady,
-    // The phone's scan: `null` would say the code is no join code.
-    "pairing:read-code": REFUSED,
     "pairing:answer-devices": false,
     "pairing:answer-new-key": notReady,
     "pairing:another-key": undefined,
@@ -173,8 +168,9 @@ test("every request of the link has an answer for a link that is down, none of t
     "pairing:sheet-answer": undefined,
     "pairing:key-answer": undefined,
     "pairing:recovery-key": null,
-    "devices:inspect": { is: "refused", refusal: { is: "not-ready" } },
-    "devices:confirm-add": { refused: { is: "not-ready" } },
+    "devices:entry-open": { refused: { is: "not-ready" } },
+    "devices:entry-add": { refused: { is: "not-ready" } },
+    "devices:entry-leave": undefined,
     "devices:confirm-removal": { refused: "not-ready" },
     "devices:handoff": null,
     "push:register": undefined,
@@ -208,12 +204,11 @@ test("every request of the link has an answer for a link that is down, none of t
 
 test("a link that ends answers every pending call with its channel's answer, and says it is starting", async (t) => {
   const r = rig(t);
-  // The one refused has its own test.
-  const answers = ANSWERED.map((channel) => r.call(channel));
+  const answers = CHANNELS.map((channel) => r.call(channel));
   r.link.exit();
   assert.deepStrictEqual(
     await Promise.all(answers),
-    ANSWERED.map((channel) => DOWN[channel]),
+    CHANNELS.map((channel) => DOWN[channel]),
   );
   assert.deepEqual(r.told, [
     ["publishPhase", { is: "starting" }],
@@ -225,23 +220,11 @@ test("while the link is down a call is answered at once, and posted to no proces
   const r = rig(t);
   const dead = r.link;
   dead.exit();
-  for (const channel of ANSWERED.filter((c) => c !== "pairing:retry"))
+  for (const channel of CHANNELS.filter((c) => c !== "pairing:retry"))
     assert.deepStrictEqual(await r.call(channel), DOWN[channel], channel);
   r.client.networkUp();
   assert.equal(dead.posted.length, 1, "the init alone");
   assert.equal(r.processes.length, 1);
-});
-
-test("a code is not read while the link is down: the request fails, never answered as no join code", async (t) => {
-  const r = rig(t);
-  const refused = /^Refusal: refused: pairing:read-code \(the link is not running\)$/;
-  const pending = r.call("pairing:read-code") as Promise<unknown>;
-  r.link.exit();
-  await assert.rejects(pending, refused);
-  await assert.rejects(async () => r.call("pairing:read-code"), refused);
-  r.advance(1000);
-  void r.client.stop();
-  await assert.rejects(async () => r.call("pairing:read-code"), refused);
 });
 
 test("a late answer is dropped, and nothing of a dead process is heard", async (t) => {
@@ -414,7 +397,7 @@ test("after a stop nothing is posted and nothing forked, a retry included", asyn
   const r = rig(t);
   const stopped = r.client.stop();
   // Also while the link has yet to answer the stop.
-  for (const channel of ANSWERED)
+  for (const channel of CHANNELS)
     assert.deepStrictEqual(await r.call(channel), DOWN[channel], channel);
   r.client.networkUp();
   assert.deepEqual(
@@ -494,7 +477,7 @@ test("nothing of an argument or of a payload is held once it went on", async (t)
   r.link.keeps = false;
   const refs = ((): Record<string, WeakRef<object>> => {
     const argument = { text: "a message" };
-    void r.call("pairing:retype-secret", argument);
+    void r.call("pairing:enter", argument);
     const payload = { is: "loaded" };
     r.link.say({ is: "event", event: "link:reading", payload });
     return { argument: new WeakRef(argument), payload: new WeakRef(payload) };

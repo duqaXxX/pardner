@@ -1,43 +1,43 @@
 {
   "structure": "push",
   "version": 1,
-  "source": "push design 4 and 5, 2026-12-26, written in gen-push.mjs on node:crypto apart from the package, seals made by the package's platform on Node; synthetic ids, names, tokens and keys",
+  "source": "push design 4 and 5, 2026-12-26, and keys design 7, 2026-12-30, written in gen-push.mjs on node:crypto apart from the package; synthetic ids, names, tokens and keys",
   "cases": [
     {
       "name": "a registration of the sandbox",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
-      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
+      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a registration of production",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"production\",\"topic\":\"com.example.phone\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
-      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"production\",\"topic\":\"com.example.phone\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"production\",\"topic\":\"com.example.phone\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
+      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"production\",\"topic\":\"com.example.phone\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a field the registration does not know is ignored",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\",\"later\":1}}",
-      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\",\"later\":1}}",
+      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a token of one byte",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"00\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
-      "output": "{\"token\":\"00\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"00\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
+      "output": "{\"token\":\"00\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a token of 256 bytes",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
-      "output": "{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
+      "output": "{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a topic of 255 characters",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
-      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
+      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "no registration",
@@ -54,7 +54,7 @@
     {
       "name": "a registration that is a list",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":[{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}]}",
+      "text": "{\"name\":\"Phone\",\"push\":[{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}]}",
       "output": "none"
     },
     {
@@ -66,109 +66,109 @@
     {
       "name": "an empty token",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a token of 257 bytes",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a token of an odd number of digits",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abc\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abc\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a token in uppercase",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"AB\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"AB\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a token that is no hex",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"zz\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"zz\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a token that is a number",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":12,\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":12,\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "no environment",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "an environment of another case",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"Sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"Sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "an environment the protocol does not know",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"test\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"test\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "an empty topic",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a topic of 256 characters",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a topic with a space",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example phone\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example phone\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a topic with a slash",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com/example\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com/example\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a topic with an accented letter",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.exemple.téléphone\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.exemple.téléphone\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
       "name": "a topic with a line feed at the end",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example\\n\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example\\n\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
       "output": "none"
     },
     {
-      "name": "a key of 64 bytes",
+      "name": "a key of 31 bytes",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7ff\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a\"}}",
       "output": "none"
     },
     {
-      "name": "a key of 66 bytes",
+      "name": "a key of 33 bytes",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff800\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d00\"}}",
       "output": "none"
     },
     {
-      "name": "a key that does not start with 0x04",
+      "name": "a public key of 65 bytes in place of the note key",
       "op": "push-read",
-      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0336532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+      "text": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0411111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111\"}}",
       "output": "none"
     },
     {
@@ -200,8 +200,8 @@
         "environment": "sandbox",
         "topic": "com.example.phone.dev"
       },
-      "public": "0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8",
-      "output": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
+      "output": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
     },
     {
       "name": "a registration on a channel's name",
@@ -213,7 +213,7 @@
         "environment": "sandbox",
         "topic": "com.example.phone.dev"
       },
-      "public": "0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "throws",
       "error": "RangeError"
     },
@@ -227,7 +227,7 @@
         "environment": "sandbox",
         "topic": "com.example.phone.dev"
       },
-      "public": "0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "throws",
       "error": "RangeError"
     },
@@ -241,7 +241,7 @@
         "environment": "sandbox",
         "topic": "com.example.phone.dev"
       },
-      "public": "0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "throws",
       "error": "RangeError"
     },
@@ -255,7 +255,7 @@
         "environment": "sandbox",
         "topic": "com.example.phone.dev"
       },
-      "public": "0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "throws",
       "error": "RangeError"
     },
@@ -269,7 +269,7 @@
         "environment": "test",
         "topic": "com.example.phone.dev"
       },
-      "public": "0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "throws",
       "error": "RangeError"
     },
@@ -283,7 +283,7 @@
         "environment": "sandbox",
         "topic": "com.example.phone.dev"
       },
-      "public": "0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "throws",
       "error": "RangeError"
     },
@@ -297,7 +297,7 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "02020202020202020202020202020202",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         },
         {
           "position": 1,
@@ -305,11 +305,11 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         }
       ],
       "text": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
-      "output": "{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "output": "{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a newer name message with no registration removes it",
@@ -321,7 +321,7 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         },
         {
           "position": 2,
@@ -345,7 +345,7 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         }
       ],
       "text": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
@@ -361,7 +361,7 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         },
         {
           "position": 2,
@@ -369,11 +369,11 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
           "name": "02020202020202020202020202020202",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         }
       ],
       "text": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
-      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a newer message not opened leaves the one before",
@@ -385,7 +385,7 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         },
         {
           "position": 2,
@@ -396,7 +396,7 @@
         }
       ],
       "text": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
-      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a newer message that is no name leaves the one before",
@@ -408,7 +408,7 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         },
         {
           "position": 2,
@@ -416,11 +416,11 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "02020202020202020202020202020202",
-          "content": "{\"name\":\"\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         }
       ],
       "text": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
-      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a newer message with files leaves the one before",
@@ -432,7 +432,7 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         },
         {
           "position": 2,
@@ -440,12 +440,12 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "02020202020202020202020202020202",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}",
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}",
           "files": 1
         }
       ],
       "text": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
-      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}"
+      "output": "{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}"
     },
     {
       "name": "a name message of another space registers nothing",
@@ -457,7 +457,7 @@
           "channel": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"Phone\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         }
       ],
       "text": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
@@ -473,7 +473,7 @@
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
-          "content": "{\"name\":\"docs\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"0436532a789ca42d84028934e8f6f90b715117d9c197f7f3763dfee64adca9e966a04a5b05faa649fb5025ea888b9a5616fe49c819be673915b6a518c4a4d7fff8\"}}"
+          "content": "{\"name\":\"docs\",\"push\":{\"token\":\"abababababababababababababababababababababababababababababababab\",\"environment\":\"sandbox\",\"topic\":\"com.example.phone.dev\",\"key\":\"5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d\"}}"
         }
       ],
       "text": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
@@ -714,151 +714,163 @@
     {
       "name": "an envelope opens on its phone",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d7eaab3a26e96456b0054ffab7336ed548ee0fea2879cfaadc4cf112ef39f453fc07db506d30ef264adc2cbcd47fa3cc6c9233f737b83053c2fa244e4d07090d000000a46b8e30b77d66802132657b7790fcec3ccbe4133b113008273e7637bf13ad5910a153304ab7ea8838e1b7b3eaecbef76052d1dd0b6fe805911735c420723daa795b0cc336fade8302d8b8b71555d040fd158adbcdfd93c6e4c4724ac379da991cae37b39834749b86761ca5db02e2fb2eb7be0cc8d2b5b2204ab5984e6dd303b2a9a83b1f1c0508297b079afba0fc552d5941e501db1bbfd9c7ec06bd19cb085ec39c393eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00c3115f3200c47430cccde57f240b215418306c606990aed166f6c99b03ed6a4edc4696305c30d0fe56a17c2ae2bb6fa845ae31a4475ecac5242e19e82c16b75",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "output": "{\"channel\":\"0303030303030303030303030303030303030303030303030303030303030303\",\"thread\":{\"device\":\"0404040404040404040404040404040404040404040404040404040404040404\",\"name\":\"05050505050505050505050505050505\"},\"request\":\"06060606060606060606060606060606\",\"title\":\"Fix the build\",\"chip\":\"Approval\",\"body\":\"Bash npm run build\"}"
     },
     {
       "name": "an envelope of work done opens",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004bf2fc20cdeaef026c614592717565e684cc36dd82e3f5938edf0f16c5de2d077f85edd53c937e2510be17b127ce1f340e19dee9b304d96aec88c7c122bf13ae2000000876d5f89d0f6370fec596afcc4767d4d5f088c3cf2533272e3b32a52487dcf5081260839c6f17d7d3d89efa94d5e108ff6cee49c5a8d4fcc444b105844a7f0b9c6b3248135fff77bd66279fa2e3e36003f1b2c538e16e15ab81c9e6cf6b52038b0b1b7bd53d6981913ace90b4f99739238044254dea997aeb211d4077dce7074bc5e1366c709dfaeb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b05b7d3666d260f08b32efe364f2ff409de08ad69e4c002d67ad8695125d307e86d68c15c48afa9d415c11af459a1c3c99fa401feecb49bfc5922d192975bcc229",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7ab76e31a4fc73cfd65df9fd51e44ab0f458375522dfe6576f883d251b332e5a9575b6fead3650112e0332a966bd05cb0595b6cb29e28c",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "output": "{\"channel\":\"0303030303030303030303030303030303030303030303030303030303030303\",\"thread\":{\"device\":\"0404040404040404040404040404040404040404040404040404040404040404\",\"name\":\"05050505050505050505050505050505\"},\"title\":\"Fix the build\",\"chip\":\"\",\"body\":\"Done · 2m 5s\"}"
     },
     {
       "name": "an envelope asked for on another phone",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d7eaab3a26e96456b0054ffab7336ed548ee0fea2879cfaadc4cf112ef39f453fc07db506d30ef264adc2cbcd47fa3cc6c9233f737b83053c2fa244e4d07090d000000a46b8e30b77d66802132657b7790fcec3ccbe4133b113008273e7637bf13ad5910a153304ab7ea8838e1b7b3eaecbef76052d1dd0b6fe805911735c420723daa795b0cc336fade8302d8b8b71555d040fd158adbcdfd93c6e4c4724ac379da991cae37b39834749b86761ca5db02e2fb2eb7be0cc8d2b5b2204ab5984e6dd303b2a9a83b1f1c0508297b079afba0fc552d5941e501db1bbfd9c7ec06bd19cb085ec39c393eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00c3115f3200c47430cccde57f240b215418306c606990aed166f6c99b03ed6a4edc4696305c30d0fe56a17c2ae2bb6fa845ae31a4475ecac5242e19e82c16b75",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b",
       "id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
       "name": "an envelope of a bot the phone knows under another id",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d7eaab3a26e96456b0054ffab7336ed548ee0fea2879cfaadc4cf112ef39f453fc07db506d30ef264adc2cbcd47fa3cc6c9233f737b83053c2fa244e4d07090d000000a46b8e30b77d66802132657b7790fcec3ccbe4133b113008273e7637bf13ad5910a153304ab7ea8838e1b7b3eaecbef76052d1dd0b6fe805911735c420723daa795b0cc336fade8302d8b8b71555d040fd158adbcdfd93c6e4c4724ac379da991cae37b39834749b86761ca5db02e2fb2eb7be0cc8d2b5b2204ab5984e6dd303b2a9a83b1f1c0508297b079afba0fc552d5941e501db1bbfd9c7ec06bd19cb085ec39c393eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00c3115f3200c47430cccde57f240b215418306c606990aed166f6c99b03ed6a4edc4696305c30d0fe56a17c2ae2bb6fa845ae31a4475ecac5242e19e82c16b75",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
-      "name": "an envelope checked with another bot's key",
+      "name": "an envelope opened with another note key",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d7eaab3a26e96456b0054ffab7336ed548ee0fea2879cfaadc4cf112ef39f453fc07db506d30ef264adc2cbcd47fa3cc6c9233f737b83053c2fa244e4d07090d000000a46b8e30b77d66802132657b7790fcec3ccbe4133b113008273e7637bf13ad5910a153304ab7ea8838e1b7b3eaecbef76052d1dd0b6fe805911735c420723daa795b0cc336fade8302d8b8b71555d040fd158adbcdfd93c6e4c4724ac379da991cae37b39834749b86761ca5db02e2fb2eb7be0cc8d2b5b2204ab5984e6dd303b2a9a83b1f1c0508297b079afba0fc552d5941e501db1bbfd9c7ec06bd19cb085ec39c393eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00c3115f3200c47430cccde57f240b215418306c606990aed166f6c99b03ed6a4edc4696305c30d0fe56a17c2ae2bb6fa845ae31a4475ecac5242e19e82c16b75",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "0451b47cf46efae1b4b73f62a528bbc71e29d3f731142c454e31c0a183aadbfc4bfb62405ab5e6d3114beb0dac579871014cc7425ad155670dfe6e21e4e25e2f23",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5206446c10b53ac7c6ef747b081fad738d716d68e5d0e910da47ebcde0e58984",
       "fails": "open-failed"
     },
     {
-      "name": "an envelope signed by another key",
+      "name": "an envelope sealed under another note key",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0043ec2bef5338c97b1606d3a6eb757e5502ccd83f70aa8baa3adcb738e675e78635cdcc7075a85802cebcda9f95dc50f616fa24bdd826b3a8a7254fc7d43832071000000a49d9ca8f1a23d5cea4b442c65cd880625423e0f8bf91a1e89f66a566a12ca98c162be03e881dc8405c945998f8d1b5fb28edec80c2b927a8c9f73be065d479eee3778328eee1bd1976498dc3023de9d1511620726009e79359bcfb81522e8e922baa560d29a546f72d64cfd77efb0508fd2e2518f6b9090a9c7f2adef4be9042e525bde53cbd78518f9a9825e9b526e45b3d9de4f4a8fd2152db41c0cefe86d4aa70260dbb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0cf7ebc4e3418b3af886b2ea9c6829f78310abe8c4f954c694f5c806c94d94b5fd186961db42ac424d9c73fea8ffaa771e0436a1be03fb98d5257ac13080bf146",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bc67708d520ad18ce56fc9486af6d78488394448c1fdc3b99f3bad9bcd692b8111fb8c29d7abfa25e42362e638267d60d8cbcd71b6f8cd58343d7654784a83d4ed171af28ff3be677431720064c979a8d231c7c10dd95474d4e4f01f7337a126535899dc76a37599abb9a8aeceaed3d7299cf623504170a48f8ef7aee7c7084208b812c9ce1c8c0a3c6ddddfc62d95fd08689e5ab8395a2fd45e33c787bfb1d58adbf087",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
-      "name": "an envelope signed for another phone, sealed under this one's info",
+      "name": "a sealed note moved to another phone's envelope",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a104e05c5f66f4c4df10c238463d0ebb99a02609fff88b005ec84275308b666599c3f2571dbe540090513d49403ddc4c2b2849710fb1a54dc5c726ecb83ced888921000000a4d63ef0af94cd6581f615e679c6551e4f15fc55c3a2b8a199c267cd3fd95b4e675ba00bf27761f4b645edad34d15ee7095f4c3aafd87c9d06c96eaad01b138189caec0c8f3b414d3bd1e4de51e9936e19873ad7fdd7d647c663bc15189b72e58b27d6737d0d08d13aef28a2ccf6942a8514208647aaa0e692b20fecab87f2f0655b0cfbf04f64361396612db8e4f6e5e7b326a49b10fb6c00a95f84a54305f620a98da393b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b02a85d8eec1f666a207faed11f16a03940cd5c55a1dcc5ff5065d2a8592c541e3ea7a6824a0029cace1590d3d18ec6275248c883a54bdac4cf5c64fd9fe0cc435",
-      "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "bytes": "12626c696e642d72656c61792f312070757368a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a15e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b",
+      "id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
-      "name": "an envelope signed for this phone, sealed under another's info",
+      "name": "a sealed note moved under another bot's name",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a00429297b50e8729e9f751935691f82ca939de22f2405bf0d76296c356ce8a1043cc33ed0368fdc6e1fb55d12b82bb76d119ae48662d27550346237593d41cd25f5000000a47c7354b18c459d50593724a42bd0309f3b0faf8e9d8da2052d8a3b4647df625b6a69a8ff42480ee95151fbb5cffdd5db129eac84a381365491a84f6fcc98f91a9b7ce70a32d9b478dad3b02bc3de617ccf2bc1ec554396d06f1ff4b712e5934a7f8b831aaed9e9ee4ec601367d49c263aed92a350b902a6cd684c9c6dea6dc0cbc752169c9a161741222a57d40e17a7c701a8f4338280d281661b674cd1905fe764e04f4b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0dec929012ca3e67e6769aabf06c7e9ff52569db5ac839b74324074cdd5a4bdbb7c06eacb1d8acce47b959dfa9968873d13ae2990ac8cbdc53921a2e5d796d9b6",
-      "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
-      "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
-      "fails": "open-failed"
-    },
-    {
-      "name": "a note that another bot signs again as its own",
-      "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d33f3cddae3b4b632a41fb9ad8d5f7467cac985ef09b33282a9df7f42addd68a0e4a76034e1b1472d12310be8748f31d7ecbfc73fc7763824da9ec670752ff0d000000a495c022f92c2473d5d2aa7438f460136c96e5d83d7ced660ee234de2d555f44d0be19fc9f8606d82f2bcd2d090fb3746c87bb7bc99408498ce16b2c250afff87da227ade4f6c4ca31ca5b444a6130ad55b4ae7b681ac78875b5eb04a8a35b358f37fa2c9e106a1e07bbad37d90b3cd06e0022dd561bfad61d093f94f75d981991e5c9eaa1a6cdb5ca10775ae3218212080765b36cde7eae269843a19b8c05d9927f98c629b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b191631f0deb14c7301a79cc16018e03682228b7a32ce56bcb74c90a0e87ba5ec7ad2df72d9d55e08fe478341049acbf37e719be0b1f7b635d2d5955541bfd93f4",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
-      "public": "0451b47cf46efae1b4b73f62a528bbc71e29d3f731142c454e31c0a183aadbfc4bfb62405ab5e6d3114beb0dac579871014cc7425ad155670dfe6e21e4e25e2f23",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
+      "fails": "open-failed"
+    },
+    {
+      "name": "a key derived under another label",
+      "op": "push-envelope",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0402e61de925ef81464803f1ae0e0a8bbf8786c05850f332e31534ed9f762e003157b5d2d5ea55aec3a16015767cd0d4954107d176ae867fb063f2e2c4febbb5422f1b60145d20dd4652002db64ba6493f9e0748def3672ef15b80d232b1d8f362a7d6c4cec7da12ae5bb82aea77f214fa23bbdbe23b52e5654ebccd602fbced9103afd68ab2647459046b217926123efbbfdc98c6246b9af4b359c5e6e8a432800c062af",
+      "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
       "name": "an envelope under another label",
       "op": "push-envelope",
-      "bytes": "15626c696e642d72656c61792f31206d657373616765a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a00407c759811535c18e8f73af84a417401a02c290c0b1482e1945a5619f97fbdefdd642fe5af83d381def05e037b73dd9ec1610e99bde20e20d039ed17efd231020000000a4d7b7f4d67d9acf0d4a9bb17d383f6bd115293a920e037f46c1dda74208977a9f4591215698cd5c32b8f740d66d6bddc15753f81f4346e2dcdb39d694272ae326901b467c70f7d69ffca2a3622a2f0c75f8cac0656dcf075d66592e4dd9f82116480ccdc4775f879b1eec4618287fafd812d01ade1bc73e2eb98ca035c35026f1f20de8544aafa0a2838c74a2e94fbdc82790bda85c773981751646974f9b4b62b88d7674b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0cb6b37aac97774764852b39a36a2dfa6506897cbdb5a8d55ec85cce2f00dcd65f2c57d3d7e2c11e42d354e84e2f5939f99ca0cf9a6004273e4d7a61fd1f76b18",
+      "bytes": "15626c696e642d72656c61792f31206d657373616765a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f1514850d7078371d114af6165bebe674d683bff",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
-      "name": "an envelope with its signature changed",
+      "name": "an envelope with its random bytes changed",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d7eaab3a26e96456b0054ffab7336ed548ee0fea2879cfaadc4cf112ef39f453fc07db506d30ef264adc2cbcd47fa3cc6c9233f737b83053c2fa244e4d07090d000000a46b8e30b77d66802132657b7790fcec3ccbe4133b113008273e7637bf13ad5910a153304ab7ea8838e1b7b3eaecbef76052d1dd0b6fe805911735c420723daa795b0cc336fade8302d8b8b71555d040fd158adbcdfd93c6e4c4724ac379da991cae37b39834749b86761ca5db02e2fb2eb7be0cc8d2b5b2204ab5984e6dd303b2a9a83b1f1c0508297b079afba0fc552d5941e501db1bbfd9c7ec06bd19cb085ec39c393eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00c3115f3200c47430cccde57f240b215418306c606990aed166f6c99b03ed6a4edc4696305c30d0fe56a17c2ae2bb6fa845ae31a4475ecac5242e19e82c16b74",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05f5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
       "name": "an envelope with its sealed note changed",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d7eaab3a26e96456b0054ffab7336ed548ee0fea2879cfaadc4cf112ef39f453fc07db506d30ef264adc2cbcd47fa3cc6c9233f737b83053c2fa244e4d07090d000000a46a8e30b77d66802132657b7790fcec3ccbe4133b113008273e7637bf13ad5910a153304ab7ea8838e1b7b3eaecbef76052d1dd0b6fe805911735c420723daa795b0cc336fade8302d8b8b71555d040fd158adbcdfd93c6e4c4724ac379da991cae37b39834749b86761ca5db02e2fb2eb7be0cc8d2b5b2204ab5984e6dd303b2a9a83b1f1c0508297b079afba0fc552d5941e501db1bbfd9c7ec06bd19cb085ec39c393eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00c3115f3200c47430cccde57f240b215418306c606990aed166f6c99b03ed6a4edc4696305c30d0fe56a17c2ae2bb6fa845ae31a4475ecac5242e19e82c16b75",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bc5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
-      "name": "an envelope with a byte after its signature",
+      "name": "an envelope with its tag changed",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d7eaab3a26e96456b0054ffab7336ed548ee0fea2879cfaadc4cf112ef39f453fc07db506d30ef264adc2cbcd47fa3cc6c9233f737b83053c2fa244e4d07090d000000a46b8e30b77d66802132657b7790fcec3ccbe4133b113008273e7637bf13ad5910a153304ab7ea8838e1b7b3eaecbef76052d1dd0b6fe805911735c420723daa795b0cc336fade8302d8b8b71555d040fd158adbcdfd93c6e4c4724ac379da991cae37b39834749b86761ca5db02e2fb2eb7be0cc8d2b5b2204ab5984e6dd303b2a9a83b1f1c0508297b079afba0fc552d5941e501db1bbfd9c7ec06bd19cb085ec39c393eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00c3115f3200c47430cccde57f240b215418306c606990aed166f6c99b03ed6a4edc4696305c30d0fe56a17c2ae2bb6fa845ae31a4475ecac5242e19e82c16b7500",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61a",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
+      "fails": "open-failed"
+    },
+    {
+      "name": "an envelope with a byte after its tag",
+      "op": "push-envelope",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa61b00",
+      "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
       "name": "an envelope cut short",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004d7eaab3a26e96456b0054ffab7336ed548ee0fea2879cfaadc4cf112ef39f453fc07db506d30ef264adc2cbcd47fa3cc6c9233f737b83053c2fa244e4d07090d000000a46b8e30b77d66802132657b7790fcec3ccbe4133b113008273e7637bf13ad5910a153304ab7ea8838e1b7b3eaecbef76052d1dd0b6fe805911735c420723daa795b0cc336fade8302d8b8b71555d040fd158adbcdfd93c6e4c4724ac379da991cae37b39834749b86761ca5db02e2fb2eb7be0cc8d2b5b2204ab5984e6dd303b2a9a83b1f1c0508297b079afba0fc552d5941e501db1bbfd9c7ec06bd19cb085ec39c393eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00c3115f3200c47430cccde57f240b215418306c606990aed166f6c99b03ed6a4edc4696305c30d0fe56a17c2ae2bb6fa845ae31a4475ecac5242e19e82c16b",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f151485005591d2440afbb691b59bac56d0fa6",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
+      "fails": "open-failed"
+    },
+    {
+      "name": "an envelope cut before its sealed note",
+      "op": "push-envelope",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+      "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
+      "fails": "open-failed"
+    },
+    {
+      "name": "an envelope cut inside its ids",
+      "op": "push-envelope",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e",
+      "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
       "name": "a note that does not read",
       "op": "push-envelope",
-      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a004538f484e768027171c656330eabc011fb14bb4e3c895aaf080209404bd181ae1f603710577da7569f4069fabf9e4eb203b5265e41e1e334d49baf69f8c27eab8000000a5bc814481e7adf9f296f229a5f11602af4912ac8ed9ae0f2e5f006d5a5c1e97583916a415503162f7b2baea6afa0ed2bc0b290cde2fd34e12995aeeb27b4ea820f48cb8155a939363ee20954ba878aa6398ee2555605a1b4fa291f74943da3aaf0a5a5ce53421b0f94f85bd261e97dc96fb5a81cd05ee77b1fc38662b0d5d8ce8221cfafbaca9dabbafa9af6f716af95eb9931f1c5d173a080185d65f15be64df22ed1a1feab0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bdf1e9ad4b9f4706dba1abac33abfd8852f0f2162c6798381730ea4ab5ca521b210a861b6b998eae8e06dbec3200e2167ccc75c6eb78f86b2c7537adb7d660f2",
+      "bytes": "12626c696e642d72656c61792f312070757368a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a05e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5eb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0bd5cec0c22bd8f48fc21232839b7840fe02a7108aaa847faf27e0a2d12b486e4e19a061e10f7db4c94d09b2090c66ce6c51598d274b0b9d88512e260adae60e7d94297624af5672a5e9c2ac2f66b5b2b7bb16837afbc1cb1f02f979e778039df9e3c37552f998f2f4ff1112f55347bf14e3184938d0b62e5719fe03c85163a764e8bc7f350a1bc46b25f6759d74c32f9f15148502c56ba53c82ad8460a54965a595408ac16",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     },
     {
@@ -867,8 +879,7 @@
       "bytes": "",
       "id": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
       "input": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
-      "public": "04f4d12faab2210149be801426fd19303c1ec0b9473d1225b07d48e1c04593c86432782bf8384b33f960ad7ed27fdf49a268c8230d049cff3c938ed012e65db795",
-      "sk": "be8507a63a1c22e73a643c0fd4f23247082e396e44031696e51216a15a78107e",
+      "k": "5e16b6b085dac2d6306b3bc1873c5bd3da0bd621fc7b6465ab16057a40829a3d",
       "fails": "open-failed"
     }
   ]

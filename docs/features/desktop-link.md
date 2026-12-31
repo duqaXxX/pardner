@@ -34,8 +34,8 @@ The light is the value of the `link:light` event.
 | `connected` | The connection came to rest with the relay. |
 | `reconnecting` | A connection starts; a dial begins or reaches the relay, while the light is neither `unreached` nor `other-key`. |
 | `unreached` | A dial ended without reaching the relay, or the relay refused the connection (as it does while a joining Mac is not yet added). |
-| `other-key` | A dial read a certificate whose key is not the relay's key that the pairing holds. |
-| `ended` | The connection was stopped: this Mac was removed, a phase that ends the connection (`put-back`, `link-faulted`, `join-mismatch`, a fault of the connection), a recovery's own stop (before its questions, and at a refusal), an erase, Retry, a change of the relay's address (before the new connection) or the quit. |
+| `other-key` | The relay a dial reached did not prove the relay key that the pairing holds, so nothing was sent to it. |
+| `ended` | The connection was stopped: this Mac was removed, a phase that ends the connection (`put-back`, `link-faulted`, a fault of the connection), a recovery's own stop (before its questions, and at a refusal), an erase, Retry, a change of the relay's address (before the new connection) or the quit. |
 
 An `unreached` or `other-key` light stays through the later dials, until the connection comes to rest
 or is stopped, or a later answer turns it into the other of the two. A launch that starts no connection and erases
@@ -51,7 +51,7 @@ nothing (an unpaired Mac, for one) also says `reconnecting`.
 ### Details
 
 The phase is the value of the `link:phase` event, and a faulted one carries its sentence as `advice`.
-Retry (`pairing:retry`) acts on a `fault` of kind `failed` or `join-unmade`. Pair again
+Retry (`pairing:retry`) acts on a `fault` of kind `failed`. Pair again
 (`pairing:pair-again`) erases this Mac's pairing; it acts on the phases marked below, on `removed` and
 `keys-missing` (which carry no sentence), and on `paired` while the light is `other-key` and no dial has
 reached the relay since.
@@ -61,8 +61,7 @@ reached the relay since.
 | `fault`, `malformed-store`: the pairing file does not read. | `This Mac becomes a new device. Remove the old one from another of your devices.` | Pair again |
 | `fault`, `newer-store`: a newer version wrote the pairing file. Nothing is erased. | `This Mac's pairing file was written by a newer version of Pardner. Update Pardner.` | neither |
 | `fault`, `keys-without-store`: device keys and no pairing file. | `This Mac holds device keys that no pairing owns. Pair again makes it a new device; remove the old one from another device.` | Pair again |
-| `fault`, `join-mismatch`: while joining, the relay serves a device log that does not hold this Mac, or another person's. | `The relay did not serve a log that holds this Mac. Pair again starts over; remove any entry this attempt left from another of your devices.` | Pair again |
-| `fault`, `join-unmade`: the pairing string of a join cannot be made. | `This Mac cannot make its pairing string. Pair again to start over.` | Retry, Pair again |
+| `fault`, `failed`: at launch or Retry, the keys of a device with an entry under way do not open. The phase carries `pairAgain`. | `Pardner could not read its pairing: <reason>. Retry, or quit Pardner and open it again.` | Retry, Pair again |
 | `put-back`: the relay was put back from an older copy. | `This relay was put back. Set up a new relay with pardner relay init under a new --instance name, or after moving the old relay's folder away, then pair this Mac again.` | Pair again |
 | `link-faulted`: what the relay sent fails the protocol's checks. | `The relay sent something that fails Pardner's checks. Set up a new relay with pardner relay init under a new --instance name, or after moving the old relay's folder away, then pair this Mac again.` | Pair again |
 | `fault`, `failed`: the Mac has no Secure Enclave, so nothing pairs. | `Pardner cannot pair this computer: this Mac has no Secure Enclave.` | Retry, which says it again |

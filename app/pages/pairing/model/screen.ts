@@ -20,21 +20,18 @@ import {
 } from "./recovery.ts";
 
 export type Act =
-  | "open-first"
-  | "open-join"
   | "open-recover"
   | "back"
-  | "set-up"
-  | "join"
   | "scan"
-  | "share"
-  | "retype"
+  | "enter"
+  | "confirm"
+  | "decline"
+  | "start-again"
   | "cancel"
   | "erase-and-cancel"
   | "keep-waiting"
   | "pair-again"
   | "retry"
-  | "copy"
   | "recover"
   | "keep-devices"
   | "remove-devices"
@@ -67,7 +64,16 @@ export type Block =
   | {
       is: "text";
       text: string;
-      tone: "muted" | "plain" | "heading" | "stale" | "problem" | "status" | "keep" | "lines";
+      tone:
+        | "muted"
+        | "plain"
+        | "heading"
+        | "stale"
+        | "problem"
+        | "status"
+        | "keep"
+        | "lines"
+        | "code";
     }
   | {
       is: "field";
@@ -79,7 +85,6 @@ export type Block =
       error?: string | undefined;
       placeholder?: string;
       mono?: true;
-      secret?: true;
       /** A block of lines pasted here is the recovery's public part (`Pairing.paste`). */
       pastes?: true;
     }
@@ -88,8 +93,6 @@ export type Block =
   | { is: "warning"; blocks: Block[] }
   /** What belongs to one recovery key the past waits on. */
   | { is: "card"; key: string; blocks: Block[] }
-  | { is: "string"; text: string; label: string }
-  | { is: "device"; name: string; shortForm: string; check: string }
   /** A row of the devices list, ticked or not; `label` is what VoiceOver reads of it. */
   | {
       is: "tick";
@@ -107,8 +110,7 @@ export interface Screen {
     | Exclude<Phase["is"], "unpaired" | "sheet" | "recovering" | "fault">
     | Extract<Phase, { is: "fault" }>["kind"]
     | "first"
-    | "first-device"
-    | "join"
+    | "name"
     | "recover"
     | `recovery-${RecoveryStep["is"]}`
     | "recovery-choose-devices"
@@ -121,7 +123,17 @@ export interface Screen {
 
 const RECOVER = "Recover with your recovery key";
 const PERSON_ERROR = "The person id is 64 hexadecimal characters.";
-const KEY_ERROR = "The relay key must be 130 hexadecimal characters that make a P-256 public key.";
+/** Why a text was refused, under its field. */
+const ENTRY_ERRORS: Partial<Record<Refused, string>> = {
+  "not-a-text": "This is not a text from Pardner. Copy it again from your other device.",
+  damaged: "This text is cut or changed. Copy the whole of it and paste it again.",
+  address: "The address in this text cannot be read. Make a new text.",
+  relayKey: "This is the text of another relay. Paste the one your relay printed.",
+  "device-text": "This text adds a device to a person. Paste the one your relay printed.",
+  "first-device": "This is the text of a new relay. Start on a Mac and paste it there.",
+  notReady: "Pardner cannot start this now.",
+};
+const KEY_ERROR = "The relay key must be 64 hexadecimal characters.";
 
 const text = (said: string, tone: Extract<Block, { is: "text" }>["tone"] = "muted"): Block => ({
   is: "text",
@@ -147,35 +159,42 @@ const BACK: Button = { act: "back", text: "Back", label: "Back to the first scre
 const PAIR_AGAIN: Button = { act: "pair-again", text: "Pair again", prominent: true };
 const RETRY: Button = { act: "retry", text: "Retry" };
 
-function first(note: Extract<Phase, { is: "unpaired" }>["note"], device: Device): Screen {
-  const choice = (button: Button, line: string): Block => ({
-    is: "buttons",
-    buttons: [button],
-    line,
-  });
+const entryField = ({ values, refused }: PairingState): Block => ({
+  is: "field",
+  name: "entry",
+  value: values.entry,
+  label: "Paste the text",
+  placeholder: "Paste the text",
+  mono: true,
+  error: refused && ENTRY_ERRORS[refused],
+});
+
+function first(
+  state: PairingState,
+  note: Extract<Phase, { is: "unpaired" }>["note"],
+  device: Device,
+): Screen {
   const stale = {
     "stale-sheet":
       "The recovery key from the attempt that stopped opens nothing: its secret lived in memory only. Setting up again makes a new key.",
     "stale-recovery-key":
       "The new recovery key from the recovery that stopped opens nothing. Start again and type the recovery key you used.",
   };
-  return screen("first", "Pardner needs a relay of your own", [
+  return screen("first", "Welcome to Pardner", [
     text(
-      "The relay is a small server you run yourself. It carries your messages, encrypted, between your devices and your bots.",
+      device === "iPhone"
+        ? "Scan the QR code of Add a device on your other device, or paste its text."
+        : "Paste the text from Add a device on your other device, or the one your new relay printed.",
     ),
     ...(note ? [text(stale[note], "stale")] : []),
-    choice(
-      { act: "open-first", text: "This is my first device", prominent: true },
-      "For a relay just made with pardner relay init. This Mac becomes your first device and makes your recovery key. You need the relay's address, key and enrolment secret.",
-    ),
-    choice(
-      { act: "open-join", text: "I already use Pardner on another device" },
-      `Your other device approves this ${device}. You need the three values its Devices screen shows under Add a device.`,
-    ),
-    choice(
-      { act: "open-recover", text: RECOVER },
-      "For when every device of yours is lost. You need your recovery key: its public part and the secret you wrote down.",
-    ),
+    // The camera is the iPhone's.
+    ...(device === "iPhone" && state.scans
+      ? [wide({ act: "scan", text: "Scan QR code", ...(state.working && { disabled: true }) })]
+      : []),
+    entryField(state),
+    ...problemOf(state),
+    buttons(send(state, { act: "enter", text: "Continue" })),
+    buttons({ act: "open-recover", text: RECOVER }),
   ]);
 }
 
@@ -186,7 +205,7 @@ function input(
   title: string,
   hint: string,
   refusal: [Refused, string],
-  look: { placeholder?: string; mono?: true; secret?: true; pastes?: true } = {},
+  look: { placeholder?: string; mono?: true; pastes?: true } = {},
 ): Block {
   return {
     is: "field",
@@ -204,97 +223,33 @@ function input(
 const problemOf = ({ problem }: PairingState): Block[] =>
   problem === undefined ? [] : [text(problem, "problem")];
 
+/** The screen's own button, off while its request is on its way. */
+const send = ({ working }: PairingState, button: Button): Button => ({
+  ...button,
+  prominent: true,
+  submit: true,
+  ...(working && { disabled: true }),
+});
+
 function formEnd(state: PairingState, submit: Button, back = BACK): Block[] {
-  return [
-    ...problemOf(state),
-    buttons(back, {
-      ...submit,
-      prominent: true,
-      submit: true,
-      ...(state.working && { disabled: true }),
-    }),
-  ];
+  return [...problemOf(state), buttons(back, send(state, submit))];
 }
 
 const ADDRESS = { placeholder: "relay.example.net:7443" };
-const KEY = { placeholder: "04…", mono: true } as const;
+const KEY = { mono: true } as const;
 
-const firstDevice = (state: PairingState) =>
-  form("first-device", "Your first device", [
-    input(
-      state,
-      "address",
-      "Relay address",
-      "The address pardner relay serve listens on, as host:port.",
-      ["address", ADDRESS_RULE],
-      ADDRESS,
-    ),
-    input(
-      state,
-      "relayKey",
-      "Relay public key",
-      "pardner relay init prints it: 130 hexadecimal characters.",
-      ["relayKey", KEY_ERROR],
-      KEY,
-    ),
-    input(
-      state,
-      "secret",
-      "Enrolment secret",
-      "pardner relay init prints it too: 64 hexadecimal characters. It is used once and never stored.",
-      ["enrolmentSecret", "The enrolment secret must be 64 hexadecimal characters."],
-      { secret: true },
-    ),
-    input(
-      state,
-      "name",
-      "Your name",
-      "Your name, the same on all your devices.",
-      ["name", NAME_RULE_NO_AT],
-      { placeholder: "Your name" },
-    ),
-    ...formEnd(state, { act: "set-up", text: "Set up", label: "Set up with this relay" }),
-  ]);
-
-const joinForm = (state: PairingState, device: Device) =>
-  form("join", `Add this ${device} to your devices`, [
-    // The camera is the iPhone's: it reads the code the other device shows, and fills the three fields.
-    ...(device === "iPhone" && state.scans
-      ? [wide({ act: "scan", text: "Scan QR code", ...(state.working && { disabled: true }) })]
-      : []),
-    input(
-      state,
-      "joinAddress",
-      "Relay address",
-      "The first value your other device shows under Add a device, as host:port.",
-      ["address", ADDRESS_RULE],
-      ADDRESS,
-    ),
-    input(
-      state,
-      "joinKey",
-      "Relay public key",
-      "The second value: 130 hexadecimal characters.",
-      ["relayKey", KEY_ERROR],
-      KEY,
-    ),
-    input(
-      state,
-      "person",
-      "Person id",
-      "The third value: 64 hexadecimal characters.",
-      ["person", PERSON_ERROR],
-      { mono: true },
-    ),
-    input(
-      state,
-      "joinName",
-      `This ${device}'s name`,
-      `Your other device shows it when you add this ${device}. Change it if you like.`,
-      ["name", "A name is 1 to 64 bytes, with no hidden character and no space at either end."],
-      { placeholder: `Name of this ${device}` },
-    ),
-    ...formEnd(state, { act: "join", text: "Join", label: "Join with these values" }),
+const nameForm = (state: PairingState) =>
+  form("name", "What is your name?", [
+    text("You are the first person on this relay."),
+    {
+      is: "field",
+      name: "name",
+      value: state.values.name,
+      label: "Your name",
+      placeholder: "Your name",
+      error: state.refused === "name" ? NAME_RULE_NO_AT : undefined,
+    },
+    ...formEnd(state, { act: "enter", text: "Continue" }),
   ]);
 
 /** Keys, the recovery key and entry 0 are being made, then the sheet waits for the person. A join makes keys and no sheet. */
@@ -315,8 +270,8 @@ function waitText({ reachable, relay, light }: PairingState["link"], device: Dev
   if (reachable || !relay)
     return `Connecting to your relay. This ${device} sends your first entry on every connection until the relay places it.`;
   return light === "other-key"
-    ? `The relay at ${relay.address} answered with another key. Check the relay key, then Cancel to type it again.`
-    : `Nothing answers at ${relay.address}. Check the address and that the relay is running, then Cancel to type it again.`;
+    ? `The relay at ${relay.address} answered with another key. Cancel to paste the text your relay printed again.`
+    : `Nothing answers at ${relay.address}. Check the address and that the relay is running, then Cancel to paste the text again.`;
 }
 
 /** The wait's Cancel, with what the last one answered. */
@@ -362,54 +317,64 @@ function enrolling(state: PairingState, asksSecret: boolean, device: Device): Sc
       text(waitText(state.link, device)),
       ...cancelPart(state),
     ]);
-  return screen("enrolling", "The relay did not take the enrolment secret", [
+  return screen("enrolling", "Paste your relay's text again", [
     text(
-      "Either the secret was mistyped or the relay already has an owner. Type the enrolment secret again; your keys and recovery key stay as they are.",
+      "The relay did not take your first entry. Paste the text pardner relay init printed; your keys and recovery key stay as they are. A relay that already has its first person takes no other.",
     ),
-    {
-      is: "field",
-      name: "retyped",
-      value: state.values.retyped,
-      label: "Enrolment secret",
-      placeholder: "Enrolment secret, 64 hexadecimal characters",
-      secret: true,
-      error: state.retypeProblem,
-    },
-    buttons({
-      act: "retype",
-      text: "Send the secret",
-      label: "Send the enrolment secret again",
-      prominent: true,
-      submit: true,
-      ...(state.working && { disabled: true }),
-    }),
+    entryField(state),
+    ...problemOf(state),
+    buttons(send(state, { act: "enter", text: "Continue" })),
     ...cancelPart(state),
   ]);
 }
 
-function joining(phase: Extract<Phase, { is: "joining" }>, device: Device): Screen {
-  const { pairingString, shortForm, waiting, name } = phase;
-  const copy: Button = { act: "copy", text: "Copy", label: "Copy the pairing string" };
-  const share: Button = { act: "share", text: "Share…", label: "Share the pairing string" };
-  return screen("joining", `Add this ${device} from your other device`, [
-    text("On your other device, open Devices, choose Add a device and paste this pairing string."),
-    { is: "string", text: pairingString, label: "Pairing string" },
-    // An iPhone also sends it by AirDrop, where the clipboard does not reach the Mac.
-    device === "iPhone" ? wide(copy, share) : buttons(copy),
-    {
-      is: "device",
-      name,
-      shortForm,
-      check: name
-        ? "Check that your other device shows this name and this short form."
-        : `Check that your other device shows this short form before it adds this ${device}.`,
-    },
-    text(
-      waiting ? "Waiting for your other device to add this one" : "Connecting to your relay…",
-      "status",
-    ),
-    buttons({ act: "cancel", text: "Cancel", label: "Cancel joining" }),
-  ]);
+/** The new device's screens (entry design 7). `reading` comes before the question and `closed`. */
+function entering(phase: Extract<Phase, { is: "entering" }>, device: Device): Screen {
+  const { address, name, code, asking, reading, closed, unanswered, unlisted } = phase;
+  const cancel: Button = { act: "cancel", text: "Cancel", label: "Cancel joining" };
+  const again: Button = { act: "start-again", text: "Start again" };
+  /** A read that failed: `next` is what reads the list again, which after a paste only `Yes` does. */
+  const missed = (next: string): Block[] =>
+    unlisted
+      ? [
+          text(
+            `Your relay's list of devices cannot be read, or does not hold this ${device}. ${next}`,
+            "problem",
+          ),
+        ]
+      : [];
+  const retrying = "Pardner is still trying.";
+  const wait = (title: string, said: string, ...more: Block[]) =>
+    screen("entering", title, [text(said), ...more, buttons(cancel)]);
+  const silent = () =>
+    wait(
+      "Your relay does not answer",
+      `Pardner is trying ${address}. Check that the relay is running and that this ${device} can reach it.`,
+    );
+  if (reading) return unanswered ? silent() : wait("Joining", "Reading your devices…");
+  if (asking)
+    return screen("entering", `Does your other device say “${name}” is added?`, [
+      text("Look at it before you answer. If it says nothing, someone may have changed the text."),
+      ...missed("Answer Yes to read it again."),
+      // No `submit`: a Return answers nothing.
+      buttons({ act: "decline", text: "No" }, { act: "confirm", text: "Yes", prominent: true }),
+    ]);
+  if (code)
+    return screen("entering", "Type this code on your other device", [
+      text(code, "code"),
+      text(`Your other device asks for it to add this ${device}.`),
+      ...missed(retrying),
+      ...(closed
+        ? [text("If your other device no longer asks for this code, start again.", "problem")]
+        : []),
+      closed ? buttons(cancel, again) : buttons(cancel),
+    ]);
+  if (closed)
+    return screen("entering", "This text is closed or was already used", [
+      text("Make a new one on your other device."),
+      buttons({ ...again, prominent: true }),
+    ]);
+  return unanswered ? silent() : wait("Joining", "Connecting to your relay…", ...missed(retrying));
 }
 
 /** A state with a message and the actions the link allows in it. */
@@ -456,14 +421,10 @@ function recoverForm(state: PairingState): Screen {
       ...ADDRESS,
       pastes: true,
     }),
-    input(
-      state,
-      "recoverKey",
-      "Relay public key",
-      "130 hexadecimal characters.",
-      ["relayKey", KEY_ERROR],
-      { ...KEY, pastes: true },
-    ),
+    input(state, "recoverKey", "Relay key", "64 hexadecimal characters.", ["relayKey", KEY_ERROR], {
+      ...KEY,
+      pastes: true,
+    }),
     ...formEnd(
       state,
       { act: "recover", text: "Continue", label: "Continue with these values" },
@@ -606,6 +567,7 @@ function recovery(state: PairingState, step: RecoveryStep): Screen {
   const at = (title: string, blocks: Block[]) => screen(`recovery-${step.is}`, title, blocks);
   const keep = text(KEEP_KEYS, "keep");
   const OPENING = "Opening your history";
+  const OPENING_HISTORY = "This Mac is one of your devices again. Pardner is opening your history.";
   switch (step.is) {
     case "starting":
       return at("Recovery", [text("Pardner is preparing the recovery.")]);
@@ -653,18 +615,14 @@ function recovery(state: PairingState, step: RecoveryStep): Screen {
         keep,
       ]);
     case "placed":
-      return at(OPENING, [
-        text("This Mac is one of your devices again. Pardner is opening your history."),
-        keep,
-      ]);
+      return at(OPENING, [text(OPENING_HISTORY), keep]);
     case "opening":
       return at(OPENING, [
+        // No key to type and not done: the renew that holds every secret is on its way (keys design 4).
+        ...(step.waiting.length ? [] : [text(OPENING_HISTORY)]),
         ...(step.refusedKey
           ? [text("That is not one of your recovery keys, or you typed it already.", "problem")]
           : []),
-        ...(step.waiting.length
-          ? []
-          : [text("Pardner is sealing your history to your recovery key.")]),
         ...(step.waiting.some((missing) => !missing.isCurrent)
           ? [
               text(
@@ -714,29 +672,21 @@ function fault(
     case "newer-store":
       return notice(phase.kind, "Update Pardner");
     case "keys-without-store":
-    case "join-mismatch":
       return notice("needs-new-pairing", `This ${device} needs a new pairing`, PAIR_AGAIN);
-    case "join-unmade":
-      return notice(phase.kind, `This ${device} cannot join yet`, PAIR_AGAIN, RETRY);
-    case "failed":
-      return notice(phase.kind, "Something went wrong", { ...RETRY, prominent: true });
+    case "failed": {
+      const out = phase.pairAgain ? [{ ...PAIR_AGAIN, prominent: undefined }] : [];
+      return notice(phase.kind, "Something went wrong", { ...RETRY, prominent: true }, ...out);
+    }
   }
 }
 
-/** What a phone's pairing screens cannot do: make the first device, or recover (design 1). */
-const DESKTOP_ONLY: ReadonlySet<Act> = new Set(["open-first", "open-recover"]);
-
-/** `screen` without the choices a phone has not. The one button left of a choice is the screen's own. */
-function joinOnly(screen: Screen): Screen {
-  const blocks = screen.blocks.flatMap((block): Block[] => {
-    if (block.is !== "buttons") return [block];
-    const kept = block.buttons.filter((button) => !DESKTOP_ONLY.has(button.act));
-    if (kept.length === 0) return [];
-    const only = block.line === undefined ? kept : kept.map((b) => ({ ...b, prominent: true }));
-    return [{ ...block, buttons: only as Button[] }];
-  });
-  return { ...screen, blocks };
-}
+/** `screen` without what a phone cannot do: recover (design 1). */
+const phoneOnly = (screen: Screen): Screen => ({
+  ...screen,
+  blocks: screen.blocks.filter(
+    (block) => block.is !== "buttons" || block.buttons.some((b) => b.act !== "open-recover"),
+  ),
+});
 
 /**
  * `state` with the link's own sentences naming `device`: a phase's advice and what a request answered.
@@ -758,7 +708,7 @@ function named(state: PairingState, device: Device): PairingState {
 /** The screen to draw, on the Mac or on the iPhone. */
 export function screenOf(state: PairingState, device: Device = "Mac"): Screen {
   if (device === "Mac") return draw(state, device);
-  return joinOnly(draw(named(state, device), device));
+  return phoneOnly(draw(named(state, device), device));
 }
 
 function draw(state: PairingState, device: Device): Screen {
@@ -774,23 +724,22 @@ function draw(state: PairingState, device: Device): Screen {
   switch (phase.is) {
     case "starting":
       return screen("starting", "Pardner", [text("Starting…")]);
+    case "entering":
+      return entering(phase, device);
     case "unpaired":
-      if (page === "join") return joinForm(state, device);
-      if (page === "first-device") return firstDevice(state);
-      return page === "recover" ? recoverForm(state) : first(phase.note, device);
+      if (page === "name") return nameForm(state);
+      return page === "recover" ? recoverForm(state) : first(state, phase.note, device);
     case "setting-up":
     case "sheet":
       // Behind a recovery's new key sheet, the recovery prepares.
       return settingUp(phase)
-        ? // A phone only ever joins, also on a page loaded anew while its keys are made.
-          making(page === "join" || device === "iPhone", device)
+        ? // A join sends its text from the first screen; a phone only ever joins, also on a page loaded anew.
+          making((page === "first" && state.working) || device === "iPhone", device)
         : recovery(state, { is: "starting" });
     case "recovering":
       return recovery(state, phase.step);
     case "enrolling":
       return enrolling(state, phase.asksSecret, device);
-    case "joining":
-      return joining(phase, device);
     case "removed":
       return lost(
         "removed",

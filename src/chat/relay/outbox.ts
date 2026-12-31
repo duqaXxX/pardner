@@ -1,7 +1,7 @@
 /**
  * What the bot sends (design 3.6): the stored outbox of each channel, built once in an open epoch
  * whose key the bot holds and sent again as the same bytes until the bot reads the message back
- * (SD 5.6, 5.9), the relay's results, and the epochs the bot starts when a channel is closed, aged or
+ * (SD 5.6, 5.9), the relay's results, and the epochs the bot starts when a channel is closed or
  * out of counters (SD 5.4, 5.7). The run and its counters live in memory alone: a new start is a new
  * run, so no sender key and counter is used twice (crypto.md 1). A reply's parts are split at 64 KiB by the provider (3.8).
  */
@@ -10,9 +10,9 @@ import { fill, texts } from "../../core/port.ts";
 import { bytesEqual, jsonObject, noBytes } from "../../protocol/bytes.ts";
 import { buildDeletion, type Held } from "../../protocol/deletion.ts";
 import { refKey } from "../../protocol/device-reader.ts";
-import { buildEpoch, type HistorySeal, tickEpoch } from "../../protocol/epochs.ts";
+import { buildEpoch } from "../../protocol/epochs.ts";
 import { deviceId, signedId } from "../../protocol/ids.ts";
-import { makeSeal, sealKey, seals, startOf } from "../../protocol/keeper.ts";
+import { startOf } from "../../protocol/keeper.ts";
 import {
   ITEM,
   KIND_PROFILE,
@@ -47,11 +47,12 @@ import type { Out, Reading } from "../../protocol/reading.ts";
 import { BlobFiles } from "./blob-files.ts";
 import { toHex } from "./hex.ts";
 import { codeSpan } from "./markup.ts";
-import { type Pairing, SIGN } from "./pairing.ts";
+import { MESSAGE, type Pairing, SIGN } from "./pairing.ts";
 import type { Appending, Store } from "./store.ts";
 
 const DELETED = 12; // the relay's result for a message or a deletion a deletion covers
 const BUILT = "relay: a message could not be built, nothing is sent until the next read";
+const NO_READING_KEY = "no reading key";
 const MISSING = 7; // the relay's result for a message that names a blob it lacks
 
 /** What `queueFile` says: the message is in the outbox, or why the file did not get there (design G 3.5). */
@@ -194,8 +195,6 @@ export interface OutboxOptions {
     signed: Bytes,
     sig: Bytes,
   ) => Promise<number | undefined>;
-  /** `Connection.giveSeal`: the relay's result code, or `undefined` when none came. */
-  giveSeal: (seal: HistorySeal, sig: Bytes) => Promise<number | undefined>;
   /** `Connection.putBlob`: the relay's result code, or `undefined` when none came. */
   put: (id: Bytes, bytes: Bytes) => Promise<number | undefined>;
   /** The blob files; the store's `blobs/` folder by default. */
@@ -230,11 +229,8 @@ export class Outbox {
   #dirty = new Set<string>();
   #durable = new Map<string, string>(); // by item name: the id of its built bytes a write of the store is known to hold (crypto.md 4: ids, never signatures)
   #unbuildable = new Set<string>(); // channels whose epoch build failed, logged once
-  #unsealable = new Set<string>(); // `sealKey` of each seal whose make failed, logged once
-  #sealing = false;
-  #said = new Set<string>(); // the refusals of a space epoch entry already logged, by channel and epoch count
+  #said = new Set<string>(); // what was logged once: a space epoch entry's refusal by channel and epoch count, and `NO_READING_KEY`
   #spaceAsked = false; // the person's space was asked for in this run, and the relay answered
-  #again = false; // a rest came while seals were given
   #released = false;
   #reput = new Set<string>(); // names put again after a missing since the last rest: a second one waits for the next
   #dropped = new Set<string>(); // names that left the outbox without being read back: refused, too large, unwanted or covered by a deletion
@@ -246,8 +242,8 @@ export class Outbox {
   constructor(options: OutboxOptions) {
     this.#o = options;
     this.#blobs = options.blobs ?? new BlobFiles(join(options.store.directory, "blobs"));
-    const { platform, pairing, store } = options;
-    this.#self = deviceId(platform, pairing.device.signing, pairing.device.receiving);
+    const { platform, pairing } = options;
+    this.#self = deviceId(platform, pairing.device);
     this.#dropStarts(); // a start belongs to the run that wrote it (SD 5.8)
     this.#dropProfiles();
     this.#reconcileBlobs();
@@ -454,7 +450,6 @@ export class Outbox {
       this.#waiting.clear();
       this.#spaceAtRest();
       this.pump();
-      void this.#seal();
       void this.#sweep();
     }
   }
@@ -781,14 +776,7 @@ export class Outbox {
     const view = reading.channel(channel);
     const incarnation = store.saved.incarnation;
     if (!view || !incarnation || !reading.sendable || store.saved.faults.has(key)) return false;
-    const now = platform.now();
-    const had = store.saved.clocks.get(key);
-    const clock = tickEpoch(had, view.epochs, now, true);
-    if (clock && clock !== had) {
-      await store.change((s) => s.clocks.set(key, clock));
-      return true; // the reading may have moved during the write: start again on a fresh view
-    }
-    const why = startOf(reading, channel, store.saved.clocks.get(key), now);
+    const why = startOf(reading, channel);
     if (why) return this.#start(channel, key, why);
     const sent = this.#sent.get(key) ?? new Set<string>();
     const item = (store.saved.outboxes.get(key) ?? []).find(
@@ -806,7 +794,7 @@ export class Outbox {
       sender: this.#self,
       incarnation,
     };
-    const made = build(platform, this.#o.run, item, at, SIGN);
+    const made = build(platform, this.#o.run, item, at, MESSAGE);
     if (!made.ok) {
       log(BUILT);
       return false;
@@ -948,11 +936,23 @@ export class Outbox {
     const { platform, pairing, reading, submit, log } = this.#o;
     const view = reading.channel(channel);
     if (!view || this.#waiting.get(key) === view.epochs.length) return false;
+    const { secret } = reading;
+    if (secret) this.#said.delete(NO_READING_KEY);
     const built = buildEpoch(platform, view.members, view.epochs, [reading.devices], {
       person: pairing.person,
       device: this.#self,
       sign: SIGN,
+      secret,
     });
+    // A bot writes no `renew`: without its person's current secret it waits for the next good generation.
+    if (!built.ok && !secret) {
+      if (!this.#said.has(NO_READING_KEY))
+        log(
+          "relay: this bot holds no reading key, so it takes no prompt until its person's apps give it one",
+        );
+      this.#said.add(NO_READING_KEY);
+      return false;
+    }
     if (!built.ok) {
       if (!this.#unbuildable.has(key)) log(`relay: an epoch could not be built (${built.error})`);
       this.#unbuildable.add(key);
@@ -973,45 +973,6 @@ export class Outbox {
     else if (code !== undefined && code !== 2)
       log(`relay: an epoch entry was answered with ${code}`); // 2: the heads moved, the push that follows is read
     return false;
-  }
-
-  /**
-   * The history seals the keeper says the bot owes (design 3.11), given one at a time at each rest,
-   * what is owed read again after every answer: a removal read while one is given stops the rest
-   * (SD 5.10). The relay's list is what says a seal is given, so a seal answered is not sent again
-   * until the next rest; a rest that comes while this runs makes it run once more.
-   */
-  async #seal(): Promise<void> {
-    const { platform, reading, giveSeal, log } = this.#o;
-    if (this.#sealing) this.#again = true;
-    if (this.#sealing || !reading.sendable) return;
-    this.#sealing = true;
-    try {
-      do {
-        this.#again = false;
-        const tried = new Set<string>();
-        while (reading.sendable) {
-          const owed = seals(platform, reading, this.#self).find((o) => !tried.has(sealKey(o)));
-          if (!owed) break;
-          tried.add(sealKey(owed));
-          const made = makeSeal(platform, reading, owed, SIGN, this.#self);
-          if (!made.ok) {
-            if (!this.#unsealable.has(sealKey(owed)))
-              log(`relay: a history seal could not be made (${made.error})`);
-            this.#unsealable.add(sealKey(owed));
-            continue;
-          }
-          this.#unsealable.delete(sealKey(owed));
-          const code = await giveSeal(made.value.seal, made.value.sig);
-          if (code !== undefined && code !== 0)
-            log(`relay: a history seal was answered with ${code}`);
-        }
-      } while (this.#again);
-    } catch (error) {
-      log(`relay: giving seals stopped: ${(error as Error).message}`);
-    } finally {
-      this.#sealing = false;
-    }
   }
 
   /** The relay refused what the bot built at the heads it read: the channel stops, across restarts (row N2). */

@@ -48,7 +48,7 @@ interface SenderLink extends Pick<PartHost, "note" | "onAnswer" | "submit"> {
     deleted: Pick<Deleted, "covers" | "deleted" | "keep" | "refuses">;
   };
   outbox: Pick<Outbox, "boxes" | "drop" | "failed" | "fault" | "mark" | "put" | "touch">;
-  names: Pick<AppNames, "refuse" | "waits">;
+  names: Pick<AppNames, "content" | "refuse" | "waits">;
   keeper: Pick<Keeper, "owes" | "roll">;
   creations: Pick<Creations, "isPending">;
   link: Pick<Link, "putBlob" | "putWritten">;
@@ -154,7 +154,7 @@ export class Sender {
     const incarnation = this.#incarnation;
     if (!last || !incarnation) return;
     // An epoch owed, or the one that answered 3 or 4 still the current one: the keeper's, the next rest's.
-    if (this.#keeper.owes(channel, now) || this.#late.get(k) === idKey(last.id)) return;
+    if (this.#keeper.owes(channel) || this.#late.get(k) === idKey(last.id)) return;
     const items = this.#outbox.boxes.items(channel);
     const item = items.find((i) => !done?.has(idKey(i.name)) && !this.#names.waits(i, items));
     if (!item) return;
@@ -172,13 +172,17 @@ export class Sender {
         sender: this.#self,
         incarnation,
       };
-      const made = build(this.#platform, this.#run, item, at, SIGN);
+      // A registration's note key is in the built bytes alone: the item kept, and stored, holds its own content.
+      const content = this.#names.content(item);
+      if (content === undefined) return; // the key stopped reading since `waits` asked: the next flush's
+      const made = build(this.#platform, this.#run, { ...item, content }, at, SIGN);
       if (!made.ok) return; // no key to sign with: nothing is sent
       if (made.value === "rollover") {
         this.#keeper.roll(channel, last.id);
         return;
       }
-      this.#outbox.put(channel, this.#swapped(channel, item, made.value));
+      const built = { ...made.value, content: item.content };
+      this.#outbox.put(channel, this.#swapped(channel, item, built));
       return; // written before it is submitted
     }
     this.#submit(channel, item, sent, now);

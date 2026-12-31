@@ -9,11 +9,11 @@ import { type Socket, connect as tcp } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { connect as tls } from "node:tls";
-import { relayPublicKey } from "../../src/relay/directory.ts";
+import { relayKeys } from "../../src/relay/directory.ts";
 import { dial } from "../support/scripted-device/link.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { relayChild as run } from "./child.ts";
-import { listeningOn } from "./process-support.ts";
+import { initArgs, listeningOn } from "./process-support.ts";
 import { DARWIN, platform } from "./support.ts";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -21,7 +21,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Makes a relay directory with `init` and serves it; resolves once the log names the port. */
 async function serving() {
   const dir = join(tempDirSync("pardner-test-relay-"), "relay");
-  const init = run(["init", "--dir", dir]);
+  const init = run(initArgs(dir));
   assert.equal(await new Promise((resolve) => init.on("close", resolve)), 0);
   const child = run(["serve", "--dir", dir, "--listen", "127.0.0.1:0"]);
   let err = "";
@@ -74,12 +74,12 @@ test(
       assert.equal(old.code(), "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION");
 
       // The link pins the relay's key as a device does, and returns once the hello has come.
-      const pinned = relayPublicKey(readFileSync(join(relay.dir, "key.pem")));
+      const pinned = relayKeys(readFileSync(join(relay.dir, "key"))).id;
       const ok = await dial(platform, relay.port, pinned);
       assert.equal(ok.socket.getProtocol(), "TLSv1.3");
 
-      // A length over 4,096 before a proof closes the connection.
-      ok.socket.write(Buffer.from([0, 0, 0x10, 1, 0x0d]));
+      // A length over 16,384 before a proof closes the connection.
+      ok.socket.write(Buffer.from([0, 0, 0x40, 1, 0x0d]));
       assert.equal((await ok.next(2000)).type, "closed");
 
       // A frame that is no proof closes it with nothing sent after hello.

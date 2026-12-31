@@ -1,23 +1,22 @@
 /**
- * A device's connection to the relay, on the protocol package (design 4.1): TLS 1.3 with the relay's
- * key pinned, the hello, the exporter binding and the ways in. What the relay says, `refused`
+ * A device's connection to the relay, on the protocol package (design 4.1): TLS 1.3, the hello in
+ * which the relay proves the pinned key, the exporter bindings and the ways in. What the relay says, `refused`
  * and a closed connection included, comes back as an outcome; what it never should say is a
  * `problem` of the link. Nothing here maps an outcome to the model's words (design 6.1).
  */
-import { X509Certificate } from "node:crypto";
 import { connect as tls } from "node:tls";
 import { decodeDeletion } from "../../../src/protocol/deletion.ts";
 import { type DeviceKeys, decodeDeviceEntry } from "../../../src/protocol/device-log.ts";
 import { decodeEpochEntry } from "../../../src/protocol/epochs.ts";
 import { decodeFrame, encodeFrame, type Frame, frameLength } from "../../../src/protocol/frames.ts";
-import { relayKeyId, signedId } from "../../../src/protocol/ids.ts";
-import { EXPORTER_LABEL } from "../../../src/protocol/labels.ts";
+import { signedId } from "../../../src/protocol/ids.ts";
+import { EXPORTER_LABEL, RELAY_EXPORTER_LABEL } from "../../../src/protocol/labels.ts";
 import { decodeMemberEntry } from "../../../src/protocol/member-log.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import type { Bytes, Platform } from "../../../src/protocol/platform.ts";
 import {
   chainLink,
-  checkHead,
+  checkRelayProof,
   encodeProof,
   type Proof,
   type RelayHead,
@@ -37,15 +36,13 @@ export type Item = {
 };
 /**
  * A read, or one push of a follow, taken whole. `read` is true for the answer to a `read` (it starts
- * with its `position`). `problems` lists each rule of 6.2 and 6.3 it broke: no gap, seals before the
- * items, items that decode, a head that is the relay's and a chain that holds, and an item that
- * differs from the one held for its position.
+ * with its `position`). `problems` lists each rule of 6.2 and 6.3 it broke: no gap, items that decode, a chain that holds, and an item that
+ * differs from the one held for its position. The head's mark is the relay's alone to check (keys design 6).
  */
 export type Pass = {
   type: "pass";
   read: boolean;
   incarnation?: Bytes;
-  seals: Of<"seals">["items"];
   items: Item[];
   head: Of<"head">;
   /** Whether the chain was checked: the link holds the id of every position below the head. */
@@ -69,7 +66,7 @@ export const DECODERS = {
   6: decodeDeletion,
 } as const;
 
-/** Why there is no link: nothing listens, the TLS handshake failed or never answered, the key is not the pinned one, or the relay did not open with `hello`. */
+/** Why there is no link: nothing listens, the TLS handshake failed or never answered, the relay did not prove the pinned key, or it did not open with `hello`. */
 export class NoConnection extends Error {
   readonly reason: "refused" | "handshake" | "pin" | "hello";
   constructor(reason: "refused" | "handshake" | "pin" | "hello", why: string) {
@@ -78,7 +75,7 @@ export class NoConnection extends Error {
   }
 }
 
-/** Dials `port`, pins `relay` (its 65-byte key) and reads the hello within `patience` ms each; the link is ready for a proof, and starts from `held` when it is given one. */
+/** Dials `port`, reads the hello, which must prove `relay` (the id of the relay's key) within `patience` ms each; the link is ready for a proof, and starts from `held` when it is given one. */
 export async function dial(
   platform: Platform,
   port: number,
@@ -110,15 +107,6 @@ export async function dial(
         fail(e.code === "ECONNREFUSED" ? "refused" : "handshake", e.message),
       );
     });
-    const jwk = new X509Certificate(socket.getPeerCertificate().raw).publicKey.export({
-      format: "jwk",
-    });
-    const key = Buffer.concat([
-      Buffer.of(4),
-      Buffer.from(jwk.x ?? "", "base64url"),
-      Buffer.from(jwk.y ?? "", "base64url"),
-    ]);
-    if (!key.equals(relay)) throw new NoConnection("pin", "the certificate holds another key");
   } catch (e) {
     socket.destroy();
     throw e;
@@ -149,7 +137,7 @@ export async function dial(
   let asked = 0;
   // Reads sent whose `position` has not come: while one is, a cut pass is the relay's normal way.
   let outstanding = 0;
-  type Building = Pick<Pass, "read" | "incarnation" | "seals" | "items" | "problems"> & {
+  type Building = Pick<Pass, "read" | "incarnation" | "items" | "problems"> & {
     from: number;
     covered: boolean;
     /** Tombstones taken: they hold a position and no item, so the positions and the head's `n` count them. */
@@ -161,7 +149,6 @@ export async function dial(
       read,
       from,
       incarnation,
-      seals: [],
       items: [],
       problems: [],
       covered: outstanding > 0,
@@ -175,8 +162,6 @@ export async function dial(
     const end = pass.from + pass.items.length + pass.tombstones;
     if (pass.from <= head.n ? head.n !== end : pass.items.length > 0)
       own.push(`head names ${head.n}, not ${end}`);
-    const signed: RelayHead = { relay: relayKeyId(platform, relay), n: head.n, chain: head.chain };
-    if (!checkHead(platform, relay, signed, head.sig)) own.push("the head is not the relay's");
     // The chain goes on from the last one checked, never from 0 again (design 9: a thousand reads a seed).
     const base = checked.n <= head.n ? checked : { n: 0, chain: zero };
     let chain = base.chain;
@@ -198,17 +183,12 @@ export async function dial(
     if (frame.type === "position") {
       // A read ends the follow before it at its next yield, which leaves a pass without its head: that is
       // dropped, unless no read was outstanding while the pass arrived (then the relay left it so).
-      const cut = cur && !cur.read && cur.items.length + cur.seals.length > 0 && !cur.covered;
+      const cut = cur && !cur.read && cur.items.length > 0 && !cur.covered;
       outstanding = Math.max(0, outstanding - 1);
       start(true, frame.from, frame.incarnation);
       if (cut) cur?.problems.push("the pass before ended without its head");
       cursor = frame.from;
       if (frame.from !== asked) cur?.problems.push(`position names ${frame.from}, not ${asked}`);
-    } else if (frame.type === "seals") {
-      const b = cur ?? start(false, cursor);
-      b.covered ||= outstanding > 0;
-      if (b.items.length > 0) b.problems.push("seals after an item");
-      b.seals.push(...frame.items);
     } else if (frame.type === "item") {
       const b = cur ?? start(false, cursor);
       b.covered ||= outstanding > 0;
@@ -298,16 +278,22 @@ export async function dial(
   /** The next frame the relay sent, or what ended the wait. */
   const next = (ms = patience) => take(() => true, ms);
 
+  const exported = (label: string) =>
+    Uint8Array.from(socket.exportKeyingMaterial(32, label, Buffer.alloc(0)));
   const hello = await next();
   if (hello.type !== "hello") {
     socket.destroy();
     throw new NoConnection("hello", `the relay opened with ${hello.type}`);
   }
+  if (!checkRelayProof(platform, relay, hello, exported(RELAY_EXPORTER_LABEL))) {
+    socket.destroy();
+    throw new NoConnection("pin", "the relay proved another key");
+  }
   const session = {
-    relay: relayKeyId(platform, relay),
+    relay,
     deviceNonce: platform.random(32),
     relayNonce: hello.relayNonce,
-    binding: Uint8Array.from(socket.exportKeyingMaterial(32, EXPORTER_LABEL, Buffer.alloc(0))),
+    binding: exported(EXPORTER_LABEL),
   };
   const sign = (name: string, bytes: Bytes) => {
     const sig = platform.sign(name, bytes);
@@ -430,11 +416,11 @@ export async function dial(
         ms,
       );
     },
-    /** `prove upload`: a device's own key over the proof, and the relay's signature over the head it names. */
+    /** `prove upload`: a device's own key over the proof, and the relay's mark over the head it names. */
     proveUpload(
       device: { device: DeviceKeys; sign: string },
       head: RelayHead,
-      relaySig: Bytes,
+      mark: Bytes,
       ms?: number,
     ) {
       const proof: Proof = { kind: "upload", ...session, device: device.device, head };
@@ -443,15 +429,13 @@ export async function dial(
           type: "prove-upload",
           proof,
           deviceSig: sign(device.sign, encodeProof(proof)),
-          relaySig,
+          mark,
         },
         ms,
       );
     },
     submit: (kind: 1 | 2 | 3 | 4 | 6, e: { signed: Bytes; sig: Bytes }) =>
       result(request((n) => ({ type: "submit", request: n, kind, ...e }))),
-    giveSeal: (seal: Of<"give-seal">["seal"], sig: Bytes) =>
-      result(request((n) => ({ type: "give-seal", request: n, seal, sig }))),
     /**
      * A blob in chunks of `chunk` bytes. The relay answers the last chunk, or the first that settles the
      * put (a blob it holds, a refusal), and no chunk after that; the answer is the first `result` of any
@@ -492,8 +476,8 @@ export async function dial(
       const entries = got.filter((f): f is Of<"log"> => f.type === "log").flatMap((f) => f.entries);
       return { type: "recovered" as const, entries, code: (got.at(-1) as Of<"result">).code };
     },
-    uploadDone: (head: Of<"upload-done">["head"], sig: Bytes) =>
-      result(request((n) => ({ type: "upload-done", request: n, head, sig }))),
+    uploadDone: (head: Of<"upload-done">["head"], mark: Bytes) =>
+      result(request((n) => ({ type: "upload-done", request: n, head, mark }))),
   };
 }
 export type Link = Awaited<ReturnType<typeof dial>>;

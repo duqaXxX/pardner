@@ -2,58 +2,55 @@ import assert from "node:assert/strict";
 /** A bot for the tests: a party that reads the sequence in order and acts through its `BotReader`. */
 import { BotReader, type Place } from "../../src/protocol/bot-reader.ts";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
+import { buildAdd, buildGenesis, type SignedEntry } from "../../src/protocol/device-builders.ts";
 import {
   checkDeviceEntry,
-  encodeDeviceEntry,
+  generationOf,
+  idKey,
   type LoggedEntry,
 } from "../../src/protocol/device-log.ts";
+import { secretsOf } from "../../src/protocol/generations.ts";
 import type { Message, MessageFile } from "../../src/protocol/messages.ts";
 import { dropStarts, Run, readBack } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import type { Result } from "../../src/protocol/result.ts";
 import { makeProof } from "./proof.ts";
 import { Seen } from "./seen.ts";
 import { epochOf, keyOf, Party, type Sequence, SIGN } from "./sequence.ts";
 
 export const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 
+let recoveries = 0;
+
 /** The device log of a person whose devices are `app`, which signs the genesis, and `bot`, which it adds with the bot's proof. */
 export function ownerLog(app: Party, bot: Party, ...others: Party[]): LoggedEntry[] {
+  const made = (name: string, use: "sign" | "receive") => {
+    const key = app.platform.makeKeyPair(name, use);
+    assert.ok(key.ok);
+    return key.value;
+  };
+  const n = recoveries++;
   const recovery = {
-    signing: Uint8Array.of(4, ...new Uint8Array(64).fill(1)),
-    receiving: Uint8Array.of(4, ...new Uint8Array(64).fill(2)),
+    signing: made(`recovery.${n}.sign`, "sign"),
+    receiving: made(`recovery.${n}.receive`, "receive"),
   };
   const log: LoggedEntry[] = [];
-  const push = (entry: Parameters<typeof encodeDeviceEntry>[0]) => {
-    const bytes = encodeDeviceEntry(entry);
-    const signature = app.platform.sign(SIGN, bytes);
-    assert.ok(signature.ok);
-    const verdict = checkDeviceEntry(app.platform, log, bytes, signature.value);
+  const push = (entry: Result<SignedEntry>) => {
+    assert.ok(entry.ok);
+    const verdict = checkDeviceEntry(app.platform, log, entry.value.signed, entry.value.sig);
     assert.ok(verdict.ok);
     log.push(verdict.value);
   };
-  push({ seq: 0, kind: "genesis", device: { kind: "app", ...app.keys }, recovery, signer: app.id });
+  push(buildGenesis(app.platform, SIGN, { kind: "app", ...app.keys }, recovery));
   const person = (log[0] as LoggedEntry).id;
-  const device = { kind: "bot" as const, ...bot.keys };
-  push({
-    seq: 1,
-    kind: "add",
-    device,
-    proof: makeProof(bot.platform, SIGN, person, device),
-    person,
-    prev: person,
-    signer: app.id,
-  });
-  for (const other of others) {
-    const added = { kind: "app" as const, ...other.keys };
-    push({
-      seq: log.length,
-      kind: "add",
-      device: added,
-      proof: makeProof(other.platform, SIGN, person, added),
-      person,
-      prev: (log.at(-1) as LoggedEntry).id,
-      signer: app.id,
-    });
+  const opener = { id: app.id, receiving: "device.receive" };
+  for (const [kind, other] of [["bot", bot], ...others.map((o) => ["app", o] as const)] as const) {
+    const device = { kind, ...other.keys };
+    const current = generationOf(log);
+    const secret = current && secretsOf(app.platform, log, [opener]).get(idKey(current.id));
+    assert.ok(secret);
+    const proof = makeProof(other.platform, SIGN, person, device);
+    push(buildAdd(app.platform, SIGN, log, app.id, device, proof, secret));
   }
   return log;
 }
@@ -81,7 +78,7 @@ export class Bot extends Party {
   incarnation: Bytes;
   /** `twin` is this bot again, its folder put back: the same keys, and so the same id. */
   constructor(incarnation: Bytes, decided = new Map(), twin?: Bot) {
-    super(undefined, twin);
+    super(undefined, twin, "bot");
     this.incarnation = incarnation;
     this.reader = new BotReader(this.platform, this.id, incarnation, this.run, decided);
   }

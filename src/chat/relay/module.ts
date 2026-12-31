@@ -1,19 +1,17 @@
 /**
  * The relay chat module: the chat registry's entry for a bot that talks through a relay. `setup`
- * pairs the bot; `build` checks a start against the pairing and wires the store, the connection,
+ * lets the bot in by a pasted text; `build` reads the pairing and wires the store, the connection,
  * the outbox, the reading of the owner's messages and the provider, which dials once it is started.
  */
-import { createECDH } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { isAbsolute } from "node:path";
 import { type ChatContext, type ChatEntry, ConfigError, type Instance } from "../../core/port.ts";
 import { getLogger } from "../../log.ts";
-import type { Check, ModuleSetup, SetupQuestion } from "../../module-setup.ts";
+import type { ModuleSetup, SetupEnd, SetupTerminal } from "../../module-setup.ts";
 import { createNodePlatform } from "../../platform-node/platform.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import { Run } from "../../protocol/outbox.ts";
-import { checkPairingName, decodePairingString, shortForm } from "../../protocol/pairing-string.ts";
 import type { Bytes } from "../../protocol/platform.ts";
 import {
   encodeProfile,
@@ -22,7 +20,8 @@ import {
   readableIcon,
   refusedInName,
 } from "../../protocol/profile.ts";
-import { readAddress } from "../../relay-address.ts";
+import { entryCodeText } from "../../protocol/symbols.ts";
+import { BAD_ADDRESS, readAddress } from "../../relay-address.ts";
 import { sizeText } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import { installedBuild, installedVersion } from "../../version.ts";
@@ -31,35 +30,20 @@ import { prepareUploads, sweepEvery } from "./attachments.ts";
 import { BotStateWriters } from "./bot-state.ts";
 import { CardFile } from "./card.ts";
 import { Connection, realClock } from "./connection.ts";
-import { AGAIN, fromHex, toHex } from "./hex.ts";
+import { type BotEntry, enterByText, readBotText } from "./enter.ts";
+import { AGAIN } from "./hex.ts";
 import { Inbound } from "./inbound.ts";
 import { relayOrder } from "./order.ts";
 import { Outbox } from "./outbox.ts";
-import { botPlatform, loadPairing, pair } from "./pairing.ts";
+import { botPlatform, loadPairing } from "./pairing.ts";
 import { ProfileWriter } from "./profile.ts";
 import { RelayProvider } from "./provider.ts";
 import { Pushes } from "./push.ts";
-import { identityOf, Store } from "./store.ts";
+import { dialsNoMore, identityOf, Store } from "./store.ts";
 
 const logger = getLogger("pardner.chat.relay.module");
 const RECREATE =
   "the relay must be recreated: it was put back from an older copy or is at fault, and the bot dials it no more";
-
-const isHex = (text: string) => /^([0-9a-f]{2})+$/i.test(text);
-
-/** Whether `hex` is a point of P-256, as the platform's key agreement takes it. */
-function onCurve(hex: string): boolean {
-  const ecdh = createECDH("prime256v1");
-  ecdh.generateKeys();
-  try {
-    ecdh.computeSecret(fromHex(hex));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const BAD_ADDRESS = "write the address as host:port, for example 127.0.0.1:4433.";
 
 const NAME_RULE =
   "PARDNER_BOT_HANDLE: write 1 to 32 characters, with no @, no control or invisible character and no space at either end.";
@@ -120,171 +104,118 @@ export function configuredIcon(path: string): Bytes {
   return icon;
 }
 
-/** A question for the bot's handle or icon, which an empty answer skips. `validate` is the start's own check of the answer, and throws a `ConfigError`. */
-function profileQuestion(
-  variable: string,
-  message: string,
-  validate: (answer: string) => void,
-): SetupQuestion {
-  return {
-    variable,
-    message,
-    secret: false,
-    optional: true,
-    async check(answer): Promise<Check> {
-      try {
-        validate(answer);
-        return {};
-      } catch (error) {
-        return { refusal: (error as Error).message.replace(`${variable}: `, "") };
+/** What a pasted text that no bot enters by is answered. */
+const TEXT_REFUSALS = {
+  "not-a-text": "This is not a text of Pardner: copy it in the app.",
+  damaged: "This text was cut or changed: copy it again.",
+  "first-device": "This text is for your first Mac: paste it in Pardner.",
+};
+
+/** Says how a bot's entry goes until the bot is in, another text is needed or the owner says no. `open` starts the entry. */
+export function followEntry(
+  open: (changed: () => void) => BotEntry | { refused: keyof typeof TEXT_REFUSALS },
+  terminal: SetupTerminal,
+): Promise<SetupEnd> {
+  return new Promise((resolve, reject) => {
+    const said = new Set<string>();
+    const sayOnce = (line: string) => {
+      if (!said.has(line)) terminal.say(line);
+      said.add(line);
+    };
+    let asked = false; // the question is on the screen
+    const entry = open(() => look());
+    if ("refused" in entry) return resolve("again");
+    const end = (how: "again" | null) => {
+      entry.stop();
+      resolve(how);
+    };
+    const look = () => {
+      if (asked) return; // a line printed under the open question would break its redraw
+      const { code, asking, reading, closed, unanswered, unlisted } = entry.view();
+      if (closed && !code && !asking) {
+        sayOnce(
+          "This text is closed or was already used: make a new one in the app, and paste it here.",
+        );
+        return end("again");
       }
-    },
-  };
-}
-
-/** The bot's handle question: the profile's check, and then the pairing string's, so that `finish` meets no typed handle it cannot carry. */
-function nameQuestion(message: string, brand: readonly string[]): SetupQuestion {
-  // The agent's brand is part of the start's check of a handle.
-  const question = profileQuestion("PARDNER_BOT_HANDLE", message, (answer) => {
-    configuredProfile({ variables: { PARDNER_BOT_HANDLE: answer }, brand });
+      if (unanswered) {
+        sayOnce(
+          `Setup cannot reach the relay at ${entry.address}, or the relay refuses this bot. It goes on trying; Ctrl-C stops it.`,
+        );
+      }
+      if (code) sayOnce(`\nType this code in the app:   ${entryCodeText(code)}\n`);
+      if (code && closed) {
+        sayOnce("If the app no longer asks for this code, press Ctrl-C and run setup again.");
+      }
+      if (unlisted) {
+        sayOnce(
+          "The relay's list of devices cannot be read, or does not hold this bot. Answer Yes to read it again; Ctrl-C stops setup.",
+        );
+      }
+      // A log read after `Yes` that does not hold the bot leaves `asking` on: the same question again.
+      if (!asking || reading) return;
+      asked = true;
+      terminal
+        .confirm(`Does the app say that "${entry.name}" is added?`)
+        .then((yes) => {
+          asked = false;
+          if (yes) return entry.yes();
+          terminal.say("Nothing was kept. If the app lists this bot, remove it there.");
+          end(null);
+        })
+        .catch((error: unknown) => {
+          entry.stop();
+          reject(error);
+        });
+    };
+    entry.done.then((how) => {
+      if (how === "still-in")
+        terminal.say(`This is still ${entry.name}: nothing to add in the app.`);
+      resolve({ name: entry.name, stillIn: how === "still-in" });
+    }, reject);
   });
-  return {
-    ...question,
-    async check(answer): Promise<Check> {
-      const checked = await question.check(answer);
-      if ("refusal" in checked || checkPairingName(createNodePlatform(), answer)) return checked;
-      return {
-        refusal: "the handle travels in the pairing string, which takes 64 bytes of text at most.",
-      };
-    },
-  };
 }
 
-/**
- * The name the pairing string carries: the bot's handle as the start reads it (the brand included),
- * the host's default when none was typed. A default the string cannot carry (a host name past 64
- * bytes, or with an invisible character) is refused here, naming what to do, before `pair` runs.
- */
-export function pairingName(
-  values: Readonly<Record<string, string>>,
-  instance: string | undefined,
-  brand: readonly string[],
-  host = hostname(),
-): string {
-  const typed = values.PARDNER_BOT_HANDLE;
-  const cannotTravel = new ConfigError(
-    "PARDNER_BOT_HANDLE: this Mac's name cannot travel in the pairing string (64 bytes at most, no invisible character). Move .env away, then run setup again and type a handle.",
-  );
-  let name: string;
-  try {
-    name = configuredProfile(
-      { variables: typed === undefined ? {} : { PARDNER_BOT_HANDLE: typed }, instance, brand },
-      host,
-    ).name;
-  } catch (error) {
-    // A default the profile refuses (an invisible character in the host name) is the same case.
-    if (typed === undefined && error instanceof ConfigError) throw cannotTravel;
-    throw error;
-  }
-  if (!checkPairingName(createNodePlatform(), name)) throw cannotTravel;
-  return name;
-}
-
-/** Setup of the pairing: `finish` pairs the bot once the wizard has written `.env`, so ending it earlier leaves no keys. */
+/** Setup of the bot: one pasted text, and the entry it starts once the wizard has asked the rest. */
 export function relaySetup(
   instance: Instance,
   brand: readonly string[] = [],
   host = hostname(),
 ): ModuleSetup {
-  const questions: SetupQuestion[] = [
-    {
-      variable: "RELAY_ADDRESS",
-      message: "Relay address (host:port):",
-      secret: false,
-      optional: false,
-      async check(answer): Promise<Check> {
-        return readAddress(answer) ? {} : { refusal: BAD_ADDRESS };
-      },
-    },
-    {
-      variable: "RELAY_KEY",
-      message: "Relay public key (130 hex digits):",
-      secret: false,
-      optional: false,
-      async check(answer): Promise<Check> {
-        if (
-          !isHex(answer) ||
-          answer.length !== 130 ||
-          !answer.startsWith("04") ||
-          !onCurve(answer)
-        ) {
-          return { refusal: "the relay key is 130 hex digits and a point of the P-256 curve." };
-        }
-        return {};
-      },
-    },
-    {
-      variable: "RELAY_OWNER",
-      message: "Your person id (64 hex digits):",
-      secret: false,
-      optional: false,
-      async check(answer): Promise<Check> {
-        if (!isHex(answer) || answer.length !== 64) {
-          return { refusal: "the person id is 64 hex digits." };
-        }
-        return {};
-      },
-    },
-    nameQuestion(
-      "The bot's handle: this machine and instance as your devices show it (Enter for this Mac's name):",
-      brand,
-    ),
-    // The icon alone: through `configuredProfile` the host's default name, which setup does not choose, could refuse it.
-    profileQuestion(
-      "PARDNER_BOT_ICON",
-      "The absolute path of the bot's icon, a square PNG or JPEG (Enter for none):",
-      (answer) => {
-        configuredIcon(answer);
-      },
-    ),
-  ];
+  let text = "";
   return {
-    intro: [
-      "Pairs this bot with a relay. You need the relay's address and public key, and your person id.",
-      "After the file is written, setup makes the bot's new keys and prints the string you paste into the app.",
+    intro: ["In the app, open Settings, Bots, Add a bot, and copy the text."],
+    questions: [
+      {
+        // Only the relay's address of the text is written; the rest goes into the pairing file.
+        variable: "RELAY_ADDRESS",
+        message: "Paste the text:",
+        secret: true,
+        async check(answer) {
+          const read = readBotText(createNodePlatform(), answer);
+          if (!read.text) return { refusal: TEXT_REFUSALS[read.refused] };
+          text = answer;
+          return { value: read.text.address };
+        },
+      },
     ],
-    questions,
-    async finish(configDir, values) {
-      const warnings: string[] = [];
-      const name = pairingName(values, instance.name ?? undefined, brand, host);
-      const string = await pair(
-        configDir,
-        fromHex(values.RELAY_OWNER ?? ""),
-        fromHex(values.RELAY_KEY ?? ""),
-        name,
-        { warn: (line) => warnings.push(line) },
+    async finish(configDir, terminal) {
+      const { name } = configuredProfile(
+        { variables: {}, brand, ...(instance.name !== null && { instance: instance.name }) },
+        host,
       );
-      // From the string itself, not from the files `pair` wrote: a read that fails now would lose the string.
-      const platform = createNodePlatform();
-      const decoded = decodePairingString(platform, string);
-      if (!decoded.ok) throw new Error("the pairing string does not decode");
-      const short = shortForm(platform, decoded.value.device);
-      return [
-        "Paired. Copy the string below and paste it into the app, under Settings, Bots, Add a bot:",
-        string,
-        `Name: ${name}`,
-        `Device: ${short}`,
-        "Check that the app shows this name and this short form before you confirm.",
-        ...warnings,
-      ];
+      return followEntry(
+        (changed) => enterByText({ directory: configDir, text, name, changed, warn: terminal.say }),
+        terminal,
+      );
     },
   };
 }
 
-/** The chat entry that pairs the bot with a relay, checks a start against the pairing and builds the provider that talks through it. */
+/** The chat entry that lets the bot into a relay and builds the provider that talks through it. */
 export function relayChat(): ChatEntry {
   return {
-    required: ["RELAY_ADDRESS", "RELAY_KEY", "RELAY_OWNER"],
+    required: ["RELAY_ADDRESS"],
     optional: ["PARDNER_BOT_HANDLE", "PARDNER_BOT_ICON"],
     name: "relay",
     limitsHeading: "Limits of the relay chat",
@@ -297,14 +228,6 @@ export function relayChat(): ChatEntry {
       const pairing = loadPairing(context.configDir);
       const configured = configuredProfile(context); // before the store opens: a start it stops changes nothing
       const build = installedBuild();
-      for (const [variable, held] of [
-        ["RELAY_OWNER", toHex(pairing.person)],
-        ["RELAY_KEY", toHex(pairing.relay)],
-      ] as const) {
-        if (context.variables[variable]?.toLowerCase() !== held) {
-          throw new ConfigError(`${variable} is not the one the bot was paired with: ${AGAIN}`);
-        }
-      }
       // Opens the store: one that does not read stops the start; one of another pairing is reset.
       const platform = botPlatform(context.configDir);
       try {
@@ -322,7 +245,7 @@ export function relayChat(): ChatEntry {
           ),
         );
         let sweeping: AbortController | undefined;
-        const self = deviceId(platform, pairing.device.signing, pairing.device.receiving);
+        const self = deviceId(platform, pairing.device);
         const run = new Run(platform);
         const log = (line: string) => logger.info(line);
         const clock = realClock;
@@ -344,8 +267,7 @@ export function relayChat(): ChatEntry {
           },
         });
         // A put-back or a fault the store holds is final: the bot never dials, so the start says so (SD 5.8).
-        if (connection.reading.state === "put-back" || connection.reading.state === "fault")
-          throw new ConfigError(`${RECREATE}; once it is, ${AGAIN}`);
+        if (dialsNoMore(store.saved)) throw new ConfigError(`${RECREATE}; once it is, ${AGAIN}`);
         const outbox = new Outbox({
           platform,
           pairing,
@@ -353,7 +275,6 @@ export function relayChat(): ChatEntry {
           reading: connection.reading,
           run,
           submit: (kind, signed, sig) => connection.submit(kind, signed, sig),
-          giveSeal: (seal, sig) => connection.giveSeal(seal, sig),
           put: (id, bytes) => connection.putBlob(id, bytes),
           log,
           hosts: context.hosts,

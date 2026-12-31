@@ -3,7 +3,6 @@
 .pd-devices-bot p,
 .pd-devices-alert p,
 .pd-devices-note p,
-.pd-devices-candidate p,
 .pd-devices-choice p,
 .pd-devices-muted {
   margin: 0;
@@ -19,14 +18,12 @@
 }
 
 /* An account, a plan or a handle with no space in it wraps. */
-.pd-devices-info > p,
-.pd-devices-candidate p {
+.pd-devices-info > p {
   overflow-wrap: anywhere;
 }
 
 .pd-devices-row,
-.pd-devices-choice,
-.pd-devices-candidate {
+.pd-devices-choice {
   padding: calc(var(--space-gap) * 1.5);
 }
 
@@ -62,8 +59,7 @@
 }
 
 .pd-devices-info,
-.pd-devices-facts,
-.pd-devices-candidate {
+.pd-devices-facts {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -109,11 +105,6 @@
   color: var(--color-muted);
   font: 400 12px/16px var(--font-mono);
   user-select: text;
-}
-
-.pd-devices-candidate > .pd-devices-short {
-  color: var(--color-text);
-  font: 500 18px/24px var(--font-mono);
 }
 
 .pd-devices-kind {
@@ -198,17 +189,15 @@
   margin: 2px 0 0;
 }
 
-.pd-devices-sole {
-  padding-top: 4px;
-  color: var(--color-agent-text);
-  font-size: 12px;
-  font-weight: 500;
-}
-
 /* White in both themes, which a camera needs: the picture carries its own margin. */
 .pd-devices-qr {
   align-self: flex-start;
   width: 214px;
   height: 214px;
   border-radius: var(--radius-container);
+}
+
+/* The code typed for the new device. */
+.pd-devices-code {
+  font: 500 20px/28px var(--font-mono);
 }

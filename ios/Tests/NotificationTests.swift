@@ -40,17 +40,42 @@ final class NotificationTests: XCTestCase {
     /// Bytes as `app/codec.ts` writes them.
     private func coded(_ data: Data) -> [String: String] { ["~": data.base64EncodedString()] }
 
-    /// The key blob and the entry of the vector's phone, listing its bot; `nil` leaves a file out.
-    private func write(bot: Data? = nil, key: Bool = true, entry: Bool = true, blob: Data? = nil) throws {
-        let phone = folder.appendingPathComponent(try XCTUnwrap(vector["id"]))
+    /// The files the link writes, by the link's own writer of the note keys: an enclave key of the software enclave as
+    /// `push.p256-receive`, and the note keys sealed to it for the phone, `current` and `previous` in hex.
+    private static let sealing = """
+        import { writeFileSync } from "node:fs";
+        import { join } from "node:path";
+        import { pathToFileURL } from "node:url";
+        const [root, folder, phone, current, previous] = process.argv.slice(1);
+        const of = (path) => import(pathToFileURL(join(root, path)).href);
+        const { sealedNoteKeys } = await of("app/push/open.ts");
+        const { createNodePlatform } = await of("src/platform-node/platform.ts");
+        const { nodePrimitives } = await of("src/platform-node/primitives.ts");
+        const made = nodePrimitives.p256Make();
+        const key = (hex) => Buffer.from(hex, "hex");
+        writeFileSync(join(folder, "push.p256-receive"), Buffer.concat([Buffer.from("pardner-software-key"), made.sk]));
+        const keys = { generation: Buffer.alloc(32, 1), current: key(current), ...(previous && { previous: key(previous) }) };
+        writeFileSync(join(folder, "note-keys"), sealedNoteKeys(createNodePlatform(), made.pk, key(phone), keys));
+        """
+
+    /// The key files and the entry of the vector's phone, listing its bot; `false` leaves a file out. The note keys are the
+    /// vector's alone, else `current` with the vector's as the one before.
+    private func write(bot: Data? = nil, key: Bool = true, noteKeys: Bool = true, entry: Bool = true, blob: Data? = nil,
+                       current: String? = nil) throws {
+        let id = try XCTUnwrap(vector["id"])
+        let phone = folder.appendingPathComponent(id)
         try FileManager.default.createDirectory(at: phone, withIntermediateDirectories: true)
-        if key {
-            try (blob ?? Data("pardner-software-key".utf8) + bytes("sk")).write(to: phone.appendingPathComponent("push.receive"))
-        }
+        let noteKey = try XCTUnwrap(vector["k"])
+        try Repository.runNode(["--input-type=module", "-e", Self.sealing, Repository.root, phone.path, id]
+                               + (current.map { [$0, noteKey] } ?? [noteKey]))
+        let blobFile = phone.appendingPathComponent("push.p256-receive")
+        if let blob { try blob.write(to: blobFile) }
+        if !key { try FileManager.default.removeItem(at: blobFile) }
+        if !noteKeys { try FileManager.default.removeItem(at: phone.appendingPathComponent("note-keys")) }
         if entry {
             let written: [String: Any] = [
                 "version": 1,
-                "bots": [["id": coded(try bot ?? bytes("input")), "signing": coded(try bytes("public")), "name": "Adà 🤖"]],
+                "bots": [["id": coded(try bot ?? bytes("input")), "name": "Adà 🤖"]],
                 "channels": [["id": coded(Data(repeating: 3, count: 32)), "name": "#build"]],
             ]
             try JSONSerialization.data(withJSONObject: written).write(to: phone.appendingPathComponent("entry.json"))
@@ -135,6 +160,14 @@ final class NotificationTests: XCTestCase {
         try FileManager.default.removeItem(at: folder)
         try write(key: false, entry: true)
         assertWaiting(try answer(service()), "no key")
+        try FileManager.default.removeItem(at: folder)
+        try write(noteKeys: false)
+        assertWaiting(try answer(service()), "no note keys")
+    }
+
+    func testANoteUnderTheKeyBeforeTheLastChangeGivesTheFixedText() throws {
+        try write(current: String(repeating: "07", count: 32))
+        assertWaiting(try answer(service()))
     }
 
     func testABuildWithNoGroupOrNoScriptGivesTheFixedText() throws {
@@ -200,10 +233,14 @@ private struct HeldEnclave: EnclaveBackend {
     let resume = DispatchSemaphore(value: 0)
 
     var available: Bool { inner.available }
-    func makeSigning() throws -> Data { try inner.makeSigning() }
     func makeAgreement() throws -> Data { try inner.makeAgreement() }
-    func publicKey(_ blob: Data, receive: Bool) throws -> Data { try inner.publicKey(blob, receive: receive) }
-    func sign(_ blob: Data, message: Data) throws -> Data { try inner.sign(blob, message: message) }
+    func makeMldsa() throws -> Data { try inner.makeMldsa() }
+    func makeMlkem() throws -> Data { try inner.makeMlkem() }
+    func mldsaPublic(_ blob: Data) throws -> Data { try inner.mldsaPublic(blob) }
+    func mlkemPublic(_ blob: Data) throws -> Data { try inner.mlkemPublic(blob) }
+    func mldsaSign(_ blob: Data, message: Data) throws -> Data { try inner.mldsaSign(blob, message: message) }
+    func mlkemDecapsulate(_ blob: Data, ciphertext: Data) throws -> Data { try inner.mlkemDecapsulate(blob, ciphertext: ciphertext) }
+    func publicKey(_ blob: Data) throws -> Data { try inner.publicKey(blob) }
     func agree(_ blob: Data, peer: Data) throws -> Data {
         entered.signal()
         _ = resume.wait(timeout: .now() + 60)

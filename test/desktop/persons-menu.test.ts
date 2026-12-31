@@ -168,7 +168,15 @@ test("a person is marked by the phase their link holds, the one in use included"
     [{ is: "sheet", context: "setup" }, "not-set-up"],
     [{ is: "enrolling", asksSecret: false }, "not-set-up"],
     [
-      { is: "joining", pairingString: "p", shortForm: "s", waiting: false, name: "n" },
+      {
+        is: "entering",
+        address: "a",
+        name: "n",
+        asking: false,
+        reading: false,
+        closed: false,
+        unanswered: false,
+      },
       "not-set-up",
     ],
     [{ is: "recovering", step: { is: "type-key" } }, "not-set-up"],

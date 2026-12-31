@@ -5,7 +5,6 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import fs, {
   chmodSync,
@@ -26,7 +25,7 @@ import { pathToFileURL } from "node:url";
 import type { DialEvents, LinkPort, RelaySocket } from "../../../app/link/host.ts";
 import { nodeLinkPort } from "../../../desktop/link-node/main.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
-import { EXPORTER_LABEL } from "../../../src/protocol/labels.ts";
+import { EXPORTER_LABEL, RELAY_EXPORTER_LABEL } from "../../../src/protocol/labels.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { makeCertificate } from "../../../src/relay/certificate.ts";
 import { testHost } from "../../support/link-host.ts";
@@ -61,25 +60,14 @@ after(() => {
   for (const close of closing.splice(0)) close();
 });
 
-/** A relay's side of the TLS: a P-256 key of its own, what it is sent and the bindings it exports. */
+/** A relay's side of the TLS: a key of its own, what it is sent and the bindings it exports. */
 async function server() {
-  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const jwk = privateKey.export({ format: "jwk" });
-  const pin = new Uint8Array(
-    Buffer.concat([
-      Buffer.of(4),
-      Buffer.from(jwk.x ?? "", "base64url"),
-      Buffer.from(jwk.y ?? "", "base64url"),
-    ]),
-  );
-  const pem = privateKey.export({ type: "pkcs8", format: "pem" });
   const got: Buffer[] = [];
   const bindings: Buffer[] = [];
   const sockets = new Set<TLSSocket>();
   const listening = createServer(
     {
-      key: pem,
-      cert: makeCertificate(pem, createNodePlatform().random(16)),
+      ...makeCertificate(createNodePlatform().random(16)),
       minVersion: "TLSv1.3",
     },
     (socket) => {
@@ -87,7 +75,8 @@ async function server() {
       socket.on("error", () => {});
       socket.on("close", () => sockets.delete(socket));
       socket.on("data", (data: Buffer) => got.push(data));
-      bindings.push(socket.exportKeyingMaterial(32, EXPORTER_LABEL, Buffer.alloc(0)));
+      for (const label of [EXPORTER_LABEL, RELAY_EXPORTER_LABEL])
+        bindings.push(socket.exportKeyingMaterial(32, label, Buffer.alloc(0)));
     },
   );
   await new Promise<void>((resolve) => listening.listen(0, "127.0.0.1", () => resolve()));
@@ -96,18 +85,23 @@ async function server() {
     listening.close();
   });
   const port = (listening.address() as { port: number }).port;
-  return { port, pin, got, bindings, sockets, sent: () => [...Buffer.concat(got)] };
+  return { port, got, bindings, sockets, sent: () => [...Buffer.concat(got)] };
 }
 
 /** One dial and what it told, in order. */
-function dial(port: number, pin: Bytes, more: Partial<DialEvents> = {}) {
+function dial(port: number, more: Partial<DialEvents> = {}) {
   const told: string[] = [];
   const binding: Bytes[] = [];
   const dialed = host.dial(
-    { host: "127.0.0.1", port, pin, exporterLabel: EXPORTER_LABEL },
     {
-      opened: (made) => {
-        binding.push(made);
+      host: "127.0.0.1",
+      port,
+      exporterLabel: EXPORTER_LABEL,
+      relayExporterLabel: RELAY_EXPORTER_LABEL,
+    },
+    {
+      opened: (made, relayMade) => {
+        binding.push(made, relayMade);
         told.push("opened");
       },
       received: (data) => {
@@ -115,7 +109,6 @@ function dial(port: number, pin: Bytes, more: Partial<DialEvents> = {}) {
         more.received?.(data);
       },
       closed: () => told.push("closed"),
-      unpinned: (read) => told.push(`unpinned ${read}`),
       failed: () => told.push("failed"),
     },
   );
@@ -132,14 +125,14 @@ function dial(port: number, pin: Bytes, more: Partial<DialEvents> = {}) {
 }
 
 test("no callback runs inside the call that registered it", async () => {
-  const { port, pin } = await server();
+  const { port } = await server();
   const ran: string[] = [];
   const cancel = host.timer(0, () => ran.push("timer"));
   const stop = host.onNetworkUp(
     () => ran.push("changed"),
     () => ran.push("unread"),
   );
-  const { told, tells } = dial(port, pin);
+  const { told, tells } = dial(port);
   assert.deepEqual([ran, told], [[], []]);
   await tells("opened");
   assert.deepEqual(ran, ["timer"]);
@@ -182,7 +175,7 @@ test("a cancelled timer whose time had passed does not fire", async () => {
 
 test("a connection's writes and its end keep their order", async () => {
   const relay = await server();
-  const { socket, told, tells } = dial(relay.port, relay.pin);
+  const { socket, told, tells } = dial(relay.port);
   await tells("opened");
   const written: number[] = [];
   for (const i of [1, 2, 3]) socket.send(bytes(i), () => written.push(i));
@@ -245,7 +238,7 @@ test("a view into a longer array writes its own bytes only, copied before the ca
 
   const relay = await server();
   let received: Bytes | undefined;
-  const { socket, binding, tells } = dial(relay.port, relay.pin, {
+  const { socket, binding, tells } = dial(relay.port, {
     received: (data) => {
       received = data;
     },
@@ -352,34 +345,23 @@ test("a create is flushed before it gets its name", (t) => {
   assert.deepEqual(readdirSync(dir), []);
 });
 
-test("the pin of a dial is copied before the call returns", async () => {
+test("a relay's bindings are its own; an early close ends each connection once", async () => {
   const relay = await server();
-  const pin = within(relay.pin);
-  const one = dial(relay.port, pin);
-  pin.fill(0); // the host took what it needed
-  await until(() => one.told.length > 0, 30);
-  assert.deepEqual(one.told, ["opened"]);
-  one.socket.close();
-});
-
-test("a relay's binding is its own; another pin and an early close end each connection once", async () => {
-  const relay = await server();
-  const one = dial(relay.port, relay.pin);
+  const one = dial(relay.port);
   await one.tells("opened");
-  await until(() => relay.bindings.length === 1, 30);
-  assert.equal(one.binding[0]?.length, 32);
-  assert.deepEqual(Buffer.from(one.binding[0] as Bytes), relay.bindings[0]);
+  await until(() => relay.bindings.length === 2, 30);
+  assert.deepEqual(
+    one.binding.map((b) => [b.length, Buffer.from(b).toString("hex")]),
+    relay.bindings.map((b) => [32, b.toString("hex")]),
+  );
 
-  const other = dial(relay.port, (await server()).pin);
-  await other.tells("closed");
-  const early = dial(relay.port, relay.pin);
+  const early = dial(relay.port);
   early.socket.close();
   await early.tells("closed");
   one.socket.close();
   one.socket.close();
   await one.tells("closed");
   await delay(50);
-  assert.deepEqual(other.told, ["unpinned true", "closed"]);
   assert.deepEqual(early.told, ["closed"]);
   assert.deepEqual(one.told, ["opened", "closed"]);
 });
@@ -398,10 +380,10 @@ test("a context that ended holds no folder and no connection", async () => {
       {
         host: "127.0.0.1",
         port: ${relay.port},
-        pin: Uint8Array.from(${JSON.stringify([...relay.pin])}),
         exporterLabel: ${JSON.stringify(EXPORTER_LABEL)},
+        relayExporterLabel: ${JSON.stringify(RELAY_EXPORTER_LABEL)},
       },
-      { opened: () => process.stdout.write(taken.is), received() {}, closed() {}, unpinned() {}, failed() {} },
+      { opened: () => process.stdout.write(taken.is), received() {}, closed() {}, failed() {} },
     );
   `;
   const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
