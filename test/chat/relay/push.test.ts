@@ -1,13 +1,12 @@
 /**
  * The bot's pushes to its owner's phones (push design 3 to 6, model rules R3 to R5) against a real relay: what rings, which
- * phones, with what, and when nothing does. The envelope is opened with the phone's own push key, as the phone opens it.
+ * phones, with what, and when nothing does. The envelope is opened with the phone's own note key, as the phone opens it.
  */
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { referenceOf, toHex } from "../../../src/chat/relay/hex.ts";
+import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import { relayChat } from "../../../src/chat/relay/module.ts";
-import { loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { type Link, RelayProvider } from "../../../src/chat/relay/provider.ts";
 import { Pushes, type PushOptions } from "../../../src/chat/relay/push.ts";
 import type { ChatInbound, InboundMessage, ThreadRef } from "../../../src/chat/seam.ts";
@@ -30,10 +29,10 @@ import { spaceNonce } from "../../../src/protocol/member-log.ts";
 import { decodeMessage, type Reference, sealMessage } from "../../../src/protocol/messages.ts";
 import { openPush, type PushNote, pushRegistrationJson } from "../../../src/protocol/push.ts";
 import { Reading } from "../../../src/protocol/reading.ts";
-import { addChannel, play, scene } from "../../protocol/reading-world.ts";
+import { addChannel, lateEpoch, play, scene } from "../../protocol/reading-world.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
-import { addBody, fill, keyed, signedBy, signedDeletion } from "../../relay/world.ts";
+import { addBody, fill, keyed, sentBy, signedDeletion } from "../../relay/world.ts";
 import { heapUsed } from "../../support/heap.ts";
 import { botOn, caughtUp, heldDecisions, hex, rig, settled } from "./relay-rig.ts";
 
@@ -51,7 +50,6 @@ async function world() {
   const r = await rig({ space: true });
   const home = r.home as NonNullable<Rig["home"]>;
   let epochs = 1; // of the space, and of the conversation channel
-  const signing = loadPairing(r.dir).device.signing;
 
   /** The next epoch of both channels, sealed to the devices alice has now. */
   const epoch = async () => {
@@ -65,14 +63,11 @@ async function world() {
     const device = keyed("app", `push-${hex(r.channel).slice(0, 8)}-${n}`);
     await r.entry(addBody(r.alice, device));
     await epoch();
-    const keyName = `${device.sign}.push`;
-    const key = platform.makeKeyPair(keyName, "receive");
-    assert.ok(key.ok);
     const registration = {
       token: fill(n, 32),
       environment: "sandbox" as const,
       topic: "example.pardner",
-      key: key.value,
+      key: platform.random(32), // the phone's note key
     };
     const named = (body: object) =>
       home.send({ kind: KIND_DEVICE_NAME }, body, [], { by: device, epoch: epochs - 1 });
@@ -90,8 +85,7 @@ async function world() {
       unregister: () => named({ name: "Phone" }),
       /** What `push` says, opened as this phone opens it; `undefined` when it is not for it. */
       open(push: Ring): PushNote | undefined {
-        const bot = { id: r.botId, signing };
-        const note = openPush(platform, keyName, device.id, bot, push.envelope);
+        const note = openPush(platform, registration.key, device.id, r.botId, push.envelope);
         return note.ok ? note.value : undefined;
       },
     };
@@ -370,7 +364,7 @@ test(
 
 /**
  * A sequence written by hand, for what the real relay does not place or orders by itself. `put` writes a message of `by`, and
- * `pushesOn` reads what stands with the bot's `Pushes` as its connection does, with no `active`.
+ * `pushesOn` reads what stands with the bot's `Pushes` as its connection does.
  */
 function scripted() {
   const s = scene();
@@ -398,24 +392,21 @@ function scripted() {
       ...more,
     };
     const content = { files: [], content: JSON.stringify(body) };
-    s.wire.put(4, signedBy(by, sealMessage(platform, epoch.key, header, content)));
+    s.wire.put(4, sentBy(by, sealMessage(platform, epoch.key, header, content)));
     return { sender: hex(by.id), name: hex(name), ref: { device: by.id, name } };
   };
   /** Writes `device`'s name with a push registration; answers how it opens a push. */
   const register = (device: ReturnType<typeof keyed>, epoch: ReturnType<typeof home.epoch>) => {
-    const keyName = `${device.sign}.push`;
-    const key = platform.makeKeyPair(keyName, "receive");
-    assert.ok(key.ok);
+    const key = platform.random(32);
     const push = pushRegistrationJson({
       token: fill(1, 32),
       environment: "sandbox",
       topic: "example.pardner",
-      key: key.value,
+      key,
     });
     put(device, home.id, epoch, KIND_DEVICE_NAME, { name: "Phone", push });
     return (ring: Ring): PushNote => {
-      const bot = { id: s.bot.id, signing: s.bot.keys.signing };
-      const note = openPush(platform, keyName, device.id, bot, ring.envelope);
+      const note = openPush(platform, key, device.id, s.bot.id, ring.envelope);
       assert.ok(note.ok);
       return note.value;
     };
@@ -424,7 +415,7 @@ function scripted() {
     const reading = new Reading(s.who);
     const rung: Ring[] = [];
     const pushes = new Pushes({
-      platform: { ...platform, sign: (_, bytes) => platform.sign(s.bot.sign, bytes) },
+      platform,
       self: s.bot.id,
       reading,
       outbox: { landed: async () => true },
@@ -448,8 +439,8 @@ function scripted() {
 }
 
 /**
- * A removal is read by a scripted relay, one at fault: an honest one places nothing a removed device writes. The bot reads the
- * sequence as its connection does, with no `active`, so the removed device's message reaches `Pushes`.
+ * A removal is read by a scripted relay, one at fault: an honest one places nothing a removed device writes. The removal closed
+ * the epoch that device holds, so the bot's reading discards what it wrote after (keys design 5).
  */
 test("an arrangement a device writes once it is removed takes no part, and what it wrote before holds its place", async () => {
   const { s, home, put, register, pushesOn } = scripted();
@@ -516,6 +507,31 @@ for (const meanwhile of ["the bot stops", "the reading leaves its rest"] as cons
     await turn();
     assert.equal(rung.length, stops ? 0 : 1, "rung at the next rest, unless the bot stopped");
   });
+
+test("R5: nothing rings while the owner's settings wait for their key", async () => {
+  const { s, home, put, register, pushesOn } = scripted();
+  const phone = keyed("app");
+  s.entry(s.alice.add(s.log, phone));
+  register(phone, home.epoch());
+  const { pushes, rung, take } = pushesOn();
+  const ring = async () => {
+    pushes.done(
+      { channel: hex(s.channel), thread: hex(phone.id) + "00".repeat(16) },
+      fill(9, 16),
+      null,
+    );
+    await turn();
+    return rung.length;
+  };
+  s.epoch();
+  take([s.wire.served(), ...s.wire.read()]);
+  assert.equal(await ring(), 1, "control: the phone rings");
+  const read = s.wire.items.length;
+  lateEpoch(s); // a generation whose secret the bot's own seal does not give
+  put(phone, home.id, home.epoch(), KIND_ARRANGEMENT, { base: null, sections: [] });
+  take(s.wire.push(read));
+  assert.equal(await ring(), 1, "settings it cannot read yet may mute it");
+});
 
 test("what heads a thread is dropped with the thread, and with its channel", async () => {
   const { s, home, put, register, pushesOn } = scripted();
@@ -661,7 +677,7 @@ test(
       await b.until(() => b.rung.length === 1);
       await settled(r, b);
       assert.equal(b.rung.length, 1);
-      assert.ok(paired.open(b.rung[0] as Ring), "sealed to the phone registered last");
+      assert.ok(paired.open(b.rung[0] as Ring), "for the phone registered last");
 
       // The old one writes again: it is now the one written last.
       await old.register();
@@ -758,37 +774,27 @@ test("R5: nothing the owner turned off rings", DARWIN, async () => {
   }
 });
 
-test("R5: nothing rings while the owner's settings wait for their key", DARWIN, async () => {
-  const { r, epoch, phone, toggles, thread } = await world();
-  await toggles({});
-  const other = await r.addBot(); // no epoch of before is sealed to it
-  await epoch();
-  const mine = await phone(1);
-  const b = await ringing(r, { dir: other.dir });
-  const first = botOn(r);
-  try {
-    const ref = await thread();
-    await b.chat.thread(ref).workEnded?.(1);
-    await b.until(async () =>
-      (await r.held()).messages.some(
-        (m) => m.kind === KIND_TEXT && hex(m.sender) === hex(other.id),
-      ),
-    );
-    await settled(r, b);
-    assert.equal(b.rung.length, 0);
-
-    first.connection.start(); // it gives the new bot the history seals of before
-    const early = () => b.connection.reading.channel(r.channel)?.epochs[0]?.id as Uint8Array;
-    await b.until(() => b.connection.reading.key(r.channel, early()) !== undefined);
-    await b.chat.thread(ref).workEnded?.(1);
-    await b.until(() => b.rung.length === 1);
-    assert.equal(hex(b.rung[0]?.token as Uint8Array), hex(mine.registration.token));
-  } finally {
-    await first.stop();
-    await b.stop();
-    await r.stop();
-  }
-});
+test(
+  "R5: settings read before their key ring once it arrives: a bot added later is sealed the reading secret by its own add",
+  DARWIN,
+  async () => {
+    const { r, epoch, phone, toggles, thread } = await world();
+    await toggles({}); // read by the new bot before the entry that adds it
+    const other = await r.addBot();
+    await epoch();
+    const mine = await phone(1);
+    const b = await ringing(r, { dir: other.dir });
+    try {
+      const ref = await thread();
+      await b.chat.thread(ref).workEnded?.(1);
+      await b.until(() => b.rung.length === 1);
+      assert.equal(hex(b.rung[0]?.token as Uint8Array), hex(mine.registration.token));
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
 
 test(
   "a token Apple no longer knows waits for a new registration, and a relay with no key is said once",
@@ -1395,8 +1401,6 @@ test("the module's provider rings its owner's phones", DARWIN, async () => {
   const context = {
     variables: {
       RELAY_ADDRESS: `127.0.0.1:${r.port}`,
-      RELAY_KEY: toHex(r.relayKey),
-      RELAY_OWNER: toHex(r.alice.id),
       PARDNER_BOT_HANDLE: "wired",
     },
     configDir: r.dir,
@@ -1439,7 +1443,7 @@ test("the module's provider rings its owner's phones", DARWIN, async () => {
 });
 
 test(
-  "a bot added later opens the owner's earlier names once the history seals arrive",
+  "a bot added later opens the owner's earlier names, handed to it before its add was read",
   DARWIN,
   async () => {
     const r = await rig({ space: true });
@@ -1459,12 +1463,12 @@ test(
         o.do === "message" &&
         [KIND_DEVICE_NAME, KIND_ARRANGEMENT].includes(o.message.header.kind as 16 | 17),
     );
-    assert.equal(read.length, 2, "both are handed to the bot, unopened");
-    assert.equal(second.connection.reading.key(home.channel, earlier), undefined);
-    const first = botOn(r); // it holds the first epoch's key, and gives the new bot its history seal
-    first.connection.start();
-    await second.until(() => second.connection.reading.key(home.channel, earlier) !== undefined);
-    await first.stop();
+    assert.equal(read.length, 2, "both are handed to the bot");
+    assert.ok(
+      read.every((o) => o.do === "message" && o.place.key === undefined),
+      "unopened as they come, the add being later in the sequence",
+    );
+    assert.ok(second.connection.reading.key(home.channel, earlier), "and open once it is read");
     await second.stop();
     await r.stop();
   },

@@ -20,10 +20,12 @@ export const WINDOWS_FILE = "windows.json";
 export const WHO_FILE = "who.json";
 /** Names this person's device folder under the push folder of the app group: the iPhone's alone (iPhone push design 5.3). */
 export const PUSH_FILE = "push.json";
-/** The names the iPhone's notification extension draws (`app/push/entry.ts`), beside the push key in the device's folder. */
+/** The names the iPhone's notification extension draws (`app/push/entry.ts`), beside the note keys in the device's folder. */
 export const ENTRY_FILE = "entry.json";
-/** The push key's name in a key store over the device's folder, where its file is the one the extension reads. */
+/** The name, in a key store over the device's folder, of the enclave key that seals the note keys: its file is the one the extension reads. */
 export const PUSH_KEY = "push";
+/** The note keys sealed to that key (`app/push/open.ts`), in the same folder. */
+export const NOTE_KEYS_FILE = "note-keys";
 
 const marker = object({ version: only(1), device: id });
 

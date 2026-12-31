@@ -18,7 +18,7 @@ import type { Bytes } from "../../../src/protocol/platform.ts";
 import { rig } from "../../protocol/app-link-rig.ts";
 import { addChannel, scene } from "../../protocol/reading-world.ts";
 import { platform } from "../../relay/support.ts";
-import { fill, type Keyed, keyed, signedBy } from "../../relay/world.ts";
+import { fill, type Keyed, keyed, sentBy } from "../../relay/world.ts";
 
 const named = (n: number): Bytes => Uint8Array.from([n >> 8, n & 255, ...new Array(14).fill(7)]);
 
@@ -49,7 +49,7 @@ function world() {
     n++;
     s.wire.put(
       4,
-      signedBy(
+      sentBy(
         from,
         sealMessage(
           platform,

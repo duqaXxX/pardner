@@ -8,8 +8,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
-import { encodeDeviceEntry } from "../../src/protocol/device-log.ts";
-import type { HistorySeal } from "../../src/protocol/epochs.ts";
 import {
   decodeFrame,
   encodeFrame,
@@ -22,6 +20,7 @@ import {
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { PUSH_ENVELOPE_MAX } from "../../src/protocol/push.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
+import { person } from "../relay/world.ts";
 import { BUFFERS_NOT_COUNTED, skipOnElectronNode } from "../support/electron-node.ts";
 
 /** The frames that cross before a proof; the handshake ones never cross after it. */
@@ -38,43 +37,28 @@ const u = (value: number, size: number): Bytes => {
   return new Uint8Array(b.subarray(8 - size));
 };
 const ascii = (text: string): Bytes => new Uint8Array(Buffer.from(text, "latin1"));
-const pk = Uint8Array.of(4, ...fill(9, 64));
 const session = { relay: fill(1), deviceNonce: fill(2), relayNonce: fill(3), binding: fill(4) };
-const device = { kind: "app" as const, signing: pk, receiving: pk };
-const seal: HistorySeal = {
-  channel: fill(5),
-  epoch: fill(6),
-  recipient: fill(7),
-  enc: pk,
-  sealed: fill(8, 48),
-  maker: fill(9),
-};
-const sealBytes = (): Bytes => {
-  const label = Buffer.from("blind-relay/1 history-seal");
-  return cat(
-    Uint8Array.of(label.length),
-    label,
-    fill(5),
-    fill(6),
-    fill(7),
-    pk,
-    fill(8, 48),
-    fill(9),
-  );
-};
+const device = { kind: "app" as const, signing: fill(8, 1952), receiving: fill(9, 1249) };
 const head = { relay: fill(1), n: 3, chain: fill(7) };
 const sig = (n: number): Bytes => fill(n, 64);
+/** A signature as a frame carries it: its length, then its bytes. */
+const S = (n: number): Bytes => cat(u(64, 4), sig(n));
 const label = (text: string): Bytes => {
   const t = Buffer.from(`blind-relay/1 ${text}`);
   return cat(Uint8Array.of(t.length), t);
 };
-const D = cat(Uint8Array.of(1), pk, pk);
+const D = cat(Uint8Array.of(1), device.signing, device.receiving);
 const common = cat(fill(1), fill(2), fill(3), fill(4));
 const headBytes = cat(label("relay-head"), fill(1), u(3, 8), fill(7));
 
 /** Every type with its code and the bytes after the code that the design's table gives. */
 const TYPES: [string, number, Frame, Bytes][] = [
-  ["hello", 0x40, { type: "hello", relayNonce: fill(3) }, fill(3)],
+  [
+    "hello",
+    0x40,
+    { type: "hello", relayNonce: fill(3), relayKey: fill(8, 1952), sig: sig(1) },
+    cat(fill(3), fill(8, 1952), S(1)),
+  ],
   [
     "prove-active",
     0x01,
@@ -83,7 +67,7 @@ const TYPES: [string, number, Frame, Bytes][] = [
       proof: { ...session, kind: "active", person: fill(5), device: fill(6) },
       sig: sig(1),
     },
-    cat(label("proof-active"), common, fill(5), fill(6), sig(1)),
+    cat(label("proof-active"), common, fill(5), fill(6), S(1)),
   ],
   [
     "prove-recovery",
@@ -100,7 +84,7 @@ const TYPES: [string, number, Frame, Bytes][] = [
       recoverySig: sig(1),
       deviceSig: sig(2),
     },
-    cat(label("proof-recovery"), common, fill(5), fill(8), D, sig(1), sig(2)),
+    cat(label("proof-recovery"), common, fill(5), fill(8), D, S(1), S(2)),
   ],
   [
     "prove-upload",
@@ -109,9 +93,9 @@ const TYPES: [string, number, Frame, Bytes][] = [
       type: "prove-upload",
       proof: { ...session, kind: "upload", device, head },
       deviceSig: sig(1),
-      relaySig: sig(2),
+      mark: fill(5),
     },
-    cat(label("proof-upload"), common, D, headBytes, sig(1), sig(2)),
+    cat(label("proof-upload"), common, D, headBytes, S(1), fill(5)),
   ],
   ["refused", 0x48, { type: "refused", reason: 6 }, Uint8Array.of(6)],
   ["served", 0x41, { type: "served", incarnation: fill(5, 16) }, fill(5, 16)],
@@ -125,14 +109,14 @@ const TYPES: [string, number, Frame, Bytes][] = [
   [
     "head",
     0x49,
-    { type: "head", n: 3, chain: fill(7), sig: sig(1) },
-    cat(u(3, 8), fill(7), sig(1)),
+    { type: "head", n: 3, chain: fill(7), mark: fill(5) },
+    cat(u(3, 8), fill(7), fill(5)),
   ],
   [
     "item",
     0x43,
     { type: "item", position: 2, kind: 4, signed: fill(5, 10), sig: sig(1) },
-    cat(u(2, 8), Uint8Array.of(4), u(10, 4), fill(5, 10), sig(1)),
+    cat(u(2, 8), Uint8Array.of(4), u(10, 4), fill(5, 10), S(1)),
   ],
   ["read-light", 0x0e, { type: "read-light", from: 7 }, u(7, 8)],
   [
@@ -151,33 +135,15 @@ const TYPES: [string, number, Frame, Bytes][] = [
     "got",
     0x4b,
     { type: "got", request: 9, position: 2, kind: 4, signed: fill(5, 10), sig: sig(1) },
-    cat(u(9, 4), u(2, 8), Uint8Array.of(4), u(10, 4), fill(5, 10), sig(1)),
+    cat(u(9, 4), u(2, 8), Uint8Array.of(4), u(10, 4), fill(5, 10), S(1)),
   ],
   [
     "submit",
     0x04,
     { type: "submit", request: 9, kind: 1, signed: fill(5, 10), sig: sig(1) },
-    cat(u(9, 4), Uint8Array.of(1), u(10, 4), fill(5, 10), sig(1)),
+    cat(u(9, 4), Uint8Array.of(1), u(10, 4), fill(5, 10), S(1)),
   ],
   ["result", 0x44, { type: "result", request: 9, code: 11 }, cat(u(9, 4), Uint8Array.of(11))],
-  [
-    "give-seal",
-    0x05,
-    { type: "give-seal", request: 9, seal, sig: sig(1) },
-    cat(u(9, 4), sealBytes(), sig(1)),
-  ],
-  [
-    "seals",
-    0x45,
-    {
-      type: "seals",
-      items: [
-        { seal, sig: sig(1) },
-        { seal, sig: sig(2) },
-      ],
-    },
-    cat(u(2, 4), sealBytes(), sig(1), sealBytes(), sig(2)),
-  ],
   [
     "put-blob",
     0x06,
@@ -208,13 +174,13 @@ const TYPES: [string, number, Frame, Bytes][] = [
         { signed: fill(6, 2), sig: sig(2) },
       ],
     },
-    cat(u(9, 4), u(2, 4), u(4, 4), fill(5, 4), sig(1), u(2, 4), fill(6, 2), sig(2)),
+    cat(u(9, 4), u(2, 4), u(4, 4), fill(5, 4), S(1), u(2, 4), fill(6, 2), S(2)),
   ],
   [
     "upload-done",
     0x0c,
-    { type: "upload-done", request: 9, head, sig: sig(1) },
-    cat(u(9, 4), headBytes, sig(1)),
+    { type: "upload-done", request: 9, head, mark: fill(5) },
+    cat(u(9, 4), headBytes, fill(5)),
   ],
   ["watch", 0x10, { type: "watch" }, new Uint8Array()],
   ["present", 0x4c, { type: "present", bots: [fill(3), fill(5)] }, cat(u(2, 4), fill(3), fill(5))],
@@ -251,7 +217,7 @@ const TYPES: [string, number, Frame, Bytes][] = [
     "enrol",
     0x0d,
     { type: "enrol", secret: fill(5), signed: fill(6, 4), sig: sig(1) },
-    cat(fill(5), u(4, 4), fill(6, 4), sig(1)),
+    cat(fill(5), u(4, 4), fill(6, 4), S(1)),
   ],
 ];
 
@@ -298,7 +264,7 @@ test("a got of item-kind 5 holds a tombstone in place of the signed bytes and th
       },
     },
   });
-  const withSigned = cat(u(9, 4), u(2, 8), Uint8Array.of(5), u(10, 4), fill(5, 10), sig(1));
+  const withSigned = cat(u(9, 4), u(2, 8), Uint8Array.of(5), u(10, 4), fill(5, 10), S(1));
   assert.equal(
     readFrame(framed(0x4b, withSigned), true).ok,
     false,
@@ -546,14 +512,14 @@ test("the type 0x0b stays unused and 0x09 retired", () => {
     assert.equal(readFrame(framed(code, fill(1, 8)), true, "relay").ok, false);
 });
 
-test("before a proof a frame is at most 4,096 bytes, after it 1 MiB; one past its limit is refused", () => {
-  assert.deepEqual(frameLength(u(4096, 4), false), { ok: true, value: 4096 });
-  assert.equal(frameLength(u(4097, 4), false).ok, false);
+test("before a proof a frame is at most 16,384 bytes, after it 1 MiB; one past its limit is refused", () => {
+  assert.deepEqual(frameLength(u(16_384, 4), false), { ok: true, value: 16_384 });
+  assert.equal(frameLength(u(16_385, 4), false).ok, false);
   assert.deepEqual(frameLength(u(1_048_576, 4), true), { ok: true, value: 1_048_576 });
   assert.equal(frameLength(u(1_048_577, 4), true).ok, false);
   assert.equal(frameLength(u(0, 4), true).ok, false, "no type byte");
   assert.equal(frameLength(u(5, 3), true).ok, false, "a length of three bytes");
-  const rest = 1_048_576 - (1 + 4 + 1 + 4 + 64); // the type, request, kind, length and signature
+  const rest = 1_048_576 - (1 + 4 + 1 + 4 + 4 + 64); // the type, request, kind, both lengths and the signature
   const biggest: Frame = {
     type: "submit",
     request: 1,
@@ -566,14 +532,14 @@ test("before a proof a frame is at most 4,096 bytes, after it 1 MiB; one past it
   assert.throws(() => encodeFrame({ ...biggest, signed: fill(1, rest + 1) }, true), RangeError);
   assert.equal(
     readFrame(
-      framed(0x04, cat(u(1, 4), Uint8Array.of(1), u(rest + 1, 4), fill(1, rest + 1), sig(1))),
+      framed(0x04, cat(u(1, 4), Uint8Array.of(1), u(rest + 1, 4), fill(1, rest + 1), S(1))),
       true,
     ).ok,
     false,
   );
   const proof = TYPES[1] as (typeof TYPES)[number];
   assert.equal(readFrame(encodeFrame(proof[2], false), false).ok, true, "a proof fits before one");
-  assert.equal(readFrame(cat(u(4097, 4), Uint8Array.of(0x40), fill(1, 4096)), false).ok, false);
+  assert.equal(readFrame(cat(u(16_385, 4), Uint8Array.of(0x40), fill(1, 16_384)), false).ok, false);
 });
 
 test("before a proof only the proofs, hello, refused and enrol are taken; after it hello, the proofs and enrol are not", () => {
@@ -634,7 +600,7 @@ test("a retired or unknown code is refused: refused 4, results 6 and 10, and typ
   assert.throws(() => encodeFrame({ type: "result", request: 1, code: 6 }, true), RangeError);
   // @ts-expect-error a retired code is no value of the field's type
   assert.throws(() => encodeFrame({ type: "result", request: 1, code: 10 }, true), RangeError);
-  for (const type of [0x00, 0x09, 0x0b, 0x3f, 0x4a, 0x7f, 0xff])
+  for (const type of [0x00, 0x05, 0x09, 0x0b, 0x3f, 0x45, 0x4a, 0x7f, 0xff])
     assert.equal(readFrame(framed(type, fill(1, 8)), true).ok, false, `type ${type}`);
   assert.throws(() => encodeFrame({ type: "nothing" } as unknown as Frame, true), RangeError);
   assert.throws(
@@ -644,15 +610,15 @@ test("a retired or unknown code is refused: refused 4, results 6 and 10, and typ
 });
 
 test("a list too large for one frame spans several frames, each of which encodes and decodes (6.7)", () => {
-  const rows = Array.from({ length: 3200 }, () => ({ seal, sig: sig(1) }));
-  assert.throws(() => encodeFrame({ type: "seals", items: rows }, true), RangeError);
+  const rows = Array.from({ length: 3200 }, () => ({ signed: fill(5, 300), sig: sig(1) }));
+  const log = (entries: typeof rows): Frame => ({ type: "log", request: 9, entries });
+  assert.throws(() => encodeFrame(log(rows), true), RangeError);
   const parts: Frame[] = [];
-  for (let at = 0; at < rows.length; at += 1600)
-    parts.push({ type: "seals", items: rows.slice(at, at + 1600) });
+  for (let at = 0; at < rows.length; at += 1600) parts.push(log(rows.slice(at, at + 1600)));
   const back = parts.flatMap((part) => {
     const read = readFrame(encodeFrame(part, true), true);
-    assert.ok(read.ok && read.value.type === "seals");
-    return read.ok && read.value.type === "seals" ? read.value.items : [];
+    assert.ok(read.ok && read.value.type === "log");
+    return read.ok && read.value.type === "log" ? read.value.entries : [];
   });
   assert.deepEqual(back, rows);
 });
@@ -673,12 +639,12 @@ test("a frame whose bytes do not fit its length or its fields is refused", () =>
   assert.equal(readFrame(framed(0x03, u(7, 7)), true).ok, false, "a field cut");
   assert.equal(readFrame(framed(0x03, fill(0xff, 8)), true).ok, false, "a u64 past 2^53 - 1");
   assert.equal(
-    readFrame(framed(0x43, cat(u(1, 8), Uint8Array.of(5), u(0, 4), sig(1))), true).ok,
+    readFrame(framed(0x43, cat(u(1, 8), Uint8Array.of(5), u(0, 4), S(1))), true).ok,
     false,
     "item kind 5",
   );
   assert.equal(
-    readFrame(framed(0x43, cat(u(1, 8), Uint8Array.of(0), u(0, 4), sig(1))), true).ok,
+    readFrame(framed(0x43, cat(u(1, 8), Uint8Array.of(0), u(0, 4), S(1))), true).ok,
     false,
     "item kind 0",
   );
@@ -693,7 +659,7 @@ test("a frame whose bytes do not fit its length or its fields is refused", () =>
 });
 
 test("a proof frame carries the proof of its own kind, and a signature that is not 64 bytes does not encode", () => {
-  const body = cat(label("proof-active"), common, fill(5), fill(6), sig(1), sig(2));
+  const body = cat(label("proof-active"), common, fill(5), fill(6), S(1), S(2));
   assert.equal(
     readFrame(framed(0x02, body), false).ok,
     false,
@@ -719,17 +685,11 @@ test("the vectors of frames.json pass, and a changed expectation is named", () =
   assert.deepEqual(runVectors(platform, changed), [changed.cases[0].name]);
 });
 
-test("an enrol frame carrying a real genesis entry fits the 4,096 bytes before a proof, and has no request id (6.7)", () => {
-  const signed = encodeDeviceEntry({
-    seq: 0,
-    kind: "genesis",
-    device,
-    recovery: device,
-    signer: fill(1),
-  });
-  const frame: Frame = { type: "enrol", secret: fill(5), signed, sig: sig(1) };
+test("an enrol frame carrying a real genesis entry fits the 16,384 bytes before a proof, and has no request id (6.7)", () => {
+  const { signed, sig: signature } = person().genesis;
+  const frame: Frame = { type: "enrol", secret: fill(5), signed, sig: signature };
   const bytes = encodeFrame(frame, false);
-  assert.ok(bytes.length < 1024, `${bytes.length} bytes`);
+  assert.ok(bytes.length > 4096 && bytes.length <= 16_384, `${bytes.length} bytes`);
   assert.deepEqual(readFrame(bytes, false), { ok: true, value: frame });
   assert.equal(readFrame(bytes, true).ok, false, "refused after a proof");
   assert.equal(decodeFrame(bytes, false, "device").ok, false, "a device never reads it");
@@ -759,7 +719,7 @@ test("deletion design 4: an item of kind 5 is position, 5 and a tombstone, with 
   assert.equal(decodeFrame(bytes, true, "relay").ok, false, "a relay never reads an item");
   assert.equal(readFrame(cat(bytes, Uint8Array.of(0)), true).ok, false);
   assert.equal(
-    readFrame(framed(0x43, cat(u(7, 8), Uint8Array.of(5), tombstoneBytes, sig(1))), true).ok,
+    readFrame(framed(0x43, cat(u(7, 8), Uint8Array.of(5), tombstoneBytes, S(1))), true).ok,
     false,
     "a signature after it",
   );
@@ -794,11 +754,11 @@ test("deletion design 12.3: an item of kind 5 carries the tombstone's thread, wh
 
 test("deletion design 4: an item and a submit of kind 6 are a deletion as var(signed) and a signature", () => {
   const item: Frame = { type: "item", position: 2, kind: 6, signed: fill(5, 10), sig: sig(1) };
-  const bytes = framed(0x43, cat(u(2, 8), Uint8Array.of(6), u(10, 4), fill(5, 10), sig(1)));
+  const bytes = framed(0x43, cat(u(2, 8), Uint8Array.of(6), u(10, 4), fill(5, 10), S(1)));
   assert.deepEqual(encodeFrame(item, true), bytes);
   assert.deepEqual(readFrame(bytes, true), { ok: true, value: item });
   const submit: Frame = { type: "submit", request: 9, kind: 6, signed: fill(5, 10), sig: sig(1) };
-  const sent = framed(0x04, cat(u(9, 4), Uint8Array.of(6), u(10, 4), fill(5, 10), sig(1)));
+  const sent = framed(0x04, cat(u(9, 4), Uint8Array.of(6), u(10, 4), fill(5, 10), S(1)));
   assert.deepEqual(encodeFrame(submit, true), sent);
   assert.deepEqual(readFrame(sent, true), { ok: true, value: submit });
 });
@@ -806,7 +766,7 @@ test("deletion design 4: an item and a submit of kind 6 are a deletion as var(si
 test("deletion design 4: a submit of kind 5 is refused, both ways", () => {
   const sent = framed(0x04, cat(u(9, 4), Uint8Array.of(5), tombstoneBytes));
   assert.equal(readFrame(sent, true).ok, false);
-  const asSigned = framed(0x04, cat(u(9, 4), Uint8Array.of(5), u(10, 4), fill(5, 10), sig(1)));
+  const asSigned = framed(0x04, cat(u(9, 4), Uint8Array.of(5), u(10, 4), fill(5, 10), S(1)));
   assert.equal(readFrame(asSigned, true).ok, false);
   const submit = { type: "submit", request: 9, kind: 5, signed: fill(5, 10), sig: sig(1) };
   assert.throws(() => encodeFrame(submit as unknown as Frame, true), RangeError);

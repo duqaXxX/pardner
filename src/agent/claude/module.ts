@@ -1,7 +1,6 @@
 /** The Claude back end as the registry holds it: the entry `claude`. */
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
-import type { Check, ModuleSetup } from "../../module-setup.ts";
 import { AgentConfigError, type AgentEntry } from "../seam.ts";
 import { ClaudeBackend, type ClaudeBackendOptions, WORDS } from "./backend.ts";
 import { ENV_FILE } from "./shell-variables.ts";
@@ -19,14 +18,8 @@ import { MODULE_WORDS } from "./words.ts";
 export const VARIABLES: readonly string[] = ["BASH_DEFAULT_TIMEOUT_MS", "CLAUDE_CONFIG_DIR"];
 
 const MS_PER_HOUR = 3_600_000;
+/** The time limit of a command that `pardner setup` writes. */
 const DEFAULT_TIMEOUT_HOURS = 4;
-// The largest delay a Node timer takes (2^31 - 1 ms); Claude Code's own limit on the variable.
-const MAX_TIMER_MS = 2_147_483_647;
-// The shortest timeout the wizard takes: 1 minute, stated as 0.02 hours (72000 ms).
-const MIN_TIMEOUT_MS = 60_000;
-const MIN_TIMEOUT_HOURS = 0.02;
-// One decimal below the cap (596.5 hours is 2147400000 ms), so the stated bound is accepted.
-const MAX_TIMEOUT_HOURS = 596.5;
 
 /**
  * The declared variables the owner's file sets, each read by its name: the daemon hands a module
@@ -67,50 +60,6 @@ function configDirOf(written: string | undefined, home: string): string | undefi
   return expanded;
 }
 
-/**
- * The two questions of `pardner setup`: the timeout, which Enter sets to 4 hours, and the folder, which Enter skips. The folder is not
- * required to exist: a second login creates it. The same rule the daemon applies at build.
- */
-export function claudeSetup(home: string): ModuleSetup {
-  return {
-    intro: [],
-    questions: [
-      {
-        variable: "BASH_DEFAULT_TIMEOUT_MS",
-        message: `Bash command timeout in hours (BASH_DEFAULT_TIMEOUT_MS, Enter for ${DEFAULT_TIMEOUT_HOURS}):`,
-        secret: false,
-        optional: false,
-        default: String(DEFAULT_TIMEOUT_HOURS),
-        check: async (answer): Promise<Check> => {
-          const hours = /^\d+(\.\d+)?$/.test(answer) ? Number(answer) : Number.NaN;
-          const ms = Math.round(hours * MS_PER_HOUR);
-          return ms >= MIN_TIMEOUT_MS && ms <= MAX_TIMER_MS
-            ? { value: String(ms), note: `${ms} ms` }
-            : {
-                refusal: `A timeout is a number of hours from ${MIN_TIMEOUT_HOURS} to ${MAX_TIMEOUT_HOURS}, such as 0.5 or 4.`,
-              };
-        },
-      },
-      {
-        variable: "CLAUDE_CONFIG_DIR",
-        message:
-          "Claude Code configuration folder (CLAUDE_CONFIG_DIR, optional, Enter for ~/.claude):",
-        secret: false,
-        optional: true,
-        check: async (answer): Promise<Check> => {
-          try {
-            configDirOf(answer, home);
-            return {};
-          } catch (error) {
-            if (error instanceof AgentConfigError) return { refusal: error.message };
-            throw error;
-          }
-        },
-      },
-    ],
-  };
-}
-
 /** The heading of this module's section of `docs/limits.md`. */
 export const LIMITS_HEADING = "Limits of the Claude Agent SDK";
 
@@ -129,7 +78,7 @@ export function claudeAgent(options: ClaudeBackendOptions = {}): AgentEntry {
     ...(WORDS.brand && { brand: WORDS.brand }),
     executable: "claude",
     scriptVariable: ENV_FILE,
-    setup: () => claudeSetup(options.home ?? homedir()),
+    setupValues: { BASH_DEFAULT_TIMEOUT_MS: String(DEFAULT_TIMEOUT_HOURS * MS_PER_HOUR) },
     build: (context) => {
       const variables = set(context.variables);
       const configDir = configDirOf(variables.CLAUDE_CONFIG_DIR, options.home ?? homedir());

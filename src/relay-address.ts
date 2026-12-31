@@ -52,6 +52,9 @@ export function readAddress(text: string): { host: string; port: number } | unde
   return { host: six ?? name, port };
 }
 
+/** What says that `readAddress` refused. */
+export const BAD_ADDRESS = "write the address as host:port, for example 127.0.0.1:4433.";
+
 /** `host:port` as `readAddress` reads it back: an IPv6 host in brackets. */
 export const relayAddress = ({ host, port }: { host: string; port: number }): string =>
   `${host.includes(":") ? `[${host}]` : host}:${port}`;

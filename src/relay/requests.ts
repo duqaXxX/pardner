@@ -7,9 +7,8 @@
  * fail closed (6.5) or stopped (3.7): `silent` is the session's.
  */
 
-import { bytesEqual } from "../protocol/bytes.ts";
+import { bytesEqual, MLDSA_SIGNATURE } from "../protocol/bytes.ts";
 import { idKey } from "../protocol/device-log.ts";
-import { decodeHistorySeal, encodeHistorySeal } from "../protocol/epochs.ts";
 import { encodeFrame, type Frame, RING_CODE } from "../protocol/frames.ts";
 import { ITEM, type SubmitKind } from "../protocol/kinds.ts";
 import { decodeMessage, encodeHeader } from "../protocol/messages.ts";
@@ -24,12 +23,10 @@ import type { Serving } from "./proofs.ts";
 import { Code, type Conn } from "./sequence.ts";
 import type { Peer } from "./server.ts";
 
-/** Seals in one `seals` frame: it stays under the limit of 1 MiB whatever the count (PD 6.7). */
-const SEALS_MAX = 256;
 /** What one `log` frame holds of entries, under the 1 MiB of a frame whatever its other fields (PD 6.7). */
 const LOG_BYTES = (1 << 20) - 64;
-/** The bytes an entry takes in a `log` frame beside its signed bytes: their length and the signature. */
-const ENTRY_EXTRA = 4 + 64;
+/** The bytes an entry takes in a `log` frame beside its signed bytes: their length and the signature with its own, an ML-DSA one in a device log. */
+const ENTRY_EXTRA = 4 + 4 + MLDSA_SIGNATURE;
 /** A connection with more answers than this waiting for their round is paused, and resumed at the lower bound (4.5). */
 const WAITING_MAX = 64;
 const WAITING_RESUME = 32;
@@ -59,6 +56,10 @@ export interface RequestsDeps {
   silent: () => boolean;
   /** The devices a completed round removed: their connections are told and closed (6.1). */
   removed: (devices: Bytes[]) => void;
+  /** `invite` of an app that is in (entry design 4): false when `by` is no app. */
+  invite: (by: Bytes, hashed: Bytes) => boolean;
+  /** A round reached the disk: a waiting device may be in now. */
+  written: () => void;
   /** Rule 11 (3.7): false when the directory changed under the relay, which then closes every connection and stops with 75. */
   unchanged: () => boolean;
   /** Whether the relay still answers for its directory: what a round's end and the journal's rewrite ask. */
@@ -72,9 +73,6 @@ interface Follow {
   out: Outbox;
   conn: Conn;
   cursor: number;
-  /** How many of the seals on disk it has been given, as of `Seals.generation` at `generation`. */
-  seals: number;
-  generation: number;
   /** The `position` frame of the read that started it is not sent yet. */
   starting: boolean;
   /** A `read-light` whose first pass has not sent its head: a message goes as a `stub`. */
@@ -113,10 +111,17 @@ export class Requests {
   #follows = new Set<Follow>();
   /** Removals placed and not yet on disk, in ticket order. */
   #removals: { ticket: number; devices: Bytes[] }[] = [];
+  /** Per open connection, what queues an `invite-is` in its outbox. */
+  #tellers = new Map<Peer, (frame: Frame) => void>();
 
   constructor(deps: RequestsDeps) {
     this.#d = deps;
     deps.serving.rounds.onRound = () => this.#guard(() => this.#settle());
+  }
+
+  /** An `invite-is` for the connection of `peer` (entry design 4). */
+  tell(peer: Peer, frame: Frame): void {
+    this.#tellers.get(peer)?.(frame);
   }
 
   /** The requests of a connection that proved itself as `conn`; a recovery's may only submit its one reset. */
@@ -154,6 +159,17 @@ export class Requests {
         )
         .catch(this.#d.fail);
     };
+    // One `invite-is` at most waits for the socket's room, the newest: a peer that does not read holds none of them (4.5).
+    let invited: Frame | undefined;
+    this.#tellers.set(peer, (frame) => {
+      const queued = invited !== undefined;
+      invited = frame;
+      if (queued) return;
+      out.answer(() => {
+        if (this.#d.unchanged()) out.send(invited as Frame);
+        invited = undefined;
+      });
+    });
     const after = (ticket: number) => s.rounds.wait(ticket);
     const reply = (request: number, code: number) =>
       out.send({ type: "result", request, code: code as ResultCode });
@@ -257,8 +273,6 @@ export class Requests {
             out,
             conn,
             cursor: read.from,
-            seals: 0,
-            generation: s.seals.generation,
             starting: true,
             light: read.type === "read-light",
             passing: false,
@@ -280,6 +294,13 @@ export class Requests {
           return false;
         }
         watching.ask();
+      } else if (kind === "active" && f.type === "invite") {
+        // As a `watch`: a device removed in memory opens nothing, and its round tells it.
+        if (removed()) return true;
+        if (!this.#d.invite(conn.device, f.hashed)) {
+          peer.close();
+          return false;
+        }
       } else if (kind === "active" && f.type === "ring") {
         // A device removed in memory is told at its removal's round; it rings nothing meanwhile.
         if (removed()) return true;
@@ -321,9 +342,6 @@ export class Requests {
             ),
           ),
         );
-      } else if (kind === "active" && f.type === "give-seal") {
-        const given = s.seals.give(conn, encodeHistorySeal(f.seal), f.sig);
-        answer(after(given.ticket), () => reply(f.request, given.code));
       } else if (kind === "recovery" && f.type === "recovery-log" && !logged) {
         const asked = f;
         // One log to a recovery connection (4.6): each asks for the whole device log.
@@ -349,6 +367,7 @@ export class Requests {
     };
     return {
       closed: () => {
+        this.#tellers.delete(peer);
         out.close();
         s.blobs.closeSession(blobs);
         watching?.stop();
@@ -378,6 +397,7 @@ export class Requests {
       blobs.dropRemoved(devices);
     }
     blobs.sweep();
+    this.#d.written();
     // After the removals: a set built here cannot list a bot that this round removed, nor reach a watcher it removed (3.3).
     this.#d.presence.round();
     for (const f of this.#follows) this.#kick(f);
@@ -398,24 +418,18 @@ export class Requests {
   }
 
   /**
-   * One frame per step while the socket takes them (4.5): the position and the seals of a read, the
-   * seals added since, then each item up to what is on disk and the head that ends them. A peer that
+   * One frame per step while the socket takes them (4.5): the position of a read, then each item up to
+   * what is on disk and the head that ends them. A peer that
    * does not read holds the frame that filled its socket, not the sequence. A new read replaces the
    * follow while the socket holds a slice: its run ends after the frame it was held at.
    */
   *#pass(f: Follow): Generator<void> {
-    const { seq, seals, journal, incarnation } = this.#d.serving;
+    const { seq, journal, incarnation } = this.#d.serving;
     try {
       do {
         f.again = false;
-        // The seals after a dropped one moved up: what was given is counted again (deletion design 3.5).
-        const fresh = () => {
-          if (f.generation !== seals.generation) [f.generation, f.seals] = [seals.generation, 0];
-          return seals.since(f.conn, f.seals);
-        };
-        // Nothing is read, and no head signed, for a follower that has nothing new (C6).
-        let more = fresh();
-        if (!f.starting && journal.durable <= f.cursor && more.length === 0) return;
+        // Nothing is read, and no head marked, for a follower that has nothing new (C6).
+        if (!f.starting && journal.durable <= f.cursor) return;
         const erasures = journal.erasures;
         const got = seq.fetch(f.conn, f.cursor);
         // A device removed in memory is told at its removal's round, not by silence here.
@@ -424,23 +438,6 @@ export class Requests {
           f.out.send({ type: "position", from: f.cursor, incarnation });
           yield;
           if (!f.live) return;
-          // A deletion may have dropped seals while the socket held the frame.
-          if (f.generation !== seals.generation) more = fresh();
-        }
-        if (f.starting || more.length > 0) {
-          f.seals += more.length;
-          // A read's seals come before its first item even when there are none (PD 6.7). Each frame's
-          // are decoded when it leaves: a follower whose socket is full
-          // holds one frame of them decoded.
-          for (let at = 0; at === 0 || at < more.length; at += SEALS_MAX) {
-            const items = more.slice(at, at + SEALS_MAX).flatMap((r) => {
-              const seal = decodeHistorySeal(r.signed);
-              return seal.ok ? [{ seal: seal.value, sig: r.sig }] : [];
-            });
-            f.out.send({ type: "seals", items });
-            yield;
-            if (!f.live) return;
-          }
         }
         f.starting = false;
         for (const { position, kind, signed, sig, tombstone } of got.items()) {
@@ -460,7 +457,7 @@ export class Requests {
           f.again = true;
           continue;
         }
-        f.out.send({ type: "head", n: got.head.n, chain: got.head.chain, sig: got.sig });
+        f.out.send({ type: "head", n: got.head.n, chain: got.head.chain, mark: got.mark });
         f.light = false; // a read-light's later rounds go whole (4.2)
         yield;
       } while (f.again);

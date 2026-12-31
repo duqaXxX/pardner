@@ -52,6 +52,7 @@ test("a switch moves the screen, the menu bar and the thread windows from one pe
       saved: ["02", "03"],
       asked: [],
       panels: [false, true],
+      textsDropped: ["1"],
     },
     after: { title: "3" },
     back: {

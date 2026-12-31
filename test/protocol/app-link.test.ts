@@ -8,13 +8,14 @@ import { test } from "node:test";
 import { encodeState, encodeUsage } from "../../src/protocol/bot-state.ts";
 import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
 import { decodeDeletion } from "../../src/protocol/deletion.ts";
-import { checkDeviceEntry, idKey, recipientsOf } from "../../src/protocol/device-log.ts";
+import { generated } from "../../src/protocol/device-builders.ts";
 import {
-  checkHistorySeal,
-  decodeEpochEntry,
-  encodeHistorySeal,
-  sealEpochKey,
-} from "../../src/protocol/epochs.ts";
+  checkDeviceEntry,
+  decodeDeviceEntry,
+  encodeDeviceEntry,
+  idKey,
+} from "../../src/protocol/device-log.ts";
+import { decodeEpochEntry } from "../../src/protocol/epochs.ts";
 import { SEAL_OVERHEAD, sealBlobUnderKey } from "../../src/protocol/files.ts";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
@@ -27,6 +28,7 @@ import {
   type MessageView,
 } from "../../src/protocol/index.ts";
 import { KIND_PROFILE, KIND_STATE, KIND_USAGE } from "../../src/protocol/kinds.ts";
+import { labelBytes } from "../../src/protocol/labels.ts";
 import {
   checkMemberEntry,
   decodeMemberEntry,
@@ -54,6 +56,7 @@ import {
   readName,
   readPersonProfile,
   readPush,
+  withNoteKey,
 } from "../../src/protocol/profile.ts";
 import type { PushRegistration } from "../../src/protocol/push.ts";
 import { platform } from "../relay/support.ts";
@@ -65,17 +68,20 @@ import {
   memberEntry,
   message,
   person,
+  sentBy,
   signedBy,
   signedDeletion,
 } from "../relay/world.ts";
 import { idList, idRecords, itemList, itemRecords } from "../support/records.ts";
-import { BINDING, deviceOf, getsOf, rig } from "./app-link-rig.ts";
+import { BINDING, deviceOf, gate, getsOf, RELAY_BINDING, rig } from "./app-link-rig.ts";
 import { makeProof } from "./proof.ts";
 import {
   addChannel,
-  historySeal,
+  lateEpoch,
+  lateGap,
   prompt,
   receivingOf,
+  recoveryOf,
   type Scene,
   scene,
 } from "./reading-world.ts";
@@ -99,7 +105,7 @@ test("a write of kept carries only the ids after the ones the store confirmed, a
   assert.equal(first.from, 0);
   assert.equal(first.ids.length, s.wire.items.length);
   assert.ok(first.head);
-  assert.deepEqual(Object.keys(first.head).sort(), ["chain", "n", "sig"]);
+  assert.deepEqual(Object.keys(first.head).sort(), ["chain", "mark", "n"]);
   assert.equal(first.head.n, s.wire.items.length);
   const n = s.wire.items.length;
   s.wire.put(4, prompt(s, epoch, fill(30, 16), 2));
@@ -189,10 +195,9 @@ test("the stored state is given back: an id that differs from the relay's is a r
     "the item read at a position differs: give back or put back",
   );
   const faulted = appLink(deviceOf(s), {
-    relay: s.wire.key.keys.signing,
+    relay: s.wire.key.id,
     person: s.alice.id,
-    signing: s.bot.keys.signing,
-    receiving: s.bot.keys.receiving,
+    ...s.bot.device,
     stored: {
       ids: idRecords([]),
       items: itemRecords([]),
@@ -205,6 +210,26 @@ test("the stored state is given back: an id that differs from the relay's is a r
   assert.ok(!start.some((e) => e.do === "dial"));
   assert.ok(start.some((e) => e.do === "deliver" && e.out.do === "fault"));
 });
+
+/**
+ * `lateGap` reaching a connected app while the messages `fx` submits are on their way: the relay answers that their epoch
+ * ended (3), and the app builds them again in the epoch that follows, to be placed after what `under` and `after` wrote.
+ * Returns what that answer makes the app do.
+ */
+function overtaken(
+  s: Scene,
+  r: Rig,
+  fx: AppEffect[],
+  now: number,
+  under: (late: { id: Bytes; key: Bytes }) => void,
+  after?: (next: { id: Bytes; key: Bytes }) => void,
+) {
+  const from = s.wire.items.length;
+  const next = lateGap(s, under);
+  after?.(next);
+  r.give(s.wire.push(from), now);
+  return r.give(results(fx, 3), now);
+}
 
 test("a message of an older epoch opens with its own epoch's key [ledger F4]", () => {
   const s = scene();
@@ -222,26 +247,16 @@ test("a message of an older epoch opens with its own epoch's key [ledger F4]", (
   assert.deepEqual(view.files, []);
 });
 
-test("a message whose key arrives later by a history seal is delivered unopened, then again, opened", () => {
+test("a message whose key arrives later, with the recovery key, is delivered unopened, then again, opened", () => {
   const s = scene();
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, s.log).map((x) => {
-    const sealed = sealEpochKey(platform, s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = s.epoch({ seals });
+  const { epoch } = lateEpoch(s);
   s.wire.put(4, message(s.alice.first, s.channel, epoch, { kind: 1, name: fill(32, 16) }));
   const r = rig(s);
   const [unopened] = messages(r.connect());
   assert.ok(unopened);
   assert.equal(unopened.text, undefined);
   assert.equal(unopened.files, undefined);
-  const held = s.epochs.at(-1);
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, s.alice.first, s.bot, epoch.key)];
-  r.drop(1);
-  const fx = r.connect(60_000, s.wire.items.length);
+  const fx = r.holdRecovery(1);
   const [opened] = messages(fx);
   assert.ok(opened, "delivered again once the key is held");
   assert.equal(opened.again, true);
@@ -264,7 +279,7 @@ test("a bot's profile is told once when it changes", () => {
   const s = scene({ space: true });
   const epoch = s.epoch();
   const profile = (name: string, n: number) =>
-    signedBy(
+    sentBy(
       s.bot,
       sealMessage(
         platform,
@@ -306,7 +321,7 @@ function profileIn(
   name: string,
   n: number,
 ) {
-  return signedBy(
+  return sentBy(
     s.bot,
     sealMessage(
       platform,
@@ -350,7 +365,7 @@ test("a relay recreated reads the profiles again, and tells nothing when the sho
   const epoch = s.epoch();
   s.wire.put(
     4,
-    signedBy(
+    sentBy(
       s.bot,
       sealMessage(
         platform,
@@ -393,7 +408,7 @@ function botItem(
   content: string,
   n: number,
 ) {
-  return signedBy(
+  return sentBy(
     s.bot,
     sealMessage(
       platform,
@@ -476,55 +491,62 @@ test("paged-history design 4.8: a bot's state in a conversation channel reaches 
   assert.deepEqual(view.channel, talk.id);
 });
 
-/** An epoch whose own seals hold another key: the device holds its key only once a history seal comes. */
-function lateEpoch(s: Scene) {
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, s.log).map((x) => {
-    const sealed = sealEpochKey(platform, s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = s.epoch({ seals });
-  const held = s.epochs.at(-1);
-  assert.ok(held);
-  return { epoch, seal: () => historySeal(held, s.alice.first, s.bot, epoch.key) };
+/**
+ * A late epoch whose key comes inside a call that reads the relay: the link holds the recovery key from the start, and the
+ * platform refuses to open with it until `open` is called; the next epoch entry read makes the reading try its seals again.
+ */
+function keyInTheCall(s: Scene) {
+  const { epoch } = lateEpoch(s);
+  const { on, open } = gate(s);
+  const r = () => {
+    const made = rig(s, {}, s.bot, on);
+    made.holdRecovery(0);
+    return made;
+  };
+  /** From here the key opens, and a new epoch is on the wire: reading it brings the key. */
+  const comes = () => {
+    open();
+    s.epoch();
+  };
+  return { epoch, rig: r, open, comes };
 }
 
 test("a message opened by a key that came in a call ending with a persist is delivered before that persist", () => {
   const s = scene();
-  const { epoch, seal } = lateEpoch(s);
-  s.wire.put(4, message(s.alice.first, s.channel, epoch, { kind: 1, name: fill(35, 16) }));
-  const r = rig(s);
+  const late = keyInTheCall(s);
+  s.wire.put(4, message(s.alice.first, s.channel, late.epoch, { kind: 1, name: fill(35, 16) }));
+  const r = late.rig();
   r.connect();
   r.drop(1);
-  s.wire.seals = [seal()];
+  const from = s.wire.items.length;
   s.wire.put(
     4,
-    message(s.alice.first, s.channel, epoch, { kind: 1, name: fill(36, 16), counter: 2 }),
+    message(s.alice.first, s.channel, late.epoch, { kind: 1, name: fill(36, 16), counter: 2 }),
   );
-  const fx = r.connectInOne(60_000, s.wire.items.length - 1);
+  late.comes();
+  const fx = r.connectInOne(60_000, from);
   assert.equal(messages(fx).filter((v) => v.again).length, 1);
 });
 
 /**
- * A call that brings the waiting message's key (a history seal) and then a refusal, in one chunk: the link reads nothing after the refusal, so
+ * A call that brings the waiting message's key (a new epoch entry) and then a refusal, in one chunk: the link reads nothing after the refusal, so
  * what follows it in the list is the view of content received before it (#314). Returns the effects of the call, and the unopened view's position.
  */
 function keyThenRefusal(refusal: Extract<Frame, { type: "refused" }> | "fault") {
   const s = scene();
-  const { epoch, seal } = lateEpoch(s);
-  s.wire.put(4, message(s.alice.first, s.channel, epoch, { kind: 1, name: fill(39, 16) }));
-  const r = rig(s);
+  const late = keyInTheCall(s);
+  s.wire.put(4, message(s.alice.first, s.channel, late.epoch, { kind: 1, name: fill(39, 16) }));
+  const r = late.rig();
   const [unopened] = messages(r.connect());
   assert.ok(unopened && unopened.text === undefined, "the message waits for its key");
   r.drop(1);
-  s.wire.seals = [seal()];
-  r.connect(60_000, s.wire.items.length, (frames) => frames.slice(0, 1)); // the position alone: the seals come in the call under test
+  const from = s.wire.items.length;
+  late.comes();
+  r.connect(60_000, from, (frames) => frames.slice(0, 1)); // the position alone: the epoch comes in the call under test
   const bad = s.wire.head(s.wire.items.length, fill(1)); // a head the link's chain does not match: a fault
-  const fx = r.chunk(
-    [{ type: "seals", items: s.wire.seals }, refusal === "fault" ? bad : refusal],
-    60_001,
-  );
+  const [entry] = s.wire.push(from);
+  assert.ok(entry);
+  const fx = r.chunk([entry, refusal === "fault" ? bad : refusal], 60_001);
   return { fx, lists: r.lists, position: unopened.position };
 }
 
@@ -553,25 +575,23 @@ test("a put-back (refused 6) or a fault in the call that brings a key: the opene
 
 test("a waiting message that does not open under its key is not delivered again", () => {
   const s = scene();
-  const { epoch, seal } = lateEpoch(s);
+  const { epoch } = lateEpoch(s);
   const other = { id: epoch.id, key: platform.random(32) }; // sealed under a key that is not the epoch's
   s.wire.put(4, message(s.alice.first, s.channel, other, { kind: 1, name: fill(37, 16) }));
   const r = rig(s);
   assert.equal(messages(r.connect()).length, 1);
-  r.drop(1);
-  s.wire.seals = [seal()];
-  assert.deepEqual(messages(r.connect(60_000, s.wire.items.length)), []);
+  assert.deepEqual(messages(r.holdRecovery(1)), []);
 });
 
 test("a relay recreated empties the waiting list: a message is delivered again once, from the new pass", () => {
   const s = scene();
-  const { epoch, seal } = lateEpoch(s);
-  s.wire.put(4, message(s.alice.first, s.channel, epoch, { kind: 1, name: fill(38, 16) }));
-  const r = rig(s);
+  const late = keyInTheCall(s);
+  s.wire.put(4, message(s.alice.first, s.channel, late.epoch, { kind: 1, name: fill(38, 16) }));
+  const r = late.rig();
   r.connect();
   r.drop(1);
   s.wire.incarnation = fill(8, 16);
-  s.wire.seals = [seal()];
+  late.open(); // no new entry: the new pass is the first to open with it
   const views = messages(r.connect(60_000));
   assert.deepEqual(
     views.map((v) => [v.again, v.text]),
@@ -686,8 +706,7 @@ test("device pairing 4.2 the devices effect: every device the log names, at the 
         active: true,
         addedBy: null,
         position: 0,
-        onlyHolder: [],
-        short: shortForm(platform, s.alice.first.keys),
+        short: shortForm(platform, s.alice.first.device),
       },
       {
         id: s.bot.id,
@@ -695,8 +714,7 @@ test("device pairing 4.2 the devices effect: every device the log names, at the 
         active: true,
         addedBy: s.alice.first.id,
         position: 1,
-        onlyHolder: [],
-        short: shortForm(platform, s.bot.keys),
+        short: shortForm(platform, s.bot.device),
       },
     ],
   });
@@ -767,7 +785,6 @@ test("device pairing 4.2 the devices effect comes again only when the log change
     active: false,
     addedBy: s.alice.first.id,
     position: 2,
-    onlyHolder: [],
     short: shortForm(platform, other.keys),
   });
 });
@@ -837,7 +854,7 @@ test("device pairing 3.4, 3.6 addDevice builds an entry the log accepts and send
   const other = keyed();
   const proof = makeProof(platform, other.sign, s.alice.id, other.device);
   const built = r.link.addDevice({ device: other.device, proof }, 5);
-  assert.ok(built.ok);
+  assert.ok(built.ok, JSON.stringify(built));
   const verdict = checkDeviceEntry(platform, s.log, built.value.signed, built.value.sig);
   assert.ok(verdict.ok);
   assert.deepEqual(verdict.value.id, built.value.id);
@@ -885,10 +902,147 @@ const only = <T extends Frame["type"]>(fx: AppEffect[], type: T): Sent<T>[] =>
   sentFrames(fx).filter((f): f is Sent<T> => f.type === type);
 const epochSubmits = (fx: AppEffect[]) => only(fx, "submit").filter((f) => f.kind === 3);
 
+test("keys design 4: a seal to this app that does not open brings one renew, and no other once it is placed", () => {
+  const s = scene();
+  s.epoch();
+  lateEpoch(s); // a generation whose seal to each device holds another secret
+  const r = rig(s, {}, s.alice.first);
+  const connected = r.connect();
+  const renews = (fx: AppEffect[]) => only(fx, "submit").filter((f) => f.kind === 1);
+  assert.equal(renews(connected).length, 1);
+  assert.deepEqual(epochSubmits(connected), [], "no epoch without the current secret");
+  // Unanswered: what the next read still lacks is owed again, and built again with a new secret.
+  r.drop(11);
+  const again = r.connect(2000);
+  assert.equal(renews(again).length, 1);
+  const after = drive(s, r, again, 2001);
+  assert.equal(renews(after).length, 1, "placed, it brings no other");
+  assert.equal(r.link.renewOwed(), false);
+  assert.ok(epochSubmits(after).length > 0, "then the channel's epoch starts");
+});
+
+test("keys design 4: a renew the relay refused is not sent again for the same state of the log", () => {
+  const s = scene();
+  s.epoch();
+  lateEpoch(s);
+  const r = rig(s, {}, s.alice.first);
+  const renews = (fx: AppEffect[]) => only(fx, "submit").filter((f) => f.kind === 1);
+  const connected = r.connect();
+  const [first] = renews(connected);
+  assert.ok(first);
+  assert.deepEqual(renews(r.give([s.wire.head()], 3)), [], "nothing is sent twice while pending");
+  const answered = r.give([{ type: "result", request: first.request, code: 1 }], 4);
+  assert.deepEqual(renews(answered), [], "no answer is a rest: nothing loops");
+  assert.deepEqual(renews(r.give([s.wire.head()], 5)), [], "once for that entry");
+});
+
+test("keys design 4: a key store that fails under an earlier secret leaves no old key done with", () => {
+  const s = scene();
+  s.epoch();
+  // A `renew` whose block holds nothing: the first secret comes from the first seal alone.
+  const at = {
+    person: s.alice.id,
+    seq: s.log.length,
+    prev: s.log.at(-1)?.id as Bytes,
+    signer: s.alice.first.id,
+  };
+  const renew = generated(platform, s.log, at, { kind: "renew" }, new Map());
+  s.entry(signedBy(s.alice.first, encodeDeviceEntry(renew)));
+  const app = s.alice.first;
+  let opens = 0;
+  const flaky: Platform = Object.assign(Object.create(platform), {
+    hpkeOpen: (...a: Parameters<Platform["hpkeOpen"]>) => {
+      if (a[0] === receivingOf(app) && ++opens === 2) throw new Error("the key store failed");
+      return platform.hpkeOpen(...a);
+    },
+  });
+  const r = rig(s, {}, app, flaky);
+  const connected = r.connect();
+  assert.equal(r.link.renewOwed(), true, "what the last block lacks is not known yet");
+  assert.deepEqual(
+    only(connected, "submit").filter((f) => f.kind === 1),
+    [],
+  );
+});
+
+test("keys design 4: a key store that fails once is not a seal that does not open: no renew, and the next rest learns", () => {
+  const s = scene();
+  s.epoch();
+  const app = s.alice.first;
+  let fails = 1;
+  const flaky: Platform = Object.assign(Object.create(platform), {
+    hpkeOpen: (...a: Parameters<Platform["hpkeOpen"]>) => {
+      if (a[0] === receivingOf(app) && fails-- > 0) throw new Error("the key store failed");
+      return platform.hpkeOpen(...a);
+    },
+  });
+  const r = rig(s, {}, app, flaky);
+  const connected = r.connect();
+  // Kind 2 is the space's entry, owed whatever the keys.
+  const owed = (fx: AppEffect[]) => only(fx, "submit").filter((f) => f.kind !== 2);
+  assert.deepEqual(owed(connected), []);
+  assert.ok(
+    connected.some((f) => f.do === "key-store-failed"),
+    "the host has a word to log",
+  );
+  assert.equal(
+    r.writes.some((w) => "fault" in w),
+    false,
+  );
+  assert.equal(r.link.epochs()[0]?.open, false);
+  assert.equal(r.link.renewOwed(), true, "what it holds is not known: no old key is done with");
+  const pushed = r.give([s.wire.head()], 5);
+  assert.deepEqual(owed(pushed), []);
+  assert.equal(r.link.epochs()[0]?.open, true);
+  assert.equal(r.link.renewOwed(), false);
+});
+
+test("keys design 4: a key store that fails as a renew is written loses nothing of the call, and a later one writes it", () => {
+  const s = scene();
+  s.epoch();
+  lateEpoch(s);
+  const app = s.alice.first;
+  let fails = 1;
+  const flaky: Platform = Object.assign(Object.create(platform), {
+    hpkeOpen: (...a: Parameters<Platform["hpkeOpen"]>) => {
+      // The probe an app opens before it writes a `renew`: nothing else asks under this label.
+      if (Buffer.from(a[2]).equals(labelBytes("reading-probe")) && fails-- > 0)
+        throw new Error("the key store failed");
+      return platform.hpkeOpen(...a);
+    },
+  });
+  const r = rig(s, {}, app, flaky);
+  const renews = (fx: AppEffect[]) => only(fx, "submit").filter((f) => f.kind === 1);
+  const connected = r.connect();
+  assert.ok(connected.some((f) => f.do === "key-store-failed"));
+  assert.ok(
+    connected.some((f) => f.do === "loaded"),
+    "the rest of the call's list is whole",
+  );
+  // A later call writes it, one of the connection's own or the next push.
+  assert.equal(renews([...connected, ...r.give([s.wire.head()], 5)]).length, 1);
+});
+
+test("keys design 4 and 5: an app that cannot open a seal made to its own key writes no renew and starts no epoch", () => {
+  const s = scene();
+  s.epoch();
+  s.entry(s.alice.entry(s.log, { kind: "renew" })); // the channel is closed: an app with its secret starts the next
+  const app = s.alice.first;
+  const broken: Platform = Object.assign(Object.create(platform), {
+    hpkeOpen: (...a: Parameters<Platform["hpkeOpen"]>) =>
+      a[0] === receivingOf(app) ? { ok: false, error: "open-failed" } : platform.hpkeOpen(...a),
+  });
+  const r = rig(s, {}, app, broken);
+  assert.deepEqual(
+    only(r.connect(), "submit").filter((f) => f.kind !== 2),
+    [],
+  );
+});
+
 test("device pairing 3.11 the app starts the epoch of a closed channel, and no epoch when one is open", () => {
   const s = scene();
   const first = s.epoch();
-  s.entry(s.alice.add(s.log, keyed()));
+  s.entry(s.alice.entry(s.log, { kind: "renew" }));
   const [start] = epochSubmits(rig(s).connect());
   assert.ok(start, "the closed channel gets its next epoch");
   const decoded = decodeEpochEntry(start.signed);
@@ -899,105 +1053,24 @@ test("device pairing 3.11 the app starts the epoch of a closed channel, and no e
   // Another device started it first: the channel is open, nothing is submitted.
   const t = scene();
   t.epoch();
-  t.entry(t.alice.add(t.log, keyed()));
+  t.entry(t.alice.entry(t.log, { kind: "renew" }));
   t.epoch();
   assert.deepEqual(epochSubmits(rig(t).connect()), []);
 });
 
-test("device pairing 3.11 the app gives a history seal for each earlier epoch to a new device, never twice while pending, again when the relay's list lacks it, never once read back", () => {
-  const s = scene();
-  const [e1, e2] = [s.epoch(), s.epoch()];
-  const late = keyed();
-  s.entry(s.alice.add(s.log, late));
-  const r = rig(s);
-  const given = only(r.connect(), "give-seal");
-  assert.equal(given.length, 2);
-  assert.deepEqual(given.map((g) => g.seal.epoch).sort(), [e1.id, e2.id].sort());
-  for (const g of given) {
-    assert.deepEqual(g.seal.recipient, late.id);
-    assert.deepEqual(g.seal.maker, s.bot.id);
-    assert.ok(checkHistorySeal(platform, s.log, encodeHistorySeal(g.seal), g.sig).ok);
-  }
-  // A rest before any answer: the same seals are pending, not given again.
-  const n = s.wire.items.length;
-  s.wire.put(4, prompt(s, e2));
-  const again = r.give(s.wire.push(n), 5);
-  assert.deepEqual(only(again, "give-seal"), []);
-  assert.deepEqual(epochSubmits(again), [], "nor is the start sent again");
-  // Answered: the relay's list, read before the seals, still lacks them, so the next rest gives them again (5.10).
-  r.give(
-    given.map((g): Frame => ({ type: "result", request: g.request, code: 0 })),
-    6,
-  );
-  const m = s.wire.items.length;
-  s.wire.put(4, prompt(s, e2, fill(9, 16), 2));
-  assert.equal(only(r.give(s.wire.push(m), 7), "give-seal").length, 2);
-  // The connection ends and the relay's list lacks them (a new incarnation, a put-back): owed again; read back, they are not.
-  r.drop(8);
-  assert.equal(
-    only(r.connect(2000), "give-seal").length,
-    2,
-    "a seal the relay's list lacks is given",
-  );
-  r.drop(2100);
-  s.wire.seals = given.map((g) => ({ seal: g.seal, sig: g.sig }));
-  assert.deepEqual(only(r.connect(4000), "give-seal"), []);
-});
-
-test("device pairing 3.11 no more history seals than the window are in flight; the rest follow the answers, which stay with the link", () => {
-  const s = scene();
-  const epochs = Array.from({ length: 18 }, () => s.epoch());
-  s.entry(s.alice.add(s.log, keyed()));
-  const r = rig(s);
-  const first = only(r.connect(), "give-seal");
-  assert.equal(first.length, 16, "the window");
-  const answer = (g: Sent<"give-seal">): Frame => ({ type: "result", request: g.request, code: 0 });
-  const next = r.give(first.slice(0, 2).map(answer), 1);
-  assert.equal(only(next, "give-seal").length, 2, "one for each answer");
-  assert.equal(
-    next.some((e) => e.do === "answer"),
-    false,
-    "the keeper's answers are not the driver's",
-  );
-  const given = new Set([...first, ...only(next, "give-seal")].map((g) => g.seal.epoch.join()));
-  assert.equal(given.size, 18);
-  assert.equal(epochs.length, 18);
-});
-
-test("device pairing 3.11 a seal whose answer never came is given again on the next connection", () => {
+test("keys design 4: without the current reading secret checkPairing answers busy, as addDevice does", () => {
   const s = scene();
   s.epoch();
-  s.entry(s.alice.add(s.log, keyed()));
-  const r = rig(s);
-  assert.equal(only(r.connect(), "give-seal").length, 1);
-  r.drop(10);
-  assert.equal(only(r.connect(2000), "give-seal").length, 1, "unanswered, so owed again");
-});
-
-test("device pairing 3.9 the devices effect names the epochs a device alone holds a counting seal for", () => {
-  const s = scene();
-  const seq = {
-    channels: new Map([[idKey(s.channel), s]]),
-    devices: new Map([[idKey(s.alice.id), s.log]]),
+  lateEpoch(s); // a generation whose seal to this app holds another secret
+  const r = rig(s, {}, s.alice.first);
+  r.connect();
+  const other = keyed();
+  const pairing = {
+    device: other.device,
+    proof: makeProof(platform, other.sign, s.alice.id, other.device),
   };
-  const made = epochEntry(seq as never, s.channel, { person: s.alice, device: s.bot }, [s.alice]);
-  s.epochs.push({ entry: made.entry, id: signedId(platform, made.signed) });
-  s.wire.put(3, made);
-  const [both] = devicesOf(rig(s).connect());
-  assert.deepEqual(
-    both?.devices.map((d) => d.onlyHolder),
-    [[], []],
-    "two active devices hold it",
-  );
-  s.entry(s.alice.remove(s.log, s.alice.first));
-  const [alone] = devicesOf(rig(s).connect());
-  assert.deepEqual(
-    alone?.devices.map((d) => [d.active, d.onlyHolder]),
-    [
-      [false, []],
-      [true, [{ channel: s.channel, epoch: s.epochs[0]?.id }]],
-    ],
-  );
+  assert.deepEqual(r.link.addDevice(pairing, 5), { ok: false, error: "busy" });
+  assert.deepEqual(r.link.checkPairing(pairing, 5), { ok: false, error: "busy" });
 });
 
 test("device pairing 3.4 checkPairing says what addDevice would refuse, without signing", () => {
@@ -2117,7 +2190,7 @@ test("fix round: a stored outbox with a malformed item or entry is cleaned at lo
 test("fix round: a faulted channel gets no epoch start", () => {
   const s = scene();
   s.epoch();
-  s.entry(s.alice.add(s.log, keyed()));
+  s.entry(s.alice.entry(s.log, { kind: "renew" }));
   const open = appRig(s);
   assert.equal(epochSubmits(open.connect()).length, 1, "a closed channel is started");
   const faulted = appRig(s, { outbox: { pending: null, channels: [], faults: [s.channel] } });
@@ -2289,14 +2362,18 @@ test("a reading recovery tells the devices of the log it read, with the id of th
   s.epoch();
   const fresh = keyed();
   const r = rig(s, {}, fresh);
-  const key = { id: s.alice.recovery.recoveryId, sign: s.alice.recovery.sign };
+  const key = {
+    id: s.alice.recovery.recoveryId,
+    sign: s.alice.recovery.sign,
+    receiving: receivingOf(s.alice.recovery),
+  };
   assert.deepEqual(r.link.recover({ key }), { ok: true, value: undefined });
   const dial = r.settle(r.link.start(0), 0).find((e) => e.do === "dial");
   assert.ok(dial?.do === "dial" && dial.purpose === "recover");
-  r.settle(r.link.opened(dial.conn, BINDING, 0), 0);
+  r.settle(r.link.opened(dial.conn, BINDING, RELAY_BINDING, 0), 0);
   const entries = s.wire.items.filter((i) => i.kind === 1);
   const fx = [
-    { type: "hello", relayNonce: fill(4) },
+    s.wire.hello(fill(4), RELAY_BINDING),
     { type: "log", request: 1, entries },
     { type: "result", request: 1, code: 0 },
   ].flatMap((f, i) => r.settle(r.link.received(dial.conn, encodeFrame(f as Frame, i > 0), 1), 1));
@@ -2346,6 +2423,59 @@ test("a recovery key held after the read opens the epochs it was sealed in, and 
     messages(opened.ok ? opened.effects : []).length,
     1,
     "the waiting message is opened and delivered again",
+  );
+});
+
+test("keys design 4: an earlier recovery key typed after a reset is not done with until a renew holds its secrets, and the history opens after a restart", () => {
+  const s = scene();
+  const earlier = s.epoch();
+  s.wire.put(4, prompt(s, earlier));
+  // A reset whose maker held no earlier secret: its block holds none, so only the first recovery key opens what came before.
+  const next = keyed();
+  const at = {
+    person: s.alice.id,
+    seq: s.log.length,
+    prev: s.log.at(-1)?.id as Bytes,
+    signer: s.alice.recovery.recoveryId,
+  };
+  const set = [s.alice.first.id, s.bot.id];
+  const reset = generated(
+    platform,
+    s.log,
+    at,
+    { kind: "reset", set, recovery: next.keys },
+    new Map(),
+  );
+  s.entry(signedBy(s.alice.recovery, encodeDeviceEntry(reset)));
+  const fresh = keyed();
+  s.entry(s.alice.add(s.log, fresh));
+  s.epoch();
+  const r = rig(s, {}, fresh);
+  const connected = r.connect();
+  assert.equal(r.link.epochs()[0]?.open, false);
+  assert.equal(r.link.renewOwed(), false, "the block holds all this app holds");
+  const deviceSubmits = (fx: AppEffect[]) => only(fx, "submit").filter((f) => f.kind === 1);
+  assert.deepEqual(deviceSubmits(connected), []);
+  const held = r.link.holdRecovery(
+    { id: s.alice.recovery.recoveryId, receiving: receivingOf(s.alice.recovery) },
+    2,
+  );
+  assert.ok(held.ok);
+  assert.equal(r.link.epochs()[0]?.open, true);
+  assert.equal(r.link.renewOwed(), true, "the last block lacks what the earlier key opened");
+  const sent = r.settle(held.effects, 2);
+  const [renew] = deviceSubmits(sent);
+  assert.ok(renew, "the renew goes at once");
+  const entry = decodeDeviceEntry(renew.signed);
+  assert.ok(entry.ok && entry.value.kind === "renew");
+  place(s, r, sent, 3);
+  assert.equal(r.link.renewOwed(), false, "placed, its block holds every secret held");
+  // A restart holds the device's own keys alone, and no recovery key.
+  const again = rig(s, {}, fresh);
+  again.connect();
+  assert.deepEqual(
+    again.link.epochs().map((e) => e.open),
+    [true, true],
   );
 });
 
@@ -2428,13 +2558,9 @@ test("epoch dates: after an incarnation change the dates are those of the new pa
   assert.deepEqual(r.link.epochs()[0]?.unopened, { count: 1, first: t, last: t });
 });
 
-test("the recovery keys this person's log named come in order from the link and on the recovery-log effect, apart from the keys other seals name (recovery design 2.6)", () => {
+test("the recovery keys this person's log named come in order from the link and on the recovery-log effect, apart from the devices the seals name (recovery design 2.6)", () => {
   const s = scene();
-  const epoch = s.epoch();
-  const held = s.epochs.at(-1);
-  assert.ok(held);
-  const other = keyed(); // an id a device of the person sealed to, outside the log
-  s.wire.seals = [historySeal(held, s.alice.first, { ...other, id: other.recoveryId }, epoch.key)];
+  s.epoch();
   const next = keyed();
   const reset = s.alice.entry(
     s.log,
@@ -2458,11 +2584,11 @@ test("the recovery keys this person's log named come in order from the link and 
   assert.deepEqual(r.link.currentRecovery(), next.recoveryId);
   const sealed = r.link.epochs()[0]?.sealedTo ?? [];
   assert.ok(
-    sealed.some((id) => bytesEqual(id, other.recoveryId)),
-    "another key is among the seals",
+    sealed.some((id) => bytesEqual(id, s.alice.first.id)),
+    "a device is among the seals",
   );
   assert.equal(
-    ids.some((id) => bytesEqual(id, other.recoveryId)),
+    ids.some((id) => bytesEqual(id, s.alice.first.id)),
     false,
   );
 });
@@ -2470,7 +2596,7 @@ test("the recovery keys this person's log named come in order from the link and 
 test("AppLink.recover and holdRecovery refuse values of the wrong shape as bad input", () => {
   const s = scene();
   const r = rig(s, {}, keyed());
-  assert.deepEqual(r.link.recover({ key: { id: new Uint8Array(3), sign: "x" } }), {
+  assert.deepEqual(r.link.recover({ key: { id: new Uint8Array(3), sign: "x", receiving: "y" } }), {
     ok: false,
     error: "bad-input",
   });
@@ -2492,16 +2618,17 @@ test("the recovery-log effect names both recovery keys of a log whose reset repl
     ),
   );
   const r = rig(s, {}, keyed());
-  assert.deepEqual(r.link.recover({ key: { id: next.recoveryId, sign: next.sign } }), {
+  const key = { id: next.recoveryId, sign: next.sign, receiving: receivingOf(next) };
+  assert.deepEqual(r.link.recover({ key }), {
     ok: true,
     value: undefined,
   });
   const dial = r.settle(r.link.start(0), 0).find((e) => e.do === "dial");
   assert.ok(dial?.do === "dial");
-  r.settle(r.link.opened(dial.conn, BINDING, 0), 0);
+  r.settle(r.link.opened(dial.conn, BINDING, RELAY_BINDING, 0), 0);
   const entries = s.wire.items.filter((i) => i.kind === 1);
   const told = [
-    { type: "hello", relayNonce: fill(4) },
+    s.wire.hello(fill(4), RELAY_BINDING),
     { type: "log", request: 1, entries },
     { type: "result", request: 1, code: 0 },
   ]
@@ -2642,7 +2769,7 @@ function nameIn(
   content: string,
   n: number,
 ) {
-  return signedBy(
+  return sentBy(
     s.alice.first,
     sealMessage(
       platform,
@@ -2806,42 +2933,39 @@ test("names 2.1: a name is queued only in its own class and only when its conten
 
 test("names 3: a name whose message opens in a later call, when its epoch key arrives, is told then", () => {
   const s = scene();
-  const { epoch, seal } = lateEpoch(s);
+  const { epoch } = lateEpoch(s);
   s.wire.put(4, nameIn(s, s.channel, epoch, 14, encodeName(14, "docs"), 1));
   const r = rig(s);
   assert.deepEqual(namesOf(r.connect()), [], "no key yet");
-  r.drop(1);
-  s.wire.seals = [seal()];
-  assert.deepEqual(namesOf(r.connect(60_000, s.wire.items.length)), [
-    [14, idKey(s.channel), "docs"],
-  ]);
+  assert.deepEqual(namesOf(r.holdRecovery(1)), [[14, idKey(s.channel), "docs"]]);
 });
 
 test("names 3: a first copy the device cannot open still places its later copy", () => {
   const s = scene();
-  const late = lateEpoch(s); // its key never arrives
-  const open = s.epoch();
-  s.wire.put(4, nameIn(s, s.channel, late.epoch, 14, encodeName(14, "docs"), 1)); // the first copy of "docs"
+  // The first copy of "docs", in an epoch whose key never arrives.
+  const open = lateGap(s, (late) =>
+    s.wire.put(4, nameIn(s, s.channel, late, 14, encodeName(14, "docs"), 1)),
+  );
   s.wire.put(4, nameIn(s, s.channel, open, 14, encodeName(14, "web"), 2));
   s.wire.put(4, nameIn(s, s.channel, open, 14, encodeName(14, "docs"), 1)); // the same name sent again, after "web"
   const last = namesOf(rig(s).connect()).at(-1);
   assert.deepEqual(last, [14, idKey(s.channel), "web"]);
 });
 
-test("names 3: a relay put back to before a history seal loses the epoch key, and the name that key opened is told as none", () => {
+test("names 3: a new incarnation whose pass cannot open the epoch loses its key, and the name that key opened is told as none", () => {
   const s = scene();
-  const { epoch, seal } = lateEpoch(s);
+  const { epoch } = lateEpoch(s);
   s.wire.put(4, nameIn(s, s.channel, epoch, 14, encodeName(14, "docs"), 1));
-  s.wire.seals = [seal()];
   const r = rig(s);
+  r.connect();
   assert.deepEqual(
-    namesOf(r.connect()).map((n) => n[2]),
+    namesOf(r.holdRecovery(1)).map((n) => n[2]),
     ["docs"],
-    "shown once the history seal opened it",
+    "shown once the recovery key opened it",
   );
   r.drop(1);
   s.wire.incarnation = fill(8, 16); // a relay started again: a new incarnation, the same items
-  s.wire.seals = []; // its seals put back to before the history seal (SD 5.10)
+  platform.deleteKey(receivingOf(s.alice.recovery)); // the key is no longer there to open with
   assert.deepEqual(
     namesOf(r.connect(60_000)).map((n) => n[2]),
     [null],
@@ -2905,12 +3029,12 @@ test("review P7: a send() write that fails before the first rest's head leaves t
   const dial = started.find((e) => e.do === "dial");
   assert.ok(dial && dial.do === "dial");
   const conn = dial.conn;
-  r.settle(r.link.opened(conn, BINDING, 0), 0);
+  r.settle(r.link.opened(conn, BINDING, RELAY_BINDING, 0), 0);
   // The connection as `rig.connect` runs it, split before the head that ends the read.
   const frames = [s.wire.served(), ...s.wire.read(0)];
   const head = frames.pop();
   assert.ok(head && head.type === "head");
-  r.settle(r.link.received(conn, encodeFrame({ type: "hello", relayNonce: fill(4) }, false), 0), 0);
+  r.settle(r.link.received(conn, encodeFrame(s.wire.hello(fill(4), RELAY_BINDING), false), 0), 0);
   for (const f of frames) r.settle(r.link.received(conn, encodeFrame(f, true), 0), 0);
   r.failOutboxWrites(() => true);
   const sent = r.link.send(talk.id, draftTo(s), 1);
@@ -3089,18 +3213,22 @@ const registration = {
   token: fill(3),
   environment: "production" as const,
   topic: "com.example.phone",
-  key: Uint8Array.of(4, ...fill(9), ...fill(9)),
+  key: fill(9),
 };
+/** As the iPhone's link gives it: the note key a registration's message takes as it is built. */
+const noteKeyed = { noteKey: () => registration.key };
 const registered = () => {
   const s = scene({ space: true });
   const home = s.epoch();
   s.wire.put(4, nameIn(s, s.channel, home, 16, encodeName(16, "Phone", registration), 3));
-  return { s, r: rig(s, {}, s.alice.first) };
+  return { s, r: rig(s, noteKeyed, s.alice.first) };
 };
+/** A stored content's registration, which holds no note key, as it is sent. */
+const readStored = (content: string) => readPush(withNoteKey(content, noteKeyed.noteKey) ?? "");
 /** The name and the registration of the last kind 16 the link queued for the space. */
 const queuedDevice = (s: Scene, r: Rig) => {
   const queued = r.outWrites.flatMap((w) => itemsOf(w, s.channel)).findLast((i) => i.kind === 16);
-  return queued && [readName(16, queued.content), readPush(queued.content)];
+  return queued && [readName(16, queued.content), readStored(queued.content)];
 };
 const keptAs = (name: string) => [{ ok: true, value: name }, registration];
 
@@ -3116,7 +3244,7 @@ test("push 5: a rename made before the relay is reached keeps the registration, 
   rename(r, 16, undefined, "Renamed", 1);
   rename(r, 16, undefined, "Again", 2);
   assert.deepEqual(
-    storedNames(r).map((n) => [n.pushUndecided, readPush(n.content)]),
+    storedNames(r).map((n) => [n.pushUndecided, readStored(n.content)]),
     [[true, undefined]],
     "not decided before the read",
   );
@@ -3138,7 +3266,7 @@ test("push 5: a rename made while the first pass's bodies are still being fetche
 test("push 5: a restart keeps a rename's registration undecided until the reading is loaded", () => {
   const { s, r } = registered();
   rename(r, 16, undefined, "Renamed", 1);
-  const t = rig(s, { outbox: r.outWrites.at(-1) as AppOutbox }, s.alice.first);
+  const t = rig(s, { ...noteKeyed, outbox: r.outWrites.at(-1) as AppOutbox }, s.alice.first);
   drive(s, t, t.connect(), 5);
   assert.deepEqual(queuedDevice(s, t), keptAs("Renamed"));
 });
@@ -3210,7 +3338,7 @@ test("iPhone push 6: a name the relay refused is told as refused until the next 
 });
 
 test("iPhone push 6: a registration set before the first name is read builds over the pending name, and none invents one", () => {
-  const { s, r } = spaceRig({ ownName: "Phone of mine" });
+  const { s, r } = spaceRig({ ...noteKeyed, ownName: "Phone of mine" });
   r.hold(true);
   const fx = r.connect();
   assert.equal(storedNames(r).length, 1, "the first name, held at the first rest");
@@ -3218,7 +3346,7 @@ test("iPhone push 6: a registration set before the first name is read builds ove
   r.hold(false);
   const written = r.answer(true, 6); // the write the store held, then the one with the registration
   assert.deepEqual(
-    r.outWrites.at(-1)?.names?.map((n) => [n.kind, readName(16, n.content), readPush(n.content)]),
+    r.outWrites.at(-1)?.names?.map((n) => [n.kind, readName(16, n.content), readStored(n.content)]),
     [[16, { ok: true, value: "Phone of mine" }, registration]],
   );
   drive(s, r, [...fx, ...set.effects, ...written], 7);
@@ -3235,7 +3363,7 @@ test("iPhone push 6: over a rename that has not decided its registration, the na
   rename(r, 16, undefined, "Renamed", 1);
   const set = setPush(r, otherToken, 2);
   assert.deepEqual(
-    storedNames(r).map((n) => [n.pushUndecided, readName(16, n.content), readPush(n.content)]),
+    storedNames(r).map((n) => [n.pushUndecided, readName(16, n.content), readStored(n.content)]),
     [[undefined, { ok: true, value: "Renamed" }, otherToken]],
   );
   assert.deepEqual(r.link.pushState(), undefined);
@@ -3265,7 +3393,7 @@ test("iPhone push 6: a new registration replaces the pending one unless it is bu
   const last = { ...registration, token: fill(6) };
   setPush(r, last, 2);
   assert.equal(storedNames(r).length, 1);
-  assert.deepEqual(readPush(storedNames(r)[0]?.content ?? ""), last, "none was built");
+  assert.deepEqual(readStored(storedNames(r)[0]?.content ?? ""), last, "none was built");
 
   const fx = r.connect();
   assert.equal(itemsOf(r.outWrites.at(-1), s.channel).length, 1);
@@ -3305,6 +3433,68 @@ test("iPhone push 11.1: the space moves while the reading is on its way, and whi
   assert.equal(reading.link.spaceMoving(), true, "the first reading has not ended");
 });
 
+test("keys 7: a registration is stored without its note key, which its message takes each time it is built", () => {
+  const { s, r } = registered();
+  r.connect();
+  r.drop(5);
+  const set = setPush(r, otherToken); // offline: the entry is stored, no message is made
+  const stored = r.outWrites.at(-1) as AppOutbox;
+  assert.deepEqual(readPush(stored.names?.[0]?.content ?? ""), undefined, "no key in the entry");
+
+  // A restart after a removal of the key: what is built from the stored entry takes the key of then.
+  const now = fill(8);
+  const t = rig(s, { noteKey: () => now, outbox: stored }, s.alice.first);
+  drive(s, t, t.connect(), 20);
+  assert.deepEqual(t.link.pushState()?.registration, { ...otherToken, key: now });
+  const items = t.outWrites.flatMap((w) => itemsOf(w, s.channel)).filter((i) => i.kind === 16);
+  assert.ok(items.some((i) => i.built && bytesEqual(i.name, set.name)));
+  assert.ok(
+    items.every((i) => !i.content.includes(toHex(now))),
+    "a built one keeps no key",
+  );
+});
+
+test("keys 7: a rename of a registration read back stores no note key, in the entry or the item", () => {
+  const { r } = registered();
+  rename(r, 16, undefined, "Renamed", 1); // undecided: the write takes the registration read back
+  r.connect();
+  const stored = r.outWrites.flatMap((w) => [
+    ...(w.names ?? []),
+    ...w.channels.flatMap((c) => c.items),
+  ]);
+  assert.ok(
+    stored.some((n) => n.content.includes(toHex(registration.token))),
+    "registered",
+  );
+  assert.ok(stored.every((n) => !n.content.includes(toHex(registration.key))));
+});
+
+test("keys 7: a registration with no note key to take waits and holds nothing back; it is judged as another and can be taken back", () => {
+  const { s, r } = registered();
+  r.connect();
+  r.drop(5);
+  setPush(r, otherToken);
+  let key: Bytes | undefined;
+  const outbox = r.outWrites.at(-1) as AppOutbox;
+  const t = rig(s, { noteKey: () => key, outbox }, s.alice.first);
+  const fx = t.connect();
+  const profile = t.link.setProfile({ name: "Alice" }, 20);
+  assert.ok(typeof profile === "object", String(profile));
+  drive(s, t, [...fx, ...t.settle(profile.effects, 20)], 21);
+  assert.deepEqual(
+    t.outWrites.at(-1)?.names?.map((n) => n.kind),
+    [16],
+    "the person's name went, the registration waits",
+  );
+  const pending = t.link.pushState()?.pending?.registration;
+  assert.ok(pending, "a registration still");
+  assert.notDeepEqual(pending, otherToken, "equal to none that holds a key");
+  const gone = setPush(t, undefined, 30);
+  drive(s, t, gone.effects, 31);
+  assert.equal(t.link.pushState()?.pending, undefined, "read back");
+  assert.equal(t.link.pushState()?.registration, undefined);
+});
+
 test("iPhone push 6: no registration is set once a write failed", () => {
   const { r } = registered();
   r.connect();
@@ -3313,7 +3503,7 @@ test("iPhone push 6: no registration is set once a write failed", () => {
   assert.equal(r.link.setPush(registration, 11), "not-ready");
 });
 
-test("iPhone push 5.2: the entry is made from the active bots with their signing keys and names, and the conversation channels", () => {
+test("iPhone push 5.2: the entry is made from the active bots with their names, and the conversation channels", () => {
   const { s, r } = registered();
   const talk = addChannel(s, fill(9, 16));
   s.wire.put(4, nameIn(s, talk.id, talk.epoch(), 14, encodeName(14, "general"), 5));
@@ -3321,9 +3511,7 @@ test("iPhone push 5.2: the entry is made from the active bots with their signing
   unnamed.epoch();
   r.connect();
   const state = r.link.pushState();
-  assert.deepEqual(state?.bots, [
-    { id: s.bot.id, signing: s.bot.keys.signing, device: undefined, profile: undefined },
-  ]);
+  assert.deepEqual(state?.bots, [{ id: s.bot.id, device: undefined, profile: undefined }]);
   assert.deepEqual(
     state?.channels.map((c) => [toHex(c.id), c.name]).sort(),
     [
@@ -3332,6 +3520,24 @@ test("iPhone push 5.2: the entry is made from the active bots with their signing
     ].sort(),
     "the person's space is none of them",
   );
+});
+
+test("keys 7: the push state names the generation of the log, which a removal changes and an add does not", () => {
+  const { s, r } = registered();
+  r.connect();
+  const generation = () => toHex(r.link.pushState()?.generation as Uint8Array);
+  const first = generation();
+  assert.equal(first, toHex(s.log[0]?.id as Uint8Array), "the entry that made it");
+  const other = keyed();
+  let n = s.wire.items.length;
+  s.entry(s.alice.add(s.log, other));
+  r.give(s.wire.push(n), 2);
+  assert.equal(generation(), first);
+  n = s.wire.items.length;
+  s.entry(s.alice.remove(s.log, other));
+  r.give(s.wire.push(n), 3);
+  assert.equal(generation(), toHex(s.log.at(-1)?.id as Uint8Array));
+  assert.notEqual(generation(), first);
 });
 
 test("names 4.3: an app with no kind 16 of its own takes the name it knows for itself, once", () => {
@@ -3498,7 +3704,7 @@ const treeOf = (
   });
 /** A kind 17 message of `by` in the space, sealed in `epoch`; its message name is `fill(120 + n)`. */
 function treeIn(s: Scene, epoch: { id: Bytes; key: Bytes }, by: Keyed, content: string, n: number) {
-  return signedBy(
+  return sentBy(
     by,
     sealMessage(
       platform,
@@ -3519,16 +3725,15 @@ function treeIn(s: Scene, epoch: { id: Bytes; key: Bytes }, by: Keyed, content: 
   );
 }
 const idOf = (by: Keyed, n: number) => ({ sender: by.id, name: fill(120 + n, 16) });
-/** alice's first device as the app, a second app of hers, the space, two conversation channels; `late`: an earlier epoch whose key arrives by a history seal. */
-function sectionsRig(options: { late?: boolean } = {}, over: Partial<AppLinkOptions> = {}) {
+/** alice's first device as the app, a second app of hers, the space, two conversation channels. */
+function sectionsRig(over: Partial<AppLinkOptions> = {}) {
   const s = scene({ space: true });
   const other = keyed("app");
   s.entry(s.alice.add(s.log, other));
-  const late = options.late ? lateEpoch(s) : undefined;
   const home = s.epoch();
   const talk = addChannel(s, fill(9, 16));
   const docs = addChannel(s, fill(10, 16));
-  return { s, other, late, home, talk, docs, r: rig(s, over, s.alice.first) };
+  return { s, other, home, talk, docs, r: rig(s, over, s.alice.first) };
 }
 const queuedBy = (r: Rig, act: Act, now = 10) => {
   const a = r.link.arrange(act, now);
@@ -3595,32 +3800,29 @@ test("sections 3.1: arrange waits for the first rest of the connection; a push k
   r.give([{ type: "refused", reason: 3 }], 42);
   assert.equal(ok(), false, "refused");
   for (const [label, frame] of [
-    ["put-back", { type: "refused", reason: 6 }],
-    ["fault", s.wire.head(s.wire.items.length, fill(1))],
+    ["put-back", () => ({ type: "refused", reason: 6 }) as const],
+    ["fault", (of: Scene) => of.wire.head(of.wire.items.length, fill(1))],
   ] as const) {
     const t = sectionsRig();
     t.r.connect();
     assert.equal(typeof t.r.link.arrange(NEW("Work"), 12), "object", label);
-    t.r.give([frame], 13);
+    t.r.give([frame(t.s)], 13);
     assert.equal(t.r.link.arrange(NEW("Work"), 14), "not-ready", `after ${label}`);
   }
 });
 
 test("sections 3.1: no act while the first copy of a kind 17 of the space waits for its key, whenever it was placed; other kinds, spares and later copies do not wait", () => {
-  const { s, r, late, home, other } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, other } = sectionsRig();
   const act = () => r.link.arrange(NEW("Work"), 12);
   // Placed before the tree that can be read, and unopened: a second tree (built over none, here) is not enough.
-  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Old", []]]), 1));
-  s.wire.put(4, treeIn(s, home, other, treeOf(null, [[SECTION(2), "New", []]]), 2));
-  s.wire.put(4, nameIn(s, s.channel, late.epoch, 15, personContent("Hidden"), 3)); // another kind, unopened: it does not count
+  const next = lateGap(s, (late) => {
+    s.wire.put(4, treeIn(s, late, other, treeOf(null, [[SECTION(1), "Old", []]]), 1));
+    s.wire.put(4, nameIn(s, s.channel, late, 15, personContent("Hidden"), 3)); // another kind, unopened: it does not count
+  });
+  s.wire.put(4, treeIn(s, next, other, treeOf(null, [[SECTION(2), "New", []]]), 2));
   r.connect();
   assert.equal(act(), "not-ready", "behind");
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
-  r.drop(13);
-  r.connect(60_000);
+  r.holdRecovery(13);
   assert.equal(typeof act(), "object", "the key came: current");
 });
 
@@ -4018,23 +4220,17 @@ test("askBeside: a false read by a pass that has not reached rest does not count
 
 for (const late_ of [true, false])
   test(`askBeside: a false does not count while a tree waits for its key; the one that opens, ${late_ ? "true" : "false"}, decides`, () => {
-    const { s, r, late, home, other } = sectionsRig({ late: true });
-    assert.ok(late);
+    const { s, r, home, other } = sectionsRig();
     s.wire.put(4, besideTree(s, home, other, false));
-    s.wire.put(4, besideTree(s, late.epoch, other, late_, 2));
+    lateGap(s, (late) => s.wire.put(4, besideTree(s, late, other, late_, 2)));
     r.connect();
     assert.equal(r.link.askBeside, true, "the newer tree is not read");
-    const held = s.epochs[0];
-    assert.ok(held);
-    s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
-    r.drop(13);
-    r.connect(60_000);
+    r.holdRecovery(13);
     assert.equal(r.link.askBeside, late_, "the newer tree, read");
   });
 
 test("askBeside: a false read at rest is kept through a drop, and no longer counts once a tree that waits for its key arrives", () => {
-  const { s, r, late, home, other, talk } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, home, other, talk } = sectionsRig();
   s.wire.put(4, besideTree(s, home, other, false));
   r.connect();
   assert.equal(r.link.askBeside, false);
@@ -4042,17 +4238,20 @@ test("askBeside: a false read at rest is kept through a drop, and no longer coun
   assert.equal(queues(r, s, talk.id, 14), true, "control: queued offline");
   assert.equal(r.link.askBeside, false, "a drop keeps it");
   r.connect(60_000);
-  pushTree(s, r, besideTree(s, late.epoch, other, true, 2), 60_010);
+  const from = s.wire.items.length;
+  lateGap(s, (late) => s.wire.put(4, besideTree(s, late, other, true, 2)));
+  r.give(s.wire.push(from), 60_010);
   assert.equal(r.link.askBeside, true);
 });
 
 test("askBeside: a newer tree that waits for its key makes the device ask, over its own pending change too", () => {
-  const { s, r, late, other } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, other } = sectionsRig();
   r.connect();
   queuedBy(r, ASK(false), 11);
   assert.equal(r.link.askBeside, false, "control: chosen here");
-  pushTree(s, r, besideTree(s, late.epoch, other, true), 12);
+  const from = s.wire.items.length;
+  lateGap(s, (late) => s.wire.put(4, besideTree(s, late, other, true)));
+  r.give(s.wire.push(from), 12);
   assert.equal(r.link.askBeside, true);
 });
 
@@ -4445,9 +4644,10 @@ test("nested sections 2: the effect tells each section's parent, null for top le
 });
 
 test("sections 4.1: behind tells a first copy of a kind 17 that waits for its key, and current turns back on when it opens", () => {
-  const { s, r, late, other } = sectionsRig({ late: true });
-  assert.ok(late);
-  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Old", []]]), 1));
+  const { s, r, other } = sectionsRig();
+  lateGap(s, (late) =>
+    s.wire.put(4, treeIn(s, late, other, treeOf(null, [[SECTION(1), "Old", []]]), 1)),
+  );
   const fx = r.connect();
   assert.deepEqual(
     arrangementsOf(fx).map(({ do: _, ...e }) => e),
@@ -4462,11 +4662,8 @@ test("sections 4.1: behind tells a first copy of a kind 17 that waits for its ke
       },
     ],
   );
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
   r.drop(13);
-  const again = r.connect(60_000);
+  const again = [...r.holdRecovery(13), ...r.connect(60_000)];
   const { do: _, ...last } = lastArrangement(again) as Extract<AppEffect, { do: "arrangement" }>;
   assert.deepEqual(last, {
     sections: [{ id: SECTION(1), name: "Old", channels: [], parent: null }],
@@ -4530,15 +4727,19 @@ test("sections 3.2: an own tree that stands, with another device's built over it
 });
 
 test("sections 3.2: an own tree that took no part is not counted, nor the entry over it dropped, while a first copy placed before it waits for its key (behind stays); both happen once the key arrives", () => {
-  const { s, r, late, home, other } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, other } = sectionsRig();
   r.connect();
   const mine = queuedBy(r, NEW("Mine"), 11);
   const over = queuedBy(r, NEW("Over"), 11); // built over it
-  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Hidden", []]]), 1));
-  s.wire.put(4, treeIn(s, home, other, treeOf(null, [[SECTION(2), "Theirs", []]]), 2));
-  r.give(s.wire.push(s.wire.items.length - 2), 12);
-  const placed = place(s, r, [...mine.effects, ...over.effects], 13); // E1 lands; E2's item is in flight, not placed
+  const again = overtaken(
+    s,
+    r,
+    mine.effects,
+    12,
+    (late) => s.wire.put(4, treeIn(s, late, other, treeOf(null, [[SECTION(1), "Hidden", []]]), 1)),
+    (next) => s.wire.put(4, treeIn(s, next, other, treeOf(null, [[SECTION(2), "Theirs", []]]), 2)),
+  );
+  const placed = place(s, r, again, 13); // E1 lands; E2's item is in flight, not placed
   assert.ok(
     placed.every((e) => e.do !== "arrangement" || !e.notApplied),
     "not judged",
@@ -4548,11 +4749,8 @@ test("sections 3.2: an own tree that took no part is not counted, nor the entry 
     [over.name],
     "nothing is dropped while the verdict can still change",
   );
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
   r.drop(20);
-  const after = r.connect(60_000);
+  const after = [...r.holdRecovery(20), ...r.connect(60_000)];
   assert.deepEqual(
     [lastArrangement(after)?.behind, lastArrangement(after)?.notApplied],
     [false, true],
@@ -4656,14 +4854,13 @@ test("sections 4.1: a relay recreated with the same tree tells nothing new about
 });
 
 test("sections 4.1: after a rewind the tree is told as none at the rest when the new pass cannot open it, and not before", () => {
-  const { s, r, late, other } = sectionsRig({ late: true });
-  assert.ok(late);
-  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Old", []]]), 1));
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
+  const { s, r, other } = sectionsRig();
+  lateGap(s, (late) =>
+    s.wire.put(4, treeIn(s, late, other, treeOf(null, [[SECTION(1), "Old", []]]), 1)),
+  );
+  assert.ok(r.link.holdRecovery(recoveryOf(s), 0).ok);
   assert.deepEqual(names17(r.connect()), [["Old", 0]]);
-  s.wire.seals = []; // the new incarnation lacks the seal: the key is gone
+  platform.deleteKey(receivingOf(s.alice.recovery)); // no longer there to open with: the key is gone
   s.wire.incarnation = fill(9, 16);
   const none = r.give([s.wire.served(), ...s.wire.read(0)], 30);
   assert.deepEqual(
@@ -4677,8 +4874,7 @@ test("sections 4.1: after a rewind the tree is told as none at the rest when the
 });
 
 test("sections 3.2: the walk is judged at rest alone: a push fed frame by frame and in one chunk gives the same drop and the same line", () => {
-  const { s, r, late, home, other } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, home, other } = sectionsRig();
   r.connect();
   queuedBy(r, NEW("A"), 11);
   const stored = r.outWrites.at(-1) as AppOutbox;
@@ -4700,7 +4896,9 @@ test("sections 3.2: the walk is judged at rest alone: a push fed frame by frame 
   inOne.connect();
   const from = s.wire.items.length;
   s.wire.put(4, treeIn(s, home, s.alice.first, treeOf(null, [[SECTION(2), "Mine", []]]), 2));
-  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(4), "Hidden", []]]), 3));
+  lateGap(s, (late) =>
+    s.wire.put(4, treeIn(s, late, other, treeOf(null, [[SECTION(4), "Hidden", []]]), 3)),
+  );
   const frames = s.wire.push(from);
   const [a, b] = [byFrame.give(frames, 20), inOne.chunk(frames, 20)];
   for (const [t, fx] of [
@@ -4716,8 +4914,7 @@ test("sections 3.2: the walk is judged at rest alone: a push fed frame by frame 
 });
 
 test("sections 3.2: an own tree whose first copy waits for its key is not judged; once it opens and took no part, the line rises", () => {
-  const { s, r, late, home, other } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, home, other } = sectionsRig();
   r.connect();
   queuedBy(r, NEW("A"), 11);
   const stored = r.outWrites.at(-1) as AppOutbox;
@@ -4725,7 +4922,9 @@ test("sections 3.2: an own tree whose first copy waits for its key is not judged
   assert.ok(template);
   s.wire.put(4, treeIn(s, home, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1));
   // The pending entry's message is placed in the epoch whose key has not come: read back, not opened.
-  s.wire.put(4, treeIn(s, late.epoch, s.alice.first, treeOf(null, [[SECTION(2), "Mine", []]]), 2));
+  lateGap(s, (late) =>
+    s.wire.put(4, treeIn(s, late, s.alice.first, treeOf(null, [[SECTION(2), "Mine", []]]), 2)),
+  );
   const t = rig(
     s,
     { outbox: { ...stored, names: [{ ...template, name: fill(122, 16) }], channels: [] } },
@@ -4733,11 +4932,8 @@ test("sections 3.2: an own tree whose first copy waits for its key is not judged
   );
   const first = t.connect();
   assert.ok(first.every((e) => e.do !== "arrangement" || !e.notApplied));
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
   t.drop(30);
-  const after = t.connect(60_000);
+  const after = [...t.holdRecovery(30), ...t.connect(60_000)];
   assert.equal(lastArrangement(after)?.notApplied, true, "the verdict comes with the key");
 });
 
@@ -4748,7 +4944,7 @@ const withFiles = (
   counter: number,
   files: { blob: Bytes; key: Bytes; size: number }[],
 ) =>
-  signedBy(
+  sentBy(
     s.alice.first,
     sealMessage(
       platform,
@@ -4900,7 +5096,7 @@ function talk(s: Scene, epoch: { id: Bytes; key: Bytes }, channel = s.channel) {
   return (by: Keyed, n: number, over: Partial<MessageHeader> = {}, content = "{}") =>
     s.wire.put(
       4,
-      signedBy(
+      sentBy(
         by,
         sealMessage(
           platform,
@@ -5887,7 +6083,7 @@ function personIn(
   content: string,
   n: number,
 ) {
-  return signedBy(
+  return sentBy(
     by,
     sealMessage(
       platform,
@@ -5997,14 +6193,15 @@ test("person profile 3.1: a Save waits for the first rest of the connection; a p
 });
 
 test("person profile 3.1: no Save while the first copy of a kind 15 of the space waits for its key, whenever it was placed; other kinds and later copies do not wait", () => {
-  const { s, r, late, home, other } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, other } = sectionsRig();
   const save = () => r.link.setProfile({ name: "Ada" }, 12);
   // Placed before the profile that can be read, and unopened: a second profile (built over none, here) is not enough.
-  s.wire.put(4, personIn(s, late.epoch, other, personContent("Old"), 1));
-  s.wire.put(4, personIn(s, home, other, personContent("New"), 2));
-  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Hidden", []]]), 3)); // another kind, unopened: it does not count
-  s.wire.put(4, nameIn(s, s.channel, late.epoch, 16, encodeName(16, "Mac"), 4)); // so is this
+  const next = lateGap(s, (late) => {
+    s.wire.put(4, personIn(s, late, other, personContent("Old"), 1));
+    s.wire.put(4, treeIn(s, late, other, treeOf(null, [[SECTION(1), "Hidden", []]]), 3)); // another kind, unopened: it does not count
+    s.wire.put(4, nameIn(s, s.channel, late, 16, encodeName(16, "Mac"), 4)); // so is this
+  });
+  s.wire.put(4, personIn(s, next, other, personContent("New"), 2));
   const fx = r.connect();
   assert.equal(save(), "not-ready", "behind");
   assert.deepEqual(lastWrite(fx), {
@@ -6014,11 +6211,8 @@ test("person profile 3.1: no Save while the first copy of a kind 15 of the space
     pending: null,
     notApplied: false,
   });
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
   r.drop(13);
-  const again = r.connect(60_000);
+  const again = [...r.holdRecovery(13), ...r.connect(60_000)];
   assert.deepEqual(lastWrite(again), {
     current: true,
     behind: false,
@@ -6097,7 +6291,7 @@ test("person profile 4.1: the profile-write effect tells current, behind, base, 
 });
 
 test("person profile 4.1: a stored entry is told once after a load, a setup name only while no profile stands, and base counts a pending setup name", () => {
-  const { s, r, home, other } = sectionsRig({}, { typedName: "Ada", ownName: "Mac one" });
+  const { s, r, home, other } = sectionsRig({ typedName: "Ada", ownName: "Mac one" });
   r.hold(true);
   r.connect();
   r.hold(false);
@@ -6178,7 +6372,7 @@ test("person profile 3: a Save while the setup name is pending replaces it and k
 });
 
 test("person profile 3: a Save over a pending setup name, after a rename was read, is built over the rename and stands", () => {
-  const { s, r, home, other } = sectionsRig({}, { typedName: "Ada" });
+  const { s, r, home, other } = sectionsRig({ typedName: "Ada" });
   r.hold(true);
   r.connect();
   r.hold(false);
@@ -6243,15 +6437,19 @@ test("person profile 3.2: a Save of an earlier run that took no part raises no l
 });
 
 test("person profile 3.2: a Save that took no part is not counted, nor the entry over it dropped, while a first copy placed before it waits for its key; both happen once the key arrives", () => {
-  const { s, r, late, home, other } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, other } = sectionsRig();
   r.connect();
   const mine = savedBy(r, { name: "Mine" }, 11);
   const over = savedBy(r, { name: "Over" }, 11); // built over it
-  s.wire.put(4, personIn(s, late.epoch, other, personContent("Hidden"), 1));
-  s.wire.put(4, personIn(s, home, other, personContent("Theirs"), 2));
-  r.give(s.wire.push(s.wire.items.length - 2), 12);
-  const placed = place(s, r, [...mine.effects, ...over.effects], 13); // E1 lands; E2's item is in flight, not placed
+  const again = overtaken(
+    s,
+    r,
+    mine.effects,
+    12,
+    (late) => s.wire.put(4, personIn(s, late, other, personContent("Hidden"), 1)),
+    (next) => s.wire.put(4, personIn(s, next, other, personContent("Theirs"), 2)),
+  );
+  const placed = place(s, r, again, 13); // E1 lands; E2's item is in flight, not placed
   assert.ok(
     writesOf(placed).every((e) => !e.notApplied),
     "not judged",
@@ -6261,11 +6459,8 @@ test("person profile 3.2: a Save that took no part is not counted, nor the entry
     [over.name],
     "nothing is dropped while the verdict can still change",
   );
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
   r.drop(20);
-  const after = r.connect(60_000);
+  const after = [...r.holdRecovery(20), ...r.connect(60_000)];
   assert.deepEqual(
     [lastWrite(after)?.behind, lastWrite(after)?.notApplied],
     [false, true],
@@ -6388,14 +6583,13 @@ test("person profile 3.2: a Save refused by the relay stays pending, nothing mor
 });
 
 test("person profile 4.1: after a new incarnation whose sequence holds no profile, the app tells no name and no picture at the next rest, and not before", () => {
-  const { s, r, late, other } = sectionsRig({ late: true });
-  assert.ok(late);
-  s.wire.put(4, personIn(s, late.epoch, other, personContent("Theirs", null, PNG64), 1));
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
+  const { s, r, other } = sectionsRig();
+  lateGap(s, (late) =>
+    s.wire.put(4, personIn(s, late, other, personContent("Theirs", null, PNG64), 1)),
+  );
+  assert.ok(r.link.holdRecovery(recoveryOf(s), 0).ok);
   assert.deepEqual(personShown(r.connect()), ["Theirs", PNG64]);
-  s.wire.seals = []; // the new incarnation lacks the seal: the key is gone
+  platform.deleteKey(receivingOf(s.alice.recovery)); // no longer there to open with: the key is gone
   s.wire.incarnation = fill(9, 16);
   const none = r.give([s.wire.served(), ...s.wire.read(0)], 30);
   assert.deepEqual(
@@ -6440,7 +6634,7 @@ test("person profile 4.1: a picture change is told with the name, and the same p
 test("person profile 3.2: a later copy of a message with another body never shows", () => {
   const { s, r, home, other } = sectionsRig();
   s.wire.put(4, personIn(s, home, other, personContent("Early"), 1));
-  const copy = signedBy(
+  const copy = sentBy(
     other,
     sealMessage(
       platform,
@@ -6464,7 +6658,7 @@ test("person profile 3.2: a later copy of a message with another body never show
 });
 
 test("names 4.2, person profile 3.2: a setup name that lands after a rename takes no part, and is stored as a profile over no base", () => {
-  const { s, r, home, other } = sectionsRig({}, { typedName: "Ada" });
+  const { s, r, home, other } = sectionsRig({ typedName: "Ada" });
   r.hold(true);
   r.connect();
   const [setup] = pendingProfiles(r);
@@ -6481,7 +6675,7 @@ test("names 4.2, person profile 3.2: a setup name that lands after a rename take
   const t = rig(s, {}, s.alice.first);
   s.wire.put(4, personIn(s, home, other, personContent("Renamed"), 1));
   assert.equal(personShown(t.connect())?.[0], "Renamed");
-  const late = signedBy(
+  const late = sentBy(
     s.alice.first,
     sealMessage(
       platform,
@@ -6578,19 +6772,17 @@ test("paged-history design 4.8: a rewind's pass that reads an older usage before
 
 test("design 4.2: after a rewind whose pass can no longer open a shown profile or usage, each is told as none at the rest", () => {
   const s = scene({ space: true });
-  const late = lateEpoch(s);
-  const held = s.epochs.at(-1);
-  assert.ok(held);
-  s.epoch();
-  s.wire.put(4, botItem(s, s.channel, late.epoch, KIND_USAGE, usageAt(10), 1));
-  const profile = encodeProfile({ name: "mini" });
-  s.wire.put(4, botItem(s, s.channel, late.epoch, KIND_PROFILE, profile, 2));
-  s.wire.seals = [historySeal(held, s.bot, s.alice.first, late.epoch.key)];
+  lateGap(s, (late) => {
+    s.wire.put(4, botItem(s, s.channel, late, KIND_USAGE, usageAt(10), 1));
+    const profile = encodeProfile({ name: "mini" });
+    s.wire.put(4, botItem(s, s.channel, late, KIND_PROFILE, profile, 2));
+  });
   const r = rig(s, {}, s.alice.first);
+  assert.ok(r.link.holdRecovery(recoveryOf(s), 0).ok);
   const told = r.connect();
   assert.deepEqual(usages(told), [10]);
   assert.equal(told.filter((e) => e.do === "profile").length, 1);
-  s.wire.seals = []; // the new incarnation lacks the seal: the key is gone
+  platform.deleteKey(receivingOf(s.alice.recovery)); // no longer there to open with: the key is gone
   s.wire.incarnation = fill(9, 16);
   const after = r.give([s.wire.served(), ...s.wire.read(0)], 30);
   assert.deepEqual(usages(after), [null]);
@@ -6707,23 +6899,7 @@ test("ORDER storing: a rest's write that fails is not asked again before the nex
   assert.equal(asked, 1);
 });
 
-test("ORDER tried: a seal given before a rewind is given again at loaded, not at the light rest", () => {
-  const s = scene();
-  const epoch = s.epoch();
-  s.entry(s.alice.add(s.log, keyed()));
-  s.wire.put(4, prompt(s, epoch));
-  const r = rig(s);
-  assert.equal(only(r.connect(), "give-seal").length, 1);
-  r.drop(10);
-  s.wire.incarnation = fill(8, 16);
-  r.answering(false);
-  const light = r.connect(2000);
-  assert.equal(r.link.loaded, false, "control: the start set is owed");
-  assert.equal(only(light, "give-seal").length, 0, "not before loaded");
-  assert.equal(only(r.serve(light, 2001), "give-seal").length, 1, "at loaded");
-});
-
-test("ORDER clocks: an epoch's age is counted from its first read, across a rewind", () => {
+test("ORDER age: no age ends an epoch, across a rewind", () => {
   const s = scene();
   s.epoch();
   const r = rig(s);
@@ -6732,7 +6908,7 @@ test("ORDER clocks: an epoch's age is counted from its first read, across a rewi
   s.wire.incarnation = fill(8, 16);
   assert.equal(epochSubmits(r.connect(20 * DAY)).length, 0);
   r.drop(20 * DAY + 1);
-  assert.equal(epochSubmits(r.connect(31 * DAY)).length, 1);
+  assert.equal(epochSubmits(r.connect(400 * DAY)).length, 0);
 });
 
 test("ORDER spaceAsked: a space answered 2 is made again under another incarnation that lacks it", () => {
@@ -6765,21 +6941,20 @@ test("ORDER swept: a sweep the relay refused is not asked again after a rewind",
 });
 
 test("ORDER judged: an own tree read back before a rewind is judged after it", () => {
-  const { s, r, late, other } = sectionsRig({ late: true });
-  assert.ok(late);
+  const { s, r, other } = sectionsRig();
   r.connect();
   const mine = queuedBy(r, NEW("Mine"), 11);
-  pushTree(s, r, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1), 12); // waits for its key, before ours
-  const placed = drive(s, r, mine.effects, 13);
+  const again = overtaken(s, r, mine.effects, 12, (late) =>
+    s.wire.put(4, treeIn(s, late, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1)),
+  ); // waits for its key, before ours
+  const placed = drive(s, r, again, 13);
   assert.equal(
     lastArrangement(placed)?.notApplied ?? false,
     false,
     "control: not judged while one waits",
   );
   r.drop(20);
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, s.alice.first, late.epoch.key)];
+  assert.ok(r.link.holdRecovery(recoveryOf(s), 21).ok);
   s.wire.incarnation = fill(8, 16);
   assert.equal(lastArrangement(r.connect(60_000))?.notApplied, true);
 });
@@ -6815,7 +6990,6 @@ test("ORDER sweep: at one rest the entries a verdict drops leave before a sweep 
   const s = scene({ space: true });
   const other = keyed("app");
   s.entry(s.alice.add(s.log, other));
-  const late = lateEpoch(s);
   s.epoch();
   const talked = addChannel(s, fill(9, 16));
   const app = s.alice.first;
@@ -6837,21 +7011,33 @@ test("ORDER sweep: at one rest the entries a verdict drops leave before a sweep 
   );
   r.connect();
   const mine = queuedBy(r, NEW("Mine"), 11);
-  const [sent] = only(mine.effects, "submit");
-  assert.ok(sent, "control: the first act is signed and sent");
   queuedBy(r, NEW("Again"), 12);
   // Another device's tree, before ours, waits for its key: ours is read back and not judged.
+  let after = say;
+  const [sent] = only(
+    overtaken(
+      s,
+      r,
+      mine.effects,
+      13,
+      (late) =>
+        s.wire.put(4, treeIn(s, late, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1)),
+      // The channel's epoch of the new generation.
+      () => {
+        after = talk(s, talked.epoch(), talked.id);
+      },
+    ),
+    "submit",
+  );
+  assert.ok(sent, "control: the first act is signed and sent");
   let from = s.wire.items.length;
-  s.wire.put(4, treeIn(s, late.epoch, other, treeOf(null, [[SECTION(1), "Theirs", []]]), 1));
   s.wire.put(4, { signed: sent.signed, sig: sent.sig });
   r.chunk(s.wire.push(from), 20);
   assert.equal(pendingTrees(r).length, 1, "control: the second still stands");
   r.drop(21);
-  const held = s.epochs[0];
-  assert.ok(held);
-  s.wire.seals = [historySeal(held, other, app, late.epoch.key)];
+  assert.ok(r.link.holdRecovery(recoveryOf(s), 22).ok);
   from = s.wire.items.length;
-  say(app, 24, { re: { device: s.bot.id, name: gone } });
+  after(app, 24, { re: { device: s.bot.id, name: gone } });
   putDeletion(s, 60, [refOf(app, 23)], { channel: talked.id });
   const fx = r.connectInOne(60_000, from);
   assert.equal(pendingTrees(r).length, 0, "control: the second is dropped");

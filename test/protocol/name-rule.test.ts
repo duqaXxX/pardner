@@ -1,7 +1,14 @@
 /** The text rules every codec reads by: which code points are hidden, and what reads as a name's text or a folder's. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { folderText, hidden, hiddenInName, text } from "../../src/protocol/name-rule.ts";
+import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import {
+  checkPairingName,
+  folderText,
+  hidden,
+  hiddenInName,
+  text,
+} from "../../src/protocol/name-rule.ts";
 
 test("a code point hidden everywhere is hidden in a name; one that renders as nothing is hidden in a name alone", () => {
   for (const code of [0x00, 0x1f, 0x7f, 0x9f, 0x2028, 0x2029, 0xd800, 0xdfff]) {
@@ -41,6 +48,14 @@ test("a text reads when it holds so many code points and none hidden in a name",
   assert.equal(text("a\u200bb", 1, 8), false, "a zero width space is hidden in a name");
   assert.equal(text("a\uD800", 1, 8), false, "a lone surrogate");
   for (const other of [undefined, null, 1, ["a"]]) assert.equal(text(other, 0, 8), false);
+});
+
+test("a name a device carries is 1 to 64 bytes, with no hidden character and no space at an end", () => {
+  const platform = createNodePlatform();
+  for (const name of ["Studio Mac", "a".repeat(64)])
+    assert.equal(checkPairingName(platform, name), true, name);
+  for (const name of ["", "a".repeat(65), " Mac", "Mac ", "   ", "Mac\u200b", "Mac\ud800"])
+    assert.equal(checkPairingName(platform, name), false, JSON.stringify(name));
 });
 
 test("a folder's text is 1 to 1,024 code points with none hidden everywhere", () => {

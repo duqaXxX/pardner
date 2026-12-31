@@ -6,9 +6,18 @@
  * secret: the keys are in the Secure Enclave, the recovery secret and the enrolment secret are never
  * stored. A device or a bot is named by its id in hex.
  */
-import { isBytes, toHex } from "../../src/protocol/bytes.ts";
+import {
+  isBytes,
+  isSignature,
+  MLDSA_SIGNATURE,
+  RECEIVING_KEY,
+  SIGNING_KEY,
+  toHex,
+} from "../../src/protocol/bytes.ts";
 import type { SignedEntry } from "../../src/protocol/device-builders.ts";
+import type { EntryRecord } from "../../src/protocol/entry-knock.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { isEntryCode } from "../../src/protocol/symbols.ts";
 import { isRecord } from "../../src/values.ts";
 import type { PendingCard } from "../host-interface.ts";
 import { defined } from "../same-value.ts";
@@ -50,7 +59,7 @@ export type PairingStage = (typeof STAGES)[number];
 export interface PairingRelay {
   host: string;
   port: number;
-  /** The relay's pinned key: a P-256 point, 65 bytes. */
+  /** The id of the relay's key, 32 bytes: the hash of its public key (keys design 6). */
   key: Bytes;
 }
 
@@ -94,6 +103,12 @@ export interface BotNote {
   description?: string;
 }
 
+/** An entry under way: what its knock keeps beside the pairing's relay and person, and never the text's secret. */
+export type PairingEntry = Pick<
+  EntryRecord,
+  "token" | "box" | "code" | "pasted" | "shown" | "asking"
+>;
+
 export interface PairingState {
   stage: PairingStage;
   /** With stage `keys-made` alone. */
@@ -103,9 +118,11 @@ export interface PairingState {
   person?: Bytes;
   /** Entry 0 and its signature, while enrolling. */
   genesis?: SignedEntry;
-  /** The proof of possession, while joining or recovering. */
+  /** The proof of possession, while recovering. */
   proof?: Bytes;
-  /** The name typed at setup or at a join; it stays once paired. */
+  /** While joining by a text, in place of the proof, which its box holds. */
+  entry?: PairingEntry;
+  /** The person's name typed at setup, or this device's own taken at an entry; it stays once paired. */
   name?: string;
   /** This app's own device id, stored when a pairing completes. */
   device?: Bytes;
@@ -115,7 +132,7 @@ export interface PairingState {
   log?: PairingLog;
   /** A device entry made and not yet read back: at most one. */
   pending?: SignedEntry;
-  /** Device id to the name a pairing string gave it. */
+  /** Device id to the name its box gave when this Mac added it. */
   labels: Record<string, string>;
   /** Device id to the time (seconds since 1970) this Mac first read its add. */
   seen: Record<string, number>;
@@ -135,6 +152,7 @@ const FIELDS = [
   "person",
   "genesis",
   "proof",
+  "entry",
   "name",
   "device",
   "earlier",
@@ -230,7 +248,25 @@ function readEntry(value: unknown, what: string): SignedEntry {
   const e = object(value, what, ["signed", "sig", "id"]);
   const signed = bytesOfHex(e.signed);
   if (!signed || signed.length === 0) return refuse(`a malformed ${what}`);
-  return { signed, sig: sized(e.sig, 64, what), id: sized(e.id, 32, what) };
+  const sig = bytesOfHex(e.sig);
+  if (!isSignature(sig)) return refuse(`a malformed ${what}`);
+  return { signed, sig, id: sized(e.id, 32, what) };
+}
+
+function readKnock(value: unknown): PairingEntry {
+  const e = object(value, "entry", ["token", "box", "code", "pasted", "shown", "asking"]);
+  const flag = (field: unknown) =>
+    typeof field === "boolean" ? field : refuse("a malformed entry");
+  const code = bytesOfHex(e.code);
+  if (!code || !isEntryCode(code)) return refuse("a malformed entry code");
+  return {
+    token: sized(e.token, 32, "entry token"),
+    box: bytesOfHex(e.box) ?? refuse("a malformed entry box"),
+    code,
+    pasted: flag(e.pasted),
+    shown: flag(e.shown),
+    asking: flag(e.asking),
+  };
 }
 
 function readRelay(value: unknown): PairingRelay {
@@ -239,7 +275,7 @@ function readRelay(value: unknown): PairingRelay {
   if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535) {
     return refuse("a malformed relay");
   }
-  return { host: text(r.host, "relay"), port, key: sized(r.key, 65, "relay key") };
+  return { host: text(r.host, "relay"), port, key: sized(r.key, 32, "relay key") };
 }
 
 function readRemoval(value: unknown): PairingRemoval {
@@ -280,8 +316,8 @@ function readRecovery(value: unknown): PairingRecovery {
   if (m.replacement !== undefined) {
     const n = object(m.replacement, "reset", ["signing", "receiving"]);
     reset.replacement = {
-      signing: sized(n.signing, 65, "new recovery key"),
-      receiving: sized(n.receiving, 65, "new recovery key"),
+      signing: sized(n.signing, SIGNING_KEY, "new recovery key"),
+      receiving: sized(n.receiving, RECEIVING_KEY, "new recovery key"),
     };
   }
   return { made, reset };
@@ -300,6 +336,7 @@ function fits(s: PairingState): boolean {
   if (s.device !== undefined && s.stage !== "paired") return false;
   if (s.earlier !== undefined && !recovering && s.stage !== "paired") return false;
   if (s.log !== undefined && !recovering && s.stage !== "paired") return false;
+  if (s.entry !== undefined && s.stage !== "joining") return false;
   switch (s.stage) {
     case "keys-made":
       if (s.intent === "recover") {
@@ -322,7 +359,7 @@ function fits(s: PairingState): boolean {
         early
       );
     case "joining":
-      return !made && person && !genesis && proof && name && early;
+      return !made && person && !genesis && !proof && s.entry !== undefined && name && early;
     case "paired":
       return !made && person && !genesis && !proof; // a name typed at a join may stay
   }
@@ -361,7 +398,8 @@ export function decodePairing(crypto: StoreHost["crypto"], data: Bytes): Pairing
   if (intent !== undefined) state.intent = intent;
   if (o.person !== undefined) state.person = sized(o.person, 32, "person");
   if (o.genesis !== undefined) state.genesis = readEntry(o.genesis, "genesis");
-  if (o.proof !== undefined) state.proof = sized(o.proof, 64, "proof");
+  if (o.proof !== undefined) state.proof = sized(o.proof, MLDSA_SIGNATURE, "proof");
+  if (o.entry !== undefined) state.entry = readKnock(o.entry);
   if (o.name !== undefined) state.name = text(o.name, "name");
   if (o.device !== undefined) state.device = sized(o.device, 32, "device id");
   if (o.earlier !== undefined) state.earlier = sized(o.earlier, 32, "earlier device id");

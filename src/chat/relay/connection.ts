@@ -2,14 +2,13 @@
  * The bot's connection to the relay (design 3.5): the driver of `Link` (`src/protocol/link.ts`), which
  * holds the policy: the hello, the exporter binding (crypto.md 10), `prove active`, the reading of 3.4,
  * the back-off, the refusals, the give-back on a connection of its own, and the request `submit` sends.
- * This file holds what only Node can do: TLS 1.3 with the relay's key pinned from the pairing (the dial of
+ * This file holds what only Node can do: TLS 1.3 to the relay, which proves its key in its `hello` (the dial of
  * `src/relay-link/tls.ts`, which the app's link makes too), one timer, the store, the log. Socket events, the timer and `submit` go through one queue, taken one at a time,
  * so no frame is handled while a store write is in flight. Shares no code with the scripted device's link.
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { TLSSocket } from "node:tls";
 import { keptOf, StoreWrites } from "../../protocol/app-store.ts";
-import type { HistorySeal } from "../../protocol/epochs.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import type { SubmitKind } from "../../protocol/kinds.ts";
 import { type Effect, Link, type Persist, type Ring } from "../../protocol/link.ts";
@@ -50,10 +49,12 @@ export interface ConnectionOptions {
   pairing: Pairing;
   /** Holds the bot's keys under the names of `pairing.ts`. */
   platform: Platform;
-  store: Store;
+  store: Pick<Store, "saved" | "lists" | "change">;
   log: (line: string) => void;
   /** Told of each incarnation, message, rest, put-back and fault, after the store holds what it changed. */
   on: (out: Out) => void;
+  /** Told of the reason of a `refused`, which `on` does not hear of. */
+  refused?: (reason: number) => void;
   clock?: Clock;
 }
 
@@ -89,12 +90,12 @@ export class Connection {
         platform,
         relay: pairing.relay,
         person: pairing.person,
-        self: deviceId(platform, pairing.device.signing, pairing.device.receiving),
+        self: deviceId(platform, pairing.device),
         receiving: RECEIVE,
       },
       keys: pairing.device,
       sign: SIGN,
-      kept: keptOf(platform, pairing.relay, { ...store.lists, ...store.saved.kept }),
+      kept: keptOf(pairing.relay, { ...store.lists, ...store.saved.kept }),
       stored: { incarnation: store.saved.incarnation, fault: store.saved.fault },
     });
     this.reading = this.#link.reading;
@@ -115,11 +116,6 @@ export class Connection {
    */
   submit(kind: SubmitKind, signed: Bytes, sig: Bytes): Promise<number | undefined> {
     return this.#ask((now) => this.#link.submit(kind, signed, sig, now));
-  }
-
-  /** Gives the relay a history seal this device made: its result code, or `undefined` as `submit` answers it. */
-  giveSeal(seal: HistorySeal, sig: Bytes): Promise<number | undefined> {
-    return this.#ask((now) => this.#link.giveSeal(seal, sig, now));
   }
 
   /**
@@ -285,6 +281,10 @@ export class Connection {
         this.#sockets.get(conn)?.write(fx.bytes, reported);
         break;
       }
+      case "relay-proof":
+        if (!fx.holds)
+          this.#o.log("relay: its key is not the one the bot was paired with, nothing sent");
+        break;
       case "close":
         if (fx.why) this.#o.log(`relay: ${fx.why}`);
         if (fx.refused !== undefined)
@@ -368,6 +368,7 @@ export class Connection {
         break;
       case "refused":
         log(`relay: refused: ${refusedWords(out.reason)}`);
+        this.#o.refused?.(out.reason);
         return;
       case "put-back":
         log("relay: it must be recreated, the bot dials no more");
@@ -383,20 +384,18 @@ export class Connection {
     on(out);
   }
 
-  /** TLS up to `conn`; its events go to the queue, `closed` once, and `opened` only when the relay's key is the pinned one. */
+  /** TLS up to `conn`; its events go to the queue, `closed` once. */
   #dial(conn: number, purpose: "active" | "upload" | "recover"): void {
     if (purpose === "upload") this.#o.log("relay: giving back the head held");
     const socket = dialRelay({
       ...this.#o.address(),
-      pin: this.#o.pairing.relay,
-      opened: (binding) => this.#push((now) => this.#link.opened(conn, binding, now)),
+      opened: (binding, relayBinding) =>
+        this.#push((now) => this.#link.opened(conn, binding, relayBinding, now)),
       received: (bytes) => this.#push((now) => this.#link.received(conn, bytes, now)),
       closed: () => {
         if (this.#sockets.get(conn) === socket) this.#sockets.delete(conn);
         this.#push((now) => this.#link.closed(conn, now));
       },
-      unpinned: () =>
-        this.#o.log("relay: its key is not the one the bot was paired with, nothing sent"),
       failed: (error) => this.#o.log(`relay: connection error: ${error.message}`),
     });
     this.#sockets.set(conn, socket);

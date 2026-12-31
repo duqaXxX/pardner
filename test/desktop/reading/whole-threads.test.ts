@@ -133,7 +133,7 @@ test("a key that arrives later: the message that waited is told opened, a deleti
       x.all();
     }
     x.drop(2);
-    w.unlock();
+    x.unlock(3);
     x.connect(600_000, w.s.wire.items.length);
     x.all(600_001);
     later(x);

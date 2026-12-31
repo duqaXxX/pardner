@@ -19,7 +19,7 @@ import { createNodePlatform } from "../platform-node/platform.ts";
 import { jsonObject, toHex } from "../protocol/bytes.ts";
 import { type Frame, RING_CODE } from "../protocol/frames.ts";
 import type { PushEnvironment } from "../protocol/push.ts";
-import { pushKeyFile, relaySigner } from "./directory.ts";
+import { apnsSigner, pushKeyFile } from "./directory.ts";
 import { errorFields, type Log } from "./log.ts";
 import { readPushKey, type StoredKey } from "./push-keys.ts";
 import { KEEPALIVE_COUNT, KEEPALIVE_IDLE_MS, KEEPALIVE_INTERVAL_MS } from "./server.ts";
@@ -167,7 +167,7 @@ export class Apns {
     this.#loaded.delete(environment);
     this.#platform.deleteKey(name);
     if (!stored) return undefined;
-    const loaded = { ...stored, sign: relaySigner(this.#platform, stored.key.pem, name) };
+    const loaded = { ...stored, sign: apnsSigner(this.#platform, stored.key.pem, name) };
     this.#loaded.set(environment, loaded);
     return loaded;
   }

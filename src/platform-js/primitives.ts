@@ -51,6 +51,21 @@ export interface Primitives {
   /** Whether a 64-byte signature, r then s, verifies; may throw on a point off the curve. */
   p256Verify(publicKey: Bytes, message: Bytes, signature: Bytes): boolean;
 
+  /** SHA3-256: 32 bytes. Electron's Node has none: it throws when called there, and the desktop app supplies its own. */
+  sha3_256(data: Bytes): Bytes;
+  /** ML-KEM-768 (FIPS 203): the 1,184-byte encapsulation key of a 64-byte seed, d then z. */
+  mlkemPublic(seed: Bytes): Bytes;
+  /** A 32-byte shared secret and its 1,088-byte ciphertext; throws on a key FIPS 203 refuses. */
+  mlkemEncapsulate(publicKey: Bytes): { shared: Bytes; ciphertext: Bytes };
+  /** The 32-byte shared secret; a ciphertext not made for the seed's key gives another secret, not a throw. */
+  mlkemDecapsulate(seed: Bytes, ciphertext: Bytes): Bytes;
+  /** ML-DSA-65 (FIPS 204): the 1,952-byte public key of a 32-byte seed. */
+  mldsaPublic(seed: Bytes): Bytes;
+  /** 3,309 bytes, under an empty context. */
+  mldsaSign(seed: Bytes, message: Bytes): Bytes;
+  /** Whether a signature verifies under an empty context, `false` for one of another length; may throw on a key it cannot read. */
+  mldsaVerify(publicKey: Bytes, message: Bytes, signature: Bytes): boolean;
+
   /** AES-256-GCM: a 32-byte key, a 12-byte nonce; the ciphertext with its 16-byte tag after it. */
   aesGcmSeal(key: Bytes, nonce: Bytes, aad: Bytes, plaintext: Bytes): Bytes;
   /** Throws when the tag does not verify; bytes shorter than a tag hold none. */

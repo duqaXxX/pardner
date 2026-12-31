@@ -51,7 +51,6 @@ const row = (id: string, kind: "app" | "bot", isThisMac = false): DevicesState["
   position: 1,
   active: true,
   isThisMac,
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
 });

@@ -352,7 +352,7 @@ test("the empty window says there are no channels, and the next step once the de
   assert.equal(await page.text(".pd-empty h2"), "No channels yet");
   assert.equal(
     await page.text(".pd-empty p"),
-    "Add your bot first: in Bots, Add a bot takes the pairing string pardner setup printed on the bot's machine.",
+    "Add your bot first: in Bots, Add a bot gives the text pardner setup asks for on the bot's machine.",
   );
   await change(page, { ready: false });
   assert.equal(await count(page, ".pd-empty p"), 0);

@@ -117,7 +117,9 @@ test("the checker reads as the script's first device, not as one that proves aft
 {"op":"submit","entry":"add","device":"app2","as":"a2","expect":"result 0"}
 {"op":"prove","conn":"c2","device":"app2","expect":"served"}
 {"op":"read","conn":"c2","from":0,"expect":{"items":["g","a2"],"n":2}}`);
-  const found = await checkRecording(rec, platform, 2, (i) => i.config === "M" && i.cut >= 38);
+  // From the answer that served the first device on.
+  const first = rec.answers.find((a) => a.kind === "served")?.L as number;
+  const found = await checkRecording(rec, platform, 2, (i) => i.config === "M" && i.cut >= first);
   assert.ok(found.images > 0);
   assert.deepEqual(summary(found), [[], []]);
 });
@@ -129,7 +131,7 @@ test("a failed-closed generation with no read of its own is judged by the base's
     gen,
     kind: "read",
     items: Array.from({ length: n }, (_, position) => ({ position, id: new Uint8Array(32) })),
-    head: { n, chain: new Uint8Array(32), sig: new Uint8Array(64) },
+    head: { n, chain: new Uint8Array(32), mark: new Uint8Array(32) },
   });
   rec.answers.push(read(10, 0, 1), read(30, 0, 3), {
     L: 50,
@@ -151,7 +153,7 @@ test("an image whose enrol entry is lost after init printed its key is a finding
   const { platform, rec } = await shared();
   const recs = rec.records();
   const made =
-    recs.findIndex((r) => r.op === "print" && r.text.startsWith("the relay is made")) + 1;
+    recs.findIndex((r) => r.op === "print" && r.text.startsWith("The relay is made")) + 1;
   const after = digest(replay(recs.slice(0, made), emptyBase()));
   const spent = (folder: string) => rmSync(join(folder, "live", "relay", "enrol"));
   const edited = await checkRecording(rec, platform, 1, (i) => i.hash === after, spent);

@@ -292,16 +292,17 @@ test("an error names the cause and carries nothing of the argument", async () =>
   const h = harness();
   const main = h.open("main");
   const reply = h.open("reply");
-  const text = { text: MARK, extra: MARK };
+  const sent = { text: MARK, pasted: true };
+  const text = { ...sent, extra: MARK };
   const failure = (promise: Promise<unknown>) =>
     promise.then(
       () => assert.fail("not refused"),
       (error: Error) => error,
     );
   const errors = await Promise.all([
-    failure(h.router.route(main, "pairing:retype-secret", [text])), // shape
-    failure(h.router.route(reply, "pairing:retype-secret", [{ text: MARK }])), // kind
-    failure(h.router.route({ ...main, origin: "null" }, "pairing:retype-secret", [{ text: MARK }])), // sender
+    failure(h.router.route(main, "pairing:enter", [text])), // shape
+    failure(h.router.route(reply, "pairing:enter", [sent])), // kind
+    failure(h.router.route({ ...main, origin: "null" }, "pairing:enter", [sent])), // sender
   ]);
   for (const error of errors) {
     assert.ok(error instanceof Refusal);
@@ -312,9 +313,9 @@ test("an error names the cause and carries nothing of the argument", async () =>
   assert.deepEqual(
     errors.map((error) => error.message),
     [
-      "refused: pairing:retype-secret (wrong shape)",
-      "refused: pairing:retype-secret (not allowed)",
-      "refused: pairing:retype-secret (wrong sender)",
+      "refused: pairing:enter (wrong shape)",
+      "refused: pairing:enter (not allowed)",
+      "refused: pairing:enter (wrong sender)",
     ],
   );
 });
@@ -1065,11 +1066,13 @@ test("the phase goes to the main window alone, and the panel is told whether the
   const panel = h.open("menu-panel");
   const settings = h.open("settings");
   const phase = {
-    is: "joining",
-    pairingString: "p",
-    shortForm: "s",
-    waiting: false,
+    is: "entering",
+    address: "a",
     name: "n",
+    asking: false,
+    reading: false,
+    closed: false,
+    unanswered: false,
   } as const;
   h.router.publishPhase(phase);
   assert.deepEqual(h.sent, [

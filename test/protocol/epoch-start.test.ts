@@ -5,17 +5,16 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkDeviceEntry, type LoggedEntry } from "../../src/protocol/device-log.ts";
 import {
-  buildEpoch,
-  checkEpochEntry,
-  EPOCH_LIFE_MS,
-  type EpochClock,
-  openEpochSeal,
-  tickEpoch,
-  whyStart,
-} from "../../src/protocol/epochs.ts";
+  checkDeviceEntry,
+  generationOf,
+  idKey,
+  type LoggedEntry,
+} from "../../src/protocol/device-log.ts";
+import { buildEpoch, checkEpochEntry, openEpochSeal, whyStart } from "../../src/protocol/epochs.ts";
+import { secretsOf } from "../../src/protocol/generations.ts";
 import { checkMemberEntry, type LoggedMember } from "../../src/protocol/member-log.ts";
+import type { Bytes } from "../../src/protocol/platform.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, memberEntry, person } from "../relay/world.ts";
@@ -27,7 +26,7 @@ function built(s = scene()) {
   play(r, [s.wire.served(), ...s.wire.read()]);
   const view = r.channel(s.channel);
   assert.ok(view);
-  const signer = { person: s.alice.id, device: s.bot.id, sign: s.bot.sign };
+  const signer = { person: s.alice.id, device: s.bot.id, sign: s.bot.sign, secret: r.secret };
   return {
     r,
     view,
@@ -53,15 +52,16 @@ test("buildEpoch: the first epoch of a channel passes the checker at the logs th
   assert.equal(made.value.entry.seq, 0);
   assert.equal(made.value.entry.prev, undefined);
   assert.deepEqual(made.value.entry.signerDevice, s.bot.id);
-  // alice's first device, the bot and alice's recovery key: three seals, each to its own key.
-  const named = [
+  // One seal, to alice's generation: her first device, the bot and her recovery key each open it with its secret.
+  assert.equal(made.value.entry.seals.length, 1);
+  const holders = [
     [s.alice.first.id, receivingOf(s.alice.first)],
     [s.bot.id, receivingOf(s.bot)],
     [s.alice.recovery.recoveryId, receivingOf(s.alice.recovery)],
   ] as const;
-  assert.equal(made.value.entry.seals.length, named.length);
-  const keys = named.map(([id, name]) => {
-    const key = openEpochSeal(platform, name, checked.value, id);
+  const keys = holders.map(([id, receiving]) => {
+    const held = secretsOf(platform, r.devices, [{ id, receiving }]);
+    const key = openEpochSeal(platform, (g) => held.get(idKey(g)), checked.value, s.alice.id);
     assert.ok(key.ok, "its seal opens and matches the commitment");
     return key.value;
   });
@@ -70,7 +70,7 @@ test("buildEpoch: the first epoch of a channel passes the checker at the logs th
   assert.equal(Object.keys(made.value).includes("key"), false, "the key leaves only in the seals");
 });
 
-test("buildEpoch: each epoch has a key of its own, and the next one names the one before and counts the heads again", () => {
+test("buildEpoch: each epoch has a key of its own, and the next one names the one before and the generation again", () => {
   const s = scene();
   const first = s.epoch();
   const { r, view, build } = built(s);
@@ -81,15 +81,16 @@ test("buildEpoch: each epoch has a key of its own, and the next one names the on
   assert.equal(a.value.entry.seq, 1);
   assert.deepEqual(a.value.entry.prev, first.id);
   assert.deepEqual(a.value.entry.memberHead, { length: 1, last: view.members[0]?.id });
-  assert.deepEqual(a.value.entry.deviceHeads, [
-    { person: s.alice.id, length: r.devices.length, last: r.devices.at(-1)?.id },
-  ]);
+  assert.deepEqual(
+    a.value.entry.seals.map((x) => [x.person, x.generation]),
+    [[s.alice.id, generationOf(r.devices)?.id]],
+  );
   assert.ok(
     checkEpochEntry(platform, view.epochs, view.members, [r.devices], a.value.signed, a.value.sig)
       .ok,
   );
-  // alice's log holds her genesis and the bot's add: the entry says what the device held.
-  assert.equal(a.value.entry.deviceHeads[0]?.length, 2);
+  // alice's log holds her genesis and the bot's add, which makes no generation: the entry names the genesis's.
+  assert.deepEqual(a.value.entry.seals[0]?.generation, s.alice.id);
 });
 
 test("buildEpoch fails, as a value, for no member, a member's log twice, or a log missing; it signs nothing", () => {
@@ -99,10 +100,11 @@ test("buildEpoch fails, as a value, for no member, a member's log twice, or a lo
     person: s.alice.id,
     device: s.bot.id,
     sign: s.bot.sign,
+    secret: built(s).r.secret,
   });
   assert.deepEqual(lost, { ok: false, error: "bad-input" });
   const { r } = built(s);
-  const signer = { person: s.alice.id, device: s.bot.id, sign: s.bot.sign };
+  const signer = { person: s.alice.id, device: s.bot.id, sign: s.bot.sign, secret: r.secret };
   assert.deepEqual(buildEpoch(platform, [], [], [r.devices], signer), {
     ok: false,
     error: "bad-input",
@@ -115,61 +117,21 @@ test("buildEpoch fails, as a value, for no member, a member's log twice, or a lo
     person: s.alice.id,
     device: s.bot.id,
     sign: "a name no key holds",
+    secret: r.secret,
   });
   assert.equal(noKey.ok, false);
 });
 
-const T0 = 1_700_000_000_000;
 const e1 = { id: fill(21), entry: {} } as never;
 const view = (over = {}) => ({ open: true, epochs: [e1], key: fill(1), ...over });
-const clock = (since: number): EpochClock => ({ epoch: fill(21), since });
 
-test("whyStart: no epoch, a closed channel, no key, a rollover and 30 days are the reasons; an open epoch with its key and no age is none (5.4, 5.7)", () => {
-  assert.equal(whyStart(view({ epochs: [], key: undefined }), undefined, T0, false), "no-epoch");
-  assert.equal(whyStart(view({ open: false }), clock(T0), T0, false), "closed");
-  assert.equal(whyStart(view({ key: undefined }), clock(T0), T0, false), "no-key");
-  assert.equal(whyStart(view(), clock(T0), T0, true), "rollover");
-  assert.equal(whyStart(view(), clock(T0), T0, false), undefined);
-  assert.equal(
-    whyStart(view(), undefined, T0, false),
-    undefined,
-    "no clock yet: it counts from its first read",
-  );
-  assert.equal(whyStart(view({ open: false, key: undefined }), clock(T0), T0, true), "closed");
-});
-
-test("whyStart: an epoch is aged at 30 days exactly, and not a millisecond before; a clock of another epoch counts for nothing", () => {
-  assert.equal(EPOCH_LIFE_MS, 2_592_000_000);
-  assert.equal(whyStart(view(), clock(T0), T0 + EPOCH_LIFE_MS - 1, false), undefined);
-  assert.equal(whyStart(view(), clock(T0), T0 + EPOCH_LIFE_MS, false), "aged");
-  const old: EpochClock = { epoch: fill(22), since: T0 - 2 * EPOCH_LIFE_MS };
-  assert.equal(whyStart(view(), old, T0, false), undefined, "a new epoch starts its own count");
-});
-
-test("tickEpoch: the first read of an entry starts its count, a later read keeps it, another epoch restarts it, and a channel with none has none", () => {
-  const logged = (id: Uint8Array) => [{ id, entry: {} }] as never;
-  const started = tickEpoch(undefined, logged(fill(21)), T0, true);
-  assert.deepEqual(started, { epoch: fill(21), since: T0 });
-  assert.equal(
-    tickEpoch(started, logged(fill(21)), T0 + 5, true),
-    started,
-    "kept: the first read's time",
-  );
-  assert.deepEqual(tickEpoch(started, logged(fill(22)), T0 + 9, true), {
-    epoch: fill(22),
-    since: T0 + 9,
-  });
-  assert.equal(tickEpoch(started, [], T0, true), undefined);
-  // Mid-read the last epoch is only the latest so far: the clock does not move to it.
-  assert.equal(tickEpoch(started, logged(fill(22)), T0 + 9, false), started);
-  // A bot started again, which reads the sequence from 0 and finds the epoch, keeps the stored time.
-  const stored = tickEpoch(
-    { epoch: fill(21), since: T0 - EPOCH_LIFE_MS },
-    logged(fill(21)),
-    T0,
-    true,
-  );
-  assert.equal(whyStart(view(), stored, T0, false), "aged");
+test("whyStart: no epoch, a closed channel, no key and a rollover are the reasons; an open epoch with its key is none (5.4, 5.7)", () => {
+  assert.equal(whyStart(view({ epochs: [], key: undefined }), false), "no-epoch");
+  assert.equal(whyStart(view({ open: false }), false), "closed");
+  assert.equal(whyStart(view({ key: undefined }), false), "no-key");
+  assert.equal(whyStart(view(), true), "rollover");
+  assert.equal(whyStart(view(), false), undefined);
+  assert.equal(whyStart(view({ open: false, key: undefined }), true), "closed");
 });
 
 test("buildEpoch fails for a two-person channel when one person's log is given twice and the other's is missing", () => {
@@ -190,10 +152,46 @@ test("buildEpoch fails for a two-person channel when one person's log is given t
     ...r.devices,
   ]);
   push(memberEntry(bob, members, { kind: "accept" }), bobLog);
-  const signer = { person: s.alice.id, device: s.bot.id, sign: s.bot.sign };
+  const signer = { person: s.alice.id, device: s.bot.id, sign: s.bot.sign, secret: r.secret };
   assert.deepEqual(buildEpoch(platform, members, view.epochs, [r.devices, r.devices], signer), {
     ok: false,
     error: "bad-input",
   });
   assert.equal(buildEpoch(platform, members, view.epochs, [r.devices, bobLog], signer).ok, true);
+});
+
+test("keys design 3: an epoch a bot signs with its message key is refused, since that key writes messages alone", () => {
+  const s = scene();
+  const { r, view } = built(s);
+  const verdict = (sign: string) => {
+    const made = buildEpoch(platform, view.members, view.epochs, [r.devices], {
+      person: s.alice.id,
+      device: s.bot.id,
+      sign,
+      secret: r.secret,
+    });
+    assert.ok(made.ok);
+    const { signed, sig } = made.value;
+    const checked = checkEpochEntry(platform, view.epochs, view.members, [r.devices], signed, sig);
+    return checked.ok ? null : checked.rule;
+  };
+  assert.equal(verdict(s.bot.sign), null);
+  assert.equal(verdict(s.bot.messageSign), "signature");
+});
+
+test("keys design 5: without its person's current secret a device builds no epoch", () => {
+  const s = scene();
+  const earlier = built(s).r.secret;
+  s.entry(s.alice.entry(s.log, { kind: "renew" }));
+  const { r, view } = built(s);
+  const build = (secret: Bytes | undefined) =>
+    buildEpoch(platform, view.members, view.epochs, [r.devices], {
+      person: s.alice.id,
+      device: s.bot.id,
+      sign: s.bot.sign,
+      secret,
+    });
+  assert.equal(build(r.secret).ok, true);
+  for (const secret of [undefined, earlier])
+    assert.deepEqual(build(secret), { ok: false, error: "bad-input" });
 });

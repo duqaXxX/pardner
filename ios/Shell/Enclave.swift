@@ -14,13 +14,26 @@ enum EnclaveObject {
         values.method(enclave, "available") { v, _ in
             v.bool(live() && backend.available)
         }
-        method("makeSigning") { _, _ in { try backend.makeSigning() } }
         method("makeAgreement") { _, _ in { try backend.makeAgreement() } }
-        EnclaveMethods.uses(values, enclave, backend, live: live)
-        method("sign") { v, a in
-            let (blob, message) = (try Data(v.view(a[0])), try Data(v.view(a[1])))
-            return { try backend.sign(blob, message: message) }
+        method("makeMldsa") { _, _ in { try backend.makeMldsa() } }
+        method("makeMlkem") { _, _ in { try backend.makeMlkem() } }
+        method("mldsaPublic") { v, a in
+            let blob = try Data(v.view(a[0]))
+            return { try backend.mldsaPublic(blob) }
         }
+        method("mlkemPublic") { v, a in
+            let blob = try Data(v.view(a[0]))
+            return { try backend.mlkemPublic(blob) }
+        }
+        method("mldsaSign") { v, a in
+            let (blob, message) = (try Data(v.view(a[0])), try Data(v.view(a[1])))
+            return { try backend.mldsaSign(blob, message: message) }
+        }
+        method("mlkemDecapsulate") { v, a in
+            let (blob, ciphertext) = (try Data(v.view(a[0])), try Data(v.view(a[1])))
+            return { try backend.mlkemDecapsulate(blob, ciphertext: ciphertext) }
+        }
+        EnclaveMethods.uses(values, enclave, backend, live: live)
         values.method(enclave, "excludeFromBackup") { [weak host] v, a in
             let path = try v.string(a[0])
             let fault = { (message: String) in v.outcome("fault", [("message", v.text(message))]) }

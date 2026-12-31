@@ -30,17 +30,20 @@ The functions of this page:
 
 ## The iPhone app joins your relay as an added device
 
-- Test suite: `test/desktop/phone-main.test.ts`, `test/desktop/phone-pages.test.ts`, `test/desktop/phone-scan.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
+- Test suite: `test/desktop/phone-main.test.ts`, `test/desktop/phone-pages.test.ts`, `test/desktop/pairing/pairing.test.ts`, `test/desktop/window/phone.window.ts`, `ios/UITests/DailyFlowTests.swift`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: not run yet on an iPhone: scan the QR code under `Add a device`, share the pairing string by AirDrop, and add the iPhone from the Mac
+- By hand: not run yet on an iPhone: scan the QR code of `Add a device` and add the iPhone from the Mac by its code
 
 ### Details
 
-- On a device already paired, Settings, Devices, `Add a device` shows the relay address, the relay public key and your
-  person id. The iPhone takes them from the QR code (`Scan QR code`) or pasted into its three fields.
-- The iPhone then shows its pairing string, with `Copy` and `Share…`. The other device pastes it,
-  compares the short form and adds the iPhone.
+- On a device already paired, Settings, Devices, `Add a device` shows a text and its QR code. The iPhone scans
+  it (`Scan QR code`) or takes it pasted into `Paste the text`.
+- The iPhone then shows a code, `Type this code on your other device`. The other device takes it and adds the
+  iPhone. After a paste, the iPhone asks `Does your other device say “<name>” is added?` before it goes on, and
+  `No` erases its keys and the text. After a scan it asks nothing. Its keys and the entry under way are on disk
+  from before it shows the code.
+- The iPhone cannot be the first device of a relay, and lets no other device in.
 - The device keys are made in the iPhone's Secure Enclave.
 
 ## The iPhone app lists your channels and sessions
@@ -255,6 +258,9 @@ go when you close them, attach a file or send.
 - A notification is encrypted on its way and written on the phone: the thread's title, the request's state and
   detail or `Done`, the bot and the channel. One the phone cannot open, as before its first unlock after a
   restart, reads `Something is waiting`.
+- The key it is encrypted under is made by the iPhone, and only your devices and bots can read it. After you
+  remove a device, the app makes a new one the next time you open it
+  ([what that leaves open](../limits/relay-chat-iphone.md)).
 - It has no buttons. A tap opens its thread, switching to the person it is for. The app first opens the
   notification's encrypted content itself, that of a `Something is waiting` one too: once you have unlocked a
   restarted phone, a tap on one that arrived before opens its thread. Content the app cannot open brings the app
@@ -268,4 +274,5 @@ go when you close them, attach a file or send.
   answered elsewhere whose thread was then set to `Done`, with the app ended meanwhile, can keep its notification
   until you open the thread or clear it. A `Done` notification stays until iOS or you clear it.
 - Unpairing a person, or removing this iPhone from another device, takes away that person's notifications.
-- Turning notifications off in iOS Settings takes the registration back the next time you open the app.
+- Turning notifications off in iOS Settings takes the registration back the next time you open the app, which also
+  deletes the phone's notification keys.

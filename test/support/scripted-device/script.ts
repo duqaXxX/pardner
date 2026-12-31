@@ -11,42 +11,52 @@
  * `Defect`, unless the step is marked `"decoding": true`.
  *
  * Ops: `export` (builds an item as `submit` does and hands its bytes to the run's `exported`, sending nothing: the bytes of a driver under test), `together` (design 4.1 of the crash images: `lists` of steps that run at once, a step with `pipe` not waited for), `prove` (`enrol`, `recovery` or `head` for an upload, else active), `submit` (`entry`: add,
- * remove, reset, create, epoch, message), `put-blob`, `get-blob`, `read`, `give-seal`,
+ * remove, renew, reset, create, epoch, message), `put-blob`, `get-blob`, `read`,
  * `recovery-log`, `upload-done`, `close`, `follow` (the next push on a kept connection, checked as a read: the same `expect`), and `relay` (`act`: an act on the relay's process, 5.2, played by
  * the run's `World`; a link is never reused across a restart, so every act that ends the process closes
  * every connection, and a script proves again). A proof of upload or of recovery is not answered: its step expects
  * `silent` and sets `wait`, the ms the link waits. `conn` defaults to `c1`, `as` names what a step builds.
  *
  * Forms of a step (each forgery has its positive twin in the scripts): `bots` (names of devices made
- * of kind `bot`, before the step builds), `seq` and `prevOf` (an entry or epoch at a stale position:
- * an item's name, or `null` for none), `resend` (the bytes a step named by `as` sent, sent again),
- * `proofBy` (on an add or a reset's new device), `deviceHeadLength` and `memberHeadLength` (an epoch's
- * heads, past the log), `wrongSeal` (an epoch whose seals hold another key than its commitment),
- * `fileKeys` (a message file whose key is not the blob's: `{"b1":"wrong"}`), `unread` (an `upload-done`
- * of a head at that `n` which no read gave). A `give-seal` to a recovery key names it as `recipient`. An epoch step's `recipients` seals it to those devices and recovery keys in place of the log's (and `extra`'s).
+ * of kind `bot`, before the step builds), `channel` (a name for a further channel: its `create`, and the epochs and
+ * messages of it; without one, the first channel), `space` (a `create` of the person's space, its nonce the
+ * person's), `seq` and `prevOf` (an entry or epoch at a stale position: an item's name, or `null` for none),
+ * `resend` (the bytes a step named by `as` sent, sent again), `proofBy` (on an add or a reset's new device),
+ * `sealedTo` (the names a generation is sealed to, in place of the devices and the recovery key the log asks for),
+ * `reusedKey` (a generation under the public reading key of the entry that item names), `generationOf` (an epoch
+ * whose seal names the item of that name as the person's generation, in place of the log's last), `extra` (an epoch
+ * sealed to those too, as persons), `memberHeadLength` (an epoch's head of the member log, past it), `wrongSeal`
+ * (an epoch whose seals hold another key than its commitment), `thread` (a message's thread, its root named as
+ * `re` names a message), `fileKeys` (a message file whose key is not the blob's: `{"b1":"wrong"}`), `unread` (an
+ * `upload-done` of a head at that `n` which no read gave).
  * A put-back from a copy gives the interpreter's logs and person back as they were when the copy was taken.
  */
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
+import { HYBRID_ENC } from "../../../src/protocol/bytes.ts";
+import { generated } from "../../../src/protocol/device-builders.ts";
 import {
   type DeviceEntry,
   type DeviceKeys,
   decodeDeviceEntry,
   encodeDeviceEntry,
   encodeDevicePossession,
+  type Generation,
+  generationAt,
+  generationOf,
+  idKey,
   type LoggedEntry,
-  recipientsOf,
+  SEALED_SECRET,
 } from "../../../src/protocol/device-log.ts";
 import {
-  decodeHistorySeal,
   type EpochEntry,
   encodeEpochEntry,
-  encodeHistorySeal,
   epochCommitment,
   sealEpochKey,
 } from "../../../src/protocol/epochs.ts";
 import { sealBlobUnderKey } from "../../../src/protocol/files.ts";
-import { deviceId, recoveryKeyId, relayKeyId, signedId } from "../../../src/protocol/ids.ts";
-import { encodeMemberEntry } from "../../../src/protocol/member-log.ts";
+import { readingSealInfo, sealSecret, secretsOf } from "../../../src/protocol/generations.ts";
+import { deviceId, recoveryKeyId, signedId } from "../../../src/protocol/ids.ts";
+import { encodeMemberEntry, spaceNonce } from "../../../src/protocol/member-log.ts";
 import { sealMessage } from "../../../src/protocol/messages.ts";
 import type { Bytes, Platform } from "../../../src/protocol/platform.ts";
 import type { RelayHead } from "../../../src/protocol/proofs.ts";
@@ -73,15 +83,11 @@ export type Observed = {
   id?: Bytes;
   /** The device the step ran as, with its key name. */
   me?: { id: Bytes; sign: string; device: DeviceKeys };
-  /** For a `give-seal`: the device it was given to (none for a recovery key), the epoch's id, and the seal's maker. */
-  recipient?: { id: Bytes; sign: string; device: DeviceKeys };
-  epoch?: Bytes;
-  maker?: Bytes;
-  /** For a `put-blob`: the blob's id. For an `upload-done`: the head and its signature. */
+  /** For a `put-blob`: the blob's id. For an `upload-done`: the head and its mark. */
   blob?: Bytes;
-  head?: { head: RelayHead; sig: Bytes };
+  head?: { head: RelayHead; mark: Bytes };
 };
-/** What a run is pointed at: a relay's port, its public key, and the secret of its enrolment. */
+/** What a run is pointed at: a relay's port, the id of its key, and the secret of its enrolment. */
 export type Target = { port: number; relay: Bytes; secret?: Bytes };
 
 /** The relay's process under a run: plays an act, and returns where the relay is afterwards. */
@@ -112,7 +118,7 @@ export function parse(source: string): Step[] {
 const text = new TextEncoder();
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 const same = (a: Bytes, b: Bytes) => Buffer.from(a).equals(b);
-const KIND = { add: 1, remove: 1, reset: 1, create: 2, epoch: 3, message: 4 } as const;
+const KIND = { add: 1, remove: 1, renew: 1, reset: 1, create: 2, epoch: 3, message: 4 } as const;
 const NO_LINK = {
   refused: "nothing listens",
   handshake: "no handshake",
@@ -149,17 +155,28 @@ export async function run(
   const keys = new Map<string, ReturnType<typeof keyOf>>();
   const recoveries = new Set<string>();
   const items = new Map<string, Bytes>();
-  const heads = new Map<string, { n: number; chain: Bytes; sig: Bytes }>();
+  const heads = new Map<string, { n: number; chain: Bytes; mark: Bytes }>();
   const blobs = new Map<string, ReturnType<typeof sealBlobUnderKey>>();
   const epochs = new Map<string, { id: Bytes; key: Bytes; prev?: Bytes }>();
   const incarnations = new Map<string, string>();
   const dlog: LoggedEntry[] = [];
-  const mlog: Bytes[] = [];
-  const elog: Bytes[] = [];
+  /** The member log and the epoch log of each channel, by the name its steps give it: "" is the first one's. */
+  type Channel = { members: Bytes[]; epochs: Bytes[] };
+  const channels = new Map<string, Channel>();
+  const channelOf = (name: unknown) => {
+    const k = String(name ?? "");
+    const held = channels.get(k) ?? { members: [], epochs: [] };
+    channels.set(k, held);
+    return held;
+  };
+  const copied = (from: typeof channels) =>
+    new Map<string, Channel>(
+      [...from].map(([k, c]) => [k, { members: [...c.members], epochs: [...c.epochs] }]),
+    );
   const resent = new Map<string, ReturnType<typeof sign>>();
   const taken = new Map<
     string,
-    { logs: [LoggedEntry[], Bytes[], Bytes[]]; person: Bytes; record: Held }
+    { dlog: LoggedEntry[]; channels: typeof channels; person: Bytes; record: Held }
   >();
   // The ids of the relay directory's sequence, kept across links and starts (design 6.2) and handed to each new link.
   const emptied = (): Held => ({ ids: new Map(), checked: { n: 0, chain: new Uint8Array(32) } });
@@ -168,7 +185,7 @@ export async function run(
   let since = 0;
   // Whether the record is a copy's put back under a running relay, whose probe is then the copy's own (5.2).
   let underCopy = false;
-  const forged = new Uint8Array(64).fill(9);
+  const forged = new Uint8Array(32).fill(9);
   let person: Bytes = new Uint8Array(32);
 
   function keyOf(name: string) {
@@ -176,14 +193,38 @@ export async function run(
     const receiving = platform.makeKeyPair(`${name}.r`, "receive");
     if (!signing.ok || !receiving.ok) throw new Defect(`the key ${name} is already held`);
     const pair = { signing: signing.value, receiving: receiving.value };
+    const device: DeviceKeys = { kind: "app", ...pair };
     return {
       sign: `${name}.s`,
+      /** The name its messages are signed under: its signing key, or a bot's message key. */
+      messageSign: `${name}.s`,
+      receive: `${name}.r`,
       pair,
-      device: { kind: "app" as "app" | "bot", ...pair },
-      id: deviceId(platform, pair.signing, pair.receiving),
-      recoveryId: recoveryKeyId(platform, pair.signing, pair.receiving),
+      device,
+      id: deviceId(platform, device),
+      recoveryId: recoveryKeyId(platform, pair),
     };
   }
+  /** Makes `name` a bot, once: a bot holds a message key too, which its id covers. */
+  const makeBot = (name: string) => {
+    const k = key(name);
+    if (k.device.kind === "bot") return;
+    const made = platform.makeKeyPair(`${name}.m`, "p256-sign");
+    if (!made.ok) throw new Defect(`the key ${name} is already held`);
+    k.device = { kind: "bot", ...k.pair, message: made.value };
+    k.messageSign = `${name}.m`;
+    k.id = deviceId(platform, k.device);
+  };
+  /** The person's reading secrets the device-log holds, opened with the keys the script made (keys design 4). */
+  const secrets = () =>
+    secretsOf(
+      platform,
+      dlog,
+      [...keys.values()].flatMap((k) => [
+        { id: k.id, receiving: k.receive },
+        { id: k.recoveryId, receiving: k.receive },
+      ]),
+    );
   const key = (name: unknown) => {
     if (typeof name !== "string") throw new Defect("a step names a device or a key");
     if (!keys.has(name)) keys.set(name, keyOf(name));
@@ -192,8 +233,8 @@ export async function run(
   const signer = (name: string) => (recoveries.has(name) ? key(name).recoveryId : key(name).id);
   const named = (name: unknown, length = 16) =>
     platform.sha256(text.encode(String(name))).slice(0, length);
-  const sign = (by: string, bytes: Bytes) => {
-    const sig = platform.sign(key(by).sign, bytes);
+  const sign = (by: string, bytes: Bytes, name = key(by).sign) => {
+    const sig = platform.sign(name, bytes);
     if (!sig.ok) throw new Defect(`no key named ${by}`);
     return { signed: bytes, sig: sig.value };
   };
@@ -230,10 +271,6 @@ export async function run(
     // A prove names the device that proves; any other step runs as the device of its connection (a `submit add` names the added one).
     const name = step.op === "prove" ? step.device : links.get(String(step.conn ?? "c1"))?.device;
     const me = typeof name === "string" ? key(name) : undefined;
-    const to =
-      typeof step.recipient === "string" && !recoveries.has(step.recipient)
-        ? key(step.recipient)
-        : undefined;
     observe({
       step,
       outcome,
@@ -241,9 +278,6 @@ export async function run(
       person,
       id,
       me,
-      recipient: to,
-      epoch: epochs.get(String(step.epoch))?.id,
-      maker: typeof step.maker === "string" ? key(step.maker).id : me?.id,
       blob: step.op === "put-blob" ? blobs.get(String(step.as))?.id : undefined,
       head: step.op === "upload-done" ? relayHead(step) : undefined,
     });
@@ -265,24 +299,24 @@ export async function run(
     if (step.unread !== undefined)
       return {
         head: {
-          relay: relayKeyId(platform, target.relay),
+          relay: target.relay,
           n: Number(step.unread),
           chain: named("unread", 32),
         },
-        sig: forged,
+        mark: forged,
       };
     const h = heads.get(String(step.head));
     if (!h) throw new Defect(`no head ${step.head}`);
     return {
-      head: { relay: relayKeyId(platform, target.relay), n: h.n, chain: h.chain },
-      sig: step.forged ? forged : h.sig,
+      head: { relay: target.relay, n: h.n, chain: h.chain },
+      mark: step.forged ? forged : h.mark,
     };
   };
 
   /** A head over `log`: its own length and last id, or `length` of the step, past the log, with a last id nothing holds. */
-  function past<T>(log: T[], length: unknown, id = (x: T) => x as Bytes) {
+  function past(log: Bytes[], length: unknown) {
     const n = length === undefined ? log.length : Number(length);
-    return { length: n, last: n <= log.length ? id(log[n - 1] as T) : named("past", 32) };
+    return { length: n, last: n <= log.length ? (log[n - 1] as Bytes) : named("past", 32) };
   }
   /** The `prev` a step asks for: `undefined` leaves `last`, `null` is none, a name is that item. */
   const placed = (prevOf: unknown, last: Bytes | undefined) => {
@@ -302,21 +336,47 @@ export async function run(
       prev: placed(step.prevOf, dlog.at(-1)?.id),
       signer: signer(by),
     };
+    /** A body that makes a generation, signed, with its generation made as a device makes it. */
+    const renewed = (body: Parameters<typeof generated>[3]) => {
+      const at = { ...head, prev: head.prev as Bytes };
+      const made = generated(platform, dlog, at, body, secrets()) as DeviceEntry & {
+        reading: Generation;
+      };
+      // A dishonest generation: the relay reads whom it is sealed to and its public key, never what a seal holds.
+      if (step.sealedTo !== undefined)
+        made.reading.seals = (step.sealedTo as string[]).map((n) => {
+          const to = signer(n);
+          const own = made.reading.seals.find((s) => same(s.to, to));
+          return (
+            own ?? { to, enc: platform.random(HYBRID_ENC), sealed: platform.random(SEALED_SECRET) }
+          );
+        });
+      if (step.reusedKey !== undefined) {
+        const earlier = generationAt(dlog, items.get(String(step.reusedKey)) as Bytes);
+        if (!earlier) throw new Defect(`line ${step.line}: no generation ${step.reusedKey}`);
+        made.reading.key = earlier.reading.key;
+      }
+      return sign(by, encodeDeviceEntry(made));
+    };
     if (entry === "add") {
       const other = key(step.device);
       const proof = possession(String(step.proofBy ?? step.device), other);
-      const body = { kind: "add", device: other.device, proof };
+      const current = generationOf(dlog);
+      const secret = current && secrets().get(idKey(current.id));
+      if (!secret) throw new Defect(`line ${step.line}: no key opens the log's generation`);
+      const info = readingSealInfo({ ...head, prev: head.prev }, other.id);
+      const seal = sealSecret(platform, other.device, info, secret);
+      if (!seal.ok) throw new Defect("a reading secret could not be sealed");
+      const body = { kind: "add", device: other.device, proof, seal: seal.value };
       return sign(by, encodeDeviceEntry({ ...head, ...body } as DeviceEntry));
     }
-    if (entry === "remove") {
-      const body = { kind: "remove", device: key(step.device).id };
-      return sign(by, encodeDeviceEntry({ ...head, ...body } as DeviceEntry));
-    }
+    if (entry === "remove") return renewed({ kind: "remove", device: key(step.device).id });
+    if (entry === "renew") return renewed({ kind: "renew" });
     if (entry === "reset") {
       const fresh = step.newDevice === undefined ? undefined : key(step.newDevice);
       if (step.recovery !== undefined) recoveries.add(String(step.recovery));
       const body = {
-        kind: "reset",
+        kind: "reset" as const,
         set: ((step.set ?? []) as string[]).map((n) => key(n).id),
         newDevice: fresh && {
           device: fresh.device,
@@ -324,42 +384,41 @@ export async function run(
         },
         recovery: step.recovery === undefined ? undefined : key(step.recovery).pair,
       };
-      return sign(by, encodeDeviceEntry({ ...head, ...body } as DeviceEntry));
+      return renewed(body);
     }
     const signers = { signerPerson: person, signerDevice: key(device).id };
     if (entry === "create") {
-      const nonce = named(step.nonce ?? "n0");
+      const nonce = step.space ? spaceNonce(platform, person) : named(step.nonce ?? "n0");
       return sign(by, encodeMemberEntry({ seq: 0, kind: "create", nonce, ...signers }));
     }
-    const channel = mlog[0] as Bytes;
+    const { members, epochs: elog } = channelOf(step.channel);
+    const channel = members[0] as Bytes;
     if (entry === "epoch") {
       const prev = placed(step.prevOf, elog.at(-1));
       const epochKey = platform.random(32);
-      const extra = ((step.extra ?? []) as string[]).map((n) => ({
-        id: key(n).id,
-        receiving: key(n).pair.receiving,
-      }));
-      const seen = dlog.slice(0, Number(step.deviceLength ?? dlog.length));
-      // `recipients` names the devices and recovery keys the epoch is sealed to, as a device whose own log differs from the relay's builds it; left out, they are the log's.
-      const sealed =
-        step.recipients === undefined
-          ? [...recipientsOf(platform, seen), ...extra]
-          : (step.recipients as string[]).map((n) => ({
-              id: signer(n),
-              receiving: key(n).pair.receiving,
-            }));
-      const seals = sealed.map((r) => {
+      // The person is sealed to the generation the log is in, or to the item `generationOf` names; each of `extra` as a person.
+      const made = step.generationOf === undefined ? generationOf(dlog) : undefined;
+      const generation = made?.id ?? (items.get(String(step.generationOf)) as Bytes);
+      const receiving = made?.key ?? (generationOf(dlog)?.key as Bytes);
+      const sealed = [
+        { person, generation, receiving },
+        ...((step.extra ?? []) as string[]).map((n) => ({
+          person: key(n).id,
+          generation: key(n).id,
+          receiving: key(n).pair.receiving,
+        })),
+      ];
+      const seals = sealed.map(({ receiving, ...to }) => {
         const under = step.wrongSeal ? platform.random(32) : epochKey;
-        const sealed = sealEpochKey(platform, channel, prev, r.id, r.receiving, under);
-        if (!sealed.ok) throw new Defect("an epoch key could not be sealed");
-        return sealed.value;
+        const done = sealEpochKey(platform, channel, prev, to, receiving, under);
+        if (!done.ok) throw new Defect("an epoch key could not be sealed");
+        return done.value;
       });
       const e: EpochEntry = {
         channel,
         seq: step.seq === undefined ? elog.length : Number(step.seq),
         prev,
-        memberHead: past(mlog, step.memberHeadLength),
-        deviceHeads: [{ person, ...past(seen, step.deviceHeadLength, (x) => x.id) }],
+        memberHead: past(members, step.memberHeadLength),
         seals,
         commitment: epochCommitment(platform, channel, prev, epochKey),
         ...signers,
@@ -393,11 +452,13 @@ export async function run(
       kind: Number(step.kind ?? 1),
       to: step.to === undefined ? undefined : key(step.to).id,
       re: reference(step.re),
+      thread: reference(step.thread),
       name: named(step.name ?? step.as),
     };
     return sign(
       by,
       sealMessage(platform, epoch.key, header, { files, content: String(step.content ?? "{}") }),
+      key(by).messageSign,
     );
   }
 
@@ -422,20 +483,15 @@ export async function run(
       return wanted(step, await link.proveRecovery(person, sheet, me, ms), true);
     }
     if (step.head !== undefined) {
-      const { head, sig } = relayHead(step);
-      return wanted(step, await link.proveUpload(me, head, sig, ms), true);
+      const { head, mark } = relayHead(step);
+      return wanted(step, await link.proveUpload(me, head, mark, ms), true);
     }
     if (step.enrol !== undefined) {
       recoveries.add(String(step.enrol));
+      const body = { kind: "genesis" as const, device: me.device, recovery: key(step.enrol).pair };
       const genesis = sign(
         String(step.device),
-        encodeDeviceEntry({
-          seq: 0,
-          kind: "genesis",
-          device: me.device,
-          recovery: key(step.enrol).pair,
-          signer: me.id,
-        }),
+        encodeDeviceEntry(generated(platform, [], { seq: 0, signer: me.id }, body, new Map())),
       );
       person = platform.sha256(genesis.signed);
       const secret = step.secret === "wrong" ? new Uint8Array(32).fill(7) : target.secret;
@@ -476,7 +532,8 @@ export async function run(
     const held = (log: Bytes[]) => log.some((x) => same(x, id));
     if (kind === 1 && decoded.ok && !held(dlog.map((x) => x.id)))
       dlog.push({ entry: decoded.value as DeviceEntry, id });
-    if (kind === 2 && !held(mlog)) mlog.push(id);
+    const { members, epochs: elog } = channelOf(step.channel);
+    if (kind === 2 && !held(members)) members.push(id);
     if (kind === 3 && !held(elog)) elog.push(id);
   }
 
@@ -499,7 +556,6 @@ export async function run(
       /** Items nobody named in the script, which the device under test made (its person's space, and its first epoch): they come in any order. */
       others?: number;
       n?: number;
-      seals?: number;
       inc?: string;
       chained?: boolean;
     };
@@ -518,8 +574,6 @@ export async function run(
       throw fail(step, `n is ${got.head.n}, expected ${want.n}`);
     if (want.chained !== undefined && got.chainChecked !== want.chained)
       throw fail(step, `the chain was ${got.chainChecked ? "" : "not "}checked`);
-    if (want.seals !== undefined && got.seals.length !== want.seals)
-      throw fail(step, `${got.seals.length} seals, expected ${want.seals}`);
     if (want.inc !== undefined) {
       if (!got.incarnation) throw fail(step, "the read carries no incarnation");
       const seen = incarnations.get(want.inc) ?? hex(got.incarnation);
@@ -547,15 +601,16 @@ export async function run(
     target = done.target;
     if (name === "copy")
       taken.set(String(step.as), {
-        logs: [[...dlog], [...elog], [...mlog]],
+        dlog: [...dlog],
+        channels: copied(channels),
         person,
         record: copyOf(absorbed),
       });
     const copy = name.startsWith("put-back") ? taken.get(String(step.copy)) : undefined;
     if (copy) {
-      dlog.splice(0, dlog.length, ...copy.logs[0]);
-      elog.splice(0, elog.length, ...copy.logs[1]);
-      mlog.splice(0, mlog.length, ...copy.logs[2]);
+      dlog.splice(0, dlog.length, ...copy.dlog);
+      channels.clear();
+      for (const [k, c] of copied(copy.channels)) channels.set(k, c);
       person = copy.person;
       // Over an equal journal the sequence did not change: the links keep what they hold.
       if (name === "put-back" || done.rewrote !== false) {
@@ -573,7 +628,8 @@ export async function run(
     for (const { link } of links.values()) link.close();
     links.clear();
     if (name === "recreate") {
-      for (const log of [dlog, mlog, elog]) log.length = 0;
+      dlog.length = 0;
+      channels.clear();
       person = new Uint8Array(32);
       record = emptied();
       since = every.length;
@@ -610,7 +666,7 @@ export async function run(
   }
 
   async function play(step: Step) {
-    for (const n of (step.bots ?? []) as string[]) key(n).device.kind = "bot";
+    for (const n of (step.bots ?? []) as string[]) makeBot(n);
     switch (step.op) {
       case "relay":
         return act(step);
@@ -649,28 +705,6 @@ export async function run(
           throw fail(step, "the blob came back changed");
         return;
       }
-      case "give-seal": {
-        const c = conn(step);
-        const maker = String(step.maker ?? c.device);
-        const to = key(step.recipient);
-        const toId = signer(String(step.recipient));
-        const epoch = epochs.get(String(step.epoch));
-        if (!epoch) throw new Defect(`no epoch ${step.epoch}`);
-        const channel = mlog[0] as Bytes;
-        const sealed = sealEpochKey(
-          platform,
-          channel,
-          epoch.prev,
-          toId,
-          to.pair.receiving,
-          epoch.key,
-        );
-        if (!sealed.ok) throw new Defect("a seal could not be made");
-        const seal = { ...sealed.value, channel, epoch: epoch.id, maker: key(maker).id };
-        const signed = sign(String(step.by ?? maker), encodeHistorySeal(seal));
-        if (!decodeHistorySeal(signed.signed).ok) throw new Defect("the seal does not decode");
-        return wanted(step, await c.link.giveSeal(seal, signed.sig));
-      }
       case "recovery-log": {
         const got = await conn(step).link.recoveryLog();
         if (typeof step.expect === "string") return wanted(step, got);
@@ -685,8 +719,8 @@ export async function run(
         return;
       }
       case "upload-done": {
-        const { head, sig } = relayHead(step);
-        return wanted(step, await conn(step).link.uploadDone(head, sig));
+        const { head, mark } = relayHead(step);
+        return wanted(step, await conn(step).link.uploadDone(head, mark));
       }
       case "close":
         return links.get(String(step.conn ?? "c1"))?.link.close();

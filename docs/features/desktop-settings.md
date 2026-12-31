@@ -14,7 +14,7 @@ The functions of this page:
 - [The Electron app's Relay pane shows the relay, changes its address and offers to pair again](#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again)
 - [The Electron app's Profile pane keeps your picture, your name and your id](#the-electron-apps-profile-pane-keeps-your-picture-your-name-and-your-id)
 - [The Electron app's Edit bot form sets a bot's picture, name and description, which the bot stores](#the-electron-apps-edit-bot-form-sets-a-bots-picture-name-and-description-which-the-bot-stores)
-- [The Electron app's Devices pane lists your devices, adds one by its pairing string and removes devices](#the-electron-apps-devices-pane-lists-your-devices-adds-one-by-its-pairing-string-and-removes-devices)
+- [The Electron app's Devices pane lists your devices, lets one in by a text and a code and removes devices](#the-electron-apps-devices-pane-lists-your-devices-lets-one-in-by-a-text-and-a-code-and-removes-devices)
 - [The Electron app's Bots pane lists your bots, adds one, edits one and removes one](#the-electron-apps-bots-pane-lists-your-bots-adds-one-edits-one-and-removes-one)
 - [The Electron app's About pane shows the versions of the app, the bots and the relays and updates a bot](#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)
 
@@ -190,12 +190,12 @@ and when its window takes the focus again, so no line shows before a first notif
   development pack, and none until the app has read the bot's versions), the bot's short form, who added it with its
   position, and when this Mac read it. The short form tells two bots with one description apart.
 
-## The Electron app's Devices pane lists your devices, adds one by its pairing string and removes devices
+## The Electron app's Devices pane lists your devices, lets one in by a text and a code and removes devices
 
-- Test suite: `test/desktop/settings/devices.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`, `test/desktop/join-code.test.ts`, `test/desktop/qr-code.test.ts`, `test/chat/relay/removal-stop.test.ts`, `test/core/flows/removed.test.ts`
+- Test suite: `test/desktop/settings/devices.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`, `test/desktop/link/letting-in.test.ts`, `test/desktop/qr-code.test.ts`, `test/chat/relay/removal-stop.test.ts`, `test/core/flows/removed.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: the pane as drawn, adding a second Mac that runs the packed app, and scanning the QR code with a phone's camera; none has been tried yet
+- By hand: the pane as drawn, letting in a second Mac that runs the packed app, and scanning the QR code with an iPhone's camera; none has been tried yet
 
 ### Details
 
@@ -205,14 +205,18 @@ and when its window takes the focus again, so no line shows before a first notif
 - Above the list stand an act that did not go through, a removal or an add still in progress, and
   `Pardner is still reading your devices.` while the list is unread.
 - `Rename…`, on this Mac, opens the form of its name.
-- `Add a device` gives the relay address, the relay public key and your person id, each with `Copy`, and takes the
-  new device's pairing string. `Check` shows the name and the short form it holds, to compare with the new device's
-  screen, and `Add` adds it.
-- Under the three values, `Scan with your iPhone` shows them as a QR code, until `Check` shows a device. It holds
-  those three public values and a format version, nothing else. The page `Bots` opens to add a bot has no QR code. No
-  released app scans it yet.
-- `Remove` opens the one confirmation: every active device but this Mac, bots too, with the clicked one ticked. It
-  says which chosen devices alone hold the keys to some earlier messages.
+- `Add a device` shows a new text, with `Copy` and its QR code, and `Waiting for the new device`. A text works
+  for one hour, one at a time. With the relay out of reach the page says `Your relay does not answer.`
+- When a device asks to join, the page is titled `“<name>” wants to join`, says whether it is an app or a bot, and
+  takes the code the new device shows. `Add` adds it, and nothing is added with another code.
+- The page then reads `Adding “<name>”`, `“<name>” is added` and `“<name>” is added and connected`; for an app it
+  says `It reads everything you can read.` An add that does not go through reads `“<name>” was not added`, with
+  `Start again` and the reason: the log refused the entry, it could not be sent, or your devices changed
+  meanwhile. An ended text reads `This text has ended`, with `Make a new one`. The page reads the same when the
+  app's link process started again and no longer holds the text.
+- Leaving the page ends the text. So does closing the Settings window, also when the app closes it, as at a switch
+  of person.
+- `Remove` opens the one confirmation: every active device but this Mac, bots too, with the clicked one ticked.
 - When a bot reads a removal, it stops what came from the removed device. A prompt of that device that had not run is
   not run, and a `!command` of its own that runs is stopped. A session where something of that device still works or
   waits (a turn, a prompt the session already has, a background task, a report still to come, a scheduled job) is
@@ -225,22 +229,22 @@ and when its window takes the focus again, so no line shows before a first notif
   that was running stays set and resumes with the next action that opens the thread's session, a file or a job
   the session wrote on the machine stays there, and a default of a channel that the removed device set stays. After a
   removal, send `/status` at the top of your channels to check their defaults.
-- On those two pages Return presses the page's button, `Check`, `Add` or `Remove`, and Escape or `Back` returns to
+- On those two pages Return presses the page's button, and Escape or `Back` returns to
   the list. A held Return presses once. In this pane and in `Bots` the second click of a double click does nothing.
-- Choosing another pane keeps what was typed or ticked, and an answer still awaited reaches its page. While a check, an
-  add or a removal waits for its answer, no other add or removal can be started.
+- Choosing another pane ends an open text, keeps a ticked removal, and an answer still awaited reaches its page. While
+  an add or a removal waits for its answer, no other add or removal can be started.
 
 ## The Electron app's Bots pane lists your bots, adds one, edits one and removes one
 
 - Test suite: `test/desktop/settings/bots.window.ts`, `test/desktop/settings/devices-model.test.ts`, `test/desktop/link/page-device-panes.window.ts`, `test/desktop/reading/session-text.test.ts`, `test/desktop/updates/view.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
-- By hand: the pane as drawn, and adding a bot from the string `pardner setup` prints; neither has been tried yet
+- By hand: the pane as drawn, and adding a bot by the text `pardner setup` asks for; neither has been tried yet
 
 ### Details
 
 - Each active bot has a card, by name, of four lines: its name, with its mark and a dot that says `Online`, `Offline`
-  or `Unknown` (in quotes while the name is only the pairing string's, as everywhere the app names such a bot, with the
+  or `Unknown` (in quotes while the name is only the one it gave when it was let in, as everywhere the app names such a bot, with the
   handle under a name you gave it); its
   account, or `Not seen yet`; its plan and usage, counted down each minute; and your description when you set one.
 - A line more appears for each thing that needs attention, below the four, in this order: `Update <installed> to
@@ -251,8 +255,9 @@ and when its window takes the focus again, so no line shows before a first notif
 - The version, the short form, who added the bot with its position, and when this Mac read it are under `Details` in the
   `Edit bot` form.
 - `Edit…` opens the `Edit bot` form over the window.
-- `Add a bot` and `Remove` open the pages of the `Devices` pane in the bot's words. A half made add of one pane does
-  not show in the other.
+- `Add a bot` and `Remove` open the pages of the `Devices` pane in the bot's words: the text of `Add a bot` is the
+  one `pardner setup` asks for on the bot's machine, and has no QR code. A half made add of one pane does
+  not show in the other. Under the cards, `To add a bot, press Add a bot and run pardner setup on its machine.`
 - Until the device list is read, the rows are the bots whose profile was read, with no dot, facts or buttons.
 
 - A bot that names the `updates` panel in its profile shows `Update <installed> to <newer>` when a newer

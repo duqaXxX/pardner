@@ -190,7 +190,7 @@ export async function enterKey(core: PairingCore): Promise<void> {
       memoryOf(core).attempt.key = id;
     }
     core.startConnection(state, {
-      key: { id, sign: `${ENTERED}.sign` },
+      key: { id, sign: `${ENTERED}.sign`, receiving: `${ENTERED}.receive` },
       ...(reset && { reset: resetInputs(state) }),
       ...(state.log && { floor: state.log }),
     });
@@ -259,16 +259,12 @@ function progressOf(reading: RecoveryReading, memory: Memory) {
   const current = reading.current && toHex(reading.current);
   const places = new Map<string, number>();
   const missing = new Map<string, Extract<RecoveryStep, { is: "opening" }>["waiting"][number]>();
-  let unsealed = 0;
   for (const epoch of reading.epochs) {
     const channel = toHex(epoch.channel);
     const place = places.get(channel) ?? 0;
     places.set(channel, place + 1);
+    if (epoch.open) continue;
     const sealedTo = new Set(epoch.sealedTo.map(toHex));
-    if (epoch.open) {
-      if (!current || !sealedTo.has(current)) unsealed++;
-      continue;
-    }
     // Any of the person's recovery keys it is sealed to opens it, so one held is enough.
     const keys = [...sealedTo].filter((key) => recorded.has(key));
     if (keys.some((key) => held.has(key))) continue;
@@ -279,7 +275,7 @@ function progressOf(reading: RecoveryReading, memory: Memory) {
       entry.epochs.push({ channel, epoch: toHex(epoch.epoch), place, space, unopened });
     }
   }
-  return { waiting: [...missing.values()], unsealed };
+  return [...missing.values()];
 }
 
 type LogRead = Extract<RelayEvent, { do: "recovery-log" }>;
@@ -300,7 +296,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     const before = core.phase();
     const open = ["unpaired", "removed", "keys-missing"].includes(before.is);
     if (core.isShutDown || !open) return { refused: "notReady" as const };
-    const values = readJoinValues(core.env.host.crypto, form);
+    const values = readJoinValues(form);
     if (typeof values === "string") return { refused: values };
     const { relay, person } = values;
     const { earlier, made: keys, log } = carried(core, person);
@@ -409,7 +405,7 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     }
     try {
       core.startConnection(next, {
-        key: { id: key, sign: `${ENTERED}.sign` },
+        key: { id: key, sign: `${ENTERED}.sign`, receiving: `${ENTERED}.receive` },
         reset: resetInputs(next),
         floor: log,
       });
@@ -501,10 +497,12 @@ export function createRecovery(core: PairingCore): Handlers<RecoveryChannel> {
     // The person or another look may have moved on while the link answered.
     if (!reading || core.isShutDown || opening() !== link) return;
     if (step !== "placed" && step !== "opening") return;
-    const progress = progressOf(reading, memory);
-    const { current } = reading;
-    if (current && progress.waiting.length === 0 && progress.unsealed === 0) return finish(current);
-    at(core, { is: "opening", waiting: progress.waiting, refusedKey });
+    const waiting = progressOf(reading, memory);
+    const { current, renewOwed } = reading;
+    // Done, and an old key called destroyable, only once the last generation's block holds every secret held here (keys
+    // design 4): until then the keeper's `renew` is on its way, and the look after its rest decides.
+    if (current && waiting.length === 0 && !renewOwed) return finish(current);
+    at(core, { is: "opening", waiting, refusedKey });
   }
 
   /** Done: the store is `paired`, the keys to destroy are named and every one held goes (2.2). */

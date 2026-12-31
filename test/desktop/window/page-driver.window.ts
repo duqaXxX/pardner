@@ -17,7 +17,7 @@ import { finish, launch } from "./run.ts";
 test("a page sees the fake host's methods and nothing of Electron or Node", async () => {
   const page = await openPage({ pages: testPages() });
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   const seen = await page.eval<Record<string, string>>(
     `({ names: Object.keys(host).sort().join(), require: typeof require, process: typeof process,
@@ -44,7 +44,7 @@ test("a command that cannot be done fails with what went wrong, and the run goes
   const page = await openPage({ pages: testPages() });
   t.after(() => page.close());
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   await assert.rejects(page.click("#nothing"), /nothing to click: #nothing/);
   await assert.rejects(page.until("document.title === 'never'", 50), /not true after 50 ms.*never/);
@@ -53,7 +53,7 @@ test("a command that cannot be done fails with what went wrong, and the run goes
   await assert.rejects(page.load("missing.html"), /no page missing.html: the scheme answered 404/);
   assert.equal(await page.text("#nothing"), null);
   await page.load("sample.html", {
-    appInfo: { version: "again", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "again", userName: "Ana" },
   });
   await page.until("document.getElementById('title').textContent === 'again'");
 });
@@ -65,10 +65,10 @@ test("two runs at once have their own data folders and do not disturb each other
   ]);
   await Promise.all([
     a.load("sample.html", {
-      appInfo: { version: "A", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "A", userName: "Ana" },
     }),
     b.load("sample.html", {
-      appInfo: { version: "B", computerName: "Mac", userName: "Ana" },
+      appInfo: { version: "B", userName: "Ana" },
     }),
   ]);
   await Promise.all([
@@ -89,7 +89,7 @@ test("a run whose process has ended fails every later command at once", async ()
 test("a page is held to its window kind: its host has that kind's methods alone", async (t) => {
   const page = await openPage({ pages: testPages() });
   t.after(() => page.close());
-  const fixtures = { appInfo: { version: "x", computerName: "Mac", userName: "Ana" } };
+  const fixtures = { appInfo: { version: "x", userName: "Ana" } };
   // The main window may ask for the app's name; a table window's host has no method for it.
   await page.load("sample.html", fixtures);
   await page.until("document.getElementById('title').textContent === 'x'");
@@ -118,7 +118,7 @@ test("a command fails with its name when no page is loaded or the page does not 
   t.after(() => page.close());
   await assert.rejects(page.calls(), /calls: no page is loaded/);
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   // A page busy for longer than the limit, started as the command that follows is on its way.
   await page.eval(
@@ -143,7 +143,7 @@ test("a text of characters of several bytes arrives whole, however the output is
   const page = await openPage({ pages: testPages() });
   t.after(() => page.close());
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   // Far past one chunk of the pipe (64 KiB), and not a multiple of 3 bytes at its edge.
   const length = 200_000;
@@ -197,7 +197,7 @@ test("an input command resolves once the page has run what its listeners deferre
   const page = await openPage({ pages: testPages() });
   t.after(() => page.close());
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   // After a press or a key Chromium holds these until a frame, and runs an `eval` before them. The page's own timer is replaced, as a
   // test that holds one does: the driver must not wait on that.
@@ -247,7 +247,7 @@ test("a resize resolves once the page has the new size and has heard of it", asy
   const page = await openPage({ pages: testPages() });
   t.after(() => page.close());
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   await page.eval(`void addEventListener("resize", () => { globalThis.__heard = innerWidth; })`);
   // Sixty: without the wait about two reads in three still see the old size.
@@ -270,7 +270,7 @@ test("the DevTools protocol's screenshot of a hidden window answers a PNG in `da
   const page = await openPage({ pages: testPages() });
   t.after(() => page.close());
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   const { data } = await page.cdp<{ data: string }>("Page.captureScreenshot");
   assert.equal(Buffer.from(data, "base64").subarray(1, 4).toString(), "PNG");

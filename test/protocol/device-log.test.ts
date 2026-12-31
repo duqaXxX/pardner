@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { HYBRID_ENC } from "../../src/protocol/bytes.ts";
+import { generated } from "../../src/protocol/device-builders.ts";
 import {
   checkDeviceEntry,
   currentRecovery,
@@ -15,33 +16,48 @@ import {
   type DeviceRule,
   decodeDeviceEntry,
   encodeDeviceEntry,
+  type Generation,
   type LoggedEntry,
   type PublicKeys,
 } from "../../src/protocol/device-log.ts";
-import { deviceId, recoveryKeyId } from "../../src/protocol/ids.ts";
+import { readingSealInfo, sealSecret } from "../../src/protocol/generations.ts";
+import { deviceId } from "../../src/protocol/ids.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
+import { platform } from "../relay/support.ts";
+import { keyed, secretOfLog, secretsOfLog } from "../relay/world.ts";
 import { makeProof } from "./proof.ts";
-
-const platform = createNodePlatform();
-let counter = 0;
 
 /** A party with keys the platform holds: its public keys, its id as a device or as a recovery key. */
 function party(kind: "app" | "bot" = "app") {
-  const n = counter++;
-  const signing = platform.makeKeyPair(`log.${n}.s`, "sign");
-  const receiving = platform.makeKeyPair(`log.${n}.r`, "receive");
-  assert.ok(signing.ok && receiving.ok);
-  const keys: PublicKeys = { signing: signing.value, receiving: receiving.value };
+  const k = keyed(kind);
   return {
-    name: `log.${n}.s`,
-    keys,
-    device: { kind, ...keys } as DeviceKeys,
-    id: deviceId(platform, keys.signing, keys.receiving),
-    recoveryId: recoveryKeyId(platform, keys.signing, keys.receiving),
+    name: k.sign,
+    keys: k.keys as PublicKeys,
+    device: k.device,
+    id: k.id,
+    recoveryId: k.recoveryId,
   };
 }
 type Party = ReturnType<typeof party>;
+
+/** `device` written as the other kind: a bot has a message key and an app none. */
+const asKind = (device: DeviceKeys, kind: "app" | "bot"): DeviceKeys => ({
+  kind,
+  signing: device.signing,
+  receiving: device.receiving,
+  ...(kind === "bot" && { message: device.message ?? (party("bot").device.message as Bytes) }),
+});
+
+/** A generation nobody is sealed to, for an entry that a rule before the seals' refuses. */
+const unsealed = (): Generation => ({
+  key: platform.secretPublicKey(platform.random(32)),
+  seals: [],
+  earlier: new Uint8Array(0),
+});
+
+type At = { person?: Bytes; seq: number; prev?: Bytes; signer: Bytes };
+type Body = Parameters<typeof generated>[3];
 
 /** `by`'s signature over the possession bytes of `device` for `person`: the proof of a new device, made once. */
 function prove(person: Bytes | undefined, device: Party, by: Party = device, as = device.device) {
@@ -62,13 +78,19 @@ class Log {
   app = party();
   recovery = party();
   constructor() {
-    this.push(this.app, {
-      seq: 0,
-      kind: "genesis",
-      device: this.app.device,
-      recovery: this.recovery.keys,
-      signer: this.app.id,
-    });
+    this.push(this.app, this.genesis(this.app.device, this.recovery.keys, this.app.id));
+  }
+  /** An entry with its new generation, sealed as a device that holds every earlier secret would seal it. */
+  make(at: At, body: Body): DeviceEntry {
+    try {
+      return generated(platform, this.entries, at, body, secretsOfLog(this.entries));
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+      return { ...at, ...body, reading: unsealed() } as DeviceEntry; // a key that takes no seal
+    }
+  }
+  genesis(device: DeviceKeys, recovery: PublicKeys, signer: Bytes): DeviceEntry {
+    return this.make({ seq: 0, signer }, { kind: "genesis", device, recovery });
   }
   push(by: Party, entry: DeviceEntry) {
     const { bytes, signature } = signed(by, entry);
@@ -78,19 +100,34 @@ class Log {
   }
   /** The head every later entry carries. */
   head() {
-    return { person: this.entries[0]?.id, seq: this.entries.length, prev: this.entries.at(-1)?.id };
+    return {
+      person: this.entries[0]?.id as Bytes,
+      seq: this.entries.length,
+      prev: this.entries.at(-1)?.id as Bytes,
+    };
   }
   /** An add of `device` by `signer`, with the proof the new device makes for this log's person. */
   addOf(device: Party, signer: Party = this.app): Extract<DeviceEntry, { kind: "add" }> {
     const head = this.head();
     const proof = prove(head.person, device);
-    return { ...head, kind: "add", device: device.device, proof, signer: signer.id };
+    const info = readingSealInfo(head, device.id);
+    const sealed = sealSecret(platform, device.device, info, secretOfLog(this.entries));
+    const seal = sealed.ok
+      ? sealed.value
+      : { enc: new Uint8Array(HYBRID_ENC), sealed: new Uint8Array(48) };
+    return { ...head, kind: "add", device: device.device, proof, seal, signer: signer.id };
   }
   add(by: Party, device: Party) {
     this.push(by, this.addOf(device, by));
   }
+  removeOf(signer: Party, device: Party): DeviceEntry {
+    return this.make({ ...this.head(), signer: signer.id }, { kind: "remove", device: device.id });
+  }
   remove(by: Party, device: Party) {
-    this.push(by, { ...this.head(), kind: "remove", device: device.id, signer: by.id });
+    this.push(by, this.removeOf(by, device));
+  }
+  renewOf(signer: Party): DeviceEntry {
+    return this.make({ ...this.head(), signer: signer.id }, { kind: "renew" });
   }
   /** The verdict on an entry, with no change to the log. */
   rule(by: Party, entry: DeviceEntry): DeviceRule | null {
@@ -99,19 +136,22 @@ class Log {
     return verdict.ok ? null : verdict.rule;
   }
   reset(set: Party[], more: Partial<{ newDevice: Party; recovery: PublicKeys }> = {}): DeviceEntry {
-    return {
-      ...this.head(),
-      kind: "reset",
-      set: set.map((p) => p.id),
-      newDevice: more.newDevice && {
-        device: more.newDevice.device,
-        proof: prove(this.head().person, more.newDevice),
+    return this.make(
+      { ...this.head(), signer: this.recovery.recoveryId },
+      {
+        kind: "reset",
+        set: set.map((p) => p.id),
+        newDevice: more.newDevice && {
+          device: more.newDevice.device,
+          proof: prove(this.head().person, more.newDevice),
+        },
+        recovery: more.recovery,
       },
-      recovery: more.recovery,
-      signer: this.recovery.recoveryId,
-    };
+    );
   }
 }
+
+const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 
 /** A log after one device joined and was removed, as the model's `afterRemoval`. */
 function afterRemoval() {
@@ -152,12 +192,7 @@ test("section 4: entries signed by a removed device, or placed after the wrong e
   const fresh = party();
   const add: DeviceEntry = log.addOf(fresh, gone);
   assert.equal(log.rule(gone, add), "authority");
-  const remove: DeviceEntry = {
-    ...log.head(),
-    kind: "remove",
-    device: log.app.id,
-    signer: gone.id,
-  };
+  const remove = log.removeOf(gone, log.app);
   assert.equal(log.rule(gone, remove), "authority");
   const wrongPrev: DeviceEntry = { ...log.addOf(fresh), prev: log.entries[1]?.id };
   assert.equal(log.rule(log.app, wrongPrev), "prev");
@@ -170,12 +205,7 @@ test("section 4, 5.3, M1: only an active app signs an add or a remove; an active
   log.add(log.app, bot);
   log.add(log.app, second);
   const fresh = party();
-  const removeOf = (signer: Party, device: Party): DeviceEntry => ({
-    ...log.head(),
-    kind: "remove",
-    device: device.id,
-    signer: signer.id,
-  });
+  const removeOf = (signer: Party, device: Party) => log.removeOf(signer, device);
   assert.equal(log.rule(bot, log.addOf(fresh, bot)), "authority");
   assert.equal(log.rule(bot, removeOf(bot, second)), "authority");
   assert.equal(log.rule(bot, removeOf(bot, log.app)), "authority");
@@ -212,13 +242,10 @@ test("section 4, 5.6 condition 2: a recovery key is never a device and never a s
 
 test("section 4: no entry names one id as a device and as a recovery key, a removed device and entry 0 included [model]", () => {
   const app = party();
-  const genesis: DeviceEntry = {
-    seq: 0,
-    kind: "genesis",
-    device: app.device,
-    recovery: app.keys,
-    signer: app.id,
-  };
+  const genesis = new Log().make(
+    { seq: 0, signer: app.id },
+    { kind: "genesis", device: app.device, recovery: app.keys },
+  );
   const { bytes, signature } = signed(app, genesis);
   assert.deepEqual(checkDeviceEntry(platform, [], bytes, signature), {
     ok: false,
@@ -340,14 +367,15 @@ test("a vector case with a missing device kind or an unknown entry kind fails, n
 });
 
 /** A device made of one party's signing key and another's receiving key. */
-const mixed = (signing: Party, receiving: Party, kind: "app" | "bot" = "app") => {
+const mixed = (signing: Party, receiving: Party): Party => {
   const keys: PublicKeys = { signing: signing.keys.signing, receiving: receiving.keys.receiving };
+  const device: DeviceKeys = { kind: "app", ...keys };
   return {
     ...party(),
     name: signing.name, // the signing half is held by `signing`, so the proof of this device can be made
     keys,
-    device: { kind, ...keys } as DeviceKeys,
-    id: deviceId(platform, keys.signing, keys.receiving),
+    device,
+    id: deviceId(platform, device),
   };
 };
 const addOf = (log: Log, d: Party): DeviceEntry => log.addOf(d);
@@ -363,53 +391,92 @@ test("section 4: a removed device's key comes back with another key, in an add a
 
 test("section 4: a reset whose new device is a device the log holds is refused, of another kind too", () => {
   const log = new Log();
-  const held = { ...log.app, device: { ...log.app.device, kind: "bot" as const } };
+  const device = asKind(log.app.device, "bot");
+  const held = { ...log.app, device, id: deviceId(platform, device) };
   assert.equal(log.rule(log.recovery, log.reset([log.app], { newDevice: log.app })), "key named");
   assert.equal(log.rule(log.recovery, log.reset([held], { newDevice: held })), "key named");
 });
 
-test("section 4: a device whose signing key equals its receiving key is refused in genesis, add and reset", () => {
+test("section 4: a key of one use cannot be written as another's: a signing key is no receiving key, in a device or a recovery key", () => {
   const log = new Log();
   const p = party();
-  const same = {
-    ...p,
-    device: { kind: "app", signing: p.keys.signing, receiving: p.keys.signing } as DeviceKeys,
-    id: deviceId(platform, p.keys.signing, p.keys.signing),
-  };
-  assert.equal(log.rule(log.app, addOf(log, same)), "key named");
-  assert.equal(log.rule(log.recovery, log.reset([same], { newDevice: same })), "key named");
-  const genesis: DeviceEntry = {
-    seq: 0,
-    kind: "genesis",
-    device: same.device,
-    recovery: party().keys,
-    signer: same.id,
-  };
-  const { bytes, signature } = signed(p, genesis);
-  assert.deepEqual(checkDeviceEntry(platform, [], bytes, signature), {
-    ok: false,
-    rule: "genesis",
-  });
+  const flat: PublicKeys = { signing: p.keys.signing, receiving: p.keys.signing };
+  const device: DeviceKeys = { kind: "app", ...flat };
+  const add = { ...log.addOf(p), device };
+  assert.throws(() => encodeDeviceEntry(add), RangeError);
+  const genesis = log.entries[0]?.entry as Extract<DeviceEntry, { kind: "genesis" }>;
+  assert.throws(() => encodeDeviceEntry({ ...genesis, recovery: flat }), RangeError);
 });
 
-test("section 4: a recovery key whose two keys are equal is refused, in genesis and in a reset", () => {
+test("section 4: a bot's message key is named once, as any other key", () => {
   const log = new Log();
-  const fresh = party();
-  const flat: PublicKeys = { signing: fresh.keys.signing, receiving: fresh.keys.signing };
-  assert.equal(log.rule(log.recovery, log.reset([log.app], { recovery: flat })), "key named");
-  const app = party();
-  const genesis: DeviceEntry = {
-    seq: 0,
-    kind: "genesis",
-    device: app.device,
-    recovery: flat,
-    signer: app.id,
-  };
-  const { bytes, signature } = signed(app, genesis);
-  assert.deepEqual(checkDeviceEntry(platform, [], bytes, signature), {
-    ok: false,
-    rule: "genesis",
-  });
+  const bot = party("bot");
+  log.add(log.app, bot);
+  const other = party("bot");
+  const device = { ...other.device, message: bot.device.message as Bytes };
+  const copy = { ...other, device, id: deviceId(platform, device) };
+  assert.equal(log.rule(log.app, log.addOf(copy)), "key named");
+  log.remove(log.app, bot);
+  assert.equal(log.rule(log.app, log.addOf(copy)), "key named", "a removed bot's too");
+});
+
+// Keys design 4: what each entry that makes a generation must seal, and who may write it.
+test("keys design 4: a generation is sealed to exactly the devices active after its entry and the recovery key [model]", () => {
+  const log = new Log();
+  const other = party();
+  log.add(log.app, other);
+  type Renew = Extract<DeviceEntry, { kind: "renew" }>;
+  const whole = log.renewOf(log.app) as Renew;
+  const sealedTo = (seals: Renew["reading"]["seals"]) =>
+    log.rule(log.app, { ...whole, reading: { ...whole.reading, seals } });
+  assert.equal(sealedTo(whole.reading.seals), null);
+  assert.deepEqual(
+    whole.reading.seals.map((x) => hex(x.to)).sort(),
+    [log.app.id, other.id, log.recovery.recoveryId].map(hex).sort(),
+  );
+  assert.equal(sealedTo(whole.reading.seals.slice(1)), "seals", "one short");
+  const one = whole.reading.seals[0] as Renew["reading"]["seals"][number];
+  assert.equal(
+    sealedTo([...whole.reading.seals, { ...one, to: party().id }]),
+    "seals",
+    "one too many",
+  );
+  const [first, ...rest] = whole.reading.seals;
+  assert.equal(
+    sealedTo([{ ...(first as typeof one), to: party().id }, ...rest]),
+    "seals",
+    "another in place of one",
+  );
+  // The device a remove takes out is none of them.
+  const removal = log.removeOf(log.app, other) as Extract<DeviceEntry, { kind: "remove" }>;
+  assert.equal(removal.reading.seals.length, 2);
+  assert.ok(!removal.reading.seals.some((x) => hex(x.to) === hex(other.id)));
+});
+
+test("keys design 4: each generation has a public key the log has not named [model]", () => {
+  const log = new Log();
+  const genesis = log.entries[0]?.entry as Extract<DeviceEntry, { kind: "genesis" }>;
+  const renew = log.renewOf(log.app) as Extract<DeviceEntry, { kind: "renew" }>;
+  for (const key of [genesis.reading.key, log.app.keys.receiving, log.recovery.keys.receiving])
+    assert.equal(log.rule(log.app, { ...renew, reading: { ...renew.reading, key } }), "key named");
+});
+
+test("keys design 4: an active app alone renews, and no device removes itself [model]", () => {
+  const log = new Log();
+  const bot = party("bot");
+  const second = party();
+  log.add(log.app, bot);
+  log.add(log.app, second);
+  assert.equal(log.rule(second, log.renewOf(second)), null);
+  assert.equal(log.rule(bot, log.renewOf(bot)), "authority");
+  assert.equal(
+    log.rule(log.recovery, { ...log.renewOf(log.app), signer: log.recovery.recoveryId }),
+    "authority",
+  );
+  assert.equal(log.rule(log.app, log.removeOf(log.app, log.app)), "authority");
+  assert.equal(log.rule(log.app, log.removeOf(log.app, second)), null);
+  log.remove(log.app, second);
+  assert.equal(log.rule(second, log.renewOf(second)), "authority", "a removed app");
 });
 
 test("section 4: a new recovery key may not reuse any key named before, a removed device's included", () => {
@@ -422,22 +489,21 @@ test("section 4: a new recovery key may not reuse any key named before, a remove
   assert.equal(log.rule(log.recovery, log.reset([log.app], { recovery: party().keys })), null);
 });
 
-/**
- * The bytes of `entry` with its 64 proof bytes cut out, as an entry written with no proof would
- * read. After the proof come the signer (32) and, in a reset, the recovery `opt` flag (1, absent here).
- */
+/** The bytes of `entry` with its proof cut out, as an entry written with no proof would read. */
 function withoutProof(entry: DeviceEntry): Bytes {
-  assert.ok(entry.kind === "add" || (entry.kind === "reset" && !entry.recovery));
+  assert.ok(entry.kind === "add" || (entry.kind === "reset" && entry.newDevice));
+  const proof = entry.kind === "add" ? entry.proof : (entry.newDevice as { proof: Bytes }).proof;
   const bytes = encodeDeviceEntry(entry);
-  const at = bytes.length - (entry.kind === "reset" ? 1 : 0) - 32 - 64;
-  return Uint8Array.from([...bytes.slice(0, at), ...bytes.slice(at + 64)]);
+  const at = Buffer.from(bytes).indexOf(Buffer.from(proof));
+  assert.ok(at > 0);
+  return Uint8Array.from([...bytes.slice(0, at), ...bytes.slice(at + proof.length)]);
 }
 
 test("section 4, proof of possession: an add whose proof is missing, made by another key, or over the other kind is refused [model]", () => {
   const log = new Log();
   const fresh = party("bot");
   const base = log.addOf(fresh);
-  // Missing: the bytes do not decode, and the encoder will not write an add without 64 proof bytes.
+  // Missing: the bytes do not decode, and the encoder will not write an add without its proof.
   const none = withoutProof(base);
   assert.deepEqual(decodeDeviceEntry(none), { ok: false, error: "bad-input" });
   const sig = platform.sign(log.app.name, none);
@@ -449,7 +515,7 @@ test("section 4, proof of possession: an add whose proof is missing, made by ano
   assert.throws(() => encodeDeviceEntry({ ...base, proof: new Uint8Array(0) }), RangeError);
   const byApprover = prove(log.head().person, fresh, log.app);
   const byOther = prove(log.head().person, fresh, party());
-  const otherKind = prove(log.head().person, fresh, fresh, { ...fresh.device, kind: "app" });
+  const otherKind = prove(log.head().person, fresh, fresh, asKind(fresh.device, "app"));
   for (const proof of [byApprover, byOther, otherKind])
     assert.equal(log.rule(log.app, { ...base, proof }), "proof");
   assert.equal(log.rule(log.app, base), null);
@@ -466,12 +532,15 @@ test("section 4, proof of possession: a device of one person, its proof copied, 
   for (const kind of ["bot", "app"] as const) {
     const copied: DeviceEntry = {
       ...mallory.addOf(bot, mallory.app),
-      device: { ...bot.device, kind },
+      device: asKind(bot.device, kind),
       proof: botAdd.proof,
     };
     assert.equal(mallory.rule(mallory.app, copied), "proof");
     // Her own proof, made with her own key, is refused too: the key is not hers.
-    const hers = { ...copied, proof: prove(mallory.head().person, party(), party(), bot.device) };
+    const hers = {
+      ...copied,
+      proof: prove(mallory.head().person, party(), party(), copied.device),
+    };
     assert.equal(mallory.rule(mallory.app, hers), "proof");
   }
   // Her own new device, with its own proof, she names.
@@ -493,7 +562,7 @@ test("section 4, proof of possession: a reset that names a new device needs that
   const person = log.head().person;
   for (const proof of [
     prove(person, fresh, log.recovery),
-    prove(person, fresh, fresh, { ...fresh.device, kind: "bot" }),
+    prove(person, fresh, fresh, asKind(fresh.device, "bot")),
     prove(person, fresh, party()),
   ])
     assert.equal(

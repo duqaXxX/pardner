@@ -19,7 +19,7 @@ import { createContext, runInContext } from "node:vm";
 import { inflateSync } from "node:zlib";
 import { EVENT_METHODS, REQUESTS, WINDOWS } from "../../app/host-interface.ts";
 import { SecureEnclaveKeyStore } from "../../app/link/key-store.ts";
-import { ENTRY_FILE, PUSH_KEY } from "../../app/link/path.ts";
+import { ENTRY_FILE, NOTE_KEYS_FILE, PUSH_KEY } from "../../app/link/path.ts";
 import { contentPolicy } from "../../app/main/content-policy.ts";
 import {
   IOS_APP_GROUP,
@@ -159,7 +159,7 @@ test("the extension's script loads with no global of Node's or of a browser's", 
   ]);
 });
 
-test("the extension repeats the relay's fallback alert and the names of its two files as TypeScript writes them", () => {
+test("the extension repeats the relay's fallback alert and the names of its three files as TypeScript writes them", () => {
   const swift = readFileSync(
     join(import.meta.dirname, "..", "..", "ios", "Notifications", "NotificationService.swift"),
     "utf8",
@@ -169,11 +169,11 @@ test("the extension repeats the relay's fallback alert and the names of its two 
   // The key's file as the link's key store names it.
   const folder = join(tempDirSync("pardner-test-phone-key-"), "device");
   const keys = new SecureEnclaveKeyStore(testHost(), folder);
-  assert.ok(keys.make(PUSH_KEY, "receive").ok);
+  assert.ok(keys.make(PUSH_KEY, "p256-receive").ok);
   keys.close();
   const files = readdirSync(folder);
   assert.equal(files.length, 1);
-  for (const name of [...files, ENTRY_FILE])
+  for (const name of [...files, NOTE_KEYS_FILE, ENTRY_FILE])
     assert.ok(swift.includes(`appendingPathComponent("${name}")`), name);
 });
 

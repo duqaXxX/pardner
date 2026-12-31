@@ -13,13 +13,14 @@ import { labelBytes } from "../../src/protocol/labels.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import {
   chainLink,
-  checkHead,
   checkProof,
+  checkRelayProof,
   decodeHead,
   decodeProof,
   type Expect,
   encodeHead,
   encodeProof,
+  encodeRelayProof,
   type Proof,
   type RelayHead,
   runningHash,
@@ -27,6 +28,7 @@ import {
   signProof,
 } from "../../src/protocol/proofs.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
+import { relayKeys } from "../../src/relay/directory.ts";
 
 const platform = createNodePlatform();
 const fill = (n: number, length = 32): Bytes => new Uint8Array(length).fill(n);
@@ -47,18 +49,19 @@ const relayKey = keyOf("relay");
 const device = keyOf("device");
 const recovery = keyOf("recovery");
 const stranger = keyOf("stranger");
-const receiving = Uint8Array.of(4, ...fill(9, 64));
+const strangerRelay = keyOf("other-relay");
+const receiving = fill(9, 1249); // a hybrid public key, which no encoding here reads
 
 const relayId = relayKeyId(platform, relayKey.pub);
 const session = { relay: relayId, deviceNonce: fill(2), relayNonce: fill(3), binding: fill(4) };
-const expect: Expect = { relayPublic: relayKey.pub, relayNonce: fill(3), binding: fill(4) };
+const expect: Expect = { relay: relayId, relayNonce: fill(3), binding: fill(4) };
 const deviceKeys = { kind: "app" as const, signing: device.pub, receiving };
 const head: RelayHead = { relay: relayId, n: 5, chain: fill(7) };
 const dev = { signing: device.pub, receiving };
 const rec = { signing: recovery.pub, receiving };
 const str = { signing: stranger.pub, receiving };
-const deviceName = deviceId(platform, device.pub, receiving);
-const recoveryName = recoveryKeyId(platform, recovery.pub, receiving);
+const deviceName = deviceId(platform, { signing: device.pub, receiving });
+const recoveryName = recoveryKeyId(platform, { signing: recovery.pub, receiving });
 const active: Proof = { ...session, kind: "active", person: fill(5), device: deviceName };
 const recoveryProof: Proof = {
   ...session,
@@ -74,7 +77,6 @@ const sign = (k: { name: string }, bytes: Bytes): Bytes => {
   assert.ok(made.ok);
   return made.value;
 };
-const headSig = sign(relayKey, encodeHead(head));
 const rule = (v: { ok: boolean; rule?: string }) => (v.ok ? "ok" : v.rule);
 
 test("an active proof is its label, then six fields of 32 bytes (6.6)", () => {
@@ -169,7 +171,7 @@ test("a proof made for another connection is refused: the binding, the relay's n
     checkProof(platform, active, [sig], { ...expect, ...e }, dev);
   assert.equal(rule(other({ binding: fill(5) })), "session");
   assert.equal(rule(other({ relayNonce: fill(5) })), "session");
-  assert.equal(rule(other({ relayPublic: stranger.pub })), "session");
+  assert.equal(rule(other({ relay: relayKeyId(platform, strangerRelay.pub) })), "session");
   const named = { ...active, relay: fill(1) };
   assert.equal(
     rule(checkProof(platform, named, [sign(device, encodeProof(named))], expect, dev)),
@@ -208,67 +210,28 @@ test("the recovery proof needs the recovery key's signature, then the new device
   );
 });
 
-test("the proof of an upload needs the relay's own signature over its head", () => {
+test("the proof of an upload is signed by the new device alone: the head's mark is the relay's to check", () => {
   const mine = sign(device, encodeProof(upload));
-  assert.equal(rule(checkProof(platform, upload, [mine, headSig], expect)), "ok");
+  assert.equal(rule(checkProof(platform, upload, [mine], expect)), "ok");
   assert.equal(
-    rule(checkProof(platform, upload, [sign(stranger, encodeProof(upload)), headSig], expect)),
+    rule(checkProof(platform, upload, [sign(stranger, encodeProof(upload))], expect)),
     "signature",
     "a device's signature by another key",
   );
-  const other = { ...upload, head: { ...head, relay: fill(1) } };
-  const sigs = [sign(device, encodeProof(other)), sign(relayKey, encodeHead(other.head))];
-  assert.equal(rule(checkProof(platform, other, sigs, expect)), "head", "a head of another relay");
-});
-
-test("an upload proof's head is checked before the device's key reaches the platform", () => {
-  const seen: Bytes[] = [];
-  const watched = {
-    ...platform,
-    verify: (k: Bytes, m: Bytes, sg: Bytes) => {
-      seen.push(k);
-      return platform.verify(k, m, sg);
-    },
-  };
-  const strangerSig = sign(stranger, encodeProof(upload));
-  const forged = sign(stranger, encodeHead(head));
-  assert.equal(rule(checkProof(watched, upload, [strangerSig, forged], expect)), "head");
-  assert.deepEqual(seen, [relayKey.pub], "only the relay's key was passed, and the device's never");
-  seen.length = 0;
-  assert.equal(rule(checkProof(watched, upload, [strangerSig, headSig], expect)), "signature");
-  assert.deepEqual(seen, [relayKey.pub, device.pub], "the relay's key first, then the device's");
+  assert.equal(rule(checkProof(platform, upload, [mine, mine], expect)), "signature");
 });
 
 test("a signature of one proof is no signature of another: each kind has its own label", () => {
   const sig = sign(device, encodeProof(active));
   const twin: Proof = { ...upload, ...session };
-  assert.equal(rule(checkProof(platform, twin, [sig, headSig], expect)), "signature");
+  assert.equal(rule(checkProof(platform, twin, [sig], expect)), "signature");
 });
 
-test("a head is its label, the relay's id, n and the running hash, signed by the relay key", () => {
+test("a head is its label, the relay's id, n and the running hash", () => {
   const want = join2(labelBytes("relay-head"), relayId, u64(5), fill(7));
   assert.deepEqual(encodeHead(head), want);
   assert.deepEqual(decodeHead(want), { ok: true, value: head });
   assert.equal(decodeHead(join2(want, Uint8Array.of(0))).ok, false);
-  const made = { value: headSig };
-  assert.equal(checkHead(platform, relayKey.pub, head, made.value), true);
-  assert.equal(
-    checkHead(platform, relayKey.pub, { ...head, n: 4 }, made.value),
-    false,
-    "another length",
-  );
-  assert.equal(
-    checkHead(platform, relayKey.pub, { ...head, chain: fill(8) }, made.value),
-    false,
-    "another running hash",
-  );
-  const foreign = { ...head, relay: fill(1) };
-  assert.equal(
-    checkHead(platform, relayKey.pub, foreign, sign(relayKey, encodeHead(foreign))),
-    false,
-    "another relay's id",
-  );
-  assert.equal(checkHead(platform, stranger.pub, head, made.value), false, "a stranger's key");
 });
 
 test("the running hash starts at 32 zero bytes, and each link hashes its label, the one before and the item's id", () => {
@@ -282,40 +245,32 @@ test("the running hash starts at 32 zero bytes, and each link hashes its label, 
   assert.throws(() => chainLink(platform, fill(1, 31), fill(2)), RangeError);
 });
 
-test("fail closed, SD 8: a head under a key of a stranger's own is refused, and stops nothing [model]", () => {
-  const forged = sign(stranger, encodeHead(head));
-  assert.equal(checkHead(platform, relayKey.pub, head, forged), false);
-  const mine = sign(device, encodeProof(upload));
-  // "stops nothing": the refusal is a verdict, and the same proof with the relay's own head still passes
-  assert.equal(rule(checkProof(platform, upload, [mine, forged], expect)), "head");
-  assert.equal(rule(checkProof(platform, upload, [mine, headSig], expect)), "ok");
-});
-
 // The relay half of this model test (the relay takes nothing from a record given back and checks the
 // items against the head) lives with the relay; the package holds the head and the running hash it uses.
-test("5.10: a device gives back only the relay's own signed past, and the relay takes nothing from it: an item added, another running hash or a head it did not sign is refused; a genuine record is accepted and changes nothing [model]", () => {
+test("5.10: a device gives back only the relay's own marked past, and the relay takes nothing from it: an item added, another running hash or a head it did not mark is refused; a genuine record is accepted and changes nothing [model]", () => {
   const items = [1, 2, 3, 4, 5].map((n) => fill(n, 40));
   const chainOf = (given: Bytes[]) =>
     runningHash(
       platform,
       given.map((i) => signedId(platform, i)),
     );
-  const signed: RelayHead = { relay: relayId, n: 5, chain: chainOf(items) };
-  const sig = sign(relayKey, encodeHead(signed));
-  assert.equal(checkHead(platform, relayKey.pub, signed, sig), true);
+  const relay = relayKeys(fill(6));
+  const signed: RelayHead = { relay: relay.id, n: 5, chain: chainOf(items) };
+  const mark = relay.mark(signed);
+  assert.equal(relay.marked(signed, mark), true);
   assert.deepEqual(chainOf(items), signed.chain, "a genuine record hashes to its head");
   assert.notDeepEqual(chainOf([...items, fill(6, 40)]), signed.chain, "an item added");
   assert.notDeepEqual(chainOf([...items.slice(0, 4), fill(6, 40)]), signed.chain, "another item");
   const other = { ...signed, chain: chainOf([...items.slice(0, 4), fill(6, 40)]) };
-  assert.equal(checkHead(platform, relayKey.pub, other, sig), false, "another running hash");
+  assert.equal(relay.marked(other, mark), false, "another running hash");
   assert.equal(
-    checkHead(platform, relayKey.pub, signed, sign(stranger, encodeHead(signed))),
+    relay.marked(signed, relayKeys(fill(5)).mark(signed)),
     false,
-    "a head it did not sign",
+    "a head it did not mark",
   );
 });
 
-test("a signature that is not 64 bytes is refused before the platform sees it", () => {
+test("a signature of no signature's length is refused before the platform sees it", () => {
   const seen: number[] = [];
   const watched = {
     ...platform,
@@ -325,25 +280,16 @@ test("a signature that is not 64 bytes is refused before the platform sees it", 
     },
   };
   const sig = sign(device, encodeProof(active));
-  const mine = sign(device, encodeProof(upload));
   assert.equal(rule(checkProof(watched, active, [sig], expect, dev)), "ok");
   seen.length = 0;
-  for (const bad of [sig.slice(0, 63), Uint8Array.of(...sig, 0), new Uint8Array(0)])
+  for (const bad of [sig.slice(0, -1), Uint8Array.of(...sig, 0), new Uint8Array(0)])
     assert.equal(rule(checkProof(watched, active, [bad], expect, dev)), "signature");
-  for (const bad of [headSig.slice(0, 63), Uint8Array.of(...headSig, 0)]) {
-    assert.equal(checkHead(watched, relayKey.pub, head, bad), false);
-    assert.equal(rule(checkProof(watched, upload, [mine, bad], expect)), "signature");
-  }
-  assert.deepEqual(
-    seen.filter((n) => n !== 64),
-    [],
-    "no other length reached the platform",
-  );
+  assert.deepEqual(seen, [], "no other length reached the platform");
 });
 
 test("the signer's keys must be the ones the proof names", () => {
   const sig = sign(device, encodeProof(active));
-  const other = { signing: device.pub, receiving: Uint8Array.of(4, ...fill(8, 64)) };
+  const other = { signing: device.pub, receiving: fill(8, 1249) };
   assert.equal(
     rule(checkProof(platform, active, [sig], expect, other)),
     "signer",
@@ -386,12 +332,34 @@ test("the vectors of proofs.json and chain.json pass, and a changed expectation 
   }
 });
 
+// Keys design 6: the relay's proof at a connection's opening, over its own binding of it.
+test("a relay's proof is its label, the nonce and the relay's binding, signed by the key the pinned id names", () => {
+  const relay = relayKeys(fill(6));
+  const hello = { relayNonce: fill(3), ...relay.proof(fill(3), fill(8)) };
+  assert.deepEqual(
+    encodeRelayProof(fill(3), fill(8)),
+    join2(labelBytes("relay-proof"), fill(3), fill(8)),
+  );
+  assert.equal(checkRelayProof(platform, relay.id, hello, fill(8)), true);
+  assert.equal(checkRelayProof(platform, relay.id, hello, fill(4)), false, "another binding");
+  assert.equal(
+    checkRelayProof(platform, relayKeys(fill(5)).id, hello, fill(8)),
+    false,
+    "another id",
+  );
+  assert.equal(
+    checkRelayProof(platform, relay.id, { ...hello, relayNonce: fill(2) }, fill(8)),
+    false,
+    "another nonce",
+  );
+});
+
 test("sessionOf names the relay, draws a fresh nonce and binds the connection", () => {
   const [a, b] = [
-    sessionOf(platform, relayKey.pub, fill(1), fill(2)),
-    sessionOf(platform, relayKey.pub, fill(1), fill(2)),
+    sessionOf(platform, relayId, fill(1), fill(2)),
+    sessionOf(platform, relayId, fill(1), fill(2)),
   ];
-  assert.deepEqual(a.relay, relayKeyId(platform, relayKey.pub));
+  assert.deepEqual(a.relay, relayId);
   assert.deepEqual([a.relayNonce, a.binding], [fill(1), fill(2)]);
   assert.equal(a.deviceNonce.length, 32);
   assert.notDeepEqual(a.deviceNonce, b.deviceNonce, "a nonce per session");

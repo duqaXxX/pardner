@@ -14,7 +14,8 @@ import type { Bytes, Platform } from "../protocol/platform.ts";
 import { checkProof, type Expect } from "../protocol/proofs.ts";
 import type { Apns } from "./apns.ts";
 import type { Blobs } from "./blobs.ts";
-import { changed, writeMark } from "./directory.ts";
+import { changed, type RelayKeys, writeMark } from "./directory.ts";
+import { Entries, type EntryEffect } from "./entry.ts";
 import { giveBack } from "./giveback.ts";
 import { DirectoryChanged, type Journal } from "./journal.ts";
 import type { Limits } from "./limits.ts";
@@ -22,7 +23,6 @@ import { errorFields, type Log } from "./log.ts";
 import { Presence } from "./presence.ts";
 import { type Handler, Requests } from "./requests.ts";
 import type { Rounds, Seam } from "./round.ts";
-import type { Seals } from "./seals.ts";
 import { Code, type Sequence } from "./sequence.ts";
 import type { Peer, Session } from "./server.ts";
 
@@ -36,7 +36,6 @@ export interface Serving {
   /** The directory's descriptor, which the mark's round syncs. */
   lock: number;
   incarnation: Bytes;
-  seals: Seals;
   blobs: Blobs;
 }
 
@@ -44,7 +43,7 @@ export interface ProofsDeps {
   /** Where a bot's `ring` goes (push design 7). */
   push: Pick<Apns, "send">;
   platform: Platform;
-  relayPublic: Bytes;
+  keys: Pick<RelayKeys, "id" | "marked">;
   limits: Limits;
   log: Log;
   /** The version this start read, or null when it is unreadable (relay version design 4, A3). */
@@ -74,6 +73,9 @@ export class Proofs {
   #served = new Map<string, Set<Peer>>();
   /** Which bots are connected, from `#served` and the kinds recorded at `prove active` (connection lights design 3.3). */
   #presence: Presence | null;
+  /** The open texts of an entry (entry design 4), and the timer that ends them at their hour. */
+  #entries: Entries<Peer> | null;
+  #sweep: NodeJS.Timeout | undefined;
 
   constructor(deps: ProofsDeps) {
     this.#d = deps;
@@ -86,6 +88,17 @@ export class Proofs {
           () => this.#requests?.removalsDue() ?? false,
         )
       : null;
+    const { serving } = deps;
+    this.#entries =
+      serving &&
+      new Entries<Peer>(
+        deps.platform,
+        {
+          app: (device) => this.#presence?.kindOf(device) === "app",
+          onDisk: (device) => serving.seq.activeOnDisk(device),
+        },
+        serving.seam.now,
+      );
     this.#requests = deps.serving
       ? new Requests({
           serving: deps.serving,
@@ -96,6 +109,13 @@ export class Proofs {
           minApp: deps.minApp,
           silent: () => this.#silent,
           removed: (devices) => this.removed(devices),
+          invite: (by, hashed) => {
+            const effects = (this.#entries as Entries<Peer>).invite(by, hashed);
+            if (effects === "refused") return false;
+            this.#enter(effects);
+            return true;
+          },
+          written: () => this.#enter((this.#entries as Entries<Peer>).tellAdded()),
           unchanged: () => this.#unchanged(),
           mayAct: () => this.#mayAct(),
           fail: (error) => this.#fail(error),
@@ -125,11 +145,13 @@ export class Proofs {
     let enrolled = false;
     let uploads = false;
     let device: string | undefined;
+    let knocked = false;
     // What the connection's requests do, once a proof that allows them is served.
     let handler: Handler | undefined;
     return {
       closed: () => {
         handler?.closed();
+        if (knocked) this.#entries?.gone(peer);
         this.#peers.delete(peer);
         const set = device === undefined ? undefined : this.#served.get(device);
         set?.delete(peer);
@@ -150,6 +172,17 @@ export class Proofs {
           } else peer.close();
           return false;
         }
+        // One knock to a connection, and nothing after it: the new device dials again to prove itself.
+        if (knocked) {
+          peer.close();
+          return false;
+        }
+        if (f.type === "knock" && !enrolled) {
+          knocked = true;
+          if (!this.#unchanged()) return false;
+          this.#enter((this.#entries as Entries<Peer>).knock(peer, f.token, f.device, f.box));
+          return true;
+        }
         if (f.type === "enrol" && !enrolled) {
           enrolled = true;
           this.#enrol(f);
@@ -168,8 +201,12 @@ export class Proofs {
           return uploads;
         }
         if (!enrolled && f.type === "prove-upload") {
-          const sigs = [f.deviceSig, f.relaySig];
-          if (!checkProof(this.#d.platform, f.proof, sigs, this.#expect(peer)).ok)
+          // The head first, by its mark: the key the proof carries reaches the platform only after it.
+          const { platform, keys } = this.#d;
+          if (
+            !keys.marked(f.proof.head, f.mark) ||
+            !checkProof(platform, f.proof, [f.deviceSig], this.#expect(peer)).ok
+          )
             return this.#refuse(peer, Reason.bad);
           this.#d.limits.upload(peer.held);
           peer.allow(UPLOAD_FRAME_MAX);
@@ -199,6 +236,35 @@ export class Proofs {
     } catch (error) {
       this.#fail(error);
     }
+  }
+
+  /** Sends and closes what the list of open texts says (entry design 4), and sets the timer of the next record's end. */
+  #enter(effects: EntryEffect<Peer>[]): void {
+    if (this.#silent) return;
+    for (const e of effects) {
+      if (e.do === "tell") {
+        for (const peer of this.#served.get(idKey(e.device)) ?? [])
+          (this.#requests as Requests).tell(peer, e.frame);
+      } else if (e.do === "close") {
+        e.conn.close();
+      } else if (e.frame.state === "closed") {
+        // A knock on no open record costs what a refused proof does, and ends once the answer is written.
+        this.#d.limits.refusedProof();
+        e.conn.end(e.frame);
+      } else {
+        if (e.frame.state === "waiting") {
+          this.#d.limits.wait(e.conn.held);
+          e.conn.keepAlive();
+        }
+        e.conn.send(e.frame);
+      }
+    }
+    const entries = this.#entries as Entries<Peer>;
+    const next = entries.next();
+    clearTimeout(this.#sweep);
+    if (next === undefined) return;
+    const wait = next - (this.#d.serving as Serving).seam.now();
+    this.#sweep = setTimeout(() => this.#enter(entries.sweep()), wait).unref();
   }
 
   /** Design 6.1: the devices a round's removal took out lose their connections, told why. */
@@ -251,7 +317,7 @@ export class Proofs {
   }
 
   #expect(peer: Peer): Expect {
-    return { relayPublic: this.#d.relayPublic, relayNonce: peer.nonce, binding: peer.binding };
+    return { relay: this.#d.keys.id, relayNonce: peer.nonce, binding: peer.binding };
   }
 
   /**
@@ -293,7 +359,9 @@ export class Proofs {
     this.#presence?.connected(proof.device, found.device.kind, proof.person);
     // Served once what the proof depends on, a genesis just placed, is on disk (6.6).
     void s.rounds.wait(s.rounds.written).then(() => {
-      if (!this.#silent) peer.send({ type: "served", incarnation: s.incarnation });
+      if (this.#silent) return;
+      peer.send({ type: "served", incarnation: s.incarnation });
+      this.#enter((this.#entries as Entries<Peer>).connected(proof.device));
     });
     return key;
   }
@@ -315,8 +383,7 @@ export class Proofs {
       return void this.#refuse(peer, Reason.notCurrent);
     if (!this.#d.limits.serve(peer.held, "recovery")) return void peer.close();
     peer.allow();
-    const { signing, receiving } = proof.newDevice;
-    const device = deviceId(this.#d.platform, signing, receiving);
+    const device = deviceId(this.#d.platform, proof.newDevice);
     return (this.#requests as Requests).open(
       peer,
       { person: proof.person, device, recovery: proof.recovery },
@@ -355,7 +422,7 @@ export class Proofs {
   #uploadDone(peer: Peer, f: Extract<Frame, { type: "upload-done" }>): boolean {
     if (!this.#unchanged()) return false;
     const s = this.#d.serving as Serving;
-    const given = giveBack(this.#d.platform, this.#d.relayPublic, s.journal.placed, f.head, f.sig);
+    const given = giveBack(this.#d.keys, s.journal.placed, f.head, f.mark);
     if (given.verdict === "closed") this.#failClosed(peer, f.request, given.first);
     else {
       const code = given.verdict === "accepted" ? Code.accepted : Code.refused;

@@ -2,7 +2,8 @@
  * The primitives of the composition (`src/platform-js/primitives.ts`) on Node: `node:crypto`,
  * `TextEncoder`, `TextDecoder` and `Date`. Node's shared buffer pool keeps a small `Buffer` until
  * it is overwritten, so key material that may sit in it is copied out and erased there; what Node
- * allocates for itself is handed over as it is, and the composition erases it.
+ * allocates for itself is handed over as it is, and the composition erases it. An ML-KEM or ML-DSA
+ * seed goes to the key object as it is, with no copy in the script's memory.
  */
 import {
   createECDH,
@@ -10,10 +11,14 @@ import {
   createHmac,
   createPrivateKey,
   createPublicKey,
+  decapsulate,
   sign as ecdsaSign,
   verify as ecdsaVerify,
+  encapsulate,
   hkdfSync,
   randomBytes,
+  sign,
+  verify,
 } from "node:crypto";
 import type { Primitives } from "../platform-js/primitives.ts";
 import { noBytes } from "../protocol/bytes.ts";
@@ -23,7 +28,7 @@ const copy = (data: Uint8Array) => new Uint8Array(data);
 /** The same memory as a plain `Uint8Array`: no second copy of a secret. */
 const view = (data: Buffer) => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 /** A copy of key material, whose original is erased. */
-const moved = (data: Uint8Array) => {
+export const moved = (data: Uint8Array) => {
   const out = copy(data);
   data.fill(0);
   return out;
@@ -45,6 +50,14 @@ const jwk = (pk: Uint8Array, sk?: Uint8Array) => ({
   y: base64url(pk.subarray(33, 65)),
   ...(sk ? { d: base64url(sk) } : {}),
 });
+
+type PostQuantumKey = "ml-kem-768" | "ml-dsa-65";
+const seeded = (asymmetricKeyType: PostQuantumKey, seed: Uint8Array) =>
+  createPrivateKey({ key: seed, format: "raw-seed", asymmetricKeyType });
+const seededPublic = (type: PostQuantumKey, seed: Uint8Array) =>
+  copy(createPublicKey(seeded(type, seed)).export({ format: "raw-public" }));
+const given = (asymmetricKeyType: PostQuantumKey, key: Uint8Array) =>
+  ({ key, format: "raw-public", asymmetricKeyType }) as const;
 
 export const nodePrimitives: Primitives = {
   sha256: (data) => copy(createHash("sha256").update(data).digest()),
@@ -96,6 +109,19 @@ export const nodePrimitives: Primitives = {
     const key = createPublicKey({ key: jwk(publicKey), format: "jwk" });
     return ecdsaVerify("sha256", message, { key, dsaEncoding: "ieee-p1363" }, signature);
   },
+
+  // What it hashes and gives here is key material (the hybrid KEM's combiner): no second copy.
+  sha3_256: (data) => view(createHash("sha3-256").update(data).digest()),
+  mlkemPublic: (seed) => seededPublic("ml-kem-768", seed),
+  mlkemEncapsulate(publicKey) {
+    const { sharedKey, ciphertext } = encapsulate(given("ml-kem-768", publicKey));
+    return { shared: view(sharedKey), ciphertext: copy(ciphertext) };
+  },
+  mlkemDecapsulate: (seed, ciphertext) => view(decapsulate(seeded("ml-kem-768", seed), ciphertext)),
+  mldsaPublic: (seed) => seededPublic("ml-dsa-65", seed),
+  mldsaSign: (seed, message) => copy(sign(null, message, seeded("ml-dsa-65", seed))),
+  mldsaVerify: (publicKey, message, signature) =>
+    verify(null, message, createPublicKey(given("ml-dsa-65", publicKey)), signature),
 
   aesGcmSeal: (key, nonce, aad, plaintext) => copy(gcmSeal(key, nonce, aad, plaintext)),
   aesGcmOpen: (key, nonce, aad, sealed) => moved(gcmOpen(key, nonce, aad, sealed)),

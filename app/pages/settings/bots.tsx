@@ -159,8 +159,8 @@ function BotList({ state, known }: { state: DevicesPaneState; known: ReadingStat
         />
       ))}
       <p className="pd-settings-note">
-        To add a bot, run <code className="pd-devices-command">pardner setup</code> on its machine
-        and paste the pairing string it prints into Add a bot.
+        To add a bot, press Add a bot and run{" "}
+        <code className="pd-devices-command">pardner setup</code> on its machine.
       </p>
     </>
   );

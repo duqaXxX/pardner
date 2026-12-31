@@ -1,15 +1,16 @@
 /**
- * The first device's setup, the join, the retyped secret and Cancel (device pairing design 3.5,
- * 3.7), with a connection the test speaks for.
+ * The first device's setup from its text, the secret pasted again and Cancel (device pairing design 3.5,
+ * 3.7; entry design 7), with a connection the test speaks for.
  */
 import assert from "node:assert/strict";
 import fs, { chmodSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { writeJoinCode } from "../../../app/join-code.ts";
+import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { decodeDeviceEntry } from "../../../src/protocol/device-log.ts";
+import { encodeEntryText } from "../../../src/protocol/entry-text.ts";
 import { recoveryKeyId } from "../../../src/protocol/ids.ts";
 import { enterRecoveryKey, RECEIVE, SIGN } from "../../../src/protocol/index.ts";
 import { formatRecoveryKey } from "../../support/recovery-text.ts";
@@ -30,20 +31,28 @@ import {
   unreached,
 } from "./pairing-rig.ts";
 
-const KEY = toHex(RELAY_KEY);
-const SECRET = "ab".repeat(32);
-const FORM = { address: "relay.example:8443", relayKey: KEY, secret: SECRET };
-const JOIN = { address: "relay.example:8443", relayKey: KEY, person: toHex(PERSON), name: "mini" };
+const platform = createNodePlatform();
+const SECRET = fill(0xab);
+/** The first device's text, or with a `person` a new device's. */
+const textOf = (more: Partial<Parameters<typeof encodeEntryText>[1]> = {}) =>
+  encodeEntryText(platform, {
+    address: "relay.example:8443",
+    relay: RELAY_KEY,
+    secret: SECRET,
+    ...more,
+  });
 
-const setUp = (r: Rig, more: object = {}) => r.table["pairing:set-up"]({ ...FORM, ...more }, 1);
-const joinWith = (r: Rig, more: object = {}) => r.table["pairing:join"]({ ...JOIN, ...more }, 1);
+const setUp = (r: Rig, more: { name?: string; text?: string } = {}) =>
+  r.table["pairing:enter"]({ text: textOf(), pasted: true, name: "Alice", ...more }, 1);
+const enterDevice = (r: Rig) =>
+  r.table["pairing:enter"]({ text: textOf({ person: PERSON }), pasted: true }, 1);
 const answerSheet = (r: Rig, confirmed: boolean) =>
   r.table["pairing:sheet-answer"]({ confirmed }, 1);
 const cancel = (r: Rig, confirmedUnreachable = false) =>
   r.table["pairing:cancel"]({ confirmedUnreachable }, 1);
-const retype = (r: Rig, text: string) => r.table["pairing:retype-secret"]({ text }, 1);
-const SETUP_FAILED = /^Setup could not finish: .+\. Check the relay's values and try again\.$/;
-const JOIN_FAILED = /^Joining could not finish: .+\. Check the three values and try again\.$/;
+const retype = (r: Rig, secret = SECRET) =>
+  r.table["pairing:enter"]({ text: textOf({ secret }), pasted: true }, 1);
+const SETUP_FAILED = /^Setup could not finish: .+\. Try again\.$/;
 /** The line of a form whose act failed, answered in place of a refused call. */
 const failedAs = async (answer: unknown, words: RegExp) =>
   assert.match(((await answer) as { failed?: string }).failed ?? "", words);
@@ -110,7 +119,10 @@ test("the sheet's context names the person, the relay and its key", async () => 
   await answerSheet(r, true);
   await asked;
   const person = toHex(r.load()?.person as Uint8Array);
-  assert.equal(at.context, `Person: ${person}\nRelay: relay.example:8443\nRelay key: ${KEY}`);
+  assert.equal(
+    at.context,
+    `Person: ${person}\nRelay: relay.example:8443\nRelay key: ${toHex(RELAY_KEY)}`,
+  );
 });
 
 test("entry 0 names the recovery key of the bytes the sheet's page is given", async () => {
@@ -129,23 +141,7 @@ test("entry 0 names the recovery key of the bytes the sheet's page is given", as
   assert.equal(await typed, "confirmed");
   const entered = enterRecoveryKey(r.core.platform(), "check");
   assert.ok(entered.ok);
-  const { signing, receiving } = entry.value.recovery;
-  assert.deepEqual(entered.value.id, recoveryKeyId(r.core.platform(), signing, receiving));
-});
-
-test("blanks and capitals in the form's values are read", async () => {
-  const { r, asked } = await atSheet(
-    {},
-    {
-      address: " relay.example:8443 ",
-      relayKey: ` ${KEY.toUpperCase()}`,
-      secret: ` ${SECRET.toUpperCase()}\n`,
-    },
-  );
-  await answerSheet(r, true);
-  await asked;
-  assert.deepEqual(r.link().options.enrol?.secret, fill(0xab));
-  assert.deepEqual(r.load()?.relay, { host: "relay.example", port: 8443, key: RELAY_KEY });
+  assert.deepEqual(entered.value.id, recoveryKeyId(r.core.platform(), entry.value.recovery));
 });
 
 test("a thirty character name in another script is taken", async () => {
@@ -157,10 +153,7 @@ test("a thirty character name in another script is taken", async () => {
 });
 
 for (const [name, more, why] of [
-  ["an address with no port", { address: "relay.example" }, "address"],
-  ["a relay key off the curve", { relayKey: `04${"00".repeat(64)}` }, "relayKey"],
-  ["a short secret", { secret: "ab".repeat(31) }, "enrolmentSecret"],
-  ["a secret that is not hex", { secret: "zz".repeat(32) }, "enrolmentSecret"],
+  ["an address with no port", { text: textOf({ address: "relay.example" }) }, "address"],
   ["an empty name", { name: "" }, "name"],
   ["a name with a leading space", { name: " Ada" }, "name"],
   ["a name with a newline", { name: "A\nda" }, "name"],
@@ -174,17 +167,16 @@ for (const [name, more, why] of [
   });
 }
 
-test("a setup or a join outside unpaired is not ready, and changes nothing", async () => {
+test("a text taken at the sheet or once paired is not ready, and changes nothing", async () => {
   const { r, asked } = await atSheet();
   assert.deepEqual(await setUp(r), { refused: "notReady" });
-  assert.deepEqual(await joinWith(r), { refused: "notReady" });
+  assert.deepEqual(await enterDevice(r), { refused: "notReady" });
   assert.equal(r.phase().is, "sheet");
   await answerSheet(r, true);
   await asked;
-  assert.deepEqual(await setUp(r), { refused: "notReady" });
   const paired = await launched({ keys: true, state: stored("paired") });
   assert.deepEqual(await setUp(paired), { refused: "notReady" });
-  assert.deepEqual(await joinWith(paired), { refused: "notReady" });
+  assert.deepEqual(await enterDevice(paired), { refused: "notReady" });
 });
 
 test("a sheet answered no erases the attempt, and the next setup starts over", async () => {
@@ -225,7 +217,7 @@ test("a quit at the sheet writes nothing more, and the next launch says the shee
 
 for (const [name, act] of [
   ["setup", setUp],
-  ["join", joinWith],
+  ["new device's text", enterDevice],
 ] as const) {
   test(`a ${name} that arrives once the quit began writes and says nothing`, async () => {
     const r = await launched();
@@ -262,13 +254,13 @@ test("a pairing written whose folder's flush failed counts as written", async ()
   });
   syncBuiltinESMExports();
   try {
-    assert.deepEqual(await joinWith(r), {});
+    assert.deepEqual(await enterDevice(r), {});
     assert.ok(failing.mock.callCount() > 0);
   } finally {
     failing.mock.restore();
     syncBuiltinESMExports();
   }
-  assert.equal(r.phase().is, "joining");
+  assert.equal(r.phase().is, "entering");
   assert.equal(r.core.state()?.stage, "joining");
 });
 
@@ -277,8 +269,7 @@ test("a connection that cannot be made at a setup leaves enrolling on disk for R
   r.failing.connect = new Error("refused");
   await answerSheet(r, true);
   assert.deepEqual(await asked, {
-    failed:
-      "Setup could not finish: an unexpected error (Error). Check the relay's values and try again.",
+    failed: "Setup could not finish: an unexpected error (Error). Try again.",
   });
   assert.deepEqual(r.phase(), {
     is: "fault",
@@ -300,7 +291,7 @@ test("a refused secret is asked for once, and a retyped one is sent with the sam
   await r.wait((p) => p.is === "enrolling" && p.asksSecret);
   await r.handled();
   assert.equal(r.told("link:phase").filter((p) => p.is === "enrolling" && p.asksSecret).length, 1);
-  assert.deepEqual(await retype(r, "cd".repeat(32)), { retyped: true });
+  assert.deepEqual(await retype(r, fill(0xcd)), { retyped: true });
   assert.deepEqual(r.phase(), { is: "enrolling", asksSecret: false });
   assert.deepEqual(r.link().retyped, [
     { secret: fill(0xcd), signed: r.load()?.genesis?.signed, sig: r.load()?.genesis?.sig },
@@ -311,7 +302,7 @@ test("a refusal of the old secret after the retype is ignored until the next dia
   const r = await enrolling();
   r.link().emit(refused(2));
   await r.wait((p) => p.is === "enrolling" && p.asksSecret);
-  await retype(r, SECRET);
+  await retype(r);
   r.link().emit(refused(2));
   await r.handled();
   assert.deepEqual(r.phase(), { is: "enrolling", asksSecret: false });
@@ -329,7 +320,7 @@ test("what the retype's own dial answers is taken as the new secret's", async ()
   r.link().emit(refused(2));
   await r.wait((p) => p.is === "enrolling" && p.asksSecret);
   r.link().atEnrol = [dialing, refused(2)];
-  assert.deepEqual(await retype(r, SECRET), { retyped: true });
+  assert.deepEqual(await retype(r), { retyped: true });
   await r.wait((p) => p.is === "enrolling" && p.asksSecret);
 });
 
@@ -338,7 +329,7 @@ test("a secret that could not be checked answers why, and asks still", async () 
   r.link().emit(refused(2));
   await r.wait((p) => p.is === "enrolling" && p.asksSecret);
   r.link().enrol = () => Promise.reject(new Error("gone"));
-  assert.deepEqual(await retype(r, SECRET), {
+  assert.deepEqual(await retype(r), {
     failed: "The secret could not be checked: an unexpected error (Error). Try again.",
   });
   assert.deepEqual(r.phase(), { is: "enrolling", asksSecret: true });
@@ -349,7 +340,7 @@ test("a connection that cannot take the secret answers so and asks still", async
   r.link().emit(refused(2));
   await r.wait((p) => p.is === "enrolling" && p.asksSecret);
   r.link().takesEnrol = false;
-  assert.deepEqual(await retype(r, SECRET), { retyped: false });
+  assert.deepEqual(await retype(r), { retyped: false });
   assert.deepEqual(r.phase(), { is: "enrolling", asksSecret: true });
 });
 
@@ -366,28 +357,25 @@ test("a retype whose own step throws fails that call alone: the relay's next eve
     }
     return post(message);
   };
-  await assert.rejects(Promise.resolve(retype(r, SECRET)), /not posted/);
+  await assert.rejects(Promise.resolve(retype(r)), /not posted/);
   r.link().emit(present(3));
   await r.handled();
   assert.deepEqual(r.last("link:present"), [hexOf(3)]);
 });
 
-test("a retype is not ready outside enrolling, and a short one is refused", async () => {
-  const unpaired = await launched();
-  assert.deepEqual(await retype(unpaired, SECRET), { refused: "notReady" });
+test("a secret pasted again is not ready once paired", async () => {
   const r = await enrolling();
-  assert.deepEqual(await retype(r, "abcd"), { refused: "enrolmentSecret" });
-  assert.equal(r.link().retyped.length, 0);
   r.link().emit({ do: "enrolled" });
   await r.wait((p) => p.is === "paired");
-  assert.deepEqual(await retype(r, SECRET), { refused: "notReady" });
+  assert.deepEqual(await retype(r), { refused: "notReady" });
+  assert.equal(r.link().retyped.length, 0);
 });
 
 test("after a restart a refusal asks for the secret, which dials again with the stored entry 0", async () => {
   const r = await launched({ keys: true, state: stored("enrolling") });
   r.link().emit(refused(2));
   await r.wait((p) => p.is === "enrolling" && p.asksSecret);
-  assert.deepEqual(await retype(r, SECRET), { retyped: true });
+  assert.deepEqual(await retype(r), { retyped: true });
   assert.deepEqual(r.link().retyped[0]?.signed, stored("enrolling").genesis?.signed);
 });
 
@@ -447,7 +435,7 @@ test("a cancel whose erase fails answers why, with the fault shown", async () =>
 
 test("Cancel of a key being typed for a stored recovery refuses it and keeps everything", async () => {
   const reset = { key: fill(1), keepOthers: true, active: [], previous: [] };
-  const state = stored("recovering", { proof: fill(3, 64), recovery: { made: [], reset } });
+  const state = stored("recovering", { proof: fill(3, 3309), recovery: { made: [], reset } });
   const r = await launched({ keys: true, state });
   assert.deepEqual(await cancel(r), { is: "abandoning" });
   await r.wait((p) => p.is === "recovering" && p.step.is === "refused");
@@ -473,69 +461,7 @@ test("Cancel of a recovery step is the devices' hook's, and refused with none", 
   assert.deepEqual(await cancel(r), { is: "erased" });
 });
 
-// MARK: the join
-
-test("a join writes the proof, dials with no secret and shows this Mac's pairing string", async () => {
-  const r = await launched();
-  assert.deepEqual(await joinWith(r), {});
-  const at = r.phase();
-  assert.ok(at.is === "joining", at.is);
-  assert.equal(at.name, "mini");
-  assert.equal(at.waiting, false);
-  assert.match(at.shortForm, /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/);
-  const state = r.load();
-  assert.equal(state?.stage, "joining");
-  assert.equal(state?.intent, undefined);
-  assert.equal(state?.proof?.length, 64);
-  assert.deepEqual(state?.person, PERSON);
-  assert.equal(r.link().options.enrol, undefined);
-  assert.equal(r.link().options.typedName, "mini");
-  r.link().emit(devices(fill(9)), rest());
-  await r.wait((p) => p.is === "paired");
-});
-
-for (const [name, more, why] of [
-  ["a bad address", { address: "x" }, "address"],
-  ["a bad relay key", { relayKey: "04" }, "relayKey"],
-  ["a short person id", { person: "07".repeat(31) }, "person"],
-  ["an empty name", { name: "" }, "name"],
-  ["a name ending in a space", { name: "mini " }, "name"],
-] as const) {
-  test(`a join with ${name} is refused before anything is written`, async () => {
-    const r = await launched();
-    assert.deepEqual(await joinWith(r, more), { refused: why });
-    assert.deepEqual(r.phase(), { is: "unpaired" });
-    nothingKept(r);
-  });
-}
-
-test("Cancel while joining erases everything", async () => {
-  const r = await launched();
-  await joinWith(r);
-  assert.deepEqual(await cancel(r), { is: "erased" });
-  assert.deepEqual(r.phase(), { is: "unpaired" });
-  assert.equal(r.link().stopped, true);
-  assert.equal(r.has(SIGN) || r.pairingFile(), false);
-});
-
-test("a connection that cannot be made at a join leaves joining on disk for Retry", async () => {
-  const r = await launched();
-  r.failing.connect = new Error("refused");
-  assert.deepEqual(await joinWith(r), {
-    failed:
-      "Joining could not finish: an unexpected error (Error). Check the three values and try again.",
-  });
-  assert.deepEqual(r.phase(), {
-    is: "fault",
-    kind: "failed",
-    advice:
-      "Pardner could not connect to the relay: an unexpected error (Error). Retry: joining goes on where it stopped.",
-  });
-  assert.equal(r.load()?.stage, "joining");
-  delete r.failing.connect;
-  assert.equal(await r.table["pairing:retry"](null, 1), true);
-  assert.equal(r.phase().is, "joining");
-});
+// MARK: the folders, and a second pairing
 
 test("a link folder that cannot be excluded from backup stops the setup with nothing sent", async () => {
   const r = await launched({
@@ -545,7 +471,10 @@ test("a link folder that cannot be excluded from backup stops the setup with not
       },
     },
   });
-  await failedAs(joinWith(r), JOIN_FAILED);
+  const asked = setUp(r);
+  await r.wait((p) => p.is === "sheet");
+  await answerSheet(r, true);
+  await failedAs(asked, SETUP_FAILED);
   assert.equal(r.phase().is, "fault");
   assert.equal(r.links.length, 0);
 });
@@ -563,40 +492,18 @@ for (const folder of ["keys", "pairing"]) {
     assert.ok(at.is === "fault", at.is);
     assert.match(at.advice, /^Pardner could not open its stores: /);
     assert.deepEqual(await setUp(r), { refused: "notReady" });
-    assert.deepEqual(await joinWith(r), { refused: "notReady" });
+    assert.deepEqual(await enterDevice(r), { refused: "notReady" });
     assert.equal(r.pairingFile(), false);
   });
 }
 
 test("each new pairing starts with maps of its own", async () => {
   const first = await launched();
-  await joinWith(first);
+  await enterDevice(first);
   const labels = first.core.state()?.labels;
   assert.ok(labels);
   labels[toHex(fill(1))] = "a label written in place";
   const second = await launched();
-  await joinWith(second);
+  await enterDevice(second);
   assert.deepEqual(second.core.state()?.labels, {});
-});
-
-// MARK: a scanned code
-
-test("a scanned code's values are read by the link's own rules, and nothing is written", async () => {
-  const r = await launched();
-  const read = (text: string) => r.table["pairing:read-code"]({ text }, 1);
-  const values = { address: JOIN.address, relayKey: KEY, person: JOIN.person };
-  assert.deepEqual(await read(writeJoinCode(values)), values);
-  for (const bad of [
-    { address: "no-port" },
-    // 130 hexadecimal characters that are no point of the curve.
-    { relayKey: `04${"11".repeat(64)}` },
-    { person: "cd" },
-  ])
-    assert.equal(await read(writeJoinCode({ ...values, ...bad })), null, JSON.stringify(bad));
-  assert.equal(await read("https://example.com/"), null);
-  // A code with no text in it, and one far past the longest join code.
-  assert.equal(await read(""), null);
-  assert.equal(await read("x".repeat(8192)), null);
-  assert.equal(r.pairingFile(), false);
-  assert.equal(r.links.length, 0);
 });

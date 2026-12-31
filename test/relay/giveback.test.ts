@@ -4,25 +4,18 @@
  * sequence does not hold fails it closed..." (`model.test.mjs`), as sequences of real items.
  */
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
-import { relayKeyId } from "../../src/protocol/ids.ts";
-import { encodeHead, type RelayHead } from "../../src/protocol/proofs.ts";
-import { relayPublicKey, relaySigner } from "../../src/relay/directory.ts";
+import type { RelayHead } from "../../src/protocol/proofs.ts";
+import { relayKeys } from "../../src/relay/directory.ts";
 import { giveBack } from "../../src/relay/giveback.ts";
 import { Code } from "../../src/relay/sequence.ts";
-import { platform } from "./support.ts";
 import { enrolled, fill, keyed } from "./world.ts";
 
-/** A relay with three items placed (a genesis and two devices added), and what signs heads as it does. */
+/** A relay with three items placed (a genesis and two devices added), and what marks heads as it does. */
 async function grown() {
   const r = await enrolled();
   r.join(keyed());
   r.join(keyed());
-  const signer = relaySigner(createNodePlatform(), readFileSync(join(r.dir, "key.pem")));
   const placed = r.journal.placed;
   assert.equal(placed.length, 3);
   const headAt = (
@@ -30,10 +23,10 @@ async function grown() {
     chain = n === 0 ? fill(0) : (placed.at(n - 1)?.chain as Uint8Array),
   ) => {
     const head: RelayHead = { relay: r.relay, n, chain };
-    return { head, sig: signer(encodeHead(head)) };
+    return { head, mark: r.keys.mark(head) };
   };
-  const give = (given: { head: RelayHead; sig: Uint8Array }) =>
-    giveBack(platform, r.publicKey, r.journal.placed, given.head, given.sig);
+  const give = (given: { head: RelayHead; mark: Uint8Array }) =>
+    giveBack(r.keys, r.journal.placed, given.head, given.mark);
   return { r, placed, headAt, give };
 }
 
@@ -44,32 +37,25 @@ test("a head of the relay's own sequence is accepted, at its length, below it an
   assert.equal(r.journal.placed.length, 3);
 });
 
-test("a signature the relay never made, a key of a stranger and another relay's id are refused and stop nothing (model 5.10)", async () => {
+test("a mark the relay never made, another relay's mark and another relay's id are refused and stop nothing (model keys 6)", async () => {
   const { r, headAt, give } = await grown();
-  const { head, sig } = headAt(2);
-  assert.deepEqual(give({ head, sig: fill(9, 64) }), { verdict: "refused" }, "a bad signature");
-  const stranger = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({
-    type: "pkcs8",
-    format: "pem",
-  });
-  const own = relaySigner(createNodePlatform(), stranger);
-  const other = { head: { ...head, relay: relayKeyId(platform, relayPublicKey(stranger)) }, sig };
+  const { head, mark } = headAt(2, fill(7));
   assert.deepEqual(
-    give({ head, sig: own(encodeHead(head)) }),
+    give({ head, mark: fill(9, 32) }),
     { verdict: "refused" },
-    "another key",
+    "a mark made up over a running hash that is not the relay's",
   );
-  assert.deepEqual(give({ ...other, sig: own(encodeHead(other.head)) }), { verdict: "refused" });
+  const other = relayKeys(fill(8, 32));
+  assert.deepEqual(give({ head, mark: other.mark(head) }), { verdict: "refused" }, "another key");
+  const theirs = { ...head, relay: other.id };
+  assert.deepEqual(give({ head: theirs, mark: other.mark(theirs) }), { verdict: "refused" });
+  assert.deepEqual(give({ head: theirs, mark }), { verdict: "refused" }, "another relay's id");
   assert.deepEqual(
-    give(other),
+    give({ head: theirs, mark: r.keys.mark(theirs) }),
     { verdict: "refused" },
-    "another relay's id with this relay's old signature",
+    "a mark of this relay over another relay's id",
   );
-  assert.deepEqual(
-    give({ head, sig: sig.subarray(1) }),
-    { verdict: "refused" },
-    "a short signature",
-  );
+  assert.deepEqual(give({ head, mark: mark.subarray(1) }), { verdict: "refused" }, "a short mark");
   assert.equal(r.journal.placed.length, 3);
 });
 
@@ -87,7 +73,7 @@ test("a sequence shorter than n fails it closed (model 5.11)", async () => {
   const { r, headAt, placed } = await grown();
   const given = headAt(3);
   const shorter = { length: 1, chainOver: (count: number) => placed.chainOver(Math.min(count, 1)) };
-  assert.deepEqual(giveBack(platform, r.publicKey, shorter, given.head, given.sig), {
+  assert.deepEqual(giveBack(r.keys, shorter, given.head, given.mark), {
     verdict: "closed",
     first: 1,
   });

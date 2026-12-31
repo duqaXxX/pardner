@@ -10,15 +10,15 @@ they also show the person's row at the foot, whose menu [switches back to anothe
 
 The functions of this page:
 
-- [The Electron app's first screen offers a first device, a join and the recovery](#the-electron-apps-first-screen-offers-a-first-device-a-join-and-the-recovery)
-- [The Electron app sets up a first device from a form, and asks a refused enrolment secret again](#the-electron-app-sets-up-a-first-device-from-a-form-and-asks-a-refused-enrolment-secret-again)
+- [The Electron app's first screen takes a text, or goes to the recovery](#the-electron-apps-first-screen-takes-a-text-or-goes-to-the-recovery)
+- [The Electron app sets up a first device from the relay's text and asks your name](#the-electron-app-sets-up-a-first-device-from-the-relays-text-and-asks-your-name)
 - [The Electron app shows the recovery key on a sheet and takes it typed back before the setup goes on](#the-electron-app-shows-the-recovery-key-on-a-sheet-and-takes-it-typed-back-before-the-setup-goes-on)
-- [The Electron app's Mac joins devices already paired and shows its pairing string](#the-electron-apps-mac-joins-devices-already-paired-and-shows-its-pairing-string)
+- [The Electron app's Mac enters by the text of another device and shows a code](#the-electron-apps-mac-enters-by-the-text-of-another-device-and-shows-a-code)
 - [The Electron app recovers with the recovery key: the public part, the key typed and two questions](#the-electron-app-recovers-with-the-recovery-key-the-public-part-the-key-typed-and-two-questions)
 - [The Electron app opens the history after a recovery, and says why one cannot go on](#the-electron-app-opens-the-history-after-a-recovery-and-says-why-one-cannot-go-on)
 - [The Electron app says why a Mac cannot go on, with Pair again or Retry where the link allows](#the-electron-app-says-why-a-mac-cannot-go-on-with-pair-again-or-retry-where-the-link-allows)
 
-## The Electron app's first screen offers a first device, a join and the recovery
+## The Electron app's first screen takes a text, or goes to the recovery
 
 - Test suite: `test/desktop/pairing/screen.test.ts`, `test/desktop/pairing/pairing.test.ts`, `test/desktop/pairing/screens.window.ts`
 - Probe: n/a: the app does not use the SDK
@@ -27,15 +27,18 @@ The functions of this page:
 
 ### Details
 
-- The title is `Pardner needs a relay of your own`, under the logo. The ways in are `This is my first device`,
-  `I already use Pardner on another device` and `Recover with your recovery key`, each with a line that says
-  what it needs.
+- The title is `Welcome to Pardner`, under the logo. One field, `Paste the text`, takes the text of `Add a device`
+  on another of your devices, or the one a new relay printed. `Continue`, also by Return, sends it, and
+  `Recover with your recovery key` stands under it.
 - A note says why an attempt that stopped left nothing, when the link says so.
-- `Back` on a form returns here and drops a typed enrolment secret. The other values stay in their fields.
-- A form stays open and filled after a setup or a join that ended unpaired, and when the link starts again
-  while no setup runs. The text of a form is gone once the Mac is paired.
+- A refused text stays in its field with the reason under it, until you type:
+  `This is not a text from Pardner. Copy it again from your other device.`,
+  `This text is cut or changed. Copy the whole of it and paste it again.` or
+  `The address in this text cannot be read. Make a new text.`
+- A text the link takes is dropped from the field. A text it did not take, or gave no answer for, stays there to
+  try again.
 
-## The Electron app sets up a first device from a form, and asks a refused enrolment secret again
+## The Electron app sets up a first device from the relay's text and asks your name
 
 - Test suite: `test/desktop/pairing/pairing.test.ts`, `test/desktop/pairing/screen.test.ts`, `test/desktop/pairing/screens.window.ts`, `test/desktop/link/page-first-device.window.ts`
 - Probe: n/a: the app does not use the SDK
@@ -44,18 +47,15 @@ The functions of this page:
 
 ### Details
 
-- `Your first device` asks `Relay address`, `Relay public key`, `Enrolment secret` and `Your name`. The name
-  opens with the Mac user's full name, cut to 64 bytes. Return presses `Set up`.
-- A refused field shows its sentence in place of its hint. A refusal of another field keeps the typed secret. A
-  refusal of the secret, a setup that failed and one that ran empty it.
+- The text a new relay printed opens `What is your name?`, under `You are the first person on this relay.` The
+  name opens with the Mac user's full name, cut to 64 bytes. `Back` returns to the first screen.
 - While the keys are made the screen is `Setting up`, with `Cancel`.
 - While the relay has not placed the first entry, the screen is `Waiting for your relay`. With no dial reaching
   the relay it names the address and what to check.
-- A refused secret opens `The relay did not take the enrolment secret`, with a masked field and
-  `Send the secret`.
+- A relay that refuses the text's secret opens `Paste your relay's text again`. A text of another relay, or one
+  that adds a device to a person, is refused there with its own reason.
 - `Cancel` on the wait erases at once after a refusal. With a relay that can be reached it says to wait for the
-  answer. With one that does not answer it asks `Keep waiting` or `Erase and cancel`. After the erase the first
-  device's form is open with that relay's address and key filled.
+  answer. With one that does not answer it asks `Keep waiting` or `Erase and cancel`.
 
 ## The Electron app shows the recovery key on a sheet and takes it typed back before the setup goes on
 
@@ -68,7 +68,7 @@ The functions of this page:
 
 - `Write down your recovery key` opens over `Setting up` when the keys are made, inside the main window. Only
   `Cancel`, Escape and `Confirm` close it; `Cancel` and Escape decline the sheet. While it shows, the window
-  does not close and is protected from capture ([limit](../limits/relay-chat-app.md#the-recovery-key-and-a-screen-capture)).
+  does not close and is protected from capture ([limit](../limits/relay-chat-keys.md#the-recovery-key-and-a-screen-capture)).
 - Under `For your records (public, not secret)` are the person id, the relay's address and the relay key, with
   `Copy` and `Print`. A print holds those three lines alone: the key is taken out of the window before the
   print is asked, and comes back when the print ends or is cancelled. `Print` is off meanwhile.
@@ -82,20 +82,27 @@ The functions of this page:
 - A recovery's new key has the same sheet, which says that the key opens the history once the recovery is done
   and keeps `Keep every recovery key you have until Pardner says the recovery is done` beside the buttons.
 
-## The Electron app's Mac joins devices already paired and shows its pairing string
+## The Electron app's Mac enters by the text of another device and shows a code
 
-- Test suite: `test/desktop/pairing/pairing.test.ts`, `test/desktop/pairing/screen.test.ts`, `test/desktop/pairing/screens.window.ts`
+- Test suite: `test/desktop/pairing/pairing.test.ts`, `test/desktop/pairing/screen.test.ts`, `test/desktop/pairing/screens.window.ts`, `test/desktop/link/entering.test.ts`, `test/desktop/link/page-relay.window.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
 
 ### Details
 
-- `Add this Mac to your devices` asks `Relay address`, `Relay public key`, `Person id` and `This Mac's name`,
-  which opens with the computer's name. A name is 1 to 64 bytes.
-- `Join` makes this Mac's keys, and then `Add this Mac from your other device` shows the pairing string with
-  `Copy`, the name, the short form and whether the other device is waited for.
-- `Cancel` on that screen erases at once.
+- The text of `Add a device` pasted on the first screen makes this Mac's keys and shows
+  `Type this code on your other device`, with a code of 13 characters as `XXXX-XXXX-XXXXX`. `Cancel` erases at once.
+- When your other device has added it, the screen asks `Does your other device say “<name>” is added?`, with the
+  name your other device will show. `No` erases the keys and the text. A Return answers nothing.
+- A text that is closed or already used shows `This text is closed or was already used` and `Start again`. When
+  the code is already on screen, a line says to start again if your other device no longer asks for it.
+- A relay that does not answer shows `Your relay does not answer`, with its address.
+- When the list of devices the relay gives cannot be read, or does not hold this Mac, the question adds
+  `Your relay's list of devices cannot be read, or does not hold this Mac. Answer Yes to read it again.`
+  An iPhone that scanned the QR code asks no question: there the line says `this iPhone` and ends with
+  `Pardner is still trying.`
+- A Mac that quits while it waits opens on the same screen, with the same code.
 
 ## The Electron app recovers with the recovery key: the public part, the key typed and two questions
 
@@ -106,7 +113,7 @@ The functions of this page:
 
 ### Details
 
-- `Recover with your recovery key` asks `Person id`, `Relay address` and `Relay public key`. Pasting what the
+- `Recover with your recovery key` asks `Person id`, `Relay address` and `Relay key`. Pasting what the
   sheet's `Copy` gave into any of the three fields fills all three. A pasted block of lines that does not hold
   them says so and changes nothing. There is no `Paste` button. From a removed Mac, or one
   whose keys are missing, a line says that `Continue` erases the old keys first.
@@ -114,7 +121,7 @@ The functions of this page:
   paste into the field. It has the focus as it appears and keeps it when you click elsewhere. `Use this key`,
   also by Return, turns on when the check symbol is right; at 53 characters with a wrong one a line says so.
   `Cancel` and Escape decline. The window is protected from capture meanwhile
-  ([limit](../limits/relay-chat-app.md#the-recovery-key-and-a-screen-capture)).
+  ([limit](../limits/relay-chat-keys.md#the-recovery-key-and-a-screen-capture)).
 - `Reading your devices` has a `Cancel`. Then `Could someone else have one of your devices?` takes `Yes`,
   which keeps this Mac alone, or `No`, which opens `Which of your devices do you still have?`: one row per
   active device of your log, with its kind, its short form and `entry N of L`, each with a box to tick.
@@ -143,7 +150,9 @@ The functions of this page:
   asks for it. For an earlier key, `I no longer have this key` says which conversations stay unreadable and
   asks again before it gives the key up.
 - `The recovery is done` names the keys you can destroy and says when to keep the one you typed. `Done`, also
-  by Return, opens the main window.
+  by Return, opens the main window. It appears only once your newest reading key holds every earlier one this
+  Mac opened: where a key you typed opened something the newest one lacks, this Mac first writes a new
+  reading key, and the screen stays on `Opening your history` until the relay has it.
 - A refusal has its own screen, with `Type the key`, `Cancel` or both. Where the relay no longer accepts the
   key or knows the person after the recovery was sent, `Quit recovery and keep this Mac as it is` erases
   nothing.
@@ -166,8 +175,7 @@ The functions of this page:
 | `The pairing file cannot be read` | `Pair again` |
 | `Update Pardner` | none |
 | `This Mac needs a new pairing` | `Pair again` |
-| `This Mac cannot join yet` | `Pair again`, `Retry` |
-| `Something went wrong` | `Retry` |
+| `Something went wrong` | `Retry`, and `Pair again` where the keys of an entry under way do not open |
 
 - `Pair again` erases this Mac's pairing at one press, with no question. When it does not, the screen says
   `Pardner could not pair this Mac again. Try again.`

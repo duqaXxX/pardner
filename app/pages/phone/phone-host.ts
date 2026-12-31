@@ -16,9 +16,7 @@ const REFUSED = [
   "addressDraft",
   "showEmoji",
   "deleteChannel",
-  // The pairing screens' of a Mac: the first device, a recovery and the recovery key's sheet.
-  "setUp",
-  "retypeSecret",
+  // The pairing screens' of a Mac: a recovery and the recovery key's sheet.
   "recover",
   "answerDevices",
   "answerNewKey",

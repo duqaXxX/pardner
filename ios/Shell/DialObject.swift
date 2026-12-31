@@ -20,13 +20,13 @@ enum DialObject {
         let options = try values.record(arguments[0])
         let address = try values.string(options.forProperty("host"))
         let port = try values.double(options.forProperty("port"))
-        let pin = try Data(values.view(options.forProperty("pin")))
         let label = try values.string(options.forProperty("exporterLabel"))
+        let relayLabel = try values.string(options.forProperty("relayExporterLabel"))
         let events = try values.record(arguments[1])
         let failed = values.outcome("failed")
         guard let host = host?.live, let number = Int(exactly: port) else { return failed }
         let id = host.nextId()
-        guard let relay = RelaySocket(host: address, port: number, pin: pin, label: label, sink: { [weak host, shell = host.shell] event in
+        guard let relay = RelaySocket(host: address, port: number, label: label, relayLabel: relayLabel, sink: { [weak host, shell = host.shell] event in
             shell.submit { [weak host] in if let host { deliver(event, to: id, of: host) } }
         }) else { return failed }
         host.sockets[id] = DialedSocket(relay: relay, events: events)
@@ -46,15 +46,13 @@ enum DialObject {
         }
         if socket.closedByScript { return }
         switch event {
-        case .opened(let binding):
-            guard let bytes = try? values.bytes(binding) else { return }
-            call("opened", [bytes])
+        case .opened(let binding, let relayBinding):
+            guard let bytes = try? values.bytes(binding), let relay = try? values.bytes(relayBinding) else { return }
+            call("opened", [bytes, relay])
         case .received(let data):
             guard let bytes = try? values.bytes(data) else { return socket.relay.cancel() }
             call("received", [bytes])
             if host.sockets[id] != nil && !socket.closedByScript { socket.relay.receiveNext() }
-        case .unpinned(let read):
-            call("unpinned", [values.bool(read)])
         case .failed:
             call("failed", [])
         case .closed:

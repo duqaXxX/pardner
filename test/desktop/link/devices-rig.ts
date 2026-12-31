@@ -12,11 +12,24 @@ import { buildAdd, buildRemove, type SignedEntry } from "../../../src/protocol/d
 import {
   type DeviceKeys,
   decodeDeviceEntry,
+  generationOf,
+  idKey,
   type LoggedEntry,
 } from "../../../src/protocol/device-log.ts";
+import { sealEntryBox } from "../../../src/protocol/entry-box.ts";
+import { decodeEntryText } from "../../../src/protocol/entry-text.ts";
+import { secretsOf } from "../../../src/protocol/generations.ts";
 import { deviceId } from "../../../src/protocol/ids.ts";
-import { buildGenesis, pairingString, SIGN } from "../../../src/protocol/index.ts";
+import {
+  buildGenesis,
+  entrySealingKey,
+  entryTextHash,
+  entryToken,
+  entryTokenHash,
+  SIGN,
+} from "../../../src/protocol/index.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
+import { entryCodeText } from "../../../src/protocol/symbols.ts";
 import { makeProof } from "../../protocol/proof.ts";
 import { launched, stored } from "./pairing-rig.ts";
 
@@ -25,8 +38,19 @@ function maker(kind: "app" | "bot") {
   const signing = platform.makeKeyPair(SIGN, "sign");
   const receiving = platform.makeKeyPair("receive", "receive");
   assert.ok(signing.ok && receiving.ok);
-  const keys: DeviceKeys = { kind, signing: signing.value, receiving: receiving.value };
-  const id = deviceId(platform, keys.signing, keys.receiving);
+  let message: Bytes | undefined;
+  if (kind === "bot") {
+    const made = platform.makeKeyPair("message", "p256-sign");
+    assert.ok(made.ok);
+    message = made.value;
+  }
+  const keys: DeviceKeys = {
+    kind,
+    signing: signing.value,
+    receiving: receiving.value,
+    ...(message && { message }),
+  };
+  const id = deviceId(platform, keys);
   return { platform, keys, id, hex: toHex(id) };
 }
 export type Maker = ReturnType<typeof maker>;
@@ -53,34 +77,72 @@ const logged = (e: SignedEntry): LoggedEntry => {
   return { entry: read.value, id: e.id };
 };
 const proofOf = (d: Maker) => makeProof(d.platform, SIGN, PERSON_ID, d.keys);
-const add = (log: SignedEntry[], d: Maker) =>
-  built(buildAdd(ME.platform, SIGN, log.map(logged), ME.id, d.keys, proofOf(d)));
-const remove = (log: SignedEntry[], d: Maker) =>
-  built(buildRemove(ME.platform, SIGN, log.map(logged), ME.id, d.id));
+/** The reading secrets of this Mac's log, which its receiving key opens. */
+const secretsOfLog = (log: LoggedEntry[]) =>
+  secretsOf(ME.platform, log, [{ id: ME.id, receiving: "receive" }]);
+const add = (log: SignedEntry[], d: Maker) => {
+  const entries = log.map(logged);
+  const current = generationOf(entries);
+  const secret = current && secretsOfLog(entries).get(idKey(current.id));
+  assert.ok(secret, "this Mac holds the log's generation");
+  return built(buildAdd(ME.platform, SIGN, entries, ME.id, d.keys, proofOf(d), secret));
+};
+const remove = (log: SignedEntry[], d: Maker) => {
+  const entries = log.map(logged);
+  return built(buildRemove(ME.platform, SIGN, entries, ME.id, d.id, secretsOfLog(entries)));
+};
 
 export const ADD_A1 = add([GENESIS], A);
 export const ADD_B2 = add([GENESIS, ADD_A1], B);
 export const ADD_X1 = add([GENESIS], X);
 export const ADD_A2 = add([GENESIS, ADD_X1], A);
 export const ADD_S3 = add([GENESIS, ADD_A1, ADD_B2], S);
+export const REM_A2 = remove([GENESIS, ADD_A1], A);
 export const REM_A3 = remove([GENESIS, ADD_A1, ADD_B2], A);
 export const REM_B4 = remove([GENESIS, ADD_A1, ADD_B2, REM_A3], B);
 
-/** The string `d` shows to be added, with `name`. */
-export function stringOf(d: Maker, name = "Studio Mac"): string {
-  const made = pairingString(d.platform, d.keys, proofOf(d), name);
-  assert.ok(made.ok);
-  return made.value;
+/** What `d` puts in the box of an entry. */
+export const requestOf = (d: Maker, name = "Studio Mac") => ({
+  device: d.keys,
+  proof: proofOf(d),
+  name,
+});
+
+/** The text the last `openText` of a Mac answered: the settings window alone is told it. */
+const texts = new WeakMap<DevicesRig, string>();
+export async function openText(r: DevicesRig) {
+  const answer = await r.table["devices:entry-open"](null, 1);
+  if (answer?.text !== undefined) texts.set(r, answer.text);
+  return answer;
 }
-/** A string whose name starts with a space, which the encoder refuses to write. */
-export const BAD_NAME_STRING = `${stringOf(A, "x").slice(0, -2)}2078`;
+
+/** The open page's text, read as the new device reads it. */
+export function textOf(r: DevicesRig) {
+  const read = decodeEntryText(ME.platform, texts.get(r) ?? "");
+  assert.ok(read.ok, JSON.stringify(r.list().entry));
+  return read.value;
+}
+
+/** What the relay tells when `device` knocks on the open text with its box, and the code it then shows. */
+export function knock(r: DevicesRig, device = A, name = "Studio Mac") {
+  const text = textOf(r);
+  const request = requestOf(device, name);
+  const sealed = sealEntryBox(
+    ME.platform,
+    entrySealingKey(ME.platform, text.secret),
+    entryTextHash(ME.platform, text),
+    request,
+  );
+  const hashed = entryTokenHash(ME.platform, entryToken(ME.platform, text.secret));
+  const event: RelayEvent = { do: "invite-is", hashed, box: sealed.box };
+  return { event, hashed, request, code: entryCodeText(sealed.code) };
+}
 
 export interface Row {
   of: Maker;
   by?: Maker | undefined;
   position: number;
   active?: boolean;
-  held?: number;
   short?: string;
   kind?: "app" | "bot";
 }
@@ -103,10 +165,6 @@ export function effect(length: number, last: SignedEntry, rows: Row[], self = ME
       active: r.active ?? true,
       addedBy: r.by?.id ?? null,
       position: r.position,
-      onlyHolder: Array.from({ length: r.held ?? 0 }, () => ({
-        channel: new Uint8Array(32),
-        epoch: new Uint8Array(32),
-      })),
       short: r.short ?? shortOf(r.of),
     })),
   };

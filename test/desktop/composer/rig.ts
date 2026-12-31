@@ -30,7 +30,6 @@ const row = (byte: number, kind: "app" | "bot", active: boolean): DeviceRow => (
   position: byte,
   active,
   isThisMac: kind === "app",
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
 });

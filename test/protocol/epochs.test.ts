@@ -7,35 +7,28 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { Writer } from "../../src/protocol/bytes.ts";
 import {
   checkDeviceEntry,
-  type DeviceEntry,
-  type DeviceKeys,
-  encodeDeviceEntry,
+  generationOf,
   idKey,
   type LoggedEntry,
   recipientsOf,
 } from "../../src/protocol/device-log.ts";
 import {
+  atGenerations,
   checkEpochEntry,
-  checkHistorySeal,
   decodeEpochEntry,
-  decodeHistorySeal,
   type EpochEntry,
   type EpochRule,
   encodeEpochEntry,
-  encodeHistorySeal,
   epochCommitment,
   epochSealInfo,
-  type HistorySeal,
   type LoggedEpoch,
   openEpochSeal,
-  openHistorySeal,
   sealEpochKey,
 } from "../../src/protocol/epochs.ts";
-import { deviceId, recoveryKeyId } from "../../src/protocol/ids.ts";
+import { secretsOf } from "../../src/protocol/generations.ts";
 import {
   checkMemberEntry,
   encodeMemberEntry,
@@ -43,78 +36,61 @@ import {
 } from "../../src/protocol/member-log.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { runVectors, type VectorFile } from "../../src/protocol/vectors.ts";
-import { makeProof } from "./proof.ts";
+import { platform } from "../relay/support.ts";
+import * as world from "../relay/world.ts";
+import { genesisLog, keyed, secretsOfLog } from "../relay/world.ts";
 
-const platform = createNodePlatform();
-let counter = 0;
-
-/** A device or a recovery key: a signing and a receiving key the platform holds, by name. */
-function keyed() {
-  const n = counter++;
-  const signing = platform.makeKeyPair(`epoch.${n}.s`, "sign");
-  const receiving = platform.makeKeyPair(`epoch.${n}.r`, "receive");
-  assert.ok(signing.ok && receiving.ok);
-  const keys = { signing: signing.value, receiving: receiving.value };
-  return {
-    sign: `epoch.${n}.s`,
-    receive: `epoch.${n}.r`,
-    keys,
-    id: deviceId(platform, keys.signing, keys.receiving),
-    recoveryId: recoveryKeyId(platform, keys.signing, keys.receiving),
-  };
-}
 type Keyed = ReturnType<typeof keyed>;
+/** The name the platform holds `who`'s receiving key under. */
+const receiveName = (who: Keyed) => who.sign.replace(/\.s$/, ".r");
 
-/** The proof of possession a new device makes for the person it joins (design 6.1). */
-const proof = (who: Keyed, person: Bytes, device: DeviceKeys) =>
-  makeProof(platform, who.sign, person, device);
-
-function extend(devices: LoggedEntry[], by: Keyed, entry: DeviceEntry) {
-  const bytes = encodeDeviceEntry(entry);
-  const signature = platform.sign(by.sign, bytes);
-  assert.ok(signature.ok);
-  const verdict = checkDeviceEntry(platform, devices, bytes, signature.value);
-  assert.ok(verdict.ok);
-  devices.push(verdict.value);
-}
-
-/** A person with a first device and a recovery key; `add` and `remove` extend the device log. */
+/** A person with a first device and a recovery key; `add`, `remove` and `renew` extend the device log. */
 function person() {
-  const first = keyed();
-  const recovery = keyed();
-  const devices: LoggedEntry[] = [];
-  extend(devices, first, {
-    seq: 0,
-    kind: "genesis",
-    device: { kind: "app", ...first.keys },
-    recovery: recovery.keys,
-    signer: first.id,
-  });
-  const self = {
-    first,
-    recovery,
+  const p = world.person();
+  const devices = genesisLog(p);
+  const extend = (e: { signed: Bytes; sig: Bytes }) => {
+    const done = checkDeviceEntry(platform, devices, e.signed, e.sig);
+    assert.ok(done.ok);
+    devices.push(done.value);
+  };
+  return {
+    first: p.first,
+    recovery: p.recovery,
+    id: p.id,
     devices,
-    id: (devices[0] as LoggedEntry).id,
     add(): Keyed {
       const other = keyed();
-      const head = { person: self.id, seq: devices.length, prev: devices.at(-1)?.id };
-      extend(devices, first, {
-        ...head,
-        kind: "add",
-        device: { kind: "app", ...other.keys },
-        proof: proof(other, self.id, { kind: "app", ...other.keys }),
-        signer: first.id,
-      });
+      extend(p.add(devices, other));
       return other;
     },
     remove(who: Keyed) {
-      const head = { person: self.id, seq: devices.length, prev: devices.at(-1)?.id };
-      extend(devices, first, { ...head, kind: "remove", device: who.id, signer: first.id });
+      extend(p.remove(devices, who));
+    },
+    renew() {
+      extend(p.entry(devices, { kind: "renew" }));
     },
   };
-  return self;
 }
 type Person = ReturnType<typeof person>;
+
+/** The generation `p`'s log is in: what an epoch is sealed to. */
+function sealTo(p: Person) {
+  const current = generationOf(p.devices);
+  assert.ok(current);
+  return { person: p.id, generation: current.id, receiving: current.key };
+}
+type To = ReturnType<typeof sealTo>;
+
+/** The reading secrets `who` learns from `p`'s log, as `openEpochSeal` asks for them. */
+function holding(p: Person, who: { id: Bytes; sign: string }) {
+  const held = secretsOf(platform, p.devices, [
+    { id: who.id, receiving: who.sign.replace(/\.s$/, ".r") },
+  ]);
+  return (generation: Bytes) => held.get(idKey(generation));
+}
+/** What a device of `p` that holds every secret of the log reads with. */
+const secretOf = (p: Person) => (generation: Bytes) =>
+  secretsOfLog(p.devices).get(idKey(generation));
 
 /** A member log of `admin` and the persons it adds and who accept, each step checked. */
 function channel(admin: Person, others: Person[]) {
@@ -149,27 +125,21 @@ interface Built {
   key: Bytes;
 }
 
-/** An epoch entry for the persons at the heads of their logs, the key sealed to `recipients`. */
+/** An epoch entry for the persons at the heads of their logs, the key sealed to each one's generation. */
 function build(
   members: LoggedMember[],
   persons: Person[],
   epochs: LoggedEpoch[],
   by: { person: Person; device: Keyed },
   over: Partial<EpochEntry> = {},
-  extra: { id: Bytes; receiving: Bytes }[] = [],
+  extra: To[] = [],
   memberCount = members.length,
 ): Built {
   const key = platform.random(32);
   const channelId = (members[0] as LoggedMember).id;
   const prev = epochs.at(-1)?.id;
-  const heads = persons.map((p) => ({
-    person: p.id,
-    length: p.devices.length,
-    last: (p.devices.at(-1) as LoggedEntry).id,
-  }));
-  const recipients = [...persons.flatMap((p) => recipientsOf(platform, p.devices)), ...extra];
-  const seals = recipients.map((r) => {
-    const sealed = sealEpochKey(platform, channelId, prev, r.id, r.receiving, key);
+  const seals = [...persons.map(sealTo), ...extra].map((to) => {
+    const sealed = sealEpochKey(platform, channelId, prev, to, to.receiving, key);
     assert.ok(sealed.ok);
     return sealed.value;
   });
@@ -178,7 +148,6 @@ function build(
     seq: epochs.length,
     prev,
     memberHead: { length: memberCount, last: (members[memberCount - 1] as LoggedMember).id },
-    deviceHeads: heads,
     seals,
     commitment: epochCommitment(platform, channelId, prev, key),
     signerPerson: by.person.id,
@@ -216,7 +185,7 @@ const rule = (
 };
 
 /** Alice with two devices and Bob in one channel, and its first epoch. */
-function world() {
+function scene() {
   const alice = person();
   const bob = person();
   const second = alice.add();
@@ -227,122 +196,93 @@ function world() {
 }
 
 test("a built epoch entry checks, and decodes and encodes back to the same bytes [model]", () => {
-  const w = world();
+  const w = scene();
   assert.equal(rule(w.members, w.persons, [], w.first), null);
   const decoded = decodeEpochEntry(w.first.bytes);
   assert.ok(decoded.ok);
   assert.equal(decoded.value.seals.length, w.first.logged.entry.seals.length);
   assert.deepEqual(decoded.value.commitment, w.first.logged.entry.commitment);
   assert.deepEqual(encodeEpochEntry(decoded.value), w.first.bytes);
-  assert.equal(w.first.logged.entry.seals.length, 5); // Alice's two devices, Bob's one, two recovery keys
+  assert.equal(w.first.logged.entry.seals.length, 2); // one for each member, whatever their devices
 });
 
 test("an epoch with one recipient too many is refused by the relay and by a device [model]", () => {
-  const w = world();
-  const thief = keyed();
-  const entry = build(w.members, w.persons, [], { person: w.alice, device: w.alice.first }, {}, [
-    { id: thief.id, receiving: thief.keys.receiving },
-  ]);
+  const w = scene();
+  const thief = person();
+  const by = { person: w.alice, device: w.alice.first };
+  const entry = build(w.members, w.persons, [], by, {}, [sealTo(thief)]);
   assert.equal(rule(w.members, w.persons, [], entry), "recipients");
 });
 
-test("R6: the epoch after a removal is not sealed to the removed device [model]", () => {
-  const w = world();
+test("R6: the epoch after a removal is sealed to the generation the removal made, which the removed device cannot open [model]", () => {
+  const w = scene();
+  const by = { person: w.alice, device: w.alice.first };
+  const before = sealTo(w.alice);
   w.alice.remove(w.second);
-  const second = build(w.members, w.persons, [w.first.logged], {
-    person: w.alice,
-    device: w.alice.first,
-  });
+  const second = build(w.members, w.persons, [w.first.logged], by);
   assert.equal(rule(w.members, w.persons, [w.first.logged], second), null);
-  assert.ok(!second.logged.entry.seals.some((s) => idKey(s.recipient) === idKey(w.second.id)));
-  const stale = build(
-    w.members,
-    w.persons,
-    [w.first.logged],
-    { person: w.alice, device: w.alice.first },
-    {},
-    [{ id: w.second.id, receiving: w.second.keys.receiving }],
+  const logs = w.persons.map((p) => p.devices);
+  assert.equal(atGenerations(second.logged.entry, logs), true);
+  assert.deepEqual(openEpochSeal(platform, holding(w.alice, w.second), second.logged, w.alice.id), {
+    ok: false,
+    error: "open-failed",
+  });
+  assert.equal(
+    openEpochSeal(platform, holding(w.alice, w.second), w.first.logged, w.alice.id).ok,
+    true,
   );
-  assert.equal(rule(w.members, w.persons, [w.first.logged], stale), "recipients");
+  // Sealed to the generation before the removal: the logs hold it, and the relay, which asks the current one, refuses it.
+  const stale = build(w.members, [w.bob], [w.first.logged], by, {}, [before]);
+  assert.equal(rule(w.members, w.persons, [w.first.logged], stale), null);
+  assert.equal(atGenerations(stale.logged.entry, logs), false);
 });
 
-test("section 4, 5.3: every epoch is sealed to the recovery key, so the sheet opens it with no history given [model]", () => {
-  const w = world();
-  const entry = w.first.logged;
-  const aliceRecovery = w.alice.recovery;
-  assert.ok(entry.entry.seals.some((s) => idKey(s.recipient) === idKey(aliceRecovery.recoveryId)));
-  const opened = openEpochSeal(platform, aliceRecovery.receive, entry, aliceRecovery.recoveryId);
+test("section 4, 5.3: the recovery key opens the reading secret, and with it the epoch, with no history given [model]", () => {
+  const w = scene();
+  const held = secretsOf(platform, w.alice.devices, [
+    { id: w.alice.recovery.recoveryId, receiving: receiveName(w.alice.recovery) },
+  ]);
+  const opened = openEpochSeal(
+    platform,
+    (generation) => held.get(idKey(generation)),
+    w.first.logged,
+    w.alice.id,
+  );
   assert.ok(opened.ok);
   assert.deepEqual(opened.value, w.first.key);
-  const without = build(
-    w.members,
-    w.persons,
-    [],
-    { person: w.alice, device: w.alice.first },
-    {
-      seals: entry.entry.seals.filter(
-        (s) => idKey(s.recipient) !== idKey(aliceRecovery.recoveryId),
-      ),
-    },
-  );
-  assert.equal(rule(w.members, w.persons, [], without), "recipients");
 });
 
 test("5.7: a seal that fails its commitment gives no key and stops nobody [model]", () => {
-  const w = world();
+  const w = scene();
+  const to = sealTo(w.bob);
   const wrong = platform.random(32);
-  const bobId = w.bob.first.id;
-  const bad = sealEpochKey(
-    platform,
-    w.first.logged.entry.channel,
-    undefined,
-    bobId,
-    w.bob.first.keys.receiving,
-    wrong,
-  );
+  const channelId = w.first.logged.entry.channel;
+  const bad = sealEpochKey(platform, channelId, undefined, to, to.receiving, wrong);
   assert.ok(bad.ok);
   const seals = w.first.logged.entry.seals.map((s) =>
-    idKey(s.recipient) === idKey(bobId) ? bad.value : s,
+    idKey(s.person) === idKey(w.bob.id) ? bad.value : s,
   );
   const entry = build(
     w.members,
     w.persons,
     [],
     { person: w.alice, device: w.alice.first },
-    {
-      seals,
-      commitment: w.first.logged.entry.commitment,
-    },
+    { seals, commitment: w.first.logged.entry.commitment },
   );
   assert.equal(rule(w.members, w.persons, [], entry), null); // the entry stands: the relay cannot tell
-  assert.deepEqual(openEpochSeal(platform, w.bob.first.receive, entry.logged, bobId), {
+  assert.deepEqual(openEpochSeal(platform, secretOf(w.bob), entry.logged, w.bob.id), {
     ok: false,
     error: "open-failed",
   });
-  const mine = openEpochSeal(platform, w.alice.first.receive, entry.logged, w.alice.first.id);
+  const mine = openEpochSeal(platform, secretOf(w.alice), entry.logged, w.alice.id);
   assert.ok(mine.ok); // the others' seals open
 });
 
-test("5.3 step 6: a history seal that does not match the commitment is never taken as the key [model]", () => {
-  const w = world();
-  const epoch = w.first.logged;
-  const make = (maker: Keyed, recipient: Keyed, key: Bytes) =>
-    historySeal(epoch, maker, recipient, key);
-  const bad = make(w.alice.first, w.second, platform.random(32));
-  const open = (s: { bytes: Bytes; signature: Bytes }) =>
-    openHistorySeal(platform, w.second.receive, w.alice.devices, s.bytes, s.signature, epoch);
-  assert.deepEqual(open(bad), { ok: false, error: "open-failed" });
-  const good = open(make(w.alice.first, w.second, w.first.key));
-  assert.ok(good.ok);
-  assert.deepEqual(good.value, w.first.key);
-});
-
 test("section 4, 5.3 step 4, 5.7: a device given an entry that fails a check stops on a fault and does not take it [model]", () => {
-  const w = world();
-  const thief = keyed();
-  const entry = build(w.members, w.persons, [], { person: w.alice, device: w.second }, {}, [
-    { id: thief.id, receiving: thief.keys.receiving },
-  ]);
+  const w = scene();
+  const thief = person();
+  const by = { person: w.alice, device: w.second };
+  const entry = build(w.members, w.persons, [], by, {}, [sealTo(thief)]);
   const checked = verdict(w.members, w.persons, [], entry);
   assert.equal(checked.ok, false);
   assert.equal(checked.ok ? undefined : checked.rule, "recipients");
@@ -351,14 +291,14 @@ test("section 4, 5.3 step 4, 5.7: a device given an entry that fails a check sto
 });
 
 test("the recipients of a log are its active devices and its current recovery key, by their ids", () => {
-  const w = world();
+  const w = scene();
   const ids = recipientsOf(platform, w.alice.devices).map((r) => idKey(r.id));
   const want = [w.alice.first.id, w.second.id, w.alice.recovery.recoveryId].map(idKey);
   assert.deepEqual([...ids].sort(), want.sort());
 });
 
 test("section 4: the commitment is HKDF of the key under its label, the channel and the epoch before", () => {
-  const w = world();
+  const w = scene();
   const key = new Uint8Array(32).fill(9);
   const channelId = w.first.logged.entry.channel;
   const prev = new Uint8Array(32).fill(5);
@@ -380,7 +320,7 @@ test("section 4: the commitment is HKDF of the key under its label, the channel 
   assert.throws(() => epochCommitment(platform, channelId, prev, new Uint8Array(31)), RangeError);
 });
 
-test("design 6.3: a seal's info is the label, the channel, the epoch before and the recipient", () => {
+test("design 6.3: a seal's info is the label, the channel, the epoch before and the generation", () => {
   const info = epochSealInfo(new Uint8Array(32).fill(1), undefined, new Uint8Array(32).fill(2));
   assert.deepEqual(
     info,
@@ -393,60 +333,57 @@ test("design 6.3: a seal's info is the label, the channel, the epoch before and 
   );
 });
 
-test("a seal opens only in its own context: the channel, the epoch before and the recipient are bound", () => {
-  const w = world();
+test("a seal opens only in its own context: the channel, the epoch before and the generation are bound", () => {
+  const w = scene();
   const epoch = w.first.logged;
-  const mine = w.alice.first;
-  assert.ok(openEpochSeal(platform, mine.receive, epoch, mine.id).ok);
+  const mine = secretOf(w.alice);
+  const failed = { ok: false as const, error: "open-failed" as const };
+  assert.ok(openEpochSeal(platform, mine, epoch, w.alice.id).ok);
   const otherPrev = {
     ...epoch,
     entry: { ...epoch.entry, prev: new Uint8Array(32).fill(1), seq: 1 },
   };
-  assert.deepEqual(openEpochSeal(platform, mine.receive, otherPrev, mine.id), {
-    ok: false,
-    error: "open-failed",
-  });
+  assert.deepEqual(openEpochSeal(platform, mine, otherPrev, w.alice.id), failed);
   const otherChannel = { ...epoch, entry: { ...epoch.entry, channel: new Uint8Array(32).fill(1) } };
-  assert.deepEqual(openEpochSeal(platform, mine.receive, otherChannel, mine.id), {
-    ok: false,
-    error: "open-failed",
-  });
-  // Bob's seal moved under Alice's id: the recipient is in the info, so it does not open
-  const bobSeal = epoch.entry.seals.find((s) => idKey(s.recipient) === idKey(w.bob.first.id));
+  assert.deepEqual(openEpochSeal(platform, mine, otherChannel, w.alice.id), failed);
+  // Bob's seal moved under Alice's id: the generation is in the info, so it opens for neither name
+  const bobSeal = epoch.entry.seals.find((s) => idKey(s.person) === idKey(w.bob.id));
   assert.ok(bobSeal);
-  const moved = {
+  const moved = (seal: typeof bobSeal) => ({
     ...epoch,
     entry: {
       ...epoch.entry,
-      seals: epoch.entry.seals.map((s) =>
-        idKey(s.recipient) === idKey(mine.id) ? { ...bobSeal, recipient: mine.id } : s,
-      ),
+      seals: epoch.entry.seals.map((s) => (idKey(s.person) === idKey(w.alice.id) ? seal : s)),
     },
-  };
-  assert.equal(openEpochSeal(platform, w.bob.first.receive, moved, mine.id).ok, false);
-  assert.deepEqual(openEpochSeal(platform, mine.receive, epoch, new Uint8Array(32)), {
-    ok: false,
-    error: "open-failed",
   });
-  assert.equal(openEpochSeal(platform, "no.such.key", epoch, mine.id).ok, false);
+  const asHers = moved({ ...bobSeal, person: w.alice.id });
+  assert.deepEqual(openEpochSeal(platform, mine, asHers, w.alice.id), failed, "no secret of his");
+  const renamed = moved({ ...bobSeal, person: w.alice.id, generation: sealTo(w.alice).generation });
+  assert.deepEqual(openEpochSeal(platform, secretOf(w.bob), renamed, w.alice.id), failed);
+  assert.deepEqual(openEpochSeal(platform, mine, renamed, w.alice.id), failed);
+  assert.deepEqual(openEpochSeal(platform, mine, epoch, new Uint8Array(32)), failed);
+  assert.deepEqual(
+    openEpochSeal(platform, () => undefined, epoch, w.alice.id),
+    failed,
+  );
 });
 
 test("crypto 9: every refusal of an opening is open-failed, whatever the platform said", () => {
-  const w = world();
+  const w = scene();
   const epoch = w.first.logged;
-  const mine = w.alice.first;
-  const seal = epoch.entry.seals.find((s) => idKey(s.recipient) === idKey(mine.id));
+  const mine = secretOf(w.alice);
+  const seal = epoch.entry.seals.find((s) => idKey(s.person) === idKey(w.alice.id));
   assert.ok(seal);
-  const offCurve = new Uint8Array(65).fill(1);
-  offCurve[0] = 4; // 65 bytes and a leading 4, but no point of the curve
+  const offCurve = Uint8Array.from(seal.enc);
+  offCurve.fill(1, offCurve.length - 64); // the P-256 half: still a leading 4, but no point of the curve
   const bad = { ...epoch, entry: { ...epoch.entry, seals: [{ ...seal, enc: offCurve }] } };
-  assert.deepEqual(openEpochSeal(platform, mine.receive, bad, mine.id), {
+  assert.deepEqual(openEpochSeal(platform, mine, bad, w.alice.id), {
     ok: false,
     error: "open-failed",
   });
   for (const error of ["bad-input", "no-such-key", "key-exists"] as const) {
-    const says = { ...platform, hpkeOpen: () => ({ ok: false as const, error }) };
-    assert.deepEqual(openEpochSeal(says, mine.receive, epoch, mine.id), {
+    const says = { ...platform, secretOpen: () => ({ ok: false as const, error }) };
+    assert.deepEqual(openEpochSeal(says, mine, epoch, w.alice.id), {
       ok: false,
       error: "open-failed",
     });
@@ -454,93 +391,77 @@ test("crypto 9: every refusal of an opening is open-failed, whatever the platfor
 });
 
 test("a commitment that does not match the key opened gives no key", () => {
-  const w = world();
+  const w = scene();
   const epoch = w.first.logged;
   const other = { ...epoch, entry: { ...epoch.entry, commitment: new Uint8Array(32) } };
-  assert.deepEqual(openEpochSeal(platform, w.alice.first.receive, other, w.alice.first.id), {
+  assert.deepEqual(openEpochSeal(platform, secretOf(w.alice), other, w.alice.id), {
     ok: false,
     error: "open-failed",
   });
 });
 
 test("section 4: the signer is an active device of a member at the heads, and the signature verifies first", () => {
-  const w = world();
+  const w = scene();
   const by = (p: Person, d: Keyed) => build(w.members, w.persons, [], { person: p, device: d });
   assert.equal(rule(w.members, w.persons, [], by(w.alice, w.second)), null);
   assert.equal(rule(w.members, w.persons, [], by(w.bob, w.bob.first)), null);
   assert.equal(rule(w.members, w.persons, [], by(w.alice, w.bob.first)), "device"); // another person's device
   const stranger = person();
   assert.equal(rule(w.members, w.persons, [], by(stranger, stranger.first)), "device"); // not a member
-  const forged = { ...w.first, signature: new Uint8Array(64) };
+  const forged = { ...w.first, signature: new Uint8Array(3309) };
   assert.equal(rule(w.members, w.persons, [], forged), "signature");
-  const short = { ...w.first, signature: new Uint8Array(63) };
+  const short = { ...w.first, signature: new Uint8Array(3308) };
   assert.equal(rule(w.members, w.persons, [], short), "signature");
 });
 
 test("section 4: a device removed at the heads does not sign an epoch", () => {
-  const w = world();
+  const w = scene();
   w.alice.remove(w.second);
   const e = build(w.members, w.persons, [], { person: w.alice, device: w.second });
   assert.equal(rule(w.members, w.persons, [], e), "device");
 });
 
 test("section 4: the heads must be the ones the member log and each member's device log hold", () => {
-  const w = world();
+  const w = scene();
   const by = { person: w.alice, device: w.alice.first };
-  const lastOf = (p: Person) => (p.devices.at(-1) as LoggedEntry).id;
-  const heads = (over: object[]) =>
-    build(w.members, w.persons, [], by, { deviceHeads: over as EpochEntry["deviceHeads"] });
-  const headA = { person: w.alice.id, length: w.alice.devices.length, last: lastOf(w.alice) };
-  const headB = { person: w.bob.id, length: w.bob.devices.length, last: lastOf(w.bob) };
-  assert.equal(rule(w.members, w.persons, [], heads([headA, headB])), null);
-  assert.equal(rule(w.members, w.persons, [], heads([headA])), "heads"); // a member left out
+  const [a, b] = [sealTo(w.alice), sealTo(w.bob)];
+  const to = (...seals: To[]) => build(w.members, [], [], by, {}, seals);
+  assert.equal(rule(w.members, w.persons, [], to(a, b)), null);
+  assert.equal(rule(w.members, w.persons, [], to(a)), "recipients"); // a member left out
   const stranger = person();
-  const headS = { person: stranger.id, length: 1, last: stranger.devices[0]?.id as Bytes };
-  assert.equal(rule(w.members, w.persons, [], heads([headA, headB, headS])), "heads"); // one too many
-  const instead = build(w.members, [stranger], [], by, {}, [], 1); // a stranger's head in place of the one member
-  assert.equal(rule(w.members, [...w.persons, stranger], [], instead), "heads");
-  assert.equal(rule(w.members, w.persons, [], heads([{ ...headA, length: 9 }, headB])), "heads");
-  assert.equal(
-    rule(w.members, w.persons, [], heads([{ ...headA, last: lastOf(w.bob) }, headB])),
-    "heads",
-  );
-  assert.equal(
-    rule(
-      w.members,
-      w.persons,
-      [],
-      build(w.members, w.persons, [], by, {
-        memberHead: { length: 99, last: w.members[0]?.id as Bytes },
-      }),
-    ),
-    "heads",
-  );
-  assert.equal(
-    rule(
-      w.members,
-      w.persons,
-      [],
-      build(w.members, w.persons, [], by, {
-        memberHead: { length: 1, last: w.members[2]?.id as Bytes },
-      }),
-    ),
-    "heads",
-  );
+  assert.equal(rule(w.members, w.persons, [], to(a, b, sealTo(stranger))), "recipients"); // one too many
+  const instead = build(w.members, [stranger], [], by, {}, [], 1); // a stranger's seal in place of the one member
+  assert.equal(rule(w.members, [...w.persons, stranger], [], instead), "recipients");
+  // A generation the person's log does not hold: none, another person's, and an `add`, which makes none.
+  const added = w.alice.devices.at(-1) as LoggedEntry;
+  for (const generation of [new Uint8Array(32).fill(9), b.generation, added.id])
+    assert.equal(rule(w.members, w.persons, [], to({ ...a, generation }, b)), "heads");
+  for (const memberHead of [
+    { length: 99, last: w.members[0]?.id as Bytes },
+    { length: 1, last: w.members[2]?.id as Bytes },
+  ])
+    assert.equal(
+      rule(w.members, w.persons, [], build(w.members, w.persons, [], by, { memberHead })),
+      "heads",
+    );
 });
 
-test("section 4: the recipients are those of the members at the heads, not at the end of the logs", () => {
-  const w = world();
+test("section 4: the recipients are those of the members at the heads, and a device added since closes nothing", () => {
+  const w = scene();
   const by = { person: w.alice, device: w.alice.first };
   const early = build(w.members, [w.alice], [], by, {}, [], 1); // Alice alone: the member log's first entry
   assert.equal(rule(w.members, w.persons, [], early), null);
-  assert.equal(early.logged.entry.seals.length, 3);
-  const added = w.alice.add(); // a device added after the entry's heads: no recipient, and still valid
+  assert.equal(early.logged.entry.seals.length, 1);
+  w.alice.add(); // an add makes no generation: the entry still names her current one
   assert.equal(rule(w.members, w.persons, [], early), null);
-  assert.ok(added.id);
+  assert.equal(atGenerations(early.logged.entry, [w.alice.devices]), true);
+  w.alice.renew();
+  assert.equal(rule(w.members, w.persons, [], early), null);
+  assert.equal(atGenerations(early.logged.entry, [w.alice.devices]), false);
 });
 
 test("section 4: an entry follows the epoch before it, in the channel it names, at its position", () => {
-  const w = world();
+  const w = scene();
   const by = { person: w.alice, device: w.alice.first };
   const second = build(w.members, w.persons, [w.first.logged], by);
   assert.equal(rule(w.members, w.persons, [w.first.logged], second), null);
@@ -558,8 +479,22 @@ test("section 4: an entry follows the epoch before it, in the channel it names, 
   assert.equal(rule(w.members, w.persons, [w.first.logged], again), "position"); // a second first epoch
 });
 
+test("an entry that lost its place is told position or prev, whatever its recipients or generations are [model]", () => {
+  const w = scene();
+  const by = { person: w.alice, device: w.alice.first };
+  const thief = person();
+  const unheld = { ...sealTo(w.alice), generation: new Uint8Array(32).fill(1) };
+  const taken = (over: Partial<EpochEntry>, persons: Person[], extra: To[]) =>
+    rule(w.members, w.persons, [w.first.logged], build(w.members, persons, [], by, over, extra));
+  assert.equal(taken({}, w.persons, [sealTo(thief)]), "position");
+  assert.equal(taken({}, [w.bob], [unheld]), "position");
+  const behind = { seq: 1, prev: new Uint8Array(32).fill(1) };
+  assert.equal(taken(behind, w.persons, [sealTo(thief)]), "prev");
+  assert.equal(taken(behind, [w.bob], [unheld]), "prev");
+});
+
 test("a check given anything but bytes, or a log that is not a log, returns a failure", () => {
-  const w = world();
+  const w = scene();
   const call = (...args: unknown[]) =>
     (checkEpochEntry as (...a: unknown[]) => { ok: boolean; rule?: string })(
       platform,
@@ -573,11 +508,10 @@ test("a check given anything but bytes, or a log that is not a log, returns a fa
   const noLogs = checkEpochEntry(platform, [], w.members, [], w.first.bytes, w.first.signature);
   assert.deepEqual(noLogs, { ok: false, rule: "heads" });
   assert.equal(decodeEpochEntry(5 as unknown as Bytes).ok, false);
-  assert.equal(decodeHistorySeal("x" as unknown as Bytes).ok, false);
 });
 
 test("the decoder refuses what the encoder never writes", () => {
-  const w = world();
+  const w = scene();
   const bytes = w.first.bytes;
   const refuses = (b: Bytes) => assert.equal(decodeEpochEntry(b).ok, false);
   refuses(new Uint8Array([...bytes, 0]));
@@ -619,45 +553,28 @@ test("the decoder refuses what the encoder never writes", () => {
       b.fill(0, lengthAt, lengthAt + 8);
     }),
   );
-  // a public key that does not start with 4
-  const encAt = bytes.length - 96 - 48 - 65; // the last seal's enc, before its sealed and the three ids
-  refuses(
-    raw(seq0, (b) => {
-      b[encAt] = 2;
-    }),
-  );
 });
 
-test("the decoder refuses seals and heads out of order, an id twice, and an empty set", () => {
-  const w = world();
+test("the decoder refuses seals out of order, a person twice, and an empty set", () => {
+  const w = scene();
   const decoded = decodeEpochEntry(w.first.bytes);
   assert.ok(decoded.ok);
   const e = decoded.value;
-  const written = (heads: EpochEntry["deviceHeads"], seals: EpochEntry["seals"]) => {
+  const written = (seals: EpochEntry["seals"]) => {
     const wr = new Writer().label("epoch-entry").b32(e.channel).u64(0).u8(0);
     wr.u64(e.memberHead.length).b32(e.memberHead.last);
-    wr.list(heads, (x, h) => x.b32(h.person).u64(h.length).b32(h.last));
-    wr.list(seals, (x, s) => x.b32(s.recipient).pk(s.enc).raw(s.sealed));
+    wr.list(seals, (x, s) => x.b32(s.person).b32(s.generation).raw(s.enc).raw(s.sealed));
     return wr.b32(e.commitment).b32(e.signerPerson).b32(e.signerDevice).bytes();
   };
-  assert.ok(decodeEpochEntry(written(e.deviceHeads, e.seals)).ok);
-  const reversed = (xs: unknown[]) => [...xs].reverse();
-  assert.equal(
-    decodeEpochEntry(written(reversed(e.deviceHeads) as EpochEntry["deviceHeads"], e.seals)).ok,
-    false,
-  );
-  assert.equal(
-    decodeEpochEntry(written(e.deviceHeads, reversed(e.seals) as EpochEntry["seals"])).ok,
-    false,
-  );
+  assert.deepEqual(written(e.seals), w.first.bytes);
+  assert.equal(decodeEpochEntry(written([...e.seals].reverse())).ok, false);
   const twice = [e.seals[0], e.seals[0]] as EpochEntry["seals"];
-  assert.equal(decodeEpochEntry(written(e.deviceHeads, twice)).ok, false);
-  assert.equal(decodeEpochEntry(written([], e.seals)).ok, false);
-  assert.equal(decodeEpochEntry(written(e.deviceHeads, [])).ok, false);
+  assert.equal(decodeEpochEntry(written(twice)).ok, false);
+  assert.equal(decodeEpochEntry(written([])).ok, false);
 });
 
 test("the encoder throws on anything the decoder refuses", () => {
-  const w = world();
+  const w = scene();
   const e = w.first.logged.entry;
   const seal0 = e.seals[0] as EpochEntry["seals"][number];
   const bad: Partial<EpochEntry>[] = [
@@ -665,8 +582,6 @@ test("the encoder throws on anything the decoder refuses", () => {
     { seq: 1 }, // a later epoch with none
     { seq: -1 },
     { memberHead: { length: 0, last: e.memberHead.last } },
-    { deviceHeads: [] },
-    { deviceHeads: [{ ...(e.deviceHeads[0] as EpochEntry["deviceHeads"][number]), length: 0 }] },
     { seals: [] },
     { seals: [{ ...seal0, sealed: new Uint8Array(47) }] },
     { seals: [{ ...seal0, enc: new Uint8Array(65) }] },
@@ -677,153 +592,19 @@ test("the encoder throws on anything the decoder refuses", () => {
   for (const over of bad) assert.throws(() => encodeEpochEntry({ ...e, ...over }), RangeError);
 });
 
-test("encoding sorts the seals and heads by id, whatever order they are given in", () => {
-  const w = world();
+test("encoding sorts the seals by person, whatever order they are given in", () => {
+  const w = scene();
   const e = w.first.logged.entry;
-  const shuffled = {
-    ...e,
-    seals: [...e.seals].reverse(),
-    deviceHeads: [...e.deviceHeads].reverse(),
-  };
+  const shuffled = { ...e, seals: [...e.seals].reverse() };
   assert.deepEqual(encodeEpochEntry(shuffled), w.first.bytes);
 });
 
-/** A history seal by `maker` of `epoch`'s key to `recipient`. */
-function historySeal(
-  epoch: LoggedEpoch,
-  maker: Keyed,
-  recipient: Keyed,
-  key: Bytes,
-  over: Partial<HistorySeal> = {},
-) {
-  const sealed = sealEpochKey(
-    platform,
-    epoch.entry.channel,
-    epoch.entry.prev,
-    recipient.id,
-    recipient.keys.receiving,
-    key,
+test("every case of epoch-entry.json passes", () => {
+  const file = JSON.parse(
+    readFileSync(join(import.meta.dirname, "vectors", "epoch-entry.json"), "utf8"),
   );
-  assert.ok(sealed.ok);
-  const seal: HistorySeal = {
-    channel: epoch.entry.channel,
-    epoch: epoch.id,
-    ...sealed.value,
-    maker: maker.id,
-    ...over,
-  };
-  const bytes = encodeHistorySeal(seal);
-  const signature = platform.sign(maker.sign, bytes);
-  assert.ok(signature.ok);
-  return { seal, bytes, signature: signature.value };
-}
-
-test("a history seal encodes and decodes back to the same bytes, and the encoder refuses a wrong length", () => {
-  const w = world();
-  const s = historySeal(w.first.logged, w.alice.first, w.second, w.first.key);
-  const decoded = decodeHistorySeal(s.bytes);
-  assert.ok(decoded.ok);
-  assert.deepEqual(decoded.value, s.seal);
-  assert.deepEqual(encodeHistorySeal(decoded.value), s.bytes);
-  assert.equal(decodeHistorySeal(new Uint8Array([...s.bytes, 0])).ok, false);
-  assert.equal(decodeHistorySeal(s.bytes.slice(0, 40)).ok, false);
-  assert.throws(() => encodeHistorySeal({ ...s.seal, sealed: new Uint8Array(32) }), RangeError);
-  assert.throws(() => encodeHistorySeal({ ...s.seal, maker: new Uint8Array(31) }), RangeError);
+  assert.deepEqual(runVectors(platform, file, platform.importKey), []);
 });
-
-test("5.3 step 6: a history seal is taken only if its maker, a device of the person's log, signed it", () => {
-  const w = world();
-  const s = historySeal(w.first.logged, w.alice.first, w.second, w.first.key);
-  const check = (devices: LoggedEntry[], sig = s.signature, bytes = s.bytes) =>
-    checkHistorySeal(platform, devices, bytes, sig);
-  assert.ok(check(w.alice.devices).ok);
-  assert.deepEqual(check(w.bob.devices), { ok: false, rule: "device" });
-  assert.deepEqual(check([]), { ok: false, rule: "device" });
-  assert.deepEqual(check(w.alice.devices, new Uint8Array(64)), { ok: false, rule: "signature" });
-  assert.deepEqual(check(w.alice.devices, s.signature, new Uint8Array(5)), {
-    ok: false,
-    rule: "decode",
-  });
-  const other = historySeal(w.first.logged, w.bob.first, w.second, w.first.key); // made by Bob, shown with Alice's log
-  assert.deepEqual(check(w.alice.devices, other.signature, other.bytes), {
-    ok: false,
-    rule: "device",
-  });
-  const swapped = historySeal(w.first.logged, w.alice.first, w.second, w.first.key);
-  assert.deepEqual(check(w.alice.devices, other.signature, swapped.bytes), {
-    ok: false,
-    rule: "signature",
-  });
-  const gone = w.alice.add();
-  w.alice.remove(gone);
-  const byGone = historySeal(w.first.logged, gone, w.second, w.first.key);
-  // a seal its maker signed counts after the maker's removal: the sheet reads history through it (E1)
-  assert.ok(check(w.alice.devices, byGone.signature, byGone.bytes).ok);
-  // the id of a recovery key is no maker, though its signing key could sign
-  const rec = w.alice.recovery;
-  const byRecovery = historySeal(w.first.logged, rec, w.second, w.first.key, {
-    maker: rec.recoveryId,
-  });
-  assert.deepEqual(check(w.alice.devices, byRecovery.signature, byRecovery.bytes), {
-    ok: false,
-    rule: "device",
-  });
-});
-
-test("crypto 5, 9: a history seal opens only after its signature verifies, and only for its own epoch", () => {
-  const w = world();
-  const epoch = w.first.logged;
-  const s = historySeal(epoch, w.alice.first, w.second, w.first.key);
-  const open = (b: { bytes: Bytes; signature: Bytes }, log = epoch, name = w.second.receive) =>
-    openHistorySeal(platform, name, w.alice.devices, b.bytes, b.signature, log);
-  assert.ok(open(s).ok);
-  assert.deepEqual(open({ ...s, signature: new Uint8Array(64) }), {
-    ok: false,
-    error: "open-failed",
-  }); // a valid HPKE seal, an unsigned one
-  const next = build(w.members, w.persons, [epoch], {
-    person: w.alice,
-    device: w.alice.first,
-  }).logged;
-  assert.deepEqual(open(s, next), { ok: false, error: "open-failed" }); // another epoch's entry
-  assert.deepEqual(open(s, epoch, w.bob.first.receive), { ok: false, error: "open-failed" }); // not the recipient
-  const other = historySeal(epoch, w.alice.first, w.second, w.first.key, {
-    channel: new Uint8Array(32).fill(4),
-  });
-  assert.deepEqual(open(other), { ok: false, error: "open-failed" });
-  assert.deepEqual(open({ bytes: new Uint8Array(3), signature: s.signature }), {
-    ok: false,
-    error: "open-failed",
-  });
-});
-
-test("a history seal's epoch field names the epoch's own id", () => {
-  const w = world();
-  const epoch = w.first.logged;
-  const wrong = historySeal(epoch, w.alice.first, w.second, w.first.key, {
-    epoch: new Uint8Array(32),
-  });
-  assert.deepEqual(
-    openHistorySeal(
-      platform,
-      w.second.receive,
-      w.alice.devices,
-      wrong.bytes,
-      wrong.signature,
-      epoch,
-    ),
-    { ok: false, error: "open-failed" },
-  );
-});
-
-for (const name of ["epoch-entry", "history-seal"]) {
-  test(`every case of ${name}.json passes`, () => {
-    const file = JSON.parse(
-      readFileSync(join(import.meta.dirname, "vectors", `${name}.json`), "utf8"),
-    );
-    assert.deepEqual(runVectors(platform, file, platform.importKey), []);
-  });
-}
 
 /** A case of a vector file, for a test to change. */
 type Found = { name: string; opens: { sk?: string }[]; output?: string; [field: string]: unknown };
@@ -858,28 +639,13 @@ test("a case of epoch-entry.json naming a device log, a member log or a key the 
   const noKey = structuredClone(found);
   (noKey.opens[0] as { sk?: string }).sk = undefined;
   assert.deepEqual(runVectors(platform, fault(file, noKey), platform.importKey), []);
-  const noImport = runVectors(platform, { ...file, cases: [found] });
-  assert.deepEqual(noImport, [found.name]); // a runner given no import function cannot open a seal
-});
-
-test("a case of history-seal.json without its epoch or device log is a fault of the file", () => {
-  const { file, found } = vector("history-seal", (c) => c.output !== undefined);
-  assert.deepEqual(
-    runVectors(platform, fault(file, { ...found, devices: "Typo" }), platform.importKey),
-    [],
-  );
-  assert.deepEqual(
-    runVectors(platform, fault(file, { ...found, epoch: undefined }), platform.importKey),
-    [],
-  );
-  assert.deepEqual(
-    runVectors(platform, fault(file, { ...found, sk: undefined }), platform.importKey),
-    [],
-  );
 });
 
 test("a wrong expected key in a case is reported by name", () => {
-  const { file, found } = vector("history-seal", (c) => c.output !== undefined);
+  const { file, found } = vector(
+    "epoch-entry",
+    (c) => Array.isArray(c.opens) && c.opens.length > 1,
+  );
   assert.deepEqual(
     runVectors(
       platform,

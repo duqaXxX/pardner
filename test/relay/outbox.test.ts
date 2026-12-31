@@ -46,7 +46,7 @@ const result = (request: number): Frame => ({ type: "result", request, code: 0 }
 function* frames(out: Outbox, n: number, built = { n: 0 }, from = 0): Generator<void> {
   for (let i = 0; i < n; i++) {
     built.n++;
-    out.send({ type: "head", n: from + i, chain: new Uint8Array(32), sig: new Uint8Array(64) });
+    out.send({ type: "head", n: from + i, chain: new Uint8Array(32), mark: new Uint8Array(32) });
     yield;
   }
 }
@@ -56,11 +56,11 @@ test("4.5 an answer that comes while a stream runs is built before the stream's 
   const out = new Outbox(f.peer, () => false, assert.ifError);
   out.stream(
     (function* () {
-      out.send({ type: "head", n: 0, chain: new Uint8Array(32), sig: new Uint8Array(64) });
+      out.send({ type: "head", n: 0, chain: new Uint8Array(32), mark: new Uint8Array(32) });
       yield;
       out.answer(() => out.send(result(1)));
       yield;
-      out.send({ type: "head", n: 1, chain: new Uint8Array(32), sig: new Uint8Array(64) });
+      out.send({ type: "head", n: 1, chain: new Uint8Array(32), mark: new Uint8Array(32) });
     })(),
   );
   assert.deepEqual(f.sent, ["head 0", "result 1", "head 1"]);
@@ -154,7 +154,7 @@ const head = (n: number): Frame => ({
   type: "head",
   n,
   chain: new Uint8Array(32),
-  sig: new Uint8Array(64),
+  mark: new Uint8Array(32),
 });
 
 test("3.1 a pass queued during a stream runs before the stream's next step, and the stream resumes where it stopped", () => {

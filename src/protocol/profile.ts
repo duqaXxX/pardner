@@ -455,6 +455,22 @@ export function readPush(content: string): PushRegistration | undefined {
   return readPushRegistration(jsonObject(content)?.push);
 }
 
+/** A name message's content as a file holds it (keys design 7): its push registration without the note key, which no file holds in the clear. */
+export const withoutNoteKey = (content: string): string =>
+  // The one field of a name message called `key`.
+  JSON.stringify(jsonObject(content), (field, value) => (field === "key" ? undefined : value));
+
+/** `content` with the note key in its push registration, `undefined` when it has one and `noteKey` gives no key; itself when it has none. */
+export function withNoteKey(
+  content: string,
+  noteKey: (() => Bytes | undefined) | undefined,
+): string | undefined {
+  const json = jsonObject(content);
+  if (!isRecord(json?.push)) return content;
+  const key = noteKey?.();
+  return key && JSON.stringify({ ...json, push: { ...json.push, key: toHex(key) } });
+}
+
 /**
  * The content of a name message of `kind` (14 or 16); a name `readName` would refuse throws. A kind 16
  * holds the device's push registration beside the name, so that a rename keeps it (push design 5).

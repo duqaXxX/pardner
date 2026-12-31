@@ -4,7 +4,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { spawnNode } from "../../relay/child.ts";
-import { DARWIN, enrolAndProve, portOf, watch } from "../../relay/process-support.ts";
+import {
+  DARWIN,
+  enrolAndProve,
+  initArgs,
+  portOf,
+  textOf,
+  watch,
+} from "../../relay/process-support.ts";
 import { person } from "../../relay/world.ts";
 import { tempDirSync } from "../temp.ts";
 import { loadBase } from "./folder.ts";
@@ -46,13 +53,14 @@ test(
     const root = tempDirSync("pardner-test-crash-");
     const file = join(tempDirSync("pardner-test-crash-record-"), "record");
     const dir = join(root, "relay");
-    const init = recorded(root, file, ["init", "--dir", dir]);
+    const init = recorded(root, file, initArgs(dir));
     assert.equal(await init.exit, 0, init.err());
     const afterInit = parse(readFileSync(file, "utf8"));
     assert.equal(digest(replay(afterInit, emptyBase())), digest(loadBase(root)), "init");
     assert.equal(afterInit.filter((r) => r.op === "print").length, 2, "the two prints of init");
-    const key = Buffer.from(/relay public key: ([0-9a-f]+)/.exec(init.out())?.[1] ?? "", "hex");
-    const secret = Buffer.from(/enrolment secret: ([0-9a-f]+)/.exec(init.out())?.[1] ?? "", "hex");
+    const read = textOf(init.out());
+    assert.ok(read, init.out());
+    const { key, secret } = read;
     const serve = recorded(root, file, ["serve", "--dir", dir, "--listen", "127.0.0.1:0"]);
     const answer = await enrolAndProve(await portOf(serve), key, person(), secret);
     assert.equal(answer.type, "served");

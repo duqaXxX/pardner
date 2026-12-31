@@ -67,7 +67,7 @@ async function both(
     "phone.html",
     {
       ...FIXTURES,
-      appInfo: { version: "1", computerName: "iPhone", userName: "" },
+      appInfo: { version: "1", userName: "" },
       prefs,
     },
     { kind: "phone" },

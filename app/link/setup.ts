@@ -1,6 +1,6 @@
 /**
- * Becoming a person's device (device pairing design 3.5 and 3.7):
- * the first device on a fresh relay, and a device that joins. The form is checked before
+ * Becoming a person's device (device pairing design 3.5 and 3.7; entry design 7):
+ * the first device on a fresh relay, and what a new device keeps before it knocks. The name is checked before
  * anything is written; `keys-made` is written before the keys, so that keys with no pairing are only
  * ever a fault; and nothing that carries entry 0 is written before the sheet is confirmed.
  */
@@ -8,7 +8,6 @@ import { KeyStoreFault } from "../../src/platform-js/key-store.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
 import {
   buildGenesis,
-  checkPairingName,
   checkPersonName,
   createRecoveryKey,
   makePairingProof,
@@ -19,24 +18,21 @@ import {
 import type { Bytes } from "../../src/protocol/platform.ts";
 import type { Result } from "../../src/protocol/result.ts";
 import { relayAddress } from "../../src/relay-address.ts";
-import type { ArgOf, Phase, Results } from "../host-interface.ts";
-import { JOIN_UNMADE, RETRY } from "./advice.ts";
+import type { Results } from "../host-interface.ts";
+import { RETRY } from "./advice.ts";
 import type { RelayOptions } from "./connection.ts";
 import type { PairingCore } from "./pairing.ts";
 import type { PairingState } from "./pairing-store.ts";
 import { EntryRefused, RecoveryRefused, reason, sentence } from "./problem.ts";
-import { readHex, readJoinValues, readRelay } from "./relay-address.ts";
 
 /** The platform's name of the recovery key made at setup. */
 const RECOVERY = "recovery";
 
-/** What the two forms need of the controller beside its core. */
+/** What a set-up and an entry need of the controller beside its core. */
 export interface Forms {
   readonly core: PairingCore;
   /** Starts the first connection of a setup, which carries entry 0 and the relay's secret. */
   enrol(state: PairingState, enrol: NonNullable<RelayOptions["enrol"]>): void;
-  /** The joining screen of a stored join. */
-  joining(state: PairingState): Phase;
 }
 
 /** The maps a new pairing starts with, its own: they are written in place. */
@@ -66,12 +62,33 @@ export function made<T>(result: Result<T>, refusal: new (reason: string) => Erro
 export const sheetContext = (person: Bytes, relay: PairingState["relay"]) =>
   `Person: ${toHex(person)}\nRelay: ${relayAddress(relay)}\nRelay key: ${toHex(relay.key)}`;
 
+/** `keys-made`, then this device's keys and their proof for `person`. */
+export function joiningDevice(core: PairingCore, relay: PairingState["relay"], person: Bytes) {
+  core.write({ stage: "keys-made", intent: "join", relay, person, ...none() });
+  const device = makeKeys(core);
+  const proof = made(makePairingProof(core.platform(), SIGN, person, device), EntryRefused);
+  return { device, proof };
+}
+
+const RESUMES = "Retry: joining goes on where it stopped.";
+/** The connection of a stored `joining` could not start: the fault that Retry resumes. */
+export const notConnected = (core: PairingCore, error: unknown) =>
+  core.failed(sentence(core.env.host, "Pardner could not connect to the relay", error, RESUMES));
+
+/** A join that failed: before `joining` nothing is left and `next` says what to do; after it the join stays. */
+export async function joinFailed(core: PairingCore, error: unknown, next: string) {
+  const kept = core.state()?.stage === "joining";
+  if (!kept) await abandon(core);
+  const words = kept ? RESUMES : next;
+  return { failed: sentence(core.env.host, "Joining could not finish", error, words) };
+}
+
 /**
  * A decline, a cancel or a failure before the stage past `keys-made`: the held secret wiped, then the
  * keys and the pairing (design 3.5). At the quit they stay for the next launch, which erases them and
  * says the sheet opens nothing.
  */
-async function abandon(core: PairingCore): Promise<void> {
+export async function abandon(core: PairingCore): Promise<void> {
   if (core.isShutDown) return;
   core.platform().deleteKey(RECOVERY);
   try {
@@ -82,23 +99,20 @@ async function abandon(core: PairingCore): Promise<void> {
   }
 }
 
-/** `pairing:set-up`: resolves once the sheet was answered; a decline or a cancel ends in `unpaired`, a failure answers why. */
+/**
+ * The first device's set-up, from its text: resolves once the sheet was answered; a decline or a cancel ends in
+ * `unpaired`, a failure answers why.
+ */
 export async function setUp(
   { core, enrol }: Forms,
-  form: ArgOf<"pairing:set-up">,
-): Promise<Results["pairing:set-up"]> {
-  if (core.isShutDown || core.phase().is !== "unpaired") return { refused: "notReady" };
-  const relay = readRelay(core.env.host.crypto, form.address, form.relayKey);
-  if (typeof relay === "string") return { refused: relay };
-  const secret = readHex(form.secret, 32);
-  if (!secret) return { refused: "enrolmentSecret" };
-  const { name } = form;
-  if (name !== undefined && !checkPersonName(core.platform(), name)) return { refused: "name" };
+  form: { relay: PairingState["relay"]; secret: Bytes; name: string },
+): Promise<Results["pairing:enter"]> {
+  const { relay, secret, name } = form;
+  if (!checkPersonName(core.platform(), name)) return { refused: "name" };
   core.setPhase({ is: "setting-up" });
   core.cancelRequested = false;
-  const typed = name === undefined ? {} : { name };
   try {
-    core.write({ stage: "keys-made", intent: "enrol", relay, ...typed, ...none() });
+    core.write({ stage: "keys-made", intent: "enrol", relay, name, ...none() });
     const device = makeKeys(core);
     const platform = core.platform();
     const recovery = made(createRecoveryKey(platform, RECOVERY), RecoveryRefused);
@@ -116,7 +130,7 @@ export async function setUp(
       relay,
       person: genesis.id,
       genesis,
-      ...typed,
+      name,
       ...none(),
     };
     core.write(state);
@@ -132,50 +146,6 @@ export async function setUp(
     return {};
   } catch (error) {
     if (core.state()?.stage !== "enrolling") await abandon(core);
-    const next = "Check the relay's values and try again.";
-    return { failed: sentence(core.env.host, "Setup could not finish", error, next) };
-  }
-}
-
-/** `pairing:join`: the keys, the proof (signed once) and `joining`; the connection runs with the proof alone. */
-export async function join(
-  { core, joining }: Forms,
-  form: ArgOf<"pairing:join">,
-): Promise<Results["pairing:join"]> {
-  if (core.isShutDown || core.phase().is !== "unpaired") return { refused: "notReady" };
-  const values = readJoinValues(core.env.host.crypto, form);
-  if (typeof values === "string") return { refused: values };
-  const { relay, person } = values;
-  const { name } = form;
-  if (!checkPairingName(core.platform(), name)) return { refused: "name" };
-  core.setPhase({ is: "setting-up" });
-  core.cancelRequested = false;
-  try {
-    core.write({ stage: "keys-made", intent: "join", relay, person, ...none() });
-    const device = makeKeys(core);
-    const proof = made(makePairingProof(core.platform(), SIGN, person, device), EntryRefused);
-    const state: PairingState = { stage: "joining", relay, person, proof, name, ...none() };
-    core.write(state);
-    let screen: Phase;
-    try {
-      screen = joining(state); // before the connection: nothing it tells comes first
-    } catch (error) {
-      // `joining` is on disk: Retry resumes it, and Pair again starts over.
-      core.setPhase({ is: "fault", kind: "join-unmade", advice: JOIN_UNMADE });
-      throw error;
-    }
-    try {
-      core.startConnection(state);
-    } catch (error) {
-      const next = "Retry: joining goes on where it stopped.";
-      core.failed(sentence(core.env.host, "Pardner could not connect to the relay", error, next));
-      throw error;
-    }
-    core.setPhase(screen);
-    return {};
-  } catch (error) {
-    if (core.state()?.stage !== "joining") await abandon(core);
-    const next = "Check the three values and try again.";
-    return { failed: sentence(core.env.host, "Joining could not finish", error, next) };
+    return { failed: sentence(core.env.host, "Setup could not finish", error, "Try again.") };
   }
 }

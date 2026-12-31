@@ -364,6 +364,20 @@ export default async function (running: Running, params: { run: "first" | "secon
     }),
   );
 
+  // Settings of the person left is destroyed, with no `beforeunload`: their link is told to drop the add page's text.
+  await one.windows.open({ kind: "settings", pane: "Devices" });
+  const textsDropped: string[] = [];
+  for (const person of [one, two]) {
+    const link = (
+      person as unknown as { linkProcess(): { postMessage(message: { channel?: string }): void } }
+    ).linkProcess();
+    const post = link.postMessage.bind(link);
+    link.postMessage = (message) => {
+      if (message.channel === "devices:entry-leave") textsDropped.push(person.name);
+      post(message);
+    };
+  }
+
   // A press on the body switches to them: the first's windows go, their thread windows kept, and no question is put. It ends on
   // screen, also with the main window minimised, and on the pressed thread, saved as a tab that was not the one shown.
   const minimized: string[] = [];
@@ -396,6 +410,7 @@ export default async function (running: Running, params: { run: "first" | "secon
     saved: saved(one),
     asked: [...seen.asked],
     panels: [one.windows.panel().isVisible(), two.windows.panel().isVisible()],
+    textsDropped: [...textsDropped],
   };
   two.windows.panel().hide();
 

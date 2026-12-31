@@ -132,7 +132,10 @@ test("a reset's new recovery key signs as a recovery key", DARWIN, async () => {
       .map((x) => decodeDeviceEntry(x.bytes));
     const keys = { signing: base.publicKey("sheet2.s"), receiving: base.publicKey("sheet2.r") };
     assert.ok(keys.signing.ok && keys.receiving.ok);
-    const id = recoveryKeyId(base, keys.signing.value, keys.receiving.value);
+    const id = recoveryKeyId(base, {
+      signing: keys.signing.value,
+      receiving: keys.receiving.value,
+    });
     assert.equal(sheet2.length, 1);
     assert.equal(sheet2[0]?.ok && Buffer.from(sheet2[0].value.signer).equals(id), true);
   } finally {

@@ -1142,8 +1142,3 @@ button.phone-place-line {
   font-size: 16px;
 }
 
-/* A tap on it, to select it, zooms nothing. */
-.pd-gate .pd-pairing-string {
-  font-size: 16px;
-  line-height: 23px;
-}

@@ -110,9 +110,9 @@ test("a key left out is refused when the field is required and takes the same an
     }
   }
   // Fields that are required, by name.
-  const set = REQUESTS["pairing:set-up"].arg;
-  for (const key of ["address", "relayKey", "secret"]) {
-    const { [key]: _, ...rest } = { ...(GOOD["pairing:set-up"]?.[0] as object) } as Record<
+  const set = REQUESTS["pairing:enter"].arg;
+  for (const key of ["text", "pasted"]) {
+    const { [key]: _, ...rest } = { ...(GOOD["pairing:enter"]?.[0] as object) } as Record<
       string,
       unknown
     >;
@@ -271,13 +271,9 @@ test("a name is counted in code points where the protocol counts them: 64 emoji 
     ])
       assert.equal(arrange.is({ act }), fits, `arrange ${act.is} ${n}`);
     assert.equal(profile.is({ name }), fits, `profile ${n}`);
-    // A first set-up's `name` is the person's name (`personNameFits`, 64 code points). A join's is the
-    // device's name in the pairing string, which the protocol limits to 1 to 64 UTF-8 bytes
-    // (`src/protocol/pairing-string.ts`): the shape counts code points and the link checks the bytes.
-    const setUp = { ...(GOOD["pairing:set-up"]?.[0] as object), name };
-    assert.equal(REQUESTS["pairing:set-up"].arg.is(setUp), fits, `set-up ${n}`);
-    const join = { ...(GOOD["pairing:join"]?.[0] as object), name };
-    assert.equal(REQUESTS["pairing:join"].arg.is(join), fits, `join ${n}`);
+    // The first device's `name` is the person's (`personNameFits`, 64 code points).
+    const entered = { ...(GOOD["pairing:enter"]?.[0] as object), name };
+    assert.equal(REQUESTS["pairing:enter"].arg.is(entered), fits, `enter ${n}`);
     // The check of a typed name and the rename form's current name take the same names.
     assert.equal(REQUESTS["channels:person-name-fits"].arg.is({ name }), fits, `fits ${n}`);
     const rename = { is: "rename", what: "device", current: name };

@@ -50,7 +50,7 @@ after(async () => {
 
 const PHONE: Fixtures = {
   ...FIXTURES,
-  appInfo: { version: "1", computerName: "iPhone", userName: "" },
+  appInfo: { version: "1", userName: "" },
   prefs: PREFS,
   draft: { text: "", files: [], generation: 0, window: false, entries: [] },
   setDraft: { kept: true, generation: 1 },
@@ -65,7 +65,7 @@ const PHONE: Fixtures = {
   closeWindow: undefined,
   deleteMessages: { is: "queued", name: "0".repeat(32) },
   acknowledgeUndelivered: undefined,
-  join: {},
+  enterText: {},
   floor: null,
   page: { is: "ended" },
   showingThread: undefined,
@@ -117,82 +117,43 @@ async function asked<T>(method: string, count = 1): Promise<T[]> {
   throw new Error(`${method} was not asked ${count} times`);
 }
 
-test("an unpaired phone offers the join alone and sends the values pasted", async () => {
+test("an unpaired phone takes the other device's text in one field and sends it", async () => {
   await page.load("phone.html", PHONE, { kind: "phone" });
   await until("#root > *");
   await page.emit("link:phase", { is: "unpaired" });
-  await until(".pd-pairing button");
-  const buttons = await page.eval<string[]>(
-    `[...document.querySelectorAll(".pd-pairing button")].map((b) => b.textContent)`,
+  await until(".pd-pairing input");
+  assert.deepEqual(
+    await page.eval<string[]>(
+      `[...document.querySelectorAll(".pd-pairing button")].map((b) => b.textContent)`,
+    ),
+    ["Continue"],
   );
-  assert.deepEqual(buttons, ["I already use Pardner on another device"]);
-  await page.click(".pd-pairing button");
-  await until(".pd-pairing input[aria-label], .pd-pairing label");
-  assert.equal(
-    await page.eval(`document.querySelector(".pd-pairing h1").textContent`),
-    "Add this iPhone to your devices",
-  );
-  const values = ["relay.example:7443", `04${"a".repeat(128)}`, "b".repeat(64), "Phone of alice"];
-  await page.eval(`document.querySelectorAll(".pd-pairing input")[0].focus()`);
-  for (const [at, value] of values.entries()) {
-    await page.eval(`document.querySelectorAll(".pd-pairing input")[${at}].select()`);
-    await page.type(value);
-  }
+  await page.eval(`document.querySelector(".pd-pairing input").focus()`);
+  await page.type("a-synthetic-entry-text");
   await page.click('.pd-pairing button[type="submit"]');
-  const [join] = await asked<{ address: string; name: string }>("join");
-  assert.equal(join?.address, "relay.example:7443");
+  assert.deepEqual(await asked("enterText"), [{ text: "a-synthetic-entry-text", pasted: true }]);
   await clean();
 });
 
-test("Scan QR code fills the form from the code read, and Share… hands on the pairing string", async () => {
-  const values = {
-    address: "alices-Mac-mini.local:7443",
-    relayKey: `04${"a".repeat(128)}`,
-    person: "b".repeat(64),
-  };
+test("Scan QR code, across the screen, sends the text the camera read", async () => {
   const fixtures: Fixtures = {
     ...PHONE,
-    appInfo: { version: "1", computerName: "iPhone", userName: "", scans: true },
+    appInfo: { version: "1", userName: "", scans: true },
     scanCode: { is: "scanned", text: "a code" },
-    readJoinCode: values,
-    shareText: undefined,
   };
   await page.load("phone.html", fixtures, { kind: "phone" });
   await until("#root > *");
   await page.emit("link:phase", { is: "unpaired" });
-  await until(".pd-pairing button");
-  await page.click(".pd-pairing button");
   await until(".pd-pairing-wide button");
-  /** The buttons' row is filled from side to side. */
-  const filled = () =>
-    page.eval<boolean>(`(() => {
+  assert.equal(
+    await page.eval<boolean>(`(() => {
       const row = document.querySelector(".pd-pairing-wide");
-      const buttons = [...row.children].map((b) => b.getBoundingClientRect().width);
-      const gap = parseFloat(getComputedStyle(row).columnGap);
-      const sum = buttons.reduce((a, b) => a + b, gap * (buttons.length - 1));
-      return Math.abs(sum - row.getBoundingClientRect().width) < 1;
-    })()`);
-  assert.equal(await filled(), true, "Scan QR code");
-  await page.click(".pd-pairing-wide button");
-  assert.deepEqual(await asked("readJoinCode"), [{ text: "a code" }]);
-  await page.until(`document.querySelector(".pd-pairing input").value !== ""`);
-  assert.deepEqual(
-    await page.eval(`[...document.querySelectorAll(".pd-pairing input")].map((i) => i.value)`),
-    [values.address, values.relayKey, values.person, "iPhone"],
+      return Math.abs(row.firstElementChild.getBoundingClientRect().width - row.getBoundingClientRect().width) < 1;
+    })()`),
+    true,
   );
-
-  const pairingString = "ab".repeat(200);
-  await page.emit("link:phase", {
-    is: "joining",
-    pairingString,
-    shortForm: "3f9a-1c02",
-    waiting: true,
-    name: "iPhone",
-  });
-  await until(".pd-pairing-string");
-  assert.equal(await filled(), true, "Copy and Share…");
-  await page.click(".pd-pairing-wide button:nth-of-type(2)");
-  assert.deepEqual(await asked("shareText"), [{ text: pairingString }]);
+  await page.click(".pd-pairing-wide button");
+  assert.deepEqual(await asked("enterText"), [{ text: "a code", pasted: false }]);
   await clean();
 });
 
@@ -1632,18 +1593,31 @@ test("the sessions screen says it is loading, then that there is none", async ()
   await clean();
 });
 
-test("the pairing string is large enough that a tap zooms nothing", async () => {
+test("the text's field is large enough that a tap zooms nothing, and the code fits the screen", async () => {
   await page.load("phone.html", PHONE, { kind: "phone" });
   await until("#root > *");
+  await page.emit("link:phase", { is: "unpaired" });
+  await until(".pd-pairing input");
+  assert.ok(Number.parseFloat(await page.style(".pd-pairing input", "font-size")) >= 16);
   await page.emit("link:phase", {
-    is: "joining",
-    pairingString: "pardner-join:abc",
-    shortForm: "3f9a-1c02",
-    waiting: true,
-    name: "Phone",
+    is: "entering",
+    address: "relay.example:7443",
+    name: "Alice's Mac",
+    code: "7K2M-QX4T-9RWDE",
+    asking: false,
+    reading: false,
+    closed: false,
+    unanswered: false,
   });
-  await until(".pd-pairing-string");
-  assert.ok(Number.parseFloat(await page.style(".pd-pairing-string", "font-size")) >= 16);
+  await until(".pd-pairing-code");
+  assert.equal(
+    await page.eval(
+      `(() => { const code = document.querySelector(".pd-pairing-code").getBoundingClientRect();
+        return code.right <= window.innerWidth && code.height < 40; })()`,
+    ),
+    true,
+    "one line, inside the screen",
+  );
   await clean();
 });
 

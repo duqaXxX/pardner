@@ -4,27 +4,27 @@
  * the public calls stay in `AppLink`.
  */
 import type { AppEffect, DeviceView } from "./app-link-types.ts";
-import { sized } from "./bytes.ts";
+import { MLDSA_SIGNATURE, sized } from "./bytes.ts";
 import {
   currentRecoveryId,
   type DeviceKeys,
   foldLog,
   idKey,
   type LoggedEntry,
-  shapedKeys,
+  shapedDevice,
 } from "./device-log.ts";
 import { deviceId, recoveryKeyId } from "./ids.ts";
-import { type KeeperReading, soleHolders } from "./keeper.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
 import { shortForm } from "./pairing-string.ts";
 import type { Bytes, Platform } from "./platform.ts";
+import type { Reading } from "./reading.ts";
 
 /** What the device list asks of the link that holds it. */
 export interface DevicesLink {
   platform: Platform;
   person: Bytes;
   self: Bytes;
-  reading: Omit<KeeperReading, "key">;
+  reading: Pick<Reading, "devices">;
 }
 
 export class Devices {
@@ -54,13 +54,10 @@ export class Devices {
     const log = this.#reading.devices;
     const last = log.at(-1);
     if (!rested || !last) return [];
-    // The seals and epochs read move who holds what, with no entry of the device log.
-    const r = this.#reading;
-    const held = r.channels().reduce((n, c) => n + (r.channel(c)?.epochs.length ?? 0), 0);
-    const at = `${log.length} ${idKey(last.id)} ${r.seals.length} ${held}`;
+    const at = `${log.length} ${idKey(last.id)}`;
     if (at === this.#listed) return [];
     this.#listed = at;
-    const devices = deviceViews(this.#platform, log, soleHolders(this.#platform, r));
+    const devices = deviceViews(this.#platform, log);
     return [
       {
         do: "devices",
@@ -81,7 +78,12 @@ export const shapedPairing = (
 ): boolean => {
   const d = p?.device;
   const proof = p?.proof;
-  return !!d && (d.kind === "app" || d.kind === "bot") && shapedKeys(d) && sized(proof, 64);
+  return (
+    !!d &&
+    (d.kind === "app" || d.kind === "bot") &&
+    shapedDevice(d as DeviceKeys) &&
+    sized(proof, MLDSA_SIGNATURE)
+  );
 };
 
 // A log read by a recovery connection, as the devices it names; the rest of an outcome crosses as it is.
@@ -93,7 +95,7 @@ export function recovered(platform: Platform, person: Bytes, outcome: RecoveryOu
     person,
     length: log.length,
     last: (log.at(-1) as LoggedEntry).id,
-    devices: deviceViews(platform, log, new Map()),
+    devices: deviceViews(platform, log),
     // A recovery hands over only a log whose current key is the one typed.
     recovery: currentRecoveryId(platform, log) as Bytes,
     recoveries: recoveryIds(platform, log),
@@ -102,16 +104,10 @@ export function recovered(platform: Platform, person: Bytes, outcome: RecoveryOu
 
 /** The ids of the recovery keys a log named, in the order it named them; the last is the current one. */
 export const recoveryIds = (platform: Platform, log: readonly LoggedEntry[]): Bytes[] =>
-  [...foldLog(platform, log).recoveries.values()].map((k) =>
-    recoveryKeyId(platform, k.signing, k.receiving),
-  );
+  [...foldLog(platform, log).recoveries.values()].map((k) => recoveryKeyId(platform, k));
 
-/** The devices a log names, each with whether it is active, who added it and what removing the others would lose it (`sole`). */
-function deviceViews(
-  platform: Platform,
-  log: readonly LoggedEntry[],
-  sole: Map<string, { channel: Bytes; epoch: Bytes }[]>,
-): DeviceView[] {
+/** The devices a log names, each with whether it is active and who added it. */
+function deviceViews(platform: Platform, log: readonly LoggedEntry[]): DeviceView[] {
   const { active } = foldLog(platform, log);
   return log.flatMap(({ entry: e }): DeviceView[] => {
     // An entry of the recovery key names its new device too, with no device as the adder.
@@ -122,18 +118,15 @@ function deviceViews(
           ? e.device
           : undefined;
     if (!named) return [];
-    const id = deviceId(platform, named.signing, named.receiving);
+    const id = deviceId(platform, named);
     const addedBy = e.kind === "add" ? e.signer : null;
-    const on = active.has(idKey(id));
-    const onlyHolder = on ? (sole.get(idKey(id)) ?? []) : [];
     return [
       {
         id,
         kind: named.kind,
-        active: on,
+        active: active.has(idKey(id)),
         addedBy,
         position: e.seq,
-        onlyHolder,
         short: shortForm(platform, named),
       },
     ];

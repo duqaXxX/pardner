@@ -125,7 +125,6 @@ export function open(w: World, options: Options = {}) {
           position: 0,
           active: true,
           isThisMac: kind === "app",
-          onlyHolderEpochs: 0,
           addedWhileRemoving: false,
           isEarlierKeys: false,
         });

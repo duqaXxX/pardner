@@ -1,8 +1,10 @@
 /**
  * The one rule of which code points a name may not hold, for a person, a device and a bot alike,
  * and of which texts read as a name or as a folder: written once, so that the profile, the bot's state,
- * the pairing string and the app agree.
+ * the entry box and the app agree.
  */
+
+import type { Platform } from "./platform.ts";
 
 // Only what needs no Unicode table, so that Node and a future iPhone shell's JavaScriptCore give one verdict
 // (bot profile design 3.1):
@@ -55,6 +57,32 @@ export const text = (v: unknown, min: number, max: number): v is string => {
     points.every((p) => !hiddenInName(p.codePointAt(0) as number))
   );
 };
+
+export const MAX_NAME_BYTES = 64;
+
+/**
+ * Whether `name` may travel as a device's: 1 to 64 bytes of UTF-8 (a lone surrogate is not), with no hidden
+ * character and no space at either end, as a bot's profile name.
+ */
+export function checkPairingName(platform: Platform, name: string): boolean {
+  const bytes = platform.utf8Encode(name);
+  if (bytes.length < 1 || bytes.length > MAX_NAME_BYTES) return false;
+  if (name.startsWith(" ") || name.endsWith(" ")) return false;
+  for (const p of name) if (hiddenInName(p.codePointAt(0) as number)) return false;
+  const back = platform.utf8Decode(bytes);
+  return back.ok && back.value === name;
+}
+
+/** `name` as a device may carry it (entry design 7): without the characters a name may not hold, cut to 64 bytes; "" when nothing is left. */
+export function fitPairingName(platform: Platform, name: string): string {
+  let kept = "";
+  for (const point of name) {
+    if (hiddenInName(point.codePointAt(0) as number)) continue;
+    if (platform.utf8Encode(kept + point).length > MAX_NAME_BYTES) break;
+    kept += point;
+  }
+  return kept.trim();
+}
 
 const MAX_FOLDER = 1_024;
 

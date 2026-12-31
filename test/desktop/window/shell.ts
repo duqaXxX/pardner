@@ -54,7 +54,6 @@ const row = (n: number, kind: DeviceRow["kind"]): DeviceRow => ({
   position: n,
   active: true,
   isThisMac: kind === "app",
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
 });

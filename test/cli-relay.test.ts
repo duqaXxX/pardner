@@ -27,6 +27,7 @@ import {
   parseArguments,
   type RelayHost,
 } from "../src/cli.ts";
+import { DEFAULT_INSTANCE } from "../src/core/instance.ts";
 import { relayDirOf } from "../src/host/relay-child.ts";
 import type { RelayManager } from "../src/host/service/relay.ts";
 import type { Report } from "../src/host/service/seam.ts";
@@ -200,6 +201,9 @@ function setup(t: { after(fn: () => void): void }) {
     relayProgram: () => ({ node: process.execPath, entry }),
     relayServiceProgram: () => ({ node: "/n/node", entry }),
     relayService: () => manager,
+    interactive: () => true,
+    ask: async () => "",
+    hostname: () => "mac-mini.lan",
   };
   const err: string[] = [];
   const output: Output = { out: () => {}, err: (text) => err.push(text) };
@@ -215,6 +219,8 @@ test("init makes the parent folder with mode 0700 and runs the entry with the in
     "init",
     "--dir",
     dir,
+    "--address",
+    "mac-mini.local:4433",
   ]);
   assert.equal(statSync(join(home, ".local", "share")).mode & 0o777, 0o700);
   // `~/.local` takes the default mode, as a folder made here with none: never 0700 because of
@@ -225,6 +231,117 @@ test("init makes the parent folder with mode 0700 and runs the entry with the in
     statSync(join(home, "default-mode")).mode & 0o777,
   );
   assert.equal(existsSync(dir), false, "the relay's own init makes the directory, not the CLI");
+});
+
+/** The `--address` the child got, or null where no child ran. */
+const addressOf = (home: string): string | null =>
+  existsSync(join(home, "args.json"))
+    ? JSON.parse(readFileSync(join(home, "args.json"), "utf8"))[4]
+    : null;
+
+const UNDIALABLE = (host: string) =>
+  `no device can reach a relay at ${host}: give the name or address your devices call. What the relay listens on is set by "service install --listen".`;
+
+test("relay init takes --address, read as a relay's address, and no other action does", () => {
+  assert.deepEqual(parseArguments(["relay", "init", "--address", " [::1]:04433 "]), {
+    kind: "relay",
+    action: "init",
+    instance: DEFAULT_INSTANCE,
+    address: "[::1]:4433",
+  });
+  for (const bad of ["no-port", "h:0", "h:65536", `${"a".repeat(255)}:1`]) {
+    refused(
+      ["relay", "init", "--address", bad],
+      "--address: write the address as host:port, for example 127.0.0.1:4433.",
+    );
+  }
+  for (const [typed, host] of [
+    ["0.0.0.0:4433", "0.0.0.0"],
+    ["0.0.0.0.:4433", "0.0.0.0."],
+    ["[::]:4433", "::"],
+    ["[0:0:0:0:0:0:0:0]:4433", "0:0:0:0:0:0:0:0"],
+    ["0:4433", "0"],
+    ["00.00.00.00:4433", "00.00.00.00"],
+    ["[::0.0.0.0]:4433", "::0.0.0.0"],
+    ["[::ffff:0.0.0.0]:4433", "::ffff:0.0.0.0"],
+  ] as const) {
+    refused(["relay", "init", "--address", typed], `--address: ${UNDIALABLE(host)}`);
+  }
+  refused(["relay", "init", "--address"], "--address needs a value");
+  refused(["relay", "init", "--address", "a:1", "--address", "a:1"], "--address is given twice");
+  refused(
+    ["relay", "serve", "--listen", "h:1", "--address", "a:1"],
+    "relay serve takes no --address",
+  );
+  refused(
+    ["relay", "service", "list", "--address", "a:1"],
+    "relay service list takes no --address",
+  );
+});
+
+test("init asks the address, Enter taking this Mac's name; --address asks nothing", async (t) => {
+  for (const [typed, flag, address] of [
+    ["", undefined, "mac-mini.local:4433"],
+    [" relay.example:443 ", undefined, "relay.example:443"],
+    [undefined, "10.0.0.2:4433", "10.0.0.2:4433"],
+  ] as const) {
+    const { home, host, output } = setup(t);
+    const questions: string[] = [];
+    host.ask = async (question) => {
+      questions.push(question);
+      return typed ?? assert.fail("asked");
+    };
+    const args = ["relay", "init", ...(flag === undefined ? [] : ["--address", flag])];
+    assert.equal(await answerRelay(parseArguments(args) as never, output, host), 5);
+    assert.equal(addressOf(home), address);
+    assert.deepEqual(
+      questions,
+      flag === undefined
+        ? ["Address your devices reach this relay at (Enter for mac-mini.local:4433): "]
+        : [],
+    );
+  }
+});
+
+test("a refused address is asked again; Ctrl-C and no terminal run nothing", async (t) => {
+  const { home, host, output, err } = setup(t);
+  const answers = ["nowhere", "0.0.0.0:4433", "h:1"];
+  host.ask = async () => answers.shift() as string;
+  await answerRelay(relay("init", null, null) as never, output, host);
+  assert.match(err.join(""), /write the address as host:port/);
+  assert.ok(err.join("").includes(`pardner relay: ${UNDIALABLE("0.0.0.0")}\n`));
+  assert.equal(addressOf(home), "h:1");
+
+  const stopped = setup(t);
+  stopped.host.ask = async () => {
+    throw new DOMException("The input ended", "AbortError");
+  };
+  const code = await answerRelay(relay("init", null, null) as never, stopped.output, stopped.host);
+  assert.equal(code, 130);
+  assert.equal(addressOf(stopped.home), null);
+  assert.equal(existsSync(join(stopped.home, ".local")), false);
+
+  const piped = setup(t);
+  piped.host.interactive = () => false;
+  piped.host.ask = async () => assert.fail("asked");
+  assert.equal(await answerRelay(relay("init", null, null) as never, piped.output, piped.host), 1);
+  assert.match(piped.err.join(""), /without a terminal, give --address <host>:<port>/);
+  assert.equal(addressOf(piped.home), null);
+});
+
+test("a Mac whose name makes no address is offered no default", async (t) => {
+  const { home, host, output, err } = setup(t);
+  host.hostname = () => "";
+  const questions: string[] = [];
+  const answers = ["", "h:1"];
+  host.ask = async (question) => {
+    questions.push(question);
+    return answers.shift() as string;
+  };
+  await answerRelay(relay("init", null, null) as never, output, host);
+  assert.deepEqual(questions, Array(2).fill("Address your devices reach this relay at: "));
+  assert.match(err.join(""), /write the address as host:port/);
+  assert.equal(addressOf(home), "h:1");
 });
 
 test("init leaves a ~/.local/share that exists as it is", async (t) => {
@@ -293,7 +410,7 @@ const outputOf = (t: { after(fn: () => void): void }) => {
 function initialised(home: string, name: string | null): string {
   const dir = relayDirOf(name, home);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "key.pem"), "");
+  writeFileSync(join(dir, "key"), "");
   return dir;
 }
 

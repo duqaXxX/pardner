@@ -5,11 +5,21 @@ import JavaScriptCore
 /// The shape of the Mac's addon (`Addon`): keys made and used where they never leave, as opaque blobs.
 protocol EnclaveBackend: Sendable {
     var available: Bool { get }
-    func makeSigning() throws -> Data
     func makeAgreement() throws -> Data
-    func publicKey(_ blob: Data, receive: Bool) throws -> Data
-    /// r then s, 64 bytes.
-    func sign(_ blob: Data, message: Data) throws -> Data
+    /// A new ML-DSA-65 key.
+    func makeMldsa() throws -> Data
+    /// A new ML-KEM-768 key.
+    func makeMlkem() throws -> Data
+    /// 1,952 bytes.
+    func mldsaPublic(_ blob: Data) throws -> Data
+    /// 1,184 bytes.
+    func mlkemPublic(_ blob: Data) throws -> Data
+    /// 3,309 bytes, with an empty context.
+    func mldsaSign(_ blob: Data, message: Data) throws -> Data
+    /// The 32-byte shared secret.
+    func mlkemDecapsulate(_ blob: Data, ciphertext: Data) throws -> Data
+    /// The 65-byte public key of an agreement key.
+    func publicKey(_ blob: Data) throws -> Data
     /// The 32-byte x coordinate; the peer is read before the blob.
     func agree(_ blob: Data, peer: Data) throws -> Data
 }
@@ -25,10 +35,14 @@ private let failed = "the Secure Enclave key store failed"
 /// The Secure Enclave through `desktop/native/keystore.swift`, the Mac's own file.
 struct KeystoreEnclave: EnclaveBackend {
     var available: Bool { PKKeyStore.available() }
-    func makeSigning() throws -> Data { try worded { try PKKeyStore.makeSigning() } }
     func makeAgreement() throws -> Data { try worded { try PKKeyStore.makeAgreement() } }
-    func publicKey(_ blob: Data, receive: Bool) throws -> Data { try worded { try PKKeyStore.publicKey(blob, receive: receive) } }
-    func sign(_ blob: Data, message: Data) throws -> Data { try worded { try PKKeyStore.sign(blob, message: message) } }
+    func makeMldsa() throws -> Data { try worded { try PKKeyStore.makeMldsa() } }
+    func makeMlkem() throws -> Data { try worded { try PKKeyStore.makeMlkem() } }
+    func mldsaPublic(_ blob: Data) throws -> Data { try worded { try PKKeyStore.mldsaPublic(blob) } }
+    func mlkemPublic(_ blob: Data) throws -> Data { try worded { try PKKeyStore.mlkemPublic(blob) } }
+    func mldsaSign(_ blob: Data, message: Data) throws -> Data { try worded { try PKKeyStore.mldsaSign(blob, message: message) } }
+    func mlkemDecapsulate(_ blob: Data, ciphertext: Data) throws -> Data { try worded { try PKKeyStore.mlkemDecapsulate(blob, ciphertext: ciphertext) } }
+    func publicKey(_ blob: Data) throws -> Data { try worded { try PKKeyStore.publicKey(blob) } }
     func agree(_ blob: Data, peer: Data) throws -> Data { try worded { try PKKeyStore.agree(blob, peer: peer) } }
 
     private func worded<T>(_ body: () throws -> T) throws -> T {
@@ -79,9 +93,7 @@ enum EnclaveMethods {
     static func uses(_ values: Values, _ object: JSValue, _ backend: any EnclaveBackend, live: @escaping () -> Bool) {
         give(values, object, "publicKey", live: live) { v, a in
             let blob = try Data(v.view(a[0]))
-            let use = try v.string(a[1])
-            guard use == "sign" || use == "receive" else { throw HostFault("a use other than sign or receive") }
-            return { try backend.publicKey(blob, receive: use == "receive") }
+            return { try backend.publicKey(blob) }
         }
         give(values, object, "agree", live: live) { v, a in
             let (blob, peer) = (try Data(v.view(a[0])), try Data(v.view(a[1])))

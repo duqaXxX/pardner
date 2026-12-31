@@ -13,8 +13,9 @@ import type { Bytes } from "../../src/protocol/platform.ts";
 
 export const fill = (n: number, length = 32): Bytes => new Uint8Array(length).fill(n);
 
-/** The platform key name of a device's signature. */
+/** The platform key names of a device's signature, and of a bot's messages. */
 export const SIGN = "device.sign";
+const MESSAGE = "device.message";
 export const channel = fill(1);
 export const epochOf = (n: number): Bytes => fill(10 + n);
 export const keyOf = (epoch: Bytes): Bytes => fill(100 + (epoch[0] as number));
@@ -38,21 +39,34 @@ export class Party {
   outbox: OutboxItem[] = [];
   run: Run;
   readonly id: Bytes;
-  readonly keys: { signing: Bytes; receiving: Bytes };
+  readonly keys: { signing: Bytes; receiving: Bytes; message?: Bytes };
+  /** The name its messages are signed under: its signing key, or a bot's message key. */
+  readonly messageSign: string;
   /**
    * A device with the id its keys give, or, for a test that needs no log, one named `id`. A `twin`
-   * is the same device again (its folder put back): the same keys, and so the same id.
+   * is the same device again (its folder put back): the same keys, and so the same id. A bot holds a message key too.
    */
-  constructor(id?: Bytes, twin?: Party) {
+  constructor(id?: Bytes, twin?: Party, kind: "app" | "bot" = "app") {
     this.platform = twin?.platform ?? createNodePlatform();
     if (twin) this.keys = twin.keys;
     else {
       const signing = this.platform.makeKeyPair(SIGN, "sign");
       const receiving = this.platform.makeKeyPair("device.receive", "receive");
       assert.ok(signing.ok && receiving.ok);
-      this.keys = { signing: signing.value, receiving: receiving.value };
+      let message: Bytes | undefined;
+      if (kind === "bot") {
+        const made = this.platform.makeKeyPair(MESSAGE, "p256-sign");
+        assert.ok(made.ok);
+        message = made.value;
+      }
+      this.keys = {
+        signing: signing.value,
+        receiving: receiving.value,
+        ...(message && { message }),
+      };
     }
-    this.id = id ?? deviceId(this.platform, this.keys.signing, this.keys.receiving);
+    this.messageSign = this.keys.message ? MESSAGE : SIGN;
+    this.id = id ?? deviceId(this.platform, this.keys);
     this.run = new Run(this.platform);
   }
   say(draft: Draft): OutboxItem {
@@ -69,7 +83,7 @@ export class Party {
         this.run,
         item,
         { channel: in_, epoch, epochKey: keyOf(epoch), sender: this.id, incarnation },
-        SIGN,
+        this.messageSign,
       );
       assert.ok(result.ok);
       const built = result.value;

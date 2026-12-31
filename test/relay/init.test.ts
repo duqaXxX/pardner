@@ -3,14 +3,15 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { relayKeyId } from "../../src/protocol/ids.ts";
-import { inspect, relayPublicKey } from "../../src/relay/directory.ts";
+import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { decodeEntryText } from "../../src/protocol/entry-text.ts";
+import { inspect, relayKeys } from "../../src/relay/directory.ts";
 import { ExclusionFailed, type Exec } from "../../src/relay/exclusion.ts";
 import { InitFailed, init } from "../../src/relay/init.ts";
 import { fileHeader } from "../../src/relay/journal.ts";
 import { POSIX } from "../support/files.ts";
 import { tempDirSync } from "../support/temp.ts";
-import { fakeSeam, platform } from "./support.ts";
+import { fakeSeam } from "./support.ts";
 
 const noExec: Exec = () => {};
 
@@ -19,7 +20,7 @@ async function run(
   over: Partial<{ exec: Exec; out: (t: string) => void; sync: (p: string) => void }> = {},
 ) {
   const printed: string[] = [];
-  await init(dir, {
+  await init(dir, "mac-mini.local:4433", {
     exec: noExec,
     out: (t) => printed.push(t),
     sync: () => {},
@@ -29,30 +30,29 @@ async function run(
   return printed.join("");
 }
 
-test("init makes a whole directory and prints the public key and the secret once", async () => {
+test("init makes a whole directory and prints one text for the first device, once", async () => {
   const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   const text = await run(dir);
   const { log } = fakeSeam();
-  assert.equal(inspect(platform, dir, log).state, "whole");
-  const pem = readFileSync(join(dir, "key.pem"));
-  const publicHex = Buffer.from(relayPublicKey(pem)).toString("hex");
-  const secret = /([0-9a-f]{64})\b/.exec(text.replace(publicHex, ""))?.[1] as string;
-  assert.ok(text.includes(publicHex), "the public key, 65 bytes in hex");
-  assert.equal(publicHex.length, 130);
-  assert.ok(secret, "the secret, 32 bytes in hex");
+  assert.equal(inspect(dir, log).state, "whole");
+  const key = readFileSync(join(dir, "key"));
+  assert.equal(key.length, 32, "the 32 bytes the relay's keys are derived from");
+  const relay = relayKeys(key).id;
+  const [header, pasted = "", made, end] = text.split("\n");
+  assert.equal(header, "Paste this in the app on your first Mac. It works once:");
+  assert.equal(made, "The relay is made.");
+  assert.equal(end, "");
+  const read = decodeEntryText(createNodePlatform(), pasted);
+  assert.ok(read.ok, pasted);
+  assert.equal(read.value.address, "mac-mini.local:4433");
+  assert.deepEqual(Buffer.from(read.value.relay), Buffer.from(relay), "the id of the relay key");
+  assert.equal(read.value.person, undefined, "no person is on a new relay");
+  assert.ok(!text.includes(key.toString("hex")), "the key file's bytes are printed nowhere");
   assert.deepEqual(
     Array.from(readFileSync(join(dir, "enrol"))),
-    Array.from(createHash("sha256").update(Buffer.from(secret, "hex")).digest()),
+    Array.from(createHash("sha256").update(read.value.secret).digest()),
   );
-  const relay = relayKeyId(platform, relayPublicKey(pem));
-  assert.deepEqual(
-    Array.from(readFileSync(join(dir, "journal"))),
-    Array.from(fileHeader("journal", relay)),
-  );
-  assert.deepEqual(
-    Array.from(readFileSync(join(dir, "seals"))),
-    Array.from(fileHeader("seals", relay)),
-  );
+  assert.deepEqual(Array.from(readFileSync(join(dir, "journal"))), Array.from(fileHeader(relay)));
   assert.ok(statSync(join(dir, "blobs")).isDirectory());
   assert.equal(readdirSync(dir).includes("failed-closed"), false);
   assert.deepEqual(
@@ -65,7 +65,7 @@ test("the directory is private to its owner, and so is the key", POSIX, async ()
   const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   await run(dir);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
-  assert.equal(statSync(join(dir, "key.pem")).mode & 0o777, 0o600);
+  assert.equal(statSync(join(dir, "key")).mode & 0o777, 0o600);
 });
 
 test("two inits print two different secrets and keys", async () => {
@@ -80,14 +80,9 @@ test("the files, the folders and then the parent are synced, in that order (2-C5
   await run(dir, { sync: (p) => void synced.push(p) });
   const rel = synced.map((p) => (p.startsWith(root) ? p.slice(root.length + 1) : p));
   const names = rel.map((p) => p.replace(/^relay\.init-[0-9a-f]{16}/, "TMP"));
-  assert.deepEqual(names.slice(0, 4).sort(), [
-    "TMP/enrol",
-    "TMP/journal",
-    "TMP/key.pem",
-    "TMP/seals",
-  ]);
+  assert.deepEqual(names.slice(0, 3).sort(), ["TMP/enrol", "TMP/journal", "TMP/key"]);
   assert.deepEqual(
-    rel.slice(4).map((p) => p.replace(/^relay\.init-[0-9a-f]{16}/, "TMP")),
+    rel.slice(3).map((p) => p.replace(/^relay\.init-[0-9a-f]{16}/, "TMP")),
     ["TMP/blobs", "TMP", ""],
   );
 });
@@ -173,7 +168,7 @@ test("a rename that fails says the values are void and leaves no sibling (M3)", 
 
 test("init refuses a directory that is not empty, and changes nothing", async () => {
   const root = tempDirSync("pardner-test-relay-");
-  for (const name of ["notes.txt", "key.pem"]) {
+  for (const name of ["notes.txt", "key"]) {
     const dir = join(root, name.replace(".", "-"));
     mkdirSync(dir);
     writeFileSync(join(dir, name), "x");
@@ -192,12 +187,12 @@ test("init takes an empty directory, and one that holds only what Finder writes"
   const empty = join(root, "empty");
   mkdirSync(empty);
   await run(empty);
-  assert.ok(existsSync(join(empty, "key.pem")));
+  assert.ok(existsSync(join(empty, "key")));
   const finder = join(root, "finder");
   mkdirSync(finder);
   writeFileSync(join(finder, ".DS_Store"), "x");
   await run(finder);
-  assert.ok(existsSync(join(finder, "key.pem")));
+  assert.ok(existsSync(join(finder, "key")));
   assert.equal(existsSync(join(finder, ".DS_Store")), false);
 });
 
@@ -223,7 +218,7 @@ test("the next init removes the siblings a killed one left, and only those (2-C2
   const dir = join(root, "relay");
   const stale = `${dir}.init-0123456789abcdef`;
   mkdirSync(stale);
-  writeFileSync(join(stale, "key.pem"), "old");
+  writeFileSync(join(stale, "key"), "old");
   const kept = [
     "relayother.init-0123456789abcdef",
     "relay.init-notmine",
@@ -243,7 +238,7 @@ test("a failure after the rename says the relay is in place and the values hold 
   const dir = join(root, "relay");
   const printed: string[] = [];
   await assert.rejects(
-    init(dir, {
+    init(dir, "mac-mini.local:4433", {
       exec: noExec,
       os: "darwin",
       out: (t) => printed.push(t),
@@ -255,13 +250,9 @@ test("a failure after the rename says the relay is in place and the values hold 
       error instanceof InitFailed && !/void/.test(error.message) && /in place/.test(error.message),
   );
   const { log } = fakeSeam();
-  assert.equal(
-    inspect(platform, dir, log).state,
-    "whole",
-    "the directory is there with the values",
-  );
-  assert.match(printed.join(""), /enrolment secret/);
-  assert.equal(printed.join("").includes("the relay is made"), false);
+  assert.equal(inspect(dir, log).state, "whole", "the directory is there with the values");
+  assert.match(printed.join(""), /It works once/);
+  assert.equal(printed.join("").includes("The relay is made"), false);
 });
 
 test("a failure of the rmdir still says the values are void (2-R2-1)", async () => {

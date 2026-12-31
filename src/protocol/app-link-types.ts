@@ -28,11 +28,11 @@ export const RECEIVE = "device.receive";
 /** `get`s in flight at once: each is a request with the 30 s patience, and the relay answers them one after another (design 4.2). */
 export const GET_WINDOW = 4;
 
-/** A head the relay signed, as the app's store keeps it: the relay's key id is the pinned key's, added back on load. */
+/** A head the relay marked, as the app's store keeps it: the relay's key id is the pinned one, added back on load. */
 export interface StoredHead {
   n: number;
   chain: Bytes;
-  sig: Bytes;
+  mark: Bytes;
 }
 
 /** What a store gives back at launch (design 3.1): every field as the last confirmed write left it. The reading takes the records over and goes on with them. */
@@ -124,8 +124,6 @@ export interface DeviceView {
   active: boolean;
   addedBy: Bytes | null;
   position: number;
-  /** The epochs this device is the only active one holding a counting seal for: what a removal of the others would lose (design 3.9). */
-  onlyHolder: { channel: Bytes; epoch: Bytes }[];
   /** The id's first 8 bytes in four groups of four hex digits (design 3.2): the one form the person compares. */
   short: string;
 }
@@ -138,8 +136,10 @@ export interface PushState {
   pending: { name: Bytes; registration: PushRegistration | undefined } | undefined;
   /** The relay refused a name on this connection: none goes out until the next. */
   refused: boolean;
-  /** The active bots of the person's device log: the key that signs their pushes, their device's name and their profile. */
-  bots: { id: Bytes; signing: Bytes; device: string | undefined; profile: Profile | undefined }[];
+  /** The generation of the person's device log, which the note key belongs to (keys design 7). */
+  generation: Bytes;
+  /** The active bots of the person's device log: their device's name and their profile. */
+  bots: { id: Bytes; device: string | undefined; profile: Profile | undefined }[];
   /** The conversation channels, each with its name where one is read. */
   channels: { id: Bytes; name: string | undefined }[];
 }
@@ -212,6 +212,8 @@ export type AppEffect =
   | { do: "persist"; what: AppPersist }
   | { do: "write"; outbox: AppOutbox }
   | { do: "store-failed" }
+  /** The key store did not answer for a key a rest needed: the work is asked again, and the host logs a word. */
+  | { do: "key-store-failed" }
   /** The start set is answered and the rest duties have run (design 4.3 point 5): what the screens show at the start is complete. */
   /** `heads` is each channel's newest header, by its hex id, now; `passed`, where the pass that led here ended. */
   | { do: "loaded"; heads: ReadonlyMap<string, number>; passed: ReadonlyMap<string, number> }
@@ -258,7 +260,7 @@ export type AppEffect =
       self: Bytes;
     };
 
-/** The device and the relay it is paired with: the public keys of the device's own keys, the relay's pinned key, and what the store holds. */
+/** The device and the relay it is paired with: the public keys of the device's own keys, the pinned id of the relay's key, and what the store holds. */
 export interface AppLinkOptions {
   relay: Bytes;
   person: Bytes;
@@ -274,6 +276,8 @@ export interface AppLinkOptions {
   ownName?: string;
   /** The name typed at this device's setup or join (names design 4.2, 4.3): the person's name on the person's first device, this device's name on any other. */
   typedName?: string;
+  /** A phone's note key now (keys design 7), taken as the message of its push registration is built: nothing stored holds it. */
+  noteKey?: (() => Bytes | undefined) | undefined;
   /** The run the messages are built under, made here when absent (crypto.md 1): a test passes one at its counter limit. */
   run?: Run;
 }

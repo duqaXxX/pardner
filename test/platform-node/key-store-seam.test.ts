@@ -37,6 +37,11 @@ function value<T>(result: Result<T>): T {
 }
 const refused = (result: Result<unknown>, error: string, what = "") =>
   assert.deepEqual(result, { ok: false, error }, what);
+/** A seal to a receiving key, which is hybrid: the one-curve `seal` of this file is the P-256 HPKE alone. */
+const sealTo = (recipient: Uint8Array, info: Uint8Array, aad: Uint8Array, plaintext: Uint8Array) =>
+  value(createNodePlatform().hpkeSeal(recipient, info, aad, plaintext));
+/** A hybrid `enc` whose P-256 point, its last 65 bytes, is off the curve. */
+const offCurveOf = (enc: Uint8Array) => Buffer.concat([enc.subarray(0, -65), offCurve]);
 const ecdhOf = (sk: Uint8Array) => (peer: Uint8Array) => {
   const ecdh = createECDH("prime256v1");
   ecdh.setPrivateKey(sk);
@@ -128,7 +133,7 @@ test("a key made through the platform is made in the store, and signs, agrees an
   const receiving = value(platform.makeKeyPair("b", "receive"));
   assert.deepEqual(value(platform.publicKey("a")), signing);
   assert.equal(platform.verify(signing, text("m"), value(platform.sign("a", text("m")))), true);
-  const { enc, sealed } = seal(receiving, text("i"), text("a"), text("secret"));
+  const { enc, sealed } = sealTo(receiving, text("i"), text("a"), text("secret"));
   assert.deepEqual(
     value(platform.hpkeOpen("b", enc, text("i"), text("a"), sealed)),
     text("secret"),
@@ -139,6 +144,7 @@ test("a key made through the platform is made in the store, and signs, agrees an
     store.calls.includes("make a") &&
       store.calls.includes("sign a") &&
       store.calls.includes("agree b") &&
+      store.calls.includes("decapsulate b") &&
       store.calls.includes("delete a"),
   );
 });
@@ -176,17 +182,18 @@ test("a key held in memory is served in memory, with its own refusals, and the s
     { show: () => true, enter: () => new Uint8Array(secret) },
     { keyStore: store },
   );
-  const sk = generateKeyPair();
-  const rk = generateKeyPair();
-  value(platform.importKey("m.sign", "sign", sk.sk));
-  value(platform.importKey("m.receive", "receive", rk.sk));
-  assert.equal(platform.verify(sk.pk, text("x"), value(platform.sign("m.sign", text("x")))), true);
+  const signing = value(platform.importKey("m.sign", "sign", generateKeyPair().sk));
+  const receiving = value(platform.importKey("m.receive", "receive", generateKeyPair().sk));
+  assert.equal(
+    platform.verify(signing, text("x"), value(platform.sign("m.sign", text("x")))),
+    true,
+  );
   refused(platform.sign("m.receive", text("x")), "no-such-key"); // the other use: not the store's to answer
-  const { enc, sealed } = seal(rk.pk, none, none, text("x"));
+  const { enc, sealed } = sealTo(receiving, none, none, text("x"));
   assert.deepEqual(value(platform.hpkeOpen("m.receive", enc, none, none, sealed)), text("x"));
   refused(platform.hpkeOpen("m.sign", enc, none, none, sealed), "no-such-key");
   // A recovery key entered, held in memory under `<name>.sign` and `<name>.receive`.
-  value(platform.enterRecovery("e", text("sign"), text("receive")));
+  value(platform.enterRecovery("e"));
   value(platform.sign("e.sign", text("x")));
   value(platform.deleteKey("e.sign"));
   value(platform.deleteKey("e.receive"));
@@ -205,7 +212,7 @@ test("an unknown name is no-such-key from the store, and a delete of it is ok", 
 test("a secret made and not yet shown is deleted without asking the store", () => {
   const store = new FakeKeyStore();
   const platform = createNodePlatform({ show: () => true, enter: () => none }, { keyStore: store });
-  value(platform.createRecovery("r", text("sign"), text("receive")));
+  value(platform.createRecovery("r"));
   refused(platform.makeKeyPair("r", "sign"), "key-exists");
   value(platform.deleteKey("r"));
   assert.deepEqual(store.calls, []);
@@ -237,14 +244,15 @@ test("hpkeOpen on a store key answers as the key file does: no key, then the enc
     ),
     "bad-input",
   );
+  refused(platform.hpkeOpen("r", offCurve, none, none, new Uint8Array(32)), "bad-input"); // a point alone is no hybrid enc
   assert.deepEqual(store.calls, [], "no key was read for what the platform refuses first");
   // A point off the curve is answered from the point alone: no blob is read.
-  refused(platform.hpkeOpen("r", offCurve, none, none, new Uint8Array(32)), "open-failed");
+  const { enc } = sealTo(receiving, none, none, text("x"));
+  refused(platform.hpkeOpen("r", offCurveOf(enc), none, none, new Uint8Array(32)), "open-failed");
   assert.deepEqual(store.calls, [], "no key was read for a point off the curve");
-  const { enc } = seal(receiving, none, none, text("x"));
   for (const count of [0, 15])
     refused(platform.hpkeOpen("r", enc, none, none, new Uint8Array(count)), "open-failed");
-  const other = seal(receiving, text("a"), none, text("x"));
+  const other = sealTo(receiving, text("a"), none, text("x"));
   refused(platform.hpkeOpen("r", other.enc, text("b"), none, other.sealed), "open-failed");
 });
 
@@ -256,20 +264,20 @@ test("a recovery name is taken by a key of the store, and a recovery key does no
     { keyStore: store },
   );
   const kept = value(platform.makeKeyPair("e.sign", "sign"));
-  refused(platform.enterRecovery("e", text("sign"), text("receive")), "key-exists");
-  refused(platform.createRecovery("e", text("sign"), text("receive")), "key-exists");
+  refused(platform.enterRecovery("e"), "key-exists");
+  refused(platform.createRecovery("e"), "key-exists");
   assert.deepEqual(
     value(platform.publicKey("e.sign")),
     kept,
     "the store's key is still the one served",
   );
   value(platform.makeKeyPair("f.receive", "receive"));
-  refused(platform.enterRecovery("f", text("sign"), text("receive")), "key-exists");
+  refused(platform.enterRecovery("f"), "key-exists");
   // The bare name a secret is held under is the store key's too.
   value(platform.makeKeyPair("x", "sign"));
-  refused(platform.createRecovery("x", text("sign"), text("receive")), "key-exists");
+  refused(platform.createRecovery("x"), "key-exists");
   // A name that holds nothing still takes a recovery.
-  value(platform.enterRecovery("free", text("sign"), text("receive")));
+  value(platform.enterRecovery("free"));
 });
 
 test("a platform that was erased does not reach the store, from any call", () => {
@@ -277,7 +285,7 @@ test("a platform that was erased does not reach the store, from any call", () =>
   const platform = createNodePlatform(undefined, { keyStore: store });
   const receiving = value(platform.makeKeyPair("r", "receive"));
   value(platform.makeKeyPair("s", "sign"));
-  const { enc, sealed } = seal(receiving, none, none, text("x"));
+  const { enc, sealed } = sealTo(receiving, none, none, text("x"));
   store.calls.length = 0;
   platform.erase();
   refused(platform.publicKey("s"), "no-such-key");
@@ -320,6 +328,7 @@ function storeWith(parts: Partial<KeyStore>): KeyStore {
     publicKey: () => fail("no-such-key"),
     sign: () => fail("no-such-key"),
     agree: () => fail("no-such-key"),
+    decapsulate: () => fail("no-such-key"),
     delete: () => fail("no-such-key"),
     has: () => false,
     ...parts,
@@ -333,12 +342,13 @@ test("a fault of the machine is thrown through, from every call, and is never an
   };
   const real = new FakeKeyStore();
   const recipient = value(real.make("r", "receive"));
-  const { enc, sealed } = seal(recipient, none, none, text("x"));
+  const { enc, sealed } = sealTo(recipient, none, none, text("x"));
   const platform = createNodePlatform(undefined, {
     keyStore: storeWith({
       has: (name) => name === "r",
       publicKey: (name) => real.publicKey(name),
       agree: throwing,
+      decapsulate: throwing,
       make: throwing,
       sign: throwing,
     }),
@@ -363,19 +373,20 @@ test("a fault of the machine is thrown through, from every call, and is never an
 });
 
 test("a delete the store could not record is io-failed and a store's refusal of a point is open-failed", () => {
+  const real = new FakeKeyStore();
+  const recipient = value(real.make("k", "receive"));
   const platform = createNodePlatform(undefined, {
     keyStore: storeWith({
       delete: () => fail("io-failed"),
       has: () => true,
-      publicKey: () => ({ ok: true, value: generateKeyPair().pk }),
+      publicKey: (name) => real.publicKey(name),
       agree: () => fail("open-failed"),
+      decapsulate: (name, ciphertext) => real.decapsulate(name, ciphertext),
     }),
   });
   refused(platform.deleteKey("k"), "io-failed");
-  refused(
-    platform.hpkeOpen("k", generateKeyPair().pk, none, none, new Uint8Array(32)),
-    "open-failed",
-  );
+  const { enc, sealed } = sealTo(recipient, none, none, text("x"));
+  refused(platform.hpkeOpen("k", enc, none, none, sealed), "open-failed");
 });
 
 test("a key file and a key store are not given together", () => {

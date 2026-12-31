@@ -8,15 +8,8 @@
 export type Check =
   | { readonly refusal: string }
   | {
-      /** Shown after the tick: what the answer was found to be. */
-      readonly note?: string;
-      /** The text written for the question's own variable in place of the answer. */
+      /** The text written for the question's variable in place of the answer. */
       readonly value?: string;
-      /**
-       * Variables the answer settles besides its own; a question for one of them is not asked.
-       * Each must be named in the question's `sets`, or the wizard refuses.
-       */
-      readonly set?: Readonly<Record<string, string>>;
     };
 
 /** One question of a module's setup, and the check of its answer. */
@@ -27,18 +20,19 @@ export interface SetupQuestion {
   readonly message: string;
   /** Whether the answer is hidden as it is typed. */
   readonly secret: boolean;
-  /** Whether an empty answer skips the variable. Ignored when `default` is set. */
-  readonly optional: boolean;
-  /**
-   * The answer an empty line gives. The wizard shows it nowhere: the module says it in `message`.
-   * The check judges it like a typed answer.
-   */
-  readonly default?: string;
-  /** The other variables a check may set, declared so that a test can tell the setup covers them. */
-  readonly sets?: readonly string[];
   /** Judges a trimmed, non-empty answer; may call out to the chat or the machine. */
   check(answer: string): Promise<Check>;
 }
+
+/** The terminal of a module's last step. */
+export interface SetupTerminal {
+  say(line: string): void;
+  /** A question of yes or no: false for No and for Ctrl-C. */
+  confirm(question: string): Promise<boolean>;
+}
+
+/** How a module's last step ends; `stillIn`: the bot was in already, and nothing was added. */
+export type SetupEnd = { name: string; stillIn?: boolean } | "again" | null;
 
 /** What a module asks of the owner to write its variables. */
 export interface ModuleSetup {
@@ -46,12 +40,11 @@ export interface ModuleSetup {
   readonly intro: readonly string[];
   readonly questions: readonly SetupQuestion[];
   /**
-   * Run once after `.env` is written, with the instance's configuration directory and the values
-   * written to it. The wizard holds the instance lock from before the file exists until this ends.
-   * What it makes does not exist before, so ending the wizard earlier leaves nothing. Resolves to
-   * the lines to print; a rejection is reported with its message and ends the wizard with status 1.
+   * Run once every question is answered and before `.env` is written, with the instance's configuration directory, under the
+   * instance lock. Resolves to the bot's name once it is in, to `again` for the module's questions to be asked anew, or to
+   * null when the owner ended it, having said so; a rejection is reported with its message. Nothing is written but on a name.
    */
-  finish?(configDir: string, values: Readonly<Record<string, string>>): Promise<readonly string[]>;
+  finish?(configDir: string, terminal: SetupTerminal): Promise<SetupEnd>;
 }
 
 /**

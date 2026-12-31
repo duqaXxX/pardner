@@ -3,12 +3,14 @@
  * limits where the figure is ten seconds, and in a child process in `process-transport.test.ts`.
  */
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { createPublicKey } from "node:crypto";
 import { Socket, connect as tcp } from "node:net";
 import { mock, test } from "node:test";
 import { TLSSocket, Server as TlsServer, connect as tls } from "node:tls";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
+import { EXPORTER_LABEL } from "../../src/protocol/labels.ts";
 import { makeCertificate } from "../../src/relay/certificate.ts";
+import { relayKeys } from "../../src/relay/directory.ts";
 import { PartialBytes } from "../../src/relay/frames-in.ts";
 import { FIGURES, Limits } from "../../src/relay/limits.ts";
 import { createLog } from "../../src/relay/log.ts";
@@ -16,8 +18,8 @@ import { Outbox } from "../../src/relay/outbox.ts";
 import { createServer, type Peer, type ServerDeps } from "../../src/relay/server.ts";
 import { platform } from "./support.ts";
 
-const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-const pem = pair.privateKey.export({ type: "pkcs8", format: "pem" });
+const keys = relayKeys(platform.random(32));
+const own = makeCertificate(platform.random(16));
 
 async function relay(
   over: {
@@ -42,8 +44,8 @@ async function relay(
         },
         closed: () => {},
       })),
-    key: pem,
-    cert: makeCertificate(pem, platform.random(16)),
+    ...own,
+    proof: keys.proof,
     limits,
     budget,
     log: createLog((l) => lines.push(l)),
@@ -84,6 +86,15 @@ function framesOf(bytes: Buffer): Frame[] {
   return out;
 }
 
+/** Waits for the whole of the relay's first frame: its hello is about 5,300 bytes, with its key and its signature. */
+async function helloRead(c: { received(): Buffer }) {
+  const got = () => c.received();
+  for (let n = 0; n < 400; n++) {
+    if (got().length >= 4 && got().length >= 4 + got().readUInt32BE(0)) return;
+    await wait(5);
+  }
+}
+
 const within = (promise: Promise<unknown>, ms: number) =>
   Promise.race([promise.then(() => true), wait(ms).then(() => false)]);
 
@@ -96,16 +107,17 @@ test("TLS 1.3 alone: a client limited to 1.2 is refused, a default one gets 1.3 
   const ok = client(port);
   await new Promise((resolve) => ok.socket.once("secureConnect", resolve));
   assert.equal(ok.socket.getProtocol(), "TLSv1.3");
+  await helloRead(ok);
   await wait(150);
   const [hello, ...rest] = framesOf(ok.received());
   assert.equal(hello?.type, "hello");
   assert.equal(hello?.type === "hello" && hello.relayNonce.length, 32);
   assert.deepEqual(rest, []);
-  // The key a device pins is the one the certificate carries.
+  // The certificate is the one made around the key the server was given.
   const seen = ok.socket.getPeerX509Certificate();
   assert.deepEqual(
     seen?.publicKey.export({ type: "spki", format: "der" }),
-    pair.publicKey.export({ type: "spki", format: "der" }),
+    createPublicKey(own.key).export({ type: "spki", format: "der" }),
   );
   ok.socket.destroy();
 });
@@ -114,7 +126,7 @@ test("two connections are sent two nonces (4.2)", async (t) => {
   const { port, server } = await relay();
   t.after(() => server.close());
   const [a, b] = [client(port), client(port)];
-  await wait(300);
+  await Promise.all([helloRead(a), helloRead(b)]);
   const nonce = (c: ReturnType<typeof client>) => {
     const frame = framesOf(c.received())[0];
     return frame?.type === "hello" ? Buffer.from(frame.relayNonce).toString("hex") : "";
@@ -141,16 +153,16 @@ test("a client silent after TCP, or half a ClientHello, is closed at the handsha
 async function afterHello(port: number, bytes: Buffer) {
   const c = client(port);
   await new Promise((resolve) => c.socket.once("secureConnect", resolve));
-  while (c.received().length < 37) await wait(5); // the hello (4 + 1 + 32 bytes) is read first
+  await helloRead(c); // read first
   c.socket.write(bytes);
   const closed = await within(c.closed, 2000);
   return { closed, frames: framesOf(c.received()) };
 }
 
-test("a length over 4,096 before a proof closes; a frame that is no proof closes with nothing sent but hello (4.3, never allowed 11)", async (t) => {
+test("a length over 16,384 before a proof closes; a frame that is no proof closes with nothing sent but hello (4.3, never allowed 11)", async (t) => {
   const { port, server } = await relay();
   t.after(() => server.close());
-  const long = await afterHello(port, Buffer.from([0, 0, 0x10, 1, 0x0d]));
+  const long = await afterHello(port, Buffer.from([0, 0, 0x40, 1, 0x0d]));
   assert.equal(long.closed, true);
   assert.deepEqual(
     long.frames.map((f) => f.type),
@@ -277,7 +289,7 @@ test("six connections one after another from one address are each told hello: a 
   for (let i = 0; i < 6; i++) {
     const c = client(port);
     assert.equal(await within(new Promise((r) => c.socket.once("secureConnect", r)), 2000), true);
-    for (let n = 0; n < 400 && c.received().length < 37; n++) await wait(5);
+    await helloRead(c);
     assert.equal(framesOf(c.received())[0]?.type, "hello", `connection ${i}`);
     c.socket.destroy();
     await c.closed;
@@ -321,7 +333,7 @@ test("an error the server emits after listening is logged and the relay goes on 
   assert.match(lines.join("\n"), /server error \(code=EMFILE syscall=unknown\)/);
   const ok = client(port);
   await new Promise((resolve) => ok.socket.once("secureConnect", resolve));
-  while (ok.received().length < 37) await wait(5);
+  await helloRead(ok);
   assert.equal(framesOf(ok.received())[0]?.type, "hello");
   ok.socket.destroy();
 });
@@ -355,9 +367,11 @@ test("a session that returns false is handed no frame after it, in the chunk or 
   c.socket.destroy();
 });
 
-test("the TLS exporter is asked once, and only when a session reads the binding (C8)", async (t) => {
+test("the device's TLS exporter is asked once, and only when a session reads the binding (C8)", async (t) => {
   const asked = mock.method(TLSSocket.prototype, "exportKeyingMaterial");
   t.after(() => asked.mock.restore());
+  // The relay's own exporter is asked at every connection, for its `hello` (keys design 6).
+  const own = () => asked.mock.calls.filter((c) => c.arguments[1] === EXPORTER_LABEL).length;
   let binding: Uint8Array | undefined;
   const { port, server } = await relay({
     session: (peer) => ({
@@ -373,7 +387,7 @@ test("the TLS exporter is asked once, and only when a session reads the binding 
   const idle = client(port);
   await new Promise((resolve) => idle.socket.once("secureConnect", resolve));
   await wait(100);
-  assert.equal(asked.mock.callCount(), 0, "a connection that sends nothing needs no binding");
+  assert.equal(own(), 0, "a connection that sends nothing needs no binding");
   const enrol: Frame = {
     type: "enrol",
     secret: new Uint8Array(32),
@@ -382,7 +396,7 @@ test("the TLS exporter is asked once, and only when a session reads the binding 
   };
   idle.socket.write(encodeFrame(enrol, false));
   await wait(100);
-  assert.equal(asked.mock.callCount(), 1, "read twice, computed once");
+  assert.equal(own(), 1, "read twice, computed once");
   idle.socket.destroy();
 });
 

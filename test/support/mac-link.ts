@@ -10,7 +10,8 @@ import { Hub } from "../../app/link/hub.ts";
 import { openStores } from "../../app/link/stores.ts";
 import { createLink } from "../../app/link/table.ts";
 import type { ToMain } from "../../app/link-wire.ts";
-import { toHex } from "../../src/protocol/bytes.ts";
+import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { encodeEntryText } from "../../src/protocol/entry-text.ts";
 import { until } from "../desktop/link/driver-rig.ts";
 import { testHost } from "./link-host.ts";
 import type { Target } from "./scripted-device/script.ts";
@@ -24,6 +25,7 @@ export function macLink(ownName: string) {
     host: testHost(),
     data,
     set: "dev",
+    device: "Mac",
     ownName,
     hub,
     openStores: () => openStores(data, testHost()),
@@ -42,34 +44,34 @@ export function macLink(ownName: string) {
     said.some(
       (m) => m.is === "event" && m.event === "link:reading" && encode(m.payload).includes(text),
     );
-  /**
-   * Sets the person up with this Mac as their first device on the fresh relay `target`, dialled at
-   * `address`; returns the values the next device joins with.
-   */
+  /** Sets the person up with this Mac as their first device on the fresh relay `target`, dialled at `address`. */
   const setUp = async (address: string, target: Target) => {
     assert.ok(target.secret, "the fresh relay gave no enrolment secret");
     await pairing.launch();
-    const asked = table["pairing:set-up"](
-      { address, relayKey: toHex(target.relay), secret: toHex(target.secret), name: "Alice" },
-      1,
-    );
+    const text = encodeEntryText(createNodePlatform(), {
+      address,
+      relay: target.relay,
+      secret: target.secret,
+    });
+    const asked = table["pairing:enter"]({ text, pasted: true, name: "Alice" }, 1);
     await phase("sheet");
     await table["pairing:sheet-answer"]({ confirmed: true }, 1);
     assert.deepEqual(await asked, {});
     await phase("paired");
     await wait(() => list().rows.length === 1, "the first device did not read its log");
-    const values = await table["devices:handoff"](null, 1);
-    assert.ok(values);
-    return values;
   };
-  /** Who `pairingString` says the device to add is, with the token `add` takes. */
-  const inspect = async (pairingString: string) => {
-    const shown = await table["devices:inspect"]({ pairingString }, 1);
-    assert.ok(shown.is === "candidate", JSON.stringify(shown));
-    return shown;
+  /** The text that lets a device or a bot in. */
+  const openEntry = async () => {
+    const opened = await table["devices:entry-open"](null, 1);
+    assert.ok(opened?.text, JSON.stringify(opened));
+    return opened.text;
   };
-  /** Confirms the add of the device `inspect` gave `token` for; the caller waits for what it needs of it. */
-  const add = async (token: string) =>
-    assert.deepEqual(await table["devices:confirm-add"]({ token }, 1), {});
-  return { pairing, table, list, wait, phase, said, read, setUp, inspect, add };
+  /** `Add` for the device that asks, its `code` typed; returns the name it gave. The caller waits for what it needs of the add. */
+  const add = async (code: string) => {
+    await wait(() => list().entry?.step === "asked", "no device asked to join");
+    const name = list().entry?.device?.name;
+    assert.deepEqual(await table["devices:entry-add"]({ code }, 1), {});
+    return name;
+  };
+  return { pairing, table, list, wait, phase, said, read, setUp, openEntry, add };
 }

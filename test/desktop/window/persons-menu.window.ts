@@ -23,7 +23,7 @@ const ANSWERS: Fixtures = {
   switchPerson: undefined,
   addPerson: true,
   removePerson: undefined,
-  appInfo: { version: "1", computerName: "Mac A", userName: "Sam" },
+  appInfo: { version: "1", userName: "Sam" },
   recoveryKey: null,
   sheetAnswer: undefined,
 };

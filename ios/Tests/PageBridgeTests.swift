@@ -444,7 +444,7 @@ final class PageBridgeTests: XCTestCase {
     /// The first screen of the pairing, which the page draws once it is told the link is unpaired.
     private func isShowing(_ bridge: PageBridge) async throws {
         try await until("the first screen", bridge, """
-        return document.querySelector('.pd-pairing h1')?.textContent === 'Pardner needs a relay of your own'
+        return document.querySelector('.pd-pairing h1')?.textContent === 'Welcome to Pardner'
         """)
     }
 
@@ -452,9 +452,14 @@ final class PageBridgeTests: XCTestCase {
         let harness = try shell(main: try Self.built().text("main.js"))
         let bridge = try await bridge(harness)
         try await isShowing(bridge)
-        // The join form's name is the phone's, which `app:info` answers.
-        try await js(bridge, "document.querySelector('.pd-pairing button').click()")
-        try await until("the phone's name", bridge, "return [...document.querySelectorAll('.pd-pairing input')].at(-1)?.value === 'iPhone'")
+        // A text typed in the field reaches the link, which reads it: its refusal comes back to the page.
+        try await js(bridge, """
+        const field = document.querySelector('.pd-pairing input')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'not a text')
+        field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+        """)
+        try await js(bridge, "document.querySelector('.pd-pairing button[type=submit]').click()")
+        try await until("the link's refusal", bridge, "return document.querySelector('.pd-pairing-error')?.textContent.startsWith('This is not a text from Pardner.') === true")
         // Bytes to the router and its refusal back: the router checks as on the Mac.
         let why = try await refusal(bridge, "window.webkit.messageHandlers.host.postMessage({ channel: 'devices:handoff', args: '[]' })")
         XCTAssertEqual(why, "refused: devices:handoff (not allowed)")

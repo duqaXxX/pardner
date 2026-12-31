@@ -117,7 +117,7 @@ test("texts read with no key show after the key arrives [V1]", async () => {
   await a.show(0);
   for (let i = 0; i < 6; i++) await a.scroll(0);
   a.x.drop(2);
-  w.unlock();
+  a.x.unlock(3);
   a.x.connect(600_000, w.s.wire.items.length);
   await a.finish();
   for (let i = 0; i < 6; i++) await a.scroll(0);

@@ -42,6 +42,19 @@ final class CompositionTests: XCTestCase {
         XCTAssertTrue(link.bool("hex(hpke.open(recipient, unhex(v.enc), unhex(v.info), unhex(e.aad), unhex(e.ct))) === e.pt"))
     }
 
+    /// `hybrid.json` is of the primitives and the hybrid seal's parts, which `Platform` does not reach: its runner is
+    /// the one the Node tests use.
+    func testTheHybridVectors() throws {
+        let (harness, link) = try composed()
+        defer { withExtendedLifetime(harness) {} }
+        let runner = try Repository.text("test/support/hybrid-vectors.js")
+        let file = try Repository.text("test/protocol/vectors/hybrid.json")
+        link.run("var failedHybrid = " + runner)
+        link.run("var file = JSON.parse(\(quoted(file)))")
+        XCTAssertGreaterThan(link.value("file.cases.length") as? Int ?? 0, 20)
+        XCTAssertEqual(link.strings("failedHybrid(composition.createHpke(linkHost.crypto), linkHost.crypto, file)"), [])
+    }
+
     func testEveryVectorOfTheProtocol() throws {
         let (harness, link) = try composed()
         defer { withExtendedLifetime(harness) {} }
@@ -52,7 +65,7 @@ final class CompositionTests: XCTestCase {
         """)
         let folder = Repository.root + "/test/protocol/vectors"
         let names = try FileManager.default.contentsOfDirectory(atPath: folder)
-            .filter { $0.hasSuffix(".json") && $0 != "hpke-rfc9180.json" && $0 != "utf8.json" }
+            .filter { $0.hasSuffix(".json") && $0 != "hpke-rfc9180.json" && $0 != "utf8.json" && $0 != "hybrid.json" }
         XCTAssertGreaterThan(names.count, 20)
         for name in names.sorted() {
             let file = try String(contentsOfFile: folder + "/" + name, encoding: .utf8)

@@ -6,12 +6,11 @@
  */
 import { bytesEqual, isBytes, noBytes, sized, toHex } from "./bytes.ts";
 import type { DeviceKeys } from "./device-log.ts";
-import type { HistorySeal } from "./epochs.ts";
 import { decodeFrame, encodeFrame, type Frame, FrameCutter } from "./frames.ts";
 import type { SubmitKind } from "./kinds.ts";
 import type { Effect, LinkState, Persist } from "./link-types.ts";
 import type { Bytes } from "./platform.ts";
-import { type Proof, sessionOf, signProof } from "./proofs.ts";
+import { checkRelayProof, type Proof, sessionOf, signProof } from "./proofs.ts";
 import { type Kept, type Out, Reading, type Who } from "./reading.ts";
 import { type RecoverOptions, Recovery, shapedRecover } from "./recover.ts";
 import { Requests } from "./requests.ts";
@@ -22,7 +21,7 @@ export type { Effect, LinkState, Persist } from "./link-types.ts";
 
 export type Enrol = { secret: Bytes; signed: Bytes; sig: Bytes };
 
-// Whether the `enrol` frame can be cut before a proof: a 32-byte secret, a 64-byte signature and entry 0 within the unproven limit.
+// Whether the `enrol` frame can be cut before a proof: a 32-byte secret, a signature and entry 0 within the unproven limit.
 const framable = (enrol: unknown): boolean => {
   try {
     encodeFrame({ type: "enrol", ...(enrol as Enrol) }, false);
@@ -57,6 +56,9 @@ export interface LinkOptions {
   constants?: Partial<{ first: number; max: number; patience: number; ask: number }>;
 }
 
+/** The delays between two dials, doubled from `first` up to `max`, and the patience for an answer: a knock's too (entry design 7). */
+export const LINK_TIMES = { first: 1000, max: 60_000, patience: 30_000 };
+
 // What a state waits for, when it is not a frame: the hello of a dial.
 const WAITS: Partial<Record<LinkState, string>> = { dialing: "hello", hello: "hello" };
 
@@ -72,7 +74,7 @@ type Get = Transfer & { size: number }; // the size the signed body declared: no
 const CHUNK = 524_288; // the relay's own: a put-blob chunk and a blob frame (relay `blobs.ts`)
 const REFUSED = 1; // the relay's `refused` result code, for a get the link ends itself
 
-// What `kept` holds that a store write covers: ids and items are only appended, and a head is its `n` and chain (a signature is
+// What `kept` holds that a store write covers: ids and items are only appended, and a head is its `n` and chain (its mark is
 // never an identifier, crypto.md 4). The fed names by themselves: a channel's deletion takes some out, so a count could stay the same.
 const snap = (k: Kept) =>
   `${k.ids.length} ${k.items.length} ${k.putBack} ${k.head?.head.n} ${k.head?.head.chain.join()} ${k.fed.map((f) => toHex(f.name) + toHex(f.device) + toHex(f.channel)).join()}`;
@@ -89,6 +91,8 @@ export class Link {
   #count = 0;
   #proven = false; // a proof was sent on it: the frames now decode and encode as proven
   #binding: Bytes = noBytes();
+  #relayBinding: Bytes = noBytes();
+  #relayHolds = false; // the current connection's relay proved itself
   #enrolled = false; // the link told `enrolled`: the setter takes nothing more
   #enrol: Enrol | undefined; // dropped at the first `served` (entry 0 was placed) or a refusal 2 that followed it
   #carried = false; // the current connection sent it
@@ -103,6 +107,7 @@ export class Link {
   #seen = 0; // the last frame received, before rest
   #asked = false; // a keepalive or probe read waits for its `position`
   #watched = false; // the current connection sent `watch`: an app's link, from its first rest (bot lights design 3.4)
+  #invite: Bytes | undefined; // the token's hash of an open text (entry design 4): sent with `watch` on each connection, since a restarted relay lost its list
   #aboutSent = false; // the current connection sent its two `about`s: an `about-is` or a `min-app-is` is taken on it alone (relay version design 4, A5; #705)
   #aboutOpen = false; // it was sent and no `about-is` came yet: the window in which an end marks the relay silent
   #silent = false; // the last end of a connection was inside that window: the next connection sends no `about` (memory only)
@@ -122,14 +127,12 @@ export class Link {
     const { enrol, recover, ...rest } = options;
     const { who, kept, stored = {}, constants } = rest;
     if (enrol && !framable(enrol))
-      throw new RangeError(
-        "enrol: a 32-byte secret, entry 0, and a 64-byte signature in one frame",
-      );
+      throw new RangeError("enrol: a 32-byte secret, entry 0 and its signature in one frame");
     this.#o = rest;
     this.#enrol = enrol;
     if (recover && !this.recover(recover).ok)
       throw new RangeError("recover: a key id, a proof and keys of their lengths");
-    this.#c = { first: 1000, max: 60_000, patience: 30_000, ask: 600_000, ...constants };
+    this.#c = { ...LINK_TIMES, ask: 600_000, ...constants };
     this.#delay = this.#c.first;
     this.#reqs = new Requests(this.#c.patience);
     this.#incarnation = stored.incarnation;
@@ -169,11 +172,15 @@ export class Link {
     return this.#finish(fx);
   }
 
-  /** TLS is up and the relay's key is the pinned one; `binding` is this connection's exporter. */
-  opened(conn: number, binding: Bytes, _now: number): Effect[] {
+  /**
+   * TLS is up; `binding` and `relayBinding` are this connection's two exporters, the device's and the
+   * relay's. Nothing is sent until the relay's `hello` proves its key over the second (keys design 6).
+   */
+  opened(conn: number, binding: Bytes, relayBinding: Bytes, _now: number): Effect[] {
     const fx = this.#fx();
     const up = this.#up;
     if (this.#current(conn) && (up ? !up.open : this.#s === "dialing")) {
+      this.#relayBinding = relayBinding;
       if (up) up.opened(binding);
       else [this.#binding, this.#s] = [binding, "hello"]; // an upload signs with its own binding
     }
@@ -252,6 +259,14 @@ export class Link {
     return this.#finish(fx);
   }
 
+  /** An app's open text (entry design 4): the relay hears of it at once or with this connection's `watch`, and again on each later one. */
+  invite(hashed: Bytes | undefined): Effect[] {
+    const fx = this.#fx();
+    this.#invite = hashed;
+    if (hashed && this.#conn && this.#watched) this.#send({ type: "invite", hashed }, fx);
+    return this.#finish(fx);
+  }
+
   /**
    * Sends one item at rest and names its request (several may be in flight, each answered by its
    * own `result`), or `busy` when the reading is not at rest; a frame past the limit throws before the request is added, for the driver to pass on.
@@ -288,15 +303,6 @@ export class Link {
     return { request, effects: this.#finish(fx) };
   }
 
-  /** Gives the relay a history seal this device made (security design 5.3, step 6), as `submit` sends an item: its `result` code answers it, `busy` when the reading is not at rest. */
-  giveSeal(
-    seal: HistorySeal,
-    sig: Bytes,
-    now: number,
-  ): { request: number; effects: Effect[] } | "busy" {
-    return this.#request((request) => ({ type: "give-seal", request, seal, sig }), now);
-  }
-
   #request(
     frame: (request: number) => Frame,
     now: number,
@@ -309,7 +315,7 @@ export class Link {
     return { request, effects: this.#finish(fx) };
   }
 
-  /** Has the relay send a push (push design 5), as `giveSeal` gives a seal: its `result` is 0 or one of `RING_CODE`. */
+  /** Has the relay send a push (push design 5), as `submit` sends an item: its `result` is 0 or one of `RING_CODE`. */
   ring(push: Ring, now: number): { request: number; effects: Effect[] } | "busy" {
     return this.#request((request) => ({ type: "ring", request, ...push }), now);
   }
@@ -392,6 +398,8 @@ export class Link {
         if (cut.ok && !cut.value) break; // not whole yet
         const frame = cut.ok ? decodeFrame(cut.value as Bytes, this.#proven, "device") : cut;
         if (!frame.ok) return void this.#end(now, fx, true);
+        if (!this.#relayHolds && !this.#relayProof(conn, frame.value, fx))
+          return void this.#end(now, fx, true);
         if (this.#up) this.#upload(this.#up, frame.value, now, fx);
         else this.#active(frame.value, now, fx);
       }
@@ -402,8 +410,18 @@ export class Link {
     }
   }
 
+  // A connection's first frame: the `hello` of the relay the device was given, or nothing it says is believed and nothing is sent.
+  #relayProof(conn: number, f: Frame, fx: Effect[]): boolean {
+    if (f.type !== "hello") return false;
+    const { platform, relay } = this.#o.who;
+    this.#relayHolds = checkRelayProof(platform, relay, f, this.#relayBinding);
+    fx.push({ do: "relay-proof", conn, holds: this.#relayHolds });
+    return this.#relayHolds;
+  }
+
   #dial(purpose: "active" | "upload" | "recover", now: number, fx: Effect[]): void {
     [this.#conn, this.#proven, this.#carried, this.#watched] = [++this.#count, false, false, false];
+    this.#relayHolds = false;
     [this.#aboutSent, this.#aboutOpen] = [false, false];
     this.#s = { active: "dialing", upload: "uploading", recover: "recovering" }[
       purpose
@@ -589,6 +607,9 @@ export class Link {
     }
     if (!this.#transfer(f, now, fx) && f.type === "result" && this.#reqs.answer(f.request))
       fx.push({ do: "answer", request: f.request, code: f.code });
+    // A knock's box, or its device connected: the app's to hold, nothing of the reading's.
+    if (f.type === "invite-is")
+      return void fx.push({ do: "invite-is", hashed: f.hashed, box: f.box });
     if (f.type === "position") this.#asked = false;
     this.#perform(r.take(f), now, fx, (later, at) => {
       if (r.state !== "reading" && r.state !== "rest") this.#end(at, later, true);
@@ -597,6 +618,7 @@ export class Link {
         if (this.#s === "rest" && this.#o.keys.kind === "app" && !this.#watched) {
           this.#send({ type: "watch" }, later);
           this.#watched = true;
+          if (this.#invite) this.#send({ type: "invite", hashed: this.#invite }, later);
         }
         this.#pump(at, later);
       }

@@ -33,7 +33,7 @@ first open until you allow it in System Settings. On an Intel Mac you can build 
 ## Requirements
 
 - For the bot: macOS 13 or later, on a Mac that stays awake. The daemon runs as a LaunchAgent in
-  your login session. The app needs macOS 13 or later too.
+  your login session. The app needs macOS 26 or later.
 - Claude Code logged in with a claude.ai subscription, and [Node 26.5.1](https://nodejs.org/) or
   later. It can sit beside the Node your terminal uses: see
   [A Node of its own](docs/setup.md#a-node-of-its-own).

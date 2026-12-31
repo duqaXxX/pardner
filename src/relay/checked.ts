@@ -1,5 +1,5 @@
 /**
- * The frame of a record of the relay's files, the journal's and the seals':
+ * The frame of a record of the journal:
  * `length: u32 ‖ body ‖ check: B32`. `length` counts the bytes after it; `check` is SHA-256 of
  * every byte of the record before it.
  */

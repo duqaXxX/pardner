@@ -7,11 +7,11 @@
 import {
   bytesEqual,
   decode,
+  isSignature,
   noBytes,
   type Reader,
   readRef,
   refuse,
-  sized,
   Writer,
   writeRef,
 } from "./bytes.ts";
@@ -163,7 +163,7 @@ export function checkDeletion(
       ? activeDevices(platform, world.devices).get(idKey(d.signer))
       : undefined;
   if (!signer) return refused("device");
-  if (!sized(signature, 64) || !platform.verify(signer.signing, signed, signature))
+  if (!isSignature(signature) || !platform.verify(signer.signing, signed, signature))
     return refused("signature");
   const entry0 = world.members[0];
   if (!entry0 || !bytesEqual(entry0.id, d.channel)) return refused("channel");

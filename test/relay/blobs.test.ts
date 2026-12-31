@@ -20,7 +20,7 @@ import type { Bytes } from "../../src/protocol/platform.ts";
 import { Blobs, type Limits, type Put } from "../../src/relay/blobs.ts";
 import { Code, type Conn } from "../../src/relay/sequence.ts";
 import { platform, tick } from "./support.ts";
-import { channelled, fill, type Keyed, keyed, message } from "./world.ts";
+import { channelled, DEVICE, fill, type Keyed, keyed, message } from "./world.ts";
 
 const MESSAGE = 4;
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
@@ -38,7 +38,7 @@ async function world(limits: Partial<Limits> = {}) {
   blobs.start(w.seq);
   const folder = join(w.dir, "blobs");
   let epoch = w.open();
-  /** A device joins, which closes the epoch; the next one is opened. */
+  /** A device joins; the next epoch is opened. */
   const admit = (d: Keyed) => {
     w.join(d);
     epoch = w.open();
@@ -820,6 +820,8 @@ test("3.11 4b-C6: a put finished on a blob held meanwhile joins by and refreshes
   const w = await world();
   const other = keyed();
   w.admit(other);
+  const mac = keyed();
+  w.join(mac);
   const b = blobOf("held by the first finisher");
   await w.flush();
   const start = w.s.seam.now();
@@ -840,6 +842,10 @@ test("3.11 4b-C6: a put finished on a blob held meanwhile joins by and refreshes
   later = start + 24 * 3600 * 1000 + 1;
   w.blobs.expire();
   assert.equal(w.blobs.held(b.id), true, "the second put refreshed its age");
-  w.blobs.dropRemoved(w.extend({ kind: "remove", device: w.alice.first.id }).removed);
+  const body = { kind: "remove", device: w.alice.first.id };
+  const entry = w.alice.entry(w.log(), body, mac);
+  const gone = w.seq.submit(w.alice.conn(mac), DEVICE, entry.signed, entry.sig);
+  assert.equal(gone.code, Code.accepted);
+  w.blobs.dropRemoved(gone.removed);
   assert.equal(w.blobs.held(b.id), true, "the second putter is in by");
 });

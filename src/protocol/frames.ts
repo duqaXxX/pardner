@@ -1,6 +1,5 @@
 import { ascii, concat, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
 import { readTombstone, type Tombstone, writeTombstone } from "./deletion.ts";
-import { type HistorySeal, readHistorySeal, writeHistorySeal } from "./epochs.ts";
 import { ITEM } from "./kinds.ts";
 import type { Bytes } from "./platform.ts";
 import { readableVersion } from "./profile.ts";
@@ -25,6 +24,10 @@ import { fail, ok, type Result } from "./result.ts";
 /** What a `result` says to a `ring` beside accepted (push design 5): Apple no longer knows the token, the push was not sent, or the relay holds no APNs key. */
 export const RING_CODE = { dead: 13, failed: 14, off: 15 } as const;
 
+/** What the relay says to a knock (entry design 4), in the order of its codes, from 1. */
+const KNOCK_STATES = ["waiting", "added", "closed"] as const;
+export type KnockState = (typeof KNOCK_STATES)[number];
+
 /** The codes of a field that names one of a few (design 6.7); a retired one is left out and never reused. */
 const ALLOWED = {
   kind: [ITEM.device, ITEM.member, ITEM.epoch, ITEM.message, ITEM.deletion],
@@ -42,38 +45,41 @@ const codesOf = (type: string): readonly number[] | undefined =>
  * (`BOUNDED` holds their forms); an empty string is a frame with no field.
  */
 const SPEC = {
-  hello: [0x40, "relayNonce:b32"],
+  hello: [0x40, "relayNonce:b32 relayKey:signingKey sig:sig"],
   "prove-active": [0x01, "proof:proof-active sig:sig"],
   "prove-recovery": [0x02, "proof:proof-recovery recoverySig:sig deviceSig:sig"],
-  "prove-upload": [0x0a, "proof:proof-upload deviceSig:sig relaySig:sig"],
+  "prove-upload": [0x0a, "proof:proof-upload deviceSig:sig mark:b32"],
   refused: [0x48, "reason:reason"],
   served: [0x41, "incarnation:b16"],
   read: [0x03, "from:u64"],
   "read-light": [0x0e, "from:u64"],
   position: [0x42, "from:u64 incarnation:b16"],
-  head: [0x49, "n:u64 chain:b32 sig:sig"],
+  head: [0x49, "n:u64 chain:b32 mark:b32"],
   item: [0x43, "position:u64 kind:kind signed:var sig:sig"],
   stub: [0x4a, "position:u64 id:b32 header:var"],
   get: [0x0f, "request:u32 positions[] position:u64"],
   got: [0x4b, "request:u32 position:u64 kind:kind signed:var sig:sig"],
   submit: [0x04, "request:u32 kind:kind signed:var sig:sig"],
   result: [0x44, "request:u32 code:code"],
-  "give-seal": [0x05, "request:u32 seal:seal sig:sig"],
-  seals: [0x45, "items[] seal:seal sig:sig"],
   "put-blob": [0x06, "request:u32 blob:b32 size:u64 offset:u64 chunk:var"],
   "get-blob": [0x07, "request:u32 blob:b32 offset:u64"],
   blob: [0x46, "request:u32 size:u64 offset:u64 chunk:var"],
   "recovery-log": [0x08, "request:u32"],
   log: [0x47, "request:u32 entries[] signed:var sig:sig"],
   // 0x09 was `upload-items`: retired, never reused.
-  "upload-done": [0x0c, "request:u32 head:head sig:sig"],
+  "upload-done": [0x0c, "request:u32 head:head mark:b32"],
   enrol: [0x0d, "secret:b32 signed:var sig:sig"],
   watch: [0x10, ""],
   present: [0x4c, "bots:ids"],
   about: [0x11, ""],
   "about-is": [0x4d, "version:version"],
   "min-app-is": [0x4e, "version:version"],
-  // 0x12 is the frame `invite` of several persons. `expiry`: when Apple drops an undelivered push, in milliseconds since 1970.
+  // An entry (entry design 4): `knock` and `knock-is` cross before a proof; `invite-is` holds the box when it is `asked`, and only then.
+  invite: [0x12, "hashed:b32"],
+  "invite-is": [0x4f, "hashed:b32 box:optvar"],
+  knock: [0x14, "token:b32 device:b32 box:var"],
+  "knock-is": [0x50, "state:knockState"],
+  // `expiry`: when Apple drops an undelivered push, in milliseconds since 1970.
   ring: [
     0x13,
     "request:u32 token:token environment:environment topic:topic collapse:b32 expiry:u64 envelope:envelope",
@@ -83,8 +89,7 @@ type Name = keyof typeof SPEC;
 
 type Values = Record<"u32" | "u64", number> & {
   [K in keyof typeof ALLOWED]: (typeof ALLOWED)[K][number];
-} & Record<"b16" | "b32" | "var" | "sig", Bytes> & {
-    seal: HistorySeal;
+} & Record<"b16" | "b32" | "var" | "sig" | "signingKey", Bytes> & {
     head: RelayHead;
     ids: Bytes[];
     version: string;
@@ -92,6 +97,8 @@ type Values = Record<"u32" | "u64", number> & {
     environment: PushEnvironment;
     topic: string;
     envelope: Bytes;
+    knockState: KnockState;
+    optvar: Bytes | undefined;
   } & {
     [K in ProofKind as `proof-${K}`]: Extract<Proof, { kind: K }>;
   };
@@ -117,6 +124,8 @@ export type Frame =
       tombstone: Tombstone;
     };
 
+export type EntryFrame = Extract<Frame, { type: "invite" | "invite-is" | "knock" | "knock-is" }>;
+
 type Field = readonly [name: string, type: string | readonly Field[]];
 type Row = Record<string, unknown>;
 const atomOf = (type: string) => (codesOf(type) ? "u8" : type) as Atom;
@@ -138,6 +147,18 @@ function held<T>(v: unknown, holds: (x: unknown) => x is T, what: string): T {
   if (!holds(v)) throw new RangeError(`not ${what} of the protocol`);
   return v;
 }
+/** One byte: the value's place in `list`, from 1. */
+const oneOf = (
+  list: readonly unknown[],
+  what: string,
+): [(w: Writer, v: unknown) => void, (r: Reader) => unknown] => [
+  (w, v) => {
+    const code = list.indexOf(v) + 1;
+    if (code === 0) throw new RangeError(`not ${what} of the protocol`);
+    w.u8(code);
+  },
+  (r) => list[r.u8() - 1] ?? refuse(),
+];
 /** The fields that hold their own form: how each is written and read. */
 const BOUNDED: Record<string, [(w: Writer, v: unknown) => void, (r: Reader) => unknown]> = {
   // 1 to 64 characters of the grammar of `src/semver.ts`, as `readableVersion` holds it.
@@ -150,21 +171,18 @@ const BOUNDED: Record<string, [(w: Writer, v: unknown) => void, (r: Reader) => u
     (w, v) => void w.var(ascii(held(v, isPushTopic, "a topic"))),
     (r) => readText(r, 255, isPushTopic),
   ],
-  // One byte: the service's place in `PUSH_ENVIRONMENTS`, from 1.
-  environment: [
-    (w, v) => {
-      const code = (PUSH_ENVIRONMENTS as readonly unknown[]).indexOf(v) + 1;
-      if (code === 0) throw new RangeError("not an environment of the protocol");
-      w.u8(code);
-    },
-    (r) => PUSH_ENVIRONMENTS[r.u8() - 1] ?? refuse(),
+  environment: oneOf(PUSH_ENVIRONMENTS, "an environment"),
+  knockState: oneOf(KNOCK_STATES, "an answer to a knock"),
+  optvar: [
+    (w, v) => void w.opt(v as Bytes | undefined, (x, bytes) => x.var(bytes)),
+    (r) => r.opt((x) => x.var()),
   ],
   envelope: [
     (w, v) => void w.var(held(v, isPushEnvelope, "an envelope")),
     (r) => readHeld(r, isPushEnvelope),
   ],
 };
-const ATOMS = ["u8", "u32", "u64", "b16", "b32", "var", "sig", "seal", "head"];
+const ATOMS = ["u8", "u32", "u64", "b16", "b32", "var", "sig", "signingKey", "head"];
 const known = (type: string) =>
   ATOMS.includes(type) ||
   type === "ids" ||
@@ -197,7 +215,7 @@ const ITEM_TAILS = {
 /** The most positions a `get` names: its answer is a pass of the relay's outbox, so the list is bounded (design 6.7). */
 export const GET_MAX = 256;
 /** Type codes that were frames once and are never reused (design 6.7). */
-const RETIRED: ReadonlySet<number> = new Set([0x09]); // upload-items
+const RETIRED: ReadonlySet<number> = new Set([0x05, 0x09, 0x45]); // give-seal, upload-items, seals
 /** Maps each code of a spec to its name; throws on a code in `retired`. */
 export const namesOf = (
   spec: Record<string, readonly [number, string]>,
@@ -211,11 +229,20 @@ export const namesOf = (
   );
 const NAMES = namesOf(SPEC, RETIRED) as Map<number, Name>;
 /** The handshake frames cross before a proof and never after it; `refused` crosses at both times (design 6.7). */
-const HANDSHAKE = ["hello", "prove-active", "prove-recovery", "prove-upload", "enrol"];
+const HANDSHAKE = [
+  "hello",
+  "prove-active",
+  "prove-recovery",
+  "prove-upload",
+  "enrol",
+  "knock",
+  "knock-is",
+];
 const crosses = (name: string, proven: boolean) =>
   proven ? !HANDSHAKE.includes(name) : HANDSHAKE.includes(name) || name === "refused";
-const limit = (proven: boolean) => (proven ? 1_048_576 : 4096); // after a proof: a proposal
-type Atom = "u8" | "u32" | "u64" | "b16" | "b32" | "var" | "sig";
+// Before a proof: the largest is a person's first entry, about 13,500 bytes (keys design 6).
+const limit = (proven: boolean) => (proven ? 1_048_576 : 16_384); // after a proof: a proposal
+type Atom = "u8" | "u32" | "u64" | "b16" | "b32" | "var" | "sig" | "signingKey";
 
 const putAll = (w: Writer, fields: readonly Field[], row: Row): Writer => {
   for (const [name, type] of fields) {
@@ -223,7 +250,6 @@ const putAll = (w: Writer, fields: readonly Field[], row: Row): Writer => {
     if (typeof type !== "string") w.list(v as Row[], (x, item) => putAll(x, type, item));
     else if (codesOf(type) && !codesOf(type)?.includes(v as number))
       throw new RangeError(`not a ${type} of the protocol`);
-    else if (type === "seal") writeHistorySeal(w, v as HistorySeal);
     else if (type === "ids")
       w.set(
         v as Bytes[],
@@ -244,7 +270,6 @@ function takeAll(r: Reader, fields: readonly Field[]): Row {
   const row: Row = {};
   for (const [name, type] of fields) {
     if (typeof type !== "string") row[name] = r.list((x) => takeAll(x, type));
-    else if (type === "seal") row[name] = readHistorySeal(r);
     else if (type === "ids")
       row[name] = r.set(
         (x) => x.b32(),

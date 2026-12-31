@@ -71,7 +71,6 @@ function listed({ snapshot, state, names, pendingAdd }: DevicesRead) {
         isThisMac: id === self,
         // The store keeps seconds; a time crosses to a page in milliseconds.
         seenAt: seen === undefined ? undefined : seen * 1000,
-        onlyHolderEpochs: device.onlyHolder.length,
         addedWhileRemoving:
           !!removal && removing.includes(id) && device.position >= removal.length && by !== self,
         isEarlierKeys: device.active && id === earlier,

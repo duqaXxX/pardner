@@ -8,7 +8,7 @@ import { idOf, referenceOf, senderOf } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import { relayOrder } from "../../../src/chat/relay/order.ts";
 import { Outbox } from "../../../src/chat/relay/outbox.ts";
-import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
+import { botPlatform, loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { ProfileWriter } from "../../../src/chat/relay/profile.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import { Pushes, type PushOptions } from "../../../src/chat/relay/push.ts";
@@ -33,7 +33,6 @@ import {
   sealMessage,
 } from "../../../src/protocol/messages.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
-import { decodePairingString } from "../../../src/protocol/pairing-string.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { Profile } from "../../../src/protocol/profile.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
@@ -41,19 +40,20 @@ import type { Sequence } from "../../../src/relay/sequence.ts";
 import { Code } from "../../../src/relay/sequence.ts";
 import { platform } from "../../relay/support.ts";
 import {
-  addBody,
   epochEntry,
   fill,
   type Keyed,
   keyed,
   memberEntry,
   person,
+  secretsOfLog,
   signedBy,
 } from "../../relay/world.ts";
 import { IMAGE_LIMITS } from "../../support/image-limits.ts";
 import { dial } from "../../support/scripted-device/link.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
+import { pair } from "./pair.ts";
 
 export const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 export type Submit = (
@@ -84,9 +84,7 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
   const target = await relay.open();
   const alice = person(keyed("app", `${tag}-app`), keyed("app", `${tag}-sheet`));
   const dir = tempDirSync("pardner-test-chat-");
-  const string = await pair(dir, alice.id, target.relay, "alice");
-  const bot = decodePairingString(platform, string);
-  assert.ok(bot.ok);
+  const bot = await pair(dir, alice.id, target.relay);
   const log: LoggedEntry[] = [];
   const everyKey: Bytes[] = []; // the key of every epoch of every channel, for `body`
   let relayIncarnation: Bytes = new Uint8Array(16);
@@ -119,7 +117,7 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     assert.ok(v.ok);
     log.push(v.value);
   };
-  await device({ kind: "add", device: bot.value.device, proof: bot.value.proof });
+  await device({ kind: "add", device: bot.device, proof: bot.proof });
   /** A channel of alice's with its first epoch, sealed to alice and the bot. */
   const open = async (nonce: number | Bytes) => {
     const members: LoggedMember[] = [];
@@ -163,8 +161,8 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
           );
         assert.ok(theirs?.read.ok, "position, with no epoch of another device at that place");
         placed = { entry: theirs.read.value, id: theirs.id };
-        const sealed = alice.first.sign.replace(/\.s$/, ".r");
-        const opened = openEpochSeal(platform, sealed, placed, alice.first.id);
+        const mine = secretsOfLog(log);
+        const opened = openEpochSeal(platform, (g) => mine.get(idKey(g)), placed, alice.id);
         assert.ok(opened.ok);
         key = opened.value;
       } else assert.deepEqual(answer, { type: "result", request: 1, code: 0 });
@@ -264,7 +262,7 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     /** Another channel of alice's, its first epoch sealed to alice and the bot. */
     open,
     alice,
-    botId: deviceId(platform, bot.value.device.signing, bot.value.device.receiving),
+    botId: deviceId(platform, bot.device),
     send: talk.send,
     /** The person's space of a rig that has one: what a device writes about itself and its settings. */
     home,
@@ -275,7 +273,7 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
       return relayIncarnation;
     },
     port: target.port,
-    /** The relay's public key, as `RELAY_KEY` gives it. */
+    /** The relay key's id, as `RELAY_KEY` gives it. */
     relayKey: target.relay,
     /** The content of a message `held` gave, opened in the first epoch's key, as the device would, with the header's thread as `thread` in hex. */
     body(m: { signed: Bytes }): Record<string, unknown> {
@@ -287,20 +285,16 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
     },
     /** The files a message `held` gave lists, each with the key that opens its blob. */
     files: (m: { signed: Bytes }) => unsealed(m).files,
-    close: () => device({ ...addBody(alice, keyed("app", `${tag}-more`)) }),
+    /** A new generation of alice's: it closes the epoch of each channel. */
+    close: () => device({ kind: "renew" }),
     /** The next entry of alice's device log, signed by her first device: how a test adds a device of its own. */
     entry: device,
     /** A second bot of alice's, paired in a folder of its own and added to her log; an epoch after it is sealed to it too. */
     async addBot(): Promise<{ dir: string; id: Bytes }> {
       const other = tempDirSync("pardner-test-chat-");
-      const paired = decodePairingString(
-        platform,
-        await pair(other, alice.id, target.relay, "alice"),
-      );
-      assert.ok(paired.ok);
-      await device({ kind: "add", device: paired.value.device, proof: paired.value.proof });
-      const { signing, receiving } = paired.value.device;
-      return { dir: other, id: deviceId(platform, signing, receiving) };
+      const paired = await pair(other, alice.id, target.relay);
+      await device({ kind: "add", ...paired });
+      return { dir: other, id: deviceId(platform, paired.device) };
     },
     /** What the relay holds, decoded: the epoch entries and the bot's messages, and the head it gives. */
     async held() {
@@ -406,12 +400,11 @@ export function botOn(
     reading: connection.reading,
     run,
     submit: over.submit?.(real) ?? real,
-    giveSeal: (seal, sig) => connection.giveSeal(seal, sig),
     put: over.put?.(realPut) ?? realPut,
     ...(over.blobs ? { blobs: over.blobs } : {}),
     log: (l) => lines.push(l),
   });
-  const self = deviceId(held, pairing.device.signing, pairing.device.receiving);
+  const self = deviceId(held, pairing.device);
   const order = relayOrder(held, self, connection.reading, outbox);
   const inbound = new Inbound({
     platform: held,

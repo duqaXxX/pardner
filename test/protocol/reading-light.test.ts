@@ -153,7 +153,7 @@ test("the read goes light for the first pass under an incarnation only: a resume
   assert.equal(r.lightRead, true);
   const frames = t.s.wire.readLight();
   // The connection drops in the middle of the first pass: the resume is light, from the cursor.
-  play(r, [t.s.wire.served(), ...frames.slice(0, 4)]);
+  play(r, [t.s.wire.served(), ...frames.slice(0, 3)]);
   assert.equal(r.cursor, 2);
   r.dropped();
   const resumed = r.take(t.s.wire.served());
@@ -180,7 +180,7 @@ test("a get is asked only once the first pass has rested, while served, for stub
   const r = new Reading(t.who);
   const refused = (request: number, positions: number[]) => r.ask(request, positions).ok === false;
   assert.equal(refused(1, at), true, "not served");
-  play(r, [t.s.wire.served(), ...t.s.wire.readLight().slice(0, 7)]);
+  play(r, [t.s.wire.served(), ...t.s.wire.readLight().slice(0, 6)]);
   assert.equal(
     refused(1, [at[0] as number]),
     true,
@@ -770,8 +770,8 @@ test("a copy of a removed device's message, placed after the removal and read fi
   s.entry(s.alice.remove(s.log, x));
   s.epoch(); // the next epoch, without x
   const copy = s.wire.put(4, { ...sent }); // the same bytes again, after the removal
-  const shown = (order: number[], active: boolean) => {
-    const r = new Reading({ ...s.who, light: true, ...(active && { active: true as const }) });
+  const shown = (order: number[]) => {
+    const r = new Reading({ ...s.who, light: true });
     play(r, [s.wire.served(), ...s.wire.readLight()]);
     return order.flatMap((p, i) => {
       assert.equal(r.ask(i + 1, [p]).ok, true);
@@ -779,16 +779,11 @@ test("a copy of a removed device's message, placed after the removal and read fi
     });
   };
   assert.deepEqual(
-    shown([copy, original], true),
+    shown([copy, original]),
     [original],
-    "the copy fails the place check before it can claim",
+    "the removal closed the copy's epoch, so it fails its check before it can claim (keys design 5)",
   );
-  assert.deepEqual(shown([original, copy], true), [original]);
-  assert.deepEqual(
-    shown([copy, original], false),
-    [copy],
-    "a reader that checks no place: the copy passed first (case A13)",
-  );
+  assert.deepEqual(shown([original, copy]), [original]);
 });
 
 test("a stub after the first rest is no answer of this reading: a whole read is asked from the cursor, once, and delivers what the stub named [model L11]", () => {
@@ -821,7 +816,7 @@ test("a stub the device read at a position before its cursor is a replay: the id
   const t = rig();
   t.say(1);
   const { r } = t.light();
-  assert.deepEqual(play(r, t.s.wire.readLight(0).slice(0, 4)), [], "the same stub again");
+  assert.deepEqual(play(r, t.s.wire.readLight(0).slice(0, 3)), [], "the same stub again");
   const forged = t.s.wire.readLight(0).map((f) => (f.type === "stub" ? { ...f, id: fill(77) } : f));
   assert.equal(kinds(play(r, forged)).includes("give-back"), true);
 });
@@ -1022,8 +1017,8 @@ test("on a light read with what this device kept, a stub where it read a device 
   const carol = keyed("app");
   t.s.entry(t.s.alice.add(t.s.log, carol));
   const a = t.say(1);
-  const removal = t.s.entry(t.s.alice.remove(t.s.log, carol));
   const b = t.say(2);
+  const removal = t.s.entry(t.s.alice.remove(t.s.log, carol));
   const kept = keptOfWhole(t);
   const header = (t.s.wire.stub(a) as Extract<Frame, { type: "stub" }>).header;
   const posed = (at: number): Frame => ({

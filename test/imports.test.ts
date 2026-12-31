@@ -94,9 +94,7 @@ export function refusal(file: string, specifier: string): string | null {
         : "platform-node imports node:crypto, node:fs and node:path alone";
     }
     if (file.startsWith("relay-link/")) {
-      return ["node:crypto", "node:tls"].includes(specifier)
-        ? null
-        : "relay-link imports node:crypto and node:tls alone";
+      return specifier === "node:tls" ? null : "relay-link imports node:tls alone";
     }
     if (specifier.startsWith("node:")) return null;
     const owner = own ?? (file.startsWith("host/") ? "host" : null);
@@ -175,7 +173,7 @@ export function refusal(file: string, specifier: string): string | null {
 // the bot and runs on any JavaScript host, and `src/values.ts`, `src/serial.ts` and
 // `src/relay-address.ts`, which import nothing and which any layer may use.
 const LINK_MAY =
-  /^(app\/link\/|app\/(codec|host-interface|join-code|link-wire|message-content|push\/(entry|open)|recovery-text|same-value|shape|shown-names|utf8)\.ts$|src\/(notification|protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
+  /^(app\/link\/|app\/(codec|host-interface|link-wire|message-content|push\/(entry|open)|recovery-text|same-value|shape|shown-names|utf8)\.ts$|src\/(notification|protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
 
 /** `file`, a path under `app/link/` from the repository's root, may import `specifier`: null, or why not. */
 export function linkRefusal(file: string, specifier: string): string | null {
@@ -458,11 +456,11 @@ test("the layers and the seams import neither the protocol package nor its platf
   assert.ok(refusal("host/program.ts", "../protocol/platform.ts"));
 });
 
-test("the shared dial imports node:crypto, node:tls and the protocol; the relay chat imports it, and the other layers, the seams, the relay server and the protocol package do not", () => {
+test("the shared dial imports node:tls and the protocol; the relay chat imports it, and the other layers, the seams, the relay server and the protocol package do not", () => {
   assert.equal(refusal("relay-link/tls.ts", "node:tls"), null);
-  assert.equal(refusal("relay-link/tls.ts", "node:crypto"), null);
   assert.equal(refusal("relay-link/tls.ts", "../protocol/labels.ts"), null);
   assert.equal(refusal("chat/relay/connection.ts", "../../relay-link/tls.ts"), null);
+  assert.ok(refusal("relay-link/tls.ts", "node:crypto"));
   assert.ok(refusal("relay-link/tls.ts", "node:fs"));
   assert.ok(refusal("relay-link/tls.ts", "left-pad"));
   assert.ok(refusal("relay-link/tls.ts", "../chat/relay/pairing.ts"));
@@ -482,7 +480,6 @@ test("the app's link imports its own files, the contract, the pure helpers, the 
     "../host-interface.ts",
     "../link-wire.ts",
     "../recovery-text.ts",
-    "../join-code.ts",
     "../codec.ts",
     "../utf8.ts",
     "../message-content.ts",

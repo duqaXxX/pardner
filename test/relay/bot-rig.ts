@@ -7,8 +7,6 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { toHex } from "../../src/chat/relay/hex.ts";
-import { loadPairing } from "../../src/chat/relay/pairing.ts";
 import type { MessageHeader } from "../../src/protocol/messages.ts";
 import { hex, type rig } from "../chat/relay/relay-rig.ts";
 import { tempDirSync } from "../support/temp.ts";
@@ -37,16 +35,9 @@ export function world(r: Pick<Rig, "dir" | "port">) {
     mkdirSync(join(root, name));
     return join(root, name);
   };
-  const pairing = loadPairing(r.dir);
   writeFileSync(
     join(r.dir, ".env"),
-    [
-      "PARDNER_AGENT=plain",
-      `ALLOWED_ROOT=${root}`,
-      `RELAY_ADDRESS=127.0.0.1:${r.port}`,
-      `RELAY_KEY=${toHex(pairing.relay)}`,
-      `RELAY_OWNER=${toHex(pairing.person)}`,
-    ].join("\n"),
+    ["PARDNER_AGENT=plain", `ALLOWED_ROOT=${root}`, `RELAY_ADDRESS=127.0.0.1:${r.port}`].join("\n"),
   );
   chmodSync(join(r.dir, ".env"), 0o600);
   return { base, home, folder };

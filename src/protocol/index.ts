@@ -46,6 +46,7 @@ import {
   activeDevices,
   currentRecoveryId,
   type DeviceKeys,
+  generationOf,
   idKey,
   namedDevices,
 } from "./device-log.ts";
@@ -63,7 +64,7 @@ import {
   KIND_USAGE,
   type SubmitKind,
 } from "./kinds.ts";
-import { EXPORTER_LABEL } from "./labels.ts";
+import { EXPORTER_LABEL, RELAY_EXPORTER_LABEL } from "./labels.ts";
 import { type Effect, Link } from "./link.ts";
 import { isOnlyMember } from "./member-log.ts";
 import {
@@ -116,17 +117,23 @@ export type {
 export { RECEIVE, SIGN } from "./app-link-types.ts";
 // The first device's entry 0 (design 3.5): the app calls it before any `AppLink` exists.
 export { buildGenesis, buildReset, readDeviceEntry } from "./device-builders.ts";
-// What a pasted or a made pairing string says and the proof a joining device signs (design 3.4, 3.7): plain functions of the platform.
+export { type EntryRequest, openEntryBox } from "./entry-box.ts";
 export {
-  checkPairingName,
-  inspectPairingString,
-  makePairingProof,
-  pairingString,
-} from "./pairing-string.ts";
+  ENTRY_HOUR,
+  encodeEntryText,
+  entrySealingKey,
+  entryTextHash,
+  entryToken,
+  entryTokenHash,
+} from "./entry-text.ts";
+export { checkPairingName } from "./name-rule.ts";
+// The proof a joining device signs (design 3.7): a plain function of the platform.
+export { makePairingProof } from "./pairing-string.ts";
 // The recovery key's two halves (design 3.5 steps 3 and 5): made before entry 0 and shown after it, the app calls both the same way; `enterRecoveryKey` takes a typed one back (recovery design 2.2).
 // The person's name typed at setup, checked as kind 15 is read.
 export { checkPersonName } from "./profile.ts";
 export { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
+export { readEntryCode } from "./symbols.ts";
 export type {
   AppOutbox,
   ArrangeAct,
@@ -136,7 +143,7 @@ export type {
   SearchCandidate,
   SearchFilters,
 };
-export { EXPORTER_LABEL };
+export { EXPORTER_LABEL, RELAY_EXPORTER_LABEL };
 
 /**
  * The device's connection to the relay for the app: `Link`'s calls, with effects the app's driver
@@ -201,7 +208,7 @@ export class AppLink {
   constructor(platform: Platform, o: AppLinkOptions) {
     this.#platform = platform;
     this.#person = o.person;
-    this.#self = deviceId(platform, o.signing, o.receiving);
+    this.#self = deviceId(platform, o);
     const s = o.stored;
     const boxes = new Boxes(o.outbox);
     const run = o.run ?? new Run(platform);
@@ -213,11 +220,10 @@ export class AppLink {
         self: this.#self,
         receiving: RECEIVE,
         light: true, // the first pass is stubs, and the screens' messages are asked by position (design 4.3)
-        active: true, // a message's sender must be active in the log as read at its place, as the bot holds a prompt's
       },
       keys: { kind: "app", signing: o.signing, receiving: o.receiving },
       sign: SIGN,
-      kept: keptOf(platform, o.relay, s),
+      kept: keptOf(o.relay, s),
       stored: { ...(s?.incarnation && { incarnation: s.incarnation }), fault: s?.fault ?? false },
       ...(o.constants && { constants: o.constants }),
       ...(o.enrol && { enrol: o.enrol }),
@@ -249,6 +255,7 @@ export class AppLink {
       reading: this.#link.reading,
       ownName: o.ownName,
       typedName: o.typedName,
+      noteKey: o.noteKey,
     });
     // What several parts are handed, written once.
     const note: PartHost["note"] = (effect) => void this.#notes.push(effect);
@@ -268,7 +275,6 @@ export class AppLink {
       faulted: (channel) => this.#outbox.boxes.faulted(channel),
       onAnswer,
       submit,
-      giveSeal: (...a) => this.#sendKept(() => this.#link.giveSeal(...a)),
     });
     this.#creations = new Creations({
       platform,
@@ -341,9 +347,9 @@ export class AppLink {
       this.#notes.push({ do: "channel-fault", channel });
     return this.#view(this.#link.start(now), now);
   }
-  opened(conn: number, binding: Bytes, now: number): AppEffect[] {
+  opened(conn: number, binding: Bytes, relayBinding: Bytes, now: number): AppEffect[] {
     this.#names.connected();
-    return this.#view(this.#link.opened(conn, binding, now), now);
+    return this.#view(this.#link.opened(conn, binding, relayBinding, now), now);
   }
   received(conn: number, bytes: Bytes, now: number): AppEffect[] {
     return this.#view(this.#link.received(conn, bytes, now), now);
@@ -361,6 +367,9 @@ export class AppLink {
   }
   tick(now: number): AppEffect[] {
     return this.#view(this.#link.tick(now), now);
+  }
+  invite(hashed: Bytes | undefined, now: number): AppEffect[] {
+    return this.#view(this.#link.invite(hashed), now);
   }
   networkUp(now: number): AppEffect[] {
     return this.#view(this.#link.networkUp(now), now);
@@ -499,6 +508,7 @@ export class AppLink {
     if (!sized(identity?.id, 32) || typeof identity.receiving !== "string")
       return { ok: false, error: "bad-input" };
     this.#link.reading.hold(identity);
+    this.#keeper.owe(); // what it opened may owe a `renew`, and epochs
     return { ok: true, effects: this.#view([], now) };
   }
 
@@ -558,15 +568,24 @@ export class AppLink {
     return found;
   }
 
+  /**
+   * Whether the current generation lacks a secret this device holds, or the key store has not answered for them
+   * all: an old recovery key may still be needed (keys design 4).
+   */
+  renewOwed(): boolean {
+    return this.#link.reading.unlearned || this.#link.reading.renewOwed;
+  }
+
   /** The id of the recovery key the device log names now (2.6, done reads it again): `undefined` before any log. */
   currentRecovery(): Bytes | undefined {
     return currentRecoveryId(this.#platform, this.#link.reading.devices);
   }
 
   /**
-   * The add of the device a pairing string names, built and signed against the log this link holds,
+   * The add of a device that asked to join, built and signed against the log this link holds,
    * and not sent: the app keeps it pending, then `submit`s kind 1 (design 3.6). `busy` while the log is not at rest, as `submit`
-   * answers, since a partial log would sign an entry the relay refuses. `now` is for symmetry with the other calls.
+   * answers, since a partial log would sign an entry the relay refuses, and while the current reading secret, which the
+   * entry seals to the device, is not held. `now` is for symmetry with the other calls.
    */
   addDevice(pairing: { device: DeviceKeys; proof: Bytes }, now: number): DeviceAct {
     const refused = this.checkPairing(pairing, now);
@@ -578,6 +597,7 @@ export class AppLink {
       this.#self,
       pairing.device,
       pairing.proof,
+      this.#link.reading.secret as Bytes, // `checkPairing` saw it
     );
   }
   /** What `addDevice` would refuse before it signs: the app shows the person the reason before the confirmation (design 3.4). */
@@ -590,15 +610,16 @@ export class AppLink {
     const { device, proof } = pairing;
     if (!checkPairingProof(this.#platform, this.#person, device, proof))
       return { ok: false, error: "proof" };
-    const id = deviceId(this.#platform, device.signing, device.receiving);
+    const id = deviceId(this.#platform, device);
     if (namedDevices(this.#platform, this.#link.reading.devices).has(idKey(id)))
       return { ok: false, error: "named" };
-    return { ok: true };
+    return this.#link.reading.secret ? { ok: true } : { ok: false, error: "busy" };
   }
   /** The remove of `target`, built and signed and not sent, as `addDevice`'s; this device is refused (design 3.9). */
   removeDevice(target: Bytes, _now: number): DeviceAct {
     if (!this.#link.reading.sendable) return { ok: false, error: "busy" };
-    return buildRemove(this.#platform, SIGN, this.#link.reading.devices, this.#self, target);
+    const r = this.#link.reading;
+    return buildRemove(this.#platform, SIGN, r.devices, this.#self, target, new Map(r.secrets));
   }
 
   /**
@@ -639,12 +660,14 @@ export class AppLink {
       this.#names.judge(walks);
       this.#deletions.sweep();
     }
-    if (!tail.length)
+    if (!tail.length) {
       out.push(
         ...this.#fetch(now),
         ...this.#flush(now),
         ...this.#keeper.keep(now).flatMap((fx) => this.#reduce(fx)),
       ); // a held `persist` forbids any other call of the link
+      if (this.#keeper.failed) out.push({ do: "key-store-failed" });
+    }
     return this.#gated(now, [
       ...out,
       ...this.#notes.splice(0),
@@ -733,7 +756,7 @@ export class AppLink {
     // Devices
     this.#devices.rest();
     // Keeper
-    this.#keeper.rest();
+    this.#keeper.owe();
     // Names, the sidebar's tree and the profile write
     this.#names.rest();
     // Sending
@@ -1101,15 +1124,17 @@ export class AppLink {
   pushState(): PushState | undefined {
     const r = this.#link.reading;
     const space = r.space();
-    if (!space || !this.#history.loaded || this.#link.state !== "rest" || !r.sendable)
-      return undefined;
+    const generation = generationOf(r.devices);
+    if (!space || !generation || !this.#history.loaded) return undefined;
+    if (this.#link.state !== "rest" || !r.sendable) return undefined;
     return {
       ...this.#names.push(),
+      generation: generation.id,
       bots: [...activeDevices(this.#platform, r.devices)].flatMap(([, device]) => {
         if (device.kind !== "bot") return [];
-        const id = deviceId(this.#platform, device.signing, device.receiving);
+        const id = deviceId(this.#platform, device);
         const name = this.#names.device(id);
-        return [{ id, signing: device.signing, device: name, profile: this.#profiles.of(id) }];
+        return [{ id, device: name, profile: this.#profiles.of(id) }];
       }),
       channels: r
         .channels()

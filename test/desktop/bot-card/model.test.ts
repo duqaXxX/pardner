@@ -54,7 +54,6 @@ const rows = (bots: string[]): DevicesState["rows"] =>
     position: 1,
     active: true,
     isThisMac: id === MAC,
-    onlyHolderEpochs: 0,
     addedWhileRemoving: false,
     isEarlierKeys: false,
   }));

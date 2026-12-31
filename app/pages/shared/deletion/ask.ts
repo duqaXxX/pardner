@@ -28,7 +28,7 @@ const TEXTS: Record<Ask["subject"], string> = {
   prompt: `The bot's answer is deleted with it. Both are ${REMOVED}`,
   exchange: `Your prompt is deleted with it. Both are ${REMOVED}`,
   thread: `Every message in it, the bot's answers included, is ${REMOVED}`,
-  channel: `Every thread and message in it is ${REMOVED}`,
+  channel: `Every thread and message in it is ${REMOVED} Your project files and Claude Code's own history on the bot's computer stay.`,
 };
 
 /** What the deletion removes, and that a turn at work is stopped. */

@@ -5,7 +5,7 @@ import os
 enum LinkLog {
     static let words: Set<String> = [
         "link-store-restarted", "link-ids-short", "outbox-restarted", "store-write-failed", "outbox-write-failed",
-        "dial-failed", "relay-other-key", "relay-certificate-unread", "connection-dropped", "give-back-refused",
+        "dial-failed", "relay-other-key", "connection-dropped", "give-back-refused",
         "channel-unreadable", "call-failed", "listener-failed", "network-unread",
     ]
 

@@ -29,11 +29,15 @@ version that runs, `version.installedVersion`, and the address of a section of i
 GitHub, `version.setupGuide`, which the texts that send the owner to the guide use). Beside the layers,
 `src/host/` holds what concerns the machine pardner is installed on: none of the layers imports it
 and it imports none of them; the entry files (`src/daemon.ts`, `src/cli.ts`, `src/updates-host.ts`) do.
-`src/relay-link/` is the one dial to a relay (TLS 1.3 with the relay's key pinned), which the relay
-chat and the Electron app's link both use: it imports `node:crypto`, `node:tls` and `src/protocol/` alone.
+`src/relay-link/` is the one dial to a relay (TLS 1.3 with no certificate checked: the relay proves its key in its first frame, signed over this connection), which the relay
+chat and the Electron app's link both use: it imports `node:tls` and `src/protocol/` alone.
 The protocol's platform, which the bot, the relay and the app use for keys and cryptography, is in two directories. `src/platform-js/`
-composes it from a host's primitives (`primitives.ts`): HPKE, the choice between the key store and the keys held in memory for each
+composes it from a host's primitives (`primitives.ts`): HPKE, with P-256 or with the hybrid `MLKEM768-P256` of
+draft-ietf-hpke-pq-05, the derivation of a key's parts from one 32-byte secret, the choice between the key store and the keys held in memory for each
 name, and the recovery path. It imports its own files and `src/protocol/` alone and uses no API of Node or of a browser. `src/platform-node/` gives it the primitives of `node:crypto` and the key file on `node:fs`.
+A device signs with ML-DSA-65, and a bot signs its messages with a P-256 key of its own. Each person has one reading key, a
+32-byte secret: the entry of their device log that makes it seals it to each of their devices and to the recovery key, and
+holds the earlier ones encrypted under it (`src/protocol/generations.ts`).
 `src/notification/` is what a device composes of a request: its body read, what its row shows of it, the text of
 a notification, what a device calls it, and which delivered ones are stale. It imports its own files, `src/text.ts`
 and `src/values.ts` alone, and uses no API of Node or of a browser, since an iPhone notification extension runs it in
@@ -59,7 +63,7 @@ The scan reads a specifier written as a string or a plain template, and fails on
 | `src/registry.ts` | the agents the daemon can run, by name, its one chat and its code hosts | the modules: the one file outside them that names them |
 | `src/host/` | the machine pardner is installed on: the program a service starts, the service behind `host/service/seam.ServiceManager`, the commands it runs, npm, the terminal `pardner setup` asks on, and the relay's program and LaunchAgent [More](#srchost) | Node's built-ins, `src/log.ts`, `src/semver.ts` and `src/version.ts`; none of the layers |
 | `src/cli.ts` | the command line: no argument runs the daemon; `--version`, `--help`, `service install\|uninstall\|status\|restart\|stop\|start\|list`, `update [--check] [--yes]`, `setup [--instance <name>]` and `relay init\|serve\|push-key` and `relay service install\|uninstall\|list` answer and end; any other argument is refused with status 2 (after `relay push-key`, by the relay, with status 1) | the host layer (`host/prompter` among it), `src/version.ts`, `src/values.ts`, `src/sibling.ts`, `src/platform-node/relay-folder.ts`, and `instance`, `lock`, `state`, `updates` and `wizard` from the core |
-| `src/module-setup.ts` | the types of what `pardner setup` asks for a module (`ModuleSetup`, `SetupQuestion`, `Check`) and of a module's own words (`ModuleWords`), which the seams use | imports nothing; `src/agent/seam.ts`, `src/agent/claude/module.ts` and `words.ts`, `src/code-host/seam.ts`, the chat module, `src/core/port.ts` and `src/core/wizard.ts` import it |
+| `src/module-setup.ts` | the types of what `pardner setup` asks for a module (`ModuleSetup`, `SetupQuestion`, `Check`), of what its last step says and asks (`SetupTerminal`) and of a module's own words (`ModuleWords`), which the seams use | imports nothing; `src/agent/seam.ts`, `src/agent/claude/module.ts` and `words.ts`, `src/code-host/seam.ts`, the chat module, `src/core/port.ts` and `src/core/wizard.ts` import it |
 | `src/updates-host.ts` | the daemon's adapter from the host layer (npm, the service manager, the update lock) to the questions the core asks of the machine (`core/port/updates.UpdatesHost`) | the host layer, the core's port and lock; one of the entry files, since it imports both sides |
 | `src/main.ts` | the entry the package's `bin` and the LaunchAgent name: it has no static import, checks the Node against `node-version.MINIMUM_NODE`, prints a refusal and ends with status 1 on an older one, else loads `src/daemon.ts` | `src/node-version.ts`, `src/log.ts`, `src/daemon.ts` (dynamic imports) |
 | `src/daemon.ts` | the startup order and the shutdown | the registry, the core, the command line; neither module |
@@ -120,8 +124,8 @@ decides how each is drawn, and checks that it was the owner who acted before it 
 | `ClaudeBackend`, `ClaudeSession` | the Claude Code process of a session and everything read from Claude Code's own records |
 | `Translator` | turns the records of the SDK's stream into session events |
 | `TurnRenderer` | turns the session events into a model of one reply |
-| `RelayProvider`, `Inbound`, `Outbox` | the relay chat as the seam sees it: the connection, the reading of the owner's messages (they call `ChatInbound`), the writing of a reply as parts, the turn's lines, a file and an answer, and the epochs and history seals the outbox takes from the keeper ([relay-provider.md](../relay-provider.md)) |
-| `keeper` (`src/protocol/keeper.ts`) | what one device owes after reading its person's logs: the epochs it starts and the history seals it gives; the bot's outbox and the app's link (`src/protocol/app-keeper.ts`) run it at each rest |
+| `RelayProvider`, `Inbound`, `Outbox` | the relay chat as the seam sees it: the connection, the reading of the owner's messages (they call `ChatInbound`), the writing of a reply as parts, the turn's lines, a file and an answer, and the epochs the outbox takes from the keeper ([relay-provider.md](../relay-provider.md)) |
+| `keeper` (`src/protocol/keeper.ts`) | what one device owes after reading its person's logs: the epochs it starts; the bot's outbox and the app's link (`src/protocol/app-keeper.ts`) run it at each rest. The app's also writes a new reading key where its own seal does not open or the newest one lacks an earlier key it holds |
 | `commands` | the `/word` parser and the daemon's own words |
 | `Approvals`, `Holds` | the questions the daemon puts to the owner and keeps while it waits: tool permission, a same-folder hold, a shell command's confirmation |
 | `StateStore` | `state.json`: the channels, their threads and what crash repair needs |
@@ -248,7 +252,7 @@ the rest, through two interfaces:
 | Half | Interface | What the host gives |
 |---|---|---|
 | the link (`app/link/`), started by `serveLink(host)` | `LinkHost` (`app/link/host.ts`) | the primitives, the Secure Enclave, the files, the TLS connection to the relay, the clock and timers, the network's changes, the log and the port to the main half |
-| the main half (`app/main/`) | `MainHost` (`app/main/host.ts`) | the data folder and the device's name, its files, the link's context, the pages, the system's clipboard, browser, share sheet and code scanner, and the app's return |
+| the main half (`app/main/`) | `MainHost` (`app/main/host.ts`) | the data folder and the device's name, its files, the link's context, the pages, the system's clipboard, browser and code scanner, and the app's return |
 
 The rules of a call between the two are at the top of `app/link/host.ts`. Neither half imports a
 `node:` module, `src/platform-node/` or `src/relay-link/`: `test/imports.test.ts` fails on one. Nor
@@ -271,8 +275,9 @@ person through `createPersons` (`app/main/persons.ts`), and each half is made by
 still shows of them and when the link has ended. The first person's files are in the data folder itself, every other
 person's in `persons/<n>/` under it, and `person.json` in the data folder says who is in use, names every person and
 the removals not finished. Each folder can hold `who.json`, the name and picture the persons' menu shows. On the
-iPhone it can also hold `push.json`, which names the device's folder in the App Group: there the link keeps the key a
-notification is sealed to and the names it shows (`entry.json`), written by the link alone (`app/link/push.ts`). A removal
+iPhone it can also hold `push.json`, which names the device's folder in the App Group: there the link keeps the note keys
+a notification is encrypted under, sealed to a key of the Secure Enclave, and the names it shows (`entry.json`), written
+by the link alone (`app/link/push.ts`). A removal
 (on the iPhone, after its link takes push back) writes the person's name in `person.json`, then ends their half and their link, takes their notifications away and then
 deletes their folder of the App Group, where `push.json` names one, and their files. A start finishes a removal that was cut before it forks any link. The Mac starts every link at
 once; the iPhone, whose links share one thread with the main context, starts the person in use first. The desktop's

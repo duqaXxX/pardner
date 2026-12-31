@@ -6,8 +6,9 @@
 import type { AddressInfo, Socket } from "node:net";
 import { createServer as createTlsServer, type TLSSocket } from "node:tls";
 import { encodeFrame, type Frame } from "../protocol/frames.ts";
-import { EXPORTER_LABEL } from "../protocol/labels.ts";
+import { EXPORTER_LABEL, exported, RELAY_EXPORTER_LABEL } from "../protocol/labels.ts";
 import type { Bytes } from "../protocol/platform.ts";
+import type { RelayKeys } from "./directory.ts";
 import { FrameReader, type PartialBytes } from "./frames-in.ts";
 import type { Held, Limits } from "./limits.ts";
 import { errorFields, type Log } from "./log.ts";
@@ -23,6 +24,8 @@ export interface Peer {
   readonly binding: Bytes;
   /** After a proof: frames are read as a proven connection's, at most `cap` bytes each when given. */
   allow(cap?: number): void;
+  /** Has a dead socket found, as a proof does: a knock that waits sends nothing. */
+  keepAlive(): void;
   /**
    * False when the socket queued the write in memory, or the connection ended or closed: the sender
    * writes no more until `drain`, and the connection is not read meanwhile (design 4.5).
@@ -50,14 +53,13 @@ export const KEEPALIVE_IDLE_MS = 30_000;
 export const KEEPALIVE_INTERVAL_MS = 10_000;
 export const KEEPALIVE_COUNT = 3;
 
-/** Node's types ask for a context; an empty one is none in TLS 1.3 (RFC 8446, 7.5). */
-const NO_CONTEXT = Buffer.alloc(0);
-
 export interface ServerDeps {
   session: (peer: Peer) => Session;
-  /** The relay key, PKCS#8 PEM, and the certificate made around it at this start. */
+  /** This start's TLS key, PKCS#8 PEM, and the certificate made around it: no device checks them (keys design 6). */
   key: string | Buffer;
   cert: string;
+  /** The relay key's part of `hello`: its public key and its signature over the nonce and the connection's binding. */
+  proof: RelayKeys["proof"];
   limits: Limits;
   budget: PartialBytes;
   log: Log;
@@ -185,22 +187,27 @@ export function createServer(deps: ServerDeps): RelayServer {
         feed();
       }
     };
+    // A bot whose Mac sleeps would stay connected up to the idle limit: dead sockets are found in about 60 s (connection lights design 3.3).
+    const keepAlive = () =>
+      socket.setKeepAlive(true, KEEPALIVE_IDLE_MS, KEEPALIVE_INTERVAL_MS, KEEPALIVE_COUNT);
+    // `knock-is` is the one answer that crosses before a proof alone.
+    const written = (frame: Frame) => encodeFrame(frame, frame.type !== "knock-is");
     const peer: Peer = {
       held,
       nonce,
       get binding() {
-        binding ??= Uint8Array.from(socket.exportKeyingMaterial(32, EXPORTER_LABEL, NO_CONTEXT));
+        binding ??= exported(socket, EXPORTER_LABEL);
         return binding;
       },
+      keepAlive,
       allow: (cap) => {
-        // A bot whose Mac sleeps would stay connected up to the idle limit: dead sockets are found in about 60 s (connection lights design 3.3).
-        socket.setKeepAlive(true, KEEPALIVE_IDLE_MS, KEEPALIVE_INTERVAL_MS, KEEPALIVE_COUNT);
+        keepAlive();
         reader.proven = true;
         reader.cap = cap ?? null;
       },
       send: (frame) => {
         if (ended || socket.destroyed) return false;
-        const room = socket.write(encodeFrame(frame, true));
+        const room = socket.write(written(frame));
         if (!room && !stalled) {
           stalled = true;
           socket.once("drain", () => {
@@ -216,7 +223,7 @@ export function createServer(deps: ServerDeps): RelayServer {
       },
       end: (frame) => {
         if (ended || socket.destroyed) return;
-        const bytes = encodeFrame(frame, true);
+        const bytes = written(frame);
         ended = true;
         socket.end(bytes, () => socket.destroy());
       },
@@ -239,7 +246,10 @@ export function createServer(deps: ServerDeps): RelayServer {
       session.closed();
     });
     deps.limits.hello(held);
-    socket.write(encodeFrame({ type: "hello", relayNonce: nonce }, false));
+    const own = exported(socket, RELAY_EXPORTER_LABEL);
+    socket.write(
+      encodeFrame({ type: "hello", relayNonce: nonce, ...deps.proof(nonce, own) }, false),
+    );
     arm();
     socket.on("data", (chunk: Buffer) => {
       if (over) return;

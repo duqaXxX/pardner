@@ -9,14 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bytes, Platform } from "../../../src/protocol/platform.ts";
 import { relayChild } from "../../relay/child.ts";
-import { wait, watch } from "../../relay/process-support.ts";
+import { textOf, wait, watch } from "../../relay/process-support.ts";
 import { dial, type Link, type Pass } from "../scripted-device/link.ts";
 import { parse as parseScript, run } from "../scripted-device/script.ts";
+import { blobs } from "./blobs.ts";
 import { build } from "./folder.ts";
 import { enumerate, type Image } from "./images.ts";
 import { answered } from "./oracle.ts";
 import { CONFIGS, emptyBase } from "./replay.ts";
-import { sealsAndBlobs } from "./seals.ts";
 import type { Answer, Recording } from "./segments.ts";
 
 const START_MS = 10_000;
@@ -125,8 +125,8 @@ export async function judge(
   const printed = rec
     .records()
     .slice(lineage, image.cut)
-    .findLast((r) => r.op === "print" && r.text.includes("relay public key"));
-  const made = own.some((r) => r.op === "print" && r.text.startsWith("the relay is made"));
+    .findLast((r) => r.op === "print" && textOf(r.text) !== undefined);
+  const made = own.some((r) => r.op === "print" && r.text.startsWith("The relay is made"));
   const answers = rec.answers.filter((a) => a.gen === gen);
   const oracle = answers.filter((a) => a.L <= image.cut);
   const marked = existsSync(join(dir, "failed-closed"));
@@ -167,7 +167,7 @@ export async function judge(
       (seen &&
         (prefix(seen) ??
           (await answered(seen, oracle, device, platform, out.port)) ??
-          (link && (await sealsAndBlobs(link, seen, oracle, platform, out.port, log))) ??
+          (link && (await blobs(link, seen, platform))) ??
           (!marked && device ? await again(answers, device, out.port) : undefined)));
     if (failed) return failed;
     const left = existsSync(join(dir, "blobs"))
@@ -193,8 +193,8 @@ export async function judge(
     const lost = all.find((a) => a.kind === "closed" && a.L > image.cut && a.head && a.me);
     if (lost?.kind !== "closed" || !lost.head || !lost.me) return undefined;
     const to = await dial(platform, port, by.relay);
-    await to.proveUpload(lost.me, lost.head.head, lost.head.sig, 300);
-    const done = await to.uploadDone(lost.head.head, lost.head.sig);
+    await to.proveUpload(lost.me, lost.head.head, lost.head.mark, 300);
+    const done = await to.uploadDone(lost.head.head, lost.head.mark);
     to.close();
     if (done.type !== "result" || done.code !== 11)
       return `the head of a lost decision was answered ${JSON.stringify(done)}, not result 11 (RD 6.5)`;
@@ -212,9 +212,8 @@ export async function judge(
 
   /** The key and secret `init` printed enrol a device, or a failed-closed start refuses them 6 (RD 3.1, 6.5); with nothing printed the image is unprobed. */
   async function enrols(text: (typeof own)[number] | undefined, port: number, expect: string) {
-    const key = text?.op === "print" && /relay public key: ([0-9a-f]+)/.exec(text.text)?.[1];
-    const secret = text?.op === "print" && /enrolment secret: ([0-9a-f]+)/.exec(text.text)?.[1];
-    if (!key || !secret) {
+    const read = text?.op === "print" ? textOf(text.text) : undefined;
+    if (!read) {
       log.unprobed++;
       return undefined;
     }
@@ -223,7 +222,7 @@ export async function judge(
     const step = parseScript(
       `{"op":"prove","device":"d${n}","enrol":"r${n}","expect":"${expect}"}`,
     );
-    const target = { port, relay: Buffer.from(key, "hex"), secret: Buffer.from(secret, "hex") };
+    const target = { port, relay: read.key, secret: read.secret };
     try {
       await run(step, target, platform);
     } catch (e) {

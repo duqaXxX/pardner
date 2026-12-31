@@ -15,8 +15,9 @@ import type { PairingState } from "../../../app/link/pairing-store.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { enterRecoveryKey, RECEIVE, SIGN } from "../../../src/protocol/index.ts";
 import { formatRecoveryKey } from "../../support/recovery-text.ts";
-import { fill } from "./driver-rig.ts";
+import { fill, until } from "./driver-rig.ts";
 import {
+  addingRelay,
   delivered,
   devices,
   launched,
@@ -75,7 +76,6 @@ const row = (id: Uint8Array, active: boolean) => ({
   active,
   addedBy: null,
   position: 0,
-  onlyHolder: [],
   short: `short-${id[0]}`,
 });
 const logRead = (r: Rig, recoveries = [START.id]) =>
@@ -109,6 +109,18 @@ async function asked(o: RigOptions = {}, recoveries = [START.id]) {
   return r;
 }
 /** `Yes`, or `Continue` on the list with `kept` ticked (every active device of `logRead` by default). */
+/** A new pairing of this Mac by a scanned text, until it reads itself in the log. */
+async function enterAgain(r: Rig, knocked: ReturnType<typeof addingRelay>) {
+  const made = r.links.length;
+  assert.deepEqual(await r.table["pairing:enter"]({ text: knocked.text, pasted: false }, 1), {});
+  knocked.added();
+  await until(
+    () => r.links.length > made,
+    5,
+    () => "the log is not read",
+  );
+  await emit(r, devices(SELF));
+}
 const answerDevices = async (r: Rig, someoneElse = false, kept = [KEPT, SELF]) =>
   await r.table["pairing:answer-devices"]({ kept: someoneElse ? [] : kept.map(toHex) }, 1);
 const UNSTARTED = /^The recovery could not start: .+\. Check the three values and try again\.$/;
@@ -156,8 +168,13 @@ const epoch = (
   ...more,
 });
 /** What the link has read, then the rest that makes it be looked at. */
-async function atRest(r: Rig, epochs: RecoveryReading["epochs"], recoveries = [START.id]) {
-  r.link().reading = { epochs, recoveries, current: recoveries.at(-1) };
+async function atRest(
+  r: Rig,
+  epochs: RecoveryReading["epochs"],
+  recoveries = [START.id],
+  renewOwed = false,
+) {
+  r.link().reading = { epochs, recoveries, current: recoveries.at(-1), renewOwed };
   await emit(r, rest());
 }
 const open = (n: number, to = [START.id]) => epoch(n, to, { open: true });
@@ -204,7 +221,7 @@ test("a recovery is not ready before the launch, while paired, or once the app q
 test("the keys are made and the key typed; the reading connection proves with it and sends nothing", async () => {
   const r = await reading();
   assert.deepEqual(r.link().options.recover, {
-    key: { id: START.id, sign: "recovery.entered.sign" },
+    key: { id: START.id, sign: "recovery.entered.sign", receiving: "recovery.entered.receive" },
   });
   assert.equal(r.link().started, true);
   assert.equal(stepOf(r).is, "reading");
@@ -248,7 +265,7 @@ test("a dead end whose erase fails stays one, and the recovery is not started", 
 test("a key that cannot be made ends the attempt with nothing kept, and the call fails", async () => {
   const r = await launched({
     addon: {
-      makeSigning: () => {
+      makeMldsa: () => {
         throw new Error("no enclave");
       },
     },
@@ -383,7 +400,7 @@ for (const [name, start] of [
     "the key of a stored reset",
     async () => {
       const state = stored("recovering", {
-        proof: fill(3, 64),
+        proof: fill(3, 3309),
         recovery: {
           made: [],
           reset: { key: START.id, keepOthers: true, active: [], previous: [] },
@@ -483,7 +500,7 @@ test("the devices kept on the list are trusted, and keeping the key makes no new
   const reset = r.link().options.recover?.reset;
   assert.ok(reset);
   assert.deepEqual(reset.trusted, [KEPT, SELF]);
-  assert.equal(reset.proof.length, 64);
+  assert.equal(reset.proof.length, 3309);
   assert.equal(reset.replacement, undefined);
   const state = r.load();
   assert.equal(state?.stage, "recovering");
@@ -537,7 +554,7 @@ test("a new key's id is stored before it is shown, and its public keys go into t
   assert.deepEqual(await answered, {});
   assert.equal(stepOf(r).is, "sending");
   const replacement = r.link().options.recover?.reset?.replacement;
-  assert.equal(replacement?.signing.length, 65);
+  assert.equal(replacement?.signing.length, 1952);
   assert.deepEqual(r.load()?.recovery?.reset?.replacement, replacement);
   assert.deepEqual(r.load()?.recovery?.made, made);
   assert.ok(text.length > 40, "the sheet's key reads as one");
@@ -874,12 +891,23 @@ test("an epoch sealed to a held key that did not open does not block done", asyn
   assert.equal(stepOf(r).is, "done");
 });
 
-test("done waits until every open epoch is sealed to the current key", async () => {
+test("done, and an old key called destroyable, wait for the renew that holds every earlier secret", async () => {
+  const recoveries = [OLD.id, START.id];
+  const r = await placed(recoveries);
+  await atRest(r, [open(1), epoch(2, [OLD.id])], recoveries);
+  // What the link reads once it holds the key: every epoch open, and the last block still without what that key opened.
+  const read = { epochs: [open(1), open(2, [OLD.id])], recoveries, current: START.id };
+  r.link().reading = { ...read, renewOwed: true };
+  await typeEarlier(r, OLD);
+  assert.deepEqual(waitingFor(r).waiting, [], "no key is asked: the renew is on its way");
+  await atRest(r, [open(1), open(2, [OLD.id])], recoveries);
+  assert.deepEqual(stepOf(r), { is: "done", destroyable: [toHex(OLD.id)], keep: toHex(START.id) });
+});
+
+test("done does not wait for an open epoch to be sealed to the current key", async () => {
   const r = await placed();
   await atRest(r, [open(1), open(2, [OLD.id])]);
-  assert.deepEqual(waitingFor(r), { is: "opening", refusedKey: false, waiting: [] });
-  await atRest(r, [open(1), open(2, [OLD.id, START.id])]);
-  assert.equal(stepOf(r).is, "done");
+  assert.deepEqual(stepOf(r), { is: "done", destroyable: [], keep: toHex(START.id) });
 });
 
 test("the list gives each epoch its place in its channel, its dates and its class", async () => {
@@ -1023,17 +1051,11 @@ test("a Mac paired before with no stored id gets the line that names nothing, al
 });
 
 test("a pairing made since says nothing of the earlier keys of a recovery before it", async () => {
-  const r = await launched({ state: pairedAs() });
+  const knocked = addingRelay();
+  const r = await launched({ state: pairedAs(), host: knocked.host });
   assert.deepEqual(await firstQuestion(r), { is: "unnamed" });
   await cancel(r);
-  const joined = {
-    address: "relay.example:8443",
-    relayKey: toHex(RELAY_KEY),
-    person: toHex(PERSON),
-    name: "Mac",
-  };
-  assert.deepEqual(await r.table["pairing:join"](joined, 1), {});
-  await emit(r, devices(SELF));
+  await enterAgain(r, knocked);
   assert.deepEqual(r.phase(), { is: "paired" });
   // Another relay key answers: Pair again is offered, and ends at `unpaired`.
   await emit(r, { do: "unreached", otherKey: true });
@@ -1065,7 +1087,7 @@ test("a cancel keeps the earlier device for the next attempt, and across a resta
 
 test("a store at recovering never names the device before that recovery", async () => {
   const state = stored("recovering", {
-    proof: fill(3, 64),
+    proof: fill(3, 3309),
     earlier: SELF,
     recovery: {
       made: [],
@@ -1095,7 +1117,7 @@ test("the key made in a recovery that stopped is named, and nothing is sent", as
 });
 
 test("the current key of a placed recovery is not called one that opens nothing", async () => {
-  const keys = { signing: fill(1, 65), receiving: fill(2, 65) };
+  const keys = { signing: fill(1, 1952), receiving: fill(2, 1249) };
   const state = stored("recovered", {
     recovery: {
       made: [OLD.id, START.id],
@@ -1165,16 +1187,10 @@ test("a log is not stored once the pairing ended while the join was completed", 
   );
 });
 
-test("a join stores the log it ends on", async () => {
-  const r = await launched();
-  const joined = {
-    address: "relay.example:8443",
-    relayKey: toHex(RELAY_KEY),
-    person: toHex(PERSON),
-    name: "Mac",
-  };
-  assert.deepEqual(await r.table["pairing:join"](joined, 1), {});
-  await emit(r, devices(SELF));
+test("an entry stores the log it ends on", async () => {
+  const knocked = addingRelay();
+  const r = await launched({ host: knocked.host });
+  await enterAgain(r, knocked);
   assert.deepEqual(r.phase(), { is: "paired" });
   assert.deepEqual(r.load()?.log, { length: 1, last: PERSON });
 });

@@ -42,7 +42,7 @@ export interface BotNames {
   readonly profile?: string | undefined;
   /** The name its device tells. */
   readonly device?: string | undefined;
-  /** The label its pairing string gave. */
+  /** The name it gave as it was let in. */
   readonly label?: string | undefined;
 }
 
@@ -50,7 +50,7 @@ export interface BotNames {
 export const chosenName = (of: BotNames): string | undefined =>
   ownerValue(of.pending, of.card, "name", of.note) ?? of.profile ?? of.device;
 
-/** Whether the bot's name comes down to the pairing label, a claim of the pairing string and not a name the owner or the bot chose. */
+/** Whether the bot's name comes down to the pairing label, a claim of the bot's own and not a name the owner or the bot chose. */
 export const onlyLabelled = (of: BotNames): boolean =>
   chosenName(of) === undefined && of.label !== undefined;
 

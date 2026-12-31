@@ -9,15 +9,18 @@ import { createServer, connect as tcp } from "node:net";
 import { test } from "node:test";
 import { type Clock, Connection } from "../../../src/chat/relay/connection.ts";
 import { Outbox } from "../../../src/chat/relay/outbox.ts";
-import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
+import { botPlatform, loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { identityOf, Store } from "../../../src/chat/relay/store.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
-import { checkDeviceEntry, idKey, type LoggedEntry } from "../../../src/protocol/device-log.ts";
 import {
-  decodeEpochEntry,
-  type HistorySeal,
-  type LoggedEpoch,
-} from "../../../src/protocol/epochs.ts";
+  checkDeviceEntry,
+  decodeDeviceEntry,
+  encodeDeviceEntry,
+  idKey,
+  type LoggedEntry,
+} from "../../../src/protocol/device-log.ts";
+import { decodeEpochEntry, type LoggedEpoch } from "../../../src/protocol/epochs.ts";
+import { readingSealInfo, sealSecret } from "../../../src/protocol/generations.ts";
 import { deviceId, signedId } from "../../../src/protocol/ids.ts";
 import {
   checkMemberEntry,
@@ -26,20 +29,27 @@ import {
 } from "../../../src/protocol/member-log.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
-import { decodePairingString } from "../../../src/protocol/pairing-string.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import type { Sequence } from "../../../src/relay/sequence.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
-import { addBody, epochEntry, fill, keyed, memberEntry, person } from "../../relay/world.ts";
+import {
+  addBody,
+  epochEntry,
+  fill,
+  keyed,
+  memberEntry,
+  person,
+  signedBy,
+} from "../../relay/world.ts";
 import { dial } from "../../support/scripted-device/link.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
+import { pair } from "./pair.ts";
 
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 type Submit = (kind: 2 | 3 | 4 | 6, signed: Bytes, sig: Bytes) => Promise<number | undefined>;
-type GiveSeal = (seal: HistorySeal, sig: Bytes) => Promise<number | undefined>;
 const text = { kind: 1, content: "{}" };
 
 let counter = 0;
@@ -50,9 +60,7 @@ async function rig() {
   const target = await relay.open();
   const alice = person(keyed("app", `${tag}-app`), keyed("app", `${tag}-sheet`));
   const dir = tempDirSync("pardner-test-chat-");
-  const string = await pair(dir, alice.id, target.relay, "alice");
-  const bot = decodePairingString(platform, string);
-  assert.ok(bot.ok);
+  const bot = await pair(dir, alice.id, target.relay);
   const log: LoggedEntry[] = [];
   const members: LoggedMember[] = [];
   const epochs: LoggedEpoch[] = [];
@@ -76,14 +84,13 @@ async function rig() {
   const genesis = checkDeviceEntry(platform, [], alice.genesis.signed, alice.genesis.sig);
   assert.ok(genesis.ok);
   log.push(genesis.value);
-  const device = async (body: Record<string, unknown>) => {
-    const e = alice.entry(log, body);
+  const device = async (body: Record<string, unknown>, e = alice.entry(log, body)) => {
     await put(1, e);
     const v = checkDeviceEntry(platform, log, e.signed, e.sig);
     assert.ok(v.ok);
     log.push(v.value);
   };
-  await device({ kind: "add", device: bot.value.device, proof: bot.value.proof });
+  await device({ kind: "add", device: bot.device, proof: bot.proof });
   const create = memberEntry(alice, [], { kind: "create", nonce: fill(3, 16) });
   await put(2, create);
   const channel = signedId(platform, create.signed);
@@ -126,11 +133,30 @@ async function rig() {
     alice,
     port: target.port,
     epoch,
-    /** alice adds a device of her own, and starts no epoch; the device comes back. */
+    /** alice adds a device of her own and renews her reading key, which closes the epoch; the device comes back. */
     close: async () => {
       const more = keyed("app", `${tag}-more`);
       await device({ ...addBody(alice, more) });
+      await device({ kind: "renew" });
       return more;
+    },
+    /** A new reading key of alice's whose seal to the bot alone holds another secret, as a stolen device can write. */
+    sealBotWrong: async () => {
+      const read = decodeDeviceEntry(alice.entry(log, { kind: "renew" }).signed);
+      assert.ok(read.ok && read.value.kind === "renew");
+      const made = read.value;
+      const to = deviceId(platform, bot.device);
+      const wrong = sealSecret(
+        platform,
+        bot.device,
+        readingSealInfo(made, to),
+        platform.random(32),
+      );
+      assert.ok(wrong.ok);
+      made.reading.seals = made.reading.seals.map((x) =>
+        bytesEqual(x.to, to) ? { to, ...wrong.value } : x,
+      );
+      await device({}, signedBy(alice.first, encodeDeviceEntry(made)));
     },
     /** alice removes `device` from her log. */
     remove: (other: { id: Bytes }) => device({ kind: "remove", device: other.id }),
@@ -140,9 +166,6 @@ async function rig() {
       assert.equal(pass.type, "pass");
       const items = (pass as { items: { kind: number; signed: Bytes }[] }).items;
       return {
-        seals: (pass as unknown as { seals: { seal: HistorySeal }[] }).seals
-          .map((s) => s.seal)
-          .filter((seal) => bytesEqual(seal.channel, channel)), // the space has seals of its own
         // The conversation channel's: the space beside it has epochs of its own.
         epochs: items
           .filter((i) => {
@@ -163,12 +186,11 @@ async function rig() {
   };
 }
 
-/** A bot on `dir`; `submit` wraps the connection's, and `now` is the time the outbox counts epochs by. */
+/** A bot on `dir`; `submit` wraps the connection's, and `now` is the outbox platform's clock. */
 function botOn(
   r: Awaited<ReturnType<typeof rig>>,
   over: {
     submit?: (real: Submit) => Submit;
-    giveSeal?: (real: GiveSeal) => GiveSeal;
     now?: () => number;
     port?: number;
     clock?: Clock;
@@ -192,7 +214,6 @@ function botOn(
     },
   });
   const real: Submit = (k, s, g) => connection.submit(k, s, g);
-  const realSeal: GiveSeal = (seal, sig) => connection.giveSeal(seal, sig);
   const outbox: Outbox = new Outbox({
     hosts: "GitHub",
     platform: over.now ? { ...held, now: over.now } : held,
@@ -201,7 +222,6 @@ function botOn(
     reading: connection.reading,
     run: new Run(held),
     submit: over.submit?.(real) ?? real,
-    giveSeal: over.giveSeal?.(realSeal) ?? realSeal,
     put: (id, bytes) => connection.putBlob(id, bytes),
     log: (l) => lines.push(l),
   });
@@ -218,7 +238,7 @@ function botOn(
     connection,
     outbox,
     store,
-    self: deviceId(held, pairing.device.signing, pairing.device.receiving),
+    self: deviceId(held, pairing.device),
     lines,
     outs,
     until,
@@ -307,6 +327,28 @@ test(
   },
 );
 
+test(
+  "a bot whose seal does not open says it holds no reading key and starts no epoch (keys design 4 and 5)",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const b = botOn(r);
+    try {
+      b.connection.start();
+      await b.rested();
+      await r.sealBotWrong();
+      await b.until(async () => b.lines.some((line) => line.includes("holds no reading key")));
+      assert.equal((await r.held()).epochs.length, 1);
+      assert.equal(b.lines.includes("relay: an epoch was started (closed)"), false);
+      await r.close(); // the next good generation
+      await b.until(async () => (await r.held()).epochs.length === 2);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
 test("a closed channel with nothing queued gets a new epoch at rest", DARWIN, async () => {
   const r = await rig();
   const b = botOn(r);
@@ -316,99 +358,6 @@ test("a closed channel with nothing queued gets a new epoch at rest", DARWIN, as
     await r.close();
     await b.until(async () => (await r.held()).epochs.length === 2);
     assert.ok(b.lines.includes("relay: an epoch was started (closed)"));
-  } finally {
-    await b.stop();
-    await r.stop();
-  }
-});
-
-test(
-  "a device added after an epoch gets the bot's history seal of it, and the relay holds one",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const given: HistorySeal[] = [];
-    const b = botOn(r, {
-      giveSeal: (real) => async (seal, sig) => {
-        given.push(seal);
-        return real(seal, sig);
-      },
-    });
-    try {
-      b.connection.start();
-      await b.rested();
-      const more = await r.close();
-      await b.until(async () => (await r.held()).epochs.length === 2);
-      const held = await r.held();
-      await b.until(async () => (await r.held()).seals.length === 1);
-      const [seal] = (await r.held()).seals;
-      assert.deepEqual(seal?.epoch, held.epochs[0], "the first epoch, which the new device lacks");
-      assert.deepEqual(seal?.recipient, more.id);
-      assert.deepEqual(seal?.maker, b.self);
-      // The relay's list, which every pass brings up to date, holds the seal: the bot gives no more.
-      await b.until(
-        () =>
-          b.connection.reading.seals.filter((x) => bytesEqual(x.channel, r.channel)).length === 1,
-      );
-      const gave = given.length;
-      await b.outbox.queue(r.channel, text); // another rest
-      await b.until(() => b.queued().length === 0);
-      assert.equal(given.length, gave, "the list holds the seal, so it is not given again");
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test(
-  "SD 5.10: a removal read while a seal is given stops the seals to that device",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    await r.epoch(); // two epochs the bot holds, so two seals are owed to a new device
-    const given: HistorySeal[] = [];
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    const b = botOn(r, {
-      giveSeal: (real) => async (seal, sig) => {
-        given.push(seal);
-        if (given.length === 1) await gate; // the removal is read while the first seal is given
-        return real(seal, sig);
-      },
-    });
-    try {
-      b.connection.start();
-      await b.rested();
-      const more = await r.close();
-      await b.until(() => given.length === 1);
-      const rests = b.outs.filter((o) => o.do === "rest").length;
-      await r.remove(more);
-      await b.until(() => b.outs.filter((o) => o.do === "rest").length > rests);
-      release();
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      assert.equal(given.length, 1, "no seal to a device whose removal the bot has read");
-    } finally {
-      release();
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test("a seal with no answer is given again at the next rest", DARWIN, async () => {
-  const r = await rig();
-  let calls = 0;
-  // The relay is never reached by the first call: the seal stays owed and the next rest gives it again.
-  const b = botOn(r, {
-    giveSeal: (real) => async (seal, sig) => (++calls === 1 ? undefined : real(seal, sig)),
-  });
-  try {
-    b.connection.start();
-    await b.rested();
-    await r.close();
-    await b.until(() => calls >= 2);
-    await b.until(async () => (await r.held()).seals.length === 1);
   } finally {
     await b.stop();
     await r.stop();
@@ -453,7 +402,7 @@ test(
   },
 );
 
-test("an epoch 30 days old starts the next, by the clock the store keeps", DARWIN, async () => {
+test("an epoch keeps its key whatever its age", DARWIN, async () => {
   const r = await rig();
   let now = 1_700_000_000_000;
   const b = botOn(r, { now: () => now });
@@ -462,14 +411,12 @@ test("an epoch 30 days old starts the next, by the clock the store keeps", DARWI
     await b.rested();
     await b.outbox.queue(r.channel, text);
     await b.until(() => b.queued().length === 0);
-    assert.equal((await r.held()).epochs.length, 1);
-    now += 30 * 24 * 60 * 60 * 1000;
+    now += 400 * 24 * 60 * 60 * 1000;
     await b.outbox.queue(r.channel, text);
     await b.until(() => b.queued().length === 0);
     const held = await r.held();
-    assert.equal(held.epochs.length, 2);
-    assert.deepEqual(held.messages[1]?.epoch, held.epochs[1]);
-    assert.ok(b.lines.includes("relay: an epoch was started (aged)"));
+    assert.equal(held.epochs.length, 1);
+    assert.deepEqual(held.messages[1]?.epoch, held.epochs[0]);
   } finally {
     await b.stop();
     await r.stop();
@@ -529,11 +476,7 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      const self = deviceId(
-        platform,
-        loadPairing(r.dir).device.signing,
-        loadPairing(r.dir).device.receiving,
-      );
+      const self = deviceId(platform, loadPairing(r.dir).device);
       await b.outbox.queue(r.channel, { kind: 2, to: self, content: "{}" }); // a prompt is an app's kind
       await b.outbox.queue(r.channel, text);
       await b.until(() => b.queued().length === 0);
@@ -757,54 +700,6 @@ test("a start in the outbox is dropped when the bot starts again", DARWIN, async
     await r.stop();
   }
 });
-
-const outEpoch = (b: { built?: { signed: Bytes } | undefined }) => {
-  const d = decodeMessage(b.built?.signed as Bytes);
-  assert.ok(d.ok);
-  return d.value.header.epoch;
-};
-
-test(
-  "a build never uses a view read before the clock write: a closed epoch gets none",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    const { store } = b;
-    const real = store.change.bind(store);
-    let hold = true;
-    const builds: { epoch: string; open: boolean | undefined }[] = [];
-    (store as unknown as { change: typeof store.change }).change = async (edit) => {
-      const clocks = store.saved.clocks.size;
-      const before = b.queued().filter((i) => i.built).length;
-      await real(edit);
-      const built = b.queued().filter((i) => i.built);
-      if (built.length > before)
-        builds.push({
-          epoch: hex(outEpoch(built.at(-1) as { built: { signed: Bytes } })),
-          open: b.connection.reading.channel(r.channel)?.open,
-        });
-      if (hold && store.saved.clocks.size !== clocks) {
-        hold = false;
-        await r.close(); // while the clock is written, alice closes the channel and the bot reads it
-        await b.until(
-          () => b.connection.reading.sendable && b.connection.reading.devices.length === 3,
-        );
-      }
-    };
-    try {
-      await b.outbox.queue(r.channel, text);
-      b.connection.start();
-      await b.until(() => b.queued().length === 0);
-      const held = await r.held();
-      assert.ok(builds.length > 0 && builds.every((x) => x.open), JSON.stringify(builds));
-      assert.deepEqual(held.messages[0]?.epoch, held.epochs[1]);
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
 
 test(
   "a message is sent only after a write of the store holds its built bytes",

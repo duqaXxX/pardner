@@ -32,7 +32,7 @@ export interface Limits {
   maxBlob: number;
   unnamedAll: number;
   unnamedDevice: number;
-  /** The free bytes the volume keeps for the journal and the seals. */
+  /** The free bytes the volume keeps for the journal. */
   floor: number;
   /** Milliseconds an unnamed blob is kept. */
   expiry: number;

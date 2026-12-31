@@ -6,8 +6,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { recipientsOf } from "../../src/protocol/device-log.ts";
-import { sealEpochKey } from "../../src/protocol/epochs.ts";
 import type { AppEffect } from "../../src/protocol/index.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";
 import { answerName, type Reference } from "../../src/protocol/messages.ts";
@@ -15,7 +13,7 @@ import type { Bytes } from "../../src/protocol/platform.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, signedDeletion } from "../relay/world.ts";
-import { addChannel, kinds, play } from "./reading-world.ts";
+import { addChannel, kinds, play, wrongSeal } from "./reading-world.ts";
 import {
   answer,
   app,
@@ -307,11 +305,7 @@ test("a message under a key the device lacks is found as no-key, one that does n
   );
   // A second epoch whose seals hold another key than the epoch's own: this device cannot open its messages.
   const wrong = platform.random(32);
-  const sealed = recipientsOf(platform, w.s.log).map((x) => {
-    const r = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(r.ok);
-    return r.value;
-  });
+  const sealed = [wrongSeal(w.s, wrong)];
   const late = w.s.epoch({ seals: sealed });
   const nokey = w.put(w.s.alice.first, w.s.channel, late, {}, text("late"));
   const a = app(w);
@@ -350,11 +344,7 @@ test("P2: the found of a kind 2 root carries its signed `to` as bot, on a text a
     text("x"),
   );
   const wrong = platform.random(32);
-  const sealed = recipientsOf(platform, w.s.log).map((x) => {
-    const r = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(r.ok);
-    return r.value;
-  });
+  const sealed = [wrongSeal(w.s, wrong)];
   const late = w.s.epoch({ seals: sealed });
   const nokey = w.put(
     w.s.alice.first,

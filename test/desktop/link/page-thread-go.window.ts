@@ -8,15 +8,16 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { refKey } from "../../../app/pages/shared/reading/ids.ts";
-import { botPlatform, RECEIVE, SIGN } from "../../../src/chat/relay/pairing.ts";
+import { botPlatform, MESSAGE, RECEIVE, SIGN } from "../../../src/chat/relay/pairing.ts";
 import { bytesEqual, toHex } from "../../../src/protocol/bytes.ts";
+import { checkDeviceEntry, idKey, type LoggedEntry } from "../../../src/protocol/device-log.ts";
 import { decodeEpochEntry, openEpochSeal } from "../../../src/protocol/epochs.ts";
 import { fieldName } from "../../../src/protocol/fields.ts";
+import { secretsOf } from "../../../src/protocol/generations.ts";
 import { signedId } from "../../../src/protocol/ids.ts";
 import { KIND_ANSWER, KIND_EDIT, KIND_PROMPT } from "../../../src/protocol/kinds.ts";
 import { type Reference, sealMessage } from "../../../src/protocol/messages.ts";
 import { PAGE } from "../../../src/protocol/paging.ts";
-import { decodePairingString } from "../../../src/protocol/pairing-string.ts";
 import { rig } from "../../chat/relay/relay-rig.ts";
 import { platform } from "../../relay/support.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
@@ -24,6 +25,7 @@ import { dial } from "../../support/scripted-device/link.ts";
 import { literal } from "../window/page-driver.ts";
 import { waitFor } from "../window/wait.ts";
 import { openApp } from "./app-driver.ts";
+import { letIn } from "./let-in.ts";
 import { type Heard, phase, reading } from "./page-side.ts";
 
 const skip = enclaveAddon() === undefined && NO_ENCLAVE;
@@ -42,21 +44,8 @@ test("a thread older than what the main window read is reached from its own wind
   const first = openApp(t);
   await first.until("the unpaired screen", phase("unpaired"));
   await first.launched();
-  await first.call("join", {
-    address: `localhost:${r.port}`,
-    relayKey: toHex(r.relayKey),
-    person: toHex(r.alice.id),
-    name: "Mac mini",
-  });
-  const asked = await first.until(
-    "the wait for the other device",
-    (h) => phase("joining")(h) && h.value.waiting === true,
-  );
-  const { pairingString } = (first.heard[asked] as Heard).value as { pairingString: string };
-  const joiner = decodePairingString(platform, pairingString);
-  assert.ok(joiner.ok);
-  await r.entry({ kind: "add", device: joiner.value.device, proof: joiner.value.proof });
-  await first.until("paired", phase("paired"), asked, 60_000);
+  const asked = await first.mark();
+  await letIn(r, first);
   const talk = await r.open(7);
   const channel = toHex(talk.channel);
   await first.until("the start of the history read", reading("loaded"), asked, 60_000);
@@ -75,7 +64,14 @@ test("a thread older than what the main window read is reached from its own wind
     .find(({ read }) => read.ok && bytesEqual(read.value.channel, talk.channel));
   assert.ok(found?.read.ok);
   const epoch = { entry: found.read.value, id: found.id };
-  const epochKey = openEpochSeal(held, RECEIVE, epoch, r.botId);
+  const log: LoggedEntry[] = [];
+  for (const item of (pass as { items: { kind: number; signed: Uint8Array; sig: Uint8Array }[] })
+    .items) {
+    const done = item.kind === 1 && checkDeviceEntry(held, log, item.signed, item.sig);
+    if (done && done.ok) log.push(done.value);
+  }
+  const mine = secretsOf(held, log, [{ id: r.botId, receiving: RECEIVE }]);
+  const epochKey = openEpochSeal(held, (g) => mine.get(idKey(g)), epoch, r.alice.id);
   assert.ok(epochKey.ok);
   let counter = 0;
   const answer = async (re: Reference) => {
@@ -97,7 +93,7 @@ test("a thread older than what the main window read is reached from its own wind
       },
       { files: [], content: JSON.stringify({ markdown: "Done." }) },
     );
-    const sig = held.sign(SIGN, signed);
+    const sig = held.sign(MESSAGE, signed);
     assert.ok(sig.ok);
     // The relay takes a message from its sender alone: the bot's own connection.
     const link = await dial(held, r.port, r.relayKey);

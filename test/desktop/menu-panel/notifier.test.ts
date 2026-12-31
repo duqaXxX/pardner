@@ -52,7 +52,6 @@ const row = (id: string, kind: "app" | "bot"): DeviceRow => ({
   position: 0,
   active: true,
   isThisMac: kind === "app",
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
 });

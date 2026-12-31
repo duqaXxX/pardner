@@ -46,7 +46,7 @@ test("C3: a prompt to another device, from a removed device, or of an ended epoc
   const [genesis, added] = r.bot.place.log as [LoggedEntry, LoggedEntry];
   const removal = {
     id: fill(77),
-    entry: { kind: "remove", device: r.app.id },
+    entry: { ...genesis.entry, kind: "remove", device: r.app.id },
   } as unknown as LoggedEntry;
   await r.feed({ ...r.bot.place, log: [genesis, added, removal], length: 3 }); // its sender removed at its place
   r.prompt({ text: "z" });

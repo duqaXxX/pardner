@@ -12,9 +12,8 @@ import {
 import { join } from "node:path";
 import { test } from "node:test";
 import { relayChat } from "../../../src/chat/relay/module.ts";
-import { loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
+import { loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { type Identity, identityOf, resetStore, Store } from "../../../src/chat/relay/store.ts";
-import { DEFAULT_INSTANCE } from "../../../src/core/instance.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
 import { ConfigError } from "../../../src/core/port.ts";
 import { setWriter } from "../../../src/log.ts";
@@ -23,16 +22,17 @@ import type { AppPersist } from "../../../src/protocol/app-link-types.ts";
 import { BotReader, type Decision } from "../../../src/protocol/bot-reader.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
 import { tempDirSync } from "../../support/temp.ts";
+import { pair } from "./pair.ts";
 
 const platform = createNodePlatform();
 const person = platform.random(32);
-const relayA = new Uint8Array(65).fill(7);
-const relayB = new Uint8Array(65).fill(8);
+const relayA = new Uint8Array(32).fill(7);
+const relayB = new Uint8Array(32).fill(8);
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
 /** A paired directory and the identity its store belongs to. */
 async function paired(relay = relayA, dir = tempDirSync("pardner-test-store-")) {
-  await pair(dir, person, relay, "alice");
+  await pair(dir, person, relay);
   const pairing = loadPairing(dir);
   return { dir, pairing, who: identityOf(platform, pairing.device, pairing.relay) };
 }
@@ -66,7 +66,6 @@ test("what is kept survives a restart: bytes, maps and sets come back as they we
     lists.append({ ...NOTHING, ids: new Uint8Array(32).fill(9), putBack: true });
     s.incarnation = new Uint8Array(16).fill(4);
     s.faults.add(channel);
-    s.clocks.set(channel, { epoch: new Uint8Array(32).fill(5), since: 1234 });
     s.outboxes.set(channel, [
       {
         name: new Uint8Array(16).fill(2),
@@ -83,7 +82,6 @@ test("what is kept survives a restart: bytes, maps and sets come back as they we
   assert.equal(again.kept.putBack, true);
   assert.equal(hex(again.incarnation as Uint8Array), "04".repeat(16));
   assert.ok(again.faults.has(channel));
-  assert.deepEqual(again.clocks.get(channel), { epoch: new Uint8Array(32).fill(5), since: 1234 });
   assert.deepEqual(again.outboxes.get(channel)?.[0]?.built?.signed, new Uint8Array([1, 2]));
 });
 
@@ -128,13 +126,11 @@ test("C15: a store that does not parse, or has the wrong shape, stops the start 
 });
 
 test("C15: the module's start refuses an unreadable store, and does not start on an empty one in its place", async () => {
-  const { dir, pairing } = await paired();
+  const { dir } = await paired();
   const path = join(dir, "store.json");
   writeFileSync(path, "garbage");
   const variables = {
     RELAY_ADDRESS: "127.0.0.1:4433",
-    RELAY_KEY: hex(pairing.relay),
-    RELAY_OWNER: hex(pairing.person),
   };
   await assert.rejects(
     relayChat().build({
@@ -176,21 +172,16 @@ test("C14: a new pairing resets the store and keeps only what was decided", asyn
   assert.equal(saved.ids.length, 0);
 });
 
-test("C14: a crash between the pairing files and the store finishes the reset at the next start, keeping decided", async () => {
+test("C14: a reset that failed beside a new pairing is finished at the next start, keeping decided", async () => {
   const { dir, who } = await paired(relayA);
   await Store.open(dir, who).change((s, lists) => {
     lists.decide(decisions({ "ref-1": "cut" }));
     s.faults.add(channel);
     s.outboxes.set(channel, [{ name: new Uint8Array(16), kind: 1, content: "old", files: [] }]);
   });
-  await assert.rejects(
-    pair(dir, person, relayB, "alice", {
-      stored: () => {
-        throw new Error("crash");
-      },
-    }),
-    /crash/,
-  );
+  mkdirSync(join(dir, "store.json.tmp")); // the reset's write fails
+  await pair(dir, person, relayB, { warn: () => {} });
+  rmSync(join(dir, "store.json.tmp"), { recursive: true });
   // The pairing files are the new ones; the store is still the old pairing's.
   const pairing = loadPairing(dir);
   assert.equal(hex(pairing.relay), hex(relayB));
@@ -211,7 +202,7 @@ test("a crash after the new keys and before the pairing file leaves the old stor
   const { dir, who } = await paired(relayA);
   await Store.open(dir, who).change((_, lists) => lists.decide(decisions({ "ref-1": "done" })));
   await assert.rejects(
-    pair(dir, person, relayB, "alice", {
+    pair(dir, person, relayB, {
       between: () => {
         throw new Error("crash");
       },
@@ -302,11 +293,11 @@ test("C9: a copy of an earlier pairing put back is reset, and keeps only what it
 test("a Node Buffer in what is kept comes back as bytes", async () => {
   const { dir, who } = await paired();
   await Store.open(dir, who).change((s) => {
-    s.kept.head = { n: 1, chain: new Uint8Array(32), sig: Buffer.alloc(64, 1) };
+    s.kept.head = { n: 1, chain: new Uint8Array(32), mark: Buffer.alloc(32, 1) };
   });
-  const sig = read(dir, who).kept.head?.sig;
-  assert.equal(Object.prototype.toString.call(sig), "[object Uint8Array]");
-  assert.equal(sig?.length, 64);
+  const mark = read(dir, who).kept.head?.mark;
+  assert.equal(Object.prototype.toString.call(mark), "[object Uint8Array]");
+  assert.equal(mark?.length, 32);
 });
 
 test("C15: a file that parses with an inner field of the wrong type stops the start", async () => {
@@ -338,7 +329,6 @@ test("C15: a file that parses with an inner field of the wrong type stops the st
         $map: [["c", [{ name: bytes, kind: 1, content: "x", files: [{ key: bytes }] }]]],
       },
     },
-    "a clock": { ...good, clocks: { $map: [["c", null]] } },
     "a fault": { ...good, faults: { $set: [1] } },
     hex: { ...good, relay: { $hex: "zz" } },
   };
@@ -397,18 +387,6 @@ test("an edit that throws, or that the check refuses, changes nothing and blocks
   assert.deepEqual([...read(dir, who).decided.keys()], [ref("a"), ref("b")]);
 });
 
-test("a clock that is not a finite time is refused when it is written", async () => {
-  const { dir, who } = await paired();
-  const store = Store.open(dir, who);
-  for (const since of [Number.NaN, Number.POSITIVE_INFINITY]) {
-    await assert.rejects(
-      store.change((s) => s.clocks.set(channel, { epoch: new Uint8Array(32), since })),
-      ConfigError,
-    );
-  }
-  Store.open(dir, who);
-});
-
 test("a failed write that nobody awaited ends no process", async () => {
   const { dir, who } = await paired();
   const store = Store.open(dir, who);
@@ -419,12 +397,11 @@ test("a failed write that nobody awaited ends no process", async () => {
   renameSync(moved, dir);
 });
 
-test("a pairing returns its string when the store's reset fails: the start finishes it", async () => {
+test("a pairing returns its keys when the store's reset fails: the start finishes it", async () => {
   const { dir } = await paired(relayA);
   rmSync(join(dir, "store.json"));
   mkdirSync(join(dir, "store.json")); // cannot be read: a failure that is not a parse
-  const string = await pair(dir, person, relayB, "alice");
-  assert.match(string, /^[0-9a-f]+$/);
+  assert.equal((await pair(dir, person, relayB)).device.kind, "bot");
   assert.equal(hex(loadPairing(dir).relay), hex(relayB));
 });
 
@@ -446,20 +423,13 @@ test("F2: a pairing whose store cannot be reset says so, and the start then name
   const path = join(dir, "store.json");
   rmSync(path);
   mkdirSync(path);
-  const lines = await relayChat()
-    .setup?.(DEFAULT_INSTANCE)
-    .finish?.(dir, {
-      RELAY_OWNER: hex(person),
-      RELAY_KEY: hex(relayB),
-    });
-  assert.equal(
-    lines?.at(-1),
+  const lines: string[] = [];
+  await pair(dir, person, relayB, { warn: (line) => lines.push(line) });
+  assert.deepEqual(lines, [
     `The store at ${path} could not be reset. Remove it, then start the bot.`,
-  );
+  ]);
   const variables = {
     RELAY_ADDRESS: "127.0.0.1:4433",
-    RELAY_KEY: hex(relayB),
-    RELAY_OWNER: hex(person),
   };
   const start = () =>
     relayChat().build({
@@ -479,8 +449,6 @@ test("a start refuses a stored put-back or fault, and an address that is not hos
   const { dir, who } = await paired(relayA);
   const variables = {
     RELAY_ADDRESS: "127.0.0.1:4433",
-    RELAY_KEY: hex(relayA),
-    RELAY_OWNER: hex(person),
   };
   const start = (over: Record<string, string> = {}) =>
     relayChat().build({
@@ -531,8 +499,6 @@ test("an uploads folder that cannot be made is logged, and the bot starts", asyn
     const provider = await relayChat().build({
       variables: {
         RELAY_ADDRESS: "127.0.0.1:4433",
-        RELAY_KEY: hex(relayA),
-        RELAY_OWNER: hex(person),
       },
       configDir: dir,
       scratchDir: join(dir, "plain", "uploads"), // under a file

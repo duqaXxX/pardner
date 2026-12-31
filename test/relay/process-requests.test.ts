@@ -10,16 +10,16 @@ import { appendFileSync, cpSync, readFileSync, renameSync, rmSync, writeFileSync
 import { connect as tcp } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
+import { checkDeviceEntry, type LoggedEntry } from "../../src/protocol/device-log.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
-import { relayKeyId } from "../../src/protocol/ids.ts";
-import { checkHead, type RelayHead } from "../../src/protocol/proofs.ts";
-import { failedClosed } from "../../src/relay/directory.ts";
+import type { RelayHead } from "../../src/protocol/proofs.ts";
+import { failedClosed, relayKeys } from "../../src/relay/directory.ts";
 import { dial, type Link } from "../support/scripted-device/link.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { spawnNode } from "./child.ts";
 import { DARWIN, init, MAIN, portOf, run, wait, watch } from "./process-support.ts";
 import { platform } from "./support.ts";
-import { addBody, fill, type Keyed, keyed, person } from "./world.ts";
+import { addBody, fill, genesisLog, type Keyed, keyed, person } from "./world.ts";
 
 type Alice = ReturnType<typeof person>;
 type Head = Extract<Frame, { type: "head" }>;
@@ -38,12 +38,12 @@ async function device(
   port: number,
   key: Uint8Array,
   alice: Alice,
-  opts: { secret?: Uint8Array; by?: Keyed; log?: { id: Uint8Array }[] } = {},
+  opts: { secret?: Uint8Array; by?: Keyed; log?: LoggedEntry[] } = {},
 ) {
   const c = await dial(platform, port, key);
   if (opts.secret) c.enrol(opts.secret, alice.genesis);
   assert.equal((await prove(c, alice, opts.by)).type, "served");
-  const log = opts.log ?? [{ id: alice.id }];
+  const log = opts.log ?? genesisLog(alice);
   return {
     c,
     log,
@@ -55,9 +55,13 @@ async function device(
     },
     /** Adds `other` to alice's log; the code. */
     async add(other: Keyed) {
-      const e = alice.entry(log as never, addBody(alice, other));
+      const e = alice.entry(log, addBody(alice, other));
       const code = await this.submit(1, e);
-      if (code === 0) log.push({ id: platform.sha256(e.signed) });
+      if (code === 0) {
+        const done = checkDeviceEntry(platform, log, e.signed, e.sig);
+        assert.ok(done.ok);
+        log.push(done.value);
+      }
       return code;
     },
     /** A `read` from `from` up to its head. */
@@ -71,8 +75,8 @@ async function device(
   };
 }
 
-const headOf = (key: Uint8Array, h: Head): RelayHead => ({
-  relay: relayKeyId(platform, key),
+const headOf = (relay: Uint8Array, h: Head): RelayHead => ({
+  relay,
   n: h.n,
   chain: h.chain,
 });
@@ -90,7 +94,8 @@ test(
       assert.equal(await d.add(keyed()), 0, "a submit is answered after its round");
       const first = await d.read();
       assert.equal(first.items.length, 2, "the genesis and the entry");
-      assert.ok(checkHead(platform, key, headOf(key, first.head), first.head.sig));
+      const own = relayKeys(readFileSync(join(dir, "key")));
+      assert.ok(own.marked(headOf(key, first.head), first.head.mark));
       d.c.close();
       await stop(relay);
       relay = serve(dir);
@@ -105,7 +110,7 @@ test(
 );
 
 test(
-  "a head given back: the relay a copy was put back under fails closed; a genuine head and a head under another key change nothing (9.2 #3)",
+  "a head given back: the relay a copy was put back under fails closed; a genuine head and a head with a made-up mark change nothing (9.2 #3)",
   DARWIN,
   async () => {
     const dir = join(tempDirSync("pardner-test-relay-"), "relay");
@@ -129,14 +134,14 @@ test(
     relay = serve(dir);
     try {
       const port = await portOf(relay);
-      const give = async (head: Head, sig: Uint8Array) => {
+      const give = async (head: Head, mark: Uint8Array) => {
         const d = await device(port, key, alice);
-        return d.c.uploadDone(headOf(key, head), sig);
+        return d.c.uploadDone(headOf(key, head), mark);
       };
-      assert.deepEqual(await give(genuine, genuine.sig), { type: "result", request: 1, code: 0 });
-      assert.deepEqual(await give(ahead, fill(9, 64)), { type: "result", request: 1, code: 1 });
+      assert.deepEqual(await give(genuine, genuine.mark), { type: "result", request: 1, code: 0 });
+      assert.deepEqual(await give(ahead, fill(9)), { type: "result", request: 1, code: 1 });
       assert.equal(failedClosed(dir), false, "neither changed anything");
-      assert.deepEqual(await give(ahead, ahead.sig), { type: "result", request: 1, code: 11 });
+      assert.deepEqual(await give(ahead, ahead.mark), { type: "result", request: 1, code: 11 });
       assert.equal(failedClosed(dir), true, "the mark is on disk");
       const refused = await dial(platform, port, key);
       assert.deepEqual(await prove(refused, alice), { type: "refused", reason: 6 });
@@ -226,7 +231,7 @@ test(
     relay = serve(dir);
     try {
       const d3 = await device(await portOf(relay), key, alice);
-      assert.deepEqual(await d3.c.uploadDone(headOf(key, further), further.sig), {
+      assert.deepEqual(await d3.c.uploadDone(headOf(key, further), further.mark), {
         type: "result",
         request: 1,
         code: 11,
@@ -273,7 +278,7 @@ test(
       // One address holds 4 connections with no proof, and a proof of upload keeps its slot (4.4).
       for (let i = 0; i < 4; i++) {
         const c = await dial(platform, port, key);
-        void c.proveUpload(bob, headOf(key, old), old.sig);
+        void c.proveUpload(bob, headOf(key, old), old.mark);
         uploads.push(new Promise<void>((resolve) => c.socket.once("close", () => resolve())));
       }
       const at = Date.now();

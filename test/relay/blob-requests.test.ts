@@ -437,9 +437,9 @@ test("6.5 a get stream the relay decides to fail closed in the middle of sends n
   await settle();
   assert.equal(chunks(reader).length, 1);
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length + 3, fill(4));
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  const { head, mark } = w.headOf(w.journal.placed.length + 3, fill(4));
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   await settle();
   await reader.flush();
   assert.equal(chunks(reader).length, 1, "nothing after the decision");
@@ -479,7 +479,7 @@ test("3.11 sweep: a round looks only at the blobs a build placed made unwanted, 
   mock.restoreAll();
 });
 
-test("6.3 a round that put nothing in the sequence reads for no follower and signs no head (C6)", async () => {
+test("6.3 a round that put nothing in the sequence reads for no follower and marks no head (C6)", async () => {
   const w = await world();
   const watcher = await w.connect().prove(w.alice.first, w.alice);
   watcher.frame({ type: "read", from: 0 });
@@ -507,9 +507,9 @@ test("6.5 a round that completes after the decision to fail closed removes no bl
   const release = hold(w);
   w.me.frame({ type: "submit", request: 72, kind: DEVICE, ...w.alice.remove(w.log(), bob) });
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length + 3, fill(4));
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  const { head, mark } = w.headOf(w.journal.placed.length + 3, fill(4));
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   await release();
   assert.equal(
     w.blobs.held(platform.sha256(data)),
@@ -533,9 +533,9 @@ test("3.11 expire: nothing goes while the relay decides to fail closed or once i
   w.s.seam.now = () => later;
   const release = hold(w);
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length + 3, fill(4));
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  const { head, mark } = w.headOf(w.journal.placed.length + 3, fill(4));
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   w.proofs.expire();
   assert.equal(
     w.blobs.held(platform.sha256(a)),

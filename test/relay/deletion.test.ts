@@ -341,7 +341,7 @@ test("X10 no new incarnation: after a deletion and its rewrite rule 11 finds not
   await w.sent(...[1, 2, 3, 4, 5, 6].map((n) => w.make.text(n)));
   const lock = track(openSync(w.dir, "r"));
   const reader = await w.connect().prove(w.alice.first, w.alice);
-  reader.blockAfter(5); // position, seals and three items, then the socket is full
+  reader.blockAfter(4); // position and three items, then the socket is full
   await read(reader);
   const before = items(reader).length;
   assert.ok(before > 0 && before < w.journal.placed.length - 3);
@@ -454,10 +454,10 @@ test("a relay that fails closed while the journal is copied renames nothing and 
   const copy = holdCopy(w);
   assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
   const open = readdirSync("/dev/fd").length;
-  const { head, sig } = w.headOf(w.journal.placed.length + 5, fill(9));
+  const { head, mark } = w.headOf(w.journal.placed.length + 5, fill(9));
   const uploader = w.connect();
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   await settle();
   await copy.release();
   assert.equal(statSync(file).ino, inode);

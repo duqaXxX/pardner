@@ -5,19 +5,16 @@
  * session's, and these tests are about that.
  */
 import assert from "node:assert/strict";
-import { existsSync, fstatSync, openSync, readFileSync, statSync } from "node:fs";
+import { existsSync, fstatSync, openSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { encodeFrame, type Frame } from "../../src/protocol/frames.ts";
-import { encodeHead, encodeProof, type RelayHead } from "../../src/protocol/proofs.ts";
+import { encodeProof, type RelayHead } from "../../src/protocol/proofs.ts";
 import { Apns } from "../../src/relay/apns.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
-import { relaySigner } from "../../src/relay/directory.ts";
 import { FIGURES, Limits } from "../../src/relay/limits.ts";
 import { Proofs } from "../../src/relay/proofs.ts";
-import { Seals } from "../../src/relay/seals.ts";
 import type { Peer } from "../../src/relay/server.ts";
-import { openAppending, platform, tick, track } from "./support.ts";
+import { platform, tick, track } from "./support.ts";
 import { fill, type Keyed, type Person, type rig } from "./world.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -35,16 +32,9 @@ export const results = (d: Device) =>
 export async function filesOf(r: Rig, given?: Blobs) {
   const blobs = given ?? new Blobs(platform, r.s.rounds, r.s.seam, join(r.dir, "blobs"));
   blobs.start(r.seq);
-  const seals = await Seals.open(
-    platform,
-    r.s.rounds,
-    r.seq,
-    openAppending(join(r.dir, "seals")),
-    r.relay,
-  );
   const lock = track(openSync(r.dir, "r"));
   const { seq, journal, dir } = r;
-  return { seq, journal, seals, blobs, rounds: r.s.rounds, dir, lock };
+  return { seq, journal, blobs, rounds: r.s.rounds, dir, lock };
 }
 
 /** A sender with no key to find unless a test stores one, and nowhere outside this machine to reach. */
@@ -65,11 +55,11 @@ export async function relayOver<R extends Rig>(
   push: Pick<Apns, "send"> = noPush(r),
 ) {
   const files = await filesOf(r, given);
-  const { seals, blobs } = files;
+  const { blobs } = files;
   const limits = new Limits(Date.now, { ...FIGURES, ...figures });
   const proofs = new Proofs({
     platform,
-    relayPublic: r.publicKey,
+    keys: r.keys,
     limits,
     log: r.s.log,
     version,
@@ -77,14 +67,13 @@ export async function relayOver<R extends Rig>(
     push,
     serving: { ...files, seam: r.s.seam, incarnation: fill(7, 16) },
   });
-  const signHead = relaySigner(createNodePlatform(), readFileSync(join(r.dir, "key.pem")));
   const headOf = (n: number, chain?: Uint8Array) => {
     const head: RelayHead = {
       relay: r.relay,
       n,
       chain: chain ?? (n === 0 ? fill(0) : (r.journal.placed.at(n - 1)?.chain as Uint8Array)),
     };
-    return { head, sig: signHead(encodeHead(head)) };
+    return { head, mark: r.keys.mark(head) };
   };
 
   let connections = 0;
@@ -113,11 +102,12 @@ export async function relayOver<R extends Rig>(
       nonce: fill(1, 32),
       binding: fill(2, 32),
       allow: () => {},
+      keepAlive: () => {},
       send: (frame) => {
         if (behind.broken)
           throw Object.assign(new Error("write"), { code: "EPIPE", syscall: "write" });
         // The server encodes what it writes: a frame past the limit throws there, and so here.
-        encodeFrame(frame, true);
+        encodeFrame(frame, frame.type !== "knock-is");
         sent.push(frame);
         order.push(`${label}:${frame.type}`);
         if (sent.length === behind.fillAt) behind.writable = false;
@@ -228,12 +218,12 @@ export async function relayOver<R extends Rig>(
         assert.equal(session.frame(frame), true);
         return device;
       },
-      /** `prove upload` of `by` with `head`, which the relay signed as `relaySig`. */
-      upload(by: Keyed, head: RelayHead, relaySig: Uint8Array) {
+      /** `prove upload` of `by` with `head`, which the relay marked as `mark`. */
+      upload(by: Keyed, head: RelayHead, mark: Uint8Array) {
         const p = proof({ kind: "upload" as const, device: by.device, head });
         const sig = platform.sign(by.sign, encodeProof(p));
         assert.ok(sig.ok);
-        const frame: Frame = { type: "prove-upload", proof: p, deviceSig: sig.value, relaySig };
+        const frame: Frame = { type: "prove-upload", proof: p, deviceSig: sig.value, mark };
         assert.equal(session.frame(frame), true);
         return device;
       },
@@ -241,7 +231,7 @@ export async function relayOver<R extends Rig>(
     };
     return device;
   };
-  return { ...r, limits, proofs, seals, blobs, headOf, connect, signHead, order };
+  return { ...r, limits, proofs, blobs, headOf, connect, order };
 }
 export type Relay = Awaited<ReturnType<typeof relayOver>>;
 export type Device = ReturnType<Relay["connect"]>;

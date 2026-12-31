@@ -17,23 +17,10 @@ final class SystemTests: XCTestCase {
             return url.host() != "no.example"
         }
 
-        /// The share sheet: open until the test closes it.
-        let shared = Recorder<String>()
-        @MainActor private var sheets: [CheckedContinuation<Void, Never>] = []
         /// What each scan ends in, in turn.
         @MainActor var scans: [Scan] = []
 
         nonisolated init() {}
-
-        @MainActor func share(_ text: String) async {
-            shared.append(text)
-            await withCheckedContinuation { sheets.append($0) }
-        }
-
-        @MainActor func close() {
-            for sheet in sheets { sheet.resume() }
-            sheets = []
-        }
 
         @MainActor func scanCode() async -> Scan {
             scans.removeFirst()
@@ -271,24 +258,11 @@ final class SystemTests: XCTestCase {
         }
     }
 
-    /// Lets the main queue run until `done` holds: the sheet and the scanner are the main actor's.
+    /// Lets the main queue run until `done` holds: the scanner is the main actor's.
     private func wait(_ done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
         let limit = Date().addingTimeInterval(20)
         while !done() && Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
         XCTAssertTrue(done(), file: file, line: line)
-    }
-
-    func testTheShareSheetIsGivenTheTextAndAnsweredOnceItClosed() throws {
-        let system = Fake()
-        let context = try context(system)
-        context.run("mainHost.system.share('ab \\u2603', () => answers.push('closed')); answers.push('first')")
-        wait { !system.shared.all.isEmpty }
-        XCTAssertEqual(system.shared.all, ["ab \u{2603}"])
-        context.shell.sync {} // nothing of the answer waits for its turn
-        XCTAssertEqual(context.strings("answers"), ["first"], "the sheet is still open")
-        MainActor.assumeIsolated { system.close() }
-        wait { context.int("answers.length") == 2 }
-        XCTAssertEqual(context.strings("answers"), ["first", "closed"])
     }
 
     func testEachOutcomeOfAScanReachesTheScript() throws {
@@ -306,11 +280,11 @@ final class SystemTests: XCTestCase {
         ])
     }
 
-    func testAShellWithNoSystemCannotScanAndSharesNothing() throws {
+    func testAShellWithNoSystemCannotScan() throws {
         let context = try Harness().context(.main)
-        context.run("var said = []; mainHost.system.scanCode((scan) => said.push(scan.is)); mainHost.system.share('x', () => said.push('closed'));")
-        wait { context.int("said.length") == 2 }
-        XCTAssertEqual(context.strings("said.slice().sort()"), ["closed", "unavailable"])
+        context.run("var said = []; mainHost.system.scanCode((scan) => said.push(scan.is));")
+        wait { context.int("said.length") == 1 }
+        XCTAssertEqual(context.strings("said"), ["unavailable"])
     }
 
     func testAnEndedContextIsNotAnswered() throws {

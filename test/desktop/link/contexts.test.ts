@@ -12,10 +12,13 @@ import { before, test } from "node:test";
 import { promisify } from "node:util";
 import { decode, encode } from "../../../app/codec.ts";
 import type { DevicesState, Phase } from "../../../app/host-interface.ts";
+import type { ToLink, ToMain } from "../../../app/link-wire.ts";
 import type { PushEntry } from "../../../app/push/entry.ts";
 import { buildContexts } from "../../../ios/build-contexts.ts";
-import { pairingString, SIGN } from "../../../src/protocol/index.ts";
-import { makeProof } from "../../protocol/proof.ts";
+import { enterByText } from "../../../src/chat/relay/enter.ts";
+import { createNodePlatform } from "../../../src/platform-node/platform.ts";
+import { encodeEntryText } from "../../../src/protocol/entry-text.ts";
+import { entryCodeText } from "../../../src/protocol/symbols.ts";
 import { macLink } from "../../support/mac-link.ts";
 import {
   ABSENT,
@@ -26,7 +29,7 @@ import {
 } from "../../support/phone-contexts.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
-import { device, until } from "./driver-rig.ts";
+import { until } from "./driver-rig.ts";
 
 let scripts: Scripts;
 before(async () => {
@@ -97,6 +100,35 @@ test("the link's script drops a text that is not the codec's", () => {
   link.end();
 });
 
+test("the phone's link knows it runs on an iPhone, which is never the first device", async (t) => {
+  const phone = new Phone(join(tempDirSync("pardner-test-phone-"), "data"), scripts);
+  const said: ToMain[] = [];
+  const link = new LinkContext(phone, (text, beside) =>
+    said.push(decode(text, [...beside]) as ToMain),
+  );
+  t.after(() => link.end());
+  const text = encodeEntryText(createNodePlatform(), {
+    address: "relay.example:8443",
+    relay: new Uint8Array(32).fill(4),
+    person: undefined,
+    secret: new Uint8Array(32).fill(8),
+  });
+  const messages: ToLink[] = [
+    { is: "init", data: phone.data, set: "dev", pushFolder: phone.pushFolder },
+    {
+      is: "call",
+      id: 1,
+      channel: "pairing:enter",
+      window: 1,
+      argument: { text, pasted: false, name: "Sam" },
+    },
+  ];
+  for (const message of messages) link.deliver(encode(message));
+  const answered = () => said.find((message) => message.is === "result");
+  await wait(() => answered() !== undefined, "the call was not answered");
+  assert.deepEqual(answered()?.value, { refused: "first-device" });
+});
+
 test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone's host", {
   timeout: 300_000,
 }, async (t) => {
@@ -126,25 +158,17 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
   try {
     await t.test("it pairs with a Mac as its second device", async () => {
       const target = await relay.open();
-      const values = await mac.setUp(`localhost:${target.port}`, target);
+      await mac.setUp(`localhost:${target.port}`, target);
 
       await wait(() => phone.fromLink.some((m) => m.is === "ready"), "the link is not ready");
-      const join_ = own({
-        address: values.relayAddress,
-        relayKey: values.relayKey,
-        person: values.person,
-        name: "Phone",
-      });
-      assert.deepEqual(plain(await main.link.join(sender, join_)), {});
-      await wait(() => {
+      const scanned = own({ text: await mac.openEntry(), pasted: false });
+      assert.deepEqual(plain(await main.link.enterText(sender, scanned)), {});
+      const code = () => {
         const now = phase();
-        return now?.is === "joining" && now.waiting;
-      }, "the phone is not told to wait");
-      const now = phase();
-      assert.ok(now?.is === "joining");
-      const shown = await mac.inspect(now.pairingString);
-      assert.equal(shown.shortForm, now.shortForm);
-      await mac.add(shown.token);
+        return now?.is === "entering" ? now.code : undefined;
+      };
+      await wait(() => code() !== undefined, "the phone shows no code");
+      assert.equal(await mac.add(code() as string), "Phone");
       await shows("paired");
       await wait(() => devices().length === 2, "the phone does not list both devices");
     });
@@ -191,14 +215,19 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
     );
 
     await t.test("it sets and removes a bot's picture", async () => {
-      const values = await mac.table["devices:handoff"](null, 1);
-      assert.ok(values);
-      const helper = device();
-      const made = { kind: "bot" as const, signing: helper.signing, receiving: helper.receiving };
-      const proof = makeProof(helper.platform, SIGN, Buffer.from(values.person, "hex"), made);
-      const text = pairingString(helper.platform, made, proof, "Helper");
-      assert.ok(text.ok);
-      await mac.add((await mac.inspect(text.value)).token);
+      const entry = enterByText({
+        directory: tempDirSync("pardner-test-phone-bot-"),
+        text: await mac.openEntry(),
+        name: "Helper",
+        changed: () => {},
+      });
+      assert.ok("done" in entry, JSON.stringify(entry));
+      t.after(() => entry.stop());
+      await wait(() => entry.view().code !== undefined, "the bot has no code");
+      await mac.add(entryCodeText(entry.view().code as Uint8Array<ArrayBuffer>));
+      await wait(() => entry.view().asking, "the bot was not told added");
+      entry.yes();
+      await entry.done;
       const row = () => devices().find((one) => one.kind === "bot");
       await wait(() => row()?.active === true, "the phone does not list the bot");
       bot = row()?.id as string;
@@ -220,7 +249,11 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
         await main.link.pushRegister(sender, own({ registration }));
         const marked = () => JSON.parse(readFileSync(join(phone.data, "push.json"), "utf8")).device;
         const folder = join(phone.pushFolder, marked());
-        assert.deepEqual(readdirSync(folder).sort(), ["entry.json", "push.receive"]);
+        assert.deepEqual(readdirSync(folder).sort(), [
+          "entry.json",
+          "note-keys",
+          "push.p256-receive",
+        ]);
         // A rest brings the names up to date: here the name the owner gave the bot on this phone.
         assert.equal(await main.link.setBotNote(sender, own({ bot, name: "Helper" })), "saved");
         const atRest = rested();

@@ -1,8 +1,9 @@
 /**
- * The six cases of crash images design 4.1 and the `init` workload (4.3): a script each, and the record
+ * The five cases of crash images design 4.1 and the `init` workload (4.3): a script each, and the record
  * check that says the state it needs was reached. A check that is not met is a failure of the workload,
  * never a pass. A met check names the state by a predicate over an image's applied and dropped operations.
  */
+import { textOf } from "../../relay/process-support.ts";
 import type { Image } from "./images.ts";
 import { digest, emptyBase, type Rec, replay } from "./replay.ts";
 import type { Recording } from "./segments.ts";
@@ -57,7 +58,6 @@ export type Case = { name: string; script: string; check: (rec: Recording) => Wi
 const applied = (i: Image, rec: number) => i.applied.includes(`write@${rec}`);
 
 const J = "relay/journal";
-const S = "relay/seals";
 
 export const CASES: Case[] = [
   {
@@ -66,12 +66,12 @@ export const CASES: Case[] = [
     check: (rec) => {
       const recs = rec.records();
       const made = recs.findIndex(
-        (r) => r.op === "print" && r.text.startsWith("the relay is made"),
+        (r) => r.op === "print" && r.text.startsWith("The relay is made"),
       );
-      const key = recs.findIndex((r) => r.op === "print" && r.text.includes("relay public key"));
+      const key = recs.findIndex((r) => r.op === "print" && textOf(r.text) !== undefined);
       return made > key && key >= 0
         ? { state: (i) => i.cut <= made + 1 }
-        : "init printed no key before the relay is made";
+        : "init printed no text before the relay is made";
     },
   },
   {
@@ -97,16 +97,7 @@ export const CASES: Case[] = [
               lists: [
                 [message("m1", "r1", { conn: "c2" })],
                 [message("m2", "r2", { conn: "c3" })],
-                [
-                  { ...message("m3", "r3", { conn: "c4" }), pipe: true },
-                  {
-                    op: "give-seal",
-                    conn: "c4",
-                    epoch: "e1",
-                    recipient: "app2",
-                    expect: "result 0",
-                  },
-                ],
+                [message("m3", "r3", { conn: "c4" })],
               ],
             },
           ],
@@ -118,11 +109,9 @@ export const CASES: Case[] = [
       const recs = rec.records();
       const all = syncsOf(recs);
       const jw = writes(recs, J);
-      const sw = writes(recs, S);
       for (const held of all.filter((s) => s.path === J && s.done !== undefined)) {
         const under = between(jw, held.start, held.done ?? 0);
-        const seal = between(sw, held.start, held.done ?? 0);
-        if (under.length < 3 || seal.length < 1) continue;
+        if (under.length < 3) continue;
         const later = all.find(
           (s) =>
             s.path === J &&
@@ -130,11 +119,8 @@ export const CASES: Case[] = [
             s.start > (held.done ?? 0) &&
             s.done !== undefined,
         );
-        const sealed = all.find(
-          (s) => s.path === S && s.start > Math.max(...seal) && s.done !== undefined,
-        );
         // Some of the held round's writes reached the disk and some did not, once all of them were written.
-        if (later?.done !== undefined && sealed)
+        if (later?.done !== undefined)
           return {
             state: (i) =>
               i.cut > Math.max(...under) &&
@@ -142,47 +128,7 @@ export const CASES: Case[] = [
               under.some((w) => !applied(i, w)),
           };
       }
-      return "no round held three journal writes and a seals write after its sync start, then a later round covered them";
-    },
-  },
-  {
-    name: "(b) a cut between two files of one round",
-    script: j(
-      enrol,
-      submit("create", "ch"),
-      submit("epoch", "e1"),
-      proves("c2"),
-      hold(["blob"]),
-      {
-        op: "together",
-        lists: [
-          [{ op: "put-blob", conn: "c2", as: "b1", expect: "result 0" }],
-          [
-            awaitHold("blob"),
-            { ...submit("add", "a2", { device: "app2" }), pipe: true },
-            { op: "give-seal", epoch: "e1", recipient: "app2", expect: "result 0", pipe: true },
-          ],
-        ],
-      },
-      proves("c3", "app2"),
-      read(["g", "ch", "e1", "a2"], { conn: "c3" }),
-    ),
-    check: (rec) => {
-      const recs = rec.records();
-      const [seal] = writes(recs, S);
-      if (seal === undefined) return "no seal was written";
-      const add = writes(recs, J).findLast((w) => w < seal) ?? -1;
-      const round = syncsOf(recs).find(
-        (s) => s.path === S && s.start > seal && s.done !== undefined,
-      );
-      const covered = syncsOf(recs).some(
-        (s) =>
-          s.path === J && s.start > add && s.done !== undefined && s.done < (round?.start ?? 0),
-      );
-      if (add < 0 || !round || covered)
-        return "the add and the seal were not both written before one round's sync of seals";
-      // The seal reached the disk and the add before it did not.
-      return { state: (i) => applied(i, seal) && i.dropped.includes(`write@${add}`) };
+      return "no round held three journal writes after its sync start, then a later round covered them";
     },
   },
   {
@@ -212,7 +158,7 @@ export const CASES: Case[] = [
     },
   },
   {
-    name: "(d) a head signed before the cut",
+    name: "(d) a head marked before the cut",
     script: j(
       enrol,
       read(["g"], { head: "h1" }),
@@ -232,7 +178,7 @@ export const CASES: Case[] = [
       const later = (L: number) => writes(recs, J).some((w) => w >= L);
       if (reads.length < 4 || !reads.every((a) => later(a.L)))
         return "a read was not followed by a journal write";
-      // Each content a read was answered on: the head it signed is about that prefix.
+      // Each content a read was answered on: the head it marked is about that prefix.
       const heads = new Set(reads.map((a) => digest(replay(recs.slice(0, a.L), emptyBase()))));
       return { state: (i) => heads.has(i.hash) };
     },
@@ -246,7 +192,7 @@ export const CASES: Case[] = [
       submit("epoch", "e2"),
       proves("c2"),
       proves("c3", "app2"),
-      hold(["blob", "seals"]),
+      hold(["blob"]),
       {
         op: "together",
         lists: [
@@ -256,15 +202,8 @@ export const CASES: Case[] = [
           ],
           [
             awaitHold("blob"),
-            {
-              op: "give-seal",
-              conn: "c3",
-              epoch: "e2",
-              recipient: "app1",
-              expect: "result 0",
-              pipe: true,
-            },
             { ...message("m2", "r2", { conn: "c3" }), pipe: true },
+            { op: "put-blob", conn: "c3", as: "b2", expect: "result 0", pipe: true },
           ],
         ],
       },
@@ -274,17 +213,19 @@ export const CASES: Case[] = [
       const recs = rec.records();
       const all = syncsOf(recs);
       const rename = recs.findIndex((r) => r.op === "rename" && r.from.includes("/blobs/tmp-"));
-      // The round's seals sync is in progress at the rename, and the journal sync that follows it is the same round's.
-      const seals = all.find((s) => s.path === S && s.start < rename && (s.done ?? 0) > rename);
+      // The sync of the other blob's data, which its round makes first, is in progress at the rename, and the journal sync that follows it is the same round's.
+      const data = all.find(
+        (s) => s.path.startsWith("relay/blobs/tmp-") && s.start < rename && (s.done ?? 0) > rename,
+      );
       const done = all.find(
-        (s) => s.path === J && seals !== undefined && s.start > seals.start && s.done !== undefined,
+        (s) => s.path === J && data !== undefined && s.start > data.start && s.done !== undefined,
       );
-      const made = recs.findLastIndex(
-        (r, i) => i < rename && r.op === "create" && r.path.includes("/blobs/tmp-"),
-      );
+      // The renamed blob's own temporary file: a second put may have made one after it.
+      const from = (recs[rename] as { from?: string } | undefined)?.from;
+      const made = recs.findIndex((r) => r.op === "create" && r.path === from);
       const m = writes(recs, J).find((w) => w > rename);
-      if (rename < 0 || made < 0 || !seals || done?.done === undefined || m === undefined)
-        return "tmp-P was not renamed during a sync of seals, followed by that round's journal sync and a journal write";
+      if (rename < 0 || made < 0 || !data || done?.done === undefined || m === undefined)
+        return "tmp-P was not renamed during a sync of another blob's data, followed by that round's journal sync and a journal write";
       // The directory sync of blobs that follows makes the rename durable: a relay that writes M's write only after it leaves no image with M's write and no rename.
       const names = all.find((s) => s.path === "relay/blobs" && s.start > rename);
       if (names?.done === undefined) return "the rename of tmp-P was never made durable";

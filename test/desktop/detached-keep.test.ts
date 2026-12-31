@@ -19,7 +19,7 @@ import type { Bytes } from "../../src/protocol/platform.ts";
 import { rig } from "../protocol/app-link-rig.ts";
 import { addChannel, scene } from "../protocol/reading-world.ts";
 import { platform } from "../relay/support.ts";
-import { fill, signedBy } from "../relay/world.ts";
+import { fill, sentBy } from "../relay/world.ts";
 
 const FROM: Sender = { id: 1, kind: "main", binding: null };
 
@@ -54,7 +54,7 @@ function world(replies = 250) {
       name,
       ...over,
     };
-    s.wire.put(4, signedBy(from, sealMessage(platform, epoch.key, header, { files: [], content })));
+    s.wire.put(4, sentBy(from, sealMessage(platform, epoch.key, header, { files: [], content })));
     return { device: from.id, name };
   };
   // A thread set `Done`, a prompt, its answer and `more` replies: what a drop takes unless told to keep it, a text between people being

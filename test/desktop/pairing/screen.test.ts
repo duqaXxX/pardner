@@ -8,13 +8,16 @@ import type { Phase } from "../../../app/host-interface.ts";
 import { buttons, field, lines, RELAY, rig, words } from "./rig.ts";
 
 const SHEET: Phase = { is: "sheet", context: "Person: 00" };
-const JOINING: Phase = {
-  is: "joining",
-  pairingString: "0a".repeat(200),
-  shortForm: "0000-1111-2222-3333",
-  waiting: false,
-  name: "Studio Mac",
+const ENTERING: Extract<Phase, { is: "entering" }> = {
+  is: "entering",
+  address: "mac-mini.local:4433",
+  name: "MacBook",
+  asking: false,
+  reading: false,
+  closed: false,
+  unanswered: false,
 };
+const CODE = "7K2M-QX4T-9RWDE";
 const fault = (kind: Extract<Phase, { is: "fault" }>["kind"], advice = "The advice."): Phase => ({
   is: "fault",
   kind,
@@ -25,8 +28,8 @@ const RECOVER = "Recover with your recovery key";
 test("each phase draws its screen with the actions the link allows", () => {
   const table: [Phase, string, string, string[]][] = [
     [{ is: "starting" }, "starting", "Pardner", []],
-    [{ is: "unpaired" }, "first", "Pardner needs a relay of your own", []],
-    [{ is: "unpaired", note: "stale-sheet" }, "first", "Pardner needs a relay of your own", []],
+    [{ is: "unpaired" }, "first", "Welcome to Pardner", ["Continue", RECOVER]],
+    [{ is: "unpaired", note: "stale-sheet" }, "first", "Welcome to Pardner", ["Continue", RECOVER]],
     [{ is: "setting-up" }, "setting-up", "Setting up", ["Cancel"]],
     [SHEET, "setting-up", "Setting up", ["Cancel"]],
     [{ is: "sheet", context: "x", recovering: true }, "recovery-starting", "Recovery", []],
@@ -40,10 +43,9 @@ test("each phase draws its screen with the actions the link allows", () => {
     [
       { is: "enrolling", asksSecret: true },
       "enrolling",
-      "The relay did not take the enrolment secret",
-      ["Send the secret", "Cancel"],
+      "Paste your relay's text again",
+      ["Continue", "Cancel"],
     ],
-    [JOINING, "joining", "Add this Mac from your other device", ["Copy", "Cancel"]],
     [
       { is: "removed" },
       "removed",
@@ -76,35 +78,30 @@ test("each phase draws its screen with the actions the link allows", () => {
       "This Mac needs a new pairing",
       ["Pair again"],
     ],
-    [fault("join-mismatch"), "needs-new-pairing", "This Mac needs a new pairing", ["Pair again"]],
-    [fault("join-unmade"), "join-unmade", "This Mac cannot join yet", ["Pair again", "Retry"]],
     [fault("failed"), "failed", "Something went wrong", ["Retry"]],
   ];
-  const first = ["This is my first device", "I already use Pardner on another device", RECOVER];
   for (const [phase, is, title, acts] of table) {
     const screen = rig(phase).screen();
     assert.deepEqual([screen.is, screen.title], [is, title], phase.is);
-    assert.deepEqual(words(screen), is === "first" ? first : acts, `${phase.is} ${is}`);
+    assert.deepEqual(words(screen), acts, `${phase.is} ${is}`);
   }
 });
 
-test("the mark and the name head every screen but the forms", () => {
+test("the mark and the name head every screen but the forms", async () => {
   const model = rig();
   assert.equal(model.screen().mark, true);
-  model.model.openFirst();
-  assert.deepEqual([model.screen().is, model.screen().mark], ["first-device", false]);
-  model.model.back();
-  model.model.openJoin();
-  assert.deepEqual([model.screen().is, model.screen().mark], ["join", false]);
-  for (const phase of [SHEET, JOINING, { is: "removed" }, fault("failed")] as Phase[])
+  model.model.enter();
+  await model.answer("enterText", { asksName: true });
+  assert.deepEqual([model.screen().is, model.screen().mark], ["name", false]);
+  for (const phase of [SHEET, ENTERING, { is: "removed" }, fault("failed")] as Phase[])
     assert.equal(rig(phase).screen().mark, true, phase.is);
 });
 
-test("the first screen says what each way in does, and why a stopped attempt left nothing", () => {
+test("the first screen is one field for the text, and says why a stopped attempt left nothing", () => {
+  const intro =
+    "Paste the text from Add a device on your other device, or the one your new relay printed.";
   const said = (note?: "stale-sheet" | "stale-recovery-key") =>
     lines(rig({ is: "unpaired", ...(note && { note }) }).screen());
-  const intro =
-    "The relay is a small server you run yourself. It carries your messages, encrypted, between your devices and your bots.";
   assert.deepEqual(said(), [intro]);
   assert.deepEqual(said("stale-sheet"), [
     intro,
@@ -114,178 +111,117 @@ test("the first screen says what each way in does, and why a stopped attempt lef
     intro,
     "The new recovery key from the recovery that stopped opens nothing. Start again and type the recovery key you used.",
   ]);
-  const under = rig()
-    .screen()
-    .blocks.flatMap((block) => (block.is === "buttons" ? [[block.line, block.buttons[0]]] : []));
-  assert.deepEqual(under, [
-    [
-      "For a relay just made with pardner relay init. This Mac becomes your first device and makes your recovery key. You need the relay's address, key and enrolment secret.",
-      { act: "open-first", text: "This is my first device", prominent: true },
-    ],
-    [
-      "Your other device approves this Mac. You need the three values its Devices screen shows under Add a device.",
-      { act: "open-join", text: "I already use Pardner on another device" },
-    ],
-    [
-      "For when every device of yours is lost. You need your recovery key: its public part and the secret you wrote down.",
-      { act: "open-recover", text: RECOVER },
-    ],
-  ]);
-});
-
-test("the first device's form: its fields, hints and buttons, with the secret masked", () => {
-  const model = rig();
-  model.model.openFirst();
-  const screen = model.screen();
-  assert.equal(screen.title, "Your first device");
-  const shown = ["address", "relayKey", "secret", "name"].map((name) => {
-    const { title, label, hint, placeholder, secret, mono, error } = field(screen, name);
-    return { title, label, hint, placeholder, secret, mono, error };
-  });
-  const none = { secret: undefined, mono: undefined, error: undefined };
-  assert.deepEqual(shown, [
-    {
-      ...none,
-      title: "Relay address",
-      label: "Relay address",
-      hint: "The address pardner relay serve listens on, as host:port.",
-      placeholder: "relay.example.net:7443",
-    },
-    {
-      ...none,
-      title: "Relay public key",
-      label: "Relay public key",
-      hint: "pardner relay init prints it: 130 hexadecimal characters.",
-      placeholder: "04…",
-      mono: true,
-    },
-    {
-      ...none,
-      title: "Enrolment secret",
-      label: "Enrolment secret",
-      hint: "pardner relay init prints it too: 64 hexadecimal characters. It is used once and never stored.",
-      placeholder: undefined,
-      secret: true,
-    },
-    {
-      ...none,
-      title: "Your name",
-      label: "Your name",
-      hint: "Your name, the same on all your devices.",
-      placeholder: "Your name",
-    },
-  ]);
-  assert.deepEqual(buttons(screen), [
-    { act: "back", text: "Back", label: "Back to the first screen" },
-    {
-      act: "set-up",
-      text: "Set up",
-      label: "Set up with this relay",
-      prominent: true,
-      submit: true,
-    },
-  ]);
-});
-
-test("the join form: its fields, hints and buttons", () => {
-  const model = rig();
-  model.model.openJoin();
-  const screen = model.screen();
-  assert.equal(screen.title, "Add this Mac to your devices");
-  const shown = ["joinAddress", "joinKey", "person", "joinName"].map((name) => {
-    const { title, label, hint, placeholder, secret, mono } = field(screen, name);
-    return [title, label, hint, placeholder, secret, mono];
-  });
-  assert.deepEqual(shown, [
-    [
-      "Relay address",
-      "Relay address",
-      "The first value your other device shows under Add a device, as host:port.",
-      "relay.example.net:7443",
-      undefined,
-      undefined,
-    ],
-    [
-      "Relay public key",
-      "Relay public key",
-      "The second value: 130 hexadecimal characters.",
-      "04…",
-      undefined,
-      true,
-    ],
-    [
-      "Person id",
-      "Person id",
-      "The third value: 64 hexadecimal characters.",
-      undefined,
-      undefined,
-      true,
-    ],
-    [
-      "This Mac's name",
-      "This Mac's name",
-      "Your other device shows it when you add this Mac. Change it if you like.",
-      "Name of this Mac",
-      undefined,
-      undefined,
-    ],
-  ]);
-  assert.deepEqual(buttons(screen), [
-    { act: "back", text: "Back", label: "Back to the first screen" },
-    { act: "join", text: "Join", label: "Join with these values", prominent: true, submit: true },
-  ]);
-});
-
-test("a join's setup is told apart from a first device's, which has a recovery sheet", () => {
-  const first = rig();
-  first.model.openFirst();
-  first.to({ is: "setting-up" });
-  assert.equal(first.screen().title, "Setting up");
-  assert.deepEqual(lines(first.screen()), [
-    "Making this Mac's keys and your recovery key. The recovery sheet opens when they are ready.",
-  ]);
-  assert.equal(buttons(first.screen())[0]?.label, "Cancel the setup");
-  const join = rig();
-  join.model.openJoin();
-  join.to({ is: "setting-up" });
-  assert.equal(join.screen().title, "Joining");
-  assert.deepEqual(lines(join.screen()), ["Making this Mac's keys…"]);
-  assert.equal(buttons(join.screen())[0]?.label, "Cancel joining");
-  // A form is not the setup.
-  assert.equal(rig({ is: "setting-up" }).screen().title, "Setting up");
-});
-
-test("the joining screen shows the string, the name and the short form, and whether it waits", () => {
-  const screen = rig(JOINING).screen();
+  const screen = rig().screen();
+  const { title, label, placeholder, error } = field(screen, "entry");
   assert.deepEqual(
-    screen.blocks.map((block) => block.is),
-    ["text", "string", "buttons", "device", "text", "buttons"],
+    { title, label, placeholder, error },
+    { title: undefined, label: "Paste the text", placeholder: "Paste the text", error: undefined },
   );
-  assert.deepEqual(screen.blocks[1], {
-    is: "string",
-    text: "0a".repeat(200),
-    label: "Pairing string",
+  assert.deepEqual(buttons(screen)[0], {
+    act: "enter",
+    text: "Continue",
+    prominent: true,
+    submit: true,
   });
-  assert.deepEqual(screen.blocks[3], {
-    is: "device",
-    name: "Studio Mac",
-    shortForm: "0000-1111-2222-3333",
-    check: "Check that your other device shows this name and this short form.",
-  });
-  assert.deepEqual(lines(screen), [
-    "On your other device, open Devices, choose Add a device and paste this pairing string.",
-    "Connecting to your relay…",
+});
+
+test("an iPhone's first screen scans where it can, offers no recovery, and names itself", async () => {
+  const model = rig({ is: "unpaired" }, {}, "iPhone");
+  assert.deepEqual(words(model.screen()), ["Continue"]);
+  await model.answer("appInfo", { userName: "", scans: true });
+  assert.deepEqual(words(model.screen()), ["Scan QR code", "Continue"]);
+  assert.deepEqual(lines(model.screen()), [
+    "Scan the QR code of Add a device on your other device, or paste its text.",
   ]);
-  assert.deepEqual(
-    buttons(screen).map((button) => button.label),
-    ["Copy the pairing string", "Cancel joining"],
-  );
-  const waiting = rig({ ...JOINING, waiting: true, name: "" } as Phase).screen();
-  assert.equal(lines(waiting)[1], "Waiting for your other device to add this one");
+  model.model.edit("entry", "x");
+  model.model.enter();
+  await model.answer("enterText", { refused: "first-device" });
   assert.equal(
-    waiting.blocks.find((block) => block.is === "device")?.check,
-    "Check that your other device shows this short form before it adds this Mac.",
+    field(model.screen(), "entry").error,
+    "This is the text of a new relay. Start on a Mac and paste it there.",
   );
+});
+
+// MARK: entering
+
+const entering = (change: Partial<typeof ENTERING> = {}) =>
+  rig({ ...ENTERING, ...change }).screen();
+const said = (screen: ReturnType<typeof entering>) => [screen.title, lines(screen), words(screen)];
+
+test("the new device's screens: the code, the question, the closed text and the silent relay", () => {
+  const code = entering({ code: CODE });
+  assert.deepEqual(said(code), [
+    "Type this code on your other device",
+    [CODE, "Your other device asks for it to add this Mac."],
+    ["Cancel"],
+  ]);
+  assert.equal(code.blocks.find((b) => b.is === "text")?.tone, "code");
+  assert.deepEqual(said(entering({ code: CODE, closed: true })), [
+    "Type this code on your other device",
+    [
+      CODE,
+      "Your other device asks for it to add this Mac.",
+      "If your other device no longer asks for this code, start again.",
+    ],
+    ["Cancel", "Start again"],
+  ]);
+  const question = entering({ code: CODE, asking: true, closed: true });
+  assert.deepEqual(said(question), [
+    "Does your other device say “MacBook” is added?",
+    ["Look at it before you answer. If it says nothing, someone may have changed the text."],
+    ["No", "Yes"],
+  ]);
+  assert.equal(
+    buttons(question).find((b) => b.submit),
+    undefined,
+    "Return answers nothing",
+  );
+  assert.deepEqual(said(entering({ closed: true })), [
+    "This text is closed or was already used",
+    ["Make a new one on your other device."],
+    ["Start again"],
+  ]);
+  assert.deepEqual(said(entering({ unanswered: true })), [
+    "Your relay does not answer",
+    [
+      "Pardner is trying mac-mini.local:4433. Check that the relay is running and that this Mac can reach it.",
+    ],
+    ["Cancel"],
+  ]);
+  assert.deepEqual(said(entering()), ["Joining", ["Connecting to your relay…"], ["Cancel"]]);
+  assert.equal(
+    entering({ code: CODE, unanswered: true }).title,
+    "Type this code on your other device",
+  );
+});
+
+test("`reading` comes before `closed` and the question, which is asked again when it ends", () => {
+  const model = rig({ ...ENTERING, code: CODE, asking: true, closed: true, reading: true });
+  assert.deepEqual(said(model.screen()), ["Joining", ["Reading your devices…"], ["Cancel"]]);
+  model.to({ ...ENTERING, code: CODE, asking: true, reading: true, unanswered: true });
+  assert.equal(model.screen().title, "Your relay does not answer");
+  model.to({ ...ENTERING, code: CODE, asking: true });
+  assert.equal(model.screen().title, "Does your other device say “MacBook” is added?");
+});
+
+test("a read of the list that did not hold this device is said, with what reads it again", () => {
+  const line = (device: string, next = "Pardner is still trying.") =>
+    `Your relay's list of devices cannot be read, or does not hold this ${device}. ${next}`;
+  const told = (over: object, device?: "iPhone") =>
+    said(rig({ ...ENTERING, ...over }, {}, device).screen()).flat();
+  const again = line("Mac", "Answer Yes to read it again.");
+  assert.ok(told({ asking: true, unlisted: true }).includes(again), "Yes alone reads again");
+  for (const over of [{ code: CODE }, {}]) {
+    assert.ok(told({ ...over, unlisted: true }).includes(line("Mac")), JSON.stringify(over));
+    assert.ok(!told(over).includes(line("Mac")));
+  }
+  assert.ok(
+    !told({ closed: true, unlisted: true }).includes(line("Mac")),
+    "it says to start again",
+  );
+  const reading = rig({ ...ENTERING, asking: true, reading: true, unlisted: true }).screen();
+  assert.deepEqual(said(reading), ["Joining", ["Reading your devices…"], ["Cancel"]]);
+  assert.ok(told({ code: CODE, unlisted: true }, "iPhone").includes(line("iPhone")));
 });
 
 test("a dead end says the page's words or the link's advice", () => {
@@ -304,6 +240,12 @@ test("a dead end says the page's words or the link's advice", () => {
     assert.deepEqual(lines(rig(phase).screen()), [(phase as { advice: string }).advice]);
 });
 
+test("a fault that Retry alone would not end offers Pair again beside it", () => {
+  assert.deepEqual(words(rig(fault("failed", "x")).screen()), ["Retry"]);
+  const stuck = { ...fault("failed", "x"), pairAgain: true } as Phase;
+  assert.deepEqual(words(rig(stuck).screen()), ["Retry", "Pair again"]);
+});
+
 const unreached = { reachable: false, light: "unreached", relay: RELAY } as const;
 const WAIT =
   "Connecting to your relay. This Mac sends your first entry on every connection until the relay places it.";
@@ -311,10 +253,10 @@ const waiting: Phase = { is: "enrolling", asksSecret: false };
 
 test("the wait names the address while no dial reached the relay", () => {
   assert.deepEqual(lines(rig(waiting, unreached).screen()), [
-    "Nothing answers at relay.example:8443. Check the address and that the relay is running, then Cancel to type it again.",
+    "Nothing answers at relay.example:8443. Check the address and that the relay is running, then Cancel to paste the text again.",
   ]);
   assert.deepEqual(lines(rig(waiting, { ...unreached, light: "other-key" }).screen()), [
-    "The relay at relay.example:8443 answered with another key. Check the relay key, then Cancel to type it again.",
+    "The relay at relay.example:8443 answered with another key. Cancel to paste the text your relay printed again.",
   ]);
   // The link writes an IPv6 host in brackets, as the form takes it.
   const six = { ...unreached, relay: { ...RELAY, address: "[::1]:8443" } };
@@ -329,29 +271,6 @@ test("the wait has its usual words once a dial reached the relay, or with no rel
   assert.deepEqual(lines(rig(waiting, { reachable: false, light: "unreached" }).screen()), [WAIT]);
   // A refusal owns the screen.
   assert.deepEqual(lines(rig({ is: "enrolling", asksSecret: true }, unreached).screen()), [
-    "Either the secret was mistyped or the relay already has an owner. Type the enrolment secret again; your keys and recovery key stay as they are.",
+    "The relay did not take your first entry. Paste the text pardner relay init printed; your keys and recovery key stay as they are. A relay that already has its first person takes no other.",
   ]);
-});
-
-test("a refused secret is typed again in a masked field", () => {
-  const screen = rig({ is: "enrolling", asksSecret: true }).screen();
-  const { title, label, placeholder, secret, error, hint } = field(screen, "retyped");
-  assert.deepEqual(
-    { title, label, placeholder, secret, error, hint },
-    {
-      title: undefined,
-      label: "Enrolment secret",
-      placeholder: "Enrolment secret, 64 hexadecimal characters",
-      secret: true,
-      error: undefined,
-      hint: undefined,
-    },
-  );
-  assert.deepEqual(buttons(screen)[0], {
-    act: "retype",
-    text: "Send the secret",
-    label: "Send the enrolment secret again",
-    prominent: true,
-    submit: true,
-  });
 });

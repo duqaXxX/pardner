@@ -1,5 +1,4 @@
 /** What the device was told before the cut, held against the sequence a start serves (crash images design 5.2). */
-import { relayKeyId } from "../../../src/protocol/ids.ts";
 import type { Bytes, Platform } from "../../../src/protocol/platform.ts";
 import { dial, type Pass } from "../scripted-device/link.ts";
 import type { Answer } from "./segments.ts";
@@ -34,9 +33,9 @@ export async function answered(
   );
   if (head?.kind !== "read" || !head.me || !by) return undefined;
   const link = await dial(platform, port, by.relay);
-  const h = { relay: relayKeyId(platform, by.relay), n: head.head.n, chain: head.head.chain };
-  await link.proveUpload(head.me, h, head.head.sig, 300);
-  const done = await link.uploadDone(h, head.head.sig);
+  const h = { relay: by.relay, n: head.head.n, chain: head.head.chain };
+  await link.proveUpload(head.me, h, head.head.mark, 300);
+  const done = await link.uploadDone(h, head.head.mark);
   link.close();
   return done.type === "result" && done.code === 0
     ? undefined

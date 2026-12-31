@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { decodeEntryText } from "../../src/protocol/entry-text.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { dial, type Outcome } from "../support/scripted-device/link.ts";
 import { MAIN, relayChild as run } from "./child.ts";
@@ -29,13 +30,25 @@ export function watch(child: ChildProcess, limit = 60_000) {
   return { out: () => out, err: () => err, exit, child };
 }
 
+/** The arguments of an `init` of `dir`, with an address for its text. */
+export const initArgs = (dir: string) => ["init", "--dir", dir, "--address", "relay.example:4433"];
+
+/** The relay's key id and enrolment secret of the text `init` printed, or undefined where `printed` holds none. */
+export function textOf(printed: string) {
+  for (const line of printed.split("\n")) {
+    const read = decodeEntryText(platform, line);
+    if (read.ok)
+      return { key: Buffer.from(read.value.relay), secret: Buffer.from(read.value.secret) };
+  }
+}
+
 /** `init` in a child of its own; `spawn` says how the child starts (the recorded one, for the crash images). */
 export async function init(dir: string, spawn: typeof run = run) {
-  const c = watch(spawn(["init", "--dir", dir]));
+  const c = watch(spawn(initArgs(dir)));
   assert.equal(await c.exit, 0, c.err());
-  const key = /relay public key: ([0-9a-f]+)/.exec(c.out())?.[1] ?? "";
-  const secret = /enrolment secret: ([0-9a-f]+)/.exec(c.out())?.[1] ?? "";
-  return { key: Buffer.from(key, "hex"), secret: Buffer.from(secret, "hex") };
+  const read = textOf(c.out());
+  assert.ok(read, c.out());
+  return read;
 }
 
 /**

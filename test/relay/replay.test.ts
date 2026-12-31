@@ -12,7 +12,6 @@ import { parse, run } from "../support/scripted-device/script.ts";
 import { DARWIN } from "./process-support.ts";
 
 const FIXTURES = new URL("../fixtures/replay/", import.meta.url);
-
 for (const name of readdirSync(FIXTURES).filter((n) => n.endsWith(".jsonl"))) {
   test(`replay ${name}`, { ...DARWIN, timeout: 120_000 }, async () => {
     const relay = new RelayProcess();

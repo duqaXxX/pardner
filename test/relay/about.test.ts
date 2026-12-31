@@ -204,6 +204,7 @@ test("A4 about: a relay that failed closed proves no connection, so it answers n
     nonce: fill(1, 32),
     binding: fill(2, 32),
     allow: () => {},
+    keepAlive: () => {},
     send: (f) => {
       sent.push(f);
       return true;
@@ -221,7 +222,7 @@ test("A4 about: a relay that failed closed proves no connection, so it answers n
   };
   const proofs = new Proofs({
     platform,
-    relayPublic: fill(3, 65),
+    keys: { id: fill(3), marked: () => false },
     limits,
     log: { info: () => {}, warning: () => {}, error: () => {} },
     version: VERSION,

@@ -82,23 +82,16 @@ export const DATA = "/data";
 export const PUSH_FOLDER = "/group/io.example.app/push";
 
 const platform = createNodePlatform();
-let keys: Uint8Array | undefined;
 
 /**
  * An envelope of a bot for the phone `device`, as `pushAddress` reads it; `name` fills its thread's name, over the channel
- * `c3…` and the sender `d4…`. Only a link opens one, so the keys are anyone's.
+ * `c3…` and the sender `d4…`. Only a link opens one, so the key is anyone's.
  */
 export function pushedTo(device: string, name = 0): Uint8Array {
-  if (keys === undefined) {
-    const signing = platform.makeKeyPair("bot", "sign");
-    const sealing = platform.makeKeyPair("phone", "receive");
-    assert.ok(signing.ok && sealing.ok);
-    keys = sealing.value;
-  }
-  const made = sealPush(
+  return sealPush(
     platform,
-    { id: new Uint8Array(32).fill(1), sign: "bot" },
-    { id: fromHex(device), key: keys },
+    new Uint8Array(32).fill(1),
+    { id: fromHex(device), key: new Uint8Array(32).fill(2) },
     {
       channel: fromHex("c3".repeat(32)),
       thread: { device: fromHex("d4".repeat(32)), name: new Uint8Array(16).fill(name) },
@@ -107,8 +100,6 @@ export function pushedTo(device: string, name = 0): Uint8Array {
       body: "b",
     },
   );
-  assert.ok(made.ok);
-  return made.value;
 }
 
 /** Starts the phone's main half; `before` sets the disk before it reads it. */
@@ -117,8 +108,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
   const sent: { view: number; event: string; payload: unknown }[] = [];
   const written: string[] = [];
   const opened: string[] = [];
-  /** Each share sheet and scanner the system was asked for, closed when the test calls it. */
-  const shared: { text: string; close(): void }[] = [];
+  /** Each scanner the system was asked for, closed when the test calls it. */
   const scans: ((answer: Parameters<Parameters<MainHost["system"]["scanCode"]>[0]>[0]) => void)[] =
     [];
   const readable: (() => void)[] = [];
@@ -216,7 +206,6 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
       },
       // As a platform's parser: http and https alone, written its way.
       checkedLink: (url) => (/^https?:\/\//i.test(url) ? url.toLowerCase() : undefined),
-      share: (text, close) => void shared.push({ text, close }),
       scanCode: (done) => void scans.push(done),
       askNotifications: () => void asked++,
       delivered: (done) => void setImmediate(() => done([...shown])),
@@ -278,7 +267,6 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     sent,
     written,
     opened,
-    shared,
     scans,
     /** What iOS says of the app's notifications, as the shell tells it. */
     notified: (told: AppNotifications) => {

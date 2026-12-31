@@ -1,29 +1,36 @@
 /**
- * The iPhone's notifications on the link's side (iPhone push design 5, 6 and 11): the key, `entry.json` and
- * `push.json`, the registration judged at each rest, and `push:register` and `push:leave`.
+ * The iPhone's notifications on the link's side (iPhone push design 5, 6 and 11, keys design 7): the note keys,
+ * `entry.json` and `push.json`, the registration judged at each rest, and `push:register` and `push:leave`.
  */
 import assert from "node:assert/strict";
-import { createECDH } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { decode, encode } from "../../../app/codec.ts";
 import type { RelayEvent } from "../../../app/link/connection.ts";
+import { LinkStore } from "../../../app/link/link-store.ts";
 import type { PushEntry } from "../../../app/push/entry.ts";
 import { doneNoteId, requestNoteId } from "../../../src/notification/note-id.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
+import { toHex } from "../../../src/protocol/bytes.ts";
 import type { PushRegistration, PushState } from "../../../src/protocol/index.ts";
 import { type PushNote, sealPush } from "../../../src/protocol/push.ts";
+import { rig as protocolRig } from "../../protocol/app-link-rig.ts";
+import { scene } from "../../protocol/reading-world.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
+import { testHost } from "../../support/link-host.ts";
 import { fill } from "./driver-rig.ts";
 import { hexOf, launched, type Rig, type RigOptions, rest, stored } from "./pairing-rig.ts";
 
@@ -32,17 +39,14 @@ const TOKEN = fill(5);
 const WANTED = { token: TOKEN, environment: "sandbox", topic: "io.example.app" } as const;
 const PENDING_NAME = fill(1, 16);
 
-const point = () => {
-  const ecdh = createECDH("prime256v1");
-  ecdh.generateKeys();
-  return new Uint8Array(ecdh.getPublicKey());
-};
+const noteKey = () => new Uint8Array(randomBytes(32));
 
 const read = (more: Partial<PushState> = {}): PushState => ({
   registration: undefined,
   pending: undefined,
   refused: false,
-  bots: [{ id: fill(1), signing: fill(2, 65), device: "alpha", profile: undefined }],
+  generation: fill(20),
+  bots: [{ id: fill(1), device: "alpha", profile: undefined }],
   channels: [{ id: fill(3), name: "general" }],
   ...more,
 });
@@ -76,6 +80,9 @@ function set(r: Rig): PushRegistration {
   return last;
 }
 
+/** The registration the phone holds under `key`, as read back. */
+const holding = (key: Uint8Array): PushRegistration => ({ ...WANTED, key });
+
 /** A paired phone that holds its registration, read back. */
 async function held(o: RigOptions = {}) {
   const r = await paired(o);
@@ -89,7 +96,7 @@ async function held(o: RigOptions = {}) {
 
 test("until the app says a registration none is judged, and the names are written all the same", async () => {
   const r = await paired();
-  await atRest(r, read({ registration: { ...WANTED, key: point() } }));
+  await atRest(r, read({ registration: { ...WANTED, key: noteKey() } }));
   assert.deepEqual(r.link().pushes, []);
   assert.equal(entry(r).version, 1);
   assert.deepEqual(readdirSync(folder(r)), ["entry.json"], "no key before one is wanted");
@@ -105,11 +112,12 @@ test("a registration is set with a key of its own, written beside the names befo
     onDisk = readdirSync(folder(r)).sort();
   };
   await register(r);
-  assert.deepEqual(onDisk, ["entry.json", "push.receive"]);
+  assert.deepEqual(onDisk, ["entry.json", "note-keys", "push.p256-receive"]);
   assert.equal(r.link().pushes.length, 1);
   const { key, ...rest_ } = set(r);
   assert.deepEqual(rest_, WANTED);
-  assert.equal(key.length, 65);
+  assert.equal(key.length, 32);
+  assert.ok(!readFileSync(join(folder(r), "note-keys")).includes(Buffer.from(key)), "sealed");
   assert.ok(excluded.includes(folder(r)), "the folder is excluded from backup");
   assert.deepEqual(JSON.parse(readFileSync(join(r.data, "push.json"), "utf8")), {
     version: 1,
@@ -131,7 +139,7 @@ const differs: [string, (now: PushRegistration) => PushRegistration | undefined]
   ["a token that differs", (now) => ({ ...now, token: fill(6) })],
   ["an environment that differs", (now) => ({ ...now, environment: "production" })],
   ["a topic that differs", (now) => ({ ...now, topic: "io.example.other" })],
-  ["a key that differs, as after a store gone back", (now) => ({ ...now, key: point() })],
+  ["a key that differs, as after a store gone back", (now) => ({ ...now, key: noteKey() })],
   ["none read back", () => undefined],
 ];
 
@@ -213,24 +221,53 @@ test("with no name yet the registration stays wanted", async () => {
   r.stop();
 });
 
-test("a lost key is made again and registered", async () => {
+for (const file of ["push.p256-receive", "note-keys"]) {
+  test(`a lost ${file} gives a new note key, which is registered`, async () => {
+    const { r, registration } = await held();
+    rmSync(join(folder(r), file));
+    await atRest(r, read({ registration }));
+    assert.equal(r.link().pushes.length, 1);
+    assert.notDeepEqual(set(r).key, registration.key);
+    assert.ok(existsSync(join(folder(r), file)));
+    r.stop();
+  });
+}
+
+test("a file of note keys that does not read is replaced, its key made anew", async () => {
   const { r, registration } = await held();
-  rmSync(join(folder(r), "push.receive"));
-  await atRest(r, read({ registration }));
-  assert.equal(r.link().pushes.length, 1);
-  assert.notDeepEqual(set(r).key, registration.key);
-  assert.ok(existsSync(join(folder(r), "push.receive")));
-  r.stop();
+  await r.stop();
+  writeFileSync(join(folder(r), "note-keys"), "not the keys");
+  const again = await paired({ data: r.data });
+  await atRest(again, read({ registration }));
+  await register(again);
+  assert.notDeepEqual(set(again).key, registration.key);
+  again.stop();
 });
 
-test("a rest takes the device's folder once and asks the enclave for no key it has read", async () => {
+test("a second run of the app reads the note key of the file and registers no other", async () => {
+  const { r, registration } = await held();
+  const written = readFileSync(join(folder(r), "note-keys"));
+  await r.stop();
+  const again = await paired({ data: r.data });
+  await atRest(again, read({ registration }));
+  await register(again);
+  assert.deepEqual(again.link().pushes, []);
+  assert.deepEqual(readFileSync(join(folder(again), "note-keys")), written);
+  again.stop();
+});
+
+test("a rest takes the device's folder once and asks the enclave nothing for a key it has read", async () => {
   const fake = fakeAddon();
   let asked = 0;
-  const publicKey: typeof fake.publicKey = (blob, use) => {
+  const publicKey: typeof fake.publicKey = (blob) => {
     asked++;
-    return fake.publicKey(blob, use);
+    return fake.publicKey(blob);
   };
-  const { r, registration } = await held({ addon: { publicKey } });
+  const agree: typeof fake.agree = (blob, peer) => {
+    asked++;
+    return fake.agree(blob, peer);
+  };
+  const { r, registration } = await held({ addon: { publicKey, agree } });
   const { disk } = r.core.env.host;
   const take = disk.takeFolder;
   const taken: string[] = [];
@@ -244,10 +281,63 @@ test("a rest takes the device's folder once and asks the enclave for no key it h
   assert.equal(asked, 0);
   assert.deepEqual(r.link().pushes, [], "the key is the one registered");
   // A blob that is gone is looked for all the same.
-  rmSync(join(folder(r), "push.receive"));
+  rmSync(join(folder(r), "push.p256-receive"));
   await atRest(r, read({ registration }));
-  assert.equal(asked, 1, "the new key's public half");
+  assert.equal(asked, 1, "the new enclave key's public half");
   assert.notDeepEqual(set(r).key, registration.key);
+  r.stop();
+});
+
+test("a phone that refused notifications holds no note key, and makes one with none before it when allowed again", async () => {
+  const { r, key: first } = await reading();
+  await atRest(r, read({ registration: holding(first), generation: fill(21) }));
+  const second = set(r).key;
+  const before = [envelopeFor(first), envelopeFor(second)];
+  const opens = async () =>
+    (await r.table["push:read"]({ envelopes: before }, 0)).map((place) => place !== null);
+  assert.deepEqual(await opens(), [true, true]);
+  r.link().pushes.length = 0;
+  await register(r, null);
+  assert.ok(!existsSync(join(folder(r), "note-keys")), "both keys go");
+  assert.deepEqual(await opens(), [false, false]);
+  r.link().pushes.length = 0;
+  await atRest(r, read({ generation: fill(22) }));
+  assert.ok(!existsSync(join(folder(r), "note-keys")), "none is made at a removal");
+  assert.deepEqual(r.link().pushes, []);
+  await register(r);
+  assert.notDeepEqual(set(r).key, second);
+  assert.deepEqual(await opens(), [false, false]);
+  r.stop();
+});
+
+test("notifications refused while the link reads nothing drop the note keys at once", async () => {
+  const { r } = await held();
+  r.link().push = undefined;
+  await register(r, null);
+  assert.ok(!existsSync(join(folder(r), "note-keys")));
+  r.stop();
+});
+
+test("a removal of the registration goes even when the note keys cannot be removed", async () => {
+  const { r, registration } = await held();
+  chmodSync(folder(r), 0o500);
+  r.link().push = read({ registration });
+  await register(r, null);
+  assert.deepEqual(r.link().pushes, [undefined]);
+  chmodSync(folder(r), 0o700);
+  r.stop();
+});
+
+test("a new note key that cannot be written registers nothing, and is made at a later rest", async () => {
+  const { r, registration } = await held();
+  const file = join(folder(r), "note-keys");
+  rmSync(file);
+  mkdirSync(file); // no file can replace a folder
+  await atRest(r, read({ registration, generation: fill(21) }));
+  assert.deepEqual(r.link().pushes, []);
+  rmSync(file, { recursive: true });
+  await atRest(r, read({ registration, generation: fill(21) }));
+  assert.equal(r.link().pushes.length, 1);
   r.stop();
 });
 
@@ -383,16 +473,11 @@ test("the names are the ones the screens draw, the bots and channels in the orde
     read({
       bots: [
         // Out of order: the entry is sorted by id.
-        { id: fill(5), signing: fill(2, 65), device: undefined, profile: undefined },
-        { id: fill(4), signing: fill(2, 65), device: undefined, profile: undefined },
-        {
-          id: fill(3),
-          signing: fill(2, 65),
-          device: "told",
-          profile: profile("handle", { name: "Card" }),
-        },
-        { id: fill(2), signing: fill(2, 65), device: "told", profile: profile("handle") },
-        { id: fill(1), signing: fill(7, 65), device: "told", profile: profile("handle", {}) },
+        { id: fill(5), device: undefined, profile: undefined },
+        { id: fill(4), device: undefined, profile: undefined },
+        { id: fill(3), device: "told", profile: profile("handle", { name: "Card" }) },
+        { id: fill(2), device: "told", profile: profile("handle") },
+        { id: fill(1), device: "told", profile: profile("handle", {}) },
       ],
       channels: [
         { id: fill(8), name: undefined },
@@ -405,7 +490,7 @@ test("the names are the ones the screens draw, the bots and channels in the orde
     bots.map((b) => b.name),
     ["handle", "my note", "Card", "\u201cfrom the string\u201d", "05050505"],
   );
-  assert.deepEqual(bots[0], { id: fill(1), signing: fill(7, 65), name: "handle" });
+  assert.deepEqual(bots[0], { id: fill(1), name: "handle" });
   assert.deepEqual(channels, [
     { id: fill(6), name: "#général .d" },
     { id: fill(8), name: "#08080808" },
@@ -417,7 +502,7 @@ test("a rename is written, and the same names are not written again", async () =
   const r = await paired();
   const named = (channel: string, bot: string) =>
     read({
-      bots: [{ id: fill(1), signing: fill(2, 65), device: bot, profile: undefined }],
+      bots: [{ id: fill(1), device: bot, profile: undefined }],
       channels: [{ id: fill(3), name: channel }],
     });
   const names = () => [entry(r).channels[0]?.name, entry(r).bots[0]?.name];
@@ -446,10 +531,7 @@ test("an entry with a field it does not know is read by nothing and written agai
     encode({ ...now, channels: now.channels.map((channel) => ({ ...channel, was: "#old" })) }),
   );
   assert.deepEqual(await r.table["push:read"]({ envelopes: [envelope] }, 0), [null]);
-  await atRest(
-    r,
-    read({ bots: [{ id: BOT, signing: SIGNING, device: "alpha", profile: undefined }] }),
-  );
+  await atRest(r, read({ bots: [{ id: BOT, device: "alpha", profile: undefined }] }));
   assert.deepEqual(decode(readFileSync(path, "utf8")), now);
   assert.notDeepEqual(await r.table["push:read"]({ envelopes: [envelope] }, 0), [null]);
   r.stop();
@@ -474,10 +556,6 @@ test("a names file that does not read is written again", async () => {
 });
 
 const platform = createNodePlatform();
-/** A bot whose envelopes verify: the entry holds the public half of the key that signs them. */
-const botKey = platform.makeKeyPair("bot", "sign");
-assert.ok(botKey.ok);
-const SIGNING = botKey.value;
 const BOT = fill(1);
 const PUSHED: PushNote = {
   channel: fill(3),
@@ -488,18 +566,14 @@ const PUSHED: PushNote = {
   body: "Bash npm run build",
 };
 
-/** An envelope of the bot for the phone `phone`, sealed to `key`. */
-function envelopeFor(key: Uint8Array, draft: PushNote = PUSHED, phone = fill(9)) {
-  const made = sealPush(platform, { id: BOT, sign: "bot" }, { id: phone, key }, draft);
-  assert.ok(made.ok);
-  return made.value;
-}
+/** An envelope of the bot for the phone `phone`, under the note key `key`. */
+const envelopeFor = (key: Uint8Array, draft: PushNote = PUSHED, phone = fill(9)) =>
+  sealPush(platform, BOT, { id: phone, key }, draft);
 
-/** A paired phone whose entry holds the bot that signs, and its push key. */
+/** A paired phone whose entry holds the bot, and its note key. */
 async function reading() {
   const { r, registration } = await held();
-  const bots = [{ id: BOT, signing: SIGNING, device: "alpha", profile: undefined }];
-  await atRest(r, read({ registration, bots }));
+  await atRest(r, read({ registration }));
   return { r, key: registration.key };
 }
 
@@ -533,4 +607,133 @@ test("push:read opens nothing once the pairing is erased, and on the Mac, and wr
   assert.deepEqual(await mac.table["push:read"]({ envelopes: [envelope] }, 0), [null]);
   assert.ok(!existsSync(mac.pushFolder));
   mac.stop();
+});
+
+test("after a removal the phone makes a new note key when it next reads the log; the one before opens a tap alone", async () => {
+  const { r, key: first } = await reading();
+  const before = envelopeFor(first);
+  const opens = async (envelope: Uint8Array) =>
+    (await r.table["push:read"]({ envelopes: [envelope] }, 0))[0] !== null;
+  // A new generation, which a removal makes.
+  await atRest(r, read({ registration: holding(first), generation: fill(21) }));
+  const second = set(r).key;
+  assert.notDeepEqual(second, first);
+  assert.ok(await opens(before), "a notification already shown still opens its thread");
+  assert.ok(await opens(envelopeFor(second)));
+  // An add makes no generation: the same key.
+  r.link().pushes.length = 0;
+  await atRest(r, read({ registration: holding(second), generation: fill(21), channels: [] }));
+  assert.deepEqual(r.link().pushes, []);
+  // The next change keeps the key before it alone.
+  await atRest(r, read({ registration: holding(second), generation: fill(22) }));
+  assert.notDeepEqual(set(r).key, second);
+  assert.ok(!(await opens(before)));
+  assert.ok(await opens(envelopeFor(second)));
+  r.stop();
+});
+
+test("a removal read before the app has said anything ends the key the removed device holds", async () => {
+  const { r, registration } = await held();
+  await r.stop();
+  const again = await paired({ data: r.data });
+  const written = readFileSync(join(folder(again), "note-keys"));
+  await atRest(again, read({ registration, generation: fill(21) }));
+  assert.notDeepEqual(readFileSync(join(folder(again), "note-keys")), written);
+  assert.deepEqual(again.link().pushes, [], "nothing is registered until the app says");
+  await register(again);
+  assert.notDeepEqual(set(again).key, registration.key);
+  again.stop();
+});
+
+test("the connection is given the note key of the file, as it is when asked", async () => {
+  const { r, registration } = await held();
+  const asked = () => r.link().options.noteKey?.();
+  assert.deepEqual(asked(), registration.key);
+  await atRest(r, read({ registration, generation: fill(21) }));
+  assert.deepEqual(asked(), set(r).key);
+  writeFileSync(join(folder(r), "note-keys"), "not the keys");
+  await r.stop();
+  const again = await paired({ data: r.data });
+  assert.equal(again.link().options.noteKey?.(), undefined, "a file that does not open");
+  rmSync(join(folder(again), "note-keys"));
+  assert.equal(again.link().options.noteKey?.(), undefined, "no file");
+  again.stop();
+  const mac = await paired({ push: false });
+  assert.equal(mac.link().options.noteKey?.(), undefined);
+  mac.stop();
+});
+
+test("a folder of keys that the key store refuses gives the connection none, with no throw", async () => {
+  const { r } = await held();
+  chmodSync(folder(r), 0o777);
+  assert.equal(r.link().options.noteKey?.(), undefined);
+  chmodSync(folder(r), 0o700);
+  r.stop();
+});
+
+test("no file of the link's folder holds the note key, as a registration is set, renamed over and sent", () => {
+  const s = scene({ space: true });
+  s.epoch();
+  const key = noteKey();
+  const options = { noteKey: () => key };
+  const r = protocolRig(s, options, s.alice.first);
+  // A name and the registration set before the first connection: the registration is the first message built.
+  const named = r.link.setName(16, undefined, "Phone", 1);
+  assert.ok(typeof named === "object", String(named));
+  r.settle(named.effects, 1);
+  const made = r.link.setPush({ ...WANTED, key }, 2);
+  assert.ok(typeof made === "object", String(made));
+  r.settle(made.effects, 2);
+  r.connect();
+  const renamed = r.link.setName(16, undefined, "Renamed", 11);
+  assert.ok(typeof renamed === "object", String(renamed));
+  r.settle(renamed.effects, 11);
+  const outboxes = [...r.outWrites];
+  // A restart: what was stored is built and sent again, and stored again.
+  const t = protocolRig(s, { ...options, outbox: outboxes.at(-1) }, s.alice.first);
+  t.connect();
+  outboxes.push(...t.outWrites);
+  const builtOf = (o: (typeof outboxes)[number]) =>
+    o.channels.flatMap((c) => c.items).filter((i) => i.built);
+  assert.ok(
+    outboxes.some((o) => builtOf(o).some((i) => toHex(i.name) === toHex(made.name))),
+    "the registration's message, which holds the key, was built and stored",
+  );
+
+  const root = mkdtempSync(join(tmpdir(), "pardner-test-note-key-"));
+  const id = { signing: fill(1, 65), receiving: fill(2, 65), relay: fill(3, 65) };
+  const store = new LinkStore(testHost(), join(root, "link"), id, () => {});
+  const clear = [
+    Buffer.from(key),
+    Buffer.from(toHex(key)),
+    Buffer.from(Buffer.from(key).toString("base64")),
+  ];
+  const check = () => {
+    for (const name of readdirSync(join(root, "link"))) {
+      const file = join(root, "link", name);
+      if (!statSync(file).isFile()) continue;
+      const bytes = readFileSync(file);
+      assert.ok(!clear.some((form) => bytes.includes(form)), `${name} holds the note key`);
+    }
+  };
+  for (const what of r.writes) {
+    store.write(what);
+    check();
+  }
+  for (const outbox of outboxes) {
+    store.writeOutbox(outbox);
+    check();
+  }
+  store.close();
+  rmSync(root, { recursive: true });
+});
+
+test("a refusal deletes the note keys also when push.json does not read", async () => {
+  const { r } = await held();
+  writeFileSync(join(r.data, "push.json"), "{");
+  await register(r, null);
+  assert.equal(existsSync(join(folder(r), "note-keys")), false);
+  await atRest(r, read());
+  assert.equal(existsSync(join(folder(r), "note-keys")), false);
+  r.stop();
 });

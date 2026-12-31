@@ -22,6 +22,7 @@ import { fill, keyed } from "../relay/world.ts";
 import { receivingOf, type Scene, scene } from "./reading-world.ts";
 
 const NONCE = fill(4);
+const RELAY_BINDING = fill(10);
 const BINDING = fill(9);
 
 type Floor = NonNullable<NonNullable<LinkOptions["recover"]>["floor"]>;
@@ -44,7 +45,11 @@ function rig(
   const proof = platform.sign(fresh.sign, encodeDevicePossession(s.alice.id, fresh.device));
   assert.ok(proof.ok);
   const recover: LinkOptions["recover"] = {
-    key: { id: s.alice.recovery.recoveryId, sign: s.alice.recovery.sign },
+    key: {
+      id: s.alice.recovery.recoveryId,
+      sign: s.alice.recovery.sign,
+      receiving: receivingOf(s.alice.recovery),
+    },
     ...(reset && {
       reset: {
         proof: proof.value,
@@ -84,8 +89,8 @@ function rig(
     /** TLS up and hello on `conn`. */
     hello(conn: number, now = 0): Effect[] {
       return [
-        ...link.opened(conn, BINDING, now),
-        ...this.give(conn, [{ type: "hello", relayNonce: NONCE }], now),
+        ...link.opened(conn, BINDING, RELAY_BINDING, now),
+        ...this.give(conn, [s.wire.hello(NONCE, RELAY_BINDING)], now),
       ];
     },
     give(conn: number, frames: Frame[], now: number): Effect[] {
@@ -128,7 +133,7 @@ test("a reading recovery dials a recovery connection at once, proves with both k
       platform,
       prove.proof,
       [prove.recoverySig, prove.deviceSig],
-      { relayPublic: a.s.wire.key.keys.signing, relayNonce: NONCE, binding: BINDING },
+      { relay: a.s.wire.key.id, relayNonce: NONCE, binding: BINDING },
       a.s.alice.recovery.keys,
     ),
     { ok: true },
@@ -177,11 +182,13 @@ test("a log whose entry does not hold, or that is not the person's, or whose rec
     keys: wrong.fresh.device,
     sign: wrong.fresh.sign,
     kept: newKept(),
-    recover: { key: { id: typed.recoveryId, sign: typed.sign } },
+    recover: {
+      key: { id: typed.recoveryId, sign: typed.sign, receiving: receivingOf(typed) },
+    },
   });
   link.start(0);
-  link.opened(1, BINDING, 0);
-  link.received(1, encodeFrame({ type: "hello", relayNonce: NONCE }, false), 0);
+  link.opened(1, BINDING, RELAY_BINDING, 0);
+  link.received(1, encodeFrame(wrong.s.wire.hello(NONCE, RELAY_BINDING), false), 0);
   const fz = wrong.log().flatMap((f) => link.received(1, encodeFrame(f, true), 1));
   assert.deepEqual(outcomes(fz), [
     { fault: "a log that is not this person's, or whose recovery key is not the one typed" },
@@ -292,7 +299,7 @@ test("a refusal on the recovery connection is told and the next connection is th
 
 test("recover is taken only before the link starts", () => {
   const a = rig(false);
-  const again = { key: { id: fill(1), sign: "x" } };
+  const again = { key: { id: fill(1), sign: "x", receiving: "y" } };
   assert.deepEqual(a.link.recover(again), { ok: true, value: undefined });
   a.link.start(0);
   assert.deepEqual(a.link.recover(again), { ok: false, error: "bad-input" });
@@ -361,13 +368,17 @@ test("a trusted list that names a device twice still builds the reset, once", ()
 
 test("recover refuses values of the wrong shape as bad input and the constructor throws on them", () => {
   const a = rig(false);
-  const ok = { key: { id: fill(1), sign: "x" } };
+  const ok = { key: { id: fill(1), sign: "x", receiving: "y" } };
   for (const bad of [
-    { key: { id: new Uint8Array(31), sign: "x" } },
-    { key: { id: fill(1), sign: 5 } },
-    { ...ok, reset: { proof: new Uint8Array(63), trusted: [] } },
-    { ...ok, reset: { proof: fill(1, 64), trusted: [new Uint8Array(3)] } },
-    { ...ok, reset: { proof: fill(1, 64), trusted: [], replacement: { signing: fill(1, 65) } } },
+    { key: { id: new Uint8Array(31), sign: "x", receiving: "y" } },
+    { key: { id: fill(1), sign: 5, receiving: "y" } },
+    { key: { id: fill(1), sign: "x" } },
+    { ...ok, reset: { proof: new Uint8Array(3308), trusted: [] } },
+    { ...ok, reset: { proof: fill(1, 3309), trusted: [new Uint8Array(3)] } },
+    {
+      ...ok,
+      reset: { proof: fill(1, 3309), trusted: [], replacement: { signing: fill(1, 1952) } },
+    },
   ] as unknown as NonNullable<LinkOptions["recover"]>[])
     assert.deepEqual(a.link.recover(bad), { ok: false, error: "bad-input" });
   assert.deepEqual(a.link.recover(ok), { ok: true, value: undefined });
@@ -487,7 +498,7 @@ test("a grown log on the reset connection builds the reset against the whole log
 
 test("recover refuses a floor of the wrong shape as bad input", () => {
   const a = rig(false);
-  const key = { id: fill(1), sign: "x" };
+  const key = { id: fill(1), sign: "x", receiving: "y" };
   for (const floor of [
     { length: 0, last: fill(1) },
     { length: -1, last: fill(1) },

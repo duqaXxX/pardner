@@ -62,7 +62,7 @@ test("with no bot the pane says so, and before the log is read that it is readin
   assert.equal(await off(page, "Add a bot"), false);
   assert.equal(
     await page.eval("document.querySelector('.pd-settings-note').textContent"),
-    "To add a bot, run pardner setup on its machine and paste the pairing string it prints into Add a bot.",
+    "To add a bot, press Add a bot and run pardner setup on its machine.",
   );
   assert.equal(
     await page.eval("document.querySelector('.pd-devices-command').textContent"),
@@ -391,24 +391,19 @@ test("a reset counts down each minute while the pane is open", async () => {
 test("Add a bot opens the add page in the bot's words, and Devices keeps its list", async () => {
   await listed();
   await button(page, "Add a bot");
+  // The link says its page before it answers with the text; the fake answers alone.
+  await page.emit("link:devices", devices({ entry: { step: "open" } }));
   await shows(page, "Add a bot");
-  await body(
-    page,
-    "On the bot's machine, give these three values: pardner setup asks for them as RELAY_ADDRESS, RELAY_KEY and RELAY_OWNER.",
-  );
-  await body(
-    page,
-    "Run pardner setup on the bot's machine. It prints this string at its end. Paste it here.",
-  );
+  await page.emit("link:light", "connected");
+  await body(page, "Run pardner setup on the bot's machine and paste this text there.");
   // A bot's machine scans nothing: no QR code is asked or drawn.
-  await page.until("document.querySelector('.pd-settings-value')");
+  await page.until("document.querySelector('.pd-devices-text')");
   assert.equal(await page.eval("document.querySelector('.pd-devices-qr')"), null);
   assert.deepEqual(await asked(page, "deviceQr"), []);
   await page.click("nav button:nth-of-type(3)");
   await shows(page, "Devices");
   await page.click("nav button:nth-of-type(5)");
-  await shows(page, "Add a bot");
-  await page.press("Escape");
   await shows(page, "Bots");
+  await called(page, "leaveEntry");
   assert.deepEqual(await asked(page, "closeWindow"), []);
 });

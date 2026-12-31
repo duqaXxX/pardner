@@ -62,7 +62,6 @@ for (const name of [
   "device-entry",
   "member-entry",
   "epoch-entry",
-  "history-seal",
   "recovery",
   "blob",
   "message",
@@ -80,6 +79,8 @@ for (const name of [
   "field",
   "push",
   "reply-host",
+  "post-quantum",
+  "entry",
 ]) {
   test(`every case of ${name}.json passes on the joined script, platform on Node`, () => {
     const file = JSON.parse(

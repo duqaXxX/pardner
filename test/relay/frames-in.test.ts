@@ -67,12 +67,12 @@ test("a frame is taken whole, however its bytes are cut, and two in one chunk ar
   assert.equal(r.deadline, null);
 });
 
-test("a length over 4,096, or zero, closes before the body is read, and 4,096 is taken (4.3, AD 4.2)", () => {
-  assert.deepEqual(reader().reader.push(prefix(4097)), { closed: "length" });
+test("a length over 16,384, or zero, closes before the body is read, and 16,384 is taken (4.3, AD 4.2)", () => {
+  assert.deepEqual(reader().reader.push(prefix(16_385)), { closed: "length" });
   assert.deepEqual(reader().reader.push(prefix(0)), { closed: "length" });
   const { reader: r, budget } = reader();
-  assert.deepEqual(r.push(Buffer.concat([prefix(4096), Buffer.alloc(10)])), { frames: [] });
-  assert.equal(budget.held, 4100, "the body that was announced is the bound");
+  assert.deepEqual(r.push(Buffer.concat([prefix(16_384), Buffer.alloc(10)])), { frames: [] });
+  assert.equal(budget.held, 16_388, "the body that was announced is the bound");
 });
 
 test("after a proof the length limit is 1 MiB, and one more byte closes (PD 6.7)", () => {
@@ -85,7 +85,12 @@ test("after a proof the length limit is 1 MiB, and one more byte closes (PD 6.7)
 });
 
 test("a frame the package refuses closes: a type a device does not send, a frame not allowed first, junk (4.3)", () => {
-  const hello = wire({ type: "hello", relayNonce: bytes(1, 32) });
+  const hello = wire({
+    type: "hello",
+    relayNonce: bytes(1, 32),
+    relayKey: bytes(2, 1952),
+    sig: bytes(3, 3309),
+  });
   assert.deepEqual(reader().reader.push(hello), { closed: "frame" });
   const read = Buffer.from(encodeFrame({ type: "read", from: 0 }, true));
   assert.deepEqual(reader().reader.push(read), { closed: "frame" }, "a request before a proof");

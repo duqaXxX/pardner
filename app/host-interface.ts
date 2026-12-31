@@ -16,6 +16,7 @@
 
 import type { Note } from "../src/notification/notes.ts";
 import { MODES } from "../src/protocol/bot-state.ts";
+import type { EntryTextRefusal } from "../src/protocol/entry-text.ts";
 import { MAX_NOTE, WORK_STATES, type WorkState } from "../src/protocol/fields.ts";
 import { MAX_BLOB, SEAL_OVERHEAD } from "../src/protocol/files.ts";
 import { NOTIFY_TOGGLES } from "../src/protocol/notify-toggles.ts";
@@ -27,7 +28,6 @@ import {
   PUSH_ENVIRONMENTS,
 } from "../src/protocol/push.ts";
 import type { Entry } from "./composer-rules.ts";
-import type { JoinValues } from "./join-code.ts";
 import {
   bytes,
   codePoints,
@@ -70,11 +70,8 @@ export const FIT = { least: 100, most: 4000 } as const;
 export const MAX_PICTURE = MAX_ICON;
 /** A bot's avatar, which the app alone keeps: a 256 pixel PNG of noise is 263,473 bytes (P9 design 4.1). */
 export const MAX_BOT_AVATAR = 300_000;
-/**
- * The longest text of a join code (`join-code.ts`), in UTF-16 units: what `devices:qr` draws and what
- * a scanned code may hold. The longest values the three fields take stay well under it.
- */
-export const MAX_JOIN_CODE = 1024;
+/** The longest text `devices:qr` draws, in UTF-16 units: an entry's text is about 170. */
+export const MAX_QR_TEXT = 1024;
 /** The picked picture file `picture:convert` takes. */
 export const MAX_PICTURE_SOURCE = 32_000_000;
 /** A message's files at most: the contract's own limit of `channels:send`. */
@@ -109,7 +106,7 @@ const subject = object({ channel: id, thread: maybe(text(200)), repository: mayb
 export const detachedThread = { channel: id, thread: text(200, 1) };
 export type DetachedThread = { [K in keyof typeof detachedThread]: Of<(typeof detachedThread)[K]> };
 const about = maybe(subject); // a panel request's subject
-/** The bounds of the three fields of a join (`join-code.ts` reads a scanned code by them too). */
+/** The bounds of the three fields of a recovery. */
 export const address = text(255, 1);
 export const relayKey = text(200, 1);
 export const person = text(256, 1);
@@ -624,19 +621,18 @@ export const REQUESTS = {
     object({ name: maybe(codePoints(64, 1)), picture: maybe(bytes(MAX_PICTURE)) }),
   ),
 
-  // Pairing: a first device, a joining one, a recovery
-  "pairing:set-up": toLink(
-    "setUp",
-    object({ address, relayKey, secret: text(256, 1), name: maybe(codePoints(64, 1)) }),
-  ),
-  "pairing:retype-secret": toLink("retypeSecret", object({ text: text(256, 1) })),
+  // Pairing: an entry by one text, and a recovery
   "pairing:cancel": toLink("cancel", object({ confirmedUnreachable: flag })),
   "pairing:pair-again": toLink("pairAgain", null),
   "pairing:retry": toLink("retry", null),
-  "pairing:join": toLink("join", object({ address, relayKey, person, name: codePoints(64, 1) })),
   "pairing:recover": toLink("recover", object({ person, address, relayKey })),
-  // The text of a scanned QR code, of which the link alone says whether it is a join code (`join-code.ts`)
-  "pairing:read-code": toLink("readJoinCode", object({ text: text(MAX_TEXT) })),
+  // A text of an entry just scanned or pasted (entry design 7 and 9); `name` is the person's, which the first device's text asks
+  "pairing:enter": toLink(
+    "enterText",
+    object({ text: text(MAX_TEXT), pasted: flag, name: maybe(codePoints(64, 1)) }),
+  ),
+  // `Yes` to "Does your other device say it is added?", at phase `entering` with `asking`
+  "pairing:confirm-entry": toLink("confirmEntry", null),
   // The devices the person kept, of those the list showed: none after `Yes`. The protocol bounds no device count and the link keeps
   // only the ids it showed, so the shape's bound is an input limit, never one a long list can pass.
   "pairing:answer-devices": toLink("answerDevices", object({ kept: list(id, 65_536) })),
@@ -654,8 +650,9 @@ export const REQUESTS = {
   "pairing:recovery-key": toLink("recoveryKey", null),
 
   // Devices and bots
-  "devices:inspect": toLink("inspectDevice", object({ pairingString: text(4096, 1) })),
-  "devices:confirm-add": toLink("confirmAdd", object({ token: text(64, 1) })),
+  "devices:entry-open": toLink("openEntry", null),
+  "devices:entry-add": toLink("addEntry", object({ code: text(64, 1) })),
+  "devices:entry-leave": toLink("leaveEntry", null),
   "devices:confirm-removal": toLink(
     "confirmRemoval",
     object({ chosen: list(id, 256), clicked: id }),
@@ -680,8 +677,8 @@ export const REQUESTS = {
   ),
   "push:leave": toLink("pushLeave", object({ leaving: flag })),
   "push:read": toLink("pushRead", object({ envelopes: list(bytes(PUSH_ENVELOPE_MAX), 4096) })),
-  // The QR code of a join code's text, as PNG bytes: the main process draws it (`desktop/native/`)
-  "devices:qr": toMain("deviceQr", object({ text: text(MAX_JOIN_CODE, 1) })),
+  // The QR code of an entry's text, as PNG bytes: the main process draws it (`desktop/native/`)
+  "devices:qr": toMain("deviceQr", object({ text: text(MAX_QR_TEXT, 1) })),
   // An absent name or description clears it
   "bots:set-note": toLink(
     "setBotNote",
@@ -832,8 +829,7 @@ export const REQUESTS = {
     }),
   ),
   "clipboard:write": toMain("writeClipboard", object({ text: text(MAX_TEXT) })),
-  // The iPhone's alone (design M8): the system's share sheet and the camera's scanner, each answered once it closed
-  "share:open": toMain("shareText", object({ text: text(MAX_TEXT, 1) })),
+  // The iPhone's alone (design M8): the camera's scanner, answered once it closed
   "qr:scan": toMain("scanCode", null),
   // With a `place`, for the main and composer windows alone, the files go to that place's draft (P7 plan 5.5)
   "dialog:open": toMain(
@@ -984,21 +980,14 @@ type Ended = { is: "ended" };
 type Kind = "app" | "bot";
 /** What a pairing form refused. */
 export type Entered = {
-  refused?: "address" | "relayKey" | "enrolmentSecret" | "person" | "name" | "notReady";
+  refused?: "address" | "relayKey" | "person" | "name" | "notReady";
   /** Why the act failed, the whole sentence to show. */
   failed?: string;
 };
 export type Sent = { is: "queued"; name: string } | Why | Ended | { is: "not-saved" };
 export type DeviceRefusal =
   | {
-      is:
-        | "not-a-pairing-string"
-        | "bad-name"
-        | "other-person"
-        | "already-added"
-        | "not-ready"
-        | "entry-pending"
-        | "removal-running";
+      is: "other-person" | "already-added" | "not-ready" | "entry-pending" | "removal-running";
     }
   | { is: "failed"; why: string };
 export interface Prefs {
@@ -1047,13 +1036,10 @@ export interface Results {
     version: string;
     /** The commit a development app was packed from; a release has none. */
     build?: string;
-    computerName: string;
     userName: string;
     /** The device's camera can scan a QR code: an iPhone's alone, absent elsewhere. */
     scans?: true;
   };
-  "pairing:set-up": Entered;
-  "pairing:retype-secret": Entered & { retyped?: boolean };
   // `why` is the whole sentence to show
   "pairing:cancel":
     | {
@@ -1062,10 +1048,15 @@ export interface Results {
     | { is: "failed"; why: string };
   "pairing:pair-again": boolean;
   "pairing:retry": boolean;
-  "pairing:join": Entered;
   "pairing:recover": Entered;
-  "pairing:read-code": JoinValues | null; // null when the text is no join code
-  "share:open": undefined;
+  // `asksName`: the first device's text, to send again with the person's name. `retyped`: its secret, taken while enrolling.
+  "pairing:enter": {
+    refused?: Entered["refused"] | EntryTextRefusal | "first-device" | "device-text";
+    failed?: string;
+    asksName?: true;
+    retyped?: boolean;
+  };
+  "pairing:confirm-entry": undefined;
   "qr:scan": Scanned;
   "pairing:answer-devices": boolean;
   "pairing:answer-new-key": Entered;
@@ -1078,10 +1069,11 @@ export interface Results {
   "pairing:sheet-answer": undefined;
   "pairing:key-answer": undefined;
   "pairing:recovery-key": Uint8Array | null; // null when no sheet is showing
-  "devices:inspect":
-    | { is: "candidate"; token: string; kind: Kind; name: string; shortForm: string }
-    | { is: "refused"; refusal: DeviceRefusal };
-  "devices:confirm-add": { refused?: DeviceRefusal };
+  /** `text`: what to show, as characters and as a QR. A secret: it is this answer's alone, in no state other windows hear. */
+  "devices:entry-open": { text?: string; refused?: DeviceRefusal };
+  /** `ended`: the text's hour is over, or its page was left. */
+  "devices:entry-add": { refused?: DeviceRefusal | { is: "wrong-code" | "ended" } };
+  "devices:entry-leave": undefined;
   "devices:confirm-removal": {
     refused?:
       | "nothing-chosen"
@@ -1091,7 +1083,7 @@ export interface Results {
       | "not-ready"
       | { failed: string };
   };
-  "devices:handoff": { relayAddress: string; relayKey: string; person: string } | null;
+  "devices:handoff": { person: string } | null;
   "push:register": undefined;
   /** `taken`: the relay accepted the removal; `left`: it was not sent or not accepted. */
   "push:leave": "taken" | "left";
@@ -1271,19 +1263,28 @@ export type Phase =
   // The recovery key to write down is `pairing:recovery-key`'s; the answer, `pairing:sheet-answer`. `recovering`: a recovery's new key.
   | { is: "sheet"; context: string; recovering?: true }
   | { is: "enrolling"; asksSecret: boolean }
-  | { is: "joining"; pairingString: string; shortForm: string; waiting: boolean; name: string }
+  // Entering by a text, until this device reads itself in the log; `pairing:cancel` ends it. `code` is there from the relay's
+  // first `waiting`; `asking`: the question after a paste; `closed`: the relay's last answer; `unanswered`: the relay gave none;
+  // `unlisted`: a read of the log did not hold this device, or failed, and the knock goes on.
+  | {
+      is: "entering";
+      address: string;
+      name: string;
+      code?: string;
+      asking: boolean;
+      reading: boolean; // the log is being read
+      closed: boolean;
+      unanswered: boolean;
+      unlisted?: true;
+    }
   | { is: "recovering"; step: RecoveryStep }
   | { is: "put-back" | "link-faulted"; advice: string }
   | {
       is: "fault";
-      kind:
-        | "malformed-store"
-        | "newer-store"
-        | "keys-without-store"
-        | "join-mismatch"
-        | "join-unmade"
-        | "failed";
+      kind: "malformed-store" | "newer-store" | "keys-without-store" | "failed";
       advice: string;
+      /** Of a `failed` fault that Retry alone would not end: `Pair again` is offered beside it. */
+      pairAgain?: true;
     };
 /** The phase of a fault that no other kind names, which says `advice`. */
 export const failedPhase = (advice: string): Phase => ({ is: "fault", kind: "failed", advice });
@@ -1340,11 +1341,17 @@ export interface DeviceRow {
   active: boolean;
   isThisMac: boolean;
   seenAt?: number;
-  onlyHolderEpochs: number;
   addedWhileRemoving: boolean;
   isEarlierKeys: boolean;
 }
+/** The page that lets a device or a bot in (entry design 6), while it is open. */
+export interface EntryPage {
+  step: "open" | "asked" | "adding" | "added" | "connected" | "not-added" | "ended";
+  /** Who asks to join, from `asked` on. */
+  device?: { name: string; kind: Kind };
+}
 export interface DevicesState {
+  entry?: EntryPage;
   rows: DeviceRow[];
   pendingEntry: boolean;
   pendingAddName?: string;
@@ -1586,7 +1593,8 @@ export const WINDOWS = {
     // The columns at their least widths (sidebar 200, conversation 420, panel 320) and two 1 px dividers; 560 high.
     least: { width: 942, height: 560 },
     may: names(
-      "app:info pairing:set-up pairing:retype-secret pairing:cancel pairing:pair-again pairing:retry pairing:join",
+      "app:info pairing:cancel pairing:pair-again pairing:retry",
+      "pairing:enter pairing:confirm-entry",
       "pairing:recover pairing:answer-devices pairing:answer-new-key pairing:another-key pairing:quit-recovery",
       "pairing:recovery-done pairing:earlier-key pairing:give-up pairing:sheet-answer pairing:key-answer pairing:recovery-key",
       "channels:create channels:alone",
@@ -1609,7 +1617,8 @@ export const WINDOWS = {
     ...kind("app://settings", "settings", { width: 900, height: 720 }, false),
     least: { width: 760, height: 560 },
     may: names(
-      "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff devices:qr pairing:change-relay profile:set",
+      "devices:confirm-removal devices:handoff devices:qr pairing:change-relay profile:set",
+      "devices:entry-open devices:entry-add devices:entry-leave",
       "pairing:pair-again channels:person-name-fits window:open dialog:open picture:convert prefs:set login-item:get",
       "sections:arrange",
       `login-item:set notifications:access versions:act clipboard:write ${SYNC} ${SYSTEM}` as const,
@@ -1700,7 +1709,8 @@ export const WINDOWS = {
   phone: {
     ...kind("app://phone", "phone", { width: 393, height: 852 }, false),
     may: names(
-      "app:info pairing:join pairing:read-code pairing:cancel pairing:pair-again pairing:retry qr:scan share:open",
+      "app:info pairing:cancel pairing:pair-again pairing:retry qr:scan",
+      "pairing:enter pairing:confirm-entry",
       `${MESSAGES} files:fetch history:page history:floor history:drop channels:alone` as const,
       "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
       "composer:close-update composer:setup composer:start start:send",
