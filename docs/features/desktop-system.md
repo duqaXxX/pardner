@@ -111,7 +111,7 @@ The panel shows a spinner in place of its numbers meanwhile.
   link process raises nothing.
 - The bot says when a work has ended, and `Work done` notifies what it says: once, when nothing is left to run,
   so after the answer, after the report of a background task and after a prompt sent while the session worked. It
-  comes too when the work ends on an error. A bot that is not updated says nothing, and then no `Work done` comes.
+  comes too when the work ends on an error.
 - A work you end yourself gets none: `Stop` or `/stop`, moving the session to the terminal, and deleting the thread
   or the channel.
 - A word of the bot (`/model`, `/effort`, `/plan`, `/bypass-permissions`, `/status` and the rest)

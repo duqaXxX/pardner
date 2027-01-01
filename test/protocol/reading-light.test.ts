@@ -9,8 +9,8 @@ import { test } from "node:test";
 import { toHex } from "../../src/protocol/bytes.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
+import { head } from "../../src/protocol/items.ts";
 import {
-  answerName,
   decodeHeader,
   decodeMessage,
   encodeHeader,
@@ -33,7 +33,7 @@ function rig(over: { light?: boolean } = {}) {
     s.wire.put(
       4,
       message(alice, s.channel, epoch, {
-        kind: 2,
+        ...head("prompt"),
         to: s.bot.id,
         name: fill(n, 16),
         counter: ++counter,
@@ -311,7 +311,7 @@ test("a got is held to the id at its position and to its stub's header; anything
 test("a stub's header that differs from its message's in any one field is a fault at the got (#722)", () => {
   const t = rig();
   const root = t.say(1);
-  const a = t.say(2, { kind: 10, re: t.ref(1), thread: t.ref(1) });
+  const a = t.say(2, { ...head("decision"), re: t.ref(1), thread: t.ref(1) });
   const signed = (t.s.wire.items[a] as { signed: Uint8Array }).signed;
   const decoded = decodeMessage(signed);
   assert.ok(decoded.ok && root >= 0);
@@ -324,7 +324,9 @@ test("a stub's header that differs from its message's in any one field is a faul
     run: fill(93, h.run.length),
     incarnation: fill(94, 16),
     time: h.time + 1,
-    kind: 11,
+    type: h.type + 1,
+    topic: h.topic + 1,
+    closes: !h.closes,
     to: fill(95),
     re: { device: fill(96), name: fill(96, 16) },
     thread: { device: fill(97), name: fill(97, 16) },
@@ -355,7 +357,7 @@ test("the headers a light reading holds share the values they repeat (#722)", ()
   const t = rig();
   t.say(1);
   const at = [
-    t.say(2, { kind: 10, re: t.ref(1), thread: t.ref(1) }),
+    t.say(2, { ...head("decision"), re: t.ref(1), thread: t.ref(1) }),
     t.say(3, { thread: t.ref(1) }),
   ];
   const { r } = t.light();
@@ -476,11 +478,12 @@ test("a deletion read after the stubs: a got of a message its own signed header 
   t.s.wire.put(
     4,
     message(t.s.bot, t.s.channel, t.epoch, {
-      kind: 4,
+      ...head("piece"),
       name: fill(2, 16),
       counter: 1,
       incarnation: t.s.wire.incarnation,
-      re: { device: t.s.bot.id, name: answerName(platform, t.ref(1)) },
+      re: { device: t.s.bot.id, name: fill(0xaa, 16) }, // the start of its turn, which the sequence does not hold
+      thread: t.ref(1),
     }),
   );
   const other = t.say(3);
@@ -489,10 +492,10 @@ test("a deletion read after the stubs: a got of a message its own signed header 
   assert.deepEqual(kinds(outs), ["incarnation", "read", "deletion", "rest"]);
   assert.equal(r.ask(1, [p, reply, other]).ok, true);
   const got = play(r, [t.s.wire.got(1, p), t.s.wire.got(1, reply), t.s.wire.got(1, other)]);
-  assert.deepEqual(names(got), ["03"], "the target and the answer named after it are covered");
+  assert.deepEqual(names(got), ["03"], "the target and what is in its thread are covered");
 });
 
-test("a stub decides nothing a deletion's check or its closure reads: a target held in another channel as a stub alone is applied (case A6), one fetched there is refused, and a message that names a covered one only through a stub is delivered until that stub's got grows the closure [model L1, L4, L16]", () => {
+test("a stub decides nothing a deletion's check or its closure reads: a target held in another channel, as a stub or fetched, says nothing of the deletion (#641), and a message that names a covered one only through a stub is delivered until that stub's got grows the closure [model L1, L4, L16]", () => {
   const t = rig();
   t.say(1);
   t.del(9, [t.ref(1)]);
@@ -518,29 +521,37 @@ test("a stub decides nothing a deletion's check or its closure reads: a target h
     u.del(9, [u.ref(5)]);
     return play(r, u.s.wire.push(from)).some((o) => o.do === "deletion");
   };
-  assert.equal(elsewhere(false), true, "a stub in another channel refuses nothing (case A6)");
+  assert.equal(elsewhere(false), true, "a stub in another channel refuses nothing");
   assert.equal(
     elsewhere(true),
-    false,
-    "once fetched, the message held in another channel refuses the deletion, as a whole read does",
+    true,
+    "nor does the message once fetched: the deletion is its channel's",
   );
   const v = rig();
   v.say(1);
-  const bot = v.s.bot;
   const reply = v.s.wire.items.length;
-  const re = { device: bot.id, name: answerName(platform, v.ref(1)) };
+  // A thread that stays, so that what goes with message 1 is found by `re` alone.
+  const thread = v.ref(100);
+  const author = v.s.alice.first;
   v.s.wire.put(
     4,
-    message(bot, v.s.channel, v.epoch, { kind: 4, name: fill(2, 16), counter: 1, re }),
+    message(author, v.s.channel, v.epoch, {
+      ...head("change"),
+      name: fill(2, 16),
+      counter: 101,
+      re: v.ref(1),
+      thread,
+    }),
   );
   const names = v.s.wire.items.length;
   v.s.wire.put(
     4,
-    message(bot, v.s.channel, v.epoch, {
-      kind: 4,
+    message(author, v.s.channel, v.epoch, {
+      ...head("change"),
       name: fill(3, 16),
-      counter: 2,
-      re: { device: bot.id, name: fill(2, 16) },
+      counter: 102,
+      re: v.ref(2),
+      thread,
     }),
   );
   v.del(9, [v.ref(1)]);
@@ -642,7 +653,7 @@ test("a stub of the device's own message is no row of the sweep until its got pa
   t.s.wire.put(
     4,
     message(bot, t.s.channel, t.epoch, {
-      kind: 4,
+      ...head("piece"),
       name: fill(2, 16),
       counter: 1,
       incarnation: t.s.wire.incarnation,
@@ -668,7 +679,7 @@ test("a stub of the device's own message is no row of the sweep until its got pa
 
 test("a position asked twice is noted once in a reading [model L16]", () => {
   const t = rig();
-  const p = t.say(1, { kind: 1, to: undefined, re: t.ref(7) });
+  const p = t.say(1, { ...head("change"), to: undefined, re: t.ref(7) });
   const { r } = t.light();
   let noted = 0;
   const note = r.deleted.note.bind(r.deleted);
@@ -695,7 +706,7 @@ const relabel = (t: ReturnType<typeof rig>, position: number, over: Partial<Mess
 test("a stub relabelled to answer a deleted message, under the key of a real one, hides nothing: the real message is shown once fetched [model L16]", () => {
   const t = rig();
   t.say(1); // the message the deletion names
-  const filler = t.say(2, { kind: 1, to: undefined }); // a message whose stub the relay relabels
+  const filler = t.say(2, { ...head("text"), to: undefined }); // a message whose stub the relay relabels
   const real = t.say(3); // the message the relabelled stub would hide
   t.del(9, [t.ref(1)]);
   const r = new Reading(t.who);
@@ -761,7 +772,7 @@ test("a copy of a removed device's message, placed after the removal and read fi
   s.entry(s.alice.add(s.log, x));
   const old = s.epoch(); // x is a recipient
   const sent = message(x, s.channel, old, {
-    kind: 1,
+    ...head("text"),
     name: fill(41, 16),
     counter: 1,
     incarnation: s.wire.incarnation,
@@ -830,7 +841,7 @@ test("a got is opened and placed as a whole read places it, by the epoch and the
   const c = t.s.wire.put(
     4,
     message(t.s.alice.first, t.s.channel, e2, {
-      kind: 2,
+      ...head("prompt"),
       to: t.s.bot.id,
       name: fill(5, 16),
       counter: 1,
@@ -853,7 +864,7 @@ test("a got of a message whose epoch entered after its position is dropped, as a
   const t = rig();
   const e2 = t.s.epoch();
   const early = message(t.s.alice.first, t.s.channel, e2, {
-    kind: 2,
+    ...head("prompt"),
     to: t.s.bot.id,
     name: fill(5, 16),
     counter: 1,
@@ -908,7 +919,7 @@ test("a got tombstone must name the stub header's channel, else it is a fault [m
 test("a got tombstone must carry the stub header's sender, name, re and thread, else it is a fault: a header of a deleted message cannot cover another", () => {
   const t = rig();
   t.say(1);
-  const b = t.say(2, { kind: 1, to: undefined, re: t.ref(1), thread: t.ref(1) });
+  const b = t.say(2, { ...head("text"), to: undefined, re: t.ref(1), thread: t.ref(1) });
   const kept = t.say(3);
   t.del(9, [t.ref(1), t.ref(2)]);
   const headerAt = (position: number) => {

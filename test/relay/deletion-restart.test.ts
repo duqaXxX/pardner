@@ -8,6 +8,7 @@ import fs, { cpSync, existsSync, fstatSync, fsync, statSync, writeFileSync } fro
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { mock, test } from "node:test";
+import { head } from "../../src/protocol/items.ts";
 import { changed } from "../../src/relay/directory.ts";
 import { fileHeader } from "../../src/relay/journal.ts";
 import { StorageFailed } from "../../src/relay/round.ts";
@@ -191,15 +192,19 @@ test(
   DARWIN,
   async () => {
     const w = await world();
-    const [prompt, part] = [w.make.prompt(1), w.make.bot(3, 4, w.answer(1))];
+    const [prompt, part] = [
+      w.make.prompt(1),
+      w.make.bot(3, "piece", w.own(2), { thread: w.ref(1) }),
+    ];
     await w.sent(prompt, part, w.make.text(2));
     assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
     const relay = await started(w.dir);
     const submit = (e: Signed, by = w.a) => relay.seq.submit(by, MESSAGE, e.signed, e.sig).code;
     const asBot = w.alice.conn(w.bot);
-    const edit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
-    assert.equal(submit(edit, asBot), DELETED, "an edit of the erased part");
-    assert.equal(submit(w.make.bot(5, 4, w.answer(1)), asBot), DELETED, "a part of the answer");
+    const edit = w.make.bot(4, "change", w.own(3), { thread: w.ref(1) });
+    assert.equal(submit(edit, asBot), DELETED, "a change of the erased piece");
+    const late = w.make.bot(5, "piece", w.own(2), { thread: w.ref(1) });
+    assert.equal(submit(late, asBot), DELETED, "a piece of the turn");
     assert.equal(submit(w.make.text(6, { re: w.ref(1) })), DELETED, "a reply");
     assert.equal(submit(w.make.text(7)), 0);
   },
@@ -236,14 +241,14 @@ test(
     assert.equal(await w.code(MESSAGE, reply, conn), 12, "refused when the deletion was placed");
     const edit = message(later, w.channel, next, {
       counter: 3,
-      kind: 11,
+      ...head("change"),
       name: name(7),
       re: { device: later.id, name: name(5) },
     });
     assert.equal(await w.code(MESSAGE, edit, conn), 12, "nor its edit");
-    // Its message naming the answer, never placed, is not one of the person's at the deletion's
+    // Its message naming the turn's start, never placed, is not one of the person's at the deletion's
     // place: placed, and kept by a start, which judges the closure at that place (row 5).
-    const part = message(later, w.channel, next, { counter: 4, name: name(8), re: w.answer(1) });
+    const part = message(later, w.channel, next, { counter: 4, name: name(8), re: w.own(2) });
     assert.equal(await w.code(MESSAGE, part, conn), 0);
     await w.flush();
     const relay = await started(w.dir);

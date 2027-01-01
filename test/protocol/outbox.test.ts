@@ -7,8 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
 import { Deleted } from "../../src/protocol/deleted.ts";
-import { refKey } from "../../src/protocol/device-reader.ts";
-import * as kinds from "../../src/protocol/kinds.ts";
+import { head, rowOf } from "../../src/protocol/items.ts";
 import {
   decodeMessage,
   MAX_COUNTER,
@@ -19,19 +18,19 @@ import {
 import * as outbox from "../../src/protocol/outbox.ts";
 import {
   build as buildResult,
+  DELETION_TYPE,
   deletionItem,
   deletionOf,
   dropCovered,
   dropStarts,
-  KIND_DELETION,
   type OutboxItem,
   queue,
   Run,
   readBack,
   rebuild,
   stillOwed,
+  sweptKey,
 } from "../../src/protocol/outbox.ts";
-import { platform } from "../relay/support.ts";
 import { keyed, signedDeletion } from "../relay/world.ts";
 import { channel, epochOf, fill, keyOf, opened, Party, Sequence, SIGN } from "./sequence.ts";
 
@@ -61,9 +60,9 @@ function built(item: OutboxItem | "rollover") {
 
 test("a queued message has a name of its own, and a file is sealed under a key of its own", () => {
   const p = new Party(fill(3));
-  const first = p.say({ kind: 1, content: "a" });
+  const first = p.say({ ...head("text"), content: "a" });
   const second = p.say({
-    kind: 2,
+    ...head("prompt"),
     to: fill(4),
     content: "b",
     files: [
@@ -78,13 +77,13 @@ test("a queued message has a name of its own, and a file is sealed under a key o
   const [one, two] = second.files;
   assert.ok(one && two && !bytesEqual(one.key, two.key), "two files share a key");
   assert.ok(bytesEqual(one.id, p.platform.sha256(one.blob)));
-  assert.equal(p.say({ kind: 1, content: "c", name: fill(8, 16) }).name[0], 8);
+  assert.equal(p.say({ ...head("text"), content: "c", name: fill(8, 16) }).name[0], 8);
 });
 
 test("a built message opens under the epoch key, with the name, the incarnation and the files it was written with", () => {
   const p = new Party(fill(3));
   p.say({
-    kind: 2,
+    ...head("prompt"),
     to: fill(4),
     content: "hello",
     files: [{ bytes: Uint8Array.of(9), type: "text/plain", name: "n.txt" }],
@@ -94,7 +93,7 @@ test("a built message opens under the epoch key, with the name, the incarnation 
   );
   const h = message.header;
   assert.ok(bytesEqual(h.name, item.name) && bytesEqual(h.incarnation, fill(9, 16)));
-  assert.ok(bytesEqual(h.run, p.run.id) && h.counter === 1 && h.kind === 2);
+  assert.ok(bytesEqual(h.run, p.run.id) && h.counter === 1 && rowOf(h) === "prompt");
   assert.deepEqual(h.blobs, [item.files[0]?.id]);
   const body = opened(p.platform, message);
   assert.equal(body.content, "hello");
@@ -106,8 +105,8 @@ test("a counter starts at 1 in each run and epoch, and a run id is new each time
   const p = new Party(fill(3));
   const counters = [epochOf(1), epochOf(1), epochOf(2), epochOf(1)].map(
     (e) =>
-      built(build(p.platform, p.run, p.say({ kind: 1, content: "x" }), at(e))).message.header
-        .counter,
+      built(build(p.platform, p.run, p.say({ ...head("text"), content: "x" }), at(e))).message
+        .header.counter,
   );
   assert.deepEqual(counters, [1, 2, 1, 3]);
   assert.ok(!bytesEqual(new Run(p.platform).id, new Run(p.platform).id));
@@ -115,7 +114,7 @@ test("a counter starts at 1 in each run and epoch, and a run id is new each time
 
 test("never allowed 5: a device whose folder went back in time uses no sender key and counter twice [model]", () => {
   const p = new Party(fill(3));
-  const copy = p.say({ kind: 1, content: "x" });
+  const copy = p.say({ ...head("text"), content: "x" });
   const first = built(build(p.platform, p.run, copy, at())).message;
   const later = new Run(p.platform); // the folder went back: the same outbox, a run that starts again at 1
   const second = built(build(p.platform, later, copy, at())).message;
@@ -128,7 +127,7 @@ test("never allowed 5: a device whose folder went back in time uses no sender ke
 test("5.7: a sender stops at 100,000 messages in an epoch and never wraps; the next epoch starts at 1", () => {
   const p = new Party(fill(3));
   for (let i = 1; i < MAX_COUNTER; i++) assert.equal(p.run.next(epochOf(1)), i);
-  const item = p.say({ kind: 1, content: "x" });
+  const item = p.say({ ...head("text"), content: "x" });
   assert.equal(built(build(p.platform, p.run, item, at())).message.header.counter, MAX_COUNTER);
   assert.equal(
     build(p.platform, p.run, item, at()),
@@ -141,7 +140,7 @@ test("5.7: a sender stops at 100,000 messages in an epoch and never wraps; the n
 
 test("a message sent again is the identical bytes, until its epoch ends", () => {
   const p = new Party(fill(3));
-  const once = built(build(p.platform, p.run, p.say({ kind: 1, content: "x" }), at()));
+  const once = built(build(p.platform, p.run, p.say({ ...head("text"), content: "x" }), at()));
   const twice = built(build(p.platform, p.run, once.item, at()));
   assert.ok(bytesEqual(once.bytes.signed, twice.bytes.signed));
   assert.ok(bytesEqual(once.bytes.signature, twice.bytes.signature));
@@ -153,7 +152,7 @@ test("a message sent again is the identical bytes, until its epoch ends", () => 
 test("5.12: a prompt sent again under its name after its epoch closed carries the same file [model]", () => {
   const p = new Party(fill(3));
   const item = p.say({
-    kind: 2,
+    ...head("prompt"),
     to: fill(4),
     content: "see",
     files: [{ bytes: Uint8Array.of(5, 5), type: "image/png", name: "s.png" }],
@@ -172,19 +171,24 @@ test("5.6, 5.8, R7: a prompt built before the relay was put back by hand keeps i
   const p = new Party(fill(3));
   const old = fill(1, 16);
   const a = built(
-    build(p.platform, p.run, p.say({ kind: 2, to: fill(4), content: "p" }), at(epochOf(1), old)),
+    build(
+      p.platform,
+      p.run,
+      p.say({ ...head("prompt"), to: fill(4), content: "p" }),
+      at(epochOf(1), old),
+    ),
   );
   const b = built(build(p.platform, p.run, rebuild(a.item), at(epochOf(2), fill(2, 16))));
   assert.ok(bytesEqual(b.message.header.incarnation, old));
   const fresh = built(
-    build(p.platform, p.run, p.say({ kind: 1, content: "q" }), at(epochOf(2), fill(2, 16))),
+    build(p.platform, p.run, p.say({ ...head("text"), content: "q" }), at(epochOf(2), fill(2, 16))),
   );
   assert.ok(bytesEqual(fresh.message.header.incarnation, fill(2, 16)));
 });
 
 test("5.6: a device whose folder went back takes its message out of its outbox when it reads back the copy the relay holds, and sends no second one [model]", () => {
   const p = new Party(fill(3));
-  p.say({ kind: 1, content: "a prompt written before the copy" });
+  p.say({ ...head("text"), content: "a prompt written before the copy" });
   const copy = structuredClone(p.outbox); // the message is in the outbox, not built yet
   const seq = new Sequence();
   p.flush(seq, epochOf(1), fill(9, 16));
@@ -199,7 +203,7 @@ test("5.6: a device whose folder went back takes its message out of its outbox w
 test("a message another device wrote takes nothing out of the outbox, and the outbox is not copied", () => {
   const p = new Party(fill(3));
   const other = new Party(fill(5));
-  p.say({ kind: 1, content: "mine" });
+  p.say({ ...head("text"), content: "mine" });
   const seq = new Sequence();
   p.flush(seq, epochOf(1), fill(9, 16));
   const h = (seq.items[0] as Message).header;
@@ -214,7 +218,7 @@ test("a message another device wrote takes nothing out of the outbox, and the ou
 
 test("round 4, finding 1: a lost acknowledgement and a closed epoch do not run a prompt twice [model]", () => {
   const p = new Party(fill(3));
-  p.say({ kind: 2, to: fill(4), content: "p" });
+  p.say({ ...head("prompt"), to: fill(4), content: "p" });
   const seq = new Sequence();
   p.flush(seq, epochOf(1), fill(9, 16)); // the relay takes it, the answer never comes back
   p.flush(seq, epochOf(1), fill(9, 16)); // sent again: the identical bytes
@@ -231,7 +235,7 @@ test("round 4, finding 1: a lost acknowledgement and a closed epoch do not run a
 
 test("section 3, 5.6: an app's folder put back from a copy sends a prompt again under its name: shown once, run once [model]", () => {
   const p = new Party(fill(3));
-  p.say({ kind: 2, to: fill(4), content: "a prompt written before the copy" });
+  p.say({ ...head("prompt"), to: fill(4), content: "a prompt written before the copy" });
   const copy = structuredClone(p.outbox);
   const seq = new Sequence();
   p.flush(seq, epochOf(1), fill(9, 16));
@@ -248,7 +252,7 @@ test("section 3, 5.6: an app's folder put back from a copy sends a prompt again 
 test("section 3, 5.12: an app whose folder is put back from a copy sends its file again with its prompt: shown once, run once [model]", () => {
   const p = new Party(fill(3));
   p.say({
-    kind: 2,
+    ...head("prompt"),
     to: fill(4),
     content: "see",
     files: [{ bytes: Uint8Array.of(5, 5), type: "image/png", name: "s.png" }],
@@ -269,57 +273,91 @@ test("section 3, 5.12: an app whose folder is put back from a copy sends its fil
 
 test("a draft 6.4's table refuses, or a name that is not 16 bytes, is refused when queued", () => {
   const p = new Party(fill(3));
-  const refused = (d: Parameters<typeof queue>[2]) => {
-    const r = queue(p.platform, [], d);
+  const author = { sender: fill(3), by: "bot" as const, space: false };
+  const app = { ...author, by: "app" as const };
+  const refused = (d: Parameters<typeof queue>[2], by: Parameters<typeof queue>[3] = app) => {
+    const r = queue(p.platform, [], d, by);
     assert.equal(r.ok, false);
   };
-  refused({ kind: 99, content: "x" });
-  refused({ kind: 2, content: "a prompt has a bot to go to" });
-  refused({ kind: 1, to: fill(4), content: "a text has none" });
-  refused({ kind: 1, content: "x", name: fill(1, 15) });
+  refused({ type: 9, topic: 0, closes: false, content: "no row holds these numbers" });
+  refused({ ...head("control"), content: "a control has a bot to go to" });
+  refused({ ...head("note"), to: fill(4), content: "a note has none" });
+  const re = { device: fill(4), name: fill(5, 16) };
+  refused({ ...head("ended"), closes: false, re, content: "the end of a turn closes" }, author);
+  refused({ ...head("text"), content: "x", name: fill(1, 15) });
   // Lengths the encoder refuses too, so that no counter is taken for an item that never builds.
-  refused({ kind: 2, to: fill(4, 31), content: "a bot id is 32 bytes" });
-  refused({ kind: 5, re: { device: fill(4, 31), name: fill(5, 16) }, content: "x" });
-  refused({ kind: 5, re: { device: fill(4), name: fill(5, 15) }, content: "x" });
-  assert.equal(queue(p.platform, [], { kind: 1, content: "x" }).ok, true);
+  refused({ ...head("prompt"), to: fill(4, 31), content: "a bot id is 32 bytes" });
+  refused(
+    { ...head("closing"), re: { device: fill(4, 31), name: fill(5, 16) }, content: "x" },
+    author,
+  );
+  refused({ ...head("closing"), re: { device: fill(3), name: fill(5, 15) }, content: "x" }, author);
+  assert.equal(queue(p.platform, [], { ...head("text"), content: "x" }, app).ok, true);
+  const own = { device: fill(3), name: fill(5, 16) };
   assert.equal(
-    queue(p.platform, [], { kind: 5, re: { device: fill(4), name: fill(5, 16) }, content: "x" }).ok,
+    queue(p.platform, [], { ...head("closing"), re: own, content: "x" }, author).ok,
     true,
   );
 });
 
+test("an item its device may not write is refused when queued, so none waits for ever: the row's writer, the channel's class, what `re` names (messages design 8)", () => {
+  const p = new Party(fill(3));
+  const app = { sender: fill(3), by: "app" as const, space: false };
+  const bot = { sender: fill(3), by: "bot" as const, space: false };
+  const own = { device: fill(3), name: fill(5, 16) };
+  const theirs = { device: fill(4), name: fill(5, 16) };
+  const queued = (
+    header: Omit<Parameters<typeof queue>[2], "content">,
+    author: typeof app | typeof bot,
+  ) => queue(p.platform, [], { ...header, content: "x" }, author).ok;
+  assert.equal(queued(head("text"), app), true);
+  assert.equal(queued(head("text"), bot), true);
+  assert.equal(queued({ ...head("text"), re: theirs }, app), false, "an app's text answers none");
+  assert.equal(queued({ ...head("text"), re: own }, app), false);
+  assert.equal(queued({ ...head("text"), re: own }, bot), true, "a bot's names its turn's start");
+  assert.equal(queued({ ...head("text"), re: theirs }, bot), false);
+  assert.equal(queued(head("text"), { ...app, space: true }), false, "no message in a space");
+  assert.equal(queued(head("person"), app), false, "a person's profile outside the space");
+  assert.equal(queued(head("person"), { ...app, space: true }), true);
+  assert.equal(queued({ ...head("piece"), re: own }, app), false, "a bot's row");
+  assert.equal(queued({ ...head("piece"), re: own }, bot), true);
+  assert.equal(queued({ ...head("change"), re: theirs }, app), false, "a change of another's text");
+  assert.equal(queued({ type: 1, topic: 99, closes: false }, app), false, "a row no table holds");
+});
+
 test("a missing signing key is a result, and takes no counter", () => {
   const p = new Party(fill(3));
-  const item = p.say({ kind: 1, content: "x" });
+  const item = p.say({ ...head("text"), content: "x" });
   const r = buildResult(p.platform, p.run, item, at(), "no.such.key");
   assert.equal(r.ok, false);
   assert.equal(p.run.next(epochOf(1)), 1);
 });
 
-test("a named kind for a start sits beside the table", () => {
-  assert.equal((kinds as Record<string, unknown>).KIND_START, 3);
-  assert.equal(typeof (outbox as Record<string, unknown>).queue, "function");
-});
-
-test("a named kind for a build sits beside the start's", () => {
-  assert.equal((kinds as Record<string, unknown>).KIND_BUILD, 12);
-});
-
 test("R9: an answer the bot had not sent yet survives its restart [model]", () => {
   const p = new Party(fill(3));
-  p.say({ kind: 5, re: { device: fill(4), name: fill(1, 16) }, content: "answer" });
-  p.say({ kind: 3, re: { device: fill(4), name: fill(1, 16) }, content: "{}" });
+  p.say({ ...head("closing"), re: { device: p.id, name: fill(1, 16) }, content: "answer" });
+  p.say({ ...head("started"), re: { device: fill(4), name: fill(1, 16) }, content: "{}" });
   const kept = dropStarts(p.outbox);
   assert.deepEqual(
-    kept.map((i) => i.kind),
-    [5],
+    kept.map((i) => rowOf(i)),
+    ["closing"],
+  );
+});
+
+test("messages design 5: a start no prompt opened is kept over a restart and sent, a prompt's is not", () => {
+  const p = new Party(fill(3));
+  p.say({ ...head("started"), content: "{}" });
+  p.say({ ...head("started"), re: { device: fill(4), name: fill(1, 16) }, content: "{}" });
+  assert.deepEqual(
+    dropStarts(p.outbox).map((i) => i.re),
+    [undefined],
   );
 });
 
 test("G 3.5: an item queued once is appended later as it is, and a blob accepted in this process is not put again", () => {
   const p = new Party(fill(3));
   const queued = p.say({
-    kind: 2,
+    ...head("prompt"),
     to: fill(4),
     content: "b",
     files: [
@@ -327,7 +365,7 @@ test("G 3.5: an item queued once is appended later as it is, and a blob accepted
       { bytes: Uint8Array.of(4, 5, 6), type: "image/png", name: "y.png" },
     ],
   });
-  const other = p.say({ kind: 1, content: "a" });
+  const other = p.say({ ...head("text"), content: "a" });
   const kept = outbox.append([other], queued);
   assert.equal(kept[1], queued, "the same item, sealed once");
   assert.equal(outbox.toPut(queued).length, 2);
@@ -358,7 +396,7 @@ function waiting(n: number, targets: Reference[]) {
   const signed = signedDeletion(keyed(), { channel, signerPerson: fill(4), name, targets });
   return { name, signed, item: deletionItem(name, signed.signed, signed.sig) };
 }
-const plain: OutboxItem = { name: fill(30, 16), kind: 2, content: "{}", files: [] };
+const plain: OutboxItem = { name: fill(30, 16), ...head("prompt"), content: "{}", files: [] };
 const owner = fill(3);
 const own = (n: number): Reference => ({ device: owner, name: fill(n, 16) });
 
@@ -366,20 +404,22 @@ test("a deletion's item holds its signed bytes, and is the one item a deletion i
   const { name, signed, item } = waiting(20, [own(1)]);
   assert.deepEqual(item, {
     name,
-    kind: KIND_DELETION,
+    type: DELETION_TYPE,
+    topic: 0,
+    closes: false,
     content: "",
     files: [],
     built: { signed: signed.signed, signature: signed.sig },
   });
   assert.deepEqual(deletionOf(item)?.targets, [own(1)]);
-  assert.equal(deletionOf({ ...item, kind: 2 }), undefined, "a message");
+  assert.equal(deletionOf({ ...item, ...head("prompt") }), undefined, "a message");
   assert.equal(deletionOf({ ...item, built: undefined }), undefined, "no bytes");
   const damaged = { signed: fill(0, 8), signature: signed.sig };
   assert.equal(deletionOf({ ...item, built: damaged }), undefined, "bytes that are no deletion");
 });
 
 test("a deletion of the device's own read back leaves its outbox, with nothing dropped [deletion design 3.6 point 3]", () => {
-  const deleted = new Deleted(platform, []);
+  const deleted = new Deleted([]);
   const { name, item } = waiting(20, [own(1)]);
   const read = (signer: Uint8Array, of = name) =>
     dropCovered(deleted, channel, owner, [item, plain], { signer, name: of });
@@ -393,7 +433,10 @@ test("what a sweep still owes: no target of a waiting deletion, none asked in th
   const owed = [own(1), own(2), own(3)];
   const deleted = { has: () => true, owed: () => owed };
   const items = [waiting(20, [own(1)]).item, plain];
-  assert.deepEqual(stillOwed(deleted, channel, items, new Set([refKey(own(2))])), [own(3)]);
+  const asked = (of: Uint8Array) => new Set([sweptKey(of, own(2))]);
+  assert.deepEqual(stillOwed(deleted, channel, items, asked(channel)), [own(3)]);
+  // A device's names are unique in a channel only: what was asked in one channel says nothing of another (#641).
+  assert.deepEqual(stillOwed(deleted, channel, items, asked(fill(8, 32))), [own(2), own(3)]);
   assert.deepEqual(stillOwed(deleted, channel, [], new Set()), owed);
   const none = { has: () => false, owed: () => assert.fail("asked of a channel with no deletion") };
   assert.deepEqual(stillOwed(none, channel, items, new Set()), []);

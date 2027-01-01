@@ -7,11 +7,13 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { bytesEqual } from "../protocol/bytes.ts";
+import { Code } from "../protocol/codes.ts";
 import { idKey } from "../protocol/device-log.ts";
 import type { Frame } from "../protocol/frames.ts";
 import { deviceId } from "../protocol/ids.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import { checkProof, type Expect } from "../protocol/proofs.ts";
+import { isNewer } from "../semver.ts";
 import type { Apns } from "./apns.ts";
 import type { Blobs } from "./blobs.ts";
 import { changed, type RelayKeys, writeMark } from "./directory.ts";
@@ -23,7 +25,7 @@ import { errorFields, type Log } from "./log.ts";
 import { Presence } from "./presence.ts";
 import { type Handler, Requests } from "./requests.ts";
 import type { Rounds, Seam } from "./round.ts";
-import { Code, type Sequence } from "./sequence.ts";
+import type { Sequence } from "./sequence.ts";
 import type { Peer, Session } from "./server.ts";
 
 /** What a serving relay holds; a relay that started failed closed has none of it. */
@@ -50,11 +52,20 @@ export interface ProofsDeps {
   version: string | null;
   /** The oldest app the release declares (#705), or null when it declares none. */
   minApp: string | null;
+  /** The oldest bot it declares (messages design 11), or null. */
+  minBot: string | null;
   serving: Serving | null;
 }
 
 /** The reasons of `refused` and the code of a give-back that failed the relay closed (design 6.7). */
-const Reason = { removed: 1, unknown: 2, notCurrent: 3, bad: 5, failedClosed: 6 } as const;
+const Reason = {
+  removed: 1,
+  unknown: 2,
+  notCurrent: 3,
+  bad: 5,
+  failedClosed: 6,
+  outdated: 7,
+} as const;
 /** A device's served connections: a fifth closes the oldest; and the one frame after `prove upload` (4.6). */
 const PER_DEVICE = 4;
 const UPLOAD_FRAME_MAX = 4096;
@@ -146,6 +157,8 @@ export class Proofs {
     let uploads = false;
     let device: string | undefined;
     let knocked = false;
+    // What the device says it runs, judged once its proof holds (messages design 11).
+    let said: string | undefined;
     // What the connection's requests do, once a proof that allows them is served.
     let handler: Handler | undefined;
     return {
@@ -165,7 +178,7 @@ export class Proofs {
         if (this.#deciding || this.#stopped) return false;
         if (this.#failed) {
           // A relay that failed closed serves nothing, to anyone: every proof is answered unchecked.
-          if (f.type === "enrol") return true;
+          if (f.type === "enrol" || f.type === "my-version") return true;
           if (f.type.startsWith("prove-")) {
             this.#d.limits.refusedProof();
             peer.end({ type: "refused", reason: Reason.failedClosed });
@@ -188,9 +201,13 @@ export class Proofs {
           this.#enrol(f);
           return true;
         }
+        if (f.type === "my-version" && said === undefined) {
+          said = f.version;
+          return true;
+        }
         if (f.type === "upload-done" && uploads) return this.#uploadDone(peer, f);
         if (f.type === "prove-active") {
-          device = this.#active(peer, f);
+          device = this.#active(peer, f, said);
           uploads = device !== undefined;
           if (uploads)
             handler = this.#requests?.open(
@@ -325,7 +342,7 @@ export class Proofs {
    * recovery key, waits until everything placed is on disk (SD 5.3: an answer is never sent from a
    * state a restart could lose).
    */
-  #refuse(peer: Peer, reason: 1 | 2 | 3 | 5): false {
+  #refuse(peer: Peer, reason: 1 | 2 | 3 | 5 | 7): false {
     this.#d.limits.refusedProof();
     if (reason === Reason.removed || reason === Reason.notCurrent) {
       const { rounds } = this.#d.serving as Serving;
@@ -336,8 +353,15 @@ export class Proofs {
     return false;
   }
 
-  /** `prove active` in the order of 6.1; the device's idKey once it is served, else undefined. */
-  #active(peer: Peer, f: Extract<Frame, { type: "prove-active" }>): string | undefined {
+  /**
+   * `prove active` in the order of 6.1; the device's idKey once it is served, else undefined. A device that said no version is
+   * served: it would not know the refusal's reason.
+   */
+  #active(
+    peer: Peer,
+    f: Extract<Frame, { type: "prove-active" }>,
+    said: string | undefined,
+  ): string | undefined {
     const s = this.#d.serving as Serving;
     const { proof } = f;
     const found = s.seq.standing(proof.person, proof.device);
@@ -345,6 +369,9 @@ export class Proofs {
     if (!checkProof(this.#d.platform, proof, [f.sig], this.#expect(peer), found.device).ok)
       return void this.#refuse(peer, Reason.bad);
     if (!found.active) return void this.#refuse(peer, Reason.removed);
+    const least = found.device.kind === "app" ? this.#d.minApp : this.#d.minBot;
+    if (said !== undefined && least !== null && isNewer(least, said))
+      return void this.#refuse(peer, Reason.outdated);
     this.#d.limits.serve(peer.held, "active");
     peer.allow();
     const key = idKey(proof.device);

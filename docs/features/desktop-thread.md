@@ -140,7 +140,7 @@ The functions of this page:
   newer line, it is the one that line holds.
 - A thread whose bypass is off shows the mode in force in the same place, in the words of the terminal's status bar (`auto mode on`), when its bot's `settings` name it
   (`runs`), and nothing when they do not. The Claude bot names Claude Code's modes `accept edits on`, `auto mode on` and `don't ask on`, and nothing for the plain `default` (the terminal's `manual mode on`), and writes the settings again each time Claude Code reports another mode. It stays under a newer line that has no mark of its own, since a bot writes its
-  settings only when they change. A bot of an earlier release names its modes `ask first`, `accept edits`, `auto` and `don't ask`, and the app shows them as the bot wrote them.
+  settings only when they change.
 - The model and the effort are drawn from the thread's `settings` too while those are newer than the session line, so a new thread shows
   them before its first turn ends and `/model` or `/effort` show at once, by the name in the bot's model list (a model the list
   does not hold keeps the name the last line gave, and shows as its value where there is none). A model or an effort that the settings leave at `default` is the line's, which names what ran. Once a
@@ -148,8 +148,9 @@ The functions of this page:
 - For a bot whose account has no plan, `API · $X.XX this session` follows.
 - The title, the `settings`, the session line and the cost each come from the newest
   [field message](../architecture/field-messages.md#a-threads-field-messages) of the thread's bot, which the app holds whenever
-  it holds the opening message, so they do not depend on how much of the thread is loaded. A value with no readable
-  field message, as in a thread of an older bot, is read from the bot's messages the app holds.
+  it holds the opening message, so they do not depend on how much of the thread is loaded. The `settings` also come
+  from the bot's answer to a change of them, when it is newer. With no readable field message, the session line and
+  the cost are those of the bot's newest work's end that the app holds, and the thread has no session title.
 
 ## The Electron app's thread column keeps a note on a thread
 
@@ -238,8 +239,10 @@ The functions of this page:
 ### Details
 
 - A day word stands over the opening message and at each change of day. Under the opening message, `1 reply` or
-  `N replies`, once a message or an answer has followed it. Calls are not counted.
+  `N replies`, counted as on the thread's summary, once there is one.
 - A bot's reply has one head, with `Bot` beside its name and the time, also while it is being written.
+- A reply longer than one message can hold says `This text is cut.` under the part that arrived. The whole text is in
+  the session's transcript on the bot's machine.
 - The turn's length is a line of its own after the turn's last row, `Worked for 9s`, as the terminal writes it. It is
   small, muted, not clickable and not selectable, and it hangs on the text's column like a row with no head. It shows
   whenever the bot wrote a turn-end message with a length, also when a person's message stands inside the turn. A turn
@@ -336,7 +339,6 @@ The functions of this page:
 - The same failure on the same line again, a broken hook that fails on every call of an agent, raises a count in place of adding a row: `✗ PreToolUse:Bash hook failed ×23: TypeError: …`. A line keeps five distinct failures; the ones past them are counted in a last row, `+3 more hook failures`, which opens nothing.
 - A failure that belongs to no call of the thread (a `SessionStart` hook, a call of an earlier reply, an answered question, which shows as a record) is a card of the reply with a red mark, titled `<hook name> hook failed` (and `×N` when it repeats), which a click opens in place on what the hook printed. With no reply open it waits and opens the thread's next reply.
 - A `Stop` hook is not shown by this row: its failure already shows as `⎿ Stop hook error:` at the turn's end.
-- A bot of an earlier release sends none of this, and an app of an earlier release draws a newer bot's line as it did, with no row.
 - What the terminal prints and this does not: the hook's whole output where the row shows its last line (the window shows all), and no `×N`. See [the limits](../limits/sdk-session-and-tools.md).
 
 ## The Electron app shows all a failed hook printed in a window of its own
@@ -398,7 +400,8 @@ The functions of this page:
   changes, and the app counts a running agent's duration itself. What is written after the end shows too, and so does
   an agent that is started again. One resumed in a terminal is followed, and reads as ended while it works. In the
   main window, under `Files` or a card the view asks nothing, and asks again when you come back. A tab of a thread's window that
-  is not the one shown keeps asking until you leave the view or close the tab.
+  is not the one shown keeps asking until you leave the view or close the tab. A request that a restart of the bot cut
+  is asked again.
 - Once an agent has finished, a later request that fails says nothing: the transcript stays as it is, and opening the
   agent again asks anew.
 - The view asks through the hidden channel the panels use, and deletes what it exchanged when you leave it. What a

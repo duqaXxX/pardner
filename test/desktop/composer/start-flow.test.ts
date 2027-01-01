@@ -419,13 +419,16 @@ test("a message given back into a draft with pictures of its own says there are 
   assert.deepEqual(r.sent, []);
 });
 
-test("a held message the check of a send refuses leaves both windows open, the text back in the draft, and says nothing was sent", async () => {
+test("a choice the content would not take is refused at the window before the hold: both windows stay open and the draft as it was", async () => {
   const r = rig();
   typed(r.drafts, CHANNEL, "fix it", BOT);
   await ask(r);
-  // A choice that the router would have refused: the contract's own check of the assembled prompt does it again, after the hold.
+  // A choice that the router would have refused: the field table refuses the prompt's content too.
   const choice = { ...CHOICE, model: "" };
-  assert.deepEqual(r.starts.send(r.form(), { choice }), { is: "no-message" });
+  assert.deepEqual(r.starts.send(r.form(), { choice }), {
+    is: "refused",
+    line: "This message cannot be sent.",
+  });
   await turn();
   assert.deepEqual(r.sent, []);
   assert.deepEqual(r.closed, []);

@@ -13,6 +13,7 @@ import {
 } from "../../../composer-rules.ts";
 import type { StartChoice, TickedItem } from "../../../host-interface.ts";
 import { fitsFrame, promptContent, textContent } from "../../../message-content.ts";
+import { notSentWords } from "../../requests/cards/not-sent.ts";
 
 /** A file the draft holds: an image when `isPicture` holds, which the row shows as a thumbnail with its number. */
 export interface DraftPiece extends Piece {
@@ -88,7 +89,14 @@ export function assemble(
     type: p.type === "" ? UNTYPED : p.type,
   }));
   const images = files.filter(isPicture).map(({ name }) => ({ name }));
-  if (!fitsFrame(measured(prompt, composed, images, start)))
-    return { is: "refused", line: TOO_LONG };
+  let content: string;
+  try {
+    content = measured(prompt, composed, images, start);
+  } catch (error) {
+    // The table refuses a content its reader would not take, as the link's writer does (`bad-input`).
+    if (!(error instanceof RangeError)) throw error;
+    return { is: "refused", line: notSentWords({ is: "refused", why: "bad-input" }) };
+  }
+  if (!fitsFrame(content)) return { is: "refused", line: TOO_LONG };
   return { is: "made", text: composed, images, files };
 }

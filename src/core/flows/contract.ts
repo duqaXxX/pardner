@@ -3,16 +3,19 @@
  * is built by the factory of its own file (`asking`, `lists`, `messages`) over `FlowDeps`.
  */
 import type {
+  ChannelBind,
   InboundMessage,
   ListPick,
   MessageId,
   OwnerAnswer,
   RestartChoice,
+  SetValues,
   ThreadRef,
   UpdateAnswer,
   UpdatesPanel,
 } from "../../chat/seam.ts";
 import type { ThreadSession } from "../sessions/session.ts";
+import type { Choice } from "../setup.ts";
 import type { CaughtUp } from "./after-restart.ts";
 import type { Resumption } from "./talk.ts";
 
@@ -49,6 +52,41 @@ export interface DefaultsFlow {
     },
     message: MessageId,
   ): Promise<void>;
+  /**
+   * The defaults with the values of a `set` control folded in, each by its word's rule, or the
+   * sentence that refuses the first that cannot be taken.
+   */
+  folded(current: Choice, values: SetValues): Choice | string;
+  /**
+   * Notes the arrival of a choice for `channel`. The function it answers, called when the choice
+   * is stored, calls `store` with `values` without each mode switch a choice that arrived later has
+   * stored, and takes those kept as stored where `store` answers true.
+   */
+  choosing(channel: string, values: SetValues): (store: (kept: SetValues) => boolean) => void;
+  /** Stores `next` as what `channel`'s next thread starts with. */
+  store(channel: string, next: Choice): void;
+  /** The line that says what a channel's next thread starts with. */
+  summary(choice: Choice): string;
+  /** The line that says what the thread of `session` runs with. */
+  threadLine(session: ThreadSession): string;
+  /** The sentence for a model or an effort asked of a thread that has no session yet. */
+  beforeStartLine(): string;
+  /**
+   * The sentence that refuses the model or effort of a `set` control as `session` is now, or
+   * null: asked before a mode of the same set is switched.
+   */
+  judged(session: ThreadSession, values: Pick<SetValues, "model" | "effort">): string | null;
+  /**
+   * The model and effort of a `set` control on `session`, once it is idle: null when they are
+   * set, else the sentence that says why they were not. Nothing is set once `signal` is aborted.
+   * `switched`: a mode of the same set already holds.
+   */
+  changeSession(
+    session: ThreadSession,
+    values: Pick<SetValues, "model" | "effort">,
+    signal?: AbortSignal,
+    switched?: boolean,
+  ): Promise<string | null>;
 }
 
 /** The same-folder hold. */
@@ -56,13 +94,15 @@ export interface HoldFlow {
   /**
    * Asks whether to send a message that would wake `session` while `other` works in the same
    * folder. True to send it; false when it is not sent, and the owner was told. An aborted
-   * `signal` before the question opens ends as false with `Not sent.` told.
+   * `signal` before the question opens ends as false with `Not sent.` told. `prompt` is the
+   * owner's message held, as for `TerminalFlow`'s questions.
    */
   beforeSending(
     ref: ThreadRef,
     session: ThreadSession,
     other: ThreadSession,
     signal?: AbortSignal,
+    prompt?: MessageId,
   ): Promise<boolean>;
 }
 
@@ -81,12 +121,13 @@ export interface TerminalFlow {
     session: ThreadSession,
     signal?: AbortSignal,
     resumption?: Resumption,
+    prompt?: MessageId,
   ): Promise<boolean>;
   /**
    * `/terminal`: moves `session` to a terminal, confirmed first when it would stop background
-   * work, and tells the owner the line to run there.
+   * work, and tells the owner the line to run there. `prompt` is the word's own message.
    */
-  move(ref: ThreadRef, session: ThreadSession): Promise<void>;
+  move(ref: ThreadRef, session: ThreadSession, prompt?: MessageId): Promise<void>;
 }
 
 /** The owner's answer to a request: a permission, a question, the hold. */
@@ -110,6 +151,9 @@ export interface ResumeFlow {
   word(ref: ThreadRef, target: string, answers?: MessageId): Promise<void>;
 }
 
+/** Where the answer to a bind goes: the line, with the channel's folder when it has one. */
+export type Tell = (text: string, bind?: ChannelBind) => Promise<void>;
+
 /** `/bind`. */
 export interface BindFlow {
   /** `/bind <folder>` typed in a channel. */
@@ -121,32 +165,21 @@ export interface BindFlow {
   list(channel: string, answers?: MessageId): Promise<void>;
   /** `/unbind` typed in a channel: removes its folder, or says it has none. `answers` as for `to`. */
   unbind(channel: string, answers?: MessageId): Promise<void>;
+  /** The folder `path` names, read as `/bind <path>` reads it; null once `tell` said why not. */
+  resolve(channel: string, path: string, tell: Tell): Promise<string | null>;
+  /**
+   * Binds the resolved `directory` and says what came of it through `tell`, calling `bound` as
+   * soon as it is stored; false, nothing stored, when sessions at work keep the old folder.
+   */
+  take(channel: string, directory: string, tell: Tell, bound?: () => void): Promise<boolean>;
+  /** `/unbind`, said through `tell`. */
+  remove(channel: string, tell: Tell): Promise<void>;
 }
-
-/**
- * Why an update was not started, as a word: another is under way, the daemon is stopping,
- * another process holds the machine's update lock or replaces the copy, the version asked is not
- * newer than the one that runs, the copy updates outside the chat, npm could not say whether it
- * does, no service runs the daemon, the copy already holds the version or a newer one, a relay
- * runs from the copy (a relay is updated by hand), the services beside the daemon could not be
- * listed.
- */
-export type UpdateRefusal =
-  | "under-way"
-  | "draining"
-  | "elsewhere"
-  | "already-runs"
-  | "outside"
-  | "unknown"
-  | "not-a-service"
-  | "copy-holds"
-  | "by-hand"
-  | "by-hand-unlisted";
 
 /** What the decision of an update came to: started (`text` is the sentence of the install under way), or refused with the sentence the owner reads. */
 export type UpdateDecision =
   | { readonly kind: "started"; readonly version: string; readonly text: string }
-  | { readonly kind: "refused"; readonly why: UpdateRefusal; readonly text: string };
+  | { readonly kind: "refused"; readonly text: string };
 
 /** `/pardner`, the update from the chat, and the line told once per version. */
 export interface PardnerFlow {
@@ -175,7 +208,11 @@ export interface PardnerFlow {
    * with the outcome and the state once the decision is made; the install goes on after it, and
    * the restart after it cuts the running work when `restart` is `now`.
    */
-  panelUpdate(expect: string | null, restart?: RestartChoice): Promise<UpdateAnswer>;
+  panelUpdate(
+    expect: string | null,
+    restart?: RestartChoice,
+    signal?: AbortSignal,
+  ): Promise<UpdateAnswer>;
   /**
    * An owner's message arrived: when a newer version is known and he was not told of it, tells
    * him for his eyes alone, once per version. Decides and records before its first await; never

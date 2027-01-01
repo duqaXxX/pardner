@@ -1,6 +1,6 @@
 /**
  * The push of a notification to a phone (push design 4 and 5, keys design 7): the registration a phone
- * writes in its kind 16, and the envelope a bot encrypts under the phone's note key, which the person's
+ * writes in its device's name, and the envelope a bot encrypts under the phone's note key, which the person's
  * own devices alone hold. The relay and Apple carry the envelope and read nothing of it.
  */
 
@@ -93,9 +93,9 @@ export const PUSH_NOTE_MAX = 2048;
 const TITLE_MAX = 256; // bytes: more than a lock screen draws, so that the body keeps its room
 const CHIP_MAX = 64;
 /** What precedes the sealed note: the label, the phone's id, the random bytes and the bot's id. */
-const HEAD = labelBytes("push").length + 3 * 32;
+const HEAD: number = labelBytes("push").length + 3 * 32;
 /** The most bytes of an envelope: its head and the sealed note. */
-export const PUSH_ENVELOPE_MAX = HEAD + PUSH_NOTE_MAX + SEAL_OVERHEAD;
+export const PUSH_ENVELOPE_MAX: number = HEAD + PUSH_NOTE_MAX + SEAL_OVERHEAD;
 
 /** Whether `value` has an envelope's size: 1 byte to `PUSH_ENVELOPE_MAX`. */
 export const isPushEnvelope = (value: unknown): value is Bytes =>

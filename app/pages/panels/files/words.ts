@@ -12,7 +12,6 @@ export const NO_FILES = "This folder has no files.";
 export const FILES_WORDS: PanelWords = {
   unreadable: "The list of files could not be read.",
   notSent: "The request could not be sent. Refresh to try again.",
-  restarted: (bot) => `${bot} restarted before sending the list. Refresh to ask again.`,
   notRead: (bot) => `${bot} could not read the request. Refresh to ask again.`,
 };
 

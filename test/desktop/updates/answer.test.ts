@@ -32,17 +32,9 @@ test("a bot whose first check has not ended is read as not checked yet", () => {
   assert.deepEqual(readUpdates(bytes(unchecked)), { ...READ, newer: null, unchecked: true });
 });
 
-test("a field no page draws refuses nothing: the check's time, and a refusal's code", () => {
+test("a check's time the app cannot read refuses nothing", () => {
   for (const checkedAt of [undefined, "now"])
     assert.deepEqual(readUpdates(bytes({ ...STATE, checkedAt })), READ, String(checkedAt));
-  for (const why of [undefined, "", 4]) {
-    const outcome = { kind: "refused", why, text: "An update is under way." };
-    assert.deepEqual(
-      readUpdate(bytes({ ...STATE, outcome }))?.outcome,
-      { kind: "refused", text: "An update is under way." },
-      String(why),
-    );
-  }
 });
 
 test("a relay a bot of an earlier version marks `stale` reads, and the mark is dropped", () => {
@@ -156,13 +148,12 @@ test("an answer to `update` is the state with its outcome", () => {
   for (const outcome of [{ kind: "started" }, { kind: "stale" }])
     assert.deepEqual(readUpdate(bytes({ ...STATE, outcome }))?.outcome, outcome);
   const refused = { kind: "refused", text: "An update is under way." };
-  const outcome = { ...refused, why: "under-way" };
-  assert.deepEqual(readUpdate(bytes({ ...STATE, outcome }))?.outcome, refused);
+  assert.deepEqual(readUpdate(bytes({ ...STATE, outcome: refused }))?.outcome, refused);
 });
 
 test("an answer to `update` with no outcome, or one that does not read, is refused", () => {
   assert.equal(readUpdate(bytes(STATE)), undefined);
-  for (const outcome of [{ kind: "done" }, { kind: "refused", why: "x" }, "started", null])
+  for (const outcome of [{ kind: "done" }, { kind: "refused" }, "started", null])
     assert.equal(readUpdate(bytes({ ...STATE, outcome })), undefined, JSON.stringify(outcome));
 });
 

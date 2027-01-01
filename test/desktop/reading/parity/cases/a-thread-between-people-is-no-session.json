@@ -14,7 +14,9 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "files": [],
@@ -32,7 +34,9 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "thread": {
@@ -40,7 +44,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"markdown\":\"a reply in its thread\"}"
+          "text": "{\"markdown\":\"a reply in its thread\"}"
         }
       ]
     }

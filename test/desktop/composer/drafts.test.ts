@@ -9,7 +9,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { LIMITS, type Outgoing, TOO_LONG } from "../../../app/composer-rules.ts";
-import type { ArgOf, DraftState, Events, Phase, Sent } from "../../../app/host-interface.ts";
+import {
+  type ArgOf,
+  type DraftState,
+  type Events,
+  type Phase,
+  REQUESTS,
+  type Sent,
+} from "../../../app/host-interface.ts";
 import {
   createDrafts,
   type Drafts,
@@ -325,13 +332,12 @@ test("a send refuses what the contract does not take, and changes nothing", asyn
   assert.equal(state.entries.length, 0);
 });
 
-test("a control prompt, a reply and another channel's message are not a composer's send", async () => {
+test("a control, a reply and another channel's message are not a composer's send", async () => {
   const { drafts, calls } = rig();
-  const control = without(prompt("/stop", { control: true }));
-  assert.throws(
-    () => drafts.send(MAIN, { place: CHANNEL, message: control as never, files: [] }),
-    (error) => error instanceof Refusal && /composer:send \(wrong shape\)/.test(error.message),
-  );
+  // A control is no draft's: the contract takes a prompt and a text alone.
+  const control = { is: "control", channel: CHANNEL.channel, bot: BOT, do: "stop", files: [] };
+  const arg = { place: CHANNEL, generation: 0, message: control, files: [] };
+  assert.equal(REQUESTS["composer:send"].arg.is(arg), false);
   assert.throws(
     () =>
       drafts.send(MAIN, {
@@ -460,13 +466,10 @@ test("a failure writes over nothing: a text or a label typed since, a thread's l
       files: [],
     })) as { generation: number };
     drafts.set(MAIN, { place: CHANNEL, generation: sent.generation, text: "two" });
-    calls[0]?.answer({ is: "refused", why: "fault" });
+    calls[0]?.answer({ is: "refused", why: "bad-input" });
     await turn();
     assert.equal(stateOf(drafts, CHANNEL).text, "two");
-    assert.equal(
-      stateOf(drafts, CHANNEL).entries[0]?.line,
-      "Pardner stopped sending in this channel.",
-    );
+    assert.equal(stateOf(drafts, CHANNEL).entries[0]?.line, "This message cannot be sent.");
   }
   // A label chosen since.
   {
@@ -1237,7 +1240,7 @@ test("a removal the link did not queue keeps the drafts: a delete of messages an
   typed(drafts, THREAD, "t");
   for (const answer of [
     { is: "ended" },
-    { is: "refused", why: "fault" },
+    { is: "refused", why: "bad-input" },
     { is: "not-saved" },
   ] as Sent[]) {
     const link = forgettingRemovals(

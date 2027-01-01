@@ -21,6 +21,7 @@ import {
   stopHookEvents,
 } from "../../src/agent/claude/hooks.ts";
 import { agentInfo, contextUsage } from "../../src/agent/claude/info.ts";
+import { ModeReports } from "../../src/agent/claude/modes.ts";
 import { toRequest } from "../../src/agent/claude/requests.ts";
 import { TOOLS } from "../../src/agent/claude/tools.ts";
 import { Translator } from "../../src/agent/claude/translate.ts";
@@ -33,7 +34,9 @@ import type {
   Capabilities,
   ClosedReport,
   ContextUsage,
+  DaemonActions,
   ListedSession,
+  ModeMoved,
   PermissionAnswer,
   PermissionRequest,
   Prompt,
@@ -243,6 +246,8 @@ export class FakeAgentSession implements AgentSession {
   readonly #turns: Batch[];
   readonly #feed = new Feed();
   readonly #translator = new Translator();
+  // Which of the recorded reports of the mode are the agent's own moves, as the back end tells it.
+  readonly #reports: ModeReports;
   connected = false;
   /** Each prompt as sent: its text, or the parts of a prompt with an image. */
   queries: PromptContent[] = [];
@@ -256,8 +261,15 @@ export class FakeAgentSession implements AgentSession {
   /** What the core answered each request with, in order. */
   permissionResults: Array<PermissionAnswer | QuestionAnswer> = [];
 
-  constructor(options: StartOptions, requests: RequestHandler, script: Script = {}) {
+  constructor(
+    options: StartOptions,
+    requests: RequestHandler,
+    script: Script = {},
+    moved?: ModeMoved,
+  ) {
     this.options = options;
+    this.#reports = new ModeReports((mode) => moved?.(mode));
+    this.#reports.start((script.info ?? defaultInfo()).permissionMode);
     this.#requests = requests;
     this.#script = script;
     this.#turns = [...(script.turns ?? [])];
@@ -333,6 +345,11 @@ export class FakeAgentSession implements AgentSession {
         } else if ("hook" in item) {
           yield* HOOK_EVENTS[item.hook](item.input);
         } else if ("record" in item) {
+          const { type, subtype, permissionMode } = item.record as Record<string, unknown>;
+          if (type === "system" && subtype === "init") this.#reports.turnStarted();
+          if (type === "system" && subtype === "status" && typeof permissionMode === "string") {
+            this.#reports.status(permissionMode);
+          }
           yield* this.#translator.translate(item.record);
         } else {
           yield item.event;
@@ -362,6 +379,7 @@ export class FakeAgentSession implements AgentSession {
 
   async setPermissionMode(mode: string): Promise<string | undefined> {
     this.modes.push(mode);
+    this.#reports.calling(mode).answered(mode);
     return mode;
   }
 
@@ -438,9 +456,14 @@ export class FakeAgentBackend implements AgentBackend {
     this.#scripts = [...scripts];
   }
 
-  async start(options: StartOptions, requests: RequestHandler): Promise<AgentSession> {
+  async start(
+    options: StartOptions,
+    requests: RequestHandler,
+    _actions?: DaemonActions,
+    moved?: ModeMoved,
+  ): Promise<AgentSession> {
     const script = this.#scripts.shift() ?? {};
-    const session = new FakeAgentSession(options, requests, script);
+    const session = new FakeAgentSession(options, requests, script, moved);
     this.sessions.push(session);
     if (script.startGate !== undefined) await script.startGate.wait();
     if (script.startError !== undefined) throw script.startError;

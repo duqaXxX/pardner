@@ -118,9 +118,15 @@ test("the phone's page is bound to nothing: what its screens may send with an ar
   const message = (more: object) => ({
     message: { is: "prompt", channel: ID, bot: ID, text: "do", files: [], ...more },
   });
+  const control = (more: object) => ({
+    message: { is: "control", channel: ID, bot: ID, files: [], ...more },
+  });
   assert.equal(may("channels:send", message({})), true);
-  assert.equal(may("channels:send", message({ control: true, text: "/stop" })), true);
-  assert.equal(may("channels:send", message({ sha: "abc" })), false, "the phone has no panel");
+  assert.equal(may("channels:send", control({ do: "stop" })), true);
+  assert.equal(may("channels:send", control({ do: "set", bypass: true, thread: REF })), true);
+  assert.equal(may("channels:send", control({ do: "open", path: "a" })), false, "no click");
+  assert.equal(may("channels:send", control({ path: "a" })), false, "no path");
+  assert.equal(may("channels:send", control({ sha: "abc" })), false, "the phone has no panel");
   assert.equal(may("channels:send", message({ start: {} })), false, "a start is main's to write");
   assert.equal(may("channels:send", { message: { is: "note", channel: ID } }), false, "no note");
   assert.equal(may("channels:send", { message: { is: "state", channel: ID } }), true);
@@ -129,34 +135,32 @@ test("the phone's page is bound to nothing: what its screens may send with an ar
 
 /** The one panel request the phone's page sends: the agent's view's (#617), as its exchange writes it. */
 const AGENT = {
-  text: "/agent",
+  is: "control",
   panel: "agent",
-  open: true,
   run: "session/agent",
   about: { channel: ID, thread: "a".repeat(96) },
 };
 
 test("of the panels, the phone's page asks the agent's and a word's answer, and no send of it carries another's fields", () => {
-  const prompt = (more: object) => ({ is: "prompt", channel: ID, bot: ID, text: "do", ...more });
   const sent = (more: object) =>
     senderMayCall("phone", null, "channels:send", {
-      message: { ...prompt({ files: [] }), ...more },
+      message: { channel: ID, bot: ID, files: [], ...more },
     });
   const composed = (more: object) =>
     senderMayCall("phone", null, "composer:send", {
       place: PLACE,
       generation: 1,
       files: [],
-      message: prompt(more),
+      message: { is: "prompt", channel: ID, bot: ID, text: "do", ...more },
     });
   assert.equal(sent(AGENT), true);
   assert.equal(sent({ ...AGENT, have: "h1" }), true);
   assert.equal(sent({ ...AGENT, about: undefined }), true);
   assert.equal(composed(AGENT), false, "a composer asks no panel");
   const word = (text: string, more: object = {}) => ({
+    is: "control",
     text,
     panel: "word",
-    open: true,
     about: { channel: ID },
     ...more,
   });
@@ -179,47 +183,40 @@ test("of the panels, the phone's page asks the agent's and a word's answer, and 
     assert.equal(sent(word(text)), false, text);
   for (const [what, more] of [
     ["in a thread", { thread: REF }],
-    ["as a control word", { control: true }],
+    ["as a set", { do: "set" }],
+    ["with a setting", { bypass: true }],
     ["with another panel's field", { title: "t" }],
     ["with an agent's field", { run: "session/agent" }],
     ["with a file", { files: [{ type: "a/b", bytes: new Uint8Array(1) }] }],
-    ["without open", { open: undefined }],
     ["as another panel", { panel: "files" }],
   ] as const)
     assert.equal(sent(word("/status", more)), false, what);
+  const control = (more: object) => ({ is: "control", ...more });
   const panels: [what: string, more: object][] = [
     ["no run", { ...AGENT, run: undefined }],
-    ["files", { text: "/files", panel: "files", open: true, about: { channel: ID } }],
-    ["github", { text: "/github", panel: "github", open: true, about: { channel: ID } }],
-    ["usage", { text: "/usage", panel: "usage", open: true }],
-    ["update", { text: "/update", panel: "update", open: true, expect: "1.2.3" }],
-    ["a path, as a panel", { text: "/open /etc/hosts", panel: "open", open: true }],
-    ["a path", { text: "/open /etc/hosts", open: true, thread: REF }],
-    ["open alone", { open: true }],
-    ["a panel alone", { panel: "files" }],
-    ["a subject alone", { about: { channel: ID } }],
-    ["a run alone", { run: "session/agent" }],
+    ["files", control({ panel: "files", about: { channel: ID } })],
+    ["github", control({ panel: "github", about: { channel: ID } })],
+    ["usage", control({ panel: "usage" })],
+    ["update", control({ panel: "update", expect: "1.2.3" })],
+    ["a path, from the tree", control({ do: "open", path: "/etc/hosts", about: { channel: ID } })],
+    ["a path", control({ do: "open", path: "/etc/hosts", thread: REF })],
+    ["a panel alone", control({ panel: "files" })],
+    ["a subject alone", control({ about: { channel: ID } })],
+    ["a run alone", control({ run: "session/agent" })],
     ["an agent's request in a thread", { ...AGENT, thread: REF }],
-    ["an agent's request as a word", { ...AGENT, control: true }],
-    ["another word as the agent's", { ...AGENT, text: "/bypass on" }],
+    ["an agent's request with a command", { ...AGENT, do: "set", bypass: true }],
+    ["an agent's request with a line", { ...AGENT, text: "/bypass on" }],
     ["an agent's request with another field", { ...AGENT, title: "t" }],
     [
       "an agent's request with a file",
       { ...AGENT, files: [{ type: "a/b", bytes: new Uint8Array(1) }] },
     ],
-    ["an agent's request with an image", { ...AGENT, images: [{ name: "a", sha256: "0" }] }],
   ];
-  for (const [what, more] of panels) {
-    assert.equal(sent(more), false, `channels:send: ${what}`);
-    if (!("files" in more)) assert.equal(composed(more), false, `composer:send: ${what}`);
-  }
+  for (const [what, more] of panels) assert.equal(sent(more), false, `channels:send: ${what}`);
   // What the owner types goes by both.
-  for (const typed of [
-    {},
-    { text: "/open src/a.ts", thread: REF },
-    { text: "/stop", control: true },
-  ]) {
-    assert.equal(sent(typed), true, JSON.stringify(typed));
+  for (const typed of [{}, { text: "/open src/a.ts", thread: REF }, { text: "/compact" }]) {
+    const message = { is: "prompt", text: "do", ...typed };
+    assert.equal(sent(message), true, JSON.stringify(typed));
     assert.equal(composed(typed), true, JSON.stringify(typed));
   }
 });
@@ -246,7 +243,7 @@ test("a panel's request by the composer's send reaches no link, and the agent's 
   const phone = phoneShell();
   phone.open();
   const asked = await phone.request("channels:send", {
-    message: { is: "prompt", channel: ID, bot: BOT, files: [], ...AGENT },
+    message: { channel: ID, bot: BOT, files: [], ...AGENT },
   });
   assert.equal(asked.is, "ok", JSON.stringify(asked));
   assert.equal((await phone.request("channels:alone", { channel: ID })).is, "ok");
@@ -479,6 +476,13 @@ test("the link's init names the push folder the shell gave, and none without one
     assert.equal(init.pushFolder, pushFolder);
     assert.equal("pushFolder" in init, pushFolder !== undefined);
   }
+});
+
+test("the link's init names the version the shell gave", () => {
+  const phone = phoneShell(undefined, {});
+  const init = phone.posted.find((message) => message.is === "init");
+  assert.ok(init?.is === "init");
+  assert.equal(init.version, "1.2.3");
 });
 
 test("app:info says the phone can scan where its shell says so", async () => {

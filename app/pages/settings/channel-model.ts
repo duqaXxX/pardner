@@ -63,13 +63,13 @@ function startsFacts(
  * the person's active ones: a removed bot keeps its card.
  */
 export function botCards(
-  world: Pick<SetupWorld, "reading" | "devices" | "faulted">,
+  world: Pick<SetupWorld, "reading" | "devices">,
   channel: Hex,
 ): readonly BotCard[] {
   const { reading, devices } = world;
   const read = reading.channels.get(channel);
   if (!read) return [];
-  const takes = canBind(devices, world, channel);
+  const takes = canBind(devices);
   const cards = [...read.bound.values()].map(({ bot, bind, unbound }): BotCard => {
     const name = botName(bot, reading);
     const facts = startsFacts(read.defaults.get(bot), bot, reading);
@@ -99,7 +99,7 @@ export interface ChannelFacts {
 
 /**
  * A folder's path below the bot's root (`pardner/demo` for `<root>/pardner/demo`), which tells channels apart in a line; the whole
- * path is in the tooltip. The folder's last part where it is the root itself, outside it or the root is not known (an older bot).
+ * path is in the tooltip. The folder's last part where it is the root itself, outside it or the root is not known (no profile read, or one with no `root`).
  * Whole parts are compared, so `/srv/code2` is not below `/srv/code`, and a slash at the end of either is no part.
  */
 function pathBelow(folder: string, root: string | undefined): string {
@@ -117,7 +117,7 @@ function pathBelow(folder: string, root: string | undefined): string {
  * no folder; `Channel Settings…` says why. The tooltip holds each bot's whole line. Nothing while no bot is left. Pure.
  */
 export function channelFacts(reading: ReadingState, channel: Hex): ChannelFacts | undefined {
-  const cards = botCards({ reading, devices: undefined, faulted: [] }, channel).filter(
+  const cards = botCards({ reading, devices: undefined }, channel).filter(
     (card) => card.state === undefined,
   );
   const [first] = cards;
@@ -148,15 +148,15 @@ export interface SetUpOffer {
 }
 
 /**
- * The person's active bots of this release that have no folder in `channel`, by name. An older bot has no folder list to choose from and
- * is left out, as a first mention leaves it out; a bot that has a card is changed there. The button is off where the channel takes no set-up.
+ * The person's active bots that have a folder list and no folder in `channel`, by name. One whose profile carries no `root` has no list to
+ * choose from and is left out, as a first mention leaves it out; a bot that has a card is changed there. The button is off where the channel takes no set-up.
  */
 export function botsToSetUp(
-  world: Pick<SetupWorld, "reading" | "devices" | "faulted">,
+  world: Pick<SetupWorld, "reading" | "devices">,
   channel: Hex,
 ): readonly SetUpOffer[] {
   const { reading, devices } = world;
-  const takes = canBind(devices, world, channel);
+  const takes = canBind(devices);
   const bound = reading.channels.get(channel)?.bound;
   const offers = activeBots(devices)
     .filter((row) => !bound?.has(row.id) && needsSetup(reading, channel, row.id))

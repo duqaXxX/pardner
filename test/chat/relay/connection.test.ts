@@ -16,6 +16,7 @@ import { identityOf, Store, storePath } from "../../../src/chat/relay/store.ts";
 import { checkDeviceEntry } from "../../../src/protocol/device-log.ts";
 import { decodeFrame, encodeFrame, type Frame, FrameCutter } from "../../../src/protocol/frames.ts";
 import { deviceId } from "../../../src/protocol/ids.ts";
+import { labelBytes } from "../../../src/protocol/labels.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import { DARWIN } from "../../relay/process-support.ts";
@@ -129,6 +130,7 @@ function botOn(
   dir: string,
   address: () => { host: string; port: number },
   hook: (n: number) => Promise<void> | void = () => {},
+  version?: string,
 ) {
   const pairing = loadPairing(dir);
   const held = botPlatform(dir);
@@ -163,6 +165,7 @@ function botOn(
       poke();
     },
     clock: time.clock,
+    ...(version === undefined ? {} : { version }),
   });
   const count = (what: Out["do"]) => outs.filter((o) => o.do === what).length;
   const until = (done: () => boolean) =>
@@ -717,6 +720,74 @@ test("a failed store write is a drop: the reading is not sendable, the bot dials
     assert.equal(b.states[0], "reading", "not sendable while no connection holds it");
     assert.ok(b.lines.includes("relay: connection error: no space left on device"));
     assert.equal(b.connection.reading.sendable, true);
+  } finally {
+    await b.stop();
+    fake.close();
+  }
+});
+
+test("messages rule 7: at an entry of a newer form the bot says to update, stores no fault, and asks again every 10 minutes", async () => {
+  const incarnation = new Uint8Array(16).fill(7);
+  // A device entry's label, then bytes no device entry of this version holds.
+  const signed = new Uint8Array([...labelBytes("device-entry"), ...new Uint8Array(40).fill(3)]);
+  const fake = await fakeRelay(platform, (reply, count) => {
+    if (count === 1)
+      reply(
+        { type: "served", incarnation },
+        { type: "position", from: 0, incarnation },
+        { type: "item", position: 0, kind: 1, signed, sig: new Uint8Array(3309) },
+      );
+  });
+  const b = botOn(await paired(fake.key), at(fake.port), (n) => {
+    if (n === 1) void b.connection.stop();
+  });
+  try {
+    b.connection.start();
+    await b.until(() => b.delays.length === 1);
+    assert.deepEqual(b.delays, [600_000]);
+    assert.ok(
+      b.lines.includes(
+        "relay: update Pardner to go on: the relay holds an entry this version cannot read; run pardner update on this machine",
+      ),
+      b.lines.join(" | "),
+    );
+    assert.equal(b.count("update-needed"), 1);
+    assert.equal(b.store.saved.fault, false);
+    assert.equal(b.store.saved.kept.putBack, false);
+  } finally {
+    await b.stop();
+    fake.close();
+  }
+});
+
+test("messages rule 6: the bot says its version before its proof, and a refusal for it is logged with what to do", async () => {
+  const cutter = new FrameCutter();
+  const sent: Frame[] = [];
+  const fake = await fakeRelay(platform, (reply, _count, data) => {
+    cutter.push(data);
+    for (let cut = cutter.next(false); cut.ok && cut.value; cut = cutter.next(false)) {
+      const frame = decodeFrame(cut.value, false, "relay");
+      assert.ok(frame.ok);
+      sent.push(frame.value);
+      if (frame.value.type === "prove-active") reply({ type: "refused", reason: 7 });
+    }
+  });
+  const hook = (n: number) => {
+    if (n === 1) void b.connection.stop();
+  };
+  const b = botOn(await paired(fake.key), at(fake.port), hook, "0.22.0");
+  try {
+    b.connection.start();
+    await b.until(() => b.delays.length === 1);
+    assert.deepEqual(b.delays, [600_000]);
+    assert.deepEqual(sent[0], { type: "my-version", version: "0.22.0" });
+    assert.equal(sent[1]?.type, "prove-active");
+    assert.ok(
+      b.lines.includes(
+        "relay: refused: update Pardner: the relay no longer takes this version; run pardner update on this machine",
+      ),
+      b.lines.join(" | "),
+    );
   } finally {
     await b.stop();
     fake.close();

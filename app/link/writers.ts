@@ -1,15 +1,15 @@
 /**
- * The app's writers of the protocol (P1 design 2.6): the draft `channels:send` asks for, kinds 1, 2
- * and 10, and a thread's note and state, each a kind 11 the protocol writes (`fieldDraft`, thread fields design 4).
- * The page never writes a content or a header; `message-content.ts` builds the content.
+ * The app's writers of the protocol (P1 design 2.6): the draft `channels:send` asks for, a text, a prompt
+ * or a decision, and a thread's note and state, which the protocol writes (`fieldDraft`, thread fields design 4).
+ * The page never writes a content or a header; `message-content.ts` builds a text's, a prompt's and a control's content.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
 import { type FieldValue, fieldDraft } from "../../src/protocol/fields.ts";
-import { KIND_PROMPT, KIND_REPLY, KIND_TEXT } from "../../src/protocol/kinds.ts";
+import { head, writeItem } from "../../src/protocol/items.ts";
 import type { Draft } from "../../src/protocol/outbox.ts";
-import type { Bytes, Platform } from "../../src/protocol/platform.ts";
+import type { Platform } from "../../src/protocol/platform.ts";
 import type { ArgOf } from "../host-interface.ts";
-import { fitsFrame, promptContent, sortedJson, textContent } from "../message-content.ts";
+import { controlContent, fitsFrame, promptContent, textContent } from "../message-content.ts";
 import { bytesOf, referenceOf } from "./host-values.ts";
 
 type Outgoing = ArgOf<"channels:send">["message"];
@@ -50,17 +50,23 @@ function draftOf(
     // A question with no answers is a skipped one: the bot reads `null`, never a missing field.
     const given =
       answer.type === "question" ? { ...answer, answers: answer.answers ?? null } : answer;
-    return { kind: KIND_REPLY, to: re.device, re, thread, content: sortedJson({ answer: given }) };
+    const content = writeItem("decision", { answer: given });
+    return { ...head("decision"), to: re.device, re, thread, content };
   }
-  // A field names its sender in its header: `writeNote` and `writeState` write them.
+  // A thread's field: `writeNote` and `writeState` write them.
   if (message.is === "note" || message.is === "state") return undefined;
+  if (message.is === "control") {
+    const { is: _, channel: _channel, bot, thread: _thread, files, ...fields } = message;
+    const content = controlContent(fields);
+    return { ...head("control"), to: bytesOf(bot), thread, content, files };
+  }
   const { files } = message;
   const images = imagesOf(platform, files, message.images);
   if (!images) return undefined;
   if (message.is === "text")
-    return { kind: KIND_TEXT, thread, content: textContent(message.text, images), files };
+    return { ...head("text"), thread, content: textContent(message.text, images), files };
   return {
-    kind: KIND_PROMPT,
+    ...head("prompt"),
     to: bytesOf(message.bot),
     thread,
     content: promptContent({ ...message, beside }, images),
@@ -74,34 +80,32 @@ export function writeDraft(
   message: Outgoing,
   beside = false,
 ): Written {
-  const draft = draftOf(platform, message, beside);
+  let draft: Draft | undefined;
+  try {
+    draft = draftOf(platform, message, beside);
+  } catch (error) {
+    // The table refuses what its reader would not take.
+    if (!(error instanceof RangeError)) throw error;
+  }
   if (!draft) return { is: "refused", why: "bad-input" };
   if (!fitsFrame(draft.content)) return { is: "refused", why: "too-long" };
   return { is: "draft", channel: bytesOf(message.channel), draft };
 }
 
-/** The field message of `value` on the thread's root, as `sender`, this device, writes it; `bad-input` for a value the protocol would not read back. */
+/** The field message of `value` on the thread's root; `bad-input` for a value the protocol would not read back. */
 function writeField(
-  platform: Platform,
-  sender: Bytes,
   message: Extract<Outgoing, { is: "note" | "state" }>,
   value: FieldValue,
 ): Written {
-  const made = fieldDraft(platform, sender, referenceOf(message.thread), value);
+  const made = fieldDraft(referenceOf(message.thread), value);
   if (!made.ok) return { is: "refused", why: "bad-input" };
   return { is: "draft", channel: bytesOf(message.channel), draft: made.value };
 }
 
-/** A thread's note as the field message `sender` writes on the thread's root. */
-export const writeNote = (
-  platform: Platform,
-  sender: Bytes,
-  message: Extract<Outgoing, { is: "note" }>,
-): Written => writeField(platform, sender, message, { slot: "note", note: message.text });
+/** A thread's note as the field message on the thread's root. */
+export const writeNote = (message: Extract<Outgoing, { is: "note" }>): Written =>
+  writeField(message, { slot: "note", note: message.text });
 
-/** A thread's state as the field message `sender` writes on the thread's root. */
-export const writeState = (
-  platform: Platform,
-  sender: Bytes,
-  message: Extract<Outgoing, { is: "state" }>,
-): Written => writeField(platform, sender, message, { slot: "state", state: message.state });
+/** A thread's state as the field message on the thread's root. */
+export const writeState = (message: Extract<Outgoing, { is: "state" }>): Written =>
+  writeField(message, { slot: "state", state: message.state });

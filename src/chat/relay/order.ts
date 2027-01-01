@@ -5,8 +5,8 @@
  * in queue order below whatever is read meanwhile; another sender's count when they are read.
  */
 
-import { bytesEqual, isRecord, jsonObject } from "../../protocol/bytes.ts";
-import { KIND_PROMPT, KIND_TEXT } from "../../protocol/kinds.ts";
+import { bytesEqual, jsonObject } from "../../protocol/bytes.ts";
+import { rowOf } from "../../protocol/items.ts";
 import { type Message, openMessage } from "../../protocol/messages.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
@@ -31,10 +31,17 @@ interface Tail {
   newest: number;
 }
 
-/** The `say` words of a text the app draws as a row of its own; a text with none is drawn too. */
-const DRAWN = new Set(["say", "tell", "notice", "file", "run", "turn-end"]);
-
 const at = (ref: ThreadRef) => `${ref.channel}/${ref.thread}`;
+
+/** The rows of another sender's items that may be drawn at the bottom of a thread. */
+const ROWS = new Set(["text", "prompt", "line", "work-done"]);
+
+/** Whether another sender's item is drawn: a text, a prompt, a scheduled run's line, a work's end with a length. */
+function drawn(row: string, body: Record<string, unknown>): boolean {
+  if (row === "prompt") return true;
+  if (row === "line") return body.scheduledAt !== undefined;
+  return row === "text" || body.duration !== undefined;
+}
 
 export class Order {
   #o: OrderOptions;
@@ -135,24 +142,19 @@ export class Order {
       if (!tail.owner && tail.newest === 0) this.#tails.delete(key);
       return;
     }
-    if (this.#tails.size === 0 || (h.kind !== KIND_TEXT && h.kind !== KIND_PROMPT)) return;
+    const row = rowOf(h);
+    if (this.#tails.size === 0 || row === undefined || !ROWS.has(row)) return;
     const content = this.#o.open(message);
     const body = content === undefined ? undefined : jsonObject(content);
     if (!body) return;
     // A prompt with no thread opens one named by its own id.
     const thread = h.thread
       ? idOf(h.thread)
-      : h.kind === KIND_PROMPT
+      : row === "prompt"
         ? toHex(h.sender) + name
         : undefined;
-    // The mark of a work's end (a turn-end with `done`) draws no row.
-    const counted =
-      h.kind === KIND_PROMPT
-        ? body.open !== true
-        : body.say === undefined ||
-          (DRAWN.has(body.say as string) && !(body.say === "turn-end" && isRecord(body.done)));
     const key = `${toHex(h.channel)}/${thread}`;
-    const tail = counted && thread !== undefined ? this.#tails.get(key) : undefined;
+    const tail = drawn(row, body) && thread !== undefined ? this.#tails.get(key) : undefined;
     // A pending tail stays: it lands below this row.
     if (tail?.read) this.#nobody(key, tail);
   }

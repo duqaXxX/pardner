@@ -130,7 +130,7 @@ const platform = {
   sha256: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
 };
 
-type Sent = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
+type Sent = Extract<ArgOf<"channels:send">["message"], { is: "control" }>;
 const sends = async () =>
   ((await calls(page, "send")) as ArgOf<"channels:send">[]).map(({ message }) => message as Sent);
 const itemSends = async () => (await sends()).filter((one) => one.panel === "github-item");
@@ -142,10 +142,7 @@ let position = 1000;
 const nextName = () => ({ send: { is: "queued" as const, name: hexOf(named, 16) } });
 
 /** The relay's echo of the last request, and the bot's `answer` to it. */
-async function answers(
-  blob: unknown,
-  { answer = { markdown: "", panel: "github-item" }, kind = 5 } = {},
-) {
+async function answers(blob: unknown, { answer = { markdown: "", panel: "github-item" } } = {}) {
   const name = named;
   if (blob !== undefined)
     await page.set({
@@ -159,9 +156,9 @@ async function answers(
     ...messageView(options),
     channel: filled(0x50, 32),
   });
-  position += 2;
+  position += 3;
   const echo = view({
-    kind: 2,
+    row: "control",
     text: content,
     sender: 2,
     name,
@@ -169,13 +166,22 @@ async function answers(
     position,
     time: Date.now(),
   });
+  // The bot's start of the control, which its answer names.
+  const start = view({
+    row: "started",
+    text: {},
+    sender: BOT,
+    name: name ^ 0x40,
+    re: [2, name],
+    position: position + 1,
+  });
   const reply = view({
-    kind,
+    row: "control-answer",
     text: answer,
     sender: BOT,
     name: name ^ 0x80,
-    re: [2, name],
-    position: position + 1,
+    re: [BOT, name ^ 0x40],
+    position: position + 2,
     time: Date.now(),
     ...(blob !== undefined && {
       files: [fileView(name, `${message.panel}.json`, "application/octet-stream")],
@@ -183,12 +189,12 @@ async function answers(
   });
   named += 1;
   await page.set(nextName());
-  await tell(page, { is: "delivered", views: [echo, reply] as unknown as Json[] });
+  await tell(page, { is: "delivered", views: [echo, start, reply] as unknown as Json[] });
 }
 
 function talkWithBot() {
   const talk = new Talk();
-  talk.put(8, BOT, {
+  talk.put("channel", BOT, {
     folder: "/work/demo",
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
@@ -264,7 +270,7 @@ test("an issue's title opens its card over the inert window, drawn from the list
     true,
   );
   const [request] = await itemSends();
-  assert.deepEqual([request?.text, request?.item, request?.number], ["/github-item", "issue", 7]);
+  assert.deepEqual([request?.panel, request?.item, request?.number], ["github-item", "issue", 7]);
 });
 
 test("the answer fills an issue's card with its fields, references and comments", async () => {
@@ -510,7 +516,7 @@ test("the X closes the card and deletes the request that waits; another channel 
   assert.equal(await count(page, CARD), 0, "closed, not only out of sight");
 });
 
-test("a refusal is the bot's words, a restart offers Read again, and an old bot says nothing", async () => {
+test("a refusal is the bot's words, and an old bot says nothing", async () => {
   await listed();
   await open();
   await requests(1);
@@ -519,13 +525,6 @@ test("a refusal is the bot's words, a restart offers Read again, and an old bot 
   });
   await says(NOTE, "gh could not read <b>this</b>.");
   assert.equal(await count(page, `${NOTE} button`), 0);
-  await page.press("Right");
-  await requests(2);
-  await answers(undefined, { answer: { markdown: "", panel: "github-item" }, kind: 6 });
-  await says(NOTE, "Mini restarted before it answered. Read again.Read again");
-  await page.click(`${NOTE} button`);
-  await requests(3);
-  await says(NOTE, "Waiting for Mini…");
 
   await listed(2, LIST, ["files", "github"]);
   await open();

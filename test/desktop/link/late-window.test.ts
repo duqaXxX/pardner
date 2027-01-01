@@ -27,14 +27,14 @@ const view = (
   content: unknown,
   { channel = GENERAL, ...options }: Partial<ViewOptions> & { channel?: number } = {},
 ) => ({
-  ...messageView({ kind: 1, sender: ALICE, name: position, position, text: content, ...options }),
+  ...messageView({ sender: ALICE, name: position, position, text: content, ...options }),
   channel: filled(channel, 32),
 });
 
 /** What the driver tells of one connection: names, a bot's state, a channel deleted, a message dropped. */
 const SESSION = [
-  { do: "names", names: [{ kind: 14, target: filled(GENERAL, 32), name: "general" }] },
-  { do: "names", names: [{ kind: 16, target: filled(BOT, 32), name: "mini" }] },
+  { do: "names", names: [{ row: "channel-name", target: filled(GENERAL, 32), name: "general" }] },
+  { do: "names", names: [{ row: "device", target: filled(BOT, 32), name: "mini" }] },
   {
     do: "delivered",
     views: [
@@ -48,7 +48,7 @@ const SESSION = [
           working: [],
           github: true,
         },
-        { kind: 8, sender: BOT },
+        { row: "channel", sender: BOT },
       ),
       view(3, { markdown: "three" }),
       view(4, { markdown: "elsewhere" }, { channel: GONE }),

@@ -1,10 +1,9 @@
 /**
- * The content of a message as the link writes it, so that a composer and the issue form measure the
- * very text that is sent. A content is JSON with sorted keys inside the encrypted body, the one place
- * a serializer is allowed (crypto.md 3). Pure data and functions: no DOM, no Electron, no Node.
+ * The content of a message as the link writes it, from the field table (messages design 7), so that a composer and the issue form
+ * measure the very text that is sent. Pure data and functions: no DOM, no Electron, no Node.
  */
 import { utf8Length } from "../src/protocol/bytes.ts";
-import { isRecord } from "../src/values.ts";
+import { writeItem } from "../src/protocol/items.ts";
 import type { ArgOf } from "./host-interface.ts";
 
 /**
@@ -22,50 +21,35 @@ export interface ListedImage {
   readonly sha256: string;
 }
 
-type Prompt = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
+type Outgoing = ArgOf<"channels:send">["message"];
+type Prompt = Extract<Outgoing, { is: "prompt" }>;
 
-/** `value` as JSON with the keys of every object sorted, the form of a content; an absent value's key is left out. */
-export const sortedJson = (value: unknown): string =>
-  JSON.stringify(value, (_, v) =>
-    isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
-  );
+/** What a control's content is written from: the fields of the message, its header apart. */
+export type ControlFields = Omit<
+  Extract<Outgoing, { is: "control" }>,
+  "is" | "channel" | "bot" | "thread" | "files"
+>;
 
-const listed = (images: readonly ListedImage[]) => (images.length > 0 ? images : undefined);
+const listed = (images: readonly ListedImage[]) => (images.length > 0 ? [...images] : undefined);
 
 /** A prompt's content, `images` the list of the images among its files; `beside` is the person's `askBeside` No (#575), which the link adds. */
 export function promptContent(
-  message: Omit<Prompt, "is" | "channel" | "bot" | "thread" | "files" | "images"> & {
-    beside?: boolean;
-  },
+  message: Pick<Prompt, "text" | "start"> & { beside?: boolean },
   images: readonly ListedImage[],
 ): string {
-  return sortedJson({
+  const { start } = message;
+  return writeItem("prompt", {
     text: message.text,
     images: listed(images),
-    control: message.control || undefined,
-    open: message.open || undefined,
-    panel: message.panel,
-    about: message.about,
-    start: message.start,
-    beside: message.beside || undefined,
-    // A panel's own fields, as the bot reads them (`#panel` of the relay chat): an empty text is kept
-    sha: message.sha,
-    item: message.item,
-    number: message.number,
-    title: message.title,
-    body: message.body,
-    by: message.by,
-    template: message.template,
-    expect: message.expect,
-    restart: message.restart,
-    answers: message.answers,
-    run: message.run,
-    have: message.have,
-    card: message.card,
-    seed: message.seed,
+    // The contract takes `plan` as true or absent (`planBeside`).
+    start: start && { ...start, plan: start.plan ? (true as const) : undefined },
+    beside: message.beside ? true : undefined,
   });
 }
 
 /** The content of a text to people: its images carried too. */
 export const textContent = (text: string, images: readonly ListedImage[]): string =>
-  sortedJson({ markdown: text, images: listed(images) });
+  writeItem("text", { markdown: text, images: listed(images) });
+
+/** A control's content (messages design 9); throws for a field its bot would not read. */
+export const controlContent = (fields: ControlFields): string => writeItem("control", fields);

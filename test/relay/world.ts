@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Code } from "../../src/protocol/codes.ts";
 import { type Deletion, encodeDeletion } from "../../src/protocol/deletion.ts";
 import { buildGenesis, generated } from "../../src/protocol/device-builders.ts";
 import {
@@ -31,12 +32,13 @@ import {
   secretsOf,
 } from "../../src/protocol/generations.ts";
 import { deviceId, recoveryKeyId } from "../../src/protocol/ids.ts";
+import { head } from "../../src/protocol/items.ts";
 import { encodeMemberEntry, type MemberEntry } from "../../src/protocol/member-log.ts";
 import { type MessageHeader, sealMessage } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { relayKeys } from "../../src/relay/directory.ts";
 import type { Journal } from "../../src/relay/journal.ts";
-import { Code, type Conn, type Fetched, type Read, Sequence } from "../../src/relay/sequence.ts";
+import { type Conn, type Fetched, type Read, Sequence } from "../../src/relay/sequence.ts";
 import { makeProof } from "../protocol/proof.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { fakeSeam, makeRelayDir, openAppending, platform } from "./support.ts";
@@ -271,6 +273,7 @@ export function message(
   epoch: { id: Bytes; key: Bytes },
   over: Partial<MessageHeader> = {},
   files: Bytes[] = [],
+  content = "{}",
 ) {
   const header = {
     channel,
@@ -280,13 +283,13 @@ export function message(
     run: fill(4, 16),
     incarnation: fill(5, 16),
     time: 1_700_000_000_000,
-    kind: 1,
+    ...head("text"),
     name: fill(6, 16),
     ...over,
   };
   const body = {
     files: files.map((blob) => ({ blob, fileKey: fill(9), size: 1, type: "x", name: "f" })),
-    content: "{}",
+    content,
   };
   return signedBy(sender, sealMessage(platform, epoch.key, header, body), sender.messageSign);
 }

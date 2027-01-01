@@ -3,13 +3,11 @@
  * device list, takes them in order through one queue, and holds one snapshot, replaced only when the model or the history's state changed.
  * What it holds is the page's memory alone, emptied by a reset and by `stop()` (plan 3).
  */
-import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
 import type { DevicesState, HostApi, PendingCard, Reading } from "../../../host-interface.ts";
 import { callEach } from "../store.ts";
-import { answerName } from "./answer-name.ts";
 import { listedChannels } from "./derived.ts";
-import { type History, paging } from "./history.ts";
-import { type Hex, isRecord, type Ref, readBytesId, readHex, refKey, toHex } from "./ids.ts";
+import { endsReading, type History, paging } from "./history.ts";
+import { type Hex, isRecord, readHex, toHex } from "./ids.ts";
 import {
   emptyReading,
   listOf,
@@ -168,28 +166,11 @@ const START: HistoryState = {
   boardOpened: false,
 };
 
-/** The references of the prompts among `views`, whose answer names are made before the batch is folded. */
-const promptsOf = (views: readonly unknown[]): Ref[] =>
-  views.flatMap((view) => {
-    if (!isRecord(view) || view.do !== "message" || view.kind !== KIND_PROMPT) return [];
-    const device = readBytesId(view.sender, 32);
-    const name = readBytesId(view.name, 16);
-    return device === undefined || name === undefined ? [] : [{ device, name }];
-  });
-
-/** The answer name of each prompt, by the prompt's key. */
-const answerNames = async (prompts: readonly Ref[]): Promise<ReadonlyMap<string, Hex>> =>
-  new Map(
-    await Promise.all(prompts.map(async (ref) => [refKey(ref), await answerName(ref)] as const)),
-  );
-
 /** What a batch says of the link: a view that ends the connection says no read will end, and a new incarnation that the start set is asked again. */
 const linkOf = (views: readonly unknown[]): Partial<HistoryState> => {
   const said = views.filter(isRecord);
   return {
-    ...(said.some((v) => v.do === "refused" || v.do === "put-back" || v.do === "fault") && {
-      stopped: true,
-    }),
+    ...(said.some(endsReading) && { stopped: true }),
     ...(said.some((v) => v.do === "incarnation" && v.changed === true) && {
       loaded: false,
       stated: false,
@@ -215,8 +196,10 @@ const comingOf = (effect: unknown): Coming => {
   };
 };
 
-const deletesChannel = (view: unknown): boolean =>
-  isRecord(view) && view.do === "deletion" && view.scope === "channel";
+/** Whether a view says of a channel that it was deleted, or that it is back after a refused deletion. */
+const saysOfChannel = (view: unknown): boolean =>
+  isRecord(view) &&
+  (view.do === "channel-back" || (view.do === "deletion" && view.scope === "channel"));
 
 /** The entries of a record keyed by a device's id, each value read by `read`; one that does not read is left out. */
 function byDevice<V>(record: unknown, read: (value: unknown) => V | undefined): Map<Hex, V> {
@@ -243,7 +226,7 @@ export function botLabels(rows: readonly unknown[]): Map<Hex, string> {
 
 /**
  * One device list: the person's own apps are the active ones, the own bots every one the log names, removed ones
- * too, and the bots' labels, display names, avatars and pending card edits. Their bytes are the event's own, a copy made for this page: the model
+ * too, beside the apps it names as removed (what one answered stays on its cards), and the bots' labels, display names, avatars and pending card edits. Their bytes are the event's own, a copy made for this page: the model
  * keeps those very arrays, so nothing here writes into them.
  */
 function withDevices(reading: ReadingState, list: unknown): ReadingState {
@@ -251,6 +234,7 @@ function withDevices(reading: ReadingState, list: unknown): ReadingState {
   const apps = new Set<Hex>();
   const bots = new Set<Hex>();
   const gone = new Set<Hex>();
+  const goneApps = new Set<Hex>();
   for (const row of list.rows) {
     if (!isRecord(row)) continue;
     const id = readHex(row.id, 32);
@@ -258,7 +242,10 @@ function withDevices(reading: ReadingState, list: unknown): ReadingState {
     if (row.kind === "bot") {
       bots.add(id);
       if (row.active === false) gone.add(id);
-    } else if (row.kind === "app" && row.active === true) apps.add(id);
+    } else if (row.kind === "app") {
+      if (row.active === true) apps.add(id);
+      else if (row.active === false) goneApps.add(id);
+    }
   }
   const names = byDevice(list.notes, (note) =>
     isRecord(note) && typeof note.name === "string" ? note.name : undefined,
@@ -269,15 +256,9 @@ function withDevices(reading: ReadingState, list: unknown): ReadingState {
   const cards = byDevice(list.cards, (card) =>
     isRecord(card) ? (card as PendingCard) : undefined,
   );
-  const own = setOwn(reading, apps, bots, gone);
+  const own = setOwn(reading, apps, bots, gone, goneApps);
   const named = setBotLabels(setBotNames(own, names), botLabels(list.rows));
   return setBotCards(setBotAvatars(named, avatars), cards);
-}
-
-interface Job {
-  /** The answer names the job waits for; the jobs behind it wait with it. */
-  readonly names?: Promise<ReadonlyMap<string, Hex>>;
-  run(names?: ReadonlyMap<string, Hex>): void;
 }
 
 /**
@@ -319,16 +300,16 @@ export function startReading(
     callEach([...listeners], () => stopped);
   }
 
-  function take(event: Reading, names?: ReadonlyMap<string, Hex>): void {
+  function take(event: Reading): void {
     const { reading } = snapshot;
     switch (event.is) {
       case "delivered": {
         const views = listOf(event.views);
         put(reading, linkOf(views));
         pages?.views(views);
-        // A window with no messages still takes a channel's deletion: `erased` leaves its name free.
-        const folded = options.messages ? views : views.filter(deletesChannel);
-        put(takeViews(snapshot.reading, folded, names));
+        // A window with no messages still takes a channel's deletion, and its end: `erased` leaves its name free.
+        const folded = options.messages ? views : views.filter(saysOfChannel);
+        put(takeViews(snapshot.reading, folded, options.messages));
         break;
       }
       case "loaded":
@@ -352,13 +333,14 @@ export function startReading(
         break;
       case "reset": {
         // The list and the readings are two streams: a new connection's list can come before its reset, so what it said stays.
-        const { generation, ownApps, ownBots, goneBots } = reading;
+        const { generation, ownApps, ownBots, goneBots, goneApps } = reading;
         const { botNames, botLabels, botAvatars, botCards } = reading;
         const kept = {
           generation: generation + 1,
           ownApps,
           ownBots,
           goneBots,
+          goneApps,
           botNames,
           botLabels,
           botAvatars,
@@ -389,39 +371,23 @@ export function startReading(
     }
   }
 
-  const queue: Job[] = [];
+  const queue: (() => void)[] = [];
   let busy = false;
 
-  /** Runs the queue in order, in the same task up to a job that waits for its answer names. */
+  /** Runs the queue in order: what a job makes the link or a listener say waits behind it. */
   function pump(): void {
     if (busy) return;
     busy = true;
-    let waits = false;
     try {
-      for (let job = queue.shift(); job !== undefined; job = queue.shift()) {
-        const { names, run } = job;
-        if (names === undefined) run();
-        else {
-          waits = true;
-          void names.then((made) => {
-            if (stopped) return;
-            busy = false;
-            queue.unshift({ run: () => run(made) });
-            pump();
-          });
-          return;
-        }
-      }
+      for (let job = queue.shift(); job !== undefined; job = queue.shift()) job();
     } finally {
-      if (!waits) {
-        busy = false;
-        // A job that threw left the ones behind it: they are taken in a microtask, and the error goes on up.
-        if (queue.length > 0) queueMicrotask(pump);
-      }
+      busy = false;
+      // A job that threw left the ones behind it: they are taken in a microtask, and the error goes on up.
+      if (queue.length > 0) queueMicrotask(pump);
     }
   }
 
-  function enter(job: Job): void {
+  function enter(job: () => void): void {
     queue.push(job);
     pump();
   }
@@ -442,29 +408,22 @@ export function startReading(
 
   const offReading = host.onReading((event) => {
     if (stopped || !isRecord(event)) return;
-    const prompts =
-      event.is === "delivered" && options.messages ? promptsOf(listOf(event.views)) : [];
-    enter({
-      ...(prompts.length > 0 && { names: answerNames(prompts) }),
-      run(names) {
-        taking = true;
-        try {
-          take(event, names);
-        } finally {
-          taking = false;
-        }
-        tell();
-        for (const listener of [...valueListeners]) if (!stopped) listener(event);
-      },
+    enter(() => {
+      taking = true;
+      try {
+        take(event);
+      } finally {
+        taking = false;
+      }
+      tell();
+      for (const listener of [...valueListeners]) if (!stopped) listener(event);
     });
   });
   const offDevices = host.onDevices((list: DevicesState) => {
     if (stopped) return;
-    enter({
-      run() {
-        put(withDevices(snapshot.reading, list));
-        tell();
-      },
+    enter(() => {
+      put(withDevices(snapshot.reading, list));
+      tell();
     });
   });
 

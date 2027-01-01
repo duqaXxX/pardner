@@ -1493,3 +1493,12 @@ test("a subagent's step redraws the list only when the subagent outlived its tur
   assert.deepEqual(calls, ["running 1"]);
   assert.deepEqual(told, [], "the activity line counts no step");
 });
+
+test("a turn the agent starts by itself tells the reply it goes into", async (t) => {
+  const r = await prompted(t);
+  await r.finish();
+  const started = () => r.w.chat.calls("turnStarts").length;
+  const before = started();
+  await r.says({ type: "text", text: "Later." }, turnEnd(r.plain, "Later."));
+  assert.equal(started(), before + 1);
+});

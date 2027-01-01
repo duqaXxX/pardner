@@ -259,14 +259,12 @@ export interface IssueTemplateField {
   readonly index: number;
   /** `markdown` (a note), `input`, `textarea`, `dropdown` or `checkboxes`. */
   readonly type: string;
-  readonly id?: string;
   /** "" for a `markdown` element, which has none. */
   readonly label: string;
   readonly description: string;
   readonly placeholder?: string;
   /** The text a field starts with; for `markdown`, the note. */
   readonly value?: string;
-  readonly render?: string;
   /** The values of a dropdown, or the options of checkboxes. */
   readonly options?:
     | readonly string[]

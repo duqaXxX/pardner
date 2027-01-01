@@ -42,6 +42,7 @@ async function relayOf(r: Rig, figures: Partial<typeof FIGURES> = {}, serving = 
     log: r.s.log,
     version: "0.17.0",
     minApp: null,
+    minBot: null,
     push: { send: async () => 0 },
     serving: serving
       ? {
@@ -710,6 +711,11 @@ test("a relay that started failed closed answers every proof refused 6, unchecke
   d.send({ type: "enrol", secret: fill(1), signed: alice.genesis.signed, sig: alice.genesis.sig });
   d.send(proveActive(r, d, alice.first, alice.id));
   await refusedWith(d, 6);
+  // A device that says its version first is told the same, not closed before its proof.
+  const e = await dial(relay.port);
+  e.send({ type: "my-version", version: "0.23.0" });
+  e.send(proveActive(r, e, alice.first, alice.id));
+  await refusedWith(e, 6);
   assert.equal(r.seq.devices.size, 0, "nothing is placed");
 });
 

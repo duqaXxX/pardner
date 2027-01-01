@@ -1,10 +1,11 @@
 /**
  * What a bot's set-up window shows (the folder field and its list, the pickers and the window's
- * words), and the bot's answer to each of its words as the reading keeps it.
+ * words), and the bot's answer to its `set` as the reading keeps it.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bindForm, FILTER_PROMPT } from "../../../app/pages/requests/setup/model.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import {
   bound,
   CHANNEL_ID,
@@ -16,7 +17,6 @@ import {
   PICO,
   refusal,
   rig,
-  took,
   under,
 } from "./setup-rig.ts";
 
@@ -28,49 +28,39 @@ const chosen = (w: ReturnType<typeof rig>) =>
 
 // MARK: the bot's answers in the reading
 
-test("the reading keeps the bot's first answer to a word of the channel, by the word's name", async () => {
+test("the reading keeps the first answer of its bot to a control, by the control's name", () => {
   const w = rig();
   const answers = () => w.reading.channels.get(CHANNEL_ID)?.answers;
   const text = (name: string) => {
     const body = answers()?.get(name.repeat(16))?.body;
-    return body?.is === "text" ? body.markdown : body?.is;
+    return body?.is === "control-answer" ? body.markdown : body?.is;
   };
-  const ask = (name: number, word: string) =>
-    w.deliver({ kind: 2, sender: 1, to: MINI, name, text: { text: word, control: true } });
-  const say = (name: number, re: number, answer: object, sender = MINI, kind = 1) =>
-    w.deliver({ kind, sender, name, re: [1, re], text: answer });
+  const ask = (name: number, control: object) =>
+    w.deliver({ row: "control", sender: 1, to: MINI, name, text: control });
+  const say = (
+    name: number,
+    re: [number, number],
+    answer: object,
+    sender = MINI,
+    row: RowName = "control-answer",
+  ) => w.deliver({ row, sender, name, re, text: answer });
 
-  ask(0x21, "/bind work/api");
-  ask(0x22, "/effort low");
-  ask(0x23, "/bypass on");
+  ask(0x21, { do: "set", folder: "work/api" });
+  ask(0x22, { do: "set", effort: "low" });
+  ask(0x23, { do: "set", bypass: true });
   assert.equal(answers()?.size, 0);
-  say(0x31, 0x21, {}, MINI, 3);
-  say(0x32, 0x21, bound(), PICO);
-  assert.equal(answers()?.size, 0, "a start is no answer, nor is another bot's line");
-  say(0x33, 0x21, bound());
-  say(0x34, 0x21, { say: "notice", markdown: "the rest of a long text" });
-  assert.equal(text("21"), "Bound.", "the first piece, which holds the fields");
-  say(0x35, 0x22, refusal("Not that level."));
+  // A `started` and a `not-run` name the control; a `control-answer` names the start.
+  say(0x31, [1, 0x21], {}, MINI, "started");
+  say(0x41, [1, 0x22], {}, MINI, "started");
+  say(0x32, [MINI, 0x31], bound(), PICO);
+  assert.equal(answers()?.size, 0, "a start is no answer, nor is another bot's");
+  say(0x33, [MINI, 0x31], bound());
+  say(0x34, [MINI, 0x31], { markdown: "A second answer." });
+  assert.equal(text("21"), "Bound.", "the first one counts");
+  say(0x35, [MINI, 0x41], refusal("Not that level."));
   assert.equal(text("22"), "Not that level.", "a refusal");
-  say(0x36, 0x23, {}, MINI, 7);
-  assert.equal(text("23"), "not-read");
-});
-
-test("a line of the bot inside a thread is no answer to a word of the channel", () => {
-  const w = rig();
-  const answers = () => w.reading.channels.get(CHANNEL_ID)?.answers;
-  for (const [name, word] of [
-    [0x21, "/bind work/api"],
-    [0x22, "/effort low"],
-  ] as const) {
-    w.deliver({ kind: 2, sender: 1, to: MINI, name, text: { text: word, control: true } });
-    const re: [number, number] = [1, name];
-    const said = { kind: 1, sender: MINI, re, text: refusal("Not here.") };
-    w.deliver({ ...said, name: name + 0x10, thread: re });
-    assert.equal(answers()?.has(name.toString(16).repeat(16)), false, word);
-    w.deliver({ ...said, name: name + 0x20 });
-    assert.equal(answers()?.has(name.toString(16).repeat(16)), true, word);
-  }
+  say(0x36, [1, 0x23], {}, MINI, "not-run");
+  assert.equal(text("23"), "not-run", "a control the bot did not run is answered too");
 });
 
 // MARK: the folder
@@ -292,7 +282,7 @@ test("the paths are drawn marked, and held and sent as they are", () => {
   assert.deepEqual(w.view.rows, [{ path, label: "a[U+200B]b", chosen: false }]);
   w.setup.pick(path);
   assert.equal(w.view.folder, path, "the field holds the raw path");
-  assert.equal(w.view.sends[0], `/bind ${path}`);
+  assert.equal(w.view.sends.folder, path);
   assert.equal(w.view.shownSelected, `/srv/${written}/a[U+200B]b`);
 });
 
@@ -323,7 +313,7 @@ test("once touched, the folder the window opened with stays through a later stat
   const w = rig({ bound: [API, "usable", true], defaults: KNOWN, mode: "change" });
   w.setup.pick(under("work/zeta"));
   w.deliver({
-    kind: 8,
+    row: "channel",
     sender: MINI,
     name: 0x71,
     text: { folder: under("work/zeta"), state: "usable", defaults: KNOWN, working: [] },
@@ -364,7 +354,7 @@ test("a change waits for the bot's settings before its pickers work", () => {
   w.setup.choose({ model: "haiku" });
   assert.equal(w.view.canSubmit, false, "nothing picked");
   w.deliver({
-    kind: 8,
+    row: "channel",
     sender: MINI,
     name: 0x71,
     text: { folder: API, state: "usable", defaults: KNOWN, working: [] },
@@ -375,7 +365,7 @@ test("a change waits for the bot's settings before its pickers work", () => {
   assert.deepEqual(w.sent, []);
 });
 
-test("a pick made while a word waits changes nothing, nor does a click on a row", async () => {
+test("a pick made while the set waits changes nothing, nor does a click on a row", async () => {
   const w = rig();
   w.setup.type(API);
   const { flow } = await w.submit();
@@ -384,7 +374,6 @@ test("a pick made while a word waits changes nothing, nor does a click on a row"
   assert.equal(w.view.choice.mode, "normal");
   assert.equal(w.view.folder, API);
   await w.answer(0, bound());
-  await w.answer(1, took());
   w.setup.stop();
   await flow;
 });
@@ -424,8 +413,14 @@ test("opened from Channel Settings the window sets the bot up with no message to
   assert.equal(w.view.pickersOff, undefined, "a bot with no defaults yet takes the pickers");
   w.setup.type(API);
   assert.equal(w.view.canSubmit, true);
-  assert.equal(w.view.sends[0], `/bind ${API}`);
-  assert.equal(w.view.sends.length, 5, "the folder, the model, the effort and the two switches");
+  assert.deepEqual(w.view.sends, {
+    do: "set",
+    folder: API,
+    model: "default",
+    effort: "default",
+    plan: false,
+    bypass: false,
+  });
 });
 
 test("a bot whose folder was removed is said so instead of the first time", () => {
@@ -485,24 +480,13 @@ test("the note on what plan allows shows while Plan is picked, with bypass or wi
   assert.equal(rig({ models: false }).view.planNote, undefined, "the pickers say why they are off");
 });
 
-test("a change sends the switches' words from what the bot said: every pair of the four states", () => {
+test("a change sends the two switches from what the bot said, when either differs: every pair of the four states", () => {
   const states = {
     N: { mode: "normal", switches: { plan: false, bypass: false } },
     B: { mode: "bypass", switches: { plan: false, bypass: true } },
     P: { mode: "plan", switches: { plan: true, bypass: false } },
     PB: { mode: "bypass", plan: true, switches: { plan: true, bypass: true } },
   } as const;
-  const words: Record<keyof typeof states, Record<keyof typeof states, string[]>> = {
-    N: { N: [], B: ["/bypass on"], P: ["/plan on"], PB: ["/plan on", "/bypass on"] },
-    B: { N: ["/bypass off"], B: [], P: ["/bypass off", "/plan on"], PB: ["/plan on"] },
-    P: { N: ["/plan off"], B: ["/bypass on", "/plan off"], P: [], PB: ["/plan on", "/bypass on"] },
-    PB: {
-      N: ["/bypass off", "/plan off"],
-      B: ["/plan off"],
-      P: ["/bypass off"],
-      PB: [],
-    },
-  };
   for (const [from, { switches: _held, ...said }] of Object.entries(states)) {
     for (const [to, { switches }] of Object.entries(states)) {
       const w = rig({
@@ -511,9 +495,13 @@ test("a change sends the switches' words from what the bot said: every pair of t
         defaults: { ...KNOWN, ...said },
       });
       w.setup.flip(switches);
-      const expected = words[from as keyof typeof states][to as keyof typeof states];
-      assert.deepEqual(w.view.sends, expected, `${from} to ${to}`);
-      assert.equal(w.view.canSubmit, expected.length > 0, `${from} to ${to}`);
+      const same = from === to;
+      assert.deepEqual(
+        w.view.sends,
+        same ? { do: "set" } : { do: "set", ...switches },
+        `${from} to ${to}`,
+      );
+      assert.equal(w.view.canSubmit, !same, `${from} to ${to}`);
     }
   }
 });

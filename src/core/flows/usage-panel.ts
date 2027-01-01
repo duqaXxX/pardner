@@ -13,10 +13,10 @@ export function panelUsage(deps: FlowDeps): NonNullable<ChatInbound["panelUsage"
     const usage = declaredUsage(deps.agent, deps.usage);
     if (usage === null) return { refusal: texts.USAGE_UNREADABLE };
     // The read starts an agent process of its own.
-    const held = await sessions.refusesStarts();
+    const blocked = await sessions.startGate();
     if (stopped.aborted) return { refusal: texts.USAGE_STOPPING };
     // No await from here to the read's start: an install may have begun in the wait above.
-    if (held || sessions.startsBlocked) return { refusal: texts.USAGE_UPDATING };
+    if (blocked()) return { refusal: texts.USAGE_UPDATING };
     if ((await usage.readNow(() => sessions.startsBlocked)) === "failed")
       return { refusal: texts.USAGE_UNREADABLE };
     return usageOf(usage) ?? { refusal: texts.USAGE_UNREADABLE };

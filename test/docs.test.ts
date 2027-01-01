@@ -546,8 +546,8 @@ test("the scan of the sources reads comments, strings and templates as the compi
 test("a dotted name is checked against the module, then the export's members", () => {
   assert.equal(unresolved("texts.GUIDE_INTRO"), false);
   assert.equal(unresolved("texts.NO_SUCH_TEXT"), true);
-  assert.equal(unresolved("commands.WORD.help"), false);
-  assert.equal(unresolved("commands.WORD.nothing"), true);
+  assert.equal(unresolved("typed-command.WORD.help"), false);
+  assert.equal(unresolved("typed-command.WORD.nothing"), true);
   assert.equal(unresolved("ConfigError.constructor"), false);
   assert.equal(unresolved("ConfigError.nothing"), true);
   assert.equal(unresolved("process.env"), false);

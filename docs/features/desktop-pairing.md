@@ -52,6 +52,7 @@ The functions of this page:
 - While the keys are made the screen is `Setting up`, with `Cancel`.
 - While the relay has not placed the first entry, the screen is `Waiting for your relay`. With no dial reaching
   the relay it names the address and what to check.
+- A relay that asks a newer Pardner makes the wait say `Update Pardner.` or `Update Pardner to go on.`, and `Cancel` stays.
 - A relay that refuses the text's secret opens `Paste your relay's text again`. A text of another relay, or one
   that adds a device to a person, is refused there with its own reason.
 - `Cancel` on the wait erases at once after a refusal. With a relay that can be reached it says to wait for the
@@ -98,6 +99,8 @@ The functions of this page:
 - A text that is closed or already used shows `This text is closed or was already used` and `Start again`. When
   the code is already on screen, a line says to start again if your other device no longer asks for it.
 - A relay that does not answer shows `Your relay does not answer`, with its address.
+- While the list of devices is read, a relay that asks a newer Pardner shows `Update Pardner.` or `Update Pardner to go on.`
+  with `Cancel`.
 - When the list of devices the relay gives cannot be read, or does not hold this Mac, the question adds
   `Your relay's list of devices cannot be read, or does not hold this Mac. Answer Yes to read it again.`
   An iPhone that scanned the QR code asks no question: there the line says `this iPhone` and ends with

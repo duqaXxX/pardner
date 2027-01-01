@@ -1,4 +1,6 @@
 /** The sentences that more than one part of the pages says to the owner. */
+import { Code } from "../../../src/protocol/codes.ts";
+import type { Device } from "../../host-interface.ts";
 import type { Arrangement } from "./reading/sidebar-types.ts";
 
 /** The request itself failed: the host's own error is not for a person's eyes. */
@@ -15,23 +17,60 @@ export const REMOVED_BOT = "This bot was removed from your devices.";
 export const NO_RELAY =
   "No bot reports a relay that runs from its copy, so the version of the relay is not known here.";
 
-/** The line over something the person's devices share: why this one cannot change it yet, or that its last change took no part. */
-export function syncLine(
-  { current, behind, notApplied }: Pick<Arrangement, "current" | "behind" | "notApplied">,
-  said: { reading: string; behind: string; notApplied: string },
+/**
+ * Why the relay refused an item for good, from its result code (`Code`), naming `device` as the one it stands on; nothing where
+ * the app gave up with no code of the relay's.
+ */
+export function refusalReason(
+  code: number | undefined,
+  device: Device = "Mac",
 ): string | undefined {
-  if (!current) return behind ? said.behind : said.reading;
-  return notApplied ? said.notApplied : undefined;
+  switch (code) {
+    case undefined:
+      return undefined;
+    case Code.removed:
+      return `This ${device} is no longer in the channel.`;
+    case Code.tooLarge:
+      return "It is too large.";
+    case Code.gone:
+      return "Its files are no longer on the relay.";
+    case Code.deleted:
+      return "What it answers was deleted.";
+    default:
+      return "The relay refused it.";
+  }
 }
 
-/** The line over what the arrangement holds, `what` naming what of it the page shows: why it cannot be changed yet, or that the device's last change took no part. One flag covers the sections and the settings (#682). */
+const said = (words: string, code: number | undefined, device?: Device): string =>
+  [words, refusalReason(code, device)].filter(Boolean).join(" ");
+
+/** What stands where a setting the relay refused for good was made (messages design 10), with the reason. */
+export const notSaved = (code: number | undefined, device?: Device): string =>
+  said("Not saved.", code, device);
+
+/** What stands on what a deletion the relay refused for good would have taken (messages design 10), with the reason. */
+export const deletionRefused = (code: number | undefined, device?: Device): string =>
+  said("Not deleted.", code, device);
+
+/** Under a body or a reply that its bot cut at the size's limit. */
+export const TEXT_CUT = "This text is cut.";
+
+/** The line over something the person's devices share: why this one cannot change it yet. */
+export function syncLine(
+  { current, behind }: Pick<Arrangement, "current" | "behind">,
+  said: { reading: string; behind: string },
+): string | undefined {
+  if (current) return undefined;
+  return behind ? said.behind : said.reading;
+}
+
+/** The line over what the arrangement holds, `what` naming what of it the page shows: why it cannot be changed yet. */
 export function arrangementLine(
-  arrangement: Pick<Arrangement, "current" | "behind" | "notApplied">,
+  arrangement: Pick<Arrangement, "current" | "behind">,
   what: "sections" | "settings",
 ): string | undefined {
   return syncLine(arrangement, {
     reading: `Reading your ${what}\u2026`,
     behind: `Your ${what} from your other devices are still being read.`,
-    notApplied: "A change was not applied: another device changed your sections or settings first.",
   });
 }

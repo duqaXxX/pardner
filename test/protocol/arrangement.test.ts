@@ -1,5 +1,5 @@
 /**
- * The arrangement message (kind 17, sidebar sections design 2): the vectors of arrangement.json,
+ * The arrangement message (`sidebar`, sidebar sections design 2): the vectors of arrangement.json,
  * written apart from the package by a generator of their own, on Node, and the checks only Node
  * can make. The joined script runs the same file (joined.test.ts).
  */
@@ -9,21 +9,21 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { type ArrangeAct, applyAct } from "../../src/protocol/arrangement-act.ts";
-import { KIND_DEVICE_NAME } from "../../src/protocol/kinds.ts";
+import { head, readItem, writeItem } from "../../src/protocol/items.ts";
 import { notifyToggles } from "../../src/protocol/notify-toggles.ts";
-import {
-  type Arrangement,
-  encodeArrangement,
-  Names,
-  readArrangement,
-  readName,
-} from "../../src/protocol/profile.ts";
+import { type Arrangement, Names } from "../../src/protocol/profile.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
 
 const file = JSON.parse(
   readFileSync(join(import.meta.dirname, "vectors", "arrangement.json"), "utf8"),
 );
-const empty = `{"base":null,"sections":[]}`;
+const empty = `{"sections":[]}`;
+/** A sidebar's content as an app reads it, or `undefined`; and the content one is written as. */
+const arrangementOf = (content: string): Arrangement | undefined => {
+  const r = readItem("sidebar", content, "app");
+  return r.is === "read" ? r.value : undefined;
+};
+const written = (value: Arrangement) => writeItem("sidebar", value);
 
 test("the vectors of arrangement.json pass, and a changed expectation is named", () => {
   const platform = createNodePlatform();
@@ -48,98 +48,97 @@ test("the vectors of arrangement.json pass, and a changed expectation is named",
   ]);
 });
 
-test("the largest content within the limits, every section nested, is 97,421 bytes, under the cap of 131,072", () => {
+test("the largest content within the limits, every section nested, is 97,294 bytes, under the cap of 131,072", () => {
   const largest = file.cases.find((c: { name: string }) =>
     c.name.startsWith("the largest content"),
   );
-  assert.equal(Buffer.byteLength(largest.text), 97_421);
-  assert.ok(readArrangement(largest.text).ok);
+  assert.equal(Buffer.byteLength(largest.text), 97_294);
+  assert.ok(arrangementOf(largest.text));
 });
 
-test("a carried field named __proto__ is an own field of a prototype-less object", () => {
-  const r = readArrangement(`{"base":null,"sections":[],"__proto__":{"x":1}}`);
-  assert.ok(r.ok);
-  assert.equal(Object.getPrototypeOf(r.value.carried), null);
-  assert.deepEqual(Object.keys(r.value.carried), ["__proto__"]);
-  assert.equal(encodeArrangement(r.value), `{"base":null,"sections":[],"__proto__":{"x":1}}`);
+test("a carried field named __proto__ is an own field, and is written back", () => {
+  const content = `{"sections":[],"__proto__":{"x":1}}`;
+  const read = arrangementOf(content);
+  assert.ok(read);
+  assert.deepEqual(Object.keys(read), ["sections", "__proto__"]);
+  assert.equal(written(read), content);
 });
 
 test("a read that reaches a stack or other limit of the engine is a refusal, never a throw", () => {
   for (const depth of [33, 65_000, 100_000]) {
-    const r = readArrangement(
-      `{"base":null,"sections":[],"d":${"[".repeat(depth)}${"]".repeat(depth)}}`,
-    );
-    assert.deepEqual(r, { ok: false, error: "bad-input" }, `${depth} levels`);
+    const content = `{"sections":[],"d":${"[".repeat(depth)}${"]".repeat(depth)}}`;
+    assert.equal(arrangementOf(content), undefined, `${depth} levels`);
   }
-  assert.deepEqual(readArrangement(undefined as unknown as string), {
-    ok: false,
-    error: "bad-input",
-  });
+  assert.equal(arrangementOf(undefined as unknown as string), undefined);
 });
 
-test("encodeArrangement gives the bytes readArrangement reads back", () => {
-  const r = readArrangement(empty);
-  assert.ok(r.ok);
-  assert.equal(encodeArrangement(r.value), empty);
+test("a sidebar is written with the bytes it is read back from", () => {
+  const read = arrangementOf(empty);
+  assert.ok(read);
+  assert.equal(written(read), empty);
 });
 
-// The reading rule (design 3.2): which arrangement stands.
+// Which sidebar stands (messages design 4): the last one of the space wins.
 const fill = (n: number, len = 32) => new Uint8Array(len).fill(n);
 const SPACE = fill(0x21);
 const ADA = fill(0xa1);
 const BO = fill(0xb1);
 const msg = (n: number) => ({
-  kind: 17,
+  ...head("sidebar"),
   channel: SPACE,
   sender: ADA,
   name: fill(n, 16),
   blobs: [],
 });
-const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
-const tree = (base: { sender: Uint8Array; name: Uint8Array } | null, label: string) =>
-  `{"base":${base ? `{"sender":"${hex(base.sender)}","name":"${hex(base.name)}"}` : "null"},"sections":[{"id":"${"1".repeat(32)}","name":"${label}","channels":[]}]}`;
+const tree = (label: string) =>
+  `{"sections":[{"id":"${"1".repeat(32)}","name":"${label}","channels":[]}]}`;
 const stateOf = (names: Names) => {
-  const w = names.arrangement(SPACE);
-  return {
-    steps: w.steps.map((s) => s.status),
-    standing: w.standing?.value.sections[0]?.name,
-  };
+  const { waiting, value } = names.arrangement(SPACE);
+  return { waiting, standing: value?.sections[0]?.name };
 };
 
-test("the walk: the first in place stands, one built over a tree that no longer stands takes no part", () => {
+test("of the sidebars of the space the one placed last stands, whoever wrote it and in any loading order", () => {
   const names = new Names();
-  names.take(1, msg(1), tree(null, "First"));
-  names.take(2, { ...msg(2), sender: BO }, tree(null, "Second"));
-  names.take(3, msg(3), tree({ sender: ADA, name: fill(1, 16) }, "Third"));
-  assert.deepEqual(stateOf(names), { steps: ["stands", "none", "stands"], standing: "Third" });
+  names.take(1, msg(1), tree("First"));
+  names.take(2, { ...msg(2), sender: BO }, tree("Second"));
+  assert.deepEqual(stateOf(names), { waiting: false, standing: "Second" });
+  names.take(4, msg(4), tree("Fourth"));
+  names.take(3, msg(3), tree("Third"));
+  assert.deepEqual(stateOf(names), { waiting: false, standing: "Fourth" });
 });
 
-test("the walk passes over a message not opened yet, and runs again when it opens", () => {
-  const names = new Names();
-  names.see(1, msg(1));
-  names.take(2, msg(2), tree(null, "Second"));
-  assert.deepEqual(stateOf(names), { steps: ["passed", "stands"], standing: "Second" });
-  names.take(1, msg(1), tree(null, "First"));
-  assert.deepEqual(stateOf(names), { steps: ["stands", "none"], standing: "First" });
+test("a sidebar not opened yet is waited for, and wins once it opens only if it was placed last", () => {
+  const earlier = new Names();
+  earlier.see(1, msg(1));
+  earlier.take(2, msg(2), tree("Second"));
+  assert.deepEqual(stateOf(earlier), { waiting: true, standing: "Second" });
+  earlier.take(1, msg(1), tree("First"));
+  assert.deepEqual(stateOf(earlier), { waiting: false, standing: "Second" });
+  const later = new Names();
+  later.take(1, msg(1), tree("First"));
+  later.see(2, msg(2));
+  assert.deepEqual(stateOf(later), { waiting: true, standing: "First" });
+  later.take(2, msg(2), tree("Second"));
+  assert.deepEqual(stateOf(later), { waiting: false, standing: "Second" });
 });
 
-test("a body with files, or one that does not read, takes no part; kind 17 elsewhere is not walked", () => {
+test("a body with files, or one that does not read, takes no part; `sidebar` elsewhere is not counted", () => {
   const names = new Names();
-  names.take(1, { ...msg(1), blobs: [fill(1)] }, tree(null, "Files"));
+  names.take(1, { ...msg(1), blobs: [fill(1)] }, tree("Files"));
   names.take(2, msg(2), "{");
-  names.take(3, { ...msg(3), channel: fill(0x22) }, tree(null, "Spare"));
-  assert.deepEqual(stateOf(names), { steps: ["none", "none"], standing: undefined });
+  names.take(3, { ...msg(3), channel: fill(0x22) }, tree("Spare"));
+  assert.deepEqual(stateOf(names), { waiting: false, standing: undefined });
 });
 
-test("only the first copy's body counts for kind 17, in any loading order", () => {
+test("only the first copy's body counts for `sidebar`, in any loading order", () => {
   const h = msg(1);
   const run = (...steps: Array<(n: Names) => void>) => {
     const names = new Names();
     for (const step of steps) step(names);
     return stateOf(names).standing;
   };
-  const early = (n: Names) => n.take(1, h, tree(null, "Early"));
-  const late = (n: Names) => n.take(5, h, tree(null, "Late"));
+  const early = (n: Names) => n.take(1, h, tree("Early"));
+  const late = (n: Names) => n.take(5, h, tree("Late"));
   assert.equal(run(early, late), "Early");
   assert.equal(run(late, early), "Early");
   assert.equal(
@@ -149,22 +148,22 @@ test("only the first copy's body counts for kind 17, in any loading order", () =
   );
 });
 
-test("a kind 17 body that did not open under a held key takes no part, and a later copy does not stand in", () => {
+test("a `sidebar` item body that did not open under a held key takes no part, and a later copy does not stand in", () => {
   const names = new Names();
   names.take(1, msg(1), undefined);
-  names.take(2, { ...msg(2), sender: BO }, tree(null, "Second"));
-  names.take(3, msg(1), tree(null, "Late"));
-  assert.deepEqual(stateOf(names), { steps: ["none", "stands"], standing: "Second" });
+  names.take(2, { ...msg(2), sender: BO }, tree("Second"));
+  names.take(3, msg(1), tree("Late"));
+  assert.deepEqual(stateOf(names), { waiting: false, standing: "Second" });
 });
 
-test("kinds 14 and 16 keep the earliest opened copy rule", () => {
-  for (const kind of [14, 16]) {
+test("a channel's and a device's names keep the earliest opened copy rule", () => {
+  for (const row of ["channel-name", "device"] as const) {
     const names = new Names();
-    const h = { ...msg(1), kind, channel: kind === 14 ? fill(0x11) : SPACE };
+    const h = { ...msg(1), ...head(row), channel: row === "channel-name" ? fill(0x11) : SPACE };
     names.see(1, h);
     names.take(5, h, '{"name":"docs"}');
-    const shown = kind === 14 ? names.channel(fill(0x11)) : names.device(SPACE, ADA);
-    assert.equal(shown, "docs", `kind ${kind}`);
+    const shown = row === "channel-name" ? names.channel(fill(0x11)) : names.device(SPACE, ADA);
+    assert.equal(shown, "docs", row);
   }
 });
 
@@ -178,104 +177,34 @@ const sec = (n: number, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const doc = (sections: unknown[], carried: Record<string, unknown> = {}) =>
-  JSON.stringify({ base: null, sections, ...carried });
+  JSON.stringify({ sections, ...carried });
 const parentsOf = (content: string) => {
-  const r = readArrangement(content);
-  assert.ok(r.ok, "the content reads");
-  return r.value.sections.map((s) => s.parent);
+  const read = arrangementOf(content);
+  assert.ok(read, "the content reads");
+  return read.sections.map((s) => s.parent ?? null);
 };
 const bytes = (s: string) => Buffer.byteLength(s);
-
-// Today's reader (main at 03e19e4d, `readArrangement` before `parent`), kept here as it was: what an app that does not know `parent`
-// accepts. Only whether it accepts is compared. Written out apart from the package so that the equality is not true by construction.
-const HEX_ID = /^[0-9a-f]{32}$/;
-const HEX_CHANNEL = /^[0-9a-f]{64}$/;
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const carryOf = (from: Record<string, unknown>, known: string[]) => {
-  const out: Record<string, unknown> = Object.create(null);
-  for (const k of Object.keys(from))
-    if (!known.includes(k))
-      Object.defineProperty(out, k, {
-        value: from[k],
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-  return out;
+const readable = (content: string) => arrangementOf(content) !== undefined;
+/** The longest filler the carried bound of 8,192 bytes takes beside `carried`, the carried objects of the content with the filler empty. */
+const room = (...carried: object[]) =>
+  carried.reduce<number>((left, c) => left - bytes(JSON.stringify(c)), 8_192);
+/** Both sides of that bound. */
+const atBound = (build: (n: number) => string, edge: number, what: string) => {
+  assert.equal(readable(build(edge)), true, `${what}: ${edge} fits`);
+  assert.equal(readable(build(edge + 1)), false, `${what}: ${edge + 1} does not`);
 };
-const sizeOf = (c: Record<string, unknown>) =>
-  Object.keys(c).length === 0 ? 0 : bytes(JSON.stringify(c));
-const deep = (root: unknown) => {
-  const stack: [unknown, number][] = [[root, 1]];
-  for (let top = stack.pop(); top; top = stack.pop()) {
-    const [v, d] = top;
-    if (typeof v !== "object" || v === null) continue;
-    if (d > 32) return true;
-    for (const c of Array.isArray(v) ? v : Object.values(v)) stack.push([c, d + 1]);
-  }
-  return false;
-};
-function todaysAccepts(content: string): boolean {
-  try {
-    if (bytes(content) > 131_072) return false;
-    const json: unknown = JSON.parse(content);
-    if (deep(json) || !isRecord(json) || !Array.isArray(json.sections)) return false;
-    const b = json.base;
-    if (
-      !(
-        b === null ||
-        (isRecord(b) &&
-          typeof b.sender === "string" &&
-          HEX_CHANNEL.test(b.sender) &&
-          typeof b.name === "string" &&
-          HEX_ID.test(b.name))
-      )
-    )
-      return false;
-    if (json.sections.length > 64) return false;
-    const ids = new Set<string>();
-    const chans = new Set<string>();
-    let size = 0;
-    for (const raw of json.sections as unknown[]) {
-      if (!isRecord(raw) || typeof raw.id !== "string" || !HEX_ID.test(raw.id)) return false;
-      if (!Array.isArray(raw.channels)) return false;
-      if (!readName(KIND_DEVICE_NAME, JSON.stringify({ name: raw.name })).ok || ids.has(raw.id))
-        return false;
-      ids.add(raw.id);
-      for (const c of raw.channels as unknown[]) {
-        if (typeof c !== "string" || !HEX_CHANNEL.test(c) || chans.has(c)) return false;
-        chans.add(c);
-      }
-      if (chans.size > 1024) return false;
-      size += sizeOf(carryOf(raw, ["id", "name", "channels"]));
-    }
-    size += sizeOf(carryOf(json, ["base", "sections"]));
-    return size <= 8192;
-  } catch {
-    return false;
-  }
-}
-const same = (content: string, what: string) =>
-  assert.equal(
-    readArrangement(content).ok,
-    todaysAccepts(content),
-    `today's reader and the new one agree: ${what}`,
-  );
 
 test("parent: a wrong form, a dangling id and a self parent read as absent, and the content reads", () => {
   const forms = [5, null, true, "X".repeat(32), "A".repeat(32), "", [], {}, { a: [1] }, 1.5];
   for (const parent of [...forms, sid(9), sid(1), sid(2).slice(1), `${sid(2)}0`]) {
     const content = doc([sec(1, { parent }), sec(2)]);
     assert.deepEqual(parentsOf(content), [null, null], JSON.stringify(parent));
-    same(content, JSON.stringify(parent));
   }
   assert.deepEqual(parentsOf(doc([sec(1, { parent: sid(2) }), sec(2)])), [sid(2), null]);
   // Step 1 makes a self parent absent, so its child reaches the top and keeps it; a reader that left the self
   // parent to step 2 would read the child as leading into a cycle (the model's review, round 1, finding 1).
   const selfChild = doc([sec(1, { parent: sid(1) }), sec(2, { parent: sid(1) })]);
   assert.deepEqual(parentsOf(selfChild), [null, sid(1)]);
-  same(selfChild, "a child of a self parent");
 });
 
 test("parent: a cycle, and a section leading into one, read as top level; one that reaches the top keeps its parent", () => {
@@ -290,7 +219,6 @@ test("parent: a cycle, and a section leading into one, read as top level; one th
   ];
   const want = [null, null, null, null, sid(4), sid(5)];
   assert.deepEqual(parentsOf(doc(cycle)), want);
-  same(doc(cycle), "cycle");
 });
 
 test("parent: step 2 is judged on step 1's parents, so a cycle reads the same in every array order", () => {
@@ -306,9 +234,9 @@ test("parent: step 2 is judged on step 1's parents, so a cycle reads the same in
     sec(5, { parent: sid(4) }),
   ];
   for (const order of perms(members)) {
-    const r = readArrangement(doc(order));
-    assert.ok(r.ok);
-    const byId = Object.fromEntries(r.value.sections.map((s) => [s.id, s.parent]));
+    const read = arrangementOf(doc(order));
+    assert.ok(read);
+    const byId = Object.fromEntries(read.sections.map((s) => [s.id, s.parent ?? null]));
     assert.deepEqual(byId, {
       [sid(1)]: null,
       [sid(2)]: null,
@@ -322,7 +250,6 @@ test("parent: step 2 is judged on step 1's parents, so a cycle reads the same in
 test("parent: a cycle of 64 sections, and a self-cycle among valid ones, read as top level; a chain of 64 reads whole", () => {
   const ring = Array.from({ length: 64 }, (_, i) => sec(i, { parent: sid((i + 1) % 64) }));
   assert.deepEqual(parentsOf(doc(ring)), new Array(64).fill(null));
-  same(doc(ring), "a 64-cycle");
   const chain = Array.from({ length: 64 }, (_, i) => sec(i, i ? { parent: sid(i - 1) } : {}));
   assert.deepEqual(
     parentsOf(doc(chain)),
@@ -333,152 +260,104 @@ test("parent: a cycle of 64 sections, and a self-cycle among valid ones, read as
     parentsOf(doc([...chain].reverse())),
     [...chain].reverse().map((s) => ("parent" in s ? s.parent : null)),
   );
-  same(doc(chain), "a 64-deep chain");
 });
 
 test("parent: a child whose entry comes before its parent's reads under it", () => {
   assert.deepEqual(parentsOf(doc([sec(1, { parent: sid(2) }), sec(2)])), [sid(2), null]);
 });
 
-test("parent is a known field: never carried, and a carried field of that name is refused by the encoder", () => {
-  const r = readArrangement(doc([sec(1, { parent: sid(2), later: 1 }), sec(2)]));
-  assert.ok(r.ok);
-  assert.deepEqual(Object.keys(r.value.sections[0]?.carried ?? {}), ["later"]);
-  assert.equal(r.value.sections[0]?.parent, sid(2));
-  const bad = { ...r.value, sections: r.value.sections.map((s) => ({ ...s })) };
-  (bad.sections[1] as { carried: Record<string, unknown> }).carried = { parent: sid(1) };
-  assert.throws(() => encodeArrangement(bad), RangeError);
+test("parent is a known field of a section, apart from what it carries", () => {
+  const read = arrangementOf(doc([sec(1, { parent: sid(2), later: 1 }), sec(2)]));
+  assert.ok(read);
+  assert.deepEqual(Object.keys(read.sections[0] ?? {}), [
+    "id",
+    "name",
+    "channels",
+    "parent",
+    "later",
+  ]);
+  assert.equal(read.sections[0]?.parent, sid(2));
 });
 
-test("a tree with no nesting encodes as today, byte for byte, and a nested one writes parent after channels", () => {
+test("a sidebar with no nesting is written byte for byte, and a nested one writes parent after channels", () => {
   const flat = doc([sec(1, { color: "red" }), sec(2)]);
-  const r = readArrangement(flat);
-  assert.ok(r.ok);
-  assert.equal(encodeArrangement(r.value), flat);
-  assert.ok(!encodeArrangement(r.value).includes("parent"));
+  const read = arrangementOf(flat);
+  assert.ok(read);
+  assert.equal(written(read), flat);
+  assert.ok(!written(read).includes("parent"));
   const nested = doc([sec(1), sec(2, { parent: sid(1) })]);
-  const n = readArrangement(nested);
-  assert.ok(n.ok);
-  assert.equal(encodeArrangement(n.value), nested);
+  const under = arrangementOf(nested);
+  assert.ok(under);
+  assert.equal(written(under), nested);
   // A bad parent read as absent is not written back.
-  const bad = readArrangement(doc([sec(1, { parent: 5 }), sec(2, { parent: sid(9) })]));
-  assert.ok(bad.ok);
-  assert.equal(encodeArrangement(bad.value), doc([sec(1), sec(2)]));
-});
-
-test("today's reader and the new one accept the same contents: a cycle, a bad form, a dangling parent", () => {
-  same(doc([sec(1, { parent: sid(2) }), sec(2, { parent: sid(1) })]), "cycle");
-  same(doc([sec(1, { parent: sid(1) })]), "self");
-  same(doc([sec(1, { parent: sid(7) })]), "dangling");
-  same(doc([sec(1, { parent: "x" })]), "bad form");
+  const bad = arrangementOf(doc([sec(1, { parent: 5 }), sec(2, { parent: sid(9) })]));
+  assert.ok(bad);
+  assert.equal(written(bad), doc([sec(1), sec(2)]));
 });
 
 // The carried bound with nesting. 63 sections under the first one: 63 x 45 bytes of `parent`.
 const chain63 = Array.from({ length: 64 }, (_, i) => sec(i, i ? { parent: sid(i - 1) } : {}));
 const withFill = (n: number, sections: unknown[] = chain63) =>
   doc(sections, { later: "x".repeat(n) });
-// The largest fill the bound allows, found with today's reader.
-const largestFill = (build: (n: number) => string) => {
-  let n = 0;
-  for (let step = 8192; step >= 1; step = Math.floor(step / 2))
-    while (todaysAccepts(build(n + step))) n += step;
-  return n;
-};
 
-test("carried fields at the bound with nesting: both sides of it, the same on both versions", () => {
-  const edge = largestFill((n) => withFill(n));
-  assert.ok(edge > 4000 && edge < 8192, `the edge is ${edge}`);
-  for (const n of [edge - 1, edge, edge + 1, edge + 2]) {
-    same(withFill(n), `fill ${n}`);
-  }
-  assert.ok(readArrangement(withFill(edge)).ok);
-  assert.ok(!readArrangement(withFill(edge + 1)).ok);
-  // The 63 parents are counted: without them the same fill would fit.
-  assert.ok(
-    readArrangement(
-      withFill(
-        edge + 63 * 45,
-        chain63.map((s) => ({ id: s.id, name: s.name, channels: s.channels })),
-      ),
-    ).ok,
-  );
+test("carried fields at the bound with nesting: each parent counts 45 bytes", () => {
+  const parents = chain63.slice(1).map((_, i) => ({ parent: sid(i) }));
+  const edge = room({ later: "" }, ...parents);
+  assert.equal(edge, 8_192 - 12 - 63 * 45);
+  atBound(withFill, edge, "63 parents");
+  // Without them the same content takes their bytes as filler.
+  const flat = chain63.map((s) => ({ id: s.id, name: s.name, channels: s.channels }));
+  atBound((n) => withFill(n, flat), edge + 63 * 45, "no parent");
 });
 
-test("an escaped parent at the bound counts as today's reader counts it, on the parsed value", () => {
+test("an escaped parent at the bound counts on the parsed value", () => {
   const build = (n: number) =>
-    `{"base":null,"sections":[{"id":"${sid(1)}","name":"a","channels":[],"parent":"\\u0041\\u0042","z":"${"x".repeat(n)}"}]}`;
-  const edge = largestFill(build);
-  assert.ok(edge > 8000);
-  for (const n of [edge - 1, edge, edge + 1]) same(build(n), `escaped parent, fill ${n}`);
-  assert.ok(readArrangement(build(edge)).ok);
-  assert.ok(!readArrangement(build(edge + 1)).ok);
+    `{"sections":[{"id":"${sid(1)}","name":"a","channels":[],"parent":"\\u0041\\u0042","z":"${"x".repeat(n)}"}]}`;
+  atBound(build, room({ parent: "AB", z: "" }), "escaped parent");
   // A valid parent written with escapes is read as the id it holds.
-  const escaped = `{"base":null,"sections":[{"id":"${sid(1)}","name":"a","channels":[]},{"id":"${sid(2)}","name":"b","channels":[],"parent":"\\u0030${sid(1).slice(1)}"}]}`;
+  const escaped = `{"sections":[{"id":"${sid(1)}","name":"a","channels":[]},{"id":"${sid(2)}","name":"b","channels":[],"parent":"\\u0030${sid(1).slice(1)}"}]}`;
   assert.deepEqual(parentsOf(escaped), [null, sid(1)]);
 });
 
-test("a carried __proto__ beside parent is counted, as today's reader counts it", () => {
+test("a carried __proto__ beside parent is counted", () => {
   const build = (n: number) =>
-    `{"base":null,"sections":[{"id":"${sid(1)}","name":"a","channels":[],"__proto__":"${"x".repeat(n)}","parent":"${sid(2)}"},{"id":"${sid(2)}","name":"b","channels":[]}]}`;
-  const edge = largestFill(build);
-  assert.ok(edge > 8000);
-  for (const n of [edge - 1, edge, edge + 1]) same(build(n), `__proto__ beside parent, fill ${n}`);
-  assert.ok(readArrangement(build(edge)).ok);
-  assert.ok(!readArrangement(build(edge + 1)).ok);
+    `{"sections":[{"id":"${sid(1)}","name":"a","channels":[],"__proto__":"${"x".repeat(n)}","parent":"${sid(2)}"},{"id":"${sid(2)}","name":"b","channels":[]}]}`;
+  atBound(build, room({ ["__proto__"]: "", parent: sid(2) }), "__proto__ beside parent");
 });
 
 test("a parent of any form counts inside the carried bound, key order and neighbours as they come", () => {
-  const forms = [
-    (n: number) =>
-      `{"base":null,"sections":[{"parent":"${sid(2)}","z":"${"x".repeat(n)}","id":"${sid(1)}","name":"a","channels":[],"1":0},{"id":"${sid(2)}","name":"b","channels":[]}]}`,
-    (n: number) =>
-      `{"base":null,"sections":[{"id":"${sid(1)}","z":"${"x".repeat(n)}","name":"a","parent":1.50e0,"channels":[]}]}`,
-    (n: number) =>
-      `{"base":null,"sections":[{"id":"${sid(1)}","name":"a","channels":[],"parent":{"a":[1,"yy"]},"z":"${"x".repeat(n)}"}]}`,
-    (n: number) =>
-      `{"base":null,"sections":[{"id":"${sid(1)}","name":"a","channels":[],"parent":null,"z":"${"x".repeat(n)}"}]}`,
+  const forms: [(n: number) => string, object][] = [
+    [
+      (n) =>
+        `{"sections":[{"parent":"${sid(2)}","z":"${"x".repeat(n)}","id":"${sid(1)}","name":"a","channels":[],"1":0},{"id":"${sid(2)}","name":"b","channels":[]}]}`,
+      { 1: 0, parent: sid(2), z: "" },
+    ],
+    [
+      (n) =>
+        `{"sections":[{"id":"${sid(1)}","z":"${"x".repeat(n)}","name":"a","parent":1.50e0,"channels":[]}]}`,
+      { parent: 1.5, z: "" },
+    ],
+    [
+      (n) =>
+        `{"sections":[{"id":"${sid(1)}","name":"a","channels":[],"parent":{"a":[1,"yy"]},"z":"${"x".repeat(n)}"}]}`,
+      { parent: { a: [1, "yy"] }, z: "" },
+    ],
+    [
+      (n) =>
+        `{"sections":[{"id":"${sid(1)}","name":"a","channels":[],"parent":null,"z":"${"x".repeat(n)}"}]}`,
+      { parent: null, z: "" },
+    ],
   ];
-  for (const build of forms) {
-    const edge = largestFill(build);
-    for (let n = edge - 3; n <= edge + 3; n++) same(build(n), `fill ${n}`);
-  }
-});
-
-test("a seeded run of mixed contents is accepted alike by today's reader and the new one", () => {
-  let seed = 12345;
-  const rand = (n: number) => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed % n;
-  };
-  const parentForms = (ids: number[]): unknown[] => [
-    sid(ids[rand(ids.length)] ?? 0),
-    sid(rand(100)),
-    null,
-    rand(9),
-    "A".repeat(32),
-    { x: rand(3) },
-  ];
-  for (let i = 0; i < 300; i++) {
-    const count = 1 + rand(20);
-    const ids = Array.from({ length: count }, (_, k) => k);
-    const sections = ids.map((k) => {
-      const extra: Record<string, unknown> = {};
-      if (rand(3) > 0) extra.parent = parentForms(ids)[rand(6)];
-      if (rand(4) === 0) extra.later = "y".repeat(rand(400));
-      return sec(k, extra);
-    });
-    const carried = rand(2) ? { pad: "z".repeat(rand(9000)) } : {};
-    same(doc(sections, carried), `run ${i}`);
-  }
+  for (const [build, carried] of forms) atBound(build, room(carried), JSON.stringify(carried));
 });
 
 // The acts.
 const held = new Set([cid(1), cid(2)]);
 const NEWID = sid(0x99);
 const read = (content: string): Arrangement => {
-  const r = readArrangement(content);
-  assert.ok(r.ok);
-  return r.value;
+  const value = arrangementOf(content);
+  assert.ok(value);
+  return value;
 };
 const run = (shown: string, act: Record<string, unknown>) =>
   applyAct(read(shown), act as unknown as ArrangeAct, held, () => NEWID);
@@ -599,16 +478,12 @@ test("section-rename and channel-move take a section at any depth", () => {
 test("an act whose result passes the carried bound with parent counted answers too-many", () => {
   // 40 sections, 39 of them nested (45 bytes each), and a carried field filling the bound exactly.
   const sections = Array.from({ length: 40 }, (_, i) => sec(i, i ? { parent: sid(i - 1) } : {}));
-  const edge = largestFill((n) => withFill(n, sections));
+  const edge = room({ later: "" }, ...sections.slice(1).map((_, i) => ({ parent: sid(i) })));
+  atBound((n) => withFill(n, sections), edge, "39 parents");
   const full = withFill(edge, sections);
-  assert.ok(readArrangement(full).ok && !readArrangement(withFill(edge + 1, sections)).ok);
   // The top-level sections stay top level at no cost; one parent more costs 45 bytes.
   const flat = doc([...sections, sec(60)], { later: "x".repeat(edge) });
-  assert.equal(
-    readArrangement(flat).ok,
-    true,
-    "a top-level section of no carried field costs nothing",
-  );
+  assert.equal(readable(flat), true, "a top-level section of no carried field costs nothing");
   assert.equal(
     run(flat, { type: "section-move", section: sid(60), before: null, parent: sid(0) }),
     "too-many",
@@ -617,13 +492,13 @@ test("an act whose result passes the carried bound with parent counted answers t
   const top = run(flat, { type: "section-new", name: "N", parent: null });
   assert.ok(typeof top === "object", "a top-level section still fits");
   // What the act accepts, the encoder writes and the reader reads.
-  encodeArrangement(top);
+  written(top);
   // A rename at the bound stays within it.
   assert.ok(typeof run(full, { type: "section-rename", section: sid(3), name: "R" }) === "object");
   // Moving to the top level frees the bytes of its parent.
   const freed = run(full, { type: "section-move", section: sid(39), before: null, parent: null });
   assert.ok(typeof freed === "object");
-  encodeArrangement(freed);
+  written(freed);
 });
 
 test("a parent beside another carried field counts 44 bytes in an act's result, as the reader counts it", () => {
@@ -632,9 +507,9 @@ test("a parent beside another carried field counts 44 bytes in an act's result, 
     doc([sec(1), sec(2, { color: "red", ...(parent ? { parent: sid(1) } : {}) }), sec(3)], {
       later: "x".repeat(n),
     });
-  const edge = largestFill((n) => build(n, true));
+  const edge = room({ later: "" }, { color: "red", parent: sid(1) });
+  atBound((n) => build(n, true), edge, "a parent beside a carried field");
   const shown = build(edge, true);
-  assert.ok(readArrangement(shown).ok && !readArrangement(build(edge + 1, true)).ok);
   // Section 3 has no field of its own: under section 1 it adds 45 bytes to a content that fills the bound.
   assert.equal(
     run(shown, { type: "section-move", section: sid(3), before: null, parent: sid(1) }),
@@ -643,7 +518,7 @@ test("a parent beside another carried field counts 44 bytes in an act's result, 
   // Section 2 under another parent keeps its 44 bytes: the act accepts the content the reader reads.
   const kept = run(shown, { type: "section-move", section: sid(2), before: null, parent: sid(3) });
   assert.ok(typeof kept === "object");
-  assert.ok(readArrangement(encodeArrangement(kept)).ok);
+  assert.ok(readable(written(kept)));
   // Taking its parent away frees 44 bytes, and putting it back costs the same.
   const freed = run(shown, { type: "section-move", section: sid(2), before: null, parent: null });
   assert.ok(typeof freed === "object");
@@ -654,7 +529,7 @@ test("a parent beside another carried field counts 44 bytes in an act's result, 
     () => NEWID,
   );
   assert.ok(typeof again === "object", "putting it back is the content it was");
-  assert.ok(readArrangement(encodeArrangement(again)).ok);
+  assert.ok(readable(written(again)));
 });
 
 test("a read arrangement with parents, put through any act the design allows, encodes", () => {
@@ -666,7 +541,7 @@ test("a read arrangement with parents, put through any act the design allows, en
     () => NEWID,
   );
   assert.ok(typeof moved === "object");
-  const again = read(encodeArrangement(moved));
+  const again = read(written(moved));
   assert.deepEqual(
     again.sections.map((s) => s.parent),
     moved.sections.map((s) => s.parent),
@@ -676,16 +551,15 @@ test("a read arrangement with parents, put through any act the design allows, en
 // The notification settings every device shares (push design 6): the carried `notify`.
 const acted = (from: string, act: Record<string, unknown>): string => {
   const made = run(from, act);
-  return typeof made === "string" ? made : encodeArrangement(made);
+  return typeof made === "string" ? made : written(made);
 };
-const notified = (notify: unknown) => JSON.stringify({ base: null, sections: [], notify });
+const notified = (notify: unknown) => JSON.stringify({ sections: [], notify });
 
 test("notify: a toggle is read only when it is a boolean; anything else leaves it absent, which is on", () => {
-  assert.deepEqual(notifyToggles(read(empty).carried.notify), {});
+  assert.deepEqual(notifyToggles(read(empty).notify), {});
   assert.deepEqual(
     notifyToggles(
-      read(notified({ on: false, waiting: true, done: false, checks: false, later: 1 })).carried
-        .notify,
+      read(notified({ on: false, waiting: true, done: false, checks: false, later: 1 })).notify,
     ),
     {
       on: false,
@@ -695,20 +569,20 @@ test("notify: a toggle is read only when it is a boolean; anything else leaves i
     },
   );
   for (const odd of [null, 0, "no", [], [false], {}, { on: 0, waiting: "false", done: null }])
-    assert.deepEqual(notifyToggles(read(notified(odd)).carried.notify), {}, JSON.stringify(odd));
+    assert.deepEqual(notifyToggles(read(notified(odd)).notify), {}, JSON.stringify(odd));
 });
 
 test("notify: the act writes the toggles it names and keeps the others, what a later version added included", () => {
   const panels = "c".repeat(64);
-  const from = `{"base":null,"sections":[],"panels":"${panels}","notify":{"done":false,"later":1}}`;
+  const from = `{"sections":[],"panels":"${panels}","notify":{"done":false,"later":1}}`;
   const made = acted(from, { type: "notify", waiting: false });
   assert.equal(
     made,
-    `{"base":null,"sections":[],"panels":"${panels}","notify":{"done":false,"later":1,"waiting":false}}`,
+    `{"sections":[],"panels":"${panels}","notify":{"waiting":false,"done":false,"later":1}}`,
   );
   assert.equal(
     acted(made, { type: "notify", on: false, done: true }),
-    `{"base":null,"sections":[],"panels":"${panels}","notify":{"done":true,"later":1,"waiting":false,"on":false}}`,
+    `{"sections":[],"panels":"${panels}","notify":{"on":false,"waiting":false,"done":true,"later":1}}`,
   );
   assert.equal(acted(empty, { type: "notify", on: false }), notified({ on: false }));
   assert.equal(acted(notified(7), { type: "notify", done: false }), notified({ done: false }));
@@ -719,7 +593,7 @@ test("notify: the act writes the toggles it names and keeps the others, what a l
   // An act on anything else leaves the field as it found it.
   assert.equal(
     acted(notified({ done: false }), { type: "ask-beside", ask: false }),
-    `{"base":null,"sections":[],"notify":{"done":false},"askBeside":false}`,
+    `{"sections":[],"askBeside":false,"notify":{"done":false}}`,
   );
 });
 
@@ -742,15 +616,15 @@ test("notify: an act for the absent alone fills what the arrangement holds no bo
   assert.equal(acted(empty, own), notified({ on: false, done: false }));
   assert.equal(
     acted(notified({ done: true, later: 1 }), own),
-    notified({ done: true, later: 1, on: false }),
+    notified({ on: false, done: true, later: 1 }),
   );
-  assert.equal(acted(notified({ done: "no" }), own), notified({ done: false, on: false }));
+  assert.equal(acted(notified({ done: "no" }), own), notified({ on: false, done: false }));
   assert.equal(acted(notified({ done: true, on: true }), own), "nothing");
 });
 
 test("notify: the field counts inside the carried bound", () => {
   // `{"x":"<filler>"}` of 8,192 bytes: the bound, with no room for `notify`.
-  const full = JSON.stringify({ base: null, sections: [], x: "a".repeat(8184) });
+  const full = JSON.stringify({ sections: [], x: "a".repeat(8184) });
   assert.equal(acted(full, { type: "notify", on: false }), "too-many");
 });
 

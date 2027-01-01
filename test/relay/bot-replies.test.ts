@@ -25,35 +25,19 @@ test(
       await until(() => d.err().includes("relay: ") || d.out() !== "" || true, "the daemon", 100);
       await device.says(`/bind ${w.folder("work")}`);
       await until(
-        async () => (await device.bodies(1)).length > 0,
+        async () => (await device.closed()).length > 0,
         `the bind to be said: ${d.err()}`,
       );
       const prompt = await device.says("hello");
-      await until(
-        async () =>
-          (await device.bodies(5)).some((m) => hex(m.re?.name ?? new Uint8Array()) === prompt.name),
-        `the answer: ${d.err()}`,
-      );
+      const answer = async () => (await device.closed()).filter((c) => c.prompt === prompt.name);
+      await until(async () => (await answer()).length > 0, `the answer: ${d.err()}`);
       await pause(500);
-      const answers = (await device.opened(5)).filter(
-        (a) => hex(a.header.re?.name ?? new Uint8Array()) === prompt.name,
-      );
+      const answers = await answer();
       assert.equal(answers.length, 1, "one answer for the prompt");
-      assert.equal(String(answers[0]?.body.markdown).includes("Done."), true);
+      assert.equal(String(answers[0]?.body.texts).includes("Done."), true);
       assert.equal(answers[0]?.body.thread, prompt.thread);
-      const parts = await device.opened(4);
-      assert.equal(
-        parts
-          .map((p) => p.body.markdown)
-          .join("")
-          .includes("Done."),
-        true,
-      );
-      for (const part of parts)
-        assert.equal(
-          hex(part.header.re?.name as Uint8Array),
-          hex(answers[0]?.header.name as Uint8Array),
-        );
+      for (const part of await device.opened("piece"))
+        assert.equal(part.prompt, prompt.name, "a piece names the turn's start");
       assert.equal(d.count("prompts"), 1, "the agent ran the prompt once");
     } finally {
       await d.kill("SIGINT");
@@ -76,20 +60,19 @@ test(
       await one.says(`/bind ${w.folder("one")}`);
       await two.says(`/bind ${w.folder("two")}`);
       await until(
-        async () => (await one.bodies(1)).length >= 2,
+        async () => (await one.closed()).length >= 2,
         `both binds to be said: ${d.err()}`,
       );
       const first = await one.says("slow");
       await until(() => d.count("held") === 1, `the first turn held: ${d.err()}`);
       const quick = await two.says("fast");
+      const answered = async () => (await one.closed()).map((c) => c.prompt);
       await until(
-        async () =>
-          (await one.bodies(5)).some((m) => hex(m.re?.name ?? new Uint8Array()) === quick.name),
+        async () => (await answered()).includes(quick.name),
         `the second channel's answer while the first turn is held: ${d.err()}`,
       );
       assert.equal(d.count("held"), 1, "the first turn is still held");
-      const answered = (await one.opened(5)).map((a) => hex(a.header.re?.name ?? new Uint8Array()));
-      assert.equal(answered.includes(first.name), false, "the held turn has no answer");
+      assert.equal((await answered()).includes(first.name), false, "the held turn has no answer");
     } finally {
       await d.kill("SIGINT");
       await r.stop();
@@ -105,27 +88,23 @@ async function queued(second: string, script: string[]) {
   const device = owner(r);
   try {
     await device.says(`/bind ${w.folder("work")}`);
-    await until(async () => (await device.bodies(1)).length > 0, `the bind: ${d.err()}`);
+    await until(async () => (await device.closed()).length > 0, `the bind: ${d.err()}`);
     const a = await device.says("first");
     const b = await device.says(second, a.thread);
-    await until(
-      async () =>
-        (await device.opened(5)).filter((x) =>
-          [a.name, b.name].includes(hex(x.header.re?.name ?? new Uint8Array())),
-        ).length === 2,
-      `both answers: ${d.err()}`,
-    );
+    const both = async () =>
+      (await device.closed()).filter((c) => c.prompt === a.name || c.prompt === b.name);
+    await until(async () => (await both()).length === 2, `both answers: ${d.err()}`);
     await pause(500);
-    const answers = (await device.opened(5)).map((x) => ({
-      re: hex(x.header.re?.name ?? new Uint8Array()),
-      name: hex(x.header.name),
-      md: String(x.body.markdown),
+    const answers = (await both()).map((x) => ({
+      re: x.prompt,
+      start: hex(x.header.re?.name ?? new Uint8Array()),
+      md: String(x.body.texts),
     }));
     return {
       a,
       b,
       answers,
-      parts: await device.opened(4),
+      parts: await device.opened("piece"),
       done: () => Promise.all([d.kill("SIGINT"), r.stop()]),
     };
   } catch (error) {
@@ -152,12 +131,12 @@ test(
     const t = await queued("/status", ["ONE"]);
     try {
       assert.ok(t.answers.find((x) => x.re === t.a.name)?.md.includes("ONE"));
-      const answered = new Set(t.answers.map((x) => x.name));
+      const closed = new Set(t.answers.map((x) => x.start));
       assert.ok(t.parts.length > 0, "the reply was written as parts");
       for (const part of t.parts)
         assert.ok(
-          answered.has(hex(part.header.re?.name as Uint8Array)),
-          "a part names the name of an answer that exists",
+          closed.has(hex(part.header.re?.name as Uint8Array)),
+          "a piece names a turn that is closed",
         );
     } finally {
       await t.done();

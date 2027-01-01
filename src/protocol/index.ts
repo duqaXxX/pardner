@@ -21,6 +21,7 @@ import {
   type DeviceAct,
   type DeviceActError,
   type MessageView,
+  type NameShown,
   type PageAnswer,
   type PartHost,
   type ProfileAnswer,
@@ -38,7 +39,7 @@ import { Search } from "./app-search.ts";
 import { Sender } from "./app-sender.ts";
 import { keptOf, StoreWrites } from "./app-store.ts";
 import type { ArrangeAct } from "./arrangement-act.ts";
-import { encodeUsage, type Usage } from "./bot-state.ts";
+import type { Usage } from "./bot-state.ts";
 import { bytesEqual, sized, toHex } from "./bytes.ts";
 import type { Deletion } from "./deletion.ts";
 import { buildAdd, buildRemove } from "./device-builders.ts";
@@ -56,14 +57,8 @@ import { openBlob, SEAL_OVERHEAD } from "./files.ts";
 import { encodeFrame } from "./frames.ts";
 import { type Held, isOpened } from "./gate.ts";
 import { deviceId } from "./ids.ts";
-import {
-  type ITEM,
-  KIND_ARRANGEMENT,
-  KIND_CHANNEL_NAME,
-  KIND_PROFILE,
-  KIND_USAGE,
-  type SubmitKind,
-} from "./kinds.ts";
+import { rowOf, writeItem } from "./items.ts";
+import type { ITEM, SubmitKind } from "./kinds.ts";
 import { EXPORTER_LABEL, RELAY_EXPORTER_LABEL } from "./labels.ts";
 import { type Effect, Link } from "./link.ts";
 import { isOnlyMember } from "./member-log.ts";
@@ -93,6 +88,7 @@ export type {
   AppLinkOptions,
   AppPersist,
   ArrangeAnswer,
+  ChannelBackView,
   CreateError,
   DeletionView,
   DeviceAct,
@@ -130,8 +126,8 @@ export { checkPairingName } from "./name-rule.ts";
 // The proof a joining device signs (design 3.7): a plain function of the platform.
 export { makePairingProof } from "./pairing-string.ts";
 // The recovery key's two halves (design 3.5 steps 3 and 5): made before entry 0 and shown after it, the app calls both the same way; `enterRecoveryKey` takes a typed one back (recovery design 2.2).
-// The person's name typed at setup, checked as kind 15 is read.
-export { checkPersonName } from "./profile.ts";
+// The person's name typed at setup, checked as a profile's name is read.
+export { checkPersonName } from "./profile-rules.ts";
 export { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
 export { readEntryCode } from "./symbols.ts";
 export type {
@@ -210,7 +206,7 @@ export class AppLink {
     this.#person = o.person;
     this.#self = deviceId(platform, o);
     const s = o.stored;
-    const boxes = new Boxes(o.outbox);
+    const boxes = new Boxes(o.outbox, this.#self);
     const run = o.run ?? new Run(platform);
     this.#link = new Link({
       who: {
@@ -227,6 +223,7 @@ export class AppLink {
       stored: { ...(s?.incarnation && { incarnation: s.incarnation }), fault: s?.fault ?? false },
       ...(o.constants && { constants: o.constants }),
       ...(o.enrol && { enrol: o.enrol }),
+      ...(o.version !== undefined && { version: o.version }),
     });
     this.#outbox = new Outbox({ self: this.#self, reading: this.#link.reading, boxes });
     this.#storeWrites = new StoreWrites({
@@ -272,7 +269,6 @@ export class AppLink {
       person: this.#person,
       self: this.#self,
       reading: this.#link.reading,
-      faulted: (channel) => this.#outbox.boxes.faulted(channel),
       onAnswer,
       submit,
     });
@@ -295,6 +291,8 @@ export class AppLink {
       outbox: this.#outbox,
       names: this.#names,
       keeper: this.#keeper,
+      restore: (channel, release) => this.#history.restore(channel, release),
+      heads: (channel) => this.#heads(channel),
       creations: this.#creations,
       link: this.#link,
       submit,
@@ -322,7 +320,7 @@ export class AppLink {
       ...channels,
       held: (position) => this.#fetched.get(position),
       forget: (position) => void this.#fetched.delete(position),
-      reads: (sender, kind) => !!(kind === KIND_PROFILE ? this.#profiles : this.#usages).of(sender),
+      reads: (sender, row) => !!(row === "profile" ? this.#profiles : this.#usages).of(sender),
       readAgain: () => this.#unreadable.clear(),
       atRest: () => this.#atRest(),
     });
@@ -343,12 +341,11 @@ export class AppLink {
       this.#deletions.restore(channel);
     }
     this.#creations.restore();
-    for (const channel of this.#outbox.boxes.snapshot().faults)
-      this.#notes.push({ do: "channel-fault", channel });
     return this.#view(this.#link.start(now), now);
   }
   opened(conn: number, binding: Bytes, relayBinding: Bytes, now: number): AppEffect[] {
     this.#names.connected();
+    this.#keeper.connected();
     return this.#view(this.#link.opened(conn, binding, relayBinding, now), now);
   }
   received(conn: number, bytes: Bytes, now: number): AppEffect[] {
@@ -424,9 +421,10 @@ export class AppLink {
 
   /**
    * The messages `targets` of `channel` deleted (design 3.1, 3.8): the deletion is signed here, kept in the outbox
-   * and sent as the same bytes until it is read back. What it covers goes from the outbox at once and the `deletion`
-   * effect tells the screens (D7). The answers are `send`'s; `bad-input` also for no target, a target outside its
-   * field, and one the relay would refuse (a device the person's log never named, another channel's, a deletion).
+   * and sent as the same bytes until it is read back. What it covers is neither sent nor shown from now on, and the
+   * `deletion` effect tells the screens (D7). What waits under it in the outbox stays there until the deletion is read
+   * back; one the relay refuses tells it as not delivered (messages design 10). The answers are `send`'s; `bad-input` also for no target, a target outside its
+   * field, and one the relay would refuse (a device the person's log never named, a deletion of this channel).
    */
   deleteMessages(
     channel: Bytes,
@@ -583,7 +581,7 @@ export class AppLink {
 
   /**
    * The add of a device that asked to join, built and signed against the log this link holds,
-   * and not sent: the app keeps it pending, then `submit`s kind 1 (design 3.6). `busy` while the log is not at rest, as `submit`
+   * and not sent: the app keeps it pending, then `submit`s item-kind 1 (design 3.6). `busy` while the log is not at rest, as `submit`
    * answers, since a partial log would sign an entry the relay refuses, and while the current reading secret, which the
    * entry seals to the device, is not held. `now` is for symmetry with the other calls.
    */
@@ -646,20 +644,17 @@ export class AppLink {
     // What a message that passed made a deletion cover, before `kept` is written: the screens hear of it again and the outbox drops it (stub headers design 2.3).
     for (const g of this.#link.reading.deleted.grown()) {
       const d = { scope: "messages" as const, name: g.name };
-      this.#deletions.cover(g.channel, d.scope);
+      this.#deletions.cover(g.channel);
       this.#notes.push(this.#erased(g.channel, d));
     }
     // A name the outbox dropped is stored before the outbox's write: by the `persist` that ends this list, or by one asked for it.
     // After a failed one, the next rest's `persist` carries them.
     this.#storeWrites.closing(closing);
     const tail = closing.flatMap((fx) => this.#reduce(fx));
-    const retried = this.#retry(); // a key that came opens what waited before the walk is judged and before anything is sent
-    const walks = this.#names.walks();
-    // Judged at rest alone, as the model's `walked` is: a prefix of a pass could drop what the whole pass keeps.
-    if (this.#link.reading.state === "rest" && this.#history.loaded) {
-      this.#names.judge(walks);
-      this.#deletions.sweep();
-    }
+    const retried = this.#retry(); // a key that came opens what waited before the settings are read and before anything is sent
+    const settings = this.#names.settings();
+    // Swept at rest alone: a prefix of a pass could drop what the whole pass keeps.
+    if (this.#link.reading.state === "rest" && this.#history.loaded) this.#deletions.sweep();
     if (!tail.length) {
       out.push(
         ...this.#fetch(now),
@@ -676,7 +671,7 @@ export class AppLink {
       ...this.#usageTold(),
       ...this.#names.told(),
       // the call that answers a `persist` follows at once: a rewind has reset the reading before the link is told
-      ...(tail.length ? [] : this.#names.writeTold(walks)),
+      ...(tail.length ? [] : this.#names.writeTold(settings)),
       ...this.#devices.listing(),
       ...this.#outbox.told((key, item) => this.#sender.state(key, item)),
       ...(tail.length ? tail : this.#outbox.write(() => this.#storeWrites.unstored())),
@@ -850,14 +845,13 @@ export class AppLink {
   #take(out: Extract<Out, { do: "message" }>): AppEffect[] {
     const h = out.message.header;
     // A message of this device read back leaves its outbox.
-    const cleared = this.#outbox.readBack(h);
-    if (cleared) this.#names.cleared(h, cleared);
+    this.#outbox.readBack(h);
     this.#names.see(out.position, h);
     const key = this.#link.reading.key(h.channel, h.epoch);
     // A conversation channel in the set shows nothing: its message is neither held for a key nor opened, so a hostile bot cannot grow `#waiting` or `#fileKeys` with it.
     // Its name still reaches the sidebar when the key is held: the rename window works on a channel in the set.
     if (!this.#readable(h.channel) && !this.#link.reading.channel(h.channel)?.space) {
-      if (key && h.kind === KIND_CHANNEL_NAME) {
+      if (key && rowOf(h) === "channel-name") {
         const body = openMessage(this.#platform, key, out.message);
         this.#names.take(out.position, h, body);
       }
@@ -1027,13 +1021,12 @@ export class AppLink {
   // A message opened now for the first time; delivered again only when it reads (`again`).
   #open(message: Message, position: number, key: Bytes, again: boolean): AppEffect[] {
     const body = openMessage(this.#platform, key, message);
-    // Told before the returns below, which a body that does not open may take: its walk waits for it no longer.
+    // Told before the returns below, which a body that does not open may take: it is waited for no longer.
     if (!body.ok) this.#names.take(position, message.header, body);
     if (again && !body.ok) return [];
     // A message that waited for its key may have been covered by a deletion read since (design 3.6 point 1).
     const { channel, sender, name, re, thread } = message.header;
-    if (again && this.#link.reading.deleted.covers(channel, { sender, name, re }, thread))
-      return [];
+    if (again && this.#link.reading.deleted.hides(channel, { sender, name, re }, thread)) return [];
     if (body.ok)
       for (const f of body.value.files) {
         // The first body to name a blob in a channel keeps it: a later body cannot swap the key under a file shown.
@@ -1045,19 +1038,17 @@ export class AppLink {
     const r = this.#link.reading;
     // A profile comes from the person's space alone: a spare is of the same class and is read as a message (design 2.3).
     const home = r.space();
-    if (body.ok && h.kind === KIND_PROFILE && home && bytesEqual(h.channel, home)) {
+    if (body.ok && rowOf(h) === "profile" && home && bytesEqual(h.channel, home)) {
       this.#profiles.take(position, h, body.value.content);
       this.#shown.touch(h.sender);
     }
     if (body.ok) this.#history.opened(position, h, body.value.content);
     // A usage comes from the person's space alone too (paged-history design 4.8).
-    if (body.ok && h.kind === KIND_USAGE && home && bytesEqual(h.channel, home)) {
+    if (body.ok && rowOf(h) === "usage" && home && bytesEqual(h.channel, home)) {
       this.#usages.take(position, h, body.value.content);
       this.#usageShown.touch(h.sender);
     }
-    if (body.ok && h.kind >= KIND_CHANNEL_NAME && h.kind <= KIND_ARRANGEMENT) {
-      this.#names.take(position, h, body);
-    }
+    if (body.ok) this.#names.take(position, h, body);
     return r.channel(h.channel)?.space ? [] : [{ do: "deliver", out: view }];
   }
 
@@ -1076,8 +1067,7 @@ export class AppLink {
 
   // A deletion read: the outbox takes it, then the screens are told (design 3.6 point 3).
   #read(channel: Bytes, d: Deletion): AppEffect[] {
-    if (this.#deletions.read(channel, d))
-      this.#notes.push({ do: "channel-fault-dropped", channel });
+    this.#deletions.read(channel, d);
     return [this.#erased(channel, d)];
   }
 
@@ -1103,16 +1093,16 @@ export class AppLink {
 
   /**
    * A name the person sets (names design 4.1 to 4.3): kept pending under its own message name in the store, written at rest into
-   * its channel (the space for a person's and a device's name). `target` is the channel for a kind 14. A newer name of the same target replaces it.
-   * Kind 15 is the person's profile and is refused here: a rename is `setProfile`'s, and the setup name is pushed at rest from the typed name (names design 4.2).
+   * its channel (the space for a person's and a device's name). `target` is the channel for a channel's name. A newer name of the same target replaces it.
+   * A person's name is their profile and is refused here: a rename is `setProfile`'s, and the setup name is pushed at rest from the typed name (names design 4.2).
    */
   setName(
-    kind: number,
+    row: NameShown["row"],
     target: Bytes | undefined,
     text: string,
     now: number,
   ): { name: Bytes; effects: AppEffect[] } | SendError {
-    const name = this.#names.set(kind, target, text);
+    const name = this.#names.set(row, target, text);
     if (typeof name === "string") return name;
     return { name, effects: this.#view([], now) };
   }
@@ -1170,7 +1160,7 @@ export class AppLink {
 
   /**
    * An act of the person on the sections (sidebar sections design 3): built whole from the arrangement this device shows and stored as one
-   * pending kind 17 entry under a fresh message name, as `setName` stores a name. An entry not yet signed is replaced; one signed stays and goes first.
+   * pending sidebar entry under a fresh message name, as `setName` stores a name. An entry not yet signed is replaced; one signed stays and goes first.
    */
   arrange(act: ArrangeAct, now: number): ArrangeAnswer {
     const name = this.#names.arrange(act);
@@ -1180,7 +1170,7 @@ export class AppLink {
 
   /**
    * The person's change to their profile (person profile design 3): the fields of `patch` (`name`, `icon`, or both) over the profile this device shows, the
-   * fields it does not know carried, built whole and stored as one pending kind 15 entry under a fresh message name, as `setName` stores a name. An entry not yet
+   * fields it does not know carried, built whole and stored as one pending profile entry under a fresh message name, as `setName` stores a name. An entry not yet
    * signed is replaced, a setup one included; one signed stays and goes first. Nothing is stored for an answer but `queued`.
    */
   setProfile(patch: { name?: string; icon?: Bytes | null }, now: number): ProfileAnswer {
@@ -1228,7 +1218,10 @@ export class AppLink {
   #usageTold(): AppEffect[] {
     if (this.#names.rechecking) return [];
     return this.#usageShown
-      .changes((bot) => this.#usages.of(bot), encodeUsage)
+      .changes(
+        (bot) => this.#usages.of(bot),
+        (usage) => writeItem("usage", usage),
+      )
       .map(({ id: bot, value }) => ({ do: "usage", bot, usage: value }));
   }
 
@@ -1240,7 +1233,7 @@ export class AppLink {
   ): MessageView {
     const h = message.header;
     // Thread fields design 7: the pages have no field name of their own, so a field message's view carries its slot and its sender's kind of device.
-    const slot = fieldSlot(this.#platform, h);
+    const slot = fieldSlot(h);
     const r = this.#link.reading;
     const epoch = slot && r.channel(h.channel)?.epochs.find((e) => bytesEqual(e.id, h.epoch));
     const kind = epoch ? senderKind(this.#platform, epoch, [r.devices], h.sender) : undefined;
@@ -1252,7 +1245,9 @@ export class AppLink {
       name: h.name,
       epoch: h.epoch,
       time: h.time,
-      kind: h.kind,
+      type: h.type,
+      topic: h.topic,
+      closes: h.closes,
       to: h.to,
       re: h.re,
       thread: h.thread,

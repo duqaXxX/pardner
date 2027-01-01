@@ -1,19 +1,12 @@
 /**
  * The five acts of the sidebar's sections (sidebar sections design 3), the one that names the Panels channel (files panel design 4), the one that
  * sets `askBeside` (#682) and the one that sets the notification toggles (push design 6): the arrangement an act makes of the one a device shows,
- * built whole. The base, the encoding and the limits are the caller's.
+ * built whole. The encoding and the limits are the writer's.
  */
 import { isRecord } from "./bytes.ts";
-import { KIND_DEVICE_NAME } from "./kinds.ts";
 import { NOTIFY_TOGGLES, type NotifyToggles, notifyToggles } from "./notify-toggles.ts";
-import {
-  type Arrangement,
-  carriedFits,
-  isChannelId,
-  MAX_CHANNELS,
-  MAX_SECTIONS,
-  readName,
-} from "./profile.ts";
+import type { Arrangement } from "./profile.ts";
+import { carriedFits, isChannelId, MAX_CHANNELS, MAX_SECTIONS, nameFits } from "./profile-rules.ts";
 
 /** An act of the person on the sections; ids are lowercase hex, `null` is "last", "no section" or "top level" as the designs' tables say. */
 export type ArrangeAct =
@@ -35,7 +28,7 @@ const orNull = (x: unknown): x is string | null => x === null || isId(x);
  * itself, or it names a section or channel `shown` or the sequence (`held`: its conversation channels) does not hold, and
  * `too-many` when the result passes a limit, `nothing` when an act for the absent alone finds none. Channels the sequence does not hold are dropped before the limits (design 3, round 1's finding 2).
  * Nested sections design 3: a `parent` names a section `shown` holds, a move needs one and refuses the moved section or a descendant
- * of it, its `before` is a child of that parent, and the carried bound counts `parent` as `readArrangement` does.
+ * of it, its `before` is a child of that parent, and the carried bound counts `parent`.
  */
 export function applyAct(
   shown: Arrangement,
@@ -65,14 +58,14 @@ export function applyAct(
     typeof a.type !== "string" ||
     !Object.hasOwn(forms, a.type) ||
     !forms[a.type] ||
-    (named && !readName(KIND_DEVICE_NAME, JSON.stringify({ name })).ok) ||
+    (named && !nameFits("device", name)) ||
     (before != null && before === (a.type === "channel-move" ? channel : section))
   )
     return "bad-input";
   // The Panels channel, `askBeside` and `notify` are carried beside the sections: fields the relay never reads, so the channel is none the sequence must hold. Each counts in the carried bound like any carried field.
   if (a.type === "panels" || a.type === "ask-beside" || a.type === "notify") {
     // A toggle the act does not name stays, and so does what a later version wrote inside `notify`.
-    const { notify } = shown.carried;
+    const { notify } = shown;
     const given = notifyToggles(a);
     const chosen = a.onlyAbsent === true ? notifyToggles(notify) : {};
     if (a.type === "notify" && Object.keys(given).every((toggle) => toggle in chosen))
@@ -83,7 +76,7 @@ export function applyAct(
         : a.type === "ask-beside"
           ? { askBeside: a.ask }
           : { notify: { ...(isRecord(notify) && notify), ...given, ...chosen } };
-    const made = { ...shown, carried: { ...shown.carried, ...field } };
+    const made = { ...shown, ...field } as Arrangement;
     return carriedFits(made) ? made : "too-many";
   }
   const sections = shown.sections.map((s) => ({
@@ -105,7 +98,6 @@ export function applyAct(
       name: name as string,
       channels: channel == null ? [] : [channel as string],
       parent: (parent as string | null | undefined) ?? null,
-      carried: Object.create(null),
     });
   } else if (a.type === "section-rename") {
     if (!into) return "bad-input";
@@ -143,7 +135,11 @@ export function applyAct(
       );
   }
   for (const s of sections) s.channels = s.channels.filter((c) => held.has(c));
-  const made = { ...shown, sections };
+  // A top-level section holds no `parent`: one written as `null` would count in the carried bound and read as none.
+  const made: Arrangement = {
+    ...shown,
+    sections: sections.map(({ parent, ...s }) => (parent === null ? s : { ...s, parent })),
+  };
   if (
     sections.length > MAX_SECTIONS ||
     sections.reduce((n, s) => n + s.channels.length, 0) > MAX_CHANNELS ||

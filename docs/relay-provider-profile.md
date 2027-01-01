@@ -12,7 +12,7 @@ handle is the host's up to its first dot, then `-<instance>` (`ChatContext.insta
 what a profile refuses and cut to 32 code points, or `bot` when nothing is left or it holds a brand.
 
 `ProfileWriter` (`profile.ts`) takes every `Out` after the outbox and the inbound. It reads the
-profiles of the sequence (kind 13) with the package's `Profiles`, taken from the person's space alone
+profiles of the sequence with the package's `Profiles`, taken from the person's space alone
 (`reading.space()`), and at each rest decides whether to write one in the space's current epoch: only while it holds that epoch's key, when
 its newest profile there is absent or differs from what it would write, when the newest of this run's
 there is absent or differs too (another copy's profile never counts for this, so two copies of one
@@ -27,7 +27,7 @@ of the agent that sends no prompt (a read that fails is tried again after 5 minu
 known, and a list a session told is never replaced by it); until then
 a missing account or model list is no difference, and the one written is that of the bot's newest
 profile, so a restart never wipes either. The account goes into every profile, since the space is the
-owner's alone. While the agent holds no valid login (its read at a session start or in `ModelWatch` says `signedOut`, which `ChatProvider.agentLogin` hands over right after `agentAccount`, or a turn's request fails to authenticate), the account is written with `login: "signed-out"`, carried from the newest profile of any run of this bot that names an account; a bot that never named one writes none. A read that names an account clears the mark. A reader accepts `login` exactly as `signed-out` and refuses the profile for any other value; an older reader skips the field. `ChatProvider.agentLoginEnds` hands over each usage read's account name and login end date; the account is written with an optional `loginEndsAt` (milliseconds, a safe integer of 0 or more) only when its name is the read's, carried from the newest profile while no read of the run gave one, and dropped alone before the account when the codec refuses it. The models are the profile's `models` field: for each entry of the agent's list its
+owner's alone. While the agent holds no valid login (its read at a session start or in `ModelWatch` says `signedOut`, which `ChatProvider.agentLogin` hands over right after `agentAccount`, or a turn's request fails to authenticate), the account is written with `login: "signed-out"`, carried from the newest profile of any run of this bot that names an account; a bot that never named one writes none. A read that names an account clears the mark. A reader takes `login` as `signed-out` and skips any other word; a `login` that is no text refuses the profile. `ChatProvider.agentLoginEnds` hands over each usage read's account name and login end date; the account is written with an optional `loginEndsAt` (milliseconds, a safe integer of 0 or more) only when its name is the read's, carried from the newest profile while no read of the run gave one, and dropped alone before the account when the codec refuses it. The models are the profile's `models` field: for each entry of the agent's list its
 `value`, its display `name`, the `effort` levels when the model takes any, and `default: true` on the
 agent's default entry, at most 64 entries in the agent's order; an entry the codec refuses (a value
 or a name over 128 code points, a hidden character, more than 16 levels) is left out, so one bad entry
@@ -35,7 +35,7 @@ never makes the profile unreadable. None of the account, the models and the fold
 
 The panels the bot serves are the profile's `panels` field: `["files", "github", "issue-templates", "commit", "github-item", "updates", "usage", "agent"]` (`PROFILE_PANELS` in
 `profile.ts`; `github` covers `/issue` too, which ships with it and has no name of its own; `issue-templates` is the New issue window's read of the repository's templates; `commit` is a commit opened from the GitHub view's list or a thread's Git view, a value of `panel` that a bot without it never gets asked; `github-item` is an issue or a pull request opened from the GitHub view's lists, a thread's Git view or from a reference; `updates` is the bot's update state and, with the word `update`, installing the latest, neither taking `about`; `usage` is a read of the account's usage made now, with no `about` either; `agent` is a subagent's transcript), 8 names at most of 1 to 32 code points, which the app checks before it sends a panel request. A
-reader skips a field it does not know, so an older app reads the profile as before, and a bot that learns a
+reader skips a field it does not know, and a bot that learns a
 panel writes a new profile, since the newest one differs from what it would write.
 
 The profile's `start` field says that the bot reads a prompt's `start` ([One answer per prompt](relay-provider.md#one-answer-per-prompt)). It is written as `true` and only then, after `panels`. A reader refuses the whole profile when the key is there and is not `true` (`false`, a number, a text, `null`), as for any known field; an absent key reads as a bot that does not read `start`, and a reader that does not know the key skips it. The app lets its owner choose a new thread's settings only for a bot that says so (vectors: `test/protocol/vectors/profile.json`).
@@ -48,9 +48,9 @@ commit>"}`, the commit at HEAD when the pack runs in a git checkout (edits not y
 checkout and one from the registry sends none; a run from the sources has no `dist` and sends none. The codec has its own rule
 for each, so the protocol package imports nothing outside itself; a reader refuses a profile whose `version` or `build` it
 refuses, and the writer leaves out one the codec refuses (`readableVersion`, `readableBuild`), so a bad one never costs the bot
-its models, folders and panels. A bot older than the fields sends neither. A new version is a new profile.
+its models, folders and panels. A new version is a new profile.
 
-The folders are the profile's `folders` field, with `root` beside it (the resolved `ALLOWED_ROOT` the paths are relative to, 1 to 1,024 code points, written exactly when `folders` is, so a list carried over a failed scan keeps the root it was listed under; a bot older than the field writes none, and a reader refuses a `root` that comes without `folders`), for the app's folder list: the folders under
+The folders are the profile's `folders` field, with `root` beside it (the resolved `ALLOWED_ROOT` the paths are relative to, 1 to 1,024 code points, written exactly when `folders` is, so a list carried over a failed scan keeps the root it was listed under; a reader refuses a `root` that comes without `folders`), for the app's folder list: the folders under
 `ALLOWED_ROOT` that Claude Code trusts, to three levels, never inside a git repository, as paths
 relative to the root (the root itself is not listed), in case-insensitive alphabetical order (ties by
 code point), at most 500 and at most 256 KB as JSON, cut at the end of the sorted list; a path the
@@ -75,7 +75,7 @@ not differ from the newest profile's writes nothing, so a restart with the same 
 At start the outbox drops a profile it holds that is not built yet: built now it would count as this
 run's and hold a changed name or a newly learned account back for the 60 seconds, so the writer decides
 again. The outbox drops a profile the relay refuses (result 1) with `relay: the relay refused the bot's
-profile`, and the channel goes on: a relay of an earlier version does not know the kind. At rest
+profile`, and the channel goes on. At rest
 the writer logs `relay: another process is writing as this bot` once, when a profile of another run
 is placed after one of this run's, and at its first rest `relay: another bot of this owner is also
 named <name>` for another active bot whose profile holds its name.
@@ -87,8 +87,7 @@ for the picture, its `icon`. `card` is written by every bot that reads a card re
 holds no card, else an object with `name` (the codec's name rule, 1 to 32 code points), `description`
 (1 to 120) and `picture: true`, each present only when set; `picture` says that `icon` is the owner's
 and not `PARDNER_BOT_ICON`'s. `{}` is a card whose values the owner removed. A reader skips unknown
-keys inside it and refuses the whole profile for a known one that does not read. An older app skips the
-field, so it shows the bot's handle, and the owner's picture as the bot's icon.
+keys inside it and refuses the whole profile for a known one that does not read.
 
 The app sends a [panel request](relay-provider-panels.md#a-card-request). The bot merges its fields
 over the card it holds and writes the result, with the picture's bytes, to `card.json` in the
@@ -101,15 +100,15 @@ soon as the bot is at rest.
 
 ## The bot's usage and each channel's state
 
-`BotStateWriters` (`bot-state.ts`) writes two kinds beside the profile: kind 18 on the profile's rule, kind 8 at every change. Kind 18
+`BotStateWriters` (`bot-state.ts`) writes two items beside the profile: `usage` on the profile's rule, `channel` at every change. `usage`
 is the bot's usage, into the person's space: `at`, the `session` and `week` limits as the app
 draws them (`percent` and `resetsAt`), and a `cost` only for an account with no plan: the latest
-estimate a turn's end carried, the number the turn-end message carries, so such an account gets a usage with
-a cost and no limit, its `at` being when the cost was noted. Kind 8 is a
+estimate a turn's end carried, the number the `work-done` carries, so such an account gets a usage with
+a cost and no limit, its `at` being when the cost was noted. `channel` is a
 channel's state, into each channel the bot is bound in, and into one whose folder it removed with `/unbind`: the bound `folder` (the last one, for a channel with none), the bind check's word
 (`usable`, `untrusted`, `missing` or `unreadable`), the channel's `defaults` (model, effort, mode, `plan: true` beside the mode `bypass` for plan with bypass after it) and
 `working`, the roots (sender and name) of the threads where the agent works beyond what a prompt's
-own turn says (a background task that lives, a task that ended and waits for the turn that reports it, or a turn it started itself), at most 64. A channel whose folder was removed carries `unbound: true`, written only then and after `working`, with the last folder and its check; a JSON boolean is the only value a reader takes (`1` and `0` refuse the item), and a reader that does not know the field shows the bot as bound. A state may also carry `repository: true`, a JSON boolean written only when true and after `github`, read by the same rule: the folder is in a repository that no code host serves, so the app's channel shows its commits, while `github` stays false for an older reader. The core gives the writers a
+own turn says (a background task that lives, a task that ended and waits for the turn that reports it, or a turn it started itself), at most 64. A channel whose folder was removed carries `unbound: true`, written only then and after `working`, with the last folder and its check; a JSON boolean is the only value a reader takes (`1` and `0` refuse the item). A state may also carry `repository: true`, a JSON boolean written only when true and after `github`, read by the same rule: the folder is in a repository that no code host serves, so the app's channel shows its commits, while `github` stays false. The core gives the writers a
 source through the optional `ChatProvider.botState` (`BotStateSource`: `usage`, `channels`,
 `folder`, a channel's stored folder read at once with no check of it, and `channel`, which hands a
 channel's state over in the step that read its stored folder) and tells
@@ -148,4 +147,5 @@ written: its folder does not read` and the first eight digits of the channel; th
 The outbox drops a usage or a state not built yet at start, as it does a profile. A relay that
 refuses a usage (result 1) is logged as `relay: the relay refused the bot's usage` and the run writes
 no other; a refused state is logged as `relay: the relay refused a channel's state` and stops that
-channel's writer alone. Neither is a fault of the channel.
+channel's writer alone. Neither is a fault of the channel. A state dropped because the relay refused the channel's new key
+stops no writer: a new one is queued the next time the writer decides.

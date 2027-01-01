@@ -126,7 +126,7 @@ test("a failure says whether it can pass, and a not-saved says what happened", a
     ["throws", "later", later],
     [{ is: "refused", why: "bad-input" }, "never", cannot],
     [{ is: "refused", why: "not-member" }, "never", cannot],
-    [{ is: "refused", why: "fault" }, "never", cannot],
+    [{ is: "refused", why: "bad-input" }, "never", cannot],
     [{ is: "not-saved" }, "not-saved", lost],
     [{ is: "queued", name: hexOf(0, 16) }, undefined, []],
   ];

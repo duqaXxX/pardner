@@ -205,6 +205,7 @@ one starting with `~/`) or is not a directory.
 
    | What happens | What setup does |
    |---|---|
+   | The relay asks a newer Pardner | Says to update, with `pardner update` on this machine, and ends with status 1; after your `Yes` it keeps the keys, so setup run again finds the bot ([updating](setup/updating.md#the-relay-refuses-a-bot-or-an-app-below-its-minimum)) |
    | Setup cannot reach the relay, or the relay refuses this bot | Says `Setup cannot reach the relay at <address>, or the relay refuses this bot. It goes on trying; Ctrl-C stops it.` |
    | The text is closed or already used | Says `This text is closed or was already used: make a new one in the app, and paste it here.` and asks for the paste again |
    | The text closes after the code was shown | Says `If the app no longer asks for this code, press Ctrl-C and run setup again.` and goes on trying |
@@ -275,9 +276,9 @@ change of `PARDNER_BOT_HANDLE` or `PARDNER_BOT_ICON` takes a restart. The pictur
 description you set for the bot in the desktop app are stored by the bot too, in `card.json` in its
 instance's folder, and written into the same profile: the picture takes the icon's place while you
 have one. A name or an icon that does not fit stops the
-start, and the message names the variable and the rule. A relay of an earlier version refuses the
-profile: the bot logs `relay: the relay refused the bot's profile`, goes on, and tries again at its
-next start, so update the relay and restart the bot.
+start, and the message names the variable and the rule. When the relay refuses the
+profile, the bot logs `relay: the relay refused the bot's profile`, goes on, and tries again at its
+next start.
 
 A relay that was put back from an older copy, or that is at fault, stops the bot's start, and the
 message says so: recreate the relay, move the instance's `.env` away and run setup again.

@@ -1,7 +1,7 @@
 /**
- * The bot's field messages (thread fields design 5 and 10): the title beside the title text, the settings beside each
- * message that carries them when they changed, and the session's line and cost beside a turn-end message. Each is queued before the call that writes its message
- * resolves, since a stop waits only on what is queued by then. The outbox is a record.
+ * The bot's field messages (thread fields design 5 and 10): the title, the settings of a word's answer or of a
+ * work's end when they changed, and the session's line and cost beside a `work-done`. Each is queued before the call
+ * that hands it over resolves, since a stop waits only on what is queued by then. The outbox is a record.
  */
 
 import assert from "node:assert/strict";
@@ -16,6 +16,7 @@ import { planLost } from "../../../src/core/flows/plan-lost.ts";
 import { logger } from "../../../src/core/sessions/title.ts";
 import { setWriter } from "../../../src/log.ts";
 import { fieldSlot } from "../../../src/protocol/fields.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { PLAIN_NAMES } from "../../core/flows/messages-world.ts";
 import { fill } from "../../protocol/sequence.ts";
@@ -23,6 +24,7 @@ import { platform } from "../../relay/support.ts";
 import { tick } from "../../support/tick.ts";
 import { OWNER_ALONE } from "./inbound-rig.ts";
 import { inertOrder } from "./inert-order.ts";
+import { looseTurns } from "./loose-turns.ts";
 import { turnEnd } from "./turn-end-fields.ts";
 
 const self = new Uint8Array(32).fill(7);
@@ -59,9 +61,12 @@ function setup(
     holds: () => true,
   } as unknown as Outbox;
   const inbound = {
+    ...looseTurns(self, platform, outbox),
     closed: () => false,
     mine: new Set<string>(),
-    replyOf: () => ({ name: new Uint8Array(16), text: "" }),
+    startOf: () => undefined,
+    turnOf: () => undefined,
+    resumedTurn: () => undefined,
     get readBack() {
       return back.readBack;
     },
@@ -85,39 +90,40 @@ function setup(
 /** The field messages among `drafts`, as the slot and the content each holds. */
 const fields = (drafts: Draft[]) =>
   drafts.flatMap((d) => {
-    const slot = fieldSlot(platform, { ...d, sender: self });
+    const slot = fieldSlot(d);
     return slot ? [[slot, JSON.parse(d.content)] as const] : [];
   });
-const texts = (drafts: Draft[]) =>
-  drafts.filter((d) => d.kind === 1).map((d) => JSON.parse(d.content));
+/** The contents of the items of the row `row` among `drafts`. */
+const of = (drafts: Draft[], row: "text" | "work-done") =>
+  drafts.filter((d) => rowOf(d) === row).map((d) => JSON.parse(d.content));
+const texts = (drafts: Draft[]) => of(drafts, "text");
+const ends = (drafts: Draft[]) => of(drafts, "work-done");
 
-test("a title field goes beside the title text, in the thread of its root, and the same title writes neither again", async () => {
+test("a title is the thread's title field alone, and the same title writes nothing again", async () => {
   const w = setup();
   await w.provider.titleThread(ref, "Fix the login");
-  assert.deepEqual(texts(w.queued), [{ say: "title", markdown: "Fix the login" }]);
   assert.deepEqual(fields(w.queued), [["title", { title: "Fix the login" }]]);
-  const field = w.queued.find((d) => d.kind === 11);
+  const [field] = w.queued;
   assert.deepEqual(field?.thread, referenceOf(root));
-  assert.deepEqual(field?.re?.device, self, "an edit of the bot's own");
+  assert.equal(field?.re, undefined);
   await w.provider.titleThread(ref, "Fix the login");
-  assert.equal(w.queued.length, 2, "nothing more for the same words");
+  assert.equal(w.queued.length, 1, "nothing more for the same words");
   await w.provider.titleThread(ref, "Fix the login page");
   assert.deepEqual(fields(w.queued).at(-1), ["title", { title: "Fix the login page" }]);
 });
 
-test("a title whose field was not queued fails the call, and the same title is written whole at the next", async () => {
-  const w = setup([true, false]);
+test("a title whose field was not queued fails the call, and the same title is written at the next", async () => {
+  const w = setup([false]);
   await assert.rejects(w.provider.titleThread(ref, "Fix the login"), ChatError);
   await w.provider.titleThread(ref, "Fix the login");
   assert.equal(fields(w.queued).length, 2, "the field was asked again");
-  assert.equal(texts(w.queued).length, 2);
 });
 
 test("a tell with settings writes them as the field beside it before it resolves, and again only when they change", async () => {
   const w = setup();
   await w.thread.tell("Plan mode is on.", { settings: PLAN });
   assert.deepEqual(fields(w.queued), [["settings", { settings: PLAN }]]);
-  assert.equal(w.queued[0]?.kind, 1, "the text first");
+  assert.equal(rowOf(w.queued[0] as Draft), "text", "the text first");
   await w.thread.tell("Again.", { settings: PLAN });
   await w.thread.tell("No settings.");
   assert.equal(fields(w.queued).length, 1, "the same settings, or none, write no field");
@@ -191,7 +197,7 @@ test("settings that changed with no line write the settings field alone, with th
   await assert.doesNotReject(refused.thread.settingsChanged?.(NORMAL) ?? Promise.resolve());
 });
 
-test("a turn-end message writes its settings and its session's line and cost as fields, as it carries them", async () => {
+test("a turn-end message writes its settings and its session's line and cost as fields", async () => {
   const w = setup([], [], alone);
   const reply = w.thread.openReply(() => {});
   assert.equal(
@@ -200,8 +206,7 @@ test("a turn-end message writes its settings and its session's line and cost as 
     ),
     true,
   );
-  const [end] = texts(w.queued);
-  assert.equal(end.say, "turn-end");
+  const [end] = ends(w.queued);
   assert.deepEqual(fields(w.queued), [
     ["settings", { settings: PLAN }],
     ["work", { session: end.session, usage: end.usage }],
@@ -218,7 +223,7 @@ test("a turn-end message with a line and no cost writes the line alone; one in a
 test("a turn-end message with no line and no cost writes no work field, so a forced end does not clear the line", async () => {
   const w = setup([], [], alone);
   await w.thread.openReply(() => {}).showTurnEnd(turnEnd({ work: null }));
-  assert.equal(texts(w.queued).length, 1, "the turn-end message is written");
+  assert.deepEqual(ends(w.queued), [], "nothing to say: an empty one would read as a work's end");
   assert.deepEqual(fields(w.queued), []);
 });
 
@@ -227,8 +232,7 @@ test("a forced turn-end has a folder, so a line, and writes no work field over t
   await w.thread
     .openReply(() => {})
     .showTurnEnd(turnEnd({ work: null, folder: "/work/pardner/app" }));
-  const [end] = texts(w.queued);
-  assert.equal(end.say, "turn-end");
+  const [end] = ends(w.queued);
   assert.notEqual(end.session, undefined, "the message has its line");
   assert.deepEqual(fields(w.queued), []);
 });
@@ -298,7 +302,7 @@ test("a mode that changed before a turn-end message, or after it, is written in 
   assert.deepEqual(order(after.queued), ["plan", "work", "normal"]);
 });
 
-test("a mode that changes while the reply writes what it held is not undone by the turn-end message, which carries no older settings", async () => {
+test("a mode that changes while the reply writes what it held is not undone by the turn-end message", async () => {
   const store = Promise.withResolvers<boolean>();
   const w = setup([store.promise]);
   const reply = w.thread.openReply(() => {});
@@ -309,9 +313,6 @@ test("a mode that changes while the reply writes what it held is not undone by t
   store.resolve(true);
   assert.equal(await shown, true);
   assert.deepEqual(modes(w.queued), ["normal"]);
-  const end = texts(w.queued).find((text) => text.say === "turn-end");
-  // A start reads the newest settings the bot wrote, a text's too: it comes after the field here.
-  assert.equal(end.settings, undefined);
 });
 
 test("the same settings told again while a turn-end message is stored still count as newer", async () => {
@@ -337,7 +338,7 @@ test("a mode that changes while a text is stored stays in the settings field", a
   assert.deepEqual(modes(w.queued), ["normal"]);
 });
 
-test("a line built after newer settings were queued carries those, so a start reads none older than the field (#732)", async () => {
+test("a tell that waited behind newer settings writes no field over them (#732)", async () => {
   const store = Promise.withResolvers<boolean>();
   const w = setup([store.promise]);
   // The reply holds these words, which the line's call writes first: the mode changes while they are stored.
@@ -347,34 +348,8 @@ test("a line built after newer settings were queued carries those, so a start re
   await w.thread.settingsChanged?.(NORMAL);
   store.resolve(true);
   await told;
-  const line = texts(w.queued).find((text) => text.say === "tell");
-  assert.deepEqual(line, {
-    say: "tell",
-    markdown: "Plan mode is on.",
-    settings: NORMAL,
-    answers: root,
-  });
+  assert.deepEqual(texts(w.queued), [{ say: "tell", markdown: "Plan mode is on." }]);
   assert.deepEqual(modes(w.queued), ["normal"]);
-});
-
-test("a line whose settings were queued again while it waited still carries them, so the app can hide it (#732)", async () => {
-  const store = Promise.withResolvers<boolean>();
-  const w = setup([store.promise]);
-  // The reply holds these words, which the line's call writes first: the agent reports the same mode while they are stored.
-  await w.thread.openReply(() => {}).text("Some words.");
-  const told = w.thread.tell("Plan mode is on.", { settings: PLAN, answers: root });
-  await tick();
-  await w.thread.settingsChanged?.(PLAN);
-  store.resolve(true);
-  await told;
-  const line = texts(w.queued).find((text) => text.say === "tell");
-  assert.deepEqual(line, {
-    say: "tell",
-    markdown: "Plan mode is on.",
-    settings: PLAN,
-    answers: root,
-  });
-  assert.deepEqual(modes(w.queued), ["plan"]);
 });
 
 test("of two replies of a thread, the turn-end message handed over first writes no settings over the second's", async () => {

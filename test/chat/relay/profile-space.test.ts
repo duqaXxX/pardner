@@ -3,15 +3,16 @@
  * alone, a person with no space gets one from the bot at rest, and a refusal in the space stops
  * nothing. Against a real relay in a child process.
  */
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, hex, rig, settled } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 const profilesBy = async (r: Rig) =>
-  (await r.held()).messages.filter((m) => m.kind === KIND_PROFILE);
+  (await r.held()).messages.filter((m) => rowOf(m) === "profile");
 
 test(
   "personal space: the bot writes its profile into its person's space and nowhere else",
@@ -57,7 +58,6 @@ test(
       b.connection.start();
       await b.until(async () => (await profilesBy(r)).length === 2);
       assert.equal(hex(b.connection.reading.space() as Uint8Array), hex(space), "none made again");
-      assert.equal(b.store.saved.faults.size, 0);
     } finally {
       await b.stop();
       await r.stop();
@@ -66,58 +66,41 @@ test(
 );
 
 test(
-  "personal space: an epoch entry the relay refuses in the space drops nothing and stops nothing; the next rest tries again",
+  "personal space: an epoch entry the relay refuses in the space is asked again at the next connection only (messages design 10)",
   DARWIN,
   async () => {
     const r = await rig({ space: true });
     let refuse = false;
+    let asked = 0;
     const b = botOn(r, {
       profile: { name: "mini" },
-      submit: (real) => async (k, s, g) => (refuse && k === 3 ? 1 : real(k, s, g)),
+      submit: (real) => async (k, s, g) => {
+        if (!refuse || k !== 3) return real(k, s, g);
+        asked++;
+        return 1;
+      },
     });
     try {
       b.connection.start();
       await b.until(async () => (await profilesBy(r)).length === 1);
       refuse = true;
       await r.close(); // a device change closes the space: the bot owes its next epoch
-      await b.until(() => b.lines.some((l) => /epoch entry was refused in the space/.test(l)));
-      // The conversation channel is refused the same way and stops, as today: the space does not.
-      assert.equal(b.store.saved.faults.has(hex(r.channel)), false, "the space is no fault target");
+      await b.until(() => b.lines.some((l) => /what waits for its key is not delivered/.test(l)));
+      const once = asked;
       for (let i = 0; i < 3; i++) b.outbox.take({ do: "rest", first: false });
       await settled(r, b);
-      assert.equal(
-        b.lines.filter((l) => /epoch entry was refused in the space/.test(l)).length,
-        1,
-        "review K7: said once for the space and its epoch count, not at every rest",
-      );
+      assert.equal(asked, once, "not asked again at a rest");
       const epochs = (await r.held()).epochs.length;
       refuse = false;
-      assert.equal(b.store.saved.faults.has(hex(r.talk.channel)), true);
+      b.outbox.take({
+        do: "incarnation",
+        incarnation: b.store.saved.incarnation as Uint8Array,
+        first: false,
+        changed: false,
+      });
+      b.outbox.take({ do: "rest", first: false });
       await r.addBot(); // another device change: a push the bot reads to rest
       await b.until(async () => (await r.held()).epochs.length > epochs);
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test(
-  "personal space: a bot restarted over a fault stored on the space drops it at its first rest and writes again",
-  DARWIN,
-  async () => {
-    const r = await rig({ space: true });
-    let b = botOn(r, { profile: { name: "mini" } });
-    try {
-      b.connection.start();
-      await b.until(async () => (await profilesBy(r)).length === 1);
-      await b.store.change((s) => s.faults.add(hex(r.channel)));
-      await b.stop();
-      b = botOn(r, { profile: { name: "studio" } });
-      assert.equal(b.store.saved.faults.size, 1, "stored before the reading names the space");
-      b.connection.start();
-      await b.until(async () => (await profilesBy(r)).length === 2);
-      assert.equal(b.store.saved.faults.size, 0);
     } finally {
       await b.stop();
       await r.stop();

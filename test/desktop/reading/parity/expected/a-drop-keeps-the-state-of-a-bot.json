@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -49,8 +48,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -68,8 +66,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -82,10 +79,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -109,12 +103,6 @@
                 "model" : "a"
               }
             },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
-
-            },
             "github" : {
               "0303030303030303030303030303030303030303030303030303030303030303" : false
             },
@@ -128,9 +116,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -149,6 +134,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -178,8 +166,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -197,8 +184,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -211,10 +197,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -238,12 +221,6 @@
                 "model" : "a"
               }
             },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
-
-            },
             "github" : {
               "0303030303030303030303030303030303030303030303030303030303030303" : false
             },
@@ -261,9 +238,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -278,9 +252,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -314,12 +285,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -332,34 +297,35 @@
                     "markdown" : "hello"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
-                  "kind" : 1,
                   "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 11,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000011000
+                  "time" : 1700000011000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
@@ -368,6 +334,9 @@
             "timeline" : [
               11
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -397,8 +366,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -416,8 +384,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -430,10 +397,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -457,12 +421,6 @@
                 "model" : "a"
               }
             },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
-
-            },
             "github" : {
               "0303030303030303030303030303030303030303030303030303030303030303" : false
             },
@@ -476,9 +434,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -497,6 +452,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -526,8 +484,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 

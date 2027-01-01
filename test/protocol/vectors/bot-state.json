@@ -287,7 +287,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
@@ -302,14 +302,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
     },
     {
      "position": 5,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000002",
      "content": "{\"at\":30,\"session\":null,\"week\":null}"
@@ -324,14 +324,14 @@
    "values": [
     {
      "position": 5,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000002",
      "content": "{\"at\":30,\"session\":null,\"week\":null}"
     },
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
@@ -346,14 +346,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":50,\"session\":null,\"week\":null}"
     },
     {
      "position": 5,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000002",
      "content": "{\"at\":20,\"session\":null,\"week\":null}"
@@ -368,14 +368,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
     },
     {
      "position": 5,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000002",
      "name": "00000000000000000000000000000002",
      "content": "{\"at\":20,\"session\":null,\"week\":null}"
@@ -390,7 +390,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
@@ -405,14 +405,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
     },
     {
      "position": 5,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000002",
      "content": "{"
@@ -427,14 +427,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{"
     },
     {
      "position": 5,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
@@ -449,21 +449,21 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
     },
     {
      "position": 5,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000002",
      "content": "{\"at\":30,\"session\":null,\"week\":null}"
     },
     {
      "position": 9,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":99,\"session\":null,\"week\":null}"
@@ -478,14 +478,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{"
     },
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
@@ -500,14 +500,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
     },
     {
      "position": 5,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000002",
      "content": "{\"at\":30,\"session\":null,\"week\":null}",
@@ -523,21 +523,21 @@
    "values": [
     {
      "position": 3,
-     "kind": 18,
+     "row": "usage",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000001",
      "content": "{\"at\":10,\"session\":null,\"week\":null}"
     },
     {
      "position": 5,
-     "kind": 8,
+     "row": "channel",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000002",
      "content": "{\"at\":99,\"session\":null,\"week\":null}"
     },
     {
      "position": 6,
-     "kind": 13,
+     "row": "profile",
      "sender": "0000000000000000000000000000000000000000000000000000000000000001",
      "name": "00000000000000000000000000000003",
      "content": "{\"at\":98,\"session\":null,\"week\":null}"
@@ -710,10 +710,10 @@
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"}],\"unbound\":true}"
   },
   {
-   "name": "unbound false is read as none and not written",
+   "name": "unbound false reads as false",
    "op": "state-read",
    "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"unbound\":false}",
-   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"unbound\":false}"
   },
   {
    "name": "unbound as the number 1",
@@ -764,10 +764,10 @@
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000001\"},{\"sender\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"name\":\"00000000000000000000000000000002\"}],\"github\":true}"
   },
   {
-   "name": "github false is read as none and not written",
+   "name": "github false reads as false",
    "op": "state-read",
    "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":false}",
-   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":false}"
   },
   {
    "name": "github as the number 1",
@@ -818,10 +818,10 @@
    "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"github\":true,\"repository\":true}"
   },
   {
-   "name": "repository false is read as none and not written",
+   "name": "repository false reads as false",
    "op": "state-read",
    "text": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":false}",
-   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[]}"
+   "output": "{\"folder\":\"/work/docs\",\"state\":\"usable\",\"defaults\":{\"model\":\"default\",\"effort\":\"default\",\"mode\":\"normal\"},\"working\":[],\"repository\":false}"
   },
   {
    "name": "repository as the number 1",

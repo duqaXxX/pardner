@@ -14,6 +14,7 @@ import { errorName } from "../../values.ts";
 import type { TurnEnded } from "../reply/renderer.ts";
 import type { RestartMark } from "../state.ts";
 import * as texts from "../texts.ts";
+import type { ModeValues } from "./permission-modes.ts";
 import { logger, type Place } from "./place.ts";
 import type { ActiveTurn, Turn } from "./turn.ts";
 
@@ -23,7 +24,7 @@ import type { ActiveTurn, Turn } from "./turn.ts";
  */
 export interface RestartHeld {
   /** The chat's, for the messages it took up again (`ChatProvider.resume`). */
-  handled?: ((answer: boolean) => void) | undefined;
+  handled?: ((answer: boolean, later?: boolean) => void) | undefined;
   /** The kept `planLost` call, run if the mark goes with no prompt of it sent. */
   planLost?: ((settings: ThreadSettings | undefined) => Promise<void>) | undefined;
 }
@@ -34,6 +35,8 @@ export interface MarksHost {
   readonly restartMark: () => RestartMark | null;
   readonly planMark: () => RestartMark["plan"];
   readonly bypassAfterPlan: () => boolean;
+  /** A mark that kept a plan was given up: what it asked goes with it. */
+  readonly markGivenUp: () => void;
   readonly tellPlanLoss: () => Promise<boolean>;
   readonly knownSettings: () => ThreadSettings | undefined;
 }
@@ -136,6 +139,8 @@ export class RestartMarks {
     this.keepMark(null);
     handled?.(false);
     if (kept.plan === null) return true;
+    // (sync) With the mark gone, before anything is posted: the caller's next step reads it.
+    this.host.markGivenUp();
     try {
       if (planLost !== undefined) await planLost(this.host.knownSettings());
       else if (kept.plan.bypass !== null && !this.host.bypassAfterPlan()) {
@@ -152,34 +157,40 @@ export class RestartMarks {
     return true;
   }
 
-  /** The owner has said the mode: the mark puts none back, and says nothing of it. */
-  unmarkPlan(): void {
-    this.drainedPlan = null;
+  /**
+   * The owner has said a switch: after a choice of plan the mark puts none back, and says nothing
+   * of it; a choice of bypass is what waits in the plan it keeps.
+   */
+  markChosen({ plan, bypass }: ModeValues): void {
     const kept = this.keptMark;
-    if (kept === null || kept.plan === null) return;
-    this.restartHeld.planLost = undefined;
-    this.keepMark({ ...kept, plan: null });
+    if (plan !== undefined) {
+      this.drainedPlan = null;
+      if (kept?.plan == null) return;
+      this.restartHeld.planLost = undefined;
+      this.keepMark({ ...kept, plan: null });
+    } else if (bypass !== undefined) {
+      const waits = { bypass: bypass ? ("owner" as const) : null };
+      if (this.drainedPlan !== null) this.drainedPlan = waits;
+      if (kept?.plan != null) this.keepMark({ ...kept, plan: waits });
+    }
   }
 
   /**
-   * A prompt reached the agent, so the mark is spent. The resume prompt's own messages are
-   * answered when its turn ends; any other prompt gives the mark up. A resume prompt the login
+   * A prompt reached the agent: a resume prompt spends the mark (any other gave it up before it
+   * was sent). The resume prompt's own messages are answered when its turn ends. One the login
    * failed with nothing done is as not sent: the mark is given back and its messages stay cut.
    */
-  async markSent(turn: Turn): Promise<void> {
+  markSent(turn: Turn): void {
     const { restart } = turn;
-    if (restart === null) {
-      await this.dropMark();
-      return;
-    }
+    if (restart === null) return;
     this.spentMark = this.keptMark;
     const { handled, planLost } = this.takeHeld();
     this.keepMark(null);
     const answer = () => {
       const mark = restart.loggedOut === true ? this.spentMark : null;
       this.spentMark = null;
-      if (mark !== null) this.giveBack(mark, planLost);
-      handled?.(mark === null);
+      if (mark !== null) this.giveBack(mark, { handled, planLost });
+      handled?.(mark === null, mark !== null);
     };
     if (turn.done.isSet) answer();
     else restart.answer = answer;
@@ -201,9 +212,11 @@ export class RestartMarks {
    * Its plan mode is the one the session has now, or had as the drain ended, since the owner may
    * have set another during the turn.
    */
-  private giveBack(spent: RestartMark, planLost: RestartHeld["planLost"]): void {
+  private giveBack(spent: RestartMark, { handled, planLost }: RestartHeld): void {
     const plan = spent.plan === null ? null : (this.host.planMark() ?? this.drainedPlan);
     this.marked = false;
+    // Its messages still wait: given up later in this run, the chat is told then.
+    this.restartHeld.handled = handled;
     if (plan !== null) this.restartHeld.planLost = planLost;
     this.keepMark({ ...spent, plan });
   }

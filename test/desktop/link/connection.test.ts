@@ -51,7 +51,7 @@ const incarnation: AppPersist = {
   incarnation: fill(5, 16),
 };
 const persist: AppEffect = { do: "persist", what: incarnation };
-const emptyOutbox: AppOutbox = { pending: null, channels: [], faults: [] };
+const emptyOutbox: AppOutbox = { pending: null, channels: [] };
 const write: AppEffect = { do: "write", outbox: emptyOutbox };
 const dial = (conn = 1): AppEffect => ({ do: "dial", conn, purpose: "active" });
 const wake: AppEffect = { do: "wake", at: 1000 };
@@ -95,6 +95,21 @@ test("a run of deliveries is one batch, flushed before another effect and at the
     profile,
     { do: "delivered", views: [view("message", 2)] },
   ]);
+});
+
+test("messages rule 6: the link is given the app's version, and none where the app has none", () => {
+  for (const version of ["1.2.3", undefined]) {
+    const link = scripted({});
+    const given: (string | undefined)[] = [];
+    connection({
+      makeLink: (platform, options) => {
+        given.push(options.version);
+        return link.makeLink();
+      },
+      ...(version !== undefined && { version }),
+    });
+    assert.deepEqual(given, [version]);
+  }
 });
 
 test("an empty list yields no event", () => {

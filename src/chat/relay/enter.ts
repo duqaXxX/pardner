@@ -1,7 +1,8 @@
 /**
  * How a bot enters by a pasted text (entry design 8), for `pardner setup`, under the instance lock its caller holds. A bot
  * whose held keys of the text's relay and person are served is still in. Else new keys, made in memory, knock; nothing on
- * disk changes before the owner's `Yes` and a log, read with them, that holds them.
+ * disk changes before the owner's `Yes` and a log, read with them, that holds them. A relay that then asks a newer Pardner
+ * of them has taken their proof, so the app lists the bot: they are written for the update.
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +22,8 @@ import { fitPairingName } from "../../protocol/name-rule.ts";
 import { makePairingProof } from "../../protocol/pairing-string.ts";
 import { readAddress } from "../../relay-address.ts";
 import { dialRelay } from "../../relay-link/tls.ts";
-import { Connection } from "./connection.ts";
+import { installedVersion } from "../../version.ts";
+import { Connection, type Update } from "./connection.ts";
 import {
   botPlatform,
   KEYS,
@@ -42,8 +44,12 @@ export interface BotEntry {
   readonly name: string;
   /** The text's relay address: what setup writes to `.env`, and says while the relay does not answer. */
   readonly address: string;
-  /** What setup says: the code, the question (`asking`), `closed`, a relay that does not answer, and a failed read (`unlisted`). */
-  view(): KnockView;
+  /**
+   * What setup says: the code, the question (`asking`), `closed`, a relay that does not answer, and a failed read
+   * (`unlisted`). With `update` the relay asks a newer Pardner: nothing more happens. After `Yes` the new keys and the
+   * pairing are written by then.
+   */
+  view(): KnockView & { update?: Update };
   /** `Yes` to "Does the app say that <name> is added?". A log that does not hold the bot leaves `asking` on, for another. */
   yes(): void;
   /** Ctrl-C, or a `closed` before the code: nothing more happens. */
@@ -53,12 +59,13 @@ export interface BotEntry {
 }
 
 type Address = { host: string; port: number };
-type Standing = "in" | "out" | "fault" | "unanswered";
+type Standing = "in" | "out" | "fault" | "unanswered" | Update;
 
 /**
  * What the relay at `address` says of the keys `platform` holds, keeping nothing: `in` once it served them and the log
- * read holds them, `out` when it refused them as removed or unknown, `fault` for any other refusal, a fault of its
- * sequence or a put-back, and `unanswered` when the reading got no further and did not reach `rest` in `patience` ms.
+ * read holds them, `out` when it refused them as removed or unknown, `required` or `to-go-on` when it asks a newer
+ * Pardner, `fault` for any other refusal, a fault of its sequence or a put-back, and `unanswered` when the reading got
+ * no further and did not reach `rest` in `patience` ms.
  */
 function standing(
   address: Address,
@@ -88,6 +95,7 @@ function standing(
       platform,
       store: unkept(identityOf(platform, pairing.device, pairing.relay)),
       log: () => {},
+      version: installedVersion(),
       on: (out) => {
         // A served connection may take as long as its log, and so may the next one that carries the reading on. A
         // relay that serves and sends nothing more leaves the patience running: it does not answer.
@@ -99,9 +107,11 @@ function standing(
           const held = activeDevices(platform, connection.reading.devices);
           end(held.has(idKey(deviceId(platform, pairing.device))) ? "in" : "out");
         } else if (out.do === "fault" || out.do === "put-back") end("fault");
+        else if (out.do === "update-needed") end("to-go-on");
       },
       refused: (reason) => {
-        end(reason === 1 || reason === 2 ? "out" : "fault");
+        if (reason === 7) end("required");
+        else end(reason === 1 || reason === 2 ? "out" : "fault");
       },
     });
     signal.addEventListener("abort", aborted);
@@ -163,6 +173,23 @@ export function enterByText(options: {
   const stopper = new AbortController();
   let knocking: Knocking | undefined;
   let unanswered = false;
+  let update: Update | undefined;
+
+  const stop = () => {
+    stopper.abort();
+    knocking?.stop();
+    forget();
+  };
+
+  /** Writes the new keys, a store of their own and `pairing`, over what the folder held: only after `Yes`. */
+  const keep = (pairing: Pairing): void => {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    removePairing(directory);
+    keyFileAt(join(directory, KEYS)).write(held);
+    // Reset first: a stop in between leaves no pairing, never a new one beside a store that dials no more (case 21).
+    resetPairedStore(directory, identityOf(platform, pairing.device, relay), options.warn);
+    writePairingFile(directory, pairing);
+  };
 
   /**
    * Whether the relay serves `keys`: asked, the wait doubling, until an answer decides it, so that silence decides
@@ -172,6 +199,15 @@ export function enterByText(options: {
     for (let pause = first; !stopper.signal.aborted; pause = Math.min(pause * 2, max)) {
       const answer = await standing(address, pairing, keys, patience, stopper.signal);
       if (stopper.signal.aborted) break;
+      // No wait ends this: nothing more is asked, and setup says to update.
+      if (answer === "required" || answer === "to-go-on") {
+        // Before `stop`, which wipes them. Setup run again finds them still in.
+        if (yes) keep(pairing);
+        update = answer;
+        stop();
+        changed();
+        break;
+      }
       unanswered = answer === "unanswered" || (answer === "fault" && !yes);
       if (!unanswered) return answer === "in";
       changed();
@@ -207,12 +243,7 @@ export function enterByText(options: {
       if (stopper.signal.aborted) return;
       if (!inLog) return mine.notIn();
       mine.stop();
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      removePairing(directory);
-      keyFileAt(join(directory, KEYS)).write(held);
-      // Reset first: a stop in between leaves no pairing, never a new one beside a store that dials no more (case 21).
-      resetPairedStore(directory, identityOf(platform, pairing.device, relay), options.warn);
-      writePairingFile(directory, pairing);
+      keep(pairing);
       finish("added");
     };
     const mine = driveKnock(
@@ -266,13 +297,10 @@ export function enterByText(options: {
         closed: view?.closed ?? false,
         unanswered: unanswered || (view?.unanswered ?? false),
         ...(view?.unlisted && { unlisted: true as const }),
+        ...(update && { update }),
       };
     },
     yes: () => knocking?.yes(),
-    stop: () => {
-      stopper.abort();
-      knocking?.stop();
-      forget();
-    },
+    stop,
   };
 }

@@ -1,7 +1,6 @@
 /**
- * The first mention of a bot not set up (composer design 4, plan 5.6): when a message holds for the set-up, where the page may ask for one
- * (`canBind`), and the words of its three answers. The composer's side, with
- * `canBind` and `isSetUp`.
+ * The first mention of a bot not set up (composer design 4, plan 5.6): when a message holds for the set-up, the words of its three
+ * answers, and when a channel takes a set-up window (`canBind`, `isSetUp`).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -29,7 +28,6 @@ const mention = (
   firstMention({
     reading,
     channel: CHANNEL_ID,
-    canBind: true,
     bot: id(bot),
     text,
     files: false,
@@ -56,13 +54,13 @@ test("a bot is set up in a channel by its state or its answer, usable and not re
   assert.equal(isSetUp(bound("usable"), "ff".repeat(32), id(MINI)), false, "another channel");
 });
 
-test("a bot needs its set-up when its profile carries a root and it is not set up; an older bot is sent to as before", () => {
+test("a bot needs its set-up when its profile carries a root and it is not set up; one with no root is sent to", () => {
   assert.equal(needsSetup(withProfile(conversation(), MINI, ROOT), CHANNEL_ID, id(MINI)), true);
   assert.equal(needsSetup(bound("usable"), CHANNEL_ID, id(MINI)), false);
   assert.equal(
     needsSetup(withProfile(conversation(), MINI, { name: "mini" }), CHANNEL_ID, id(MINI)),
     false,
-    "no root: an older bot",
+    "no root: no folder list to set up from",
   );
   assert.equal(needsSetup(conversation(), CHANNEL_ID, id(MINI)), false, "no profile");
   assert.equal(removedFolder(bound("usable", true), CHANNEL_ID, id(MINI)), true);
@@ -99,18 +97,6 @@ test("while the first set-up window of the bot is open a mention asks again, set
   });
 });
 
-test("while the first set-up window is open the answer is ask even where canBind is false: the notice is not lost", () => {
-  const unset = withProfile(conversation(), MINI, ROOT);
-  assert.deepEqual(mention(unset, "fix it", MINI, { canBind: false, settingUp: true }), {
-    is: "ask",
-    bot: id(MINI),
-  });
-  assert.deepEqual(mention(bound("usable"), "again", MINI, { canBind: false, settingUp: true }), {
-    is: "ask",
-    bot: id(MINI),
-  });
-});
-
 test("a text is a word of the daemon when its first character is a /: a / with a mark on it is not", () => {
   const removed = bound("usable", true);
   assert.deepEqual(mention(removed, "/\u0301status"), { is: "ask", bot: id(MINI) });
@@ -118,16 +104,6 @@ test("a text is a word of the daemon when its first character is a /: a / with a
   // `/ status` is a prompt to the bot, which needs its set-up for one: the set-up window, as any prompt's.
   assert.deepEqual(mention(removed, "/ status"), { is: "ask", bot: id(MINI) });
   assert.deepEqual(mention(removed, "/status"), { is: "send" });
-});
-
-test("canBind false asks nothing and sends nothing: the text stays", () => {
-  const unset = withProfile(conversation(), MINI, ROOT);
-  assert.deepEqual(mention(unset, "fix it", MINI, { canBind: false }), { is: "wait" });
-  assert.deepEqual(
-    mention(bound("usable"), "fix it", MINI, { canBind: false }),
-    { is: "send" },
-    "a channel that takes no window sends as it did",
-  );
 });
 
 test("a bot set up gets the message window for any text but a word or a shell command", () => {
@@ -173,38 +149,18 @@ test("a message with files is a prompt whatever its text: the bot reads it liter
       { is: "start", bot: id(MINI) },
       JSON.stringify(text),
     );
-  // A window that cannot be asked for still sends it as it did.
-  assert.deepEqual(mention(set, "/model x", MINI, { files: true, canBind: false }), {
-    is: "send",
-  });
 });
 
 test("a bot that needs its first set-up gets that window alone, whatever the text (D2)", () => {
   const unset = withProfile(conversation(), MINI, ROOT);
   assert.deepEqual(mention(unset, "fix it"), { is: "ask", bot: id(MINI) });
-  assert.deepEqual(mention(unset, "fix it", MINI, { canBind: false }), { is: "wait" });
 });
 
-test("canBind: the device list read and the channel not in faulted", () => {
+test("canBind: the device list read", () => {
   const read = devices();
-  assert.equal(canBind(read, { faulted: [] }, CHANNEL_ID), true);
-  assert.equal(canBind(read, { faulted: [CHANNEL_ID] }, CHANNEL_ID), false);
-  assert.equal(
-    canBind(read, { faulted: ["ee".repeat(32)] }, CHANNEL_ID),
-    true,
-    "another channel's fault",
-  );
-  assert.equal(
-    canBind(undefined, { faulted: [] }, CHANNEL_ID),
-    false,
-    "not before the log is read",
-  );
-  assert.equal(canBind({ ...read, rows: [] }, { faulted: [] }, CHANNEL_ID), false);
-  assert.equal(
-    canBind(read, undefined, CHANNEL_ID),
-    true,
-    "no channels state yet: nothing is faulted",
-  );
+  assert.equal(canBind(read), true);
+  assert.equal(canBind(undefined), false, "not before the log is read");
+  assert.equal(canBind({ ...read, rows: [] }), false);
 });
 
 test("the words of the three answers of window:open", () => {

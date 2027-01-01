@@ -245,6 +245,10 @@ class MemoryReply implements Reply, Placed {
     return this.#room.around(this.#message).others.some((other) => other > at);
   }
 
+  turnStarts(): void {
+    this.#room.record(this.#ref, "turnStarts", []);
+  }
+
   async text(markdown: string): Promise<void> {
     this.#room.record(this.#ref, "text", [markdown]);
     await this.#room.passes("text");
@@ -441,6 +445,7 @@ class MemoryThread implements ThreadChat {
     readonly name: string;
     readonly title: string;
     readonly content: Uint8Array;
+    readonly prompt?: MessageId;
   }) => Promise<void>;
   /** Absent with `Recorded.running` false. */
   readonly showRunning?: (list: RunningList | null) => void;
@@ -519,6 +524,7 @@ class MemoryThread implements ThreadChat {
           name: file.name,
           title: file.title,
           content: Buffer.from(file.content).toString("utf8"),
+          ...(file.prompt !== undefined && { prompt: file.prompt }),
         });
     }
   }
@@ -542,14 +548,26 @@ class MemoryThread implements ThreadChat {
     this.#room.record(this.#ref, "settingsChanged", [settings]);
   }
 
-  async ask(requestId: string, request: OwnerRequest, title: string): Promise<MessageId> {
+  async ask(
+    requestId: string,
+    request: OwnerRequest,
+    title: string,
+    prompt?: MessageId,
+  ): Promise<MessageId> {
     // A chat that places a post outside a thread whose first message is gone (#221) tells
     // the core so; this one refuses the same way.
     if (!this.#room.knowsThread(this.#ref)) {
       throw new ChatError("thread_gone", { permanent: true, failure: "gone" });
     }
     const message = this.#room.write(this.#ref.channel, this.#ref.thread, DAEMON, title, "request");
-    this.#room.addRequest({ requestId, message: message.id, ref: this.#ref, request, title });
+    this.#room.addRequest({
+      requestId,
+      message: message.id,
+      ref: this.#ref,
+      request,
+      title,
+      ...(prompt !== undefined && { prompt }),
+    });
     return message.id;
   }
 

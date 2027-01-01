@@ -66,7 +66,7 @@ function served(t: TestContext, addon: () => Addon = () => fakeAddon()) {
   const port = new FakePort();
   // The codec as the phone's entry gives it: the Mac's link, with no push folder, makes no use of it.
   serveLink({ ...nodeServices(addon), port: nodeLinkPort(port) }, { encode, decode });
-  const init: ToLink = { is: "init", data, set: "dev", ownName: "mini" };
+  const init: ToLink = { is: "init", data, set: "dev", ownName: "mini", version: "1.2.3" };
   const call = (id: number, channel: LinkChannel, window = 3) =>
     port.say({ is: "call", id, channel, window, argument: GOOD[channel]?.[0] });
   return { port, data, init, call, printed };

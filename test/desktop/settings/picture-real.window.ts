@@ -193,7 +193,7 @@ test("that avatar is drawn in a message and in a file's window", async (t) => {
   const drawn = "document.querySelector('.pd-avatar img:not([hidden])')?.naturalWidth === 256";
   t.after(() => page.close());
   const message = readMessage(
-    messageView({ kind: 1, sender: BOT, to: ALICE, text: { markdown: "hi" } }),
+    messageView({ row: "text", sender: BOT, to: ALICE, text: { markdown: "hi" } }),
   );
   assert.ok(message);
   await draw(page, []);

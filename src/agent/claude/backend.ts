@@ -18,7 +18,10 @@ import type {
   DaemonActions,
   ForeignTurns,
   ListedSession,
+  ModeMoved,
   PlaceOptions,
+  Report,
+  ReportedSession,
   Repository,
   RequestHandler,
   SavedMessage,
@@ -37,6 +40,7 @@ import { byLastActivity, directorySessions, projectsDir } from "./listing.ts";
 import { ModelProbe } from "./model-probe.ts";
 import { newestFolder } from "./place.ts";
 import { recordPath } from "./record.ts";
+import { CommandReports, serversSettled } from "./reports.ts";
 import {
   ClaudeSession,
   type QueryFunction,
@@ -55,7 +59,7 @@ import {
   workspaceTrusted,
 } from "./trust.ts";
 import { type GetSessionMessages, turnsAfter } from "./turns.ts";
-import { type BareOptions, type BareStart, UsageProbe } from "./usage-probe.ts";
+import { type BareOptions, type BareStart, NO_ANSWERS, UsageProbe } from "./usage-probe.ts";
 
 export const NAME = "Claude Code";
 /** The sessions whose MCP server names are kept at most: the ones that listed them last. */
@@ -177,7 +181,7 @@ export interface ClaudeBackendOptions {
    * trust are in a home of its own, and its sessions write under the owner's.
    */
   readonly projects?: string;
-  /** How the usage probe starts its session: `startBare`, unless a test gives another. */
+  /** How the probes get their session: the back end's bare one, unless a test gives another. */
   readonly bareStart?: BareStart;
   /** Every wait of the usage probe; the system clock when absent. */
   readonly clock?: Clock;
@@ -217,6 +221,8 @@ export class ClaudeBackend implements AgentBackend {
   readonly #servers = new Map<string, readonly string[]>();
   readonly #probe: UsageProbe;
   readonly #modelProbe: ModelProbe;
+  readonly #reports: CommandReports;
+  readonly reports: ReadonlyMap<string, Report>;
   readonly #runOutput: RunOutput | undefined;
   readonly #getSessionMessages: GetSessionMessages | undefined;
   readonly #getSessionInfo: typeof sdkGetSessionInfo;
@@ -238,9 +244,51 @@ export class ClaudeBackend implements AgentBackend {
     this.#resolveSettings = options.resolveSettings;
     const bare =
       options.bareStart ??
-      ((folder, requests, bareOptions) => this.startBare(folder, requests, bareOptions));
+      ((folder, requests, bareOptions) => this.#openBare(folder, requests, bareOptions));
     this.#probe = new UsageProbe(this.#home, bare, { clock: options.clock });
     this.#modelProbe = new ModelProbe(this.#home, bare, { clock: options.clock });
+    this.#reports = new CommandReports(options.clock);
+    const usage: Report = {
+      about: "account",
+      read: (signal) =>
+        this.#reports.read("usage", () => bare(this.#home, NO_ANSWERS), undefined, signal),
+    };
+    this.reports = new Map<string, Report>([
+      ["usage", usage],
+      // `/usage` under its other names (commands reference, read 2027-01-01).
+      ["cost", usage],
+      ["stats", usage],
+      [
+        "context",
+        {
+          about: "session",
+          read: (about, signal) =>
+            this.#reports.read("context", () => this.#copyOf(about), serversSettled, signal),
+        },
+      ],
+    ]);
+  }
+
+  /**
+   * A copy of a thread's session, as that session starts, with its hooks off and nothing of the
+   * session's left to run: it keeps nothing and the session gets nothing.
+   */
+  async #copyOf({ folder, session, model }: ReportedSession): Promise<ClaudeSession> {
+    return new ClaudeSession(
+      {
+        folder,
+        resume: session,
+        fork: true,
+        settingsSources: THREAD_SETTINGS_SOURCES,
+        disableHooks: true,
+        model,
+        effort: null,
+        chrome: await chromeEnabled(this.#home, this.#configDir),
+        variables: this.#variables,
+      },
+      NO_ANSWERS,
+      this.#query,
+    );
   }
 
   /**
@@ -252,6 +300,7 @@ export class ClaudeBackend implements AgentBackend {
     options: ClaudeStartOptions,
     requests: RequestHandler,
     actions?: DaemonActions,
+    moved?: ModeMoved,
   ): Promise<ClaudeSession> {
     // Read at every start, so a change in `/chrome` holds from a session's next start.
     const chrome = await chromeEnabled(this.#home, this.#configDir);
@@ -276,6 +325,7 @@ export class ClaudeBackend implements AgentBackend {
         variables: this.#variables,
         ...(marked !== null && { shellSettings: marked }),
         ...(actions !== undefined && { actions }),
+        ...(moved !== undefined && { moved }),
         serversListed: (id, servers) => this.#keepServers(id, servers),
       },
       requests,
@@ -295,7 +345,14 @@ export class ClaudeBackend implements AgentBackend {
     requests: RequestHandler,
     options: BareOptions = {},
   ): Promise<ClaudeSession> {
-    const session = new ClaudeSession(
+    const session = this.#openBare(folder, requests, options);
+    await session.ready();
+    return session;
+  }
+
+  /** `startBare`'s session, without waiting for the answer to its start. */
+  #openBare(folder: string, requests: RequestHandler, options: BareOptions = {}): ClaudeSession {
+    return new ClaudeSession(
       {
         folder,
         resume: null,
@@ -310,8 +367,6 @@ export class ClaudeBackend implements AgentBackend {
       requests,
       this.#query,
     );
-    await session.ready();
-    return session;
   }
 
   /** The sessions of `folder` alone, newest first by their files' times. */
@@ -459,8 +514,8 @@ export class ClaudeBackend implements AgentBackend {
     };
   }
 
-  /** Stops the probes: their sessions are closed and no read starts another. */
+  /** Stops the probes and the reports: their sessions are closed and no read starts another. */
   async close(): Promise<void> {
-    await Promise.all([this.#probe.stop(), this.#modelProbe.stop()]);
+    await Promise.all([this.#probe.stop(), this.#modelProbe.stop(), this.#reports.stop()]);
   }
 }

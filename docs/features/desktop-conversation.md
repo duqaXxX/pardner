@@ -46,7 +46,9 @@ The functions of this page:
   answer stands between them, or one of the two is the open thread's.
 - A thread's summary says how many replies it has, the time of the last reply, and `Running`
   or `Waiting for you`, or `Bot offline` while the session runs and its bot is not connected. A thread between people has
-  no avatar and no run state. Beside a session's summary stands a tag for [the thread's status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done)
+  no avatar and no run state. A reply is one turn of a bot that wrote text, however many texts it wrote, or one
+  message of a person after the first. Calls, requests and the bot's notices are not counted, and a thread where
+  only tools have run shows no count and no time of a last reply. Beside a session's summary stands a tag for [the thread's status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done)
   when it is `To verify` (violet), `To publish` (cyan) or `Done` (green), and a right click on the block offers `Status`. A dot stands before the replies of a session that has ended, is not `Done` and has a
   reply you have not read, as on the channel's row in the [sidebar](desktop-sidebar.md), until you open the thread.
 - `Running` is a soft amber pill, the colour of a bot's mention. `Waiting for you` is a soft red pill with a red dot.
@@ -56,8 +58,10 @@ The functions of this page:
   shows what its newest call does, or `Working…`, and a click there opens the thread. The list closes when the pointer
   leaves the pill and the list, or with Escape, which leaves the thread panel open. A click on `Running` opens the thread,
   like the rest of the summary. `Waiting for you` and `Bot offline` have no list, and the iPhone app has none.
-- When the link stopped sending in a channel, a line over the list says
-  `Pardner stopped sending in this channel: the relay answered what it should not.`
+- A message the relay refuses for good says `Not delivered.` with the reason where it stands, a deletion it refuses brings
+  the message back with `Not deleted.` under it, and the channel goes on. A message that had not reached the relay when
+  you deleted its thread is not sent while the deletion waits; if the relay refuses the deletion, it says
+  `Not delivered.`.
 - When the app could not read a channel because a message in it is one the app cannot handle, a line over the list says
   `Pardner could not read this channel: a message in it is not one Pardner can handle. New messages, answers and approvals of its bots are not shown. The other channels are not affected.`
   What the list showed before stays, and what you send in the channel still goes. The other channels load and update as before. The app tries the
@@ -226,6 +230,12 @@ The functions of this page:
   reply yet to show for it.
 - When a removal of a device caused the interruption, the note says so: `Stopped: the device that started it was
   removed.`
+- A prompt to a bot you removed from your devices has ended: `<bot> was removed` stands under it, and it is
+  neither queued nor running.
+- Under a prompt that only a newer bot can read stands `Update <bot> to use this.` The same line answers a request of a
+  view (a panel, the setup window, a card of the composer) that the bot is too old to read.
+- A message, or a request of a bot, that only a newer Pardner can read is a row that says
+  `This message needs a newer Pardner.`
 - Under a prompt its bot has not taken, with the bot offline, stands
   `<bot> is offline. It gets this message when it is back.` Nothing is said while the app does not know who is
   connected.
@@ -312,8 +322,7 @@ several bots shows one line when they have the same folder and the same values, 
 the hover then lists each bot's line. The name keeps its room first: a long
 name cuts the line down to nothing. Its `…` menu holds `Rename…`, `Channel Settings…`, which
 opens [the channel's settings](desktop-sidebar.md#the-electron-apps-channel-settings-window-lists-the-bots-set-up-in-a-channel),
-and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are off until the device list is read, and `Rename…` is
-off in a channel the link stopped sending in. `← Results` stands before the name while the search's list waits
+and `Delete Channel…`. Both `Rename…` and `Delete Channel…` are off until the device list is read. `← Results` stands before the name while the search's list waits
 ([the message search](desktop-search.md)).
 
 ## The Electron app selects and copies the text of one message at a time
@@ -365,14 +374,14 @@ off in a channel the link stopped sending in. `← Results` stands before the na
   to your prompt it deletes the whole exchange. `Delete Thread…` is on a thread's opening message that one of your
   devices wrote, when it is a prompt or has replies, and in the thread panel's `…` menu. `Delete Channel…` is in the
   header's menu and in the channel's menu of the sidebar.
+- On a reply that no prompt of yours opened, such as the report of a background task, `Delete…` asks
+  `Delete this reply?` and takes everything the bot wrote in it, its steps and files included.
 - The question says what goes, from all your devices and the relay with no way back, and that a session at work
   there is stopped. Its buttons are `Cancel` and `Delete`, and Return answers Cancel. What is deleted leaves the
   screen when the link reports it. A channel's question also says
   `Your project files and Claude Code's own history on the bot's computer stay.`
-- A message that a deletion reaches only through a message the app has not loaded stays on the screen until a page
-  loads that message, or until the app starts again when the deletion erased that message too. The app reads a
-  deletion's reach from the messages it has downloaded, never from the headers the relay lists. It takes a chain of
-  two replies or more, such as a deletion still waiting to be placed when the app restarted.
+- A message that a deletion reaches only through a message the app has not loaded leaves the screen too: the app
+  follows the links in the headers of the messages it holds no content of, the erased ones included.
 - Before a thread is deleted the app loads it whole. A deletion the link does not take says `Could not delete`, or
   `Deletion not saved`.
 - A question or a failure still open when the Mac's pairing ends goes with it.

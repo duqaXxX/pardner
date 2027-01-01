@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { BotReader } from "../../src/protocol/bot-reader.ts";
 import { idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
+import { head, rowOf } from "../../src/protocol/items.ts";
 import { labelBytes } from "../../src/protocol/labels.ts";
 import { decodeMessage, encodeHeader, type Message } from "../../src/protocol/messages.ts";
 import { Run } from "../../src/protocol/outbox.ts";
@@ -62,10 +63,10 @@ test("a read folds the logs, gives each message at its place with the epoch key,
   assert.deepEqual(r.channels(), [s.channel]);
   // The place carries what BotReader needs: it asks for the start of a prompt of this incarnation.
   const bot = new BotReader(platform, s.bot.id, s.wire.incarnation, new Run(platform));
-  const step = bot.read(message.message, message.place, () => "gone");
+  bot.read(message.message, message.place, () => "gone");
   assert.deepEqual(
-    step.notices.map((n) => n.kind),
-    [3],
+    bot.caughtUp().notices.map((n) => rowOf(n)),
+    ["started"],
   );
 });
 
@@ -141,12 +142,15 @@ test("an item served under a kind its bytes are not of is a fault, never skipped
   }
 });
 
-test("an item of its kind that this reader cannot decode is skipped with no fault: a message of a kind a newer app or bot sends, a deletion of a newer form", () => {
+test("an item of its kind that this reader cannot decode is skipped with no fault: a message or a deletion of a newer form", () => {
   const s = scene();
   const e = s.epoch();
-  // A message whose header kind is one past what this reader knows: its bytes carry the message label and do not decode here.
-  const known = message(s.alice.first, s.channel, e, { kind: 14, name: fill(1, 16) });
-  const other = message(s.alice.first, s.channel, e, { kind: 15, name: fill(1, 16) });
+  // A message whose `closes` byte holds what this reader does not know: its bytes carry the message label and do not decode here.
+  const known = message(s.alice.first, s.channel, e, {
+    ...head("channel-name"),
+    name: fill(1, 16),
+  });
+  const other = message(s.alice.first, s.channel, e, { ...head("person"), name: fill(1, 16) });
   const header = encodeHeader((decodeMessage(known.signed) as { value: Message }).value.header);
   const otherHeader = encodeHeader(
     (decodeMessage(other.signed) as { value: Message }).value.header,
@@ -155,7 +159,7 @@ test("an item of its kind that this reader cannot decode is skipped with no faul
   const at = known.signed.findIndex((_, i) => header.every((b, j) => known.signed[i + j] === b));
   assert.ok(off >= 0 && at >= 0);
   const newer = known.signed.slice();
-  newer[at + off] = 99;
+  newer[at + off + 1] = 2; // the byte after `topic`, where the two headers differ
   assert.equal(decodeMessage(newer).ok, false, "the bytes do not decode as a message here");
   s.wire.put(4, signedBy(s.alice.first, newer));
   // A deletion's label, then bytes no deletion of today holds.
@@ -171,6 +175,65 @@ test("an item of its kind that this reader cannot decode is skipped with no faul
     [2],
   );
   assert.equal(r.kept.ids.length, s.wire.items.length, "both are kept as read");
+});
+
+test("messages rule 7: an unknown signed entry stops a device, with nothing stored as a fault: a device, a member or an epoch entry of a newer form [model]", () => {
+  /** `signed` with the byte of its kind, at `at` past its label, one this version does not know. */
+  const otherKind = (label: "device-entry" | "member-entry", signed: Uint8Array, at: number) => {
+    const bytes = signed.slice();
+    bytes[labelBytes(label).length + at] = 9;
+    return bytes;
+  };
+  // Past the label: the person or the channel (1 + 32), the sequence number (8), the entry before (1 + 32).
+  const KIND_AT = 33 + 8 + 33;
+  const cases: [string, (s: Scene) => number][] = [
+    [
+      "a device entry of a new kind",
+      (s) => {
+        const removal = s.alice.remove(s.log, s.bot).signed;
+        const bytes = otherKind("device-entry", removal, KIND_AT);
+        return s.wire.put(1, signedBy(s.alice.first, bytes));
+      },
+    ],
+    [
+      "a member entry of a new kind",
+      (s) => {
+        const add = { kind: "add", person: fill(9), role: "member" };
+        const made = memberEntry(s.alice, s.members, add).signed;
+        const bytes = otherKind("member-entry", made, KIND_AT);
+        return s.wire.put(2, signedBy(s.alice.first, bytes));
+      },
+    ],
+    [
+      "an epoch entry with a field more",
+      (s) => {
+        s.epoch();
+        const made = s.wire.items.pop();
+        assert.ok(made?.kind === 3);
+        return s.wire.put(3, signedBy(s.alice.first, new Uint8Array([...made.signed, 0])));
+      },
+    ],
+  ];
+  for (const [what, place] of cases) {
+    const s = scene();
+    const at = place(s);
+    s.entry(s.alice.add(s.log, keyed())); // after it: not reached
+    const r = new Reading(s.who);
+    const outs = play(r, [s.wire.served(), ...s.wire.read()]);
+    assert.deepEqual(kinds(outs), ["incarnation", "read", "update-needed"], what);
+    assert.equal(r.state, "update-needed", what);
+    assert.equal(r.sendable, false, what);
+    assert.equal(r.kept.putBack, false, what);
+    // Nothing of the entry is held, so a version that reads it goes on from here.
+    assert.deepEqual([r.cursor, r.kept.ids.length, r.kept.items.length], [at, at, at], what);
+    assert.equal(r.kept.head, undefined, what);
+    // The next connection meets the same entry and stops the same way, still with no fault.
+    r.dropped();
+    assert.equal(r.state, "update-needed", what);
+    const again = play(r, [s.wire.served(), ...s.wire.read(at)]);
+    assert.deepEqual(again.at(-1), { do: "update-needed" }, what);
+    assert.ok(!again.some((o) => o.do === "fault"), what);
+  }
 });
 
 test("a device log of another person, a bad entry, and an epoch entry no log supports each stop the reading with a fault", () => {
@@ -911,9 +974,8 @@ const appGiven = (s: Scene) => {
 /** What a bot starts or says of the messages its reading of `s`'s wire gives. */
 const botNotices = (s: Scene) => {
   const bot = new BotReader(platform, s.bot.id, s.wire.incarnation, new Run(platform));
-  return given(read(s).outs).flatMap((o) =>
-    bot.read(o.message, o.place, () => "gone").notices.map((n) => n.kind),
-  );
+  for (const o of given(read(s).outs)) bot.read(o.message, o.place, () => "gone");
+  return bot.caughtUp().notices.map((n) => rowOf(n));
 };
 /** A scene whose first epoch a new generation closed, with a prompt under it placed after. */
 const promptAfterClose = () => {
@@ -951,5 +1013,5 @@ test("keys design 5: a prompt placed before the new generation is still shown an
   s.wire.put(4, prompt(s, s.epoch()));
   s.entry(s.alice.entry(s.log, { kind: "renew" }));
   assert.equal(appGiven(s).length, 1);
-  assert.deepEqual(botNotices(s), [3]);
+  assert.deepEqual(botNotices(s), ["started"]);
 });

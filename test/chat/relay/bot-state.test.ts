@@ -4,6 +4,7 @@
  * relay in a child process: when each is written, what it holds, what a restart, a minute, a drop
  * and a refusal change.
  */
+
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,10 +17,13 @@ import type {
   ChatInbound,
 } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
-import { KIND_STATE, KIND_USAGE } from "../../../src/protocol/kinds.ts";
-import { decodeMessage } from "../../../src/protocol/messages.ts";
+import { decodeEpochEntry } from "../../../src/protocol/epochs.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
+import { decodeMessage, openMessage } from "../../../src/protocol/messages.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { DARWIN } from "../../relay/process-support.ts";
+import { platform } from "../../relay/support.ts";
 import { botOn, caughtUp, hex, rig, settled, stepClock } from "./relay-rig.ts";
 
 const INTERVAL = 60_000;
@@ -69,9 +73,9 @@ function fakeSource() {
 }
 
 type Rig = Awaited<ReturnType<typeof rig>>;
-const written = async (r: Rig, kind: number, channel?: Bytes) =>
+const written = async (r: Rig, row: RowName, channel?: Bytes) =>
   (await r.held()).messages
-    .filter((m) => m.kind === kind && (!channel || hex(m.channel) === hex(channel)))
+    .filter((m) => rowOf(m) === row && (!channel || hex(m.channel) === hex(channel)))
     .map((m) => ({
       epoch: hex(m.epoch),
       run: m.run,
@@ -85,8 +89,8 @@ const stateBody = (item: { body: Record<string, unknown> } | undefined): BotChan
   assert.ok(item, "an item was written");
   return item.body as unknown as BotChannelState;
 };
-const usages = (r: Rig) => written(r, KIND_USAGE);
-const states = (r: Rig, channel: Bytes = r.talk.channel) => written(r, KIND_STATE, channel);
+const usages = (r: Rig) => written(r, "usage");
+const states = (r: Rig, channel: Bytes = r.talk.channel) => written(r, "channel", channel);
 
 test(
   "the folder of a channel is the source's, read at once, none without one",
@@ -338,7 +342,7 @@ test(
       stateClock: time.clock,
       submit: (real) => async (k, s, g) => {
         const d = decodeMessage(s);
-        if (gate && d.ok && d.value.header.kind === KIND_STATE) {
+        if (gate && d.ok && rowOf(d.value.header) === "channel") {
           held += 1;
           await gate;
         }
@@ -392,7 +396,7 @@ test(
       stateClock: time.clock,
       submit: (real) => async (k, s, g) => {
         const d = decodeMessage(s);
-        if (gate && d.ok && d.value.header.kind === KIND_STATE) {
+        if (gate && d.ok && rowOf(d.value.header) === "channel") {
           held += 1;
           await gate;
         }
@@ -417,14 +421,14 @@ test(
         await caughtUp(r, b);
       }
       assert.equal(
-        (b.store.saved.outboxes.get(talk) ?? []).filter((i) => i.kind === KIND_STATE).length,
+        (b.store.saved.outboxes.get(talk) ?? []).filter((i) => rowOf(i) === "channel").length,
         1,
         "one item of the channel in the outbox, however many changes",
       );
       gate = null;
       open();
       await b.until(async () => (await states(r)).length === 3);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.deepEqual(
         (await states(r)).map((item) => stateBody(item).state),
@@ -459,7 +463,7 @@ test(
       b.connection.start();
       await b.until(async () => (await states(r)).length === 2);
       for (let i = 0; i < 5; i++) {
-        await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
+        await r.send({}, { text: `a quiet push ${i}` });
         await settled(r, a, b);
       }
       assert.equal((await states(r)).length, 2, "neither answers the other");
@@ -467,7 +471,7 @@ test(
       a.botState?.channelChanged(talk, false);
       await a.until(async () => (await states(r)).length === 3);
       for (let i = 0; i < 3; i++) {
-        await r.send({ kind: 1 }, { text: `another quiet push ${i}` });
+        await r.send({}, { text: `another quiet push ${i}` });
         await settled(r, a, b);
       }
       assert.equal((await states(r)).length, 3, "one write for the one change");
@@ -651,7 +655,7 @@ test(
       );
       assert.equal(stateBody((await states(r, other.channel))[0]).folder, "/work/web");
       b.botState?.channelChanged(a, false);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await states(r)).length, 1, "what it would write is what it wrote");
       await b.stop();
@@ -706,7 +710,7 @@ test(
         });
       const inOutbox = () =>
         (b.store.saved.outboxes.get(toHex(r.talk.channel)) ?? []).filter(
-          (i) => i.kind === KIND_STATE,
+          (i) => rowOf(i) === "channel",
         ).length;
       let before = -1;
       let during = -1;
@@ -863,8 +867,8 @@ test(
 );
 
 for (const { kind, words, name } of [
-  { kind: KIND_USAGE, words: "the bot's usage", name: "usage" },
-  { kind: KIND_STATE, words: "a channel's state", name: "state" },
+  { kind: "usage" as const, words: "the bot's usage", name: "usage" },
+  { kind: "channel" as const, words: "a channel's state", name: "state" },
 ]) {
   test(
     `a store that keeps rejecting the ${name} gets one retry at the next tick, then one attempt and one line a minute`,
@@ -879,9 +883,9 @@ for (const { kind, words, name } of [
       // Both kinds are rejected: the other kind written would be read back to a rest of its own, a tick
       // that could bring the retry before the first rejection is counted.
       b.outbox.queue = async (channel, draft, also) => {
-        if (draft.kind !== KIND_USAGE && draft.kind !== KIND_STATE)
+        if (rowOf(draft) !== "usage" && rowOf(draft) !== "channel")
           return real(channel, draft, also);
-        if (draft.kind === kind) attempts += 1;
+        if (rowOf(draft) === kind) attempts += 1;
         throw new Error("disk full");
       };
       const failures = () =>
@@ -893,10 +897,10 @@ for (const { kind, words, name } of [
         b.connection.start();
         await b.until(() => failures() === 1);
         assert.equal(attempts, 1);
-        await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+        await r.send({}, { text: "a push the bot reads to rest" });
         await b.until(() => attempts === 2); // the retry at the next tick, not a minute later
         for (let i = 0; i < 3; i += 1) {
-          await r.send({ kind: 1 }, { text: "another push" });
+          await r.send({}, { text: "another push" });
           await settled(r, b);
         }
         assert.equal(attempts, 2, "the minute holds every later tick");
@@ -905,7 +909,7 @@ for (const { kind, words, name } of [
         await b.until(() => attempts === 3);
         assert.equal(failures(), 2, "one line for the attempt of the next minute");
         for (let i = 0; i < 2; i += 1) {
-          await r.send({ kind: 1 }, { text: "another push" });
+          await r.send({}, { text: "another push" });
           await settled(r, b);
         }
         assert.equal(attempts, 3, "and a new minute begins at that attempt");
@@ -928,7 +932,7 @@ test(
     let failed = false;
     const real = b.outbox.queue.bind(b.outbox);
     b.outbox.queue = async (channel, draft, also) => {
-      if (draft.kind !== KIND_STATE || failed) return real(channel, draft, also);
+      if (rowOf(draft) !== "channel" || failed) return real(channel, draft, also);
       failed = true;
       throw new Error("disk full");
     };
@@ -937,7 +941,7 @@ test(
       b.botState?.source(source);
       b.connection.start();
       await b.until(() => failed);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await b.until(async () => (await states(r)).length === 1);
       assert.equal(time.waiting(), 0, "nothing was written before, so no minute is counted");
     } finally {
@@ -977,7 +981,7 @@ test(
       let sendable: boolean | undefined;
       const take = ws.take.bind(ws);
       ws.take = (out) => {
-        if (!told && out.do === "message" && out.message.header.kind === 1) {
+        if (!told && out.do === "message" && rowOf(out.message.header) === "text") {
           told = true;
           sendable = b.connection.reading.sendable;
           fresh = "usable"; // the owner trusted the folder, then bound it again
@@ -985,7 +989,7 @@ test(
         }
         take(out);
       };
-      await r.send({ kind: 1 }, { text: "traffic read while the bind lands" });
+      await r.send({}, { text: "traffic read while the bind lands" });
       await b.until(() => told);
       assert.equal(sendable, false, "the bind landed between an item and its head");
       time.advance(INTERVAL);
@@ -1016,14 +1020,14 @@ for (const where of ["queuing", "in the outbox"] as const) {
         stateClock: time.clock,
         submit: (real) => async (k, s, g) => {
           const d = decodeMessage(s);
-          if (where === "in the outbox" && d.ok && d.value.header.kind === KIND_STATE) await gate;
+          if (where === "in the outbox" && d.ok && rowOf(d.value.header) === "channel") await gate;
           return real(k, s, g);
         },
       });
       if (where === "queuing") {
         const real = b.outbox.queue.bind(b.outbox);
         b.outbox.queue = async (channel, draft, also) => {
-          if (draft.kind === KIND_STATE) await gate;
+          if (rowOf(draft) === "channel") await gate;
           return real(channel, draft, also);
         };
       }
@@ -1063,10 +1067,10 @@ test(
       stateClock: time.clock,
       submit: (real) => async (k, s, g) => {
         const d = decodeMessage(s);
-        if (d.ok && refused.usage && d.value.header.kind === KIND_USAGE) return 1;
+        if (d.ok && refused.usage && rowOf(d.value.header) === "usage") return 1;
         if (
           d.ok &&
-          d.value.header.kind === KIND_STATE &&
+          rowOf(d.value.header) === "channel" &&
           hex(d.value.header.channel) === refused.state
         )
           return 1;
@@ -1086,7 +1090,6 @@ test(
       await b.until(() => b.outbox.stateDropped.has(a));
       assert.equal(b.outbox.usageDropped, true);
       assert.equal(b.outbox.stateDropped.has(c), false, "the other channel's state is not dropped");
-      assert.equal(b.store.saved.faults.size, 0, "no channel is stopped");
       await b.until(async () => (await states(r, other.channel)).length === 1);
 
       refused.usage = false;
@@ -1119,7 +1122,7 @@ test(
       async (k: 2 | 3 | 4 | 6, s: Bytes, g: Bytes) => {
         const d = decodeMessage(s);
         // A message of kind 1 the relay never answers holds what is queued behind it, not built.
-        return d.ok && d.value.header.kind === 1 ? undefined : real(k, s, g);
+        return d.ok && rowOf(d.value.header) === "text" ? undefined : real(k, s, g);
       };
     let b = botOn(r, { botState: true, submit: hold });
     try {
@@ -1127,13 +1130,13 @@ test(
       const { o, source } = fakeSource();
       o.usage = USAGE;
       o.channels.set(talk, STATE);
-      await b.outbox.queue(r.talk.channel, { kind: 1, content: "{}" });
-      await b.outbox.queue(r.channel, { kind: 1, content: "{}" }).catch(() => {});
+      await b.outbox.queue(r.talk.channel, { ...head("text"), content: "{}" });
+      await b.outbox.queue(r.channel, { ...head("text"), content: "{}" }).catch(() => {});
       b.botState?.source(source);
       b.connection.start();
       await b.until(() =>
         [...b.store.saved.outboxes.values()].some((l) =>
-          l.some((i) => (i.kind === KIND_STATE || i.kind === KIND_USAGE) && !i.built),
+          l.some((i) => (rowOf(i) === "channel" || rowOf(i) === "usage") && !i.built),
         ),
       );
       await b.stop();
@@ -1142,7 +1145,7 @@ test(
       assert.deepEqual(
         [...b.store.saved.outboxes.values()]
           .flat()
-          .filter((i) => i.kind === KIND_STATE || i.kind === KIND_USAGE),
+          .filter((i) => rowOf(i) === "channel" || rowOf(i) === "usage"),
         [],
         "dropped when the outbox starts, before anything is built",
       );
@@ -1206,6 +1209,58 @@ test(
     } finally {
       await provider.stop();
       await provider.close();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "messages rule 8: a state dropped for a refused channel key is written again once the channel has a key",
+  DARWIN,
+  async () => {
+    const r = await rig({ space: true });
+    const talk = r.talk.channel;
+    let refuse = false;
+    let asked = 0;
+    const b = botOn(r, {
+      botState: true,
+      submit: (real) => async (k, s, g) => {
+        const epoch = k === 3 ? decodeEpochEntry(s) : undefined;
+        if (!refuse || !epoch?.ok || hex(epoch.value.channel) !== hex(talk)) return real(k, s, g);
+        asked++;
+        return 1;
+      },
+    });
+    const { o, source } = fakeSource();
+    // The newer epoch is the bot's own, which the rig holds no key of: the bot's reading opens it.
+    const sent = async () =>
+      (await r.held()).messages.filter(
+        (m) => rowOf(m) === "channel" && hex(m.channel) === hex(talk),
+      );
+    try {
+      o.channels.set(hex(talk), STATE);
+      b.botState?.source(source);
+      b.connection.start();
+      await b.until(async () => (await sent()).length === 1);
+      refuse = true;
+      await r.close(); // a renewed reading key closes the epoch: the channel needs a new one
+      await b.until(() => asked === 1);
+      o.channels.set(hex(talk), { ...STATE, state: "missing" });
+      b.botState?.channelChanged(hex(talk), false);
+      await b.until(() => b.lines.some((l) => /refused its channel's new key/.test(l)));
+      refuse = false;
+      const incarnation = b.store.saved.incarnation as Bytes;
+      b.outbox.take({ do: "incarnation", incarnation, first: false, changed: false });
+      b.botState?.channelChanged(hex(talk), false);
+      await b.until(async () => (await sent()).length === 2);
+      const newest = decodeMessage((await sent())[1]?.signed as Bytes);
+      assert.ok(newest.ok);
+      const key = b.connection.reading.channel(talk)?.key as Bytes;
+      const opened = openMessage(platform, key, newest.value);
+      assert.ok(opened.ok);
+      assert.equal(JSON.parse(opened.value.content).state, "missing");
+    } finally {
+      await b.stop();
       await r.stop();
     }
   },

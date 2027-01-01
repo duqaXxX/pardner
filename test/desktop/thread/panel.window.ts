@@ -3,9 +3,11 @@
  * task of the list brought into view, the replies it and the conversation open in a window of their own, and the usage boxes in the
  * sidebar. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Json, Prefs } from "../../../app/host-interface.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { filled } from "../reading/fixtures.ts";
 import { channelId } from "../reading/sidebar-changes.ts";
@@ -105,7 +107,7 @@ test("a summary's click opens the panel: head, list, foot and composer in one co
 test("each thread opens anew, at its end", async () => {
   const talk = long();
   const other = talk.prompted("again");
-  talk.put(5, 3, { markdown: "Done." }, { re: other, thread: other });
+  talk.put("closing", 3, { texts: ["Done."] }, { re: talk.turnOf(other), thread: other });
   await app(talk);
   await openThread(talk.prompt);
   await waitFor("the end", async () => (await gap()) <= 1);
@@ -121,8 +123,13 @@ test("a thread shown in another's place has its task list closed", async () => {
   const talk = new Talk();
   talk.line("Run: make test", { task: true, status: "in_progress" });
   const other = talk.prompted("again");
-  talk.put(3, 3, {}, { re: other });
-  talk.put(1, 3, { say: "task", task: task("Run: lint", running) }, { re: other, thread: other });
+  talk.put("started", 3, {}, { re: other });
+  talk.put(
+    "line",
+    3,
+    { at: 0, ...task("Run: lint", running) },
+    { re: talk.turnOf(other), thread: other },
+  );
   await app(talk);
   await openThread(talk.prompt);
   await page.click(`${PANEL} .pd-activity-open`);
@@ -269,7 +276,7 @@ test("the app's head writes the thread's note through channels:send and shows it
   ]);
   const item = {
     name,
-    kind: 11,
+    ...head("note"),
     thread,
     re: { device: thread.device, name: "f0".repeat(16) },
     content: '{"note":"Why it exists"}',
@@ -278,7 +285,6 @@ test("the app's head writes the thread's note through channels:send and shows it
   };
   await page.emit("link:channels", {
     outboxes: { [CHANNEL_ID]: [item] },
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });

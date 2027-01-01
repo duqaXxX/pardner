@@ -8,6 +8,8 @@ import { test } from "node:test";
 import type { Reading } from "../../../app/host-interface.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { createSearch } from "../../../app/pages/shell/search/model.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { done, FakeHost, found, ManualClock, until } from "./rig.ts";
 
 const filled = (v: number, n: number) => new Uint8Array(n).fill(v);
@@ -15,8 +17,8 @@ const hex = (v: number, n: number) => v.toString(16).padStart(2, "0").repeat(n);
 const ALICE = 2;
 const BOT = 3;
 const CH = 1;
-const TITLE = { say: "title", markdown: "the needle title" };
-const OLD = { say: "title", markdown: "the haystack title" };
+const TITLE = { title: "the needle title" };
+const OLD = { title: "the haystack title" };
 const thread = { device: hex(ALICE, 32), name: hex(1, 16) };
 const key = hex(ALICE, 32) + hex(1, 16);
 
@@ -24,7 +26,7 @@ const key = hex(ALICE, 32) + hex(1, 16);
 function view(
   sender: number,
   position: number,
-  o: { kind?: number; to?: number; thread?: [number, number]; content: unknown },
+  o: { row?: RowName; to?: number; thread?: [number, number]; content: unknown },
 ) {
   return {
     do: "message",
@@ -34,7 +36,7 @@ function view(
     name: filled(position, 16),
     epoch: filled(9, 32),
     time: 1_700_000_000_000 + position * 1000,
-    kind: o.kind ?? 1,
+    ...head(o.row ?? "title"),
     blobs: [],
     again: false,
     files: [],
@@ -43,7 +45,7 @@ function view(
     text: JSON.stringify(o.content),
   };
 }
-const rootView = () => view(ALICE, 1, { kind: 2, to: BOT, content: { text: "go" } });
+const rootView = () => view(ALICE, 1, { row: "prompt", to: BOT, content: { text: "go" } });
 const titleView = (position: number, content: unknown) =>
   view(BOT, position, { thread: [ALICE, 1], content });
 const rootCand = () => ({
@@ -51,7 +53,7 @@ const rootCand = () => ({
   position: 1,
   sender: hex(ALICE, 32),
   time: 1_700_000_001_000,
-  kind: 2,
+  row: "prompt" as const,
   name: hex(1, 16),
 });
 const titleCand = (position: number) => ({
@@ -59,7 +61,7 @@ const titleCand = (position: number) => ({
   position,
   sender: hex(BOT, 32),
   time: 1_700_000_000_000 + position * 1000,
-  kind: 1,
+  row: "title" as const,
   name: hex(position, 16),
   thread,
   root: 1,
@@ -180,7 +182,7 @@ test("D3: a title delivered while the search is open, its thread then let go by 
 
 test("D3: a title delivered alone, its thread unknown, is found by the next run, which opens the root", async () => {
   const r = rig();
-  await r.run("nothing", [{ ...rootCand(), position: 9, name: hex(9, 16), kind: 1 }], {});
+  await r.run("nothing", [{ ...rootCand(), position: 9, name: hex(9, 16), row: "title" }], {});
   r.tell({ is: "delivered", views: [titleView(2, TITLE)] as never });
   r.search.close();
   const next = await r.run("needle", [titleCand(2), rootCand()], {});

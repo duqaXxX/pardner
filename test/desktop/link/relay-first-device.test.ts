@@ -13,6 +13,7 @@ import type { RelayEvent } from "../../../app/link/connection.ts";
 import { LinkStore, StoreClaimed } from "../../../app/link/link-store.ts";
 import { StoreBusy } from "../../../app/link/store-disk.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { testHost } from "../../support/link-host.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
@@ -65,8 +66,8 @@ test("the link's driver enrols a first device, sends and reads a file, and stays
     const file = new Uint8Array(randomBytes(1_200_000));
     const sent = await settled(() =>
       first.connection.send(channel, {
-        kind: 1,
-        content: '{"text":"hello"}',
+        ...head("text"),
+        content: '{"markdown":"hello"}',
         files: [{ bytes: file, type: "application/octet-stream", name: "data.bin" }],
       }),
     );

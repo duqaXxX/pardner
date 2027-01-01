@@ -12,19 +12,11 @@ import { decodeMessage, type Reference } from "../../../src/protocol/messages.ts
 import { fill } from "../../relay/world.ts";
 import { random } from "../../support/random.ts";
 import {
-  ANSWER,
   appScreens,
   bare,
-  CUT,
-  EDIT,
   idOf,
-  PART,
-  PROMPT,
   type Put,
-  REPLY,
-  REQUEST,
   type Screens,
-  START,
   stableOf,
   type World,
   wholeReadings,
@@ -45,7 +37,7 @@ function history(w: World, r: () => number, tidy: boolean) {
   const threads: Told[] = [];
   const late: (() => void)[] = [];
   const open = (c: number): Told => {
-    const root = w.put(c, w.app, PROMPT, { text: "go" }, { to: w.bot.id });
+    const root = w.put(c, w.app, "prompt", { text: "go" }, { to: w.bot.id });
     const thread = { c, root, refs: [root], todo: [] };
     threads.push(thread);
     return thread;
@@ -62,35 +54,42 @@ function history(w: World, r: () => number, tidy: boolean) {
     const first = !t.begun;
     const prompt = first
       ? t.root
-      : w.put(c, w.app, PROMPT, { text: "more" }, { to: w.bot.id, thread });
+      : w.put(c, w.app, "prompt", { text: "more" }, { to: w.bot.id, thread });
     t.begun = true;
-    const by = { re: bare(prompt), thread };
     const then = (write: () => void) => t.todo.push(write);
-    then(() => w.put(c, w.bot, START, {}, by));
+    // The turn's start, which the bot's messages of the turn name: written first.
+    let started: Put | undefined;
+    then(() => {
+      started = w.put(c, w.bot, "started", {}, { re: bare(prompt), thread });
+    });
+    const by = () => ({ re: bare(started as Put), thread });
     if (first) then(() => w.field(c, w.bot, t.root, { slot: "title", title: "A title" }));
     for (let n = Math.floor(r() * 10); n > 0; n--)
       then(() =>
         r() < 0.3
-          ? w.put(c, w.bot, PART, { markdown: "part" }, by)
-          : w.put(c, w.bot, 1, { say: "tell", markdown: "x" }, by),
+          ? w.put(c, w.bot, "piece", { at: 0, markdown: "part" }, by())
+          : w.put(c, w.bot, "text", { say: "tell", markdown: "x" }, by()),
       );
     if (r() < 0.6) {
       let asked: Put | undefined;
       then(() => {
-        asked = w.put(c, w.bot, REQUEST, { title: "Allow?", request: { type: "permission" } }, by);
+        const request = { at: 0, title: "Allow?", request: { type: "permission" } };
+        asked = w.put(c, w.bot, "request", request, by());
       });
       if (r() < 0.9)
         then(() => {
           if (!asked) return;
           const re = bare(asked);
-          w.put(c, w.app, REPLY, { allow: true }, { re, thread, to: w.bot.id });
-          t.todo.unshift(() => w.put(c, w.bot, EDIT, { answered: true }, { re, thread }));
+          const answer = { answer: { type: "permission", allow: true } };
+          w.put(c, w.app, "decision", answer, { re, thread, to: w.bot.id });
+          t.todo.unshift(() => w.put(c, w.bot, "outcome", { answered: true }, { re, thread }));
         });
     }
-    if (r() < 0.4) then(() => t.refs.push(w.put(c, w.app, 1, { markdown: "a note" }, { thread })));
-    then(() => w.put(c, w.bot, ANSWER, { markdown: "Done." }, by));
-    if (r() < 0.5) then(() => w.put(c, w.bot, 1, { say: "turn-end", markdown: "4s" }, by));
-    if (r() < 0.4) then(() => w.put(c, w.bot, 1, { say: "next", next: "And?" }, { thread }));
+    if (r() < 0.4)
+      then(() => t.refs.push(w.put(c, w.app, "text", { markdown: "a note" }, { thread })));
+    then(() => w.put(c, w.bot, "closing", { texts: ["Done."] }, by()));
+    if (r() < 0.5) then(() => w.put(c, w.bot, "work-done", { duration: "4s" }, by()));
+    if (r() < 0.4) then(() => w.put(c, w.bot, "next", { next: "And?" }, { thread }));
     if (r() < 0.5) then(() => w.state(c, t.root, "done"));
     t.todo.shift()?.();
   };
@@ -99,9 +98,9 @@ function history(w: World, r: () => number, tidy: boolean) {
     const name = fill(100 + Math.floor(r() * 150), 16);
     name.set([w.s.wire.items.length >> 8, w.s.wire.items.length & 255]);
     const root = { device: w.app.id, name };
-    w.put(c, w.bot, ANSWER, { markdown: "Early." }, { re: root, thread: root });
+    w.put(c, w.bot, "started", {}, { re: root, thread: root });
     return () => {
-      const at = w.put(c, w.app, PROMPT, { text: "late" }, { to: w.bot.id, name });
+      const at = w.put(c, w.app, "prompt", { text: "late" }, { to: w.bot.id, name });
       threads.push({ c, root: at, refs: [at], todo: [] });
     };
   };
@@ -140,31 +139,30 @@ function history(w: World, r: () => number, tidy: boolean) {
     const re = bare(r() < 0.5 ? t.root : pick(t.refs));
     const by = { re, thread };
     const what = r();
+    const request = { at: 0, title: "Allow?", request: { type: "permission" } };
     if (what < 0.12)
-      t.refs.push(w.put(at, w.app, PROMPT, { text: "more" }, { to: w.bot.id, thread }));
-    else if (what < 0.22) w.put(at, w.bot, START, {}, by);
+      t.refs.push(w.put(at, w.app, "prompt", { text: "more" }, { to: w.bot.id, thread }));
+    else if (what < 0.22) w.put(at, w.bot, "started", {}, by);
     else if (what < 0.37) {
-      const markdown = pick(["Done.", "", "More."]);
-      w.put(at, w.bot, ANSWER, { markdown }, { re, ...(r() < 0.9 && { thread }) });
-    } else if (what < 0.41) w.put(at, w.bot, CUT, {}, by);
-    else if (what < 0.5) w.put(at, w.bot, PART, { markdown: "part" }, by);
-    else if (what < 0.65) t.refs.push(w.put(at, w.bot, 1, { say: "tell", markdown: "x" }, by));
-    else if (what < 0.7) w.put(at, w.bot, 1, { say: "next", next: "And?" }, { thread });
-    else if (what < 0.75)
-      t.refs.push(
-        w.put(at, w.bot, REQUEST, { title: "Allow?", request: { type: "permission" } }, by),
-      );
+      const texts = [pick(["Done.", "", "More."])];
+      w.put(at, w.bot, "closing", { texts }, { re, ...(r() < 0.9 && { thread }) });
+    } else if (what < 0.41) w.put(at, w.bot, "ended", {}, by);
+    else if (what < 0.5) w.put(at, w.bot, "piece", { at: 0, markdown: "part" }, by);
+    else if (what < 0.65) t.refs.push(w.put(at, w.bot, "text", { say: "tell", markdown: "x" }, by));
+    else if (what < 0.7) w.put(at, w.bot, "next", { next: "And?" }, { thread });
+    else if (what < 0.75) t.refs.push(w.put(at, w.bot, "request", request, by));
     else if (what < 0.85)
-      w.put(at, w.bot, EDIT, { answered: true }, { re: bare(pick(t.refs)), thread });
+      w.put(at, w.bot, "outcome", { answered: true }, { re: bare(pick(t.refs)), thread });
     else if (what < 0.9) w.field(at, w.bot, t.root, { slot: "title", title: "Another title" });
     else if (what < 0.97)
       w.state(at, t.root, pick(["done", "done", "active", "verify", "publish"] as const));
     else if (what < 0.98) {
       // A message that names two threads of one channel.
       const other = pick(threads.filter((o) => o.c === at));
-      w.put(at, w.bot, pick([START, ANSWER, CUT]), {}, { re: bare(pick(other.refs)), thread });
+      const row = pick(["started", "closing", "ended"] as const);
+      w.put(at, w.bot, row, {}, { re: bare(pick(other.refs)), thread });
     } else if (what < 0.985) w.erase(at, [pick(t.refs)]);
-    else for (let i = 0; i < 40; i++) w.put(at, w.app, 1, { markdown: "chat" });
+    else for (let i = 0; i < 40; i++) w.put(at, w.app, "text", { markdown: "chat" });
   };
 }
 

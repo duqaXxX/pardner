@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Json, PersonRow, Reading } from "../../../app/host-interface.ts";
 import { fromHex, type Hex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { agentExchange, answerExchange, PANELS, type Sent } from "../panels/agent-exchange.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
@@ -30,6 +31,7 @@ import {
   RATES,
   RESTING,
   RUNNING,
+  replying,
   scene,
   serving,
   UNREAD_PROMPT,
@@ -273,7 +275,7 @@ test("a tile opens the sessions of every channel, whose row opens its thread", a
   await clean();
 });
 
-test("a reply in a thread is sent from its composer, and Stop sends the word", async () => {
+test("a reply in a thread is sent from its composer, and Stop sends its control", async () => {
   await open();
   await tap(".phone-tile");
   await tap(`[data-thread="${RUNNING}"]`);
@@ -283,9 +285,9 @@ test("a reply in a thread is sent from its composer, and Stop sends the word", a
   await page.until(
     `document.querySelector("main:not([inert]) .pd-composer-field [contenteditable]") !== null`,
   );
-  const stopped = await asked<{ message: { text: string } }>("send");
+  const stopped = await asked<{ message: { is: string; do?: string } }>("send");
   assert.equal(stopped.length, 1);
-  assert.equal(stopped[0]?.message.text, "/stop");
+  assert.deepEqual([stopped[0]?.message.is, stopped[0]?.message.do], ["control", "stop"]);
   await tap(".pd-composer-field [contenteditable]");
   await page.type("and the totals");
   await page.press("Enter");
@@ -346,7 +348,7 @@ test("a thread folds its finished steps into a line, which a tap opens, and a st
 /** The state the owner's app wrote on the session that `name` opens in `channel`. */
 const marked = (channel: Hex, name: number, state: string, position: number) => ({
   ...messageView({
-    kind: 11,
+    row: "state",
     sender: 2,
     name: position,
     position,
@@ -767,7 +769,7 @@ const readBack = (channel: Hex): Reading => ({
   views: [
     {
       ...messageView({
-        kind: 2,
+        row: "prompt",
         sender: 2,
         name: 0x77,
         position: 900,
@@ -1179,6 +1181,8 @@ test("a tap near a described bot's picture in a thread's line opens its card, th
   await tap(".phone-section[aria-expanded]");
   await tap(`[data-channel="${NOTES}"]`);
   await on("channel");
+  // A turn with its lines alone counts no reply, and its line is the picture: a reply gives the line its rest.
+  await page.emit("link:reading", replying(Date.now()));
   await page.emit("link:reading", {
     is: "profile",
     value: {
@@ -1441,14 +1445,14 @@ test("a folded section marks what it hides: a reply not read, and a count on its
     views: [
       {
         ...messageView({
-          kind: 5,
+          row: "text",
           sender: 3,
           name: 0x78,
           position: 901,
           time: Date.now() + 1000,
-          re: [2, 0x60],
+          re: [3, 0x61],
           thread: [2, 0x60],
-          text: { thread: RESTING, markdown: "And the totals too." },
+          text: { markdown: "And the totals too." },
         }),
         channel: fromHex(RATES),
       },
@@ -1651,20 +1655,23 @@ test("a request's card in a thread is answered from the phone", async () => {
   await clean();
 });
 
+/** The start of atlas's turn in the thread of `WAITING` (`phone-scene.ts`), which its requests name. */
+const TURN: [number, number] = [3, 0x21];
+
 /** A question of atlas's, the second card of the thread of `WAITING`. */
 const question = (): Reading => ({
   is: "delivered",
   views: [
     messageView({
-      kind: 9,
+      row: "request",
       sender: 3,
       name: 0x2f,
       position: 960,
       time: Date.now(),
-      re: [2, 0x20],
+      re: TURN,
       thread: [2, 0x20],
       text: {
-        thread: WAITING,
+        at: 0,
         title: "Which rounding?",
         request: {
           type: "question",
@@ -1721,15 +1728,15 @@ const inWaiting = (options: Parameters<typeof messageView>[0]): Reading => ({
 /** Atlas holds a message of the thread of `WAITING` while the session `other` names is at work. */
 const holds = (other = { channel: NOTES, thread: RUNNING }): Reading =>
   inWaiting({
-    kind: 9,
+    row: "request",
     sender: 3,
     name: HELD[1],
     position: 960,
     time: Date.now(),
-    re: [2, 0x20],
+    re: TURN,
     thread: [2, 0x20],
     text: {
-      thread: WAITING,
+      at: 0,
       title: "Send anyway?",
       request: { type: "hold", other, link: "the session at work" },
     },
@@ -1738,7 +1745,7 @@ const holds = (other = { channel: NOTES, thread: RUNNING }): Reading =>
 /** The owner's answer to the hold, as another device of theirs sent it. */
 const answers = (send: boolean): Reading =>
   inWaiting({
-    kind: 10,
+    row: "decision",
     sender: 2,
     name: 0x3f,
     position: 961,
@@ -1829,14 +1836,14 @@ test("a long title of the other session wraps inside the held message's card", a
     views: [
       {
         ...messageView({
-          kind: 1,
+          row: "title",
           sender: 4,
           name: 0x5e,
           position: 962,
           time: Date.now(),
-          re: [2, 0x40],
           thread: [2, 0x40],
-          text: { thread: RUNNING, say: "title", markdown: long },
+          field: { slot: "title", senderKind: "bot" },
+          text: { title: long },
         }),
         channel: fromHex(NOTES),
       },
@@ -1888,24 +1895,23 @@ test("an ended held message is one muted text with where it ended, and none once
   await ended("Not sent");
   await held(holds(), answers(true));
   await ended("Sent anyway");
-  // The bot takes it: it removes its request and answers the reply with nothing.
-  const bot = (name: number, kind: number, re: [number, number], text: Record<string, unknown>) =>
+  // The bot takes it: the request's outcome says it was answered.
+  const bot = (name: number, content: Record<string, unknown>) =>
     inWaiting({
-      kind,
+      row: "outcome",
       sender: 3,
       name,
       position: 900 + name,
       time: Date.now(),
-      re,
+      re: HELD,
       thread: [2, 0x20],
-      text,
+      text: content,
     });
-  await page.emit("link:reading", bot(0x41, 11, HELD, { withdrawn: true }));
-  await page.emit("link:reading", bot(0x42, 5, [2, 0x3f], { thread: WAITING, markdown: "" }));
+  await page.emit("link:reading", bot(0x42, { answered: true }));
   await gone(HOLD);
   // The bot removed the request with no answer of the owner's.
   await held(holds());
-  await page.emit("link:reading", bot(0x41, 11, HELD, { withdrawn: true }));
+  await page.emit("link:reading", bot(0x41, { withdrawn: true }));
   await ended("Withdrawn");
   await clean();
 });
@@ -2054,33 +2060,46 @@ test("a channel's settings list its bots, with their folder and what new threads
  * The word `said` queued in `channel` under the name the fake host answers every send with, read back,
  * and the bot's notice to it.
  */
-const answered = (channel: Hex, said: string, text: Record<string, unknown>): Reading => ({
+const answered = (
+  channel: Hex,
+  control: Record<string, unknown>,
+  answer: Record<string, unknown>,
+): Reading => ({
   is: "delivered",
   views: [
     messageView({
-      kind: 2,
+      row: "control",
       sender: 2,
       name: 0x55,
       position: 950,
       time: Date.now(),
       to: 3,
-      text: { text: said, control: true },
+      text: control,
     }),
     messageView({
-      kind: 1,
+      row: "started",
       sender: 3,
-      name: 0x99,
+      name: 0x98,
       position: 951,
       time: Date.now(),
       re: [2, 0x55],
-      text,
+      text: {},
+    }),
+    messageView({
+      row: "control-answer",
+      sender: 3,
+      name: 0x99,
+      position: 952,
+      time: Date.now(),
+      re: [3, 0x98],
+      text: answer,
     }),
   ].map((view) => ({ ...view, channel: fromHex(channel) })) as unknown as Json[],
 });
 const QUEUED = { is: "queued" as const, name: hexOf(0x55, 16) };
 const DEFAULTS = { model: "opus", effort: "low", mode: "normal" };
 
-test("Change opens the set-up over the settings, whose Save sends the word and comes back", async () => {
+test("Change opens the set-up over the settings, whose Save sends one set and comes back", async () => {
   await openBots({
     send: QUEUED,
     openWindow: { is: "opened" },
@@ -2109,7 +2128,7 @@ test("Change opens the set-up over the settings, whose Save sends the word and c
   }
   for (const selector of [".pd-setup-field", "select"])
     assert.equal(await page.style(`main:not([inert]) ${selector}`, "font-size"), "16px");
-  // The effort is changed, and Save sends its word alone.
+  // The effort is changed, and Save sends it alone.
   await page.eval(
     `(() => { const e = document.querySelectorAll("main:not([inert]) select")[1];
       e.value = "low"; e.dispatchEvent(new Event("change", { bubbles: true })); })()`,
@@ -2118,12 +2137,15 @@ test("Change opens the set-up over the settings, whose Save sends the word and c
     `document.querySelector('main:not([inert]) .pd-form-actions button:not(:disabled)') !== null`,
   );
   await tap('.pd-form-actions button[type="submit"]');
-  const [word] = await asked<{ message: { text: string; control: boolean } }>("send");
-  assert.equal(word?.message.text, "/effort low");
-  assert.equal(word?.message.control, true);
+  const [sent] = await asked<{ message: Record<string, unknown> }>("send");
+  const { is, do: what, effort, model, folder } = sent?.message ?? {};
+  assert.deepEqual(
+    [is, what, effort, model, folder],
+    ["control", "set", "low", undefined, undefined],
+  );
   await page.emit(
     "link:reading",
-    answered(RATES, "/effort low", { say: "notice", markdown: "Effort set.", defaults: DEFAULTS }),
+    answered(RATES, { do: "set", effort: "low" }, { markdown: "Effort set.", defaults: DEFAULTS }),
   );
   await on("settings");
   await asked("closeWindow");
@@ -2150,11 +2172,14 @@ test("a set-up screen left while it waits sends nothing more", async () => {
   // The answer to the bind arrives: the run that was waiting for it is stopped.
   await page.emit(
     "link:reading",
-    answered(NOTES, "/bind /srv/code/rates-engine", {
-      say: "notice",
-      markdown: "Bound.",
-      bind: { folder: "/srv/code/rates-engine", state: "usable", applied: true },
-    }),
+    answered(
+      NOTES,
+      { do: "set", folder: "/srv/code/rates-engine" },
+      {
+        markdown: "Bound.",
+        bind: { folder: "/srv/code/rates-engine", state: "usable", applied: true },
+      },
+    ),
   );
   for (let i = 0; i < 10; i++) await frames(page);
   assert.equal((await calls(page, "send")).length, 1);
@@ -2343,7 +2368,7 @@ test("the channel follows a status picked here before it is read back", async ()
       [RATES]: [
         {
           name: hexOf(0x66, 16),
-          kind: 11,
+          ...head("state"),
           thread: refOfKey(RESTING),
           re: { device: "02".repeat(32), name: "f0".repeat(16) },
           content: JSON.stringify({ state: "done" }).padEnd(32),
@@ -2352,7 +2377,6 @@ test("the channel follows a status picked here before it is read back", async ()
         },
       ],
     },
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
@@ -2469,12 +2493,10 @@ test("a tap on an agent's step shows the agent in the thread's place, follows it
   );
   assert.deepEqual(await requested(1), [
     {
-      is: "prompt",
+      is: "control",
       channel: PANELS,
       bot: ATLAS_ID,
-      text: "/agent",
       files: [],
-      open: true,
       panel: "agent",
       about: { channel: GENERAL, thread: LAUNCHED },
       run: "session/agent",
@@ -2532,7 +2554,10 @@ test("an agent of an agent opens over it, Back returns one level at a time, and 
   await says(page, "Comes when the agent finishes.");
   await requested(5);
   await nested();
-  await page.emit("link:reading", launched(Date.now(), [[9, { title: "Allow?", request: {} }]]));
+  await page.emit(
+    "link:reading",
+    launched(Date.now(), [["request", { at: 0, title: "Allow?", request: {} }]]),
+  );
   await until(`${AGENT_VIEW} .pd-agent-wait`);
   await finger(`${AGENT_VIEW} .pd-agent-wait button`);
   await tap(".pd-agent-wait button");
@@ -2592,7 +2617,7 @@ test("a reply that arrives while an agent shows stays unread: a dot on Back, and
   await openAgent();
   const DOT = `${AGENT_BAR} [aria-label="Back"] .pd-dot`;
   assert.equal(await count(page, DOT), 0);
-  await page.emit("link:reading", launched(Date.now(), [[5, { markdown: "And the rest." }]]));
+  await page.emit("link:reading", launched(Date.now(), [["text", { markdown: "And the rest." }]]));
   await until(DOT);
   for (let i = 0; i < 5; i++) await frames(page);
   assert.equal((await calls(page, "setPrefs")).length, read, "not read while not on screen");
@@ -2656,12 +2681,10 @@ test("on the phone no file or path opens, and no text file is fetched for a prev
 test("each load of the page deletes what an earlier load left of its agent views, and nothing newer", async () => {
   await open({ aloneIn: true, page: { is: "asked", page: 1 } });
   const request: Sent = {
-    is: "prompt",
+    is: "control",
     channel: PANELS,
     bot: ATLAS_ID,
-    text: "/agent",
     files: [],
-    open: true,
     panel: "agent",
     run: "session/agent",
   };
@@ -2675,7 +2698,7 @@ test("each load of the page deletes what an earlier load left of its agent views
   );
   await page.emit("link:reading", {
     is: "delivered",
-    views: [...left(0x21, 2000, Date.now() - 60_000), ...left(0x23, 2002, Date.now() + 60_000)],
+    views: [...left(0x21, 2000, Date.now() - 60_000), ...left(0x23, 2003, Date.now() + 60_000)],
   });
   await page.emit("link:reading", pageEvent({ channel: PANELS }, true));
   const [deleted] = await asked<{ channel: string; targets: unknown[] }>("deleteMessages");
@@ -2683,6 +2706,7 @@ test("each load of the page deletes what an earlier load left of its agent views
     channel: PANELS,
     targets: [
       { device: hexOf(ALICE, 32), name: hexOf(0x21, 16) },
+      { device: hexOf(BOT, 32), name: hexOf(0x21 ^ 0x40, 16) },
       { device: hexOf(BOT, 32), name: hexOf(0x21 ^ 0xff, 16) },
     ],
   });
@@ -2940,7 +2964,7 @@ test("the page tells the person's name and picture while paired, once for each c
       is: "names",
       value: {
         do: "names",
-        names: [{ kind: 15, target: new Uint8Array(32), name, icon }],
+        names: [{ row: "person", target: new Uint8Array(32), name, icon }],
       } as unknown as Json,
     });
   const tells = async () => (await calls(page, "tellPerson")) as { name?: string }[];

@@ -6,7 +6,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { placeKey } from "../../app/composer-rules.ts";
 import { type DetachedThread, detachedThread } from "../../app/host-interface.ts";
-import { int, list, object } from "../../app/shape.ts";
+import { int, list, object } from "../../src/protocol/shape.ts";
 import { serial } from "../../src/serial.ts";
 import { errorCode } from "../../src/values.ts";
 import { writeAtomic } from "./files.ts";

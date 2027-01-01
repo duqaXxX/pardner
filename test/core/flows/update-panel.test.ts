@@ -135,7 +135,6 @@ test("another process holds the update lock: refused with the sentence, nothing 
   const answer = await ask(NEWER);
   assert.deepEqual(answer.outcome, {
     kind: "refused",
-    why: "elsewhere",
     text: texts.UPDATE_ELSEWHERE,
   });
   assert.deepEqual(answer.phase, { kind: "idle" });
@@ -149,7 +148,7 @@ test("no service runs the daemon: refused, and the state keeps the sentence", as
   host.service = false;
   const answer = await ask(NEWER);
   const text = named(texts.UPDATE_NOT_A_SERVICE, PLAIN_NAMES);
-  assert.deepEqual(answer.outcome, { kind: "refused", why: "not-a-service", text });
+  assert.deepEqual(answer.outcome, { kind: "refused", text });
   assert.deepEqual(answer.phase, { kind: "failed", version: NEWER, text });
   assert.deepEqual(answer.blocked, { kind: "not-a-service", text });
   assert.deepEqual(host.installs, []);
@@ -160,7 +159,7 @@ test("a copy that updates outside the chat: refused with its reason", async (t) 
   host.copy = { refusal: { kind: "link" } };
   const answer = await ask(NEWER);
   const text = fill(named(texts.UPDATE_OUTSIDE, PLAIN_NAMES), { reason: texts.UPDATE_REASON_LINK });
-  assert.deepEqual(answer.outcome, { kind: "refused", why: "outside", text });
+  assert.deepEqual(answer.outcome, { kind: "refused", text });
   assert.equal(answer.blocked?.kind, "outside");
   assert.deepEqual(host.installs, []);
 });
@@ -175,7 +174,6 @@ test("an update under way: a second ask is refused and installs nothing more", a
   const second = await ask(NEWER);
   assert.deepEqual(second.outcome, {
     kind: "refused",
-    why: "under-way",
     text: fill(texts.UPDATE_UNDER_WAY, { version: NEWER }),
   });
   assert.equal(host.installs.length, 1);
@@ -183,8 +181,8 @@ test("an update under way: a second ask is refused and installs nothing more", a
   await settled();
   const after = await ask(NEWER);
   assert.equal(
-    after.outcome.kind === "refused" && after.outcome.why,
-    "under-way",
+    after.outcome.kind === "refused" && after.outcome.text,
+    fill(texts.UPDATE_UNDER_WAY, { version: NEWER }),
     "restarting too",
   );
 });
@@ -193,7 +191,7 @@ test("a daemon that is stopping: refused, and a stop that waits for the install 
   const { world, host, ask, updates } = await panel(t);
   await world.sessions.drain(AbortSignal.abort());
   const answer = await ask(NEWER);
-  assert.equal(answer.outcome.kind === "refused" && answer.outcome.why, "draining");
+  assert.equal(answer.outcome.kind === "refused" && answer.outcome.text, texts.UPDATE_DRAINING);
   assert.deepEqual(host.installs, []);
   assert.equal(updates.working, false);
 });
@@ -228,7 +226,7 @@ test("the app's word `update` on a copy that runs a relay returns the refusal, t
   host.loadedJobs = [{ title: "the default relay", version: "0.3.0" }];
   const { world, ask } = await panel(t, host);
   const answer = await ask(NEWER);
-  assert.deepEqual(answer.outcome, { kind: "refused", why: "by-hand", text: RELAY_SENTENCE });
+  assert.deepEqual(answer.outcome, { kind: "refused", text: RELAY_SENTENCE });
   assert.deepEqual(answer.blocked, { kind: "by-hand", text: RELAY_SENTENCE });
   assert.deepEqual(
     answer.phase,
@@ -248,7 +246,7 @@ test("a listing that fails is refused with its own sentence, and the state lists
   const { ask } = await panel(t, host);
   const text = FAKE_BY_HAND.unlisted;
   const answer = await ask(NEWER);
-  assert.deepEqual(answer.outcome, { kind: "refused", why: "by-hand-unlisted", text });
+  assert.deepEqual(answer.outcome, { kind: "refused", text });
   assert.deepEqual(answer.blocked, { kind: "by-hand-unlisted", text });
   assert.deepEqual(answer.phase, { kind: "idle" });
   assert.deepEqual(answer.jobs, []);
@@ -290,7 +288,7 @@ test("a relay loaded since the panel's last read is seen by the press: nothing i
   clock.now += 10;
   const answer = await ask(NEWER);
   await settled();
-  assert.deepEqual(answer.outcome, { kind: "refused", why: "by-hand", text: RELAY_SENTENCE });
+  assert.deepEqual(answer.outcome, { kind: "refused", text: RELAY_SENTENCE });
   assert.deepEqual(host.installs, []);
   assert.deepEqual(answer.blocked, { kind: "by-hand", text: RELAY_SENTENCE });
 });

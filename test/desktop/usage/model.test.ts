@@ -137,8 +137,7 @@ test("a click asks each bot of the box that lists `usage` and is online, once, a
   assert.equal(m.to(BOT).length, 1);
   assert.equal(m.to(OTHER).length, 1);
   const sent = m.r.sent[0];
-  assert.equal(sent?.text, "/usage");
-  assert.equal(sent?.open, true);
+  assert.deepEqual([sent?.is, sent?.panel], ["control", "usage"]);
   assert.equal("about" in (sent as object), false);
 });
 

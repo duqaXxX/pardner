@@ -2,9 +2,11 @@
  * A panel's foot in a real window, for what a unit test cannot see: which composer it draws, the chips of the ticked items and their
  * remove, the list's ticks, the rows the panel alone draws, and a hostile file name that stays text. The logic is `ticks.test.ts`'s. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { DraftState, OutboxItem, PlaceRef, TickedItem } from "../../../app/host-interface.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { BOT_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { keyOf } from "../rows/session.ts";
@@ -164,7 +166,7 @@ test("the panel draws its own message's row, and the channel's composer does not
   );
   const item: OutboxItem = {
     name,
-    kind: 2,
+    ...head("prompt"),
     to: BOT_ID,
     content: JSON.stringify({ text: "Review" }),
     state: "waiting",
@@ -173,7 +175,6 @@ test("the panel draws its own message's row, and the channel's composer does not
   await page.emit("link:channels", {
     outboxes: { [channel]: [item] },
     undelivered: {},
-    faulted: [],
   } as never);
   await page.until(`document.querySelectorAll(".pd-panel-pending .pd-pending").length === 1`);
   await page.eval(`showCard(${literal({ channel })})`);

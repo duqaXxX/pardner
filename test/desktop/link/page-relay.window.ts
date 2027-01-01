@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { deviceId } from "../../../src/protocol/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { rig } from "../../chat/relay/relay-rig.ts";
 import { platform } from "../../relay/support.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
@@ -43,12 +44,12 @@ test("a page's app joins a relay's person, follows, sends, reads on after a rest
       "message",
       (v) => v.sender === sender && v.name === messageName && v.text === JSON.stringify(content),
     );
-  const followed = await talk.send({ kind: 1 }, { markdown: "follow" });
+  const followed = await talk.send(head("text"), { markdown: "follow" });
   await app.until(
     "the other device's message",
     opened(alice, followed.name, { markdown: "follow" }),
   );
-  await talk.send({ kind: 14 }, { name: "general" });
+  await talk.send(head("channel-name"), { name: "general" });
   await app.until(
     "the channel's name",
     (h) => reading("names")(h) && JSON.stringify(h.value.value).includes("general"),
@@ -82,7 +83,7 @@ test("a page's app joins a relay's person, follows, sends, reads on after a rest
   );
   await app.until("connected again", light("connected"), again, 60_000);
   await app.until("the start of the history read again", reading("loaded"), again, 60_000);
-  const after = await talk.send({ kind: 1 }, { markdown: "after" });
+  const after = await talk.send(head("text"), { markdown: "after" });
   await app.until("a message after the restart", opened(alice, after.name, { markdown: "after" }));
   assert.ok(!app.heard.slice(restart).some((h) => h.event === "phase"), "the screen stayed paired");
 

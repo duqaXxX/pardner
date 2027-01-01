@@ -1,14 +1,5 @@
 import { applyAct } from "./arrangement-act.ts";
-import {
-  type ChannelState,
-  encodeState,
-  encodeUsage,
-  readableWorking,
-  readState,
-  readUsage,
-  type Usage,
-  type WorkingRoot,
-} from "./bot-state.ts";
+import { readableWorking, type WorkingRoot } from "./bot-state.ts";
 import { decode, fromHex, isBytes, jsonObject, type Reader, toHex, Writer } from "./bytes.ts";
 import {
   Covered,
@@ -48,11 +39,10 @@ import {
   type LoggedEpoch,
   openEpochSeal,
 } from "./epochs.ts";
-import { type FieldSlot, fieldName } from "./fields.ts";
 import { openBlob, sealBlobUnderKey } from "./files.ts";
 import { decodeFrame, encodeFrame, type Frame, frameLength, type Side } from "./frames.ts";
 import { deviceId, recoveryKeyId, relayKeyId, signedId } from "./ids.ts";
-import { KIND_CHANNEL_NAME, KIND_PERSON_NAME } from "./kinds.ts";
+import { head, readItem, searchText, writeItem } from "./items.ts";
 import {
   EXPORTER_LABEL,
   type LabelName,
@@ -70,8 +60,6 @@ import {
   spaceNonce,
 } from "./member-log.ts";
 import {
-  answerName,
-  cutName,
   decodeBody,
   decodeHeader,
   decodeMessage,
@@ -84,11 +72,9 @@ import {
   openMessage,
   type Reference,
   senderKey,
-  unreadName,
 } from "./messages.ts";
 import type { Bytes, KeyUse, Platform } from "./platform.ts";
 import {
-  encodeArrangement,
   encodeName,
   encodePersonProfile,
   encodeProfile,
@@ -96,10 +82,7 @@ import {
   type PersonProfile,
   type Profile,
   Profiles,
-  readArrangement,
   readName,
-  readPersonProfile,
-  readProfile,
   readPush,
 } from "./profile.ts";
 import {
@@ -127,6 +110,7 @@ import {
 import { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
 import { readReplyHost } from "./reply-host.ts";
 import type { Result } from "./result.ts";
+import { type Content, type RowName, type Rows, TABLE } from "./table.ts";
 import { Usages } from "./usages.ts";
 
 /** The test-only constructor that puts a private key under a name (design 3.3); never part of `Platform`. */
@@ -203,7 +187,9 @@ interface HeaderJson {
   run: string;
   incarnation: string;
   time: number;
-  kind: number;
+  type: number;
+  topic: number;
+  closes: boolean;
   to?: string;
   re?: { device: string; name: string };
   thread?: { device: string; name: string };
@@ -239,8 +225,8 @@ interface Case {
   signature?: string;
   valid?: boolean;
   text?: string;
-  /** `name.json`: the kind of the message whose name is read or written. */
-  kind?: number;
+  /** `name.json`: the row of the message whose name is read or written. */
+  row?: RowName;
   bytes?: string;
   signing?: string;
   receiving?: string;
@@ -738,7 +724,7 @@ function deletionCase(p: Platform, file: VectorFile, c: Case): string {
     const headers = fromJson(c.headers ?? []) as Held[];
     const arrivals = fromJson(c.arrivals ?? []) as Held[];
     const mine = (sender: Bytes) => (c.mine ?? []).includes(toHex(sender));
-    const covered = new Covered(p, headers, fromJson(c.targets ?? []) as Reference[], mine);
+    const covered = new Covered(headers, fromJson(c.targets ?? []) as Reference[], mine);
     const which = (list: Held[]) =>
       list.flatMap((h, i) => (covered.covers(h) ? [i] : [])).join(",");
     return `${which(headers)}|${which(arrivals)}`;
@@ -747,9 +733,18 @@ function deletionCase(p: Platform, file: VectorFile, c: Case): string {
   const world: DeletionWorld = {
     devices: deviceLogOf(p, file, c.devices),
     members: memberLogOf(p, file),
-    held: (device, name) =>
-      held.find((h) => toHex(h.device) === toHex(device) && toHex(h.name) === toHex(name)),
+    // A deletion is judged inside its channel: what the case holds in another channel is not asked (#641).
+    deletion: (device, name) =>
+      held.some(
+        (h) =>
+          h.deletion &&
+          toHex(h.device) === toHex(device) &&
+          toHex(h.name) === toHex(name) &&
+          channel === toHex(h.channel),
+      ),
   };
+  const read = decodeDeletion(fromHex(c.bytes ?? ""));
+  const channel = read.ok ? toHex(read.value.channel) : "";
   return structure(c, decodeDeletion, encodeDeletion, (_d, bytes) => {
     const v = checkDeletion(p, world, fromHex(bytes), fromHex(c.signature));
     return v.ok ? toHex(v.value.id) : `error:check:${v.rule}`;
@@ -787,12 +782,10 @@ const bodyOf = (j: BodyJson): MessageBody => ({
  * A `message.json` case: a header or a body reads and writes back to its bytes, and encodes from
  * its inputs; a message does the same, has the id `c.id` and opens under `c.k`; `message-check`
  * runs the checker with the device logs `c.persons` name and a stand-in for the epoch (the
- * checker reads its id, channel and each seal's person and generation); a notice's name comes from the prompt's
- * sender (`c.input`) and name (`c.id`); a sender key from `c.k` and `c.bytes` (channel, epoch, sender, run).
+ * checker reads its id, channel and each seal's person and generation); a sender key from `c.k` and `c.bytes` (channel, epoch, sender, run).
  */
 function messageCase(p: Platform, file: VectorFile, c: Case): string {
   const bytes = fromHex(c.bytes);
-  const prompt = { device: fromHex(c.input), name: fromHex(c.id) };
   const written = (r: Result<Bytes>, inputs: Bytes | undefined) =>
     inputs && toHex(inputs) !== c.bytes ? "differs" : answer(r);
   switch (c.op) {
@@ -806,12 +799,6 @@ function messageCase(p: Platform, file: VectorFile, c: Case): string {
       const inputs = c.inputs && encodeBody(p, bodyOf(c.inputs as BodyJson));
       return written(b.ok ? { ok: true, value: encodeBody(p, b.value) } : b, inputs);
     }
-    case "answer-name":
-      return toHex(answerName(p, prompt));
-    case "cut-name":
-      return toHex(cutName(p, prompt));
-    case "unread-name":
-      return toHex(unreadName(p, prompt));
     case "sender-key": {
       const [channel, epoch, sender, run] = [0, 32, 64, 96].map((at, i) =>
         bytes.slice(at, at + (i === 3 ? 16 : 32)),
@@ -878,33 +865,37 @@ function structure<T>(
   return same ? then(decoded.value, bytes) : "differs";
 }
 
-/** A `profile-shown` case's message: its place, kind, sender and name (hex), content, and how many files it lists. */
+/** A `profile-shown` case's message: its place, row, sender and name (hex), content, and how many files it lists. */
 interface ShownJson {
   position: number;
-  kind: number;
+  row: RowName;
   sender: string;
   name: string;
   content: string;
   files?: number;
 }
 
-/** A `name-shown` case's message: its place, kind, channel, sender and name (hex), its content when it opened, and how many files it lists. */
+/** A `name-shown` case's message: its place, row, channel, sender and name (hex), its content when it opened, and how many files it lists. */
 interface NameShownJson extends Omit<ShownJson, "content"> {
   channel: string;
   content?: string;
 }
 
+/** What an app reads of `c.text` as the row `name`, as JSON; `error:bad-input` for what does not read. */
+const readBack = (name: RowName, c: Case): string => {
+  const got = readItem(name, c.text ?? "", "app");
+  return got.is === "read" ? JSON.stringify(got.value) : "error:bad-input";
+};
+
 /**
- * A `profile.json` case: `profile-read` reads `c.text` and writes the profile back; `profile-encode`
+ * A `profile.json` case: `profile-read` reads `c.text` and writes the value read; `profile-encode`
  * writes `c.inputs` (its icon in hex); `profile-shown` hands `c.values` to a `Profiles` in their
  * order and names the profile shown for the bot `c.text`, or "none".
  */
 function profileCase(c: Case): string {
   switch (c.op) {
-    case "profile-read": {
-      const r = readProfile(c.text ?? "");
-      return r.ok ? encodeProfile(r.value) : `error:${r.error}`;
-    }
+    case "profile-read":
+      return readBack("profile", c);
     case "profile-encode": {
       const j = c.inputs as unknown as Omit<Profile, "icon"> & { icon?: string };
       return encodeProfile({ ...j, icon: maybe(j.icon) });
@@ -915,7 +906,7 @@ function profileCase(c: Case): string {
         profiles.take(
           m.position,
           {
-            kind: m.kind,
+            ...head(m.row),
             sender: fromHex(m.sender),
             name: fromHex(m.name),
             blobs: Array.from({ length: m.files ?? 0 }, (_, i) => new Uint8Array(32).fill(i)),
@@ -928,25 +919,23 @@ function profileCase(c: Case): string {
 }
 
 /**
- * A `bot-state.json` case: `usage-read` and `state-read` read `c.text` and write the item back; `usage-encode` and `state-encode`
+ * A `bot-state.json` case: `usage-read` and `state-read` read `c.text` and write the value read; `usage-encode` and `state-encode`
  * write `c.inputs`; `usage-shown` hands `c.values` to a `Usages` in their order and names the `at` of the usage shown for the bot
  * `c.text`, or "none"; `state-working` cuts the roots `c.inputs` lists to what a writer keeps and writes them as JSON.
  */
 function botStateCase(c: Case): string {
   switch (c.op) {
-    case "usage-read": {
-      const r = readUsage(c.text ?? "");
-      return r.ok ? encodeUsage(r.value) : `error:${r.error}`;
-    }
+    case "usage-read":
+      return readBack("usage", c);
     case "usage-encode":
-      return encodeUsage(c.inputs as unknown as Usage);
+      return writeItem("usage", c.inputs as unknown as Content<"usage">);
     case "usage-shown": {
       const usages = new Usages();
       for (const m of (c.values ?? []) as ShownJson[])
         usages.take(
           m.position,
           {
-            kind: m.kind,
+            ...head(m.row),
             sender: fromHex(m.sender),
             name: fromHex(m.name),
             blobs: Array.from({ length: m.files ?? 0 }, (_, i) => new Uint8Array(32).fill(i)),
@@ -956,12 +945,10 @@ function botStateCase(c: Case): string {
       const shown = usages.of(fromHex(c.text));
       return shown ? String(shown.at) : "none";
     }
-    case "state-read": {
-      const r = readState(c.text ?? "");
-      return r.ok ? encodeState(r.value) : `error:${r.error}`;
-    }
+    case "state-read":
+      return readBack("channel", c);
     case "state-encode":
-      return encodeState(c.inputs as unknown as ChannelState);
+      return writeItem("channel", c.inputs as unknown as Content<"channel">);
     default:
       return JSON.stringify(readableWorking(c.inputs as unknown as WorkingRoot[]));
   }
@@ -979,7 +966,7 @@ function namesFrom(c: Case): Names {
   const names = new Names();
   for (const m of (c.values ?? []) as NameShownJson[]) {
     const h = {
-      kind: m.kind,
+      ...head(m.row),
       channel: fromHex(m.channel),
       sender: fromHex(m.sender),
       name: fromHex(m.name),
@@ -992,27 +979,27 @@ function namesFrom(c: Case): Names {
 }
 
 /**
- * A `name.json` case: `name-read` reads `c.text` as the content of a message of kind `c.kind` and
- * gives the name; `name-encode` writes the name `c.text` for that kind; `name-shown` hands
+ * A `name.json` case: `name-read` reads `c.text` as the content of a message of the row `c.row` and
+ * gives the name; `name-encode` writes the name `c.text` for that row; `name-shown` hands
  * `c.values` to a `Names` in their order (a value with no `content` is a header the device could not
- * open) and answers `c.text`: "14:<channel>", "15:<space>" or "16:<space>:<device>".
+ * open) and answers `c.text`: "channel-name:<channel>", "person:<space>" or "device:<space>:<device>".
  */
 function nameCase(c: Case): string {
   switch (c.op) {
     case "name-read": {
-      const r = readName(c.kind ?? 0, c.text ?? "");
+      const r = readName(c.row, c.text ?? "");
       return r.ok ? r.value : `error:${r.error}`;
     }
     case "name-encode":
-      return encodeName(c.kind ?? 0, c.text ?? "");
+      return encodeName(c.row as RowName, c.text ?? "");
     default: {
       const names = namesFrom(c);
       const [kind, id, device] = (c.text ?? "").split(":");
       const at = fromHex(id ?? "");
       const name =
-        kind === String(KIND_CHANNEL_NAME)
+        kind === "channel-name"
           ? names.channel(at)
-          : kind === String(KIND_PERSON_NAME)
+          : kind === "person"
             ? names.person(at)?.name
             : names.device(at, fromHex(device ?? ""));
       return name ?? "none";
@@ -1035,7 +1022,7 @@ const registrationJson = (r: PushRegistration | undefined): string =>
 
 /**
  * A `push.json` case: `push-read` reads the registration of the name message `c.text` and writes it, or "none"; `push-encode`
- * writes the name `c.text` of kind `c.kind` with the registration of `c.inputs` and the note key `c.k`; `push-shown` hands `c.values` to a `Names` (as
+ * writes the name `c.text` of the row `c.row` with the registration of `c.inputs` and the note key `c.k`; `push-shown` hands `c.values` to a `Names` (as
  * `name-shown` does) and writes the registration of "<space>:<device>"; `push-note` reads a note's plaintext and writes it back;
  * `push-fit` writes the plaintext of the note fitted to the draft `c.inputs`; `push-envelope` opens an envelope with the note
  * key `c.k`, on the phone `c.id`, from the bot `c.input` it knows.
@@ -1050,7 +1037,7 @@ function pushCase(p: Platform, c: Case): string {
       const push =
         readPushRegistration(registration) ??
         (registration as unknown as PushRegistration | undefined);
-      return encodeName(c.kind ?? 0, c.text ?? "", push);
+      return encodeName(c.row as RowName, c.text ?? "", push);
     }
     case "push-shown": {
       const [space, device] = (c.text ?? "").split(":");
@@ -1081,19 +1068,18 @@ function pushCase(p: Platform, c: Case): string {
 }
 
 /**
- * An `arrangement.json` case: `arrangement-read` reads `c.text` and writes it back; `arrangement-encode` writes `c.inputs`;
- * `arrangement-shown` hands `c.values` (as `name-shown` does) to a `Names` and walks the space `c.text`: the outcome of each
- * message in place order, then `|` and the section names of the standing tree (`-` when it has none, `none` when no tree stands);
+ * An `arrangement.json` case: `arrangement-read` reads `c.text` and writes the value read; `arrangement-encode` writes `c.inputs`;
+ * `arrangement-shown` hands `c.values` (as `name-shown` does) to a `Names` and reads the space `c.text`: the section names of the
+ * sidebar that stands (`-` when it has none, `none` when none stands), after `waiting|` while a message waits for its key;
  * `arrangement-act` applies the act `c.text` (JSON) to the arrangement `c.values[0].shown`, the conversation channels `held` (hex) and the
  * new section id `id`, and writes the result, or `error:` and the refusal.
  */
 function arrangementCase(c: Case): string {
-  if (c.op === "arrangement-encode") return encodeArrangement(c.inputs as never);
+  if (c.op === "arrangement-encode") return writeItem("sidebar", c.inputs as never);
   if (c.op === "arrangement-shown") {
-    const names = namesFrom(c);
-    const { steps, standing } = names.arrangement(fromHex(c.text ?? ""));
-    const tree = standing?.value.sections.map((s) => s.name).join(",") || "-";
-    return `${steps.map((s) => s.status).join(",")}|${standing ? tree : "none"}`;
+    const { value, waiting } = namesFrom(c).arrangement(fromHex(c.text ?? ""));
+    const tree = value && (value.sections.map((s) => s.name).join(",") || "-");
+    return `${waiting ? "waiting|" : ""}${tree ?? "none"}`;
   }
   if (c.op === "arrangement-act") {
     const { shown, held, id } = (c.values ?? [])[0] as {
@@ -1101,34 +1087,30 @@ function arrangementCase(c: Case): string {
       held: string[];
       id: string;
     };
-    const from = readArrangement(shown);
-    if (!from.ok) return `error:${from.error}`;
+    const from = readItem("sidebar", shown, "app");
+    if (from.is !== "read") return "error:bad-input";
     const made = applyAct(from.value, JSON.parse(c.text ?? "null"), new Set(held), () => id);
-    return typeof made === "string" ? `error:${made}` : encodeArrangement(made);
+    return typeof made === "string" ? `error:${made}` : writeItem("sidebar", made);
   }
-  const r = readArrangement(c.text ?? "");
-  return r.ok ? encodeArrangement(r.value) : `error:${r.error}`;
+  return readBack("sidebar", c);
 }
 
 /**
- * A `person.json` case: `person-read` reads `c.text` and writes it back; `person-encode` writes `c.inputs` (its icon in hex, or null);
- * `person-shown` hands `c.values` (as `name-shown` does) to a `Names` and walks the space `c.text` through `Names.person`: the outcome of each
- * message in place order, then `|` and the name and icon (hex, `-` for none) of the standing profile, `none` when no profile stands.
+ * A `person.json` case: `person-read` reads `c.text` and writes the value read; `person-encode` writes `c.inputs` (its icon in hex, or null);
+ * `person-shown` hands `c.values` (as `name-shown` does) to a `Names` and reads the space `c.text`: the name and icon (hex, `-` for
+ * none) of the profile that stands, `none` when none stands, after `waiting|` while a message waits for its key.
  */
 function personCase(c: Case): string {
   if (c.op === "person-shown") {
-    const names = namesFrom(c);
-    const space = fromHex(c.text ?? "");
-    const shown = names.person(space);
-    const statuses = names.profile(space).steps.map((s) => s.status);
-    return `${statuses.join(",")}|${shown ? `${shown.name}/${shown.icon ? toHex(shown.icon) : "-"}` : "none"}`;
+    const { value, waiting } = namesFrom(c).profile(fromHex(c.text ?? ""));
+    const shown = value && `${value.name}/${value.icon ? toHex(value.icon) : "-"}`;
+    return `${waiting ? "waiting|" : ""}${shown ?? "none"}`;
   }
   if (c.op === "person-encode") {
     const j = c.inputs as unknown as Omit<PersonProfile, "icon"> & { icon: string | null };
     return encodePersonProfile({ ...j, icon: j.icon === null ? null : fromHex(j.icon) });
   }
-  const r = readPersonProfile(c.text ?? "");
-  return r.ok ? encodePersonProfile(r.value) : `error:${r.error}`;
+  return readBack("person", c);
 }
 
 /** A case of `post-quantum.json`: ML-DSA-65 and the derivation from one secret, through `Platform` (keys design 3). The primitives beneath and the hybrid seal's parts are `hybrid.json`'s, which each engine's own test runs. */
@@ -1181,6 +1163,7 @@ function outcome(
   c: Case,
   importKey?: ImportKey,
   withSecret?: WithSecret,
+  rows?: Rows,
 ): string {
   const hex = [c.k, c.nonce, c.aad, c.input].map((h) => fromHex(h));
   const [key, nonce, aad, input] = hex as [Bytes, Bytes, Bytes, Bytes];
@@ -1217,14 +1200,7 @@ function outcome(
     case "message":
     case "message-check":
     case "sender-key":
-    case "answer-name":
-    case "cut-name":
-    case "unread-name":
       return messageCase(p, file, c);
-    case "field-name": // the root's sender (`input`) and name (`id`), and the slot (`text`)
-      return toHex(
-        fieldName(p, { device: fromHex(c.input), name: fromHex(c.id) }, c.text as FieldSlot),
-      );
     case "deletion":
     case "deletion-encode":
     case "deletion-covers":
@@ -1417,6 +1393,10 @@ function outcome(
       const wrong = p.hpkeOpen("vector.receive", enc, fromHex("00"), aad, box);
       return right.ok && toHex(right.value) === c.input && !wrong.ok ? "opened" : "failed";
     }
+    case "item-write":
+    case "item-read":
+    case "item-search":
+      return itemCase(c, rows);
     default:
       return `unknown op ${c.op}`;
   }
@@ -1478,30 +1458,78 @@ const STRUCTURES = [
   "arrangement",
   "deletion",
   "person",
-  "field",
   "push",
   "reply-host",
   "post-quantum",
   "entry",
+  "items",
 ];
+
+/**
+ * An `items` case, of the row `c.text`: `item-write` writes `c.inputs`, `item-read` reads `c.input` as `c.reader` and
+ * gives the value's JSON or the outcome's word, `item-search` gives the text a search reads of `c.inputs`, or "none".
+ */
+function itemCase(c: Case, rows?: Rows): string {
+  const name = c.text as RowName;
+  const value = c.inputs as unknown as Content<RowName>;
+  if (c.op === "item-write") return writeItem(name, value, rows);
+  if (c.op === "item-search") return searchText(name, value, rows) ?? "none";
+  const got = readItem(name, c.input ?? "", (c.reader ?? "app") as "app" | "bot", rows);
+  return got.is === "read" ? JSON.stringify(got.value) : got.is;
+}
+
+/**
+ * The vectors of the table: of each row, a value with every field, as written, as read back past a key no row has (a
+ * content that is rewritten whole keeps it),
+ * and as searched. They are made from `rows`, so a new field is in them with no other edit, and run on the joined
+ * script they show that it writes and reads as the modules do.
+ */
+export function tableVectors(rows: Rows = TABLE): VectorFile {
+  const cases = (Object.keys(rows) as RowName[]).flatMap((name) => {
+    const value = rows[name].content.sample() as Content<RowName>;
+    const written = writeItem(name, value, rows);
+    const inputs = value as unknown as Case["inputs"];
+    return [
+      { name: `${name}: written`, op: "item-write", text: name, inputs, output: written },
+      {
+        name: `${name}: read back past a key no row has`,
+        op: "item-read",
+        text: name,
+        input: JSON.stringify({ ...jsonObject(written), another: 1 }),
+        output: JSON.stringify(
+          rows[name].content.carries ? { ...(value as object), another: 1 } : value,
+        ),
+      },
+      {
+        name: `${name}: searched`,
+        op: "item-search",
+        text: name,
+        inputs,
+        output: searchText(name, value, rows) ?? "none",
+      },
+    ];
+  });
+  return { structure: "items", cases };
+}
 
 /**
  * Runs a parsed vector file against a platform; returns the names of the cases that failed. A
  * case that opens a seal needs `importKey`, the platform's test-only constructor, and a recovery
- * case `withSecret` beside it.
+ * case `withSecret` beside it. An `items` file runs on the table, or on the `rows` it was made from.
  */
 export function runVectors(
   platform: Platform,
   file: VectorFile,
   importKey?: ImportKey,
   withSecret?: WithSecret,
+  rows?: Rows,
 ): string[] {
   if (!STRUCTURES.includes(file.structure)) return [`unknown structure ${file.structure}`];
   return file.cases
     .filter((c) => {
       let got: string;
       try {
-        got = outcome(platform, file, c, importKey, withSecret);
+        got = outcome(platform, file, c, importKey, withSecret, rows);
       } catch (error) {
         // a fault of the caller's input, which the case may expect, by its kind
         got = c.error === undefined ? "throws" : `throws:${(error as { name?: string }).name}`;

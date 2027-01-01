@@ -14,21 +14,13 @@ import type { ChatContext } from "../../../src/core/port.ts";
 import { setWriter } from "../../../src/log.ts";
 import { doneNoteId, requestNoteId } from "../../../src/notification/note-id.ts";
 import { RING_CODE } from "../../../src/protocol/frames.ts";
-import {
-  KIND_ARRANGEMENT,
-  KIND_DEVICE_NAME,
-  KIND_EDIT,
-  KIND_PROMPT,
-  KIND_REPLY,
-  KIND_REQUEST,
-  KIND_START,
-  KIND_TEXT,
-} from "../../../src/protocol/kinds.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import type { Ring } from "../../../src/protocol/link.ts";
 import { spaceNonce } from "../../../src/protocol/member-log.ts";
 import { decodeMessage, type Reference, sealMessage } from "../../../src/protocol/messages.ts";
 import { openPush, type PushNote, pushRegistrationJson } from "../../../src/protocol/push.ts";
 import { Reading } from "../../../src/protocol/reading.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { addChannel, lateEpoch, play, scene } from "../../protocol/reading-world.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
@@ -70,7 +62,7 @@ async function world() {
       key: platform.random(32), // the phone's note key
     };
     const named = (body: object) =>
-      home.send({ kind: KIND_DEVICE_NAME }, body, [], { by: device, epoch: epochs - 1 });
+      home.send(head("device"), body, [], { by: device, epoch: epochs - 1 });
     const self = {
       device,
       id: device.id,
@@ -80,7 +72,7 @@ async function world() {
         named({ name: "Phone", push: pushRegistrationJson({ ...registration, ...change }) }),
       /** A message it writes in the channel, to no bot. */
       say: (text: string) =>
-        r.send({ kind: KIND_TEXT }, { markdown: text }, [], { by: device, epoch: epochs - 1 }),
+        r.send(head("text"), { markdown: text }, [], { by: device, epoch: epochs - 1 }),
       /** Its name alone: it takes no push any more. */
       unregister: () => named({ name: "Phone" }),
       /** What `push` says, opened as this phone opens it; `undefined` when it is not for it. */
@@ -93,15 +85,11 @@ async function world() {
     return self;
   }
 
-  /** The arrangement of the space with `notify`, built over `base`; answers what the next one builds over. */
-  async function toggles(notify: object, base: { sender: string; name: string } | null = null) {
-    const { name } = await home.send(
-      { kind: KIND_ARRANGEMENT },
-      { base, sections: [], notify },
-      [],
-      { epoch: epochs - 1 },
-    );
-    return { sender: hex(r.alice.first.id), name };
+  /** The arrangement of the space with `notify`. */
+  async function toggles(notify: object) {
+    await home.send(head("sidebar"), { sections: [], notify }, [], {
+      epoch: epochs - 1,
+    });
   }
 
   /** A thread a prompt of alice's opens: its reference and the prompt's name. */
@@ -114,7 +102,7 @@ async function world() {
   /** What alice answers on her Mac to the request `asked` of the thread `ref`. */
   async function reply(ref: ThreadRef, asked: string, answer: object) {
     const re = { device: r.botId, name: Buffer.from(asked, "hex") };
-    const header = { kind: KIND_REPLY, to: r.botId, re, thread: referenceOf(ref.thread) };
+    const header = { ...head("decision"), to: r.botId, re, thread: referenceOf(ref.thread) };
     await r.send(header, { answer }, [], { epoch: epochs - 1 });
   }
 
@@ -147,10 +135,10 @@ async function ringing(r: Rig, over: BotOptions = {}) {
   return { ...bot, core: bot.answers, rung, answers, chat, shell };
 }
 
-/** The names of the bot's messages of `kind` the relay holds. */
-const sentOf = async (r: Rig, kind: number) =>
+/** The names of the bot's messages of the row `row` the relay holds. */
+const sentOf = async (r: Rig, row: RowName) =>
   (await r.held()).messages
-    .filter((m) => m.kind === kind && hex(m.sender) === hex(r.botId))
+    .filter((m) => rowOf(m) === row && hex(m.sender) === hex(r.botId))
     .map((m) => hex(m.name));
 
 const collapse = (id: string) => hex(platform.sha256(platform.utf8Encode(id)));
@@ -226,7 +214,7 @@ test(
       ref = await thread();
       await first.until(() => first.messages.length === 1);
       await first.chat.titleThread(ref, "Build repair");
-      await first.until(async () => (await sentOf(r, KIND_TEXT)).length === 1);
+      await first.until(async () => (await sentOf(r, "title")).length === 1);
     } finally {
       await first.stop();
     }
@@ -240,7 +228,7 @@ test(
       assert.match(note.body, /^Done · .*1m/);
       assert.equal(note.request, undefined);
       assert.equal(note.chip, "");
-      const done = (await sentOf(r, KIND_TEXT)).at(-1) as string;
+      const done = (await sentOf(r, "work-done")).at(-1) as string;
       assert.equal(hex(push.collapse), collapse(doneNoteId(ref, done)));
 
       await b.chat.thread(ref).workEnded?.(null);
@@ -325,7 +313,7 @@ test(
       const other = await r.send(header, { text: "\nAsk the other\nmore" }, [], { epoch: 1 });
       opened(alice, other.name, "");
       const said = await r.send(
-        { kind: KIND_TEXT },
+        head("text"),
         { say: "say", markdown: "Said by the owner\nmore" },
         [],
         { epoch: 1 },
@@ -335,10 +323,11 @@ test(
       // Texts of the bot in the channel's list, one of them rewritten since.
       await first.chat.channel(channel).say("Nightly summary\nmore");
       await first.chat.channel(channel).say("Restarting now");
-      await first.until(async () => (await sentOf(r, KIND_TEXT)).length >= 6); // four of them titles
-      const [summary, notice] = (await sentOf(r, KIND_TEXT)).slice(-2) as [string, string];
+      await first.until(async () => (await sentOf(r, "text")).length >= 2);
+      await first.until(async () => (await sentOf(r, "title")).length >= 4);
+      const [summary, notice] = (await sentOf(r, "text")).slice(-2) as [string, string];
       await first.chat.channel(channel).rewrite(notice, "Restarted\nmore");
-      await first.until(async () => (await sentOf(r, KIND_EDIT)).length >= 1);
+      await first.until(async () => (await sentOf(r, "change")).length >= 1);
       await first.until(() => first.queued().length === 0);
       opened(botId, summary, "Nightly summary");
       opened(botId, notice, "Restarted");
@@ -374,7 +363,7 @@ function scripted() {
     by: ReturnType<typeof keyed>,
     channel: Uint8Array,
     epoch: { id: Uint8Array; key: Uint8Array },
-    kind: number,
+    row: RowName,
     body: object,
     more: { to?: Uint8Array; re?: Reference; thread?: Reference } = {},
   ) => {
@@ -387,7 +376,7 @@ function scripted() {
       run: fill(4, 16),
       incarnation: s.wire.incarnation,
       time: 1_700_000_000_000,
-      kind,
+      ...head(row),
       name,
       ...more,
     };
@@ -404,7 +393,7 @@ function scripted() {
       topic: "example.pardner",
       key,
     });
-    put(device, home.id, epoch, KIND_DEVICE_NAME, { name: "Phone", push });
+    put(device, home.id, epoch, "device", { name: "Phone", push });
     return (ring: Ring): PushNote => {
       const note = openPush(platform, key, device.id, s.bot.id, ring.envelope);
       assert.ok(note.ok);
@@ -450,20 +439,12 @@ test("an arrangement a device writes once it is removed takes no part, and what 
   s.entry(s.alice.add(s.log, phone));
   const old = home.epoch(); // sealed to the device to be removed too
   register(phone, old);
-  const notify = (toggles: object, base: { sender: string; name: string } | null) => ({
-    base,
-    sections: [],
-    notify: toggles,
-  });
-  const arranged = (by: typeof phone, epoch: typeof old, body: object) =>
-    put(by, home.id, epoch, KIND_ARRANGEMENT, body);
-  const { sender, name } = arranged(stolen, old, notify({ done: false }, null));
-  const before = { sender, name };
+  const arranged = (notify: object) =>
+    put(stolen, home.id, old, "sidebar", { sections: [], notify });
+  arranged({ done: false });
   s.entry(s.alice.remove(s.log, stolen));
-  const now = home.epoch();
-  arranged(stolen, old, notify({}, before)); // would turn `Work done` on again
-  // The owner's Mac does not take that one, so it builds over the one before: `Work done` on again, `Waiting` off.
-  arranged(s.alice.first, now, notify({ waiting: false }, before));
+  home.epoch();
+  arranged({ waiting: false }); // the last one written: it would turn `Work done` on again, and `Waiting` off
 
   const { pushes, rung, take } = pushesOn();
   take([s.wire.served(), ...s.wire.read()]);
@@ -473,8 +454,8 @@ test("an arrangement a device writes once it is removed takes no part, and what 
   await turn();
   assert.deepEqual(
     rung.map((x) => hex(x.collapse)),
-    [collapse(doneNoteId(ref, hex(fill(9, 16))))],
-    "a work's end alone, as the owner last set it",
+    [collapse(requestNoteId(ref, hex(s.bot.id) + hex(fill(10, 16))))],
+    "a request alone: `Work done` is off as written before the removal, and `Waiting` on",
   );
 });
 
@@ -528,7 +509,7 @@ test("R5: nothing rings while the owner's settings wait for their key", async ()
   assert.equal(await ring(), 1, "control: the phone rings");
   const read = s.wire.items.length;
   lateEpoch(s); // a generation whose secret the bot's own seal does not give
-  put(phone, home.id, home.epoch(), KIND_ARRANGEMENT, { base: null, sections: [] });
+  put(phone, home.id, home.epoch(), "sidebar", { sections: [] });
   take(s.wire.push(read));
   assert.equal(await ring(), 1, "settings it cannot read yet may mute it");
 });
@@ -540,10 +521,9 @@ test("what heads a thread is dropped with the thread, and with its channel", asy
   const open = register(phone, home.epoch());
   const talk = s.epoch();
   const asked = (text: string) =>
-    put(s.alice.first, s.channel, talk, KIND_PROMPT, { text }, { to: s.bot.id });
+    put(s.alice.first, s.channel, talk, "prompt", { text }, { to: s.bot.id });
   const [first, second] = [asked("First thread\nmore"), asked("Second thread")];
-  const title = { say: "title", markdown: "Titled" };
-  put(s.bot, s.channel, talk, KIND_TEXT, title, { thread: second.ref });
+  put(s.bot, s.channel, talk, "title", { title: "Titled" }, { thread: second.ref });
   const gone = (n: number, targets: Reference[]) =>
     s.wire.put(
       6,
@@ -597,7 +577,7 @@ test("a kept first line holds no more of its message", () => {
     log: () => {},
   });
   const [messages, size] = [100, 50_000];
-  const take = (n: number, kind: number) => {
+  const take = (n: number, row: "prompt" | "text") => {
     const header = {
       channel: s.channel,
       counter: n + 1,
@@ -606,12 +586,12 @@ test("a kept first line holds no more of its message", () => {
       run: fill(4, 16),
       incarnation: s.wire.incarnation,
       time: 1_700_000_000_000,
-      kind,
+      ...head(row),
       name: Uint8Array.of(n & 255, n >> 8, ...fill(1, 14)),
-      ...(kind === KIND_PROMPT && { to: s.bot.id }),
+      ...(row === "prompt" && { to: s.bot.id }),
     };
     const line = `A first line of an ordinary length, number ${n}\n${"x".repeat(size)}`;
-    const body = kind === KIND_PROMPT ? { text: line } : { say: "say", markdown: line };
+    const body = row === "prompt" ? { text: line } : { say: "say", markdown: line };
     const content = { files: [], content: JSON.stringify(body) };
     const message = decodeMessage(sealMessage(platform, key, header, content));
     assert.ok(message.ok);
@@ -619,12 +599,12 @@ test("a kept first line holds no more of its message", () => {
     pushes.take({ do: "message", message: message.value, place, position: n + 1 } as never);
   };
   let n = 0;
-  for (const kind of [KIND_PROMPT, KIND_TEXT]) {
-    take(n++, kind); // what a first message of its kind allocates once is not counted
+  for (const row of ["prompt", "text"] as const) {
+    take(n++, row); // what a first message of its row allocates once is not counted
     const before = heapUsed();
-    for (let i = 0; i < messages; i++) take(n++, kind);
+    for (let i = 0; i < messages; i++) take(n++, row);
     const each = Math.round((heapUsed() - before) / messages);
-    assert.ok(each < size / 10, `${each} bytes held for a line of under 60, of kind ${kind}`);
+    assert.ok(each < size / 10, `${each} bytes held for a line of under 60, of a ${row}`);
   }
   pushes.stop();
 });
@@ -740,7 +720,7 @@ test(
 test("R5: nothing the owner turned off rings", DARWIN, async () => {
   const { r, phone, toggles, thread } = await world();
   const mine = await phone(1);
-  let base = await toggles({ done: false });
+  await toggles({ done: false });
   const b = await ringing(r);
   const rings = () => b.rung.map((x) => ((mine.open(x) as PushNote).request ? "waiting" : "done"));
   try {
@@ -752,19 +732,19 @@ test("R5: nothing the owner turned off rings", DARWIN, async () => {
     await b.until(() => b.rung.length === 1);
     assert.deepEqual(rings(), ["waiting"]);
 
-    base = await toggles({ waiting: false }, base);
+    await toggles({ waiting: false });
     await b.shell(ref);
     await b.chat.thread(ref).workEnded?.(1);
     await b.until(() => b.rung.length === 2);
     assert.deepEqual(rings(), ["waiting", "done"]);
 
-    base = await toggles({ on: false }, base);
+    await toggles({ on: false });
     await b.shell(ref);
     await b.chat.thread(ref).workEnded?.(1);
     await settled(r, b);
     assert.deepEqual(rings(), ["waiting", "done"]);
 
-    await toggles({}, base);
+    await toggles({});
     await b.chat.thread(ref).workEnded?.(1);
     await b.until(() => b.rung.length === 3);
     assert.deepEqual(rings(), ["waiting", "done", "done"]);
@@ -867,7 +847,7 @@ test(
       await b.shell(ref);
       b.pushes?.stop();
       release();
-      await b.until(async () => (await sentOf(r, KIND_REQUEST)).length === 2);
+      await b.until(async () => (await sentOf(r, "request")).length === 2);
       await settled(r, b);
       assert.equal(b.rung.length, 2);
     } finally {
@@ -904,7 +884,7 @@ test(
       const again = { incarnation: fill(1, 16), first: false, changed: true };
       b.pushes?.take({ do: "incarnation", ...again });
       await b.shell(ref);
-      await b.until(async () => (await sentOf(r, KIND_REQUEST)).length === 2);
+      await b.until(async () => (await sentOf(r, "request")).length === 2);
       await settled(r, b);
       assert.equal(b.rung.length, 1, "a registration of the sequence before");
     } finally {
@@ -1003,7 +983,7 @@ async function ringingAfter(
 const bytes = (name: string) => Buffer.from(name, "hex");
 
 const replyRead = (b: Awaited<ReturnType<typeof ringing>>) =>
-  b.until(() => b.outs.some((o) => o.do === "message" && o.message.header.kind === KIND_REPLY));
+  b.until(() => b.outs.some((o) => o.do === "message" && rowOf(o.message.header) === "decision"));
 
 const threadThrows = async () => {
   throw new Error("cancelled");
@@ -1064,7 +1044,7 @@ test(
           },
         );
         const re = { device: w.r.botId, name: bytes(asked) };
-        const header = { kind: KIND_REPLY, to: w.r.botId, re, thread: referenceOf(ref.thread) };
+        const header = { ...head("decision"), to: w.r.botId, re, thread: referenceOf(ref.thread) };
         await w.r.send(header, { answer: { type: "shell", run: true } }, [], {
           epoch: 2,
           by: other.device,
@@ -1190,22 +1170,29 @@ test(
   async () => {
     const w = await world();
     const b = await ringing(w.r);
+    let release = () => {};
     try {
       const ref = await w.thread();
       await b.until(() => b.messages.length === 1);
       const asked = await b.shell(ref);
-      let waits: Promise<boolean> | undefined;
-      const take = b.inbound.take.bind(b.inbound);
-      // Asked in the step in which the start of the reply is read back, before the queue has handed it on.
-      b.inbound.take = (out) => {
-        take(out);
-        if (out.do === "message" && out.message.header.kind === KIND_START)
-          waits = b.inbound.settled(bytes(asked)).then(() => b.inbound.waits(bytes(asked)));
-      };
+      // The next prompt's hand-on does not end, and the reply's waits its turn behind it.
+      const hand = heldDecisions(b);
+      release = hand.release;
+      await w.thread("Another");
+      await b.until(() => hand.count() > 0);
       await w.reply(ref, asked, { type: "shell", run: true });
-      await b.until(() => waits !== undefined);
+      await caughtUp(w.r, b);
+      let ended = false;
+      const waits = b.inbound.settled(bytes(asked)).then(() => {
+        ended = true;
+        return b.inbound.waits(bytes(asked));
+      });
+      await turn();
+      assert.deepEqual([ended, b.core.length], [false, 0], "the reply was not held in the queue");
+      release();
       assert.equal(await waits, false);
     } finally {
+      release();
       await b.stop();
       await w.r.stop();
     }
@@ -1273,102 +1260,6 @@ test(
       release();
       await b.stop();
       await w.r.stop();
-    }
-  },
-);
-
-test(
-  "what is settled takes in a reply read while it waits for an earlier one",
-  DARWIN,
-  async () => {
-    const w = await world();
-    const core = held();
-    const start = held();
-    let calls = 0;
-    const b = await ringing(w.r, {
-      // The first answer is one the core throws on, so the request waits on and the owner answers again.
-      answered: async () => {
-        if (calls++ > 0) return;
-        await core.wait();
-        throw new Error("cancelled");
-      },
-      submit: (real) => async (kind, signed, sig) => {
-        if (kind === 4) await start.wait();
-        return real(kind, signed, sig);
-      },
-    });
-    try {
-      const ref = await w.thread();
-      await b.until(() => b.messages.length === 1);
-      const asked = await b.shell(ref);
-      core.hold();
-      await w.reply(ref, asked, { type: "shell", run: true });
-      await b.until(() => b.core.length === 1);
-      let ended = false;
-      void b.inbound.settled(bytes(asked)).then(() => (ended = true));
-      await caughtUp(w.r, b);
-      start.hold();
-      await w.reply(ref, asked, { type: "shell", run: true });
-      const replies = () =>
-        b.outs.filter((o) => o.do === "message" && o.message.header.kind === KIND_REPLY).length;
-      await b.until(() => replies() === 2);
-      core.release();
-      await caughtUp(w.r, b);
-      assert.equal(ended, false, "the second reply is read and its start is not read back");
-      start.release();
-      await b.until(() => ended);
-      assert.equal(b.inbound.waits(bytes(asked)), false);
-    } finally {
-      core.release();
-      start.release();
-      await b.stop();
-      await w.r.stop();
-    }
-  },
-);
-
-test(
-  "as in the app, the title an older bot's text says heads a thread until its title field is read",
-  DARWIN,
-  async () => {
-    const { r, phone, thread } = await world();
-    const mine = await phone(1);
-    let fields = false; // whether the relay takes the field a title writes beside its text
-    const b = await ringing(r, {
-      submit: (real) => async (kind, signed, sig) => {
-        const message = kind === 4 ? decodeMessage(signed) : undefined;
-        const field = message?.ok && message.value.header.kind === KIND_EDIT;
-        return field && !fields ? 8 : real(kind, signed, sig); // too large: dropped, and no fault
-      },
-    });
-    /** Titles `ref`, and reads the title a work's end rings with once the bot read its own message back. */
-    const titled = async (ref: ThreadRef, title: string) => {
-      const own = () =>
-        b.outs.filter((o) => o.do === "message" && hex(o.message.header.sender) === hex(r.botId))
-          .length;
-      const before = own();
-      await b.chat.titleThread(ref, title);
-      await b.until(() => b.queued().length === 0 && own() >= before + (fields ? 2 : 1));
-      const n = b.rung.length;
-      await b.chat.thread(ref).workEnded?.(1);
-      await b.until(() => b.rung.length === n + 1);
-      return mine.open(b.rung[n] as Ring)?.title;
-    };
-    try {
-      const ref = await thread("Fix the build");
-      await b.until(() => b.messages.length === 1);
-      assert.equal(await titled(ref, "Older words"), "Older words");
-      fields = true;
-      assert.equal(await titled(ref, "Build repair"), "Build repair");
-      fields = false;
-      assert.equal(await titled(ref, "Later words"), "Build repair");
-      fields = true;
-      assert.equal(await titled(ref, ""), "Fix the build");
-      fields = false;
-      assert.equal(await titled(ref, "Words again"), "Fix the build");
-    } finally {
-      await b.stop();
-      await r.stop();
     }
   },
 );
@@ -1449,8 +1340,8 @@ test(
     const r = await rig({ space: true });
     const home = r.home;
     assert.ok(home);
-    await home.send({ kind: KIND_DEVICE_NAME }, { name: "Phone" });
-    await home.send({ kind: KIND_ARRANGEMENT }, { base: null, sections: [] });
+    await home.send(head("device"), { name: "Phone" });
+    await home.send(head("sidebar"), { sections: [] });
     const other = await r.addBot();
     await home.epoch();
     const second = botOn(r, { dir: other.dir });
@@ -1459,9 +1350,7 @@ test(
     const view = () => second.connection.reading.channel(home.channel);
     const earlier = view()?.epochs[0]?.id as Uint8Array;
     const read = second.outs.filter(
-      (o) =>
-        o.do === "message" &&
-        [KIND_DEVICE_NAME, KIND_ARRANGEMENT].includes(o.message.header.kind as 16 | 17),
+      (o) => o.do === "message" && ["device", "sidebar"].includes(rowOf(o.message.header) ?? ""),
     );
     assert.equal(read.length, 2, "both are handed to the bot");
     assert.ok(

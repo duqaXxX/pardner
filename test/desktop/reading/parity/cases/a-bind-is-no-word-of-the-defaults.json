@@ -11,6 +11,14 @@
       "ownBots": []
     },
     {
+      "own": [
+        "0202020202020202020202020202020202020202020202020202020202020202"
+      ],
+      "ownBots": [
+        "0303030303030303030303030303030303030303030303030303030303030303"
+      ]
+    },
+    {
       "views": [
         {
           "do": "message",
@@ -20,12 +28,14 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 2,
+          "type": 3,
+          "topic": 10,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
           "files": [],
-          "text": "{\"text\":\"/bind /srv/code/demo\",\"control\":true}"
+          "text": "{\"do\":\"set\",\"folder\":\"/srv/code/demo\"}"
         }
       ]
     },
@@ -39,12 +49,14 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 2,
+          "type": 3,
+          "topic": 10,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
           "files": [],
-          "text": "{\"text\":\"/model opus\",\"control\":true}"
+          "text": "{\"do\":\"set\",\"model\":\"opus\"}"
         }
       ]
     },
@@ -58,7 +70,9 @@
           "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000012000,
-          "kind": 1,
+          "type": 3,
+          "topic": 7,
+          "closes": false,
           "blobs": [],
           "again": false,
           "re": {
@@ -66,7 +80,31 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"say\":\"notice\",\"markdown\":\"Bound this channel to `/srv/code/demo`.\",\"bind\":{\"folder\":\"/srv/code/demo\",\"state\":\"usable\",\"applied\":true}}"
+          "text": "{}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 13,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000013000,
+          "type": 3,
+          "topic": 11,
+          "closes": true,
+          "blobs": [],
+          "again": false,
+          "re": {
+            "device": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+            "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" }
+          },
+          "files": [],
+          "text": "{\"markdown\":\"Bound this channel to `/srv/code/demo`.\",\"bind\":{\"folder\":\"/srv/code/demo\",\"state\":\"usable\",\"applied\":true}}"
         }
       ]
     }

@@ -3,7 +3,7 @@
  * `stop()`, one notification an event, the light mode, the history's state and the seam its pages are wired to.
  */
 import assert from "node:assert/strict";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import type { DevicesState, Json, Reading } from "../../../app/host-interface.ts";
 import { refKey } from "../../../app/pages/shared/reading/ids.ts";
 import {
@@ -14,10 +14,11 @@ import {
   startReading,
 } from "../../../app/pages/shared/reading/store.ts";
 import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { stillHeld } from "../../support/heap.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";
-import { answerNameOf } from "./parity/reading-fold.ts";
 
 const CHANNEL = hexOf(1, 32);
 const ALICE = 2;
@@ -25,7 +26,7 @@ const BOT = 3;
 const MAC = 6;
 
 interface Sent {
-  kind?: number;
+  row?: RowName;
   channel?: number;
   content?: unknown;
   to?: number;
@@ -52,20 +53,20 @@ function view(sender: number, position: number, options: Sent = {}): MessageView
     name: filled(position, 16),
     epoch: filled(9, 32),
     time: 1_700_000_000_000 + position * 1000,
-    kind: options.kind ?? 1,
+    ...head(options.row ?? "text"),
     blobs: [],
     again: false,
     files: [],
     ...(options.to !== undefined && { to: filled(options.to, 32) }),
     ...(options.re && { re: reference(options.re) }),
     ...(options.thread && { thread: reference(options.thread) }),
-    text: JSON.stringify(options.content ?? { text: "hello" }),
+    text: JSON.stringify(options.content ?? { markdown: "hello" }),
   };
 }
 
 const delivered = (...views: unknown[]): Reading => ({ is: "delivered", views: views as Json[] });
 const prompt = (position: number) =>
-  view(ALICE, position, { kind: 2, to: BOT, content: { text: "go" } });
+  view(ALICE, position, { row: "prompt", to: BOT, content: { text: "go" } });
 const erased = (channel: number): DeletionView => ({
   do: "deletion",
   channel: filled(channel, 32),
@@ -115,26 +116,6 @@ function started({ messages = true, pages = true } = {}) {
 }
 const channelOf = (store: ReadingStore, id = CHANNEL) => store.snapshot().reading.channels.get(id);
 const positions = (store: ReadingStore) => channelOf(store)?.messages.map((m) => m.position);
-
-/** Holds every digest until the function it returns is called, which resolves once the digests are in and their queue has run. */
-function holdDigests(t: TestContext): () => Promise<void> {
-  const real = crypto.subtle.digest.bind(crypto.subtle);
-  let open = () => {};
-  const gate = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  const made: Promise<ArrayBuffer>[] = [];
-  t.mock.method(crypto.subtle, "digest", (...args: Parameters<typeof real>) => {
-    const digest = gate.then(() => real(...args));
-    made.push(digest);
-    return digest;
-  });
-  return async () => {
-    open();
-    await Promise.all(made);
-    await new Promise((resolve) => setImmediate(resolve));
-  };
-}
 
 // MARK: the store's cases
 
@@ -235,6 +216,7 @@ test("a device list that changes the own devices and bots reads the channels onc
   assert.deepEqual([...store.snapshot().reading.goneBots], [hexOf(BOT, 32)]);
   link.devices(devices({ rows: [row(ALICE, "app", false)] }));
   assert.equal(store.snapshot().reading.ownApps.size, 0, "a removed app is not own");
+  assert.deepEqual([...store.snapshot().reading.goneApps], [hexOf(ALICE, 32)]);
   assert.equal(store.snapshot().reading.ownBots.size, 0);
   assert.equal(store.snapshot().reading.goneBots.size, 0);
   assert.equal(told(), before + 2);
@@ -258,13 +240,12 @@ test("the person's own devices outlive a reset: the reply of a Mac that never pr
   link.reading({ is: "reset" });
   const root: [number, number] = [ALICE, 0];
   await taken(link, store, delivered(prompt(0)));
-  link.reading(delivered(view(BOT, 1, { kind: 3, re: root, content: {} })));
-  const content = { title: "Allow?", request: { type: "permission" } };
-  link.reading(delivered(view(BOT, 2, { kind: 9, re: root, thread: root, content })));
+  link.reading(delivered(view(BOT, 1, { row: "started", re: root, thread: root, content: {} })));
+  const content = { at: 0, title: "Allow?", request: { type: "permission" } };
+  link.reading(delivered(view(BOT, 2, { row: "request", re: [BOT, 1], thread: root, content })));
   const answer = { answer: { type: "permission", allow: true } };
-  link.reading(
-    delivered(view(MAC, 3, { kind: 10, to: BOT, re: [BOT, 2], thread: root, content: answer })),
-  );
+  const decision: Sent = { row: "decision", to: BOT, re: [BOT, 2], thread: root, content: answer };
+  link.reading(delivered(view(MAC, 3, decision)));
   const thread = channelOf(store)?.threads.get(refKey(hexRef(root)));
   assert.deepEqual(thread?.requests.get(refKey(hexRef([BOT, 2]))), { is: "replied" });
 });
@@ -273,8 +254,8 @@ test("the bots of the device list set the state read and outlive a reset", () =>
   const { link, store } = started();
   link.devices(devices({ rows: [row(BOT, "bot", false)] }));
   link.reading({ is: "reset" });
-  link.reading(delivered(view(7, 0, { kind: 8, content: STATE })));
-  link.reading(delivered(view(BOT, 1, { kind: 8, content: STATE })));
+  link.reading(delivered(view(7, 0, { row: "channel", content: STATE })));
+  link.reading(delivered(view(BOT, 1, { row: "channel", content: STATE })));
   assert.deepEqual([...(channelOf(store)?.bound.keys() ?? [])], [hexOf(BOT, 32)]);
   assert.deepEqual(channelOf(store)?.timeline, [], "neither is drawn");
 });
@@ -287,7 +268,7 @@ test("the store listens before startReading returns, so a list sent at the page'
   assert.equal(link.listening(), 2);
   // As main does at `did-finish-load`: the list first, then what the link reads.
   link.devices(devices({ rows: [row(BOT, "bot")] }));
-  link.reading(delivered(view(BOT, 0, { kind: 8, content: STATE })));
+  link.reading(delivered(view(BOT, 0, { row: "channel", content: STATE })));
   assert.deepEqual([...(channelOf(store)?.bound.keys() ?? [])], [hexOf(BOT, 32)]);
   store.stop();
   assert.equal(link.listening(), 0);
@@ -306,78 +287,13 @@ test("snapshot and subscribe work detached from the store, as useSyncExternalSto
   assert.equal(told, 1, "a listener that stopped hears no more");
 });
 
-// MARK: the queue and the answer names
+// MARK: the queue
 
-test("a prompt read by the real path fills its thread's answered with the answer's name", async () => {
-  const { link, store } = started();
-  await taken(link, store, delivered(prompt(0), view(BOT, 1, { kind: 3, re: [ALICE, 0] })));
-  const root = hexRef([ALICE, 0]);
-  const thread = channelOf(store)?.threads.get(refKey(root));
-  assert.deepEqual([...(thread?.answered ?? [])], [[answerNameOf(root), root]]);
-  const message = channelOf(store)?.messages.find((m) => m.kind === 2);
-  assert.equal(message?.answerName, answerNameOf(root), "carried by the message for a rebuild");
-});
-
-test("a prompt that does not read asks for no name and holds nothing back", () => {
-  const { link, store } = started();
-  const short = { ...prompt(1), sender: filled(ALICE, 31) };
-  link.reading(delivered(short, view(ALICE, 0)));
-  assert.deepEqual(positions(store), [0], "folded in the same task");
-});
-
-test("a batch with no prompt folds in the same task, one with a prompt once its name is made", async (t) => {
-  const release = holdDigests(t);
+test("a batch with a prompt folds in the task that takes it, as any batch does", () => {
   const { link, store, told } = started();
-  link.reading(delivered(view(ALICE, 0)));
-  assert.deepEqual(positions(store), [0]);
-  link.reading(delivered(prompt(1)));
-  assert.deepEqual(positions(store), [0]);
-  assert.equal(told(), 1);
-  await release();
+  link.reading(delivered(view(ALICE, 0), prompt(1)));
   assert.deepEqual(positions(store), [0, 1]);
-  assert.equal(told(), 2);
-});
-
-test("what comes behind a batch that waits for its names keeps the link's order", async (t) => {
-  const release = holdDigests(t);
-  const { link, store } = started();
-  const heard: string[] = [];
-  store.onValue((event) => heard.push(event.is));
-  link.reading(delivered(prompt(0)));
-  link.reading({ is: "reset" });
-  link.devices(devices({ rows: [row(BOT, "bot")] }));
-  link.reading(delivered(view(ALICE, 5, { channel: 4 })));
-  link.reading(delivered(prompt(6)));
-  link.reading(profileOf("mini"));
-  assert.equal(store.snapshot().reading.channels.size, 0);
-  assert.equal(store.snapshot().reading.ownBots.size, 0, "the list waits its turn too");
-  assert.deepEqual(heard, []);
-  await release();
-  assert.deepEqual(heard, ["delivered", "reset", "delivered", "delivered", "profile"]);
-  const { reading } = store.snapshot();
-  assert.deepEqual([...reading.channels.keys()].sort(), [CHANNEL, hexOf(4, 32)]);
-  assert.deepEqual(positions(store), [6], "the batch before the reset went with it");
-  assert.equal(reading.ownBots.size, 1);
-});
-
-test("stop() while a batch waits for its names: nothing is folded or told afterwards", async (t) => {
-  const release = holdDigests(t);
-  const { link, store, told } = started();
-  let heard = 0;
-  store.onValue(() => heard++);
-  link.reading(delivered(view(ALICE, 0)));
-  link.reading(delivered(prompt(1)));
-  link.reading(profileOf("mini"));
-  store.stop();
-  const after = store.snapshot();
-  assert.equal(after.reading.channels.size, 0, "stop() drops the window's copy");
-  await release();
-  assert.equal(store.snapshot(), after);
-  assert.equal(told(), 2, "the batch folded before, and stop() itself");
-  assert.equal(heard, 1);
-  store.stop();
-  link.reading(delivered(view(ALICE, 2)));
-  assert.equal(store.snapshot(), after);
+  assert.equal(told(), 1);
 });
 
 test("stop() tells each listener once, with the empty snapshot and the history stopped", () => {
@@ -407,7 +323,7 @@ test("stop() leaves nothing of what was read reachable from the store, and drops
     link.reading(delivered(view(ALICE, 0)));
     link.reading({
       is: "names",
-      value: { names: [{ kind: 14, target: filled(1, 32), name: "general" }] },
+      value: { names: [{ row: "channel-name", target: filled(1, 32), name: "general" }] },
     });
     const snapshot = store.snapshot();
     return {
@@ -484,31 +400,6 @@ test("an event queued behind a listener that throws is still taken", async () =>
   assert.deepEqual(positions(store), [0, 1]);
 });
 
-test("a listener that throws after a batch waited for its names: the queue is taken and the error surfaces", async (t) => {
-  // The throw has no caller there: the test runner's own handler would fail the test, so it is set aside for this one.
-  const runners = process.listeners("unhandledRejection");
-  const rejected: unknown[] = [];
-  process.removeAllListeners("unhandledRejection");
-  process.on("unhandledRejection", (error) => rejected.push(error));
-  t.after(() => {
-    process.removeAllListeners("unhandledRejection");
-    for (const listener of runners) process.on("unhandledRejection", listener);
-  });
-  const release = holdDigests(t);
-  const { link, store } = started();
-  const stop = store.subscribe(() => {
-    stop();
-    throw new Error("a broken listener");
-  });
-  link.reading(delivered(prompt(0)));
-  link.reading(delivered(view(ALICE, 1)));
-  link.reading({ is: "loaded" });
-  await release();
-  assert.deepEqual(positions(store), [0, 1]);
-  assert.equal(store.snapshot().history.loaded, true);
-  assert.deepEqual(rejected, [new Error("a broken listener")]);
-});
-
 test("every subscriber is told when one before it throws, of a change and of stop(), and the first error is thrown", () => {
   const link = fakeLink();
   const store = startReading(link.host, { messages: true, pages: link.host });
@@ -550,15 +441,15 @@ test("every part of the model is replaced by its event", () => {
   link.reading({ is: "usage", value: { bot, usage: { at: 1_700_000_000_000, cost: 1.5 } } });
   link.reading({
     is: "names",
-    value: { names: [{ kind: 14, target: filled(1, 32), name: "general" }] },
+    value: { names: [{ row: "channel-name", target: filled(1, 32), name: "general" }] },
   });
   link.reading({
     is: "arrangement",
-    value: { sections: [], panels: null, current: true, behind: false, notApplied: false },
+    value: { sections: [], panels: null, current: true, behind: false },
   });
   link.reading({
     is: "profile-write",
-    value: { current: true, behind: false, base: true, notApplied: false },
+    value: { current: true, behind: false, base: true },
   });
   const { reading } = store.snapshot();
   assert.equal(reading.usages.size, 1);
@@ -593,9 +484,9 @@ test("two stores fed the same events hold the same", async () => {
   const last = profileOf("mini");
   const done = new Promise<void>((resolve) => b.onValue((e) => e === last && resolve()));
   link.devices(devices({ rows: [row(ALICE, "app"), row(BOT, "bot")] }));
-  link.reading(delivered(prompt(0), view(BOT, 1, { kind: 3, re: [ALICE, 0], content: {} })));
+  link.reading(delivered(prompt(0), view(BOT, 1, { row: "started", re: [ALICE, 0], content: {} })));
   link.reading(
-    delivered(view(BOT, 2, { kind: 8, content: STATE }), view(ALICE, 3, { channel: 4 })),
+    delivered(view(BOT, 2, { row: "channel", content: STATE }), view(ALICE, 3, { channel: 4 })),
   );
   link.reading(delivered(erased(4)));
   await taken(link, a, last);
@@ -607,22 +498,22 @@ test("two stores fed the same events hold the same", async () => {
 // The replay is written as plan 2.7 (a) to (d) says the link's log should be (decision 3, not yet answered): what R reads is the same either way.
 test("a late window that hears the replay holds what a window that heard everything holds", async () => {
   const list = devices({ rows: [row(ALICE, "app"), row(BOT, "bot")] });
-  const name = (target: number, kind: number, text: string) => ({
-    kind,
+  const name = (target: number, text: string) => ({
+    row: "channel-name",
     target: filled(target, 32),
     name: text,
   });
   const root: [number, number] = [ALICE, 0];
-  const start = view(BOT, 1, { kind: 3, re: root, content: {} });
-  const state = view(BOT, 2, { kind: 8, content: STATE });
+  const start = view(BOT, 1, { row: "started", re: root, thread: root, content: {} });
+  const state = view(BOT, 2, { row: "channel", content: STATE });
   const old = view(ALICE, 3);
   const live = fakeLink();
   const heard = startReading(live.host, { messages: true, pages: live.host });
   live.devices(list);
   live.reading({ is: "reset" });
   live.reading(delivered(prompt(0), start, state, old, view(ALICE, 4, { channel: 4 })));
-  live.reading({ is: "names", value: { names: [name(1, 14, "general")] } });
-  live.reading({ is: "names", value: { names: [name(4, 14, "gone")] } });
+  live.reading({ is: "names", value: { names: [name(1, "general")] } });
+  live.reading({ is: "names", value: { names: [name(4, "gone")] } });
   live.reading({ is: "loaded" });
   live.reading(delivered(erased(4)));
   live.reading({
@@ -641,7 +532,7 @@ test("a late window that hears the replay holds what a window that heard everyth
   // (b) the names merged per kind and target; (d) no `loaded` after the changed incarnation.
   replay.reading({
     is: "names",
-    value: { names: [name(1, 14, "general"), name(4, 14, "gone")] },
+    value: { names: [name(1, "general"), name(4, "gone")] },
   });
   await taken(replay, late, changed);
 
@@ -659,7 +550,6 @@ test("a window that draws no message holds none, and still what the names, the b
   link.reading(delivered(view(ALICE, 0), prompt(1)));
   assert.equal(store.snapshot().reading.channels.size, 0);
   assert.equal(told(), 1, "the list alone");
-  // A prompt in the batch holds nothing back: no name is made for a message that is not folded.
   link.reading(
     delivered(prompt(2), erased(4), {
       do: "deletion",
@@ -671,7 +561,7 @@ test("a window that draws no message holds none, and still what the names, the b
   assert.deepEqual([...store.snapshot().reading.erased], [hexOf(4, 32)]);
   link.reading({
     is: "names",
-    value: { names: [{ kind: 14, target: filled(1, 32), name: "general" }] },
+    value: { names: [{ row: "channel-name", target: filled(1, 32), name: "general" }] },
   });
   link.reading(profileOf("mini"));
   const { reading } = store.snapshot();
@@ -805,7 +695,7 @@ test("the start ends where the only channel held is the hidden Panels one", () =
   link.reading(delivered(view(ALICE, 0)));
   link.reading({
     is: "arrangement",
-    value: { sections: [], panels: CHANNEL, current: true, behind: false, notApplied: false },
+    value: { sections: [], panels: CHANNEL, current: true, behind: false },
   });
   link.reading({ is: "loaded" });
   assert.equal(store.snapshot().history.startEnded, true);
@@ -828,7 +718,7 @@ test("`states` says the link holds them, until a reset or a changed incarnation"
 });
 
 test("a view that ends the connection stops the reads, and a changed incarnation asks the start set again", () => {
-  for (const word of ["refused", "put-back", "fault"]) {
+  for (const word of ["refused", "put-back", "fault", "update-needed"]) {
     const { link, store, told } = started();
     link.reading(delivered({ do: word }));
     assert.equal(store.snapshot().history.stopped, true, word);
@@ -874,8 +764,7 @@ function recording() {
   };
 }
 
-test("the history is told the views, loaded, page, reset and stop, in the queue's order", async (t) => {
-  const release = holdDigests(t);
+test("the history is told the views, loaded, page, reset and stop, in the queue's order", () => {
   const history = recording();
   const link = fakeLink();
   const store = startReading(link.host, { messages: true, pages: link.host }, history.make);
@@ -884,8 +773,6 @@ test("the history is told the views, loaded, page, reset and stop, in the queue'
   link.reading({ is: "page", value: { done: true } });
   link.reading({ is: "unreached" });
   link.reading({ is: "reset" });
-  assert.deepEqual(history.calls, [], "behind the batch that waits");
-  await release();
   assert.deepEqual(history.calls, [
     "views 1 over 0",
     "loaded true",

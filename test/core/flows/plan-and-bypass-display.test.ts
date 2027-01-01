@@ -46,7 +46,6 @@ async function thread(t: TestContext, setup: Setup = {}) {
     live: true,
     plan: setup.plan ?? true,
     words: WORDS,
-    reports: true,
     ...(setup.names === true && { names: true as const }),
   });
   agent.native = setup.native ?? DEFAULT_MODE;
@@ -164,7 +163,7 @@ test(
   "plan with bypass in a folder whose agent stays in bypass: the start fails and no prompt is sent",
   LIMIT,
   async (t) => {
-    const agent = new ModeAgent({ plan: true, reports: true });
+    const agent = new ModeAgent({ plan: true });
     agent.native = BYPASS_MODE;
     agent.answers.set(PLAN_MODE, BYPASS_MODE);
     agent.answers.set(DEFAULT_MODE, BYPASS_MODE);
@@ -190,7 +189,6 @@ test(
       live: true,
       plan: true,
       words: WORDS,
-      reports: true,
     });
     agent.modeFails.set(PLAN_MODE, new Error("refused"));
     t.after(() => agent.openGates());

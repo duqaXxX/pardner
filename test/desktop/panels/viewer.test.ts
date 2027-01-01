@@ -339,7 +339,7 @@ function talkWithFiles() {
   const talk = new Talk();
   talk.publishProfile();
   const person = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "look" },
     {
@@ -348,9 +348,9 @@ function talkWithFiles() {
     },
   );
   const row = talk.put(
-    1,
+    "text",
     BOT_BYTE,
-    { say: "file", title: "report" },
+    { markdown: "", say: "tell", title: "report" },
     { inThread: true, files: [fileView(0x23, "report.txt"), fileView(0x24, "never.txt")] },
   );
   const line = talk.line("Read: shots/screen.png", { path: "/work/shots/screen.png" });
@@ -418,7 +418,7 @@ test("the same file twice in a message is passed over, never gone round in", () 
   const talk = new Talk();
   const twice = fileView(0x25, "twice.png");
   const person = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "look" },
     {
@@ -548,7 +548,7 @@ test("a tree file waits for its bot, then is read with its size, time and no not
   assert.equal(of().header.line, "/work/a.txt");
   assert.equal(of().header.mono, true);
   await rig.requests(1);
-  assert.equal(rig.sent[0]?.text, "/open /work/a.txt");
+  assert.deepEqual([rig.sent[0]?.do, rig.sent[0]?.path], ["open", "/work/a.txt"]);
   assert.equal(rig.sent[0]?.channel, PANELS);
   await rig.echo(0);
   rig.answers.fetch = [fileBytes("body")];

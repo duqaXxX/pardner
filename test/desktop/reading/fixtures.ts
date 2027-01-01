@@ -8,6 +8,8 @@ import type { DevicesState } from "../../../app/host-interface.ts";
 import { type ReadingState, setBotLabels } from "../../../app/pages/shared/reading/reading.ts";
 import { botLabels } from "../../../app/pages/shared/reading/store.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -28,7 +30,10 @@ export const SENDER = 3;
 export const NAME = 4;
 
 export interface ViewOptions {
-  kind: number;
+  /** The row of the field table the header names, a text by default. */
+  row?: RowName;
+  /** Whether it ends what its `re` names, for a row that may. */
+  closes?: boolean;
   /** The content: an object is written as JSON, a text is taken as it is, `undefined` is a body that did not open. */
   text?: unknown;
   position?: number;
@@ -61,7 +66,7 @@ export function messageView(options: ViewOptions): MessageView {
     name: filled(options.name ?? NAME, 16),
     epoch: filled(9, 32),
     time: options.time ?? 1_700_000_000_000,
-    kind: options.kind,
+    ...head(options.row ?? "text", options.closes),
     blobs: [],
     again: options.again ?? false,
     ...(options.to !== undefined && { to: filled(options.to, 32) }),

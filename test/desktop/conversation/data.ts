@@ -15,17 +15,22 @@ export const BOT_ID = hexOf(BOT, 32);
 export class Talk extends Session {
   /** A prompt to the bot at the top of the channel, which the bot has not taken. */
   prompted(text = "hello", time?: number): Ref {
-    return this.put(2, ALICE, { text }, { to: BOT, ...(time !== undefined && { time }) });
+    return this.put("prompt", ALICE, { text }, { to: BOT, ...(time !== undefined && { time }) });
   }
 
   /** A text between people at the top of the channel. */
   said(markdown: string, from = ALICE, time?: number): Ref {
-    return this.put(1, from, { markdown }, { ...(time !== undefined && { time }) });
+    return this.put("text", from, { markdown }, { ...(time !== undefined && { time }) });
   }
 
   /** A line of the bot under the typed word `word`. */
   under(word: Ref, title: string, fields: Record<string, unknown> = {}): Ref {
-    return this.put(1, BOT, { say: "task", task: task(title, fields) }, { re: word, thread: word });
+    return this.put(
+      "line",
+      BOT,
+      { at: 0, ...task(title, fields) },
+      { re: this.wordTurn, thread: word },
+    );
   }
 
   message([sender, name]: Ref): Message {

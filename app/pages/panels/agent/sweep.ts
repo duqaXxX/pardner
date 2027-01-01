@@ -1,6 +1,5 @@
 import type { HostApi } from "../../../host-interface.ts";
 import { thisDevice } from "../../shared/presence.ts";
-import { isAnswerKind } from "../../shared/reading/channel.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { type Hex, type Ref, refKey } from "../../shared/reading/ids.ts";
 import { type Message, refOf } from "../../shared/reading/message.ts";
@@ -23,22 +22,36 @@ const AT_CLOSE: ReadonlySet<string> = new Set(["agent", "card", "word"]);
 
 /**
  * What an earlier run of this device's left in a Panels channel read in full: each `agent`, `card` and `word` request older than
- * `before` with its answers, and each message of a bot to a request of this device's no longer held, which came after its deletion. The latter is taken
- * whatever it says: a start, a cut or a refusal names no panel.
+ * `before` with what its bot said to it, and each message of a bot that came after a deletion: a start, a not-run or an answer of a
+ * request of this device's no longer held, and an answer whose start is no longer held. They are taken whatever they say: none
+ * names a panel.
  */
 function leftovers(messages: readonly Message[], mac: Hex, before: number): Ref[] {
   const held = new Set(messages.map((message) => message.key));
+  const panelOf = ({ body }: Message) => (body.is === "control" ? (body.panel ?? "") : "");
   const old = new Set(
     messages
-      .filter((m) => AT_CLOSE.has(m.panel ?? "") && m.sender === mac && m.time < before)
+      .filter((m) => AT_CLOSE.has(panelOf(m)) && m.sender === mac && m.time < before)
       .map((m) => m.key),
   );
+  // The request each start names, which is the one its answer is of.
+  const starts = new Map(
+    messages.flatMap((m) => (m.row === "started" && m.re ? [[m.key, m.re] as const] : [])),
+  );
+  /** Whether `asked` is a request that goes: one of `old`, or one of this device's no longer held. */
+  const goes = (asked: Ref) => {
+    const key = refKey(asked);
+    return old.has(key) || (asked.device === mac && !held.has(key));
+  };
   return messages
     .filter((m) => {
       if (old.has(m.key)) return true;
       if (m.re === undefined) return false;
-      const asked = refKey(m.re);
-      return old.has(asked) || (isAnswerKind(m.kind) && m.re.device === mac && !held.has(asked));
+      if (m.row === "started" || m.row === "not-run") return goes(m.re);
+      if (m.row !== "control-answer") return false;
+      // With its start gone, nobody waits for the answer, whichever device asked.
+      const asked = starts.get(refKey(m.re));
+      return asked ? goes(asked) : !held.has(refKey(m.re));
     })
     .map(refOf);
 }

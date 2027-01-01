@@ -5,7 +5,7 @@
  * when the channel on screen changes, when the search closes (U4 cr3), when the results list is shown again and when the reader scrolls, presses or types before the row lands, and what it asked of the list goes with it. No DOM here: the window gives the rows, the history and
  * the reveal.
  */
-import type { WorkState } from "../../../../src/protocol/fields.ts";
+import type { WorkState } from "../../../../src/protocol/words.ts";
 import { MAX_WORDS, type OutboxItem } from "../../../host-interface.ts";
 import { hiddenByState } from "../../conversation/state-filter.ts";
 import type { Reveal, RevealedRow, RevealRequest } from "../../shared/column/reveal.ts";

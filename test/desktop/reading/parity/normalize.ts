@@ -31,7 +31,6 @@ import {
   openLines,
   promptOf,
   queued,
-  reasonOf,
   shownOf,
   showsSummary,
   type Thread,
@@ -45,9 +44,9 @@ type Json = Record<string, unknown>;
 const object = <V, O>(map: ReadonlyMap<string, V>, value: (v: V) => O): Record<string, O> =>
   Object.fromEntries([...map].map(([key, v]) => [key, value(v)]));
 
-/** A message as the oracle writes it: what the page holds beyond the record (`item`, the answer name) left out. */
+/** A message as the oracle writes it: what the page holds beyond the record (`item`, the channel a panel's request names) left out. */
 export function messageJson(m: Message): Json {
-  const { item: _item, answerName: _answerName, panelChannel: _panelChannel, ...rest } = m;
+  const { item: _item, panelChannel: _panelChannel, ...rest } = m;
   return rest;
 }
 
@@ -87,23 +86,16 @@ export function threadJson(thread: Thread): Json {
     ),
     prompts: object(thread.prompts, (s) => s),
     started: object(thread.started, (s) => s),
-    answered: object(thread.answered, refKey),
+    // A turn's `from` is the reading's own: where what it writes can stand.
+    turns: object(thread.turns, ({ from: _, ...turn }) => turn),
     requests: object(thread.requests, (s) => s),
     settlement: thread.settlement,
     replied: object(thread.replied, (r) => r),
-    reasons: object(thread.reasons, (r) => r),
-    reasonOf: Object.fromEntries(
-      [...thread.reasons].flatMap(([key, r]) => {
-        const text = reasonOf(thread, refOfThreadKey(key), r.reply.device);
-        return text === undefined ? [] : [[key, text]];
-      }),
-    ),
     answers: object(answersOf(thread), (json) => json),
     lastReply: thread.lastReply,
     sessionTitle: thread.sessionTitle,
     session: thread.session,
     settings: thread.settings,
-    sentWords: object(thread.sentWords, (w) => w),
     costUsage: thread.costUsage,
     hint: thread.hint,
     images: object(thread.images, (files) => files),
@@ -124,7 +116,11 @@ export function threadJson(thread: Thread): Json {
         return note === undefined ? [] : [[key, note]];
       }),
     ),
-    showsSummary: { "2": showsSummary(thread, 2), "1": showsSummary(thread, 1) },
+    // Under an opening message that is a prompt, and under one that is not.
+    showsSummary: {
+      prompt: showsSummary(thread, { row: "prompt" } as Message),
+      text: showsSummary(thread, { row: "text" } as Message),
+    },
   };
 }
 
@@ -139,7 +135,7 @@ const hexes = (values: Iterable<string>): string[] => [...values].sort();
 
 function openJson(request: OpenRequest): Json {
   return {
-    prompt: request.prompt.key,
+    control: request.control.key,
     answer: request.answer,
     replies: request.replies.map(refKey),
   };
@@ -156,13 +152,10 @@ export function channelJson(channel: Channel): Json {
     threadOf: object(channel.threadOf, (key) => key),
     replies: object(channel.replies, (r) => r),
     controls: object(channel.controls, (c) => c),
-    bindControls: object(channel.bindControls, (bot) => bot),
-    bindConfirmed: hexes(channel.bindConfirmed),
-    defaultsControls: object(channel.defaultsControls, (bot) => bot),
-    defaultsAnswered: hexes(channel.defaultsAnswered),
+    turns: object(channel.turns, (key) => key),
+    answers: object(channel.answers, (m) => m.key),
     opens: object(channel.opens, openJson),
     panels: object(channel.panels, openJson),
-    panelPrompts: hexes(channel.panelPrompts),
     bound: object(channel.bound, (b) => b),
     defaults: object(channel.defaults, (d) => d),
     github: object(channel.github, (g) => g),

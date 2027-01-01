@@ -2,6 +2,7 @@
 // render at each call of `drawHooks`, and the entry's functions as a page calls them. Each hook's `parts`, `most`, `read` and `pick` are
 // written inline, as a page writes them, so that they are new at each render. Loaded as a table's window, which may fit, close and
 // read the settings.
+import { head } from "../../../../src/protocol/items.ts";
 import "./problems.ts";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -151,7 +152,7 @@ globalThis.deliverTo = (channel) => {
     name: new Uint8Array(16).fill(position),
     epoch: new Uint8Array(32).fill(9),
     time: 1_700_000_000_000,
-    kind: 1,
+    ...head("text"),
     blobs: [],
     again: false,
     text: JSON.stringify({ markdown: "hello" }),

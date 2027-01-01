@@ -6,266 +6,266 @@
   {
    "name": "a channel name of lowercase letters",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"docs\"}",
    "output": "docs"
   },
   {
    "name": "a channel name with digits, a hyphen and an underscore",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"web-2_dev\"}",
    "output": "web-2_dev"
   },
   {
    "name": "a channel name of one character",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"x\"}",
    "output": "x"
   },
   {
    "name": "a channel name of 80 characters",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
    "output": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   },
   {
    "name": "a channel name of 81 characters",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
    "fails": "bad-input"
   },
   {
    "name": "an empty channel name",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"\"}",
    "fails": "bad-input"
   },
   {
    "name": "a channel name with an uppercase letter",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"Docs\"}",
    "fails": "bad-input"
   },
   {
    "name": "a channel name with a space",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"my docs\"}",
    "fails": "bad-input"
   },
   {
    "name": "a channel name with an accented letter",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"café\"}",
    "fails": "bad-input"
   },
   {
    "name": "a channel name with a full-width letter",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"ｄocs\"}",
    "fails": "bad-input"
   },
   {
    "name": "a channel name with a dot",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"a.b\"}",
    "fails": "bad-input"
   },
   {
    "name": "a channel name with @",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"a@b\"}",
    "fails": "bad-input"
   },
   {
    "name": "a channel name with a newline at the end",
    "op": "name-read",
-   "kind": 14,
+   "row": "channel-name",
    "text": "{\"name\":\"docs\\n\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"MacBook Air\"}",
    "output": "MacBook Air"
   },
   {
    "name": "a device name of 64 code points",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
    "output": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   },
   {
    "name": "a device name of 65 code points",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}",
    "fails": "bad-input"
   },
   {
    "name": "an empty device name",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with @",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"a@b\"}",
    "output": "a@b"
   },
   {
    "name": "a device name with a space at the end",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Mac \"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a newline",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Mac\\nair\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a tab",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Da\\tvide\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with U+0000",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Da\\u0000vide\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a C1 control",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Davide\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a line separator",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Da vide\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a zero width space",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Da​vide\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a byte order mark",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"﻿Mac\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a lone surrogate",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Da\\ud800vide\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a right-to-left mark",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Mac‏\"}",
    "fails": "bad-input"
   },
   {
    "name": "a device name with a variation selector",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Mac️\"}",
    "fails": "bad-input"
   },
   {
    "name": "content that is not JSON",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "Mac one",
    "fails": "bad-input"
   },
   {
    "name": "content that is a JSON array",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "[\"Mac one\"]",
    "fails": "bad-input"
   },
   {
    "name": "content that is JSON null",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "null",
    "fails": "bad-input"
   },
   {
    "name": "content with no name",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{}",
    "fails": "bad-input"
   },
   {
    "name": "a name that is not a string",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":7}",
    "fails": "bad-input"
   },
   {
    "name": "a field that is not known is ignored: it does not read as a name without one",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"title\":\"x\"}",
    "fails": "bad-input"
   },
   {
    "name": "a field that is not known beside a name",
    "op": "name-read",
-   "kind": 16,
+   "row": "device",
    "text": "{\"name\":\"Mac one\",\"later\":1}",
    "output": "Mac one"
   },
   {
-   "name": "a name-only content is no kind 15",
+   "name": "a name-only content is no person's name",
    "op": "name-read",
-   "kind": 15,
+   "row": "person",
    "text": "{\"name\":\"Alice\"}",
    "fails": "bad-input"
   },
   {
-   "name": "a kind 15 has no name content to encode",
+   "name": "a person's name has no name content to encode",
    "op": "name-encode",
-   "kind": 15,
+   "row": "person",
    "text": "Alice Rowe",
    "fails": "throws",
    "error": "RangeError"
@@ -273,35 +273,35 @@
   {
    "name": "a text is no name",
    "op": "name-read",
-   "kind": 1,
+   "row": "text",
    "text": "{\"name\":\"docs\"}",
    "fails": "bad-input"
   },
   {
    "name": "a profile is no name",
    "op": "name-read",
-   "kind": 13,
+   "row": "profile",
    "text": "{\"name\":\"docs\"}",
    "fails": "bad-input"
   },
   {
    "name": "encoding a channel name",
    "op": "name-encode",
-   "kind": 14,
+   "row": "channel-name",
    "text": "docs",
    "output": "{\"name\":\"docs\"}"
   },
   {
    "name": "encoding a device name with @",
    "op": "name-encode",
-   "kind": 16,
+   "row": "device",
    "text": "a@b",
    "output": "{\"name\":\"a@b\"}"
   },
   {
    "name": "encoding an uppercase channel name",
    "op": "name-encode",
-   "kind": 14,
+   "row": "channel-name",
    "text": "Docs",
    "fails": "throws",
    "error": "RangeError"
@@ -309,7 +309,7 @@
   {
    "name": "encoding an empty device name",
    "op": "name-encode",
-   "kind": 16,
+   "row": "device",
    "text": "",
    "fails": "throws",
    "error": "RangeError"
@@ -317,7 +317,7 @@
   {
    "name": "encoding a name for a kind that is no name",
    "op": "name-encode",
-   "kind": 1,
+   "row": "text",
    "text": "docs",
    "fails": "throws",
    "error": "RangeError"
@@ -328,14 +328,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "docs"
   },
   {
@@ -344,14 +344,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "14:1212121212121212121212121212121212121212121212121212121212121212",
+   "text": "channel-name:1212121212121212121212121212121212121212121212121212121212121212",
    "output": "none"
   },
   {
@@ -360,7 +360,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -368,14 +368,14 @@
     },
     {
      "position": 7,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"web\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "web"
   },
   {
@@ -384,7 +384,7 @@
    "values": [
     {
      "position": 7,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
      "name": "02020202020202020202020202020202",
@@ -392,14 +392,14 @@
     },
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "web"
   },
   {
@@ -408,7 +408,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -416,14 +416,14 @@
     },
     {
      "position": 5,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1212121212121212121212121212121212121212121212121212121212121212",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"web\"}"
     }
    ],
-   "text": "14:1212121212121212121212121212121212121212121212121212121212121212",
+   "text": "channel-name:1212121212121212121212121212121212121212121212121212121212121212",
    "output": "web"
   },
   {
@@ -432,7 +432,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -440,7 +440,7 @@
     },
     {
      "position": 5,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
@@ -448,14 +448,14 @@
     },
     {
      "position": 9,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "03030303030303030303030303030303",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "docs"
   },
   {
@@ -464,7 +464,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -472,7 +472,7 @@
     },
     {
      "position": 5,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
@@ -480,14 +480,14 @@
     },
     {
      "position": 9,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "web"
   },
   {
@@ -496,14 +496,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101"
     },
     {
      "position": 5,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
@@ -511,14 +511,14 @@
     },
     {
      "position": 9,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "web"
   },
   {
@@ -527,7 +527,7 @@
    "values": [
     {
      "position": 9,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -535,14 +535,14 @@
     },
     {
      "position": 5,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"web\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "docs"
   },
   {
@@ -551,13 +551,13 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "none"
   },
   {
@@ -566,7 +566,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -574,14 +574,14 @@
     },
     {
      "position": 7,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"Not Valid\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "docs"
   },
   {
@@ -590,7 +590,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -598,7 +598,7 @@
     },
     {
      "position": 7,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
@@ -606,7 +606,7 @@
      "files": 1
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "docs"
   },
   {
@@ -615,7 +615,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -624,14 +624,14 @@
     },
     {
      "position": 9,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "none"
   },
   {
@@ -640,14 +640,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 15,
+     "row": "person",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"base\":null,\"name\":\"Alice\",\"icon\":null}"
     }
    ],
-   "text": "15:2121212121212121212121212121212121212121212121212121212121212121",
+   "text": "person:2121212121212121212121212121212121212121212121212121212121212121",
    "output": "Alice"
   },
   {
@@ -656,7 +656,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 15,
+     "row": "person",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -664,14 +664,14 @@
     },
     {
      "position": 8,
-     "kind": 15,
+     "row": "person",
      "channel": "2222222222222222222222222222222222222222222222222222222222222222",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"base\":null,\"name\":\"From a spare\",\"icon\":null}"
     }
    ],
-   "text": "15:2121212121212121212121212121212121212121212121212121212121212121",
+   "text": "person:2121212121212121212121212121212121212121212121212121212121212121",
    "output": "Alice"
   },
   {
@@ -680,14 +680,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 15,
+     "row": "person",
      "channel": "2222222222222222222222222222222222222222222222222222222222222222",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"base\":null,\"name\":\"From a spare\",\"icon\":null}"
     }
    ],
-   "text": "15:2121212121212121212121212121212121212121212121212121212121212121",
+   "text": "person:2121212121212121212121212121212121212121212121212121212121212121",
    "output": "none"
   },
   {
@@ -696,7 +696,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 16,
+     "row": "device",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -704,14 +704,14 @@
     },
     {
      "position": 4,
-     "kind": 16,
+     "row": "device",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"Mac two\"}"
     }
    ],
-   "text": "16:2121212121212121212121212121212121212121212121212121212121212121:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "text": "device:2121212121212121212121212121212121212121212121212121212121212121:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
    "output": "Mac one"
   },
   {
@@ -720,7 +720,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 16,
+     "row": "device",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -728,14 +728,14 @@
     },
     {
      "position": 4,
-     "kind": 16,
+     "row": "device",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"Mac two\"}"
     }
    ],
-   "text": "16:2121212121212121212121212121212121212121212121212121212121212121:b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+   "text": "device:2121212121212121212121212121212121212121212121212121212121212121:b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
    "output": "Mac two"
   },
   {
@@ -744,14 +744,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 16,
+     "row": "device",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"Mac one\"}"
     }
    ],
-   "text": "16:2121212121212121212121212121212121212121212121212121212121212121:b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+   "text": "device:2121212121212121212121212121212121212121212121212121212121212121:b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
    "output": "none"
   },
   {
@@ -760,14 +760,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 16,
+     "row": "device",
      "channel": "2222222222222222222222222222222222222222222222222222222222222222",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"Spare Mac\"}"
     }
    ],
-   "text": "16:2121212121212121212121212121212121212121212121212121212121212121:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "text": "device:2121212121212121212121212121212121212121212121212121212121212121:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
    "output": "none"
   },
   {
@@ -776,14 +776,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 15,
+     "row": "person",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"base\":null,\"name\":\"Alice\",\"icon\":null}"
     }
    ],
-   "text": "14:2121212121212121212121212121212121212121212121212121212121212121",
+   "text": "channel-name:2121212121212121212121212121212121212121212121212121212121212121",
    "output": "none"
   },
   {
@@ -792,14 +792,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "2121212121212121212121212121212121212121212121212121212121212121",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "15:2121212121212121212121212121212121212121212121212121212121212121",
+   "text": "person:2121212121212121212121212121212121212121212121212121212121212121",
    "output": "none"
   },
   {
@@ -808,7 +808,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
@@ -816,14 +816,14 @@
     },
     {
      "position": 9,
-     "kind": 11,
+     "row": "change",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"web\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "docs"
   },
   {
@@ -832,21 +832,21 @@
    "values": [
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101"
     },
     {
      "position": 3,
-     "kind": 14,
+     "row": "channel-name",
      "channel": "1111111111111111111111111111111111111111111111111111111111111111",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"docs\"}"
     }
    ],
-   "text": "14:1111111111111111111111111111111111111111111111111111111111111111",
+   "text": "channel-name:1111111111111111111111111111111111111111111111111111111111111111",
    "output": "docs"
   }
  ]

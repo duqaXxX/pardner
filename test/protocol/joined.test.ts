@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { tableVectors } from "../../src/protocol/vectors.ts";
 import { tempDirSync } from "../support/temp.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -76,7 +77,6 @@ for (const name of [
   "deletion",
   "deletion-space",
   "person",
-  "field",
   "push",
   "reply-host",
   "post-quantum",
@@ -93,6 +93,12 @@ for (const name of [
     );
   });
 }
+
+test("the table's vectors, made by the modules, pass on the joined script", () => {
+  const file = JSON.parse(JSON.stringify(tableVectors()));
+  assert.ok(file.cases.length > 0);
+  assert.deepEqual([...runner.runVectors(createNodePlatform(), file)], []);
+});
 
 test("a case whose expected bytes are wrong is reported by name", () => {
   const changed = structuredClone(platformVectors);

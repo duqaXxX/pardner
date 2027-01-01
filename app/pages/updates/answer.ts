@@ -3,7 +3,7 @@
  * `src/chat/seam.ts`, `docs/setup/updating.md`, "The Updates panel"). A field the app uses that does not read refuses the whole answer (but `declaration`, which reads as `unknown`), a sentence
  * longer than the host contract takes is cut, and a relay that does not read is left out of the list.
  */
-import { readableBuild, readableVersion } from "../../../src/protocol/profile.ts";
+import { readableBuild, readableVersion } from "../../../src/protocol/profile-rules.ts";
 import { type Hex, isRecord, readHex } from "../shared/reading/ids.ts";
 
 const MOST_RELAYS = 64;
@@ -143,7 +143,6 @@ function relaysOf(value: unknown): UpdatesState["relays"] {
   return value
     .flatMap((entry) => {
       if (!isRecord(entry)) return [];
-      // An older bot's `stale` is not read: a relay is updated by hand, and the app does not say whether it restarted.
       const [at, name] = [version(entry.version), sentence(entry.name, 256)];
       return at === undefined || !name ? [] : [{ name, version: at }];
     })

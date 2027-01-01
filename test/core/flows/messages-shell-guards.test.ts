@@ -205,3 +205,19 @@ test("a message that says beside is still asked about a terminal that holds the 
   await sending;
   assert.ok((await world.prompts()).includes("and this"));
 });
+
+test("the questions about a `!command` name its message, whose turn they are of", async (t) => {
+  const agent = new PlainAgent({ terminal: true, shell: {} });
+  const world = await MessagesWorld.make(t, { agent });
+  const ref = await world.opened();
+  const id = world.state.thread(ref.channel, ref.thread)?.sessionId;
+  assert.ok(id);
+  agent.holders.set(id, [{ id: "77", own: false, busy: false }]);
+  const sending = world.says("!ls", ref.thread);
+  const terminal = await world.asked("terminal", ref);
+  await world.chat.as(OWNER).answers(terminal.requestId, { type: "terminal", go: true });
+  const shell = await world.asked("shell", ref);
+  await world.chat.as(OWNER).answers(shell.requestId, { type: "shell", run: false });
+  const sent = await sending;
+  assert.deepEqual([terminal.prompt, shell.prompt], [sent.id, sent.id]);
+});

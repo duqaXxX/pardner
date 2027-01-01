@@ -9,6 +9,7 @@ import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions, type Deletions } from "../shared/deletion/deletions.ts";
 import type { History } from "../shared/reading/history.ts";
 import { isListed } from "../shared/reading/store.ts";
+import { NotDeleted, useNotDeleted } from "../shared/rows/not-deleted.ts";
 import { StartCover, useOnce } from "../shell/cover.tsx";
 import { ChannelScreen } from "./channel.tsx";
 import { FormScreenOf, SettingsScreen } from "./forms.tsx";
@@ -97,11 +98,16 @@ export function App({ phone }: { phone: Phone }) {
   const uncovered = useOnce(paired && read);
   const persons = useSyncExternalStore(phone.persons.subscribe, phone.persons.get);
   const unremoved = useSyncExternalStore(phone.unremoved.subscribe, phone.unremoved.get);
+  const undelivered = useSyncExternalStore(
+    phone.link.subscribe,
+    () => phone.link.get().channels?.undelivered,
+  );
+  const refusedDeletions = useNotDeleted(undelivered, "iPhone");
   // Held here, so that the alert of one that fails stands outside the screens, whichever is on top when it comes.
   const actions = usePersonActions(phone.host);
   // The pairing screens' phone form takes `Scan QR code` on the first screen and the device's own name.
   return (
-    <>
+    <NotDeleted.Provider value={refusedDeletions}>
       {!paired && launched ? (
         <PairingScreens
           host={phone.host}
@@ -122,6 +128,6 @@ export function App({ phone }: { phone: Phone }) {
         failure={unremoved === undefined ? undefined : notRemoved(unremoved)}
         onClose={() => phone.unremoved.put(undefined)}
       />
-    </>
+    </NotDeleted.Provider>
   );
 }

@@ -61,7 +61,7 @@ export const NOW_COMMAND = "The message is now a command: send it from the compo
 
 /** The window as `state` and the world make it now. */
 export function startView(target: StartTarget, world: SetupWorld, state: StartState): StartView {
-  const { channel, bot } = target;
+  const { bot } = target;
   const { reading, devices } = world;
   const { device, profile, markName, name } = windowBot(world, bot);
 
@@ -72,7 +72,7 @@ export function startView(target: StartTarget, world: SetupWorld, state: StartSt
       ? `${name} has not reported this channel's defaults yet: the message is sent with them.`
       : undefined;
   const choice = state.draft ?? state.initial ?? INITIAL_CHOICE;
-  const ready = canBind(devices, world, channel);
+  const ready = canBind(devices);
   const sending = state.progress === "sending";
 
   return {

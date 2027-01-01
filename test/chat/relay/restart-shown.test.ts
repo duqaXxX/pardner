@@ -11,7 +11,8 @@ import { shownText } from "../../../app/pages/shared/reading/naming.ts";
 import { emptyReading, setOwn, takeViews } from "../../../app/pages/shared/reading/reading.ts";
 import type { AnswerGroup } from "../../../app/pages/shared/reading/thread.ts";
 import { toHex } from "../../../src/chat/relay/hex.ts";
-import { answerNamesOf } from "../../desktop/reading/parity/reading-fold.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, incarnation, provider, rig } from "./relay-rig.ts";
 
@@ -32,13 +33,13 @@ async function shown(r: Rig) {
     };
   });
   const own = setOwn(emptyReading(), new Set([toHex(r.alice.first.id)]), new Set([toHex(r.botId)]));
-  const channel = takeViews(own, views, answerNamesOf(views)).channels.get(toHex(r.channel));
+  const channel = takeViews(own, views).channels.get(toHex(r.channel));
   assert.ok(channel, "the channel is read");
   return channel;
 }
 
 test(
-  "a reply a restart cut is closed under its own name, and is no longer being written",
+  "a reply a restart cut is closed under its own start, and is no longer being written",
   DARWIN,
   async () => {
     const r = await rig();
@@ -76,24 +77,16 @@ test(
     try {
       second.connection.start();
       await second.rested();
-      const kinds = async (kind: number) =>
-        (await r.held()).messages.filter((m) => m.kind === kind);
-      await second.until(async () => (await kinds(6)).length === 1);
-      assert.deepEqual(
-        (await answers()).map((a) => a.done),
-        [true],
-        "nothing more is written once cut",
-      );
-      const taken = provider(r, second).resume(ref, [id], [toHex(r.alice.first.id)]);
-      assert.ok("handled" in taken, JSON.stringify(taken));
-      taken.handled(true);
-      await second.until(async () => (await kinds(5)).length === 1);
-      const [part] = await kinds(4);
-      const [answer] = await kinds(5);
-      assert.equal(toHex(answer?.name as Uint8Array), toHex(part?.re?.name as Uint8Array));
+      const items = async (row: RowName) =>
+        (await r.held()).messages.filter((m) => rowOf(m) === row);
+      await second.until(async () => (await items("closing")).length === 1);
+      // The close stands under the start its texts are under.
+      const [piece] = await items("piece");
+      const [closing] = await items("closing");
+      assert.equal(toHex(closing?.re?.name as Uint8Array), toHex(piece?.re?.name as Uint8Array));
       const [closed, ...more] = await answers();
       assert.deepEqual(more, []);
-      assert.equal(closed?.done, true);
+      assert.equal(closed?.done, true, "nothing more is written once cut");
       assert.equal(closed?.markdown, "pardner restarted: the work goes on below.");
     } finally {
       await second.stop();
@@ -127,7 +120,7 @@ for (const { how, under } of [
           .channel(toHex(r.channel))
           .notice("Restarting pardner now.", under ? asked : undefined);
         assert.ok(line !== null, "the chat says which message it posted");
-        await first.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+        await first.until(async () => (await r.held()).messages.some((m) => rowOf(m) === "text"));
       } finally {
         await first.stop();
       }
@@ -153,7 +146,9 @@ for (const { how, under } of [
         await provider(r, second)
           .channel(toHex(r.channel))
           .rewrite(line, "pardner restarted at 14:50.");
-        await second.until(async () => (await r.held()).messages.some((m) => m.kind === 11));
+        await second.until(async () =>
+          (await r.held()).messages.some((m) => rowOf(m) === "change"),
+        );
         assert.deepEqual(await place(), placed("pardner restarted at 14:50."));
       } finally {
         await second.stop();

@@ -17,7 +17,9 @@ import {
   foldWords,
   type ThreadRow,
 } from "../../../app/pages/shared/rows/thread-rows.ts";
+import { isFieldSlot } from "../../../src/protocol/fields.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { CHANNEL, filled, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 2;
@@ -51,8 +53,10 @@ export interface PutOptions {
   inThread?: boolean;
   /** The header names this thread instead. */
   thread?: Ref;
-  /** The message's name byte, where it is not its position: a whole answer takes the name its parts name. */
+  /** The message's name byte, where it is not its position. */
   name?: number;
+  /** Whether it ends what its `re` names, for a row that may. */
+  closes?: boolean;
   /** The link's tag of a field message. */
   field?: MessageView["field"];
 }
@@ -76,17 +80,31 @@ export class Session {
   position = 1;
   readonly views: MessageView[] = [];
   readonly prompt: Ref;
+  /** The start of the turn that answers `prompt`. */
+  readonly turn: Ref;
+  /** The start of the turn that answered the last word. */
+  wordTurn?: Ref;
+  readonly #turns = new Map<string, Ref>();
+  /** The starts of the turns a message or an end closed. */
+  readonly #closed = new Set<string>();
 
   constructor() {
-    this.prompt = this.put(2, ALICE, { text: "go" }, { to: BOT });
-    this.put(3, BOT, {}, { re: this.prompt });
+    this.prompt = this.put("prompt", ALICE, { text: "go" }, { to: BOT });
+    this.turn = this.put("started", BOT, {}, { re: this.prompt });
   }
 
   /** One message; `body` undefined is a content this device cannot open. */
-  put(kind: number, sender: number, body: object | undefined, options: PutOptions = {}): Ref {
+  put(row: RowName, sender: number, body: object | undefined, options: PutOptions = {}): Ref {
     const at = this.position++;
+    // As the link tags a field message of a thread: its slot, and its sender's kind of device.
+    const threaded = options.inThread || options.thread !== undefined;
+    const field =
+      options.field ??
+      (threaded && isFieldSlot(row)
+        ? { slot: row, senderKind: sender === ALICE ? ("app" as const) : ("bot" as const) }
+        : undefined);
     const view = messageView({
-      kind,
+      row,
       text: body,
       sender,
       name: options.name ?? at,
@@ -97,11 +115,20 @@ export class Session {
       ...(options.inThread && { thread: this.prompt }),
       ...(options.thread && { thread: options.thread }),
       ...(options.files && { files: options.files }),
-      ...(options.field && { field: options.field }),
+      ...(field && { field }),
+      ...(options.closes !== undefined && { closes: options.closes }),
     });
     this.views.push(view);
     this.state = takeViews(this.state, [view]);
-    return [sender, options.name ?? at];
+    const ref: Ref = [sender, options.name ?? at];
+    if (row === "started" && options.re) this.#turns.set(keyOf(options.re), ref);
+    if ((row === "closing" || row === "ended") && options.re) this.#closed.add(keyOf(options.re));
+    return ref;
+  }
+
+  /** The start of the turn that answers `prompt`, which the bot's items of it name by `re`; put now where there is none. */
+  turnOf(prompt: Ref): Ref {
+    return this.#turns.get(keyOf(prompt)) ?? this.put("started", BOT, {}, { re: prompt });
   }
 
   /** A call's line, with the fold words unless `fold` is null. */
@@ -117,46 +144,65 @@ export class Session {
   /** A line with no fold words unless `fields` has them. */
   line(title: string, fields: Record<string, unknown> = {}): Ref {
     return this.put(
-      1,
+      "line",
       BOT,
-      { say: "task", task: task(title, fields) },
-      { re: this.prompt, inThread: true },
+      { at: 0, ...task(title, fields) },
+      { re: this.turn, inThread: true },
     );
   }
 
-  /** The edit that gives the line `ref` its newest fields. */
+  /** The change that gives the line `ref` its newest fields, the last one when the line has ended. */
   edit(ref: Ref, title: string, fields: Record<string, unknown> = {}): void {
-    this.put(11, BOT, { task: task(title, fields) }, { re: ref, inThread: true });
+    const change = task(title, fields);
+    const closes = change.status !== "pending" && change.status !== "in_progress";
+    this.put("line-change", BOT, change, { re: ref, inThread: true, closes });
   }
 
   typed(text: string, from = ALICE, time?: number): Ref {
-    return this.put(2, from, { text }, { to: BOT, inThread: true, ...(time && { time }) });
+    return this.put("prompt", from, { text }, { to: BOT, inThread: true, ...(time && { time }) });
+  }
+
+  /** The thread's title as the bot writes it. */
+  title(title: string): void {
+    this.put("title", BOT, { title }, { inThread: true });
   }
 
   /** A text of the bot with a `say`. */
   say(say: string, markdown: string): void {
-    this.put(1, BOT, { say, markdown }, { inThread: true });
+    this.put("text", BOT, { say, markdown }, { re: this.turn, inThread: true });
   }
 
   /** A text of the bot with no `say`: what its ordinary words are. */
   text(markdown: string): void {
-    this.put(1, BOT, { markdown }, { inThread: true });
+    this.put("text", BOT, { markdown }, { re: this.turn, inThread: true });
   }
 
-  /** A whole answer to the opening prompt. */
+  /**
+   * The closing message of the turn that answers the opening prompt. Once that turn is closed, of a turn no prompt opened: the
+   * first end of a turn counts, so a later reply is another turn.
+   */
   answer(markdown = "Done."): void {
-    this.put(5, BOT, { markdown }, { re: this.prompt, inThread: true });
+    const re = this.#closed.has(keyOf(this.turn))
+      ? this.put("started", BOT, {}, { inThread: true })
+      : this.turn;
+    this.put("closing", BOT, { texts: [markdown] }, { re, inThread: true });
   }
 
-  /** A part of an answer named `[BOT, name]`: an idle turn's answer, one per `name`. */
-  part(name: number, markdown = "Hello."): void {
-    this.put(4, BOT, { markdown }, { re: [BOT, name], inThread: true });
+  /**
+   * A piece of a turn no prompt opened, named `[BOT, name]`: each is the text after the ones before it, unless `at` says which
+   * text it goes on, as the pieces of a text that streams do.
+   */
+  part(name: number, markdown = "Hello.", at?: number): void {
+    const before = this.views.filter(
+      (view) => view.topic === 1 && view.re?.name[0] === name,
+    ).length;
+    this.put("piece", BOT, { at: at ?? before, markdown }, { re: [BOT, name], inThread: true });
   }
 
   /** The channel's state as the bot writes it (kind 8), naming `step` as the file the thread writes. */
   channelState(step?: { path: string; at: number }, aside = false): void {
     const [sender, name] = this.prompt;
-    this.put(8, BOT, {
+    this.put("channel", BOT, {
       folder: "/work",
       state: "usable",
       defaults: { model: "opus", effort: "high", mode: "normal" },
@@ -167,22 +213,32 @@ export class Session {
 
   /** A scheduled run's line, as the bot writes it. */
   run(at = 1_763_999_940_000): void {
-    this.put(1, BOT, { say: "run", at, markdown: "Running scheduled task" }, { inThread: true });
+    this.put(
+      "line",
+      BOT,
+      { at: 0, title: "Running scheduled task", status: "complete", scheduledAt: at },
+      { re: this.turn, inThread: true },
+    );
   }
 
   turnEnd(duration = "4s"): void {
-    this.say("turn-end", duration);
+    this.put("work-done", BOT, { duration }, { re: this.turn, inThread: true });
   }
 
   /** A message of the thread this device cannot open: it names its thread by `re` alone. */
-  unreadable(from = ALICE, re: Ref = this.prompt, kind = 1): void {
-    this.put(kind, from, undefined, { re });
+  unreadable(from = ALICE, re: Ref = this.prompt, row: RowName = "text"): void {
+    this.put(row, from, undefined, { re });
   }
 
-  /** The image a call's result held: a text of the bot naming the line, with the file. */
+  /** The image a call's result held: the line naming the call's, with the file. */
   image(line: Ref): void {
     const file = { blob: filled(7, 32), size: 10, type: "image/png", name: "image-1.png" };
-    this.put(1, BOT, { say: "image", line: hexOf(line[1], 16) }, { inThread: true, files: [file] });
+    this.put(
+      "line",
+      BOT,
+      { at: 0, title: "", status: "complete", of: hexOf(line[1], 16) },
+      { re: this.turn, inThread: true, files: [file] },
+    );
   }
 
   publishProfile(): void {
@@ -207,8 +263,9 @@ export class Session {
 
   /** A prompt at the top of the channel that the bot answers as a word: no session. */
   word(text = "/help"): Ref {
-    const word = this.put(2, ALICE, { text }, { to: BOT });
-    this.put(5, BOT, { markdown: "", session: false }, { re: word, thread: word });
+    const word = this.put("prompt", ALICE, { text }, { to: BOT });
+    this.wordTurn = this.put("started", BOT, {}, { re: word, thread: word });
+    this.put("closing", BOT, { texts: [""], session: false }, { re: this.wordTurn, thread: word });
     return word;
   }
 

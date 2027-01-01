@@ -5,8 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Code } from "../../src/protocol/codes.ts";
 import { idKey } from "../../src/protocol/device-log.ts";
-import { Code, UnknownItem } from "../../src/relay/sequence.ts";
+import { UnknownItem } from "../../src/relay/sequence.ts";
 import { makeProof } from "../protocol/proof.ts";
 import { platform } from "./support.ts";
 import type { Keyed } from "./world.ts";

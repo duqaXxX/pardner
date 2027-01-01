@@ -26,7 +26,6 @@ export function ChannelHeader({
   reading,
   host,
   ready,
-  faulted,
   onDelete,
   offered,
   shown,
@@ -40,7 +39,6 @@ export function ChannelHeader({
   host: Pick<HostApi, "popMenu" | "openWindow">;
   /** The device list is read. */
   ready: boolean;
-  faulted: boolean;
   /** `Delete Channel…`: the owner asks before anything is deleted. */
   onDelete(channel: Hex): void;
   offered: Offered;
@@ -62,7 +60,7 @@ export function ChannelHeader({
       ? { text: "", title: "", lead: "", values: [] }
       : (JSON.parse(facts) as ChannelFacts);
   const actions = async () => {
-    const choice = await host.popMenu({ items: headerMenu({ ready, faulted }) });
+    const choice = await host.popMenu({ items: headerMenu({ ready }) });
     if (choice === "delete") onDelete(channel);
     if (choice === "settings")
       void host.openWindow({ content: { kind: "form", form: { is: "settings", channel } } });

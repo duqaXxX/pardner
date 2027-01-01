@@ -186,14 +186,14 @@
     {
       "name": "a name message with no registration",
       "op": "push-encode",
-      "kind": 16,
+      "row": "device",
       "text": "Phone",
       "output": "{\"name\":\"Phone\"}"
     },
     {
       "name": "a name message with its registration",
       "op": "push-encode",
-      "kind": 16,
+      "row": "device",
       "text": "Phone",
       "inputs": {
         "token": "abababababababababababababababababababababababababababababababab",
@@ -206,7 +206,7 @@
     {
       "name": "a registration on a channel's name",
       "op": "push-encode",
-      "kind": 14,
+      "row": "channel-name",
       "text": "docs",
       "inputs": {
         "token": "abababababababababababababababababababababababababababababababab",
@@ -220,7 +220,7 @@
     {
       "name": "a registration on a person's name",
       "op": "push-encode",
-      "kind": 15,
+      "row": "person",
       "text": "Alice",
       "inputs": {
         "token": "abababababababababababababababababababababababababababababababab",
@@ -234,7 +234,7 @@
     {
       "name": "a registration with no token",
       "op": "push-encode",
-      "kind": 16,
+      "row": "device",
       "text": "Phone",
       "inputs": {
         "token": "",
@@ -248,7 +248,7 @@
     {
       "name": "a registration with a token of 257 bytes",
       "op": "push-encode",
-      "kind": 16,
+      "row": "device",
       "text": "Phone",
       "inputs": {
         "token": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
@@ -262,7 +262,7 @@
     {
       "name": "a registration with another environment",
       "op": "push-encode",
-      "kind": 16,
+      "row": "device",
       "text": "Phone",
       "inputs": {
         "token": "abababababababababababababababababababababababababababababababab",
@@ -276,7 +276,7 @@
     {
       "name": "a registration with no name a device may have",
       "op": "push-encode",
-      "kind": 16,
+      "row": "device",
       "text": "",
       "inputs": {
         "token": "abababababababababababababababababababababababababababababababab",
@@ -293,7 +293,7 @@
       "values": [
         {
           "position": 2,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "02020202020202020202020202020202",
@@ -301,7 +301,7 @@
         },
         {
           "position": 1,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
@@ -317,7 +317,7 @@
       "values": [
         {
           "position": 1,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
@@ -325,7 +325,7 @@
         },
         {
           "position": 2,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "02020202020202020202020202020202",
@@ -341,7 +341,7 @@
       "values": [
         {
           "position": 1,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
           "name": "01010101010101010101010101010101",
@@ -357,7 +357,7 @@
       "values": [
         {
           "position": 1,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
@@ -365,7 +365,7 @@
         },
         {
           "position": 2,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
           "name": "02020202020202020202020202020202",
@@ -381,7 +381,7 @@
       "values": [
         {
           "position": 1,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
@@ -389,7 +389,7 @@
         },
         {
           "position": 2,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "02020202020202020202020202020202"
@@ -404,7 +404,7 @@
       "values": [
         {
           "position": 1,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
@@ -412,7 +412,7 @@
         },
         {
           "position": 2,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "02020202020202020202020202020202",
@@ -428,7 +428,7 @@
       "values": [
         {
           "position": 1,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
@@ -436,7 +436,7 @@
         },
         {
           "position": 2,
-          "kind": 16,
+          "row": "device",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "02020202020202020202020202020202",
@@ -453,7 +453,7 @@
       "values": [
         {
           "position": 1,
-          "kind": 16,
+          "row": "device",
           "channel": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",
@@ -469,7 +469,7 @@
       "values": [
         {
           "position": 1,
-          "kind": 14,
+          "row": "channel-name",
           "channel": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
           "sender": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
           "name": "01010101010101010101010101010101",

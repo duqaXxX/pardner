@@ -4,10 +4,12 @@
  * order, so that a thread read again gives the same rows.
  */
 import { entries } from "../reading/derived.ts";
+import { type Ref, refKey } from "../reading/ids.ts";
 import { foldSentence, type LineFold, type LineKind, type Message } from "../reading/message.ts";
 import { worked } from "../reading/naming.ts";
 import {
   type AnswerGroup,
+  interrupted,
   isRunLine,
   isTurnEnd,
   sentAnyway,
@@ -243,6 +245,8 @@ export function buildRows(
     for (let index = 0; index < drawn; index++)
       add(`${rowId(line)}.${index}`, { is: "body", line, index, ...(step && { step }) });
   };
+  // The places the segments drawn so far stand at.
+  const placed = new Set<number>();
   // The finished steps in a row: one fold, put where they end, and its lines under it while it is open.
   let run: WorkLine[] = [];
   const flush = (): void => {
@@ -277,8 +281,7 @@ export function buildRows(
     const { item } = entry;
     if (item.item === "message") {
       if (isTurnEnd(thread, item)) {
-        const duration =
-          item.sessionText?.is === "turn-end" ? item.sessionText.duration : undefined;
+        const duration = item.body.is === "work-done" ? item.body.duration : undefined;
         if (lengthLine) {
           if (duration !== undefined) add(`w${item.position}`, { is: "worked", duration });
         } else {
@@ -288,7 +291,7 @@ export function buildRows(
         endTurn();
         continue;
       }
-      // A scheduled run opens a turn, as a work's end closes one: a stopped turn writes no turn-end message.
+      // A scheduled run opens a turn, as a work's end closes one: a stopped turn writes no work's end.
       const isRun = isRunLine(thread, item);
       if (isRun) endTurn();
       const headless = isRun || isSystem(item) || item.body.is === "request";
@@ -296,7 +299,10 @@ export function buildRows(
       add(`m${item.position}`, { is: "message", message: item }, item.time, head);
     } else if (item.item === "answer") {
       const head = { author: item.ref.device, time: item.time };
-      add(`a${item.position}`, { is: "segment", answer: item }, item.time, head);
+      // Texts no piece came for share the closing message's place: the ones after the first are told apart by which text they are.
+      const id = placed.has(item.position) ? `a${item.position}.${item.at}` : `a${item.position}`;
+      placed.add(item.position);
+      add(id, { is: "segment", answer: item }, item.time, head);
     } else {
       add(rowId(item), { is: "line", line: item }, item.time, headOf(item));
       addBody(item);
@@ -304,6 +310,49 @@ export function buildRows(
   }
   flush();
   return rows;
+}
+
+// MARK: a refused deletion
+
+/**
+ * `Not deleted.` once for each target of a refused deletion (messages design 10), by the id of the row that draws it: the first of
+ * `rows` for it. A turn that no prompt opened is deleted by its start, which its segments, lines and requests all name.
+ */
+export function notDeletedRows(
+  thread: Thread,
+  rows: readonly ThreadRow[],
+  refused: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  if (refused.size === 0) return found;
+  const turnOf = (re: Ref | undefined): string | undefined =>
+    re && thread.turns.has(refKey(re)) ? refKey(re) : undefined;
+  const drawnBy = (content: RowContent): readonly (string | undefined)[] => {
+    switch (content.is) {
+      case "message":
+        return [content.message.key, turnOf(content.message.re)];
+      case "unreadable":
+        return [content.first.key];
+      case "segment":
+        return [refKey(content.answer.ref)];
+      case "line":
+      case "body":
+        return [content.line.turn];
+      case "fold":
+        return content.fold.lines.map((line) => line.turn);
+      case "worked":
+        return [];
+    }
+  };
+  const said = new Set<string>();
+  for (const row of rows)
+    for (const target of drawnBy(row.content)) {
+      const words = target === undefined || said.has(target) ? undefined : refused.get(target);
+      if (words === undefined) continue;
+      said.add(target as string);
+      found.set(row.id, words);
+    }
+  return found;
 }
 
 // MARK: under a typed word
@@ -331,7 +380,11 @@ export function answered(
   const beside = timed?.content.is === "message" || timed?.content.is === "unreadable";
   // A cut after a sign of a word is an interruption; a not-read, the only way to settle as never run, is a prompt the bot never ran.
   const status = thread.prompts.get(prompt);
-  const state = status === "cut" ? "Interrupted" : status === "not-read" ? "Not run" : undefined;
+  const state = interrupted(thread, prompt)
+    ? "Interrupted"
+    : status === "not-read"
+      ? "Not run"
+      : undefined;
   const reason = whyStopped(thread, prompt);
   return {
     rows,

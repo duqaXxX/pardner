@@ -32,7 +32,14 @@ export interface RequestsHost {
   readonly activeRenderer: () => TurnRenderer | undefined;
   readonly planning: () => boolean;
   readonly bypassAfterPlan: () => boolean;
-  readonly planAnswer: (decision: Decision) => Decision;
+  /** The plan switch's count, read as a plan's card is answered. */
+  readonly chosenPlan: () => number;
+  /** The mode an approved plan goes on in; null refuses a request the agent gave up. */
+  readonly planAnswer: (
+    decision: Decision,
+    chosenPlan: number,
+    signal: AbortSignal,
+  ) => Promise<Decision | null>;
   readonly react: (state: SessionStatus) => void;
   readonly reactWaitingOrWorking: () => void;
   readonly idleTimerCheck: () => void;
@@ -306,13 +313,22 @@ export class OwnerRequests {
         await this.deleteRequest(messageId); // decided while it was posted
       }
       const answered = await pending.decision;
-      decision = this.isPlanRequest(request) ? this.host.planAnswer(answered) : answered;
+      // (sync) With the answer: the card is no longer open to a word, and the plan switch as it
+      // stands is what the answer was given to.
+      this.plansAsked.delete(approvalId);
+      const chosenPlan = this.host.chosenPlan();
       if (callId !== null && pending.refused) marked?.deny(callId);
       // The line runs from the owner's word, before the agent has it and runs the call.
-      if (callId !== null && "allow" in decision && decision.allow) {
+      if (callId !== null && "allow" in answered && answered.allow) {
         await marked?.release(callId).catch((error: unknown) => {
           logger.error(`could not mark a call running in ${this.place.where}: ${errorName(error)}`);
         });
+      }
+      decision = answered;
+      // Last: nothing is waited for between the plan's mode and the handler's return.
+      if (this.isPlanRequest(request)) {
+        const planned = await this.host.planAnswer(answered, chosenPlan, signal);
+        decision = planned ?? toAnswer(DENY, null);
       }
     } finally {
       if (callId !== null) this.callsAsked.delete(callId);

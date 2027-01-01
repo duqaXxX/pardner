@@ -94,7 +94,7 @@ test("a key left out is refused when the field is required and takes the same an
         const here =
           path.length === 0 ? good : at(good, path.slice(0, -1))[path[path.length - 1] as never];
         if (typeof here !== "object" || here === null || Array.isArray(here)) continue;
-        const records = ["answers", "notes", "marks"];
+        const records = ["answers", "marks"];
         if (here instanceof Uint8Array || path.some((key) => records.includes(key as string)))
           continue; // records: any key
         for (const key of Object.keys(here)) {
@@ -619,7 +619,7 @@ test("a bot's card: an edit is the form window's and its settling the main windo
   }
   const send = (fields: object) =>
     REQUESTS["channels:send"].arg.is({
-      message: { is: "prompt", channel: ID, bot: ID, text: "/card", files: [], ...fields },
+      message: { is: "control", channel: ID, bot: ID, panel: "card", files: [], ...fields },
     });
   assert.equal(send({ card: {} }), true);
   assert.equal(send({ card: { name: null }, seed: {} }), true);
@@ -632,8 +632,8 @@ test("a bot's card: an edit is the form window's and its settling the main windo
   ])
     assert.equal(send(bad), false, JSON.stringify(bad));
   // A card request is no request of the issue window's or of an agent's view's.
-  const message = { is: "prompt", channel: ID, bot: ID, text: "/issue-templates", files: [] };
-  const asked = { ...message, panel: "issue-templates", open: true, card: {} };
+  const message = { is: "control", channel: ID, bot: ID, files: [] };
+  const asked = { ...message, panel: "issue-templates", card: {} };
   assert.equal(senderMayCall("issue", OWN, "channels:send", { message: asked }), false);
 });
 
@@ -668,7 +668,7 @@ test("a window opened with a channel and a bot is bound to them", () => {
   }
 });
 
-test("an issue window sends only a prompt to its own channel and bot", () => {
+test("an issue window sends only its request to its own channel and bot", () => {
   for (const kind of BOUND) {
     const prompt = (channel: string, bot: string) => ({
       message: { ...FORM[kind], channel, bot },
@@ -686,9 +686,10 @@ test("an issue window sends only a prompt to its own channel and bot", () => {
     });
     assert.equal(senderMayCall(kind, OWN, "channels:send", about(ID)), false, kind);
     assert.equal(senderMayCall(kind, OWN, "channels:send", about(OTHER)), false, kind);
-    // Nothing but a prompt: a text, and a bot's request answered (a shell run, a permission).
+    // Nothing but its request: a text, a prompt, and a bot's request answered (a shell run, a permission).
     for (const message of [
       { is: "text", channel: ID, text: "t", files: [] },
+      { is: "prompt", channel: ID, bot: ID, text: "/issue", files: [] },
       { is: "reply", channel: ID, request: REF, answer: { type: "shell", run: true } },
       { is: "reply", channel: ID, request: REF, answer: { type: "permission", allow: true } },
     ])
@@ -764,12 +765,12 @@ test("the recovery key is not in any event: the window that shows it asks for it
 
 test("an answer to a question takes no own __proto__ key and no key past the limit", () => {
   const send = REQUESTS["channels:send"].arg;
-  const reply = (notes: unknown) => ({
+  const reply = (answers: unknown) => ({
     message: {
       is: "reply",
       channel: ID,
       request: REF,
-      answer: { type: "question", notes },
+      answer: { type: "question", answers },
     },
   });
   assert.equal(send.is(reply({ q: "n" })), true);
@@ -783,39 +784,42 @@ test("the sheet phase holds no key: the type refuses one", () => {
   assert.equal(sheet.is, "sheet");
 });
 
-// A daemon word in a prompt runs with no confirmation (`/bypass on` makes every tool run without
-// asking, and at a channel's top it is the channel's stored default): the bound page sends the one
-// form of text its window sends, and nothing else.
-test("an issue window sends only the text its page needs, with no thread", () => {
+// A `set` runs with no confirmation (bypass makes every tool run without asking, and at a channel's top it is the channel's
+// stored default): the bound page sends the one request its window sends, and nothing else.
+test("an issue window sends only the request its page needs, with no thread", () => {
   const send = (over: Record<string, unknown>) => {
     const arg = { message: { ...FORM.issue, ...over } };
     assert.equal(REQUESTS["channels:send"].arg.is(arg), true, `shape: ${JSON.stringify(over)}`);
     return senderMayCall("issue", OWN, "channels:send", arg);
   };
   assert.equal(send({}), true);
-  const words = ["/bypass on", "/bind", "/rewind", "!ls", "/plan", "/open a", "hello", ""];
-  for (const thread of [undefined, REF])
-    for (const text of words)
-      for (const panel of [undefined, PANEL.issue])
-        assert.equal(send({ text, thread, panel }), false, `${text} ${!!thread}`);
-  for (const text of [" /bypass on", "\n/bypass on", "\t!ls", "/bypass on\n", "/issue\n/bypass on"])
-    assert.equal(send({ text }), false, JSON.stringify(text));
-  assert.equal(send({ control: true }), false, "control");
-  assert.equal(send({ open: false }), false, "open false");
-  assert.equal(send({ open: undefined }), false, "open absent");
-  assert.equal(send({ files: [FILE] }), false, "files");
-  assert.equal(send({ images: [{ name: "a" }] }), false, "images");
-  assert.equal(send({ panel: "files" }), false, "another panel");
-  // The shape refuses an unknown `is`; the sender rule holds without it all the same.
-  const unknown = { message: { ...FORM.issue, is: "unknown" } };
-  assert.equal(senderMayCall("issue", OWN, "channels:send", unknown), false, "unknown is");
-  // The issue window asks for the issue, or for its templates, with the panel of the same name and no thread.
-  assert.equal(send({ text: "/issue-templates", panel: "issue-templates" }), true);
-  assert.equal(send({ text: "/issue-templates", panel: "issue" }), false);
-  assert.equal(send({ text: "/issue", panel: "issue-templates" }), false);
-  assert.equal(send({ text: "/issue extra" }), false);
-  assert.equal(send({ thread: REF }), false);
-  assert.equal(send({ panel: undefined }), false);
+  for (const over of [
+    { do: "set", bypass: true },
+    { do: "stop" },
+    { do: "open", path: "a" },
+    { path: "a" },
+    { folder: "/srv" },
+    { folder: null },
+    { model: "opus" },
+    { effort: "high" },
+    { plan: true },
+    { bypass: true },
+    { text: "/issue" },
+    { thread: REF },
+    { files: [FILE] },
+    { panel: "files" },
+    { panel: undefined },
+  ])
+    assert.equal(send(over), false, JSON.stringify(over));
+  for (const message of [
+    { is: "prompt", channel: ID, bot: ID, text: "/bypass on", files: [] },
+    // The shape refuses an unknown `is`; the sender rule holds without it all the same.
+    { ...FORM.issue, is: "unknown" },
+  ])
+    assert.equal(senderMayCall("issue", OWN, "channels:send", { message }), false, message.is);
+  // The issue window asks for the issue, or for its templates, each by its own panel.
+  assert.equal(send({ panel: "issue-templates" }), true);
+  assert.equal(send({ panel: "issue-templates", title: "t" }), false);
 });
 
 // The issue window sends to the Panels channel (its `content.channel`) and names the channel the
@@ -1021,6 +1025,37 @@ test("a panel's fields are channels:send's alone, each of its shape: composer:se
     );
 });
 
+test("a control's fields have their shapes: one past a limit is refused, and the limit itself is not", () => {
+  const send = REQUESTS["channels:send"].arg;
+  const control = (over: object) => ({ message: { ...FORM.issue, ...over } });
+  for (const over of [
+    { do: "set", folder: null },
+    { folder: "/".repeat(4096) },
+    { model: "😀".repeat(128) },
+    { effort: "e".repeat(32) },
+    { plan: false, bypass: true },
+    { do: "open", path: "a" },
+    { do: "stop", panel: undefined },
+  ])
+    assert.equal(send.is(control(over)), true, JSON.stringify(over).slice(0, 60));
+  for (const over of [
+    { do: "restart" },
+    { folder: "" },
+    { folder: "/".repeat(4097) },
+    { model: "m".repeat(129) },
+    { model: "" },
+    { effort: "e".repeat(33) },
+    { plan: "on" },
+    { path: "" },
+    { panel: "open" },
+    { panel: "" },
+    { control: true },
+    { open: true },
+    { files: undefined },
+  ])
+    assert.equal(send.is(control(over)), false, JSON.stringify(over).slice(0, 60));
+});
+
 test("the main and thread windows send a panel's fields, an issue window those of a new issue, and no other kind any of them", () => {
   const ofAnIssue = ["title", "body", "by", "template", "answers"];
   for (const [field, value] of Object.entries(PANEL_FIELDS)) {
@@ -1033,12 +1068,7 @@ test("the main and thread windows send a panel's fields, an issue window those o
       `issue ${field}`,
     );
     const templates = {
-      message: {
-        ...FORM.issue,
-        text: "/issue-templates",
-        panel: "issue-templates",
-        [field]: value,
-      },
+      message: { ...FORM.issue, panel: "issue-templates", [field]: value },
     };
     assert.equal(senderMayCall("issue", OWN, "channels:send", templates), false, field);
     for (const kind of ["form", "composer", "menu-panel"] as const) {

@@ -7,10 +7,12 @@ import { cardHeading } from "../../../app/pages/requests/cards/card.ts";
 import { SEND_FAILED } from "../../../app/pages/requests/cards/not-sent.ts";
 import {
   type CardState,
+  cardState,
   noteListed,
   press,
   sendEnded,
 } from "../../../app/pages/requests/cards/state.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { BOT, bash, item, permission, session } from "./rig.ts";
 
@@ -79,83 +81,41 @@ test("an outbox listing before the call answered leaves the card sending", () =>
   assert.equal(card.state.is, "sending");
 });
 
-test("testAReplyReadBackBeforeTheOutboxListedItStillLetsAReasonShow", () => {
-  const card = session(permission);
-  card.press("primary", queued(4));
-  const reply = card.reply();
-  assert.equal(words(card.state), "Allowed", "read back, no verdict yet");
-  card.verdict(reply, "The bot could not take\u{202E} this answer.");
-  assert.deepEqual(notes(card.state), ["The bot could not take[U+202E] this answer."]);
-});
-
-test("testTheBotsReasonIsDrawnAndTheControlsComeBack", () => {
+test("a decision read back says the answer, before the outcome and after it", () => {
   const card = session(permission);
   card.press("primary", queued(4));
   card.outbox([item(4)]);
-  const reply = card.reply();
-  assert.equal(card.state.is, "ended", "the status wins over the outbox");
-  card.verdict(reply, "The bot could not take this answer.");
-  assert.deepEqual(
-    notes(card.state),
-    ["The bot could not take this answer."],
-    "a reply read back and still listed is not on its way",
-  );
+  card.reply();
+  assert.equal(words(card.state), "Allowed", "read back, no outcome yet");
+  card.outcome();
   card.outbox([]);
-  assert.deepEqual(notes(card.state), ["The bot could not take this answer."]);
-  assert.ok(card.press("primary", queued(6)), "the owner can answer again");
-  assert.equal(card.state.is, "sending", "the old reason is not shown meanwhile");
-  assert.equal(card.sent.length, 2);
+  assert.equal(words(card.state), "Allowed");
 });
 
-test("a bot's reason shows only on the device that replied", () => {
-  const card = session(permission);
-  card.verdict(card.reply(), "No.");
-  const here = card.devices;
-  assert.ok(here);
-  card.devices = {
-    ...here,
-    rows: here.rows.map((r) => (r.kind === "app" ? { ...r, id: "0f".repeat(32) } : r)),
-  };
-  assert.deepEqual(notes(card.state), []);
-});
-
-test("testAnEmptyVerdictAnswersTheCardAndTheStatusWinsOverAReason", () => {
-  const card = session(permission);
-  card.press();
-  const reply = card.reply();
-  card.verdict(reply, "No.");
-  card.deliver(11, BOT, { withdrawn: true }, 6, { re: [BOT, 3] });
-  assert.equal(words(card.state), "Withdrawn", "a status other than open wins over a reason");
-  card.verdict(reply, "", 7);
-  assert.equal(card.state.is, "ended");
+/** A question's answer as a card sends it. */
+const given = (answers: Record<string, string | string[]> | null) => ({
+  type: "question",
+  answers,
+  notes: {},
 });
 
 const ANSWERED: [unknown, unknown, string][] = [
   [permission, { type: "permission", allow: true }, "Allowed"],
   [permission, { type: "permission", allow: false }, "Denied"],
-  [permission, { type: "permission", allow: "yes" }, "Answered"],
-  [question(), { type: "question", answers: { "Which?": "b", "Why?": "x" } }, "Answered: b; x"],
+  [question(), given({ "Which?": "b", "Why?": "x" }), "Answered: b; x"],
   [
     question(),
-    { type: "question", answers: { "Which?": "own", "Why?": ["x", "y\u{202E}"] } },
+    given({ "Which?": "own", "Why?": ["x", "y\u{202E}"] }),
     "Answered: own; x, y[U+202E]",
   ],
-  [question(), { type: "question", answers: null }, "Skipped"],
-  [question(), { type: "question", answers: {} }, "Answered"],
-  // An array is no answers by question text, even to a question whose text is an index.
-  [
-    { type: "question", questions: [{ text: "0", options: [] }] },
-    { type: "question", answers: ["x"] },
-    "Answered",
-  ],
-  [{ type: "shell", command: "ls", folder: "docs" }, { run: true }, "Ran"],
-  [{ type: "shell", command: "ls", folder: "docs" }, { run: false }, "Not run"],
-  [{ type: "hold", link: "l" }, { send: true }, "Sent anyway"],
-  [{ type: "hold", link: "l" }, { send: false }, "Not sent"],
-  [{ type: "terminal", state: "open" }, { go: true }, "Sent here"],
-  [{ type: "terminal", state: "busy" }, { go: false }, "Not sent"],
-  // A setup, which an older bot asks: this device cannot read it.
-  [{ type: "setup" }, { type: "setup" }, "Answered"],
+  [question(), given(null), "Skipped"],
+  [question(), given({}), "Answered"],
+  [{ type: "shell", command: "ls", folder: "docs" }, { type: "shell", run: true }, "Ran"],
+  [{ type: "shell", command: "ls", folder: "docs" }, { type: "shell", run: false }, "Not run"],
+  [{ type: "hold", link: "l" }, { type: "hold", send: true }, "Sent anyway"],
+  [{ type: "hold", link: "l" }, { type: "hold", send: false }, "Not sent"],
+  [{ type: "terminal", state: "open" }, { type: "terminal", go: true }, "Sent here"],
+  [{ type: "terminal", state: "busy" }, { type: "terminal", go: false }, "Not sent"],
 ];
 
 function question() {
@@ -171,10 +131,22 @@ function question() {
 test("testAnAnsweredCardSaysWhatWasAnswered", () => {
   for (const [request, answer, said] of ANSWERED) {
     const card = session(request);
-    const reply = card.reply(answer);
+    card.reply(answer);
     assert.equal(words(card.state), said, "the reply on its way says it already");
-    card.verdict(reply, "");
+    card.outcome();
     assert.equal(words(card.state), said);
+  }
+});
+
+test("a decision that does not read leaves the request to be answered again", () => {
+  for (const answer of [
+    { type: "permission", allow: "yes" },
+    { type: "question", answers: ["x"] },
+    { type: "a later word" },
+  ]) {
+    const card = session(permission);
+    card.reply(answer);
+    assert.deepEqual(notes(card.state), [], JSON.stringify(answer));
   }
 });
 
@@ -184,7 +156,8 @@ test("testAnEndedPermissionHasItsVerdictAndTheCommandItAsked", () => {
       ...bash({ command: "mkdir deny-test\u{200B}" }),
       toolName: "B\u{200B}",
     });
-    card.verdict(card.reply({ type: "permission", allow }), "");
+    card.reply({ type: "permission", allow });
+    card.outcome();
     const state = card.state;
     assert.ok(state.is === "ended");
     assert.deepEqual(state.permission, {
@@ -196,26 +169,30 @@ test("testAnEndedPermissionHasItsVerdictAndTheCommandItAsked", () => {
     assert.equal(cardHeading(card.request, false), "Allow this command?");
   }
   const lines = session(bash({ command: "cd build\nrm -rf *" }));
-  lines.verdict(lines.reply({ type: "permission", allow: true }), "");
+  lines.reply({ type: "permission", allow: true });
+  lines.outcome();
   assert.equal(
     lines.state.is === "ended" && lines.state.permission?.subject,
     "cd build \u21b5 rm -rf *",
     "its one line shows where each line of the command starts",
   );
   const neither = session({ type: "permission", toolName: "T", input: {} });
-  neither.verdict(neither.reply(), "");
+  neither.reply();
+  neither.outcome();
   assert.deepEqual(neither.state.is === "ended" && neither.state.permission, {
     allowed: true,
     tool: "T",
   });
   const terminal = session({ type: "terminal", state: "open", command: "claude --resume 7" });
-  terminal.verdict(terminal.reply({ go: true }), "");
+  terminal.reply({ type: "terminal", go: true });
+  terminal.outcome();
   assert.equal(terminal.state.is === "ended" && terminal.state.permission, undefined);
 });
 
 test("an ended command is written as it was on the card that was answered", () => {
   const card = session(bash({ command: "ls x\u{202F}#\ry" }));
-  card.verdict(card.reply(), "");
+  card.reply();
+  card.outcome();
   assert.equal(
     card.state.is === "ended" && card.state.permission?.subject,
     "ls x[U+202F]#[U+000D]y",
@@ -224,7 +201,8 @@ test("an ended command is written as it was on the card that was answered", () =
 
 test("an ended permission shows where each line of its file's name starts", () => {
   const card = session({ ...permission, input: { file_path: "a\n/etc/x" } });
-  card.verdict(card.reply(), "");
+  card.reply();
+  card.outcome();
   assert.equal(card.state.is === "ended" && card.state.permission?.subject, "a \u21b5 /etc/x");
 });
 
@@ -233,7 +211,8 @@ test("an ended permission writes its file from the channel's bound folder", () =
     ...permission,
     input: { file_path: "/srv/example/project/src/a.md" },
   });
-  card.verdict(card.reply(), "");
+  card.reply();
+  card.outcome();
   const subject = () => card.state.is === "ended" && card.state.permission?.subject;
   assert.equal(subject(), "/srv/example/project/src/a.md");
   // The bot's state of the channel, in the shape of `message.test.ts`: the folder it is bound to.
@@ -243,36 +222,20 @@ test("an ended permission writes its file from the channel's bound folder", () =
     defaults: { model: "opus", effort: "high", mode: "plan" },
     working: [],
   };
-  card.deliver(8, BOT, state, 8);
+  card.deliver("channel", BOT, state, 8);
   assert.equal(subject(), "src/a.md", "the folder can change under a card");
-});
-
-test("testARefusedReplyIsNotTheAnswer", () => {
-  const card = session(permission);
-  card.verdict(card.reply(), "No.");
-  card.deliver(11, BOT, { answered: true }, 6, { re: [BOT, 3] });
-  assert.equal(words(card.state), "Answered", "the bot took no reply of the owner's");
-});
-
-test("testARefusedReplyIsNotTheAnswerWhateverCameFirst", () => {
-  const card = session(permission);
-  const reply = card.reply();
-  card.deliver(11, BOT, { answered: true }, 5, { re: [BOT, 3] });
-  assert.equal(words(card.state), "Answered");
-  card.verdict(reply, "No.", 6);
-  assert.equal(words(card.state), "Answered");
 });
 
 test("a withdrawn request says so, whatever reply was on its way", () => {
   const card = session(permission);
   card.reply();
-  card.deliver(11, BOT, { withdrawn: true }, 5, { re: [BOT, 3] });
+  card.outcome({ withdrawn: true });
   assert.deepEqual(card.state, { is: "ended", words: "Withdrawn" });
 });
 
 test("a rewritten request says the bot's words, as prose", () => {
   const card = session(permission);
-  card.deliver(11, BOT, { markdown: "Set\u{202E}: x" }, 6, { re: [BOT, 3] });
+  card.outcome({ markdown: "Set\u{202E}: x" }, 6);
   assert.equal(words(card.state), "Set[U+202E]: x");
 });
 
@@ -293,10 +256,20 @@ test("testNotSentAndNotDeliveredShowAndTheControlsComeBack", () => {
   assert.ok(card.press("primary", queued(6)));
   assert.equal(card.state.is, "sending");
   // The earlier attempt's item stays in `undelivered`: it is set aside, whatever comes of this one.
-  card.reply(undefined, 6);
-  const reply: [number, number] = [1, 6];
-  card.verdict(reply, "No.", 7);
-  assert.deepEqual(notes(card.state), ["No."]);
+  card.outbox([], [item(4, "refused")]);
+  assert.equal(card.state.is, "sending");
+});
+
+test("a refused reply says the relay's reason, naming the device it is on", () => {
+  const card = session(permission);
+  card.outbox([], [{ ...item(4, "refused"), code: 8 }]);
+  assert.deepEqual(notes(card.state), ["Not delivered.", "It is too large."]);
+  card.outbox([], [{ ...item(4, "refused"), code: 5 }]);
+  assert.deepEqual(notes(card.state), ["Not delivered.", "This Mac is no longer in the channel."]);
+  assert.deepEqual(notes(cardState({ ...card.world, device: "iPhone" })), [
+    "Not delivered.",
+    "This iPhone is no longer in the channel.",
+  ]);
 });
 
 test("a retry sets aside the items of attempts the entry never knew", () => {
@@ -333,7 +306,7 @@ test("testAReplyInTheOutboxAfterARestartShowsSending", () => {
 test("only a reply to this request holds its card", () => {
   const card = session(permission);
   const elsewhere = { ...item(4), re: { device: hexOf(BOT, 32), name: hexOf(9, 16) } };
-  const prompt = { ...item(5), kind: 2 };
+  const prompt = { ...item(5), ...head("prompt") };
   card.outbox([elsewhere, prompt], [{ ...elsewhere, state: "refused" }]);
   assert.deepEqual(notes(card.state), []);
 });

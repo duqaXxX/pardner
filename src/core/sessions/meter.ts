@@ -370,10 +370,12 @@ export class SessionMeter {
    * kept (measured 2026-09-30): read it once, as the turn-end message does. Left unknown when the agent
    * names none or one the list does not hold.
    */
-  async learnModel(client: AgentSession, signal: AbortSignal): Promise<void> {
+  async learnModel(client: AgentSession, signal?: AbortSignal): Promise<void> {
     if (this.chosenModel !== null) return;
     try {
       const usage = await cancellable(client.contextUsage(), signal);
+      // Named meanwhile (a `model_changed`, a word), or an answer of a process since dropped.
+      if (this.chosenModel !== null || this.host.client() !== client) return;
       this.chosenModel = this.modelOf(usage.model);
       this.modelLearned = this.chosenModel !== null;
     } catch (error) {

@@ -8,7 +8,6 @@ import { test } from "node:test";
 import type { Entry } from "../../../app/composer-rules.ts";
 import { REQUESTS } from "../../../app/host-interface.ts";
 import {
-  acknowledgement,
   heldNames,
   noteSeen,
   pendingRows,
@@ -17,6 +16,7 @@ import {
   statusWords,
 } from "../../../app/pages/composer/model/rows.ts";
 import { emptyReading, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 import { ALICE, CHANNEL_ID, CHANNEL_PLACE, id, item, MINE, MINI, threadPlace } from "./rig.ts";
 
@@ -281,9 +281,9 @@ test("join 1: an outbox item is hidden while a call with the same content is in 
   ]);
 });
 
-test("join 1 compares what is sent: the kind and the bot as well as the words", () => {
+test("join 1 compares what is sent: the row and the bot as well as the words", () => {
   const calling = entry(1, "calling", "hello");
-  const toBot = item(0xe1, "waiting", prompt("hello"), { kind: 2, to: id(MINI) });
+  const toBot = item(0xe1, "waiting", prompt("hello"), { ...head("prompt"), to: id(MINI) });
   assert.equal(
     pendingRows(world({ entries: [calling], outbox: [toBot] })).length,
     2,
@@ -395,9 +395,9 @@ test("an entry refused by its outbox item is dismissed by the entry and by the i
   assert.deepEqual(rows[0]?.dismiss, { entry: "e1", acknowledge: E1 });
 });
 
-test("a refused kind 10 item is never acknowledged here: it is a card's Not delivered.", () => {
-  const reply = item(0xb3, "refused", '{"answer":{"allow":true,"type":"permission"}}', {
-    kind: 10,
+test("a refused decision is no row here: it is a card's Not delivered.", () => {
+  const reply = item(0xb3, "refused", '{"allow":true}', {
+    ...head("decision"),
     to: id(MINI),
     re: { device: id(MINI), name: name(1) },
     thread: { device: id(ALICE), name: name(1) },
@@ -406,70 +406,41 @@ test("a refused kind 10 item is never acknowledged here: it is a card's Not deli
     const rows = pendingRows(world({ place, undelivered: [reply], outbox: [reply] }));
     assert.deepEqual(rows, [], "no row, so no Dismiss to offer");
   }
-  assert.equal(acknowledgement(CHANNEL_ID, { kind: 10, name: name(0xb3) }), undefined);
-  assert.deepEqual(acknowledgement(CHANNEL_ID, { kind: 1, name: E1 }), {
-    channel: CHANNEL_ID,
-    names: [E1],
-  });
-  assert.deepEqual(acknowledgement(CHANNEL_ID, { kind: 2, name: E1 }), {
-    channel: CHANNEL_ID,
-    names: [E1],
-  });
-  assert.ok(
-    REQUESTS["channels:acknowledge"].arg.is(acknowledgement(CHANNEL_ID, { kind: 1, name: E1 })),
-  );
 });
 
-test("an entry that carries a kind 10 is not offered for acknowledgement either", () => {
-  assert.equal(acknowledgement(CHANNEL_ID, { kind: 10, name: E1 }), undefined);
-  assert.equal(acknowledgement(CHANNEL_ID, { kind: 5, name: E1 }), undefined);
-  assert.equal(acknowledgement(CHANNEL_ID, { kind: 1 }), undefined, "no name known yet");
-});
-
-test("the click on a call's path is never a row in any state", () => {
-  const click = JSON.stringify({ open: true, text: "/open /work/notes.md" });
+test("a panel's request is never a row in any state: a click on a path, a panel", () => {
   const place = threadPlace(MINE);
   const thread = { device: id(ALICE), name: name(1) };
-  for (const state of ["waiting", "sent", "refused"] as const) {
-    const clicked = item(0xc1, state, click, { kind: 2, thread });
-    assert.deepEqual(
-      pendingRows(
-        world({ place, outbox: [clicked], undelivered: state === "refused" ? [clicked] : [] }),
-      ),
-      [],
-      state,
-    );
-  }
-  const plain = item(0xc2, "waiting", prompt("hello"), { kind: 2, thread });
-  assert.equal(
-    pendingRows(world({ place, outbox: [plain] })).length,
-    1,
-    "an ordinary prompt is a row",
-  );
-  const off = item(0xc3, "waiting", JSON.stringify({ open: false, text: "hello" }), {
-    kind: 2,
-    thread,
-  });
-  assert.equal(
-    pendingRows(world({ place, outbox: [plain, off] })).length,
-    2,
-    "only a true flag hides it",
-  );
+  const requests = [
+    JSON.stringify({ do: "open", path: "/work/notes.md" }),
+    JSON.stringify({ panel: "word", text: "/status" }),
+  ];
+  for (const content of requests)
+    for (const state of ["waiting", "sent", "refused"] as const) {
+      const clicked = item(0xc1, state, content, { ...head("control"), to: id(MINI), thread });
+      assert.deepEqual(
+        pendingRows(
+          world({ place, outbox: [clicked], undelivered: state === "refused" ? [clicked] : [] }),
+        ),
+        [],
+        `${content} ${state}`,
+      );
+    }
 });
 
-test("a control prompt is drawn only when it failed or was refused", () => {
-  const control = JSON.stringify({ control: true, text: "/stop" });
+test("a control is drawn only when it failed or was refused", () => {
   const thread = { device: id(ALICE), name: name(1) };
   const place = threadPlace(MINE);
   const word = (n: number, state: "waiting" | "sent" | "refused") =>
-    item(n, state, control, { kind: 2, to: id(MINI), thread });
+    item(n, state, '{"do":"stop"}', { ...head("control"), to: id(MINI), thread });
   assert.deepEqual(
     pendingRows(world({ place, outbox: [word(0xa1, "waiting"), word(0xa2, "sent")] })),
     [],
   );
-  assert.deepEqual(says(pendingRows(world({ place, undelivered: [word(0xa3, "refused")] }))), [
-    "not-delivered",
-  ]);
+  const refused = pendingRows(world({ place, undelivered: [word(0xa3, "refused")] }));
+  assert.deepEqual(says(refused), ["not-delivered"]);
+  assert.deepEqual(texts(refused), ["/stop"]);
+  assert.deepEqual(refused[0]?.dismiss, { acknowledge: name(0xa3) });
   const calling = entry(1, "calling", "/stop", { control: true, label: id(MINI) });
   assert.deepEqual(
     pendingRows(world({ place, entries: [calling], outbox: [word(0xa1, "waiting")] })),
@@ -480,12 +451,9 @@ test("a control prompt is drawn only when it failed or was refused", () => {
     pendingRows(world({ place, entries: [queued], outbox: [word(0xa1, "waiting")] })),
     [],
   );
-  const failed = entry(1, "failed", "/stop", {
-    control: true,
-    line: "Pardner stopped sending in this channel.",
-  });
+  const failed = entry(1, "failed", "/stop", { control: true, line: "Pardner is not connected." });
   assert.deepEqual(says(pendingRows(world({ place, entries: [failed] }))), [
-    "not-sent: Pardner stopped sending in this channel.",
+    "not-sent: Pardner is not connected.",
   ]);
   const refusedOne = entry(1, "queued", "/stop", { control: true, name: name(0xa3) });
   assert.deepEqual(
@@ -496,19 +464,55 @@ test("a control prompt is drawn only when it failed or was refused", () => {
   );
 });
 
-test("a bind of a sheet is a row, an item with `re` is not drawn", () => {
-  const bind = item(0xb1, "waiting", prompt("/bind /work"), { kind: 2, to: id(MINI) });
+test("a refused set was not saved, and a refusal says why when the relay did", () => {
+  const thread = { device: id(ALICE), name: name(1) };
+  const place = threadPlace(MINE);
+  const refused = (content: string, row: "control" | "prompt", code?: number) =>
+    item(0xa1, "refused", content, {
+      ...head(row),
+      to: id(MINI),
+      thread,
+      ...(code !== undefined && { code }),
+    });
+  const words = (one: ReturnType<typeof refused>, device?: "iPhone") =>
+    pendingRows(world({ place, undelivered: [one], ...(device && { device }) })).map((row) => [
+      row.text,
+      statusWords(row.status),
+    ]);
+  const set = (code?: number) => refused('{"do":"set","model":"opus"}', "control", code);
+  assert.deepEqual(words(set()), [["/model opus", "Not saved."]]);
+  assert.deepEqual(words(set(1)), [["/model opus", "Not saved. The relay refused it."]]);
+  assert.deepEqual(words(set(5)), [
+    ["/model opus", "Not saved. This Mac is no longer in the channel."],
+  ]);
+  assert.deepEqual(words(refused(prompt("go"), "prompt", 8)), [
+    ["go", "Not delivered. It is too large."],
+  ]);
+  assert.deepEqual(words(refused(prompt("go"), "prompt", 9)), [
+    ["go", "Not delivered. Its files are no longer on the relay."],
+  ]);
+  assert.deepEqual(words(refused(prompt("go"), "prompt", 12)), [
+    ["go", "Not delivered. What it answers was deleted."],
+  ]);
+  assert.deepEqual(words(refused(prompt("go"), "prompt", 5), "iPhone"), [
+    ["go", "Not delivered. This iPhone is no longer in the channel."],
+  ]);
+  assert.ok(REQUESTS["channels:acknowledge"].arg.is({ channel: CHANNEL_ID, names: [name(0xa1)] }));
+});
+
+test("a prompt of no thread is a row, an item with `re` is not drawn", () => {
+  const bind = item(0xb1, "waiting", prompt("hello"), { ...head("prompt"), to: id(MINI) });
   const answer = item(0xb2, "waiting", markdown("x"), {
-    kind: 5,
+    ...head("note"),
     re: { device: id(MINI), name: name(1) },
   });
   const reply = item(0xb3, "waiting", prompt("y"), {
-    kind: 2,
+    ...head("prompt"),
     to: id(MINI),
     re: { device: id(MINI), name: name(1) },
   });
   const rows = pendingRows(world({ outbox: [bind, answer, reply] }));
-  assert.deepEqual(texts(rows), ["/bind /work"]);
+  assert.deepEqual(texts(rows), ["hello"]);
   assert.deepEqual(says(rows), ["sending"]);
   assert.equal(rows[0]?.to, id(MINI));
 });
@@ -517,7 +521,7 @@ test("a stored item is drawn from its content after a restart, in its own place"
   const thread = { device: id(ALICE), name: name(1) };
   const items = [
     item(0xc1, "waiting", markdown("a")),
-    item(0xc2, "sent", prompt("b"), { kind: 2, thread }),
+    item(0xc2, "sent", prompt("b"), { ...head("prompt"), thread }),
   ];
   assert.deepEqual(texts(pendingRows(world({ outbox: items }))), ["a"]);
   const inThread = pendingRows(world({ place: threadPlace(MINE), outbox: items }));
@@ -547,7 +551,7 @@ test("rows are rebuilt from the outbox after a restart: no entry, every message 
 
 test("an item of a thread is no row of the channel's composer, nor the channel's of a thread's", () => {
   const thread = { device: id(ALICE), name: name(1) };
-  const inThread = item(0xc1, "waiting", prompt("t"), { kind: 2, thread });
+  const inThread = item(0xc1, "waiting", prompt("t"), { ...head("prompt"), thread });
   const top = item(0xc2, "waiting", markdown("c"));
   assert.deepEqual(texts(pendingRows(world({ outbox: [inThread, top] }))), ["c"]);
   assert.deepEqual(
@@ -581,7 +585,13 @@ test("the names the reading holds are the channel's messages", () => {
   let reading = emptyReading();
   assert.deepEqual([...heldNames(reading, CHANNEL_ID)], []);
   reading = takeViews(reading, [
-    messageView({ kind: 1, sender: ALICE, name: 0xe1, position: 1, text: { markdown: "hello" } }),
+    messageView({
+      row: "text",
+      sender: ALICE,
+      name: 0xe1,
+      position: 1,
+      text: { markdown: "hello" },
+    }),
   ]);
   assert.deepEqual([...heldNames(reading, CHANNEL_ID)], [E1]);
   assert.deepEqual(

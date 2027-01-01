@@ -772,7 +772,7 @@ export function createDrafts(deps: DraftsDeps): Drafts {
       if (
         message.channel !== place.channel ||
         misplaced ||
-        (message.is === "prompt" && (message.control || message.start !== undefined))
+        (message.is === "prompt" && message.start !== undefined)
       )
         throw new Refusal("composer:send", "wrong shape");
       const refused = (): Results["composer:send"] => ({

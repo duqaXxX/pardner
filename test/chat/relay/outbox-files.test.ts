@@ -16,8 +16,10 @@ import { createServer, type Socket, connect as tcp } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BlobFiles, type BlobOps } from "../../../src/chat/relay/blob-files.ts";
+import { isListPanel } from "../../../src/chat/relay/outbox.ts";
 import { botPlatform, loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { identityOf, Store, storePath } from "../../../src/chat/relay/store.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import * as texts from "../../support/github-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
@@ -26,9 +28,15 @@ import { botOn, hex, rig } from "./relay-rig.ts";
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7) % 251);
 const draft = (content = "{}", name = "notes.txt", n = 100) => ({
-  kind: 1,
+  ...head("text"),
   content,
   files: [{ bytes: bytes(n), type: "text/plain", name }],
+});
+/** A panel's answer with its file: the `control-answer` of a turn of the bot's. */
+const answered = (r: { botId: Uint8Array }, content: string, name: string) => ({
+  ...draft(content, name),
+  ...head("control-answer"),
+  re: { device: r.botId, name: new Uint8Array(16).fill(2) },
 });
 const blobsOf = (dir: string) => {
   const folder = join(dir, "blobs");
@@ -166,8 +174,8 @@ test(
   async () => {
     const r = await rig();
     const first = botOn(r, { put: pretend });
-    const row = JSON.stringify({ thread: "t", say: "file", markdown: "" });
-    const answer = JSON.stringify({ thread: "t", markdown: "" });
+    const row = JSON.stringify({ markdown: "", title: "a" });
+    const answer = JSON.stringify({ markdown: "" });
     assert.equal(await first.outbox.queueFile(r.channel, draft(row, "a.txt")), "queued");
     assert.equal(await first.outbox.queueFile(r.channel, draft(answer, "b`.txt")), "queued");
     assert.equal(await first.outbox.queueFile(r.channel, draft("{}", "kept.txt")), "queued");
@@ -186,12 +194,10 @@ test(
       );
       assert.deepEqual(now[0]?.files, []);
       assert.deepEqual(JSON.parse(now[0]?.content as string), {
-        thread: "t",
         say: "tell",
         markdown: texts.FILE_LOST.replace("{file}", "`a.txt`"),
       });
       assert.deepEqual(JSON.parse(now[1]?.content as string), {
-        thread: "t",
         markdown: texts.FILE_LOST.replace("{file}", "``b`.txt``"),
       });
       assert.equal(now[2]?.files.length, 1, "a message whose blob file is there keeps its file");
@@ -212,7 +218,7 @@ test(
     const r = await rig();
     const first = botOn(r, { put: pretend });
     assert.equal(
-      await first.outbox.queueFile(r.channel, draft(panelAnswer, "files.json")),
+      await first.outbox.queueFile(r.channel, answered(r, panelAnswer, "files.json")),
       "queued",
     );
     const before = first.queued();
@@ -238,7 +244,7 @@ test(
     const r = await rig();
     const first = botOn(r, { put: pretend });
     assert.equal(
-      await first.outbox.queueFile(r.channel, draft(panelAnswer, "files.json")),
+      await first.outbox.queueFile(r.channel, answered(r, panelAnswer, "files.json")),
       "queued",
     );
     await first.stop();
@@ -258,6 +264,15 @@ test(
     }
   },
 );
+
+test("a list panel is every panel a control asks for but the bot's card, and nothing else", () => {
+  const lists =
+    "files agent github issue-templates issue commit github-item updates update usage word";
+  for (const panel of lists.split(" ")) assert.equal(isListPanel(panel), true, panel);
+  // `open` is the bot's own name for a `/open` request: its answer is a file, named as one.
+  for (const panel of ["card", "open", "", undefined, 1])
+    assert.equal(isListPanel(panel), false, String(panel));
+});
 
 for (const [panel, lost, refused, file = `${panel}.json`] of [
   ["github", texts.GITHUB_LIST_LOST, texts.GITHUB_LIST_REFUSED],
@@ -280,7 +295,7 @@ for (const [panel, lost, refused, file = `${panel}.json`] of [
     async () => {
       const r = await rig();
       const first = botOn(r, { put: pretend });
-      assert.equal(await first.outbox.queueFile(r.channel, draft(answer, file)), "queued");
+      assert.equal(await first.outbox.queueFile(r.channel, answered(r, answer, file)), "queued");
       const before = first.queued();
       await first.stop();
       new BlobFiles(join(r.dir, "blobs")).remove(before[0]?.files[0]?.id as Uint8Array);
@@ -294,7 +309,7 @@ for (const [panel, lost, refused, file = `${panel}.json`] of [
         await b.stop();
       }
       const again = botOn(r, { put: pretend });
-      assert.equal(await again.outbox.queueFile(r.channel, draft(answer, file)), "queued");
+      assert.equal(await again.outbox.queueFile(r.channel, answered(r, answer, file)), "queued");
       await again.stop();
       const refusing = botOn(r, { put: () => async () => 8 });
       try {
@@ -321,7 +336,10 @@ test(
   async () => {
     const r = await rig();
     const first = botOn(r, { put: pretend });
-    assert.equal(await first.outbox.queueFile(r.channel, draft(openAnswer, "src/a.ts")), "queued");
+    assert.equal(
+      await first.outbox.queueFile(r.channel, answered(r, openAnswer, "src/a.ts")),
+      "queued",
+    );
     await first.stop();
     const b = botOn(r, { put: () => async () => 8 });
     try {
@@ -395,7 +413,7 @@ test(
       for (const c of clients) c.pause();
       const sending = b.outbox.queueFile(r.channel, draft("{}", "big.bin", 6_000_000));
       await new Promise((resolve) => setTimeout(resolve, 300));
-      await r.send({ kind: 1 }, { text: "a push the bot reads while a chunk is unwritten" });
+      await r.send({}, { text: "a push the bot reads while a chunk is unwritten" });
       await b.until(() => held > 0);
       for (const c of clients) c.resume(); // the chunk is written out while the persist is held
       assert.equal(await sending, "queued");
@@ -414,7 +432,7 @@ test(
   async () => {
     const r = await rig();
     const first = botOn(r, { put: pretend });
-    const row = JSON.stringify({ say: "file", markdown: "" });
+    const row = JSON.stringify({ markdown: "", title: "a" });
     assert.equal(await first.outbox.queueFile(r.channel, draft(row, "a.txt")), "queued");
     await first.stop();
     const b = botOn(r, { put: () => async () => 8 });
@@ -538,7 +556,7 @@ test(
     chmodSync(r.dir, 0o500); // the store's own write fails
     let queued: boolean;
     try {
-      queued = await b.outbox.queue(r.channel, { kind: 1, content: "{}" });
+      queued = await b.outbox.queue(r.channel, { ...head("text"), content: "{}" });
     } finally {
       chmodSync(r.dir, 0o700);
     }
@@ -581,7 +599,7 @@ test("the store refuses a file whose key or id is not 32 bytes, or whose size is
   const add = (f: object) =>
     store.change((s) =>
       s.outboxes.set("c", [
-        { name: new Uint8Array(16), kind: 1, content: "{}", files: [f as never] },
+        { name: new Uint8Array(16), ...head("text"), content: "{}", files: [f as never] },
       ]),
     );
   await add(file({}));

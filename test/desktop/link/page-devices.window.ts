@@ -203,7 +203,7 @@ test("a second device is let in and removed; a channel, a file, a refused write"
     channels: { channel: string; items: unknown[] }[];
     names: unknown[];
   };
-  assert.equal(stored.version, 1);
+  assert.equal(stored.version, 2);
   assert.ok(stored.pending, "the creation is stored before it is submitted");
   const inStore = Buffer.from(made.channel, "hex").toString("base64");
   assert.deepEqual(

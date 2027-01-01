@@ -13,6 +13,7 @@ import { refKey } from "../../app/pages/shared/reading/ids.ts";
 import { keepingDetached } from "../../desktop/main/detached.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
 import { fieldDraft } from "../../src/protocol/fields.ts";
+import { head } from "../../src/protocol/items.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";
 import { type MessageHeader, type Reference, sealMessage } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
@@ -50,23 +51,22 @@ function world(replies = 250) {
       run: fill(4, 16),
       incarnation: s.wire.incarnation,
       time: 1_700_000_000_000,
-      kind: 1,
+      ...head("text"),
       name,
       ...over,
     };
     s.wire.put(4, sentBy(from, sealMessage(platform, epoch.key, header, { files: [], content })));
     return { device: from.id, name };
   };
-  // A thread set `Done`, a prompt, its answer and `more` replies: what a drop takes unless told to keep it, a text between people being
+  // A thread set `Done`, a prompt, its bot's "not run", which closes it, and `more` replies: what a drop takes unless told to keep it, a text between people being
   // spared by the link. `members` leaves the state apart.
   const thread = (more: number) => {
-    const root = say({ kind: 2, to: s.bot.id });
-    const answer = say({ kind: 5, re: root, thread: root }, { from: s.bot });
-    const members = [root, answer, ...Array.from({ length: more }, () => say({ thread: root }))];
-    const draft = fieldDraft(platform, s.alice.first.id, root, { slot: "state", state: "done" });
+    const root = say({ ...head("prompt"), to: s.bot.id });
+    const notRun = say({ ...head("not-run"), re: root, thread: root }, { from: s.bot });
+    const members = [root, notRun, ...Array.from({ length: more }, () => say({ thread: root }))];
+    const draft = fieldDraft(root, { slot: "state", state: "done" });
     assert.ok(draft.ok);
-    const { re, content } = draft.value;
-    say({ kind: 11, thread: root, re: re as Reference }, { content });
+    say({ ...head("state"), thread: root }, { content: draft.value.content });
     return { root, members };
   };
   const first = thread(replies - 1);

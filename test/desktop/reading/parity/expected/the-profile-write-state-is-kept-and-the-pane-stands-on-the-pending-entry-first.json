@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -49,8 +48,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -68,8 +66,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -113,8 +110,7 @@
           "behind" : false,
           "current" : false,
           "icon" : "09",
-          "name" : "Ada",
-          "notApplied" : false
+          "name" : "Ada"
         },
         "usages" : {
 
@@ -132,8 +128,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -177,8 +172,7 @@
           "behind" : false,
           "current" : true,
           "icon" : "09",
-          "name" : "Ada",
-          "notApplied" : false
+          "name" : "Ada"
         },
         "usages" : {
 
@@ -196,8 +190,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -240,8 +233,7 @@
           "base" : true,
           "behind" : false,
           "current" : true,
-          "name" : "Ada L",
-          "notApplied" : true
+          "name" : "Ada L"
         },
         "usages" : {
 
@@ -259,8 +251,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -304,8 +295,7 @@
           "behind" : true,
           "current" : false,
           "icon" : "09",
-          "name" : "Ada",
-          "notApplied" : false
+          "name" : "Ada"
         },
         "usages" : {
 

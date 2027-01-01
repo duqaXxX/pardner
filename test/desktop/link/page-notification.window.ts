@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { botOn, incarnation, rig } from "../../chat/relay/relay-rig.ts";
 import { platform } from "../../relay/support.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
@@ -38,7 +39,7 @@ test("a bot's permission request is notified, and a press on it opens the card w
 
   // A channel made after the add: its first epoch is sealed to the app and to the bot.
   const talk = await r.open(7);
-  await talk.send({ kind: 14 }, { name: "general" });
+  await talk.send(head("channel-name"), { name: "general" });
   const b = botOn(r);
   bot = b;
   b.connection.start();

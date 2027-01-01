@@ -5,11 +5,13 @@
  * a reset that drops two devices of one thread, a panel request.
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { refKey } from "../../../src/protocol/device-reader.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
+import { ModeAgent } from "../../core/flows/mode-agent.ts";
 import { hex } from "../../protocol/bot.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import {
@@ -25,23 +27,6 @@ import { removalRig } from "./removal-rig.ts";
 
 const LIMIT = { timeout: 20000 };
 
-interface WhyCase {
-  kind: number;
-  content: unknown;
-  written?: true;
-}
-const whyVectors = (
-  JSON.parse(
-    readFileSync(
-      new URL("../../protocol/content-vectors/notice-why-content.json", import.meta.url),
-      "utf8",
-    ),
-  ) as { cases: WhyCase[] }
-).cases;
-/** The content the shared vectors give a removal's notice of `kind`. */
-const writtenFor = (kind: number) =>
-  JSON.stringify(whyVectors.find((c) => c.written && c.kind === kind)?.content);
-
 class Background extends PlainAgent {
   override readonly capabilities = {
     ...PLAIN_CAPABILITIES,
@@ -53,7 +38,7 @@ class Background extends PlainAgent {
 
 type Rig = Awaited<ReturnType<typeof removalRig>>;
 const agentOf = (r: Rig) => r.world.agent as PlainAgent;
-const kinds = (r: Rig) => r.queued.map((q) => q.draft.kind);
+const rows = (r: Rig) => r.queued.map((q) => rowOf(q.draft));
 /** The prompt read, its start written and read back, and what follows from it. */
 async function through(r: Rig) {
   await r.feed();
@@ -73,10 +58,11 @@ test(
   async (t) => {
     const r = await removalRig(t);
     const thread = r.promptFrom(r.app, { text: "do it" });
-    await r.feed();
-    assert.deepEqual(kinds(r), [3]);
+    await r.feed(r.bot.place, false);
     r.removed(r.app);
-    assert.deepEqual(kinds(r), [3, 7], "not read, queued at once");
+    assert.deepEqual(rows(r), [], "nothing is written before the reading ends");
+    await r.feed();
+    assert.deepEqual(rows(r), ["not-run"]);
     const key = refKey({
       device: r.app.id,
       name: (r.seq.items[0] as { header: { name: Uint8Array } }).header.name,
@@ -100,14 +86,17 @@ test(
     await r.feed();
     assert.equal(r.fetching.asked.length, 1);
     r.removed(r.app); // behind the waiting message
-    assert.deepEqual(kinds(r), [], "nothing decided meanwhile");
+    assert.deepEqual(rows(r), [], "nothing decided meanwhile");
     const asked = r.fetching.asked[0];
     const file = (item as unknown as { files: { id: Uint8Array; blob: Uint8Array }[] }).files.find(
       (f) => hex(f.id) === hex(asked?.blob as Uint8Array),
     );
     asked?.answer(file?.blob);
     await wait();
-    assert.deepEqual(kinds(r), [3, 7], "its start, then not read");
+    assert.deepEqual(rows(r), [], "the removal is read: nothing before the rest");
+    r.inbound.take({ do: "rest", first: false });
+    await wait();
+    assert.deepEqual(rows(r), ["not-run"], "said not read, never started");
     await r.echo();
     await r.world.settle();
     assert.deepEqual(sentToAgent(r), []);
@@ -136,7 +125,7 @@ test(
     await r.world.settle();
     await wait();
     assert.deepEqual(sentToAgent(r), [], "never run");
-    assert.ok(kinds(r).includes(7), "said not read");
+    assert.ok(rows(r).includes("ended"), "its turn is ended");
     assert.deepEqual(r.stops, []);
     assert.equal([...r.decisions.values()].at(-1), "removed");
   },
@@ -165,7 +154,7 @@ test(
     await r.world.settle();
     await wait();
     assert.ok(!sentToAgent(r).some((p) => p.includes("second")), "the app's prompt never ran");
-    assert.ok(kinds(r).includes(7), "said not read");
+    assert.ok(rows(r).includes("ended"), "its turn is ended");
   },
 );
 
@@ -187,7 +176,7 @@ test(
     await r.world.settle();
     assert.ok(!sentToAgent(r).some((p) => p.includes("queued behind it")));
     assert.equal(agent.sessions[0]?.closed, true, "its process is closed");
-    assert.deepEqual(kinds(r), [6, 6], "each of its turns is cut");
+    assert.deepEqual(rows(r), ["ended", "ended"], "each of its turns is cut");
     assert.deepEqual(r.stops, [{ thread, closes: true }]);
     assert.deepEqual(r.told, [thread], "one line for the thread");
   },
@@ -280,7 +269,7 @@ test(
     r.removed(r.app);
     await until("the stop ended", () => r.told.length === 1);
     assert.equal(agent.sessions[0]?.closed, true);
-    assert.deepEqual(kinds(r), [6]);
+    assert.deepEqual(rows(r), ["ended"]);
     assert.deepEqual(r.told, [thread]);
     assert.ok(
       !r.world.shown(r.ref(thread)).some((l) => l === "Nothing is running in this session."),
@@ -319,7 +308,7 @@ test(
     r.removed(r.app);
     await until("the stop ended", () => r.told.length === 1);
     assert.equal(agent.sessions[0]?.closed, true, "the process that ran the task is closed");
-    assert.deepEqual(kinds(r), [], "its turn was answered: nothing to cut");
+    assert.deepEqual(rows(r), [], "its turn was answered: nothing to cut");
     assert.deepEqual(
       r.stops.map((s) => s.thread),
       [thread],
@@ -365,7 +354,7 @@ test(
     assert.equal(agent.sessions[0]?.closed, false, "the agents go on");
     assert.deepEqual(r.stops, []);
     assert.deepEqual(r.told, [], "no line in the thread");
-    assert.deepEqual(kinds(r), []);
+    assert.deepEqual(rows(r), []);
   },
 );
 
@@ -397,8 +386,8 @@ test(
     const r = await removalRig(t);
     const root = { device: r.other.id, name: new Uint8Array(16).fill(9) };
     const asked = r.bot.say({
-      kind: 9,
-      re: { device: r.app.id, name: new Uint8Array(16).fill(60) },
+      ...head("request"),
+      re: { device: r.bot.id, name: new Uint8Array(16).fill(60) },
       name: new Uint8Array(16).fill(1),
       thread: root,
       content: JSON.stringify({ request: { type: "permission" }, title: "x" }),
@@ -420,11 +409,11 @@ test(
       return change(edit);
     };
     r.app.say({
-      kind: 10,
+      ...head("decision"),
       to: r.bot.id,
       thread: root,
       re: { device: r.bot.id, name: asked.name },
-      content: JSON.stringify({ answer: { type: "permission", decision: "allow" } }),
+      content: JSON.stringify({ answer: { type: "permission", allow: true } }),
     });
     r.app.flush(r.seq, E1, inc);
     await r.feed();
@@ -434,7 +423,7 @@ test(
     await wait();
     await r.world.settle();
     assert.deepEqual(r.answers, [], "the answer never reached the core");
-    assert.ok(kinds(r).includes(7), "said not read");
+    assert.deepEqual(rows(r), [], "a decision has no turn, so nothing is said of it");
   },
 );
 
@@ -517,7 +506,7 @@ test(
 );
 
 test(
-  "a panel request of the removed device in flight is not stopped and gets no notice",
+  "a control of the removed device in flight is ended, stops no session, and its late answer writes nothing",
   LIMIT,
   async (t) => {
     const r = await removalRig(t);
@@ -526,19 +515,43 @@ test(
       new Promise((resolve) => {
         finish = resolve;
       });
-    r.promptFrom(r.app, {
-      text: "",
-      panel: "usage",
-    });
+    r.control({ panel: "usage" });
     await through(r);
     r.queued.length = 0;
     r.removed(r.app);
     await r.world.settle();
     assert.deepEqual(r.stops, [], "no session to stop");
-    assert.deepEqual(kinds(r), [], "no notice of the removal");
+    assert.deepEqual(
+      rows(r),
+      ["control-answer"],
+      "a control is ended with its device (messages design 5)",
+    );
     finish({ refusal: "no" });
     await wait();
-    assert.ok(kinds(r).includes(5), "its answer is written as always");
+    assert.deepEqual(rows(r), ["control-answer"]);
+  },
+);
+
+test(
+  "a set pending at the removal of its device changes nothing, and its control is ended",
+  LIMIT,
+  async (t) => {
+    const agent = new ModeAgent({ models: true, words: { model: "model" } });
+    const r = await removalRig(t, { agent });
+    agent.next(say("Working."), hold());
+    const thread = r.promptFrom(r.other, { text: "from the other" });
+    await through(r);
+    await until("it runs", () => agent.sessions[0]?.holding === true);
+    r.control({ do: "set", model: "big", thread });
+    await through(r);
+    r.queued.length = 0;
+    r.removed(r.app);
+    await r.world.settle();
+    assert.deepEqual(rows(r), ["control-answer"]);
+    agent.sessions[0]?.release();
+    await r.world.settle(60);
+    assert.deepEqual(agent.recorded[0]?.models, [], "nothing applied after the removal");
+    assert.deepEqual(rows(r).filter((row) => row === "control-answer").length, 1);
   },
 );
 
@@ -560,24 +573,17 @@ test(
 );
 
 test(
-  "why: a prompt not run and a turn cut because of a removal carry the reason of the shared vectors; an earlier cut and the start do not",
+  "why: a prompt not run and a turn ended because of a removal carry the reason",
   LIMIT,
   async (t) => {
-    assert.deepEqual(
-      whyVectors.filter((c) => c.written).map((c) => c.kind),
-      [6, 7],
-    );
     const r = await removalRig(t);
     r.promptFrom(r.app, { text: "do it" });
-    await r.feed();
+    await r.feed(r.bot.place, false);
     r.removed(r.app);
-    const refused = r.queued.filter((q) => q.draft.kind === 7);
-    assert.equal(refused.length, 1);
-    assert.equal(refused[0]?.draft.content, writtenFor(7));
-    assert.equal(
-      r.queued.find((q) => q.draft.kind === 3)?.draft.content,
-      "{}",
-      "the start has none",
+    await r.feed();
+    assert.deepEqual(
+      r.notices("not-run").map((d) => d.content),
+      [JSON.stringify({ why: "removed" })],
     );
 
     const running = await removalRig(t);
@@ -589,8 +595,9 @@ test(
     running.queued.length = 0;
     running.removed(running.app);
     await until("the stop ended", () => running.told.length === 1);
-    const cuts = running.queued.filter((q) => q.draft.kind === 6);
-    assert.equal(cuts.length, 1);
-    assert.equal(cuts[0]?.draft.content, writtenFor(6));
+    assert.deepEqual(
+      running.notices("ended").map((d) => d.content),
+      [JSON.stringify({ ended: "removed" })],
+    );
   },
 );

@@ -28,6 +28,7 @@ import {
   sendEnded,
   sentText,
 } from "../../../app/pages/thread/note.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOB, keyOf, Session } from "../rows/session.ts";
 
@@ -35,7 +36,7 @@ const channel = hexOf(CHANNEL, 32);
 
 /** A note field message of `from`'s in the session's thread; `content` undefined is one this device cannot open. */
 const note = (talk: Session, content: object | undefined, from = ALICE) =>
-  talk.put(11, from, content, {
+  talk.put("note", from, content, {
     inThread: true,
     re: [from, 0xf0],
     field: { slot: "note", senderKind: "app" },
@@ -45,7 +46,7 @@ const note = (talk: Session, content: object | undefined, from = ALICE) =>
 function item(talk: Session, name: number, fields: Partial<OutboxItem> = {}): OutboxItem {
   return {
     name: hexOf(name, 16),
-    kind: 11,
+    ...head("note"),
     thread: refOfKey(keyOf(talk.prompt)),
     re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
     content: JSON.stringify({ note: `pending ${name}` }),
@@ -76,7 +77,7 @@ test("the note shown is the thread's, or the newest one of this device's outbox 
   for (const foreign of [
     item(talk, 4, { thread: other }),
     item(talk, 5, { thread: undefined }),
-    item(talk, 6, { kind: 1, content: '{"note":"a text"}' }),
+    item(talk, 6, { ...head("text"), content: '{"note":"a text"}' }),
     item(talk, 7, { content: '{"markdown":"not a note"}' }),
     item(talk, 8, { content: "not json" }),
   ])
@@ -148,7 +149,7 @@ test("the refused notes of the thread are the ones to acknowledge, and no other 
   const talk = new Session();
   const refused = [
     item(talk, 1, { state: "refused" }),
-    item(talk, 2, { kind: 1, content: '{"markdown":"hi"}', state: "refused" }),
+    item(talk, 2, { ...head("text"), content: '{"markdown":"hi"}', state: "refused" }),
     item(talk, 3, { thread: { device: hexOf(BOB, 32), name: hexOf(9, 16) }, state: "refused" }),
   ];
   assert.deepEqual(refusedNotes(refused, keyOf(talk.prompt)), [hexOf(1, 16)]);

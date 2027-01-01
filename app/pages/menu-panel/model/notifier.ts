@@ -220,7 +220,7 @@ export function startNotifier({ host, reading, link, prefs }: NotifierSources): 
       seen,
       heads,
       raised: known,
-      // A request of `settling` that waits again: the bot refused its reply.
+      // A request of `settling` that waits again: it is read open, without the reply.
       again: settling,
       checks,
       stated: history.stated,

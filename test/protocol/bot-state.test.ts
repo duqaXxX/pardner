@@ -1,6 +1,6 @@
 /**
- * The bot's state (paged-history design 4.8): the codecs of kind 18 (usage) and kind 8 (a channel's
- * state), and the vectors of bot-state.json, written apart from the package by a generator of their own.
+ * The bot's state (paged-history design 4.8): the contents of `usage` (usage) and kind 8 (a channel's
+ * state) as the field table reads and writes them, and the vectors of bot-state.json, written apart from the package by a generator of their own.
  * The joined script runs the same file (joined.test.ts).
  */
 import assert from "node:assert/strict";
@@ -11,19 +11,25 @@ import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import {
   type ChannelState,
   defaultsOf,
-  encodeState,
-  encodeUsage,
   MAX_WORKING,
   readableWorking,
-  readState,
-  readUsage,
   startOf,
+  type Usage,
   wireDefaults,
 } from "../../src/protocol/bot-state.ts";
-import { KIND_STATE, KIND_USAGE } from "../../src/protocol/kinds.ts";
-import { readableFolder } from "../../src/protocol/profile.ts";
+import { head, readItem, writeItem } from "../../src/protocol/items.ts";
+import { readableFolder } from "../../src/protocol/profile-rules.ts";
+import type { Content } from "../../src/protocol/table.ts";
 import { Usages } from "../../src/protocol/usages.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
+
+/** A content as an app reads it: `ok` with its value, or not. */
+const taken = <T>(r: { is: string; value?: T }) =>
+  r.is === "read" ? ({ ok: true, value: r.value as T } as const) : ({ ok: false } as const);
+const readUsage = (content: string) => taken(readItem("usage", content, "app"));
+const readState = (content: string) => taken(readItem("channel", content, "app"));
+const encodeUsage = (u: Usage) => writeItem("usage", u);
+const encodeState = (s: Content<"channel">) => writeItem("channel", s);
 
 const sender = (n: number) => n.toString(16).padStart(64, "0");
 const name = (n: number) => n.toString(16).padStart(32, "0");
@@ -124,7 +130,7 @@ test("a usage reader skips what it does not know and refuses a known field that 
   );
 });
 
-test("the usage shown for a bot is its newest kind 18 that reads, a copy of a name counts once, a copy with files reads as none", () => {
+test("the usage shown for a bot is its newest `usage` that reads, a copy of a name counts once, a copy with files reads as none", () => {
   const A = new Uint8Array(32).fill(1);
   const B = new Uint8Array(32).fill(2);
   const n = (i: number) => new Uint8Array(16).fill(i);
@@ -134,7 +140,7 @@ test("the usage shown for a bot is its newest kind 18 that reads, a copy of a na
     usages.take(
       position,
       {
-        kind: KIND_USAGE,
+        ...head("usage"),
         sender: from,
         name: n(id),
         blobs: Array.from({ length: files }, (_, i) => new Uint8Array(32).fill(i)),
@@ -153,7 +159,7 @@ test("the usage shown for a bot is its newest kind 18 that reads, a copy of a na
   assert.equal(usages.of(A)?.at, 30, "a copy with files is no usage");
   take(9, A, 3, at(31));
   assert.equal(usages.of(A)?.at, 30, "a name's later copy is not a newer place");
-  usages.take(11, { kind: KIND_STATE, sender: A, name: n(9), blobs: [] }, at(99));
+  usages.take(11, { ...head("channel"), sender: A, name: n(9), blobs: [] }, at(99));
   assert.equal(usages.of(A)?.at, 30, "another kind is no usage");
   assert.equal(usages.of(new Uint8Array(32).fill(3)), undefined, "a bot with none");
 });
@@ -260,7 +266,7 @@ test("a state of a channel whose folder was removed carries unbound true; only a
   for (const none of [{}, { unbound: false }]) {
     const bound = readState(state(none));
     assert.ok(bound.ok);
-    assert.equal("unbound" in bound.value, false, JSON.stringify(none));
+    assert.notEqual(bound.value.unbound, true, JSON.stringify(none));
   }
   assert.equal(encodeState({ ...STATE, unbound: false }), state(), "false is not written");
   for (const flag of [1, 0, "true", null, {}, [true]])
@@ -282,7 +288,7 @@ test("a state of a folder with a GitHub remote carries github true; only a JSON 
   for (const none of [{}, { github: false }]) {
     const plain = readState(state(none));
     assert.ok(plain.ok);
-    assert.equal("github" in plain.value, false, JSON.stringify(none));
+    assert.notEqual(plain.value.github, true, JSON.stringify(none));
   }
   assert.equal(encodeState({ ...STATE, github: false }), state(), "false is not written");
   for (const flag of [1, 0, "true", null, {}, [true]])
@@ -303,14 +309,14 @@ test("a state of a folder whose repository has no module carries repository true
   for (const none of [{}, { repository: false }]) {
     const plain = readState(state(none));
     assert.ok(plain.ok);
-    assert.equal("repository" in plain.value, false, JSON.stringify(none));
+    assert.notEqual(plain.value.repository, true, JSON.stringify(none));
   }
   assert.equal(encodeState({ ...STATE, repository: false }), state(), "false is not written");
   for (const flag of [1, 0, "true", null, {}, [true]])
     assert.equal(readState(state({ repository: flag })).ok, false, JSON.stringify(flag));
 });
 
-test("readState gives the roots of working sorted and once, as encodeState writes them", () => {
+test("a state read gives the roots of working sorted and once, as they are written", () => {
   const a = { sender: sender(1), name: name(1) };
   const b = { sender: sender(2), name: name(1) };
   const read = readState(state({ working: [b, a, b] }));
@@ -318,7 +324,7 @@ test("readState gives the roots of working sorted and once, as encodeState write
   assert.deepEqual(read.value.working, [a, b]);
 });
 
-test("encodeState writes the roots sorted and once, cut to the first 64, so one set is one string; a state it cannot write throws", () => {
+test("a state is written with the roots sorted and once, cut to the first 64, so one set is one string; a state it cannot write throws", () => {
   const a = { sender: sender(1), name: name(1) };
   const b = { sender: sender(2), name: name(1) };
   assert.equal(

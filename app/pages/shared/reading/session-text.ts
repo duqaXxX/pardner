@@ -1,9 +1,6 @@
-/**
- * The texts of the session's bot that carry no words of their own: a work's end, the session's title, a scheduled run's line and the guess at
- * the owner's next prompt (step D2 design, 3.1 and 3.2; step E1 design, 3.1 and 3.2), and the account's usage line.
- */
+/** The account's usage at a work's end, and what is said of it and of a login's end. */
 import { MAX_COST } from "../../../../src/protocol/bot-state.ts";
-import { titleSaid } from "../../../../src/protocol/fields.ts";
+import { LAST_MOMENT } from "../../../../src/protocol/words.ts";
 import { formatFixed, formatUntil } from "../../../../src/text.ts";
 import { isRecord, jsonNumber } from "./ids.ts";
 
@@ -22,10 +19,9 @@ export interface SessionUsage {
   readonly cost?: number;
 }
 
-// Bounds a bot's numbers must keep, so that no value drawn later overflows: a share up to a million percent, a moment before the year 10000,
-// a cost of no more than the protocol's `MAX_COST` dollars.
+// Bounds a bot's numbers must keep, so that no value drawn later overflows: a share up to a million percent, a moment up to the protocol's
+// `LAST_MOMENT`, a cost of no more than its `MAX_COST` dollars.
 const MOST_PERCENT = 1_000_000;
-const LAST_MOMENT = 253_402_300_800_000;
 const moment = (time: number) => time >= 0 && time <= LAST_MOMENT;
 
 /** `{ percent, resetsAt }` with a number or null reset; `undefined` for anything else. */
@@ -62,65 +58,6 @@ export function readSessionUsage(value: unknown): SessionUsage | undefined {
 
 /** Whether the usage carries a 5-hour or a weekly window. */
 export const hasWindow = (usage: SessionUsage): boolean => !!usage.session || !!usage.week;
-
-/** What the app takes from a kind 1 of the session's bot with `say` `turn-end`, `title`, `run` or `next`; whether it counts is the thread's to decide. */
-export type SessionText =
-  /**
-   * A turn's end: its length, the session's line and the usage, each absent when absent or not of its shape. With `done` it is the
-   * mark that a whole work has ended, which draws nothing and counts for nothing but the notification.
-   */
-  | {
-      readonly is: "turn-end";
-      readonly duration?: string;
-      readonly session?: string;
-      readonly usage?: SessionUsage;
-      /** The work's length when the bot knows it. */
-      readonly done?: { readonly durationMs?: number };
-    }
-  /** The session's title; absent when empty. */
-  | { readonly is: "title"; readonly title?: string }
-  /** A scheduled run's start, on the bot's clock (epoch milliseconds). The line's words are the app's own. */
-  | { readonly is: "run"; readonly at: number }
-  /** The bot's guess at the owner's next prompt, which has no `markdown`. */
-  | { readonly is: "next"; readonly guess: string };
-
-/** A done mark's `done`: the length is left out unless it is a length. */
-function readDone(done: Record<string, unknown>): { readonly durationMs?: number } {
-  const durationMs = jsonNumber(done.durationMs);
-  return durationMs !== undefined && moment(durationMs) ? { durationMs } : {};
-}
-
-/** The session text of a kind 1's content, or `undefined` for any other. */
-export function readSessionText(o: Record<string, unknown>): SessionText | undefined {
-  const markdown = typeof o.markdown === "string" ? o.markdown : undefined;
-  switch (o.say) {
-    case "turn-end": {
-      if (markdown === undefined) return undefined;
-      const usage = readSessionUsage(o.usage);
-      return {
-        is: "turn-end",
-        ...(markdown !== "" && { duration: markdown }),
-        ...(typeof o.session === "string" && { session: o.session }),
-        ...(usage && { usage }),
-        ...(isRecord(o.done) && { done: readDone(o.done) }),
-      };
-    }
-    case "title": {
-      const title = titleSaid(o);
-      return title === undefined ? undefined : { is: "title", ...(title !== "" && { title }) };
-    }
-    case "run": {
-      const at = jsonNumber(o.at);
-      return at !== undefined && moment(at) ? { is: "run", at } : undefined;
-    }
-    case "next":
-      return typeof o.next === "string" && o.next !== ""
-        ? { is: "next", guess: o.next }
-        : undefined;
-    default:
-      return undefined;
-  }
-}
 
 /** How far ahead a login's end shows: 5 days or fewer (login-end notice design, 3.4). The bot writes the date, so the app's constant moves it with no protocol change. */
 const LOGIN_END_DAYS = 5;

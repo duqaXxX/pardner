@@ -44,11 +44,11 @@ The functions of this page:
   commits alone, with the line `Requests and issues are not shown: the bot knows no code host for this repository.`.
   In a folder with its repositories in subfolders, such a repository shows the same under the tab's own name. A bot that names its code host gives the
   tabs, the empty line, the marks of the numbers, the line under the lists, the cards, the ticked items and the sentences
-  for lists that cannot be read that host's name and word for a pull request; with none of this, as from an older bot,
+  for lists that cannot be read that host's name and word for a pull request; with none of this,
   they are GitHub's. A link built from a name and a number goes to github.com, for GitHub's repositories alone.
 - The view names a repository of no known code host by the host and the whole path of its `origin`, such as
   `gitlab.com/group/project`, with no link. A host with no dot before a path of one part is written with a colon, such as
-  `myalias:project`, so that an app of an earlier release does not link it to github.com.
+  `myalias:project`.
 - The view names the repository, else the folder, how old the list is and the default branch, with `Refresh` at the
   right. The repository's name is the link to its page on GitHub, where the bot named one.
 - The tabs `Pull requests`, `Issues` and `Commits` carry their counts, and the issues' count is GitHub's number of open
@@ -245,11 +245,11 @@ The functions of this page:
   `Left empty: this field cannot be filled in here.`, as the issue's text will say `_No response_` under that label.
 - `Create`, or Return outside a field of several lines, is on once the title and every required field are filled. It
   sends one request: while it waits the window says `Waiting for <bot>…` and nothing more can be sent. The answer is
-  the link `Opened issue #n`, and the view reads its lists again; a bot that restarted before answering also has the
-  lists read again, since the issue may exist.
-- Otherwise the window keeps what was typed and says why: the bot's own sentence, or one of `<bot> restarted before it
-  answered. The issue may exist: check the repository before creating it again.`, `<bot> could not read the request. Try
-  again.`, `The text is too long to send. Shorten it and try again.`, `Update the bot to create issues from here.`, `The bot no longer reads templates. Choose Blank issue or update the bot.`,
+  the link `Opened issue #n`, and the view reads its lists again. A refusal also has the lists read again, and so does
+  a request that a restart of the bot cut, since the issue may have been made. The window shows the bot's sentence and
+  sends nothing by itself.
+- Otherwise the window keeps what was typed and says why: the bot's own sentence, or one of `<bot> could not read the
+  request. Try again.`, `The text is too long to send. Shorten it and try again.`, `Update the bot to create issues from here.`, `The bot no longer reads templates. Choose Blank issue or update the bot.`,
   `The request could not be sent. Check the repository before creating the issue again.` or
   `The bot's answer could not be read. Check the repository before creating the issue again.`
 - A window closed while its request waits leaves the request in the hidden channel the panels ask through; the view

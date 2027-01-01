@@ -130,7 +130,6 @@ test("the empty window's hint follows the device list and the channel being made
   await page.emit("link:channels", {
     creating: ONE,
     outboxes: {},
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
@@ -139,7 +138,6 @@ test("the empty window's hint follows the device list and the channel being made
   await page.emit("link:channels", {
     refusal: { channel: ONE, code: 4 },
     outboxes: {},
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });

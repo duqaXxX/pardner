@@ -1,9 +1,10 @@
 /** This machine's settings as the pages see them, as a change merges into them, and as several persons of the app share them. */
+
+import { text } from "../../src/protocol/shape.ts";
 import { serial } from "../../src/serial.ts";
 import { isRecord } from "../../src/values.ts";
 import { type ArgOf, MAX_FOLDS, MAX_MARKS, type Prefs, REQUESTS } from "../host-interface.ts";
 import { defined } from "../same-value.ts";
-import { text } from "../shape.ts";
 import { FIRST } from "./persons.ts";
 import { Refusal, type Router } from "./router.ts";
 

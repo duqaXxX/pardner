@@ -52,8 +52,8 @@ export const notifyAct = (setting: SharedSetting, on: boolean): Act => ({
 /**
  * The act that writes as off what this Mac holds off and the arrangement does not hold, so that an "off" set before the toggles were
  * shared survives whichever device is updated first; none when there is nothing to write or nothing can be written yet. A toggle the
- * Mac holds on is never written: nobody chose it. The arrangement read here may be older than the link's: `onlyAbsent` makes the link
- * leave what it holds, a value chosen meanwhile included, and tell no line about this write.
+ * Mac holds on is never written: nobody chose it. The arrangement read here may be older than the link's: with `onlyAbsent` the link
+ * fills only the toggles its arrangement holds no value of, so one chosen meanwhile stays.
  */
 export function heldOffAct(
   own: NotifyPrefs,

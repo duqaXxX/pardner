@@ -13,6 +13,7 @@ The sections of this page:
 | `@anthropic-ai/claude-agent-sdk` | `CanUseTool` | type | requests.ts: CallContext | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `EffortLevel` | type | session.ts: QueryHandle, effortOf | package | none |
 | `@anthropic-ai/claude-agent-sdk` | `McpSdkServerConfigWithInstance` | type | daemon-tools.ts: daemonServer | package | none |
+| `@anthropic-ai/claude-agent-sdk` | `McpServerStatus` | type | session.ts: QueryHandle, ClaudeSession.mcpServerStatus | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `HookCallback` | type | session.ts: ClaudeSession.#hook | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `Options` | type | session.ts: QueryFunction, ClaudeSession.#options | reference | none |
 | `@anthropic-ai/claude-agent-sdk` | `PermissionMode` | type | requests.ts: permissionResult; session.ts: QueryHandle, modeOf | reference | none |
@@ -33,6 +34,7 @@ The sections of this page:
 | `Query` | `close` | method | session.ts: ClaudeSession.#pump, ClaudeSession.close | reference | none |
 | `Query` | `getContextUsage` | method | session.ts: ClaudeSession.contextUsage | reference | P2 |
 | `Query` | `initializationResult` | method | session.ts: ClaudeSession.ready, ClaudeSession.info | reference | P2 |
+| `Query` | `mcpServerStatus` | method | session.ts: ClaudeSession.mcpServerStatus | reference | none |
 | `Query` | `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` | method | session.ts: QueryHandle, ClaudeSession.usageStructured | package | P51 |
 | `Query` | `interrupt` | method | session.ts: ClaudeSession.interrupt | reference | P8 |
 | `Query` | `setPermissionMode` | method | session.ts: ClaudeSession.setPermissionMode | reference | P9 |
@@ -52,11 +54,12 @@ The sections of this page:
 | `Options` | `includePartialMessages` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `model` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `resume` | option | session.ts: ClaudeSession.#options | reference | P7 |
+| `Options` | `forkSession` | option | session.ts: ClaudeSession.#options | reference | none |
 | `Options` | `promptSuggestions` | option | session.ts: ClaudeSession.#options | reference | P47 |
 | `Options` | `persistSession` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options` | `settings` | option | session.ts: ClaudeSession.#options | package | none |
 | `Options.settings` | `disableAllHooks` | option | session.ts: ClaudeSession.#options | package | none |
-| `Options.settings` | `env` | option | shell-variables.ts: shellSettings | package | none |
+| `Options.settings` | `env` | option | shell-variables.ts: shellSettings; session.ts: ClaudeSession.#options | package | none |
 | `Options.settings` | `sandbox` | option | shell-variables.ts: shellSettings | package | none |
 | `Options.settings.sandbox` | `network` | option | shell-variables.ts: shellSettings | package | none |
 | `Options.settings.sandbox.network` | `allowUnixSockets` | option | shell-variables.ts: shellSettings | package | none |

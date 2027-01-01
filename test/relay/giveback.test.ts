@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Code } from "../../src/protocol/codes.ts";
 import type { RelayHead } from "../../src/protocol/proofs.ts";
 import { relayKeys } from "../../src/relay/directory.ts";
 import { giveBack } from "../../src/relay/giveback.ts";
-import { Code } from "../../src/relay/sequence.ts";
 import { enrolled, fill, keyed } from "./world.ts";
 
 /** A relay with three items placed (a genesis and two devices added), and what marks heads as it does. */

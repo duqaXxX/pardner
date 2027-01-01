@@ -30,6 +30,7 @@ import {
 } from "../shared/reading/thread.ts";
 import type { Reply } from "../shared/rows/line.ts";
 import { MessageBody, MessageRow, Note } from "../shared/rows/message.tsx";
+import { NotDeleted } from "../shared/rows/not-deleted.ts";
 import { OFFLINE_WORDS, type Sender } from "../shared/rows/sender.ts";
 import { rowId } from "../shared/rows/thread-rows.ts";
 import { type StateSources, StateTag } from "../shared/state/control.tsx";
@@ -63,6 +64,10 @@ export interface BlockProps {
   unread: boolean;
   /** The name of the bot whose offline line stands under the prompt. */
   offline: string | undefined;
+  /** The name of the removed bot the prompt went to: it ended. */
+  removed: string | undefined;
+  /** The line of a prompt its bot was too old to read (`updateNote`). */
+  update: string | undefined;
   /** The session under the message runs and its bot is offline. */
   away: boolean;
   /** The folder the channel is bound to for the thread's bot. */
@@ -126,11 +131,25 @@ const sameBlock = (a: BlockProps, b: BlockProps): boolean =>
   );
 
 export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
-  const { channel, message, thread, senders, joins, selected, offline, away, files, opens } = props;
+  const {
+    channel,
+    message,
+    thread,
+    senders,
+    joins,
+    selected,
+    offline,
+    removed,
+    update,
+    away,
+    files,
+    opens,
+  } = props;
   const sender = senders.by.get(message.key) as Sender;
   const word = thread !== undefined && isWord(thread);
-  const session = thread !== undefined && showsSummary(thread, message.kind) ? thread : undefined;
+  const session = thread !== undefined && showsSummary(thread, message) ? thread : undefined;
   const note = session && unsettledNote(session, refOf(message));
+  const refused = useContext(NotDeleted).get(message.key);
   // A thread has a session's title only when its opening message is a prompt this Mac reads: that message is drawn as it.
   const title = session && shownSessionTitle(session);
   const opened = messageOpens(opens, channel, thread?.key, message);
@@ -201,6 +220,7 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
           mention={sender.mention}
           joins={joins}
           tinted={selected}
+          refused={refused}
           files={title === undefined ? drawn() : undefined}
           instead={
             title === undefined ? undefined : (
@@ -223,7 +243,13 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
             )
           }
           note={
-            offline !== undefined ? (
+            removed !== undefined ? (
+              <>
+                <bdi>{removed}</bdi> was removed
+              </>
+            ) : update !== undefined ? (
+              update
+            ) : offline !== undefined ? (
               <>
                 <bdi>{offline}</bdi> {OFFLINE_WORDS}
               </>

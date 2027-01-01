@@ -66,10 +66,6 @@ export function Sending({ phone, channel, thread }: PlaceOf) {
 export function ChannelScreen({ phone, channel }: { phone: Phone; channel: Hex }) {
   const reading = useReadingState(phone.reading);
   const facts = channelFacts(reading, channel);
-  const faulted = useSyncExternalStore(
-    phone.link.subscribe,
-    () => phone.link.get().channels?.faulted.includes(channel) ?? false,
-  );
   const unreadable = useSyncExternalStore(
     phone.link.subscribe,
     () => phone.link.get().channels?.unreadable.includes(channel) ?? false,
@@ -124,7 +120,6 @@ export function ChannelScreen({ phone, channel }: { phone: Phone; channel: Hex }
         open={undefined}
         unread={unread}
         presence={presence}
-        faulted={faulted}
         unreadable={unreadable}
         files={phone.files}
         onOpenThread={({ channel: in_, root }) => phone.open({ is: "thread", channel: in_, root })}

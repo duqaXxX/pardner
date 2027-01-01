@@ -5,8 +5,8 @@
  * field's model. No DOM here.
  */
 
-import { MAX_NOTE, readField } from "../../../src/protocol/fields.ts";
-import { KIND_EDIT } from "../../../src/protocol/kinds.ts";
+import { readItem, rowOf } from "../../../src/protocol/items.ts";
+import { MAX_NOTE } from "../../../src/protocol/words.ts";
 import type { ArgOf, OutboxItem, Sent } from "../../host-interface.ts";
 import { type Block, block, type Doc, doc, lengthOf, run } from "../composer/field/model.ts";
 import { parse } from "../composer/field/parse.ts";
@@ -116,12 +116,12 @@ const failedOf = (open: { readonly base: string; readonly text: string }): NoteO
   failed: true,
 });
 
-/** The note of an outbox item of the thread `key`, `undefined` for any other item: a note is one of the two kind 11 the app writes in a thread, and its content tells it from a state. */
+/** The note of an outbox item of the thread `key`, `undefined` for any other item. */
 function noteOf(item: OutboxItem, key: string): string | undefined {
-  if (item.kind !== KIND_EDIT || item.thread === undefined || refKey(item.thread) !== key)
+  if (rowOf(item) !== "note" || item.thread === undefined || refKey(item.thread) !== key)
     return undefined;
-  const read = readField("note", item.content);
-  return read.ok && read.value.slot === "note" ? read.value.note : undefined;
+  const read = readItem("note", item.content, "app");
+  return read.is === "read" ? read.value.note : undefined;
 }
 
 /** The note of `thread` as the head shows it: the newest of `outbox` (this device's) that the relay has not refused, else the thread's own. */

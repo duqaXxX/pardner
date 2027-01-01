@@ -24,7 +24,15 @@ import { person } from "../relay/world.ts";
 import { BUFFERS_NOT_COUNTED, skipOnElectronNode } from "../support/electron-node.ts";
 
 /** The frames that cross before a proof; the handshake ones never cross after it. */
-const BEFORE = ["hello", "refused", "prove-active", "prove-recovery", "prove-upload", "enrol"];
+const BEFORE = [
+  "hello",
+  "refused",
+  "prove-active",
+  "prove-recovery",
+  "prove-upload",
+  "enrol",
+  "my-version",
+];
 const HANDSHAKE = BEFORE.filter((n) => n !== "refused");
 /** Decodes as the side that reads this type: the relay reads a device's types, a device the relay's. */
 const readFrame = (bytes: Bytes, proven: boolean, side?: "device" | "relay") =>
@@ -211,6 +219,7 @@ const TYPES: [string, number, Frame, Bytes][] = [
     ),
   ],
   ["about", 0x11, { type: "about" }, new Uint8Array()],
+  ["my-version", 0x15, { type: "my-version", version: "0.23.0" }, cat(u(6, 4), ascii("0.23.0"))],
   ["about-is", 0x4d, { type: "about-is", version: "0.17.0" }, cat(u(6, 4), ascii("0.17.0"))],
   ["min-app-is", 0x4e, { type: "min-app-is", version: "0.23.0" }, cat(u(6, 4), ascii("0.23.0"))],
   [
@@ -542,7 +551,7 @@ test("before a proof a frame is at most 16,384 bytes, after it 1 MiB; one past i
   assert.equal(readFrame(cat(u(16_385, 4), Uint8Array.of(0x40), fill(1, 16_384)), false).ok, false);
 });
 
-test("before a proof only the proofs, hello, refused and enrol are taken; after it hello, the proofs and enrol are not", () => {
+test("before a proof only the proofs, hello, refused, enrol and my-version are taken; after it hello, the proofs, enrol and my-version are not", () => {
   for (const [name, , frame] of TYPES) {
     const state = !BEFORE.includes(name);
     const bytes = encodeFrame(frame, state);
@@ -572,22 +581,28 @@ test("each side decodes only the other's types: below 0x40 from a device, from 0
   }
 });
 
-test("a retired or unknown code is refused: refused 4, results 6 and 10, and types no table names", () => {
+test("messages rule 8: a result code a device does not know reads as refused for good, and no relay writes one", () => {
+  for (const code of [6, 10, 16, 255]) {
+    const read = readFrame(framed(0x44, cat(u(1, 4), Uint8Array.of(code))), true);
+    assert.deepEqual(read, { ok: true, value: { type: "result", request: 1, code: 1 } }, `${code}`);
+    assert.throws(
+      // @ts-expect-error not a value of the field's type
+      () => encodeFrame({ type: "result", request: 1, code }, true),
+      RangeError,
+    );
+  }
+});
+
+test("a retired or unknown code is refused: refused 4, and types no table names", () => {
   assert.equal(
     readFrame(framed(0x48, Uint8Array.of(4)), true).ok,
     false,
     "4 (restoring) is retired",
   );
-  for (const reason of [0, 7, 255])
+  for (const reason of [0, 8, 255])
     assert.equal(readFrame(framed(0x48, Uint8Array.of(reason)), true).ok, false);
-  for (const reason of [1, 2, 3, 5, 6])
+  for (const reason of [1, 2, 3, 5, 6, 7])
     assert.equal(readFrame(framed(0x48, Uint8Array.of(reason)), true).ok, true);
-  for (const code of [6, 10, 16, 255])
-    assert.equal(
-      readFrame(framed(0x44, cat(u(1, 4), Uint8Array.of(code))), true).ok,
-      false,
-      `result ${code}`,
-    );
   for (const code of [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15])
     assert.equal(
       readFrame(framed(0x44, cat(u(1, 4), Uint8Array.of(code))), true).ok,
@@ -777,7 +792,6 @@ test("deletion design 4: a result of code 12 is deleted", () => {
   const bytes = framed(0x44, cat(u(9, 4), Uint8Array.of(12)));
   assert.deepEqual(encodeFrame(frame, true), bytes);
   assert.deepEqual(readFrame(bytes, true), { ok: true, value: frame });
-  assert.equal(readFrame(framed(0x44, cat(u(9, 4), Uint8Array.of(16))), true).ok, false);
 });
 
 // Every piece of a file goes through these two, and each copy more is memory that waits for a collection (#735).

@@ -45,6 +45,7 @@ export interface Flows {
   readonly panelUpdates?: NonNullable<ChatInbound["panelUpdates"]>;
   readonly panelUpdate?: NonNullable<ChatInbound["panelUpdate"]>;
   readonly panelUsage?: NonNullable<ChatInbound["panelUsage"]>;
+  readonly set?: NonNullable<ChatInbound["set"]>;
   readonly panelWord?: NonNullable<ChatInbound["panelWord"]>;
 }
 
@@ -88,7 +89,7 @@ export class Inbound implements ChatInbound {
     return this.#flow("planLost")(ref, settings);
   }
 
-  caughtUp(): Promise<void> {
+  caughtUp(): Promise<readonly MessageId[]> {
     return this.#flow("caughtUp")();
   }
 
@@ -131,8 +132,9 @@ export class Inbound implements ChatInbound {
   panelIssue(
     about: PanelAbout,
     issue: Parameters<NonNullable<ChatInbound["panelIssue"]>>[1],
+    signal?: AbortSignal,
   ): ReturnType<NonNullable<ChatInbound["panelIssue"]>> {
-    return this.#flow("panelIssue")(about, issue);
+    return this.#flow("panelIssue")(about, issue, signal);
   }
 
   panelCommit(about: PanelAbout, sha: string): ReturnType<NonNullable<ChatInbound["panelCommit"]>> {
@@ -154,16 +156,29 @@ export class Inbound implements ChatInbound {
   panelUpdate(
     expect: string | null,
     restart?: RestartChoice,
+    signal?: AbortSignal,
   ): ReturnType<NonNullable<ChatInbound["panelUpdate"]>> {
-    return this.#flow("panelUpdate")(expect, restart);
+    return this.#flow("panelUpdate")(expect, restart, signal);
+  }
+
+  set(
+    place: Parameters<NonNullable<ChatInbound["set"]>>[0],
+    values: Parameters<NonNullable<ChatInbound["set"]>>[1],
+    signal?: AbortSignal,
+  ): ReturnType<NonNullable<ChatInbound["set"]>> {
+    return this.#flow("set")(place, values, signal);
   }
 
   panelUsage(): ReturnType<NonNullable<ChatInbound["panelUsage"]>> {
     return this.#flow("panelUsage")();
   }
 
-  panelWord(about: PanelAbout, line: string): ReturnType<NonNullable<ChatInbound["panelWord"]>> {
-    return this.#flow("panelWord")(about, line);
+  panelWord(
+    about: PanelAbout,
+    line: string,
+    signal?: AbortSignal,
+  ): ReturnType<NonNullable<ChatInbound["panelWord"]>> {
+    return this.#flow("panelWord")(about, line, signal);
   }
 
   #flow<Name extends keyof Flows>(name: Name): NonNullable<Flows[Name]> {

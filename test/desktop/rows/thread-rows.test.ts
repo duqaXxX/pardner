@@ -11,9 +11,14 @@ import { emptyReading, takeViews } from "../../../app/pages/shared/reading/readi
 import { unsettledNote } from "../../../app/pages/shared/reading/thread.ts";
 import { channelJoins } from "../../../app/pages/shared/rows/grouping.ts";
 import { callKey } from "../../../app/pages/shared/rows/line.ts";
-import { answered, buildRows, type ThreadRow } from "../../../app/pages/shared/rows/thread-rows.ts";
+import {
+  answered,
+  buildRows,
+  notDeletedRows,
+  type ThreadRow,
+} from "../../../app/pages/shared/rows/thread-rows.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
-import { ALICE, BOB, BOT, keyOf, READ, Session, START, shape } from "./session.ts";
+import { ALICE, BOB, BOT, keyOf, READ, type Ref, Session, START, shape, task } from "./session.ts";
 
 const never = () => false;
 const open = () => true;
@@ -94,7 +99,7 @@ test("a later segment draws no head even when it cannot join the one above", () 
 test("a run of messages that cannot be read is one row with its count", () => {
   const s = new Session();
   const line = s.line("Run: ls", { status: "in_progress" });
-  for (let i = 0; i < 12; i++) s.unreadable(BOT, line, 11);
+  for (let i = 0; i < 12; i++) s.unreadable(BOT, line, "line-change");
   const rows = s.rows;
   assert.equal(rows.length, 2);
   const content = rows[1]?.content;
@@ -175,7 +180,7 @@ test("a scheduled run opens a turn of its own, with its own head and length", ()
 test("a single unreadable message is a head with a message's gap", () => {
   const s = new Session();
   s.typed("one");
-  s.put(1, BOT, {}, { inThread: true });
+  s.put("text", BOT, {}, { inThread: true });
   const content = s.rows[1]?.content;
   assert.ok(content?.is === "unreadable");
   assert.equal(content.count, 1);
@@ -214,7 +219,7 @@ test("a system event is no head and breaks the group of a person", () => {
 
 test("a request is drawn without a head", () => {
   const s = new Session();
-  s.put(9, BOT, { title: "Allow?", request: {} }, { inThread: true });
+  s.put("request", BOT, { at: 0, title: "Allow?", request: {} }, { re: s.turn, inThread: true });
   assert.equal(s.rows[0]?.content.is, "message");
   assert.equal(s.rows[0]?.head, undefined);
 });
@@ -357,9 +362,9 @@ test("the gap above a row is its group's, a message's or a card's", () => {
 
 test("a thread between people has no bot: its replies group by author, and an unreadable group breaks them", () => {
   const s = new Session();
-  const root = s.put(1, ALICE, { markdown: "root" });
+  const root = s.put("text", ALICE, { markdown: "root" });
   const reply = (from: number, body: object | undefined) =>
-    s.put(1, from, body, { thread: root, re: root });
+    s.put("text", from, body, { thread: root, re: root });
   reply(ALICE, { markdown: "a" });
   reply(ALICE, { markdown: "b" });
   reply(BOB, { markdown: "c" });
@@ -411,7 +416,7 @@ test("a word's answer that starts with a text or a lone unreadable message says 
   assert.equal(word(s).rows[0]?.duration, "3s");
   assert.equal(word(s).worked, undefined);
   const t = new Session();
-  t.put(1, BOT, {}, { inThread: true });
+  t.put("text", BOT, {}, { inThread: true });
   t.turnEnd("3s");
   assert.equal(word(t).rows[0]?.duration, "3s");
   assert.equal(word(t).worked, undefined);
@@ -423,16 +428,19 @@ test("a word's answer with no length says none", () => {
   assert.equal(word(s).worked, undefined);
 });
 
+/** A session whose bot ended its turn with no text, or did not run its prompt. */
+const settled = (row: "ended" | "not-run" | "closing", body: object) => {
+  const s = new Session();
+  s.put(row, BOT, body, { re: row === "not-run" ? s.prompt : s.turn });
+  return s;
+};
+
 test("a word's answer says that its prompt was cut or never run, and nothing otherwise", () => {
-  const state = (kind: number | undefined) => {
-    const s = new Session();
-    if (kind !== undefined) s.put(kind, BOT, {}, { re: s.prompt });
-    return word(s).state;
-  };
-  assert.equal(state(6), "Interrupted");
-  assert.equal(state(7), "Not run");
-  assert.equal(state(5), undefined);
-  assert.equal(state(undefined), undefined, "running");
+  const state = (s: Session) => word(s).state;
+  assert.equal(state(settled("ended", { ended: "stopped" })), "Interrupted");
+  assert.equal(state(settled("not-run", {})), "Not run");
+  assert.equal(state(settled("closing", { texts: ["Done."] })), undefined);
+  assert.equal(state(new Session()), undefined, "running");
   assert.equal(answered(new Session().thread, "unknown", open).state, undefined);
 });
 
@@ -443,40 +451,32 @@ const refOfPrompt = (s: Session) => {
 };
 
 test("a word's answer and a session's note say why a removal stopped or refused its prompt, and no other cut or not-read does", () => {
-  const word = (kind: number, body: object) => {
-    const s = new Session();
-    s.put(kind, BOT, body, { re: s.prompt });
-    return s;
-  };
-  const removedCut = word(6, { why: "removed" });
+  const removedCut = settled("ended", { ended: "removed" });
   assert.equal(
     answered(removedCut.thread, keyOf(removedCut.prompt), open).reason,
     "Stopped: the device that started it was removed.",
   );
   assert.equal(answered(removedCut.thread, keyOf(removedCut.prompt), open).state, "Interrupted");
-  const removedRead = word(7, { why: "removed" });
+  const removedRead = settled("not-run", { why: "removed" });
   assert.equal(
     answered(removedRead.thread, keyOf(removedRead.prompt), open).reason,
     "Not run: the device that sent it was removed.",
   );
-  for (const [kind, body] of [
-    [6, {}],
-    [7, {}],
-    [6, { why: 5 }],
-    [7, { why: "lost" }],
+  for (const [row, body] of [
+    ["ended", { ended: "stopped" }],
+    ["not-run", {}],
+    ["ended", { ended: "failed" }],
+    ["not-run", { why: "unreadable" }],
   ] as const) {
-    const s = word(kind, body);
+    const s = settled(row, body);
     assert.equal(answered(s.thread, keyOf(s.prompt), open).reason, undefined, JSON.stringify(body));
   }
   // The note over a session's summary: a run the bot started and a removal cut.
-  const s = new Session();
-  s.put(6, BOT, { why: "removed" }, { re: s.prompt });
   assert.equal(
-    unsettledNote(s.thread, refOfPrompt(s)),
+    unsettledNote(removedCut.thread, refOfPrompt(removedCut)),
     "Stopped: the device that started it was removed.",
   );
-  const plain = new Session();
-  plain.put(6, BOT, {}, { re: plain.prompt });
+  const plain = settled("ended", { ended: "stopped" });
   assert.equal(unsettledNote(plain.thread, refOfPrompt(plain)), "Interrupted");
 });
 
@@ -507,8 +507,8 @@ test("the same views give the same rows and joins, folded one at a time, in one 
   s.unreadable();
   s.unreadable();
   s.turnEnd("9s");
-  s.put(1, ALICE, { markdown: "top one" });
-  s.put(1, ALICE, { markdown: "top two" });
+  s.put("text", ALICE, { markdown: "top one" });
+  s.put("text", ALICE, { markdown: "top two" });
   s.word();
 
   const read = (batches: readonly (readonly unknown[])[]) => {
@@ -557,31 +557,27 @@ function held(type = "hold") {
   const s = new Session();
   s.text("Before.");
   const request = s.put(
-    9,
+    "request",
     BOT,
-    { title: "Send anyway?", request: { type, link: "" } },
-    { inThread: true },
+    { at: 0, title: "Send anyway?", request: { type, link: "" } },
+    { re: s.turn, inThread: true },
   );
   return { s, request };
 }
 
 const press = (s: Session, request: [number, number], answer: object = { send: true }) =>
-  s.put(10, ALICE, { answer: { type: "hold", ...answer } }, { re: request, to: BOT });
-/** The bot's removal of the request's card. */
-const removed = (s: Session, request: [number, number]) =>
-  s.put(11, BOT, { withdrawn: true }, { re: request, inThread: true });
-/** The bot's answer to a reply: empty when it took it. */
-const verdict = (s: Session, reply: [number, number], markdown = "") =>
-  s.put(5, BOT, { markdown }, { re: reply, inThread: true });
+  s.put("decision", ALICE, { answer: { type: "hold", ...answer } }, { re: request, to: BOT });
+/** What became of the request's card: the bot took the answer, took the card back, or says why not. */
+const outcome = (s: Session, request: [number, number], body: object = { answered: true }) =>
+  s.put("outcome", BOT, body, { re: request, inThread: true });
 const cards = (s: Session) =>
   s.rows.filter(({ content }) => content.is === "message" && content.message.body.is === "request")
     .length;
 
 test("a confirmed Send anyway draws no card, counts no reply and leaves the next text joined", () => {
   const { s, request } = held();
-  const reply = press(s, request);
-  removed(s, request);
-  verdict(s, reply);
+  press(s, request);
+  outcome(s, request);
   s.text("After.");
   const without = new Session();
   without.text("Before.");
@@ -598,15 +594,14 @@ test("a confirmed Send anyway between two finished calls leaves them one fold", 
   const s = new Session();
   s.call("Read: a", {}, READ);
   const request = s.put(
-    9,
+    "request",
     BOT,
-    { title: "Send anyway?", request: { type: "hold", link: "" } },
-    { inThread: true },
+    { at: 0, title: "Send anyway?", request: { type: "hold", link: "" } },
+    { re: s.turn, inThread: true },
   );
   s.call("Read: b", {}, READ);
-  const reply = press(s, request);
-  removed(s, request);
-  verdict(s, reply);
+  press(s, request);
+  outcome(s, request);
   assert.deepEqual(shape(s.rows), ["fold(2) Read 2 files"]);
 });
 
@@ -615,42 +610,74 @@ test("the card stays until the bot confirmed Send anyway, and after Don't send",
     const { s, request } = held();
     after(s, request);
     assert.equal(cards(s), 1, name);
-    assert.equal(replies(s.thread), 2, name);
+    assert.equal(replies(s.thread), 0, name);
   };
   stays("waiting", () => {});
   stays("sending", (s, request) => press(s, request));
-  stays("removed, no verdict yet", (s, request) => {
+  stays("taken back", (s, request) => {
     press(s, request);
-    removed(s, request);
+    outcome(s, request, { withdrawn: true });
   });
   stays("refused", (s, request) => {
-    const reply = press(s, request);
-    verdict(s, reply, "The bot is no longer waiting for this answer.");
+    press(s, request);
+    outcome(s, request, { markdown: "The bot is no longer waiting for this answer." });
   });
   stays("not delivered", (s, request) => {
     const reply = press(s, request);
-    s.put(6, BOT, {}, { re: reply, inThread: true });
+    s.put("not-run", BOT, {}, { re: reply, inThread: true });
   });
   stays("Don't send", (s, request) => {
-    const reply = press(s, request, { send: false });
-    removed(s, request);
-    verdict(s, reply);
+    press(s, request, { send: false });
+    outcome(s, request);
   });
-  stays("withdrawn", removed);
-  stays("answered with no reply", (s, request) =>
-    s.put(11, BOT, { answered: true }, { re: request, inThread: true }),
-  );
+  stays("withdrawn", (s, request) => outcome(s, request, { withdrawn: true }));
+  stays("answered with no reply", (s, request) => outcome(s, request));
   stays("an answer that cannot be read", (s, request) => {
-    const reply = press(s, request, { send: "yes" });
-    removed(s, request);
-    verdict(s, reply);
+    press(s, request, { send: "yes" });
+    outcome(s, request);
   });
 });
 
 test("another request answered with a send is still drawn", () => {
   const { s, request } = held("terminal");
-  const reply = press(s, request);
-  removed(s, request);
-  verdict(s, reply);
+  press(s, request);
+  outcome(s, request);
   assert.equal(cards(s), 1);
+});
+
+/** The rows of `s` that say a deletion of `targets` was refused, each as its kind. */
+const saidNotDeleted = (s: Session, ...targets: Ref[]): string[] => {
+  const refused = new Map(targets.map((ref) => [keyOf(ref), "Not deleted."]));
+  const said = notDeletedRows(s.thread, s.rows, refused);
+  return s.rows.flatMap((row) => (said.has(row.id) ? [row.content.is] : []));
+};
+
+test("a refused deletion is said once for a turn no prompt opened, whatever its rows are", () => {
+  const s = new Session();
+  const start = s.put("started", BOT, {}, { inThread: true });
+  const own = { re: start, inThread: true };
+  s.put("line", BOT, { at: 0, ...task("Bash: ls") }, own);
+  s.put("request", BOT, { title: "Run it?" }, own);
+  assert.deepEqual(saidNotDeleted(s, start), ["line"]);
+
+  const two = new Session();
+  const turn = two.put("started", BOT, {}, { inThread: true });
+  const of = { re: turn, inThread: true };
+  two.put("piece", BOT, { at: 0, markdown: "One." }, of);
+  two.put("line", BOT, { at: 1, ...task("Bash: ls") }, of);
+  two.put("piece", BOT, { at: 1, markdown: "Two." }, of);
+  assert.deepEqual(two.rows.filter((row) => row.content.is === "segment").length, 2);
+  assert.deepEqual(saidNotDeleted(two, turn), ["segment"]);
+});
+
+test("a refused deletion is said on the message it named, the daemon's own line included, and on no reply to it", () => {
+  const s = new Session();
+  s.text("Looking.");
+  s.call();
+  // The opening prompt is no row of these: its own message says it.
+  assert.deepEqual(saidNotDeleted(s, s.prompt), []);
+  const notice = s.put("text", BOT, { say: "stopped", markdown: "Stopped." }, { inThread: true });
+  const typed = s.typed("and this");
+  assert.deepEqual(saidNotDeleted(s, notice, typed), ["message", "message"]);
+  assert.deepEqual(saidNotDeleted(s), []);
 });

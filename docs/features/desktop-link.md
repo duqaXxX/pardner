@@ -33,13 +33,17 @@ The light is the value of the `link:light` event.
 |---|---|
 | `connected` | The connection came to rest with the relay. |
 | `reconnecting` | A connection starts; a dial begins or reaches the relay, while the light is neither `unreached` nor `other-key`. |
-| `unreached` | A dial ended without reaching the relay, or the relay refused the connection (as it does while a joining Mac is not yet added). |
+| `unreached` | A dial ended without reaching the relay, the relay refused the connection (as it does while a joining Mac is not yet added), or the link stopped at a log entry this version cannot read. |
 | `other-key` | The relay a dial reached did not prove the relay key that the pairing holds, so nothing was sent to it. |
 | `ended` | The connection was stopped: this Mac was removed, a phase that ends the connection (`put-back`, `link-faulted`, a fault of the connection), a recovery's own stop (before its questions, and at a refusal), an erase, Retry, a change of the relay's address (before the new connection) or the quit. |
 
 An `unreached` or `other-key` light stays through the later dials, until the connection comes to rest
 or is stopped, or a later answer turns it into the other of the two. A launch that starts no connection and erases
 nothing (an unpaired Mac, for one) also says `reconnecting`.
+
+A relay that refuses this version of the app, and a log entry this version cannot read, are also said on `link:relay`: the app
+shows `Update Pardner.` or `Update Pardner to go on.` until a connection comes to rest
+([updating](../setup/updating.md#the-relay-refuses-a-bot-or-an-app-below-its-minimum)).
 
 ## The Electron app's link: each fault is a phase with its sentence, which Retry or Pair again may answer
 

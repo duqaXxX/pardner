@@ -27,7 +27,6 @@ const UNREADABLE = "The transcript could not be read.";
 const WORDS: PanelWords = {
   unreadable: UNREADABLE,
   notSent: "The request could not be sent. Open the agent again.",
-  restarted: (bot) => `${bot} restarted before sending the transcript. Open the agent again.`,
   notRead: (bot) => `${bot} could not read the request. Open the agent again.`,
 };
 

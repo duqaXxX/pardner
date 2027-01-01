@@ -1,6 +1,6 @@
 /**
  * Whether a thread reads running in the app for as long as its bot works on it, end to end: the
- * recorded SDK streams through the Claude back end's events and the engine, the bot's kind 8 over
+ * recorded SDK streams through the Claude back end's events and the engine, the bot's channel state over
  * a real relay process, and the app's own reading of what the relay holds. The clock of the bot's
  * state writers is never advanced, so nothing here waits for an interval.
  */
@@ -9,6 +9,7 @@ import { type TestContext, test } from "node:test";
 import { emptyReading, setOwn, takeViews } from "../../../../app/pages/shared/reading/reading.ts";
 import { threadState } from "../../../../app/pages/shared/reading/thread.ts";
 import { botStateSource } from "../../../../src/core/bot-state.ts";
+import { rowOf } from "../../../../src/protocol/items.ts";
 import { hex, stepClock } from "../../../chat/relay/relay-rig.ts";
 import { DARWIN } from "../../../relay/process-support.ts";
 import { HOSTS } from "../../../support/github-host.ts";
@@ -50,11 +51,11 @@ async function started(t: TestContext, ...scripts: Item[][][]) {
   }
 }
 
-/** The threads each kind 8 the relay holds names as working, in the relay's order. */
+/** The threads each state of the channel the relay holds names as working, in the relay's order. */
 async function working(w: World): Promise<string[][]> {
   const held = await w.r.held();
   return held.messages
-    .filter((m) => m.kind === 8)
+    .filter((m) => rowOf(m) === "channel")
     .map((m) =>
       (w.r.body(m) as { working: { sender: string; name: string }[] }).working.map(
         (root) => root.sender + root.name,
@@ -62,7 +63,7 @@ async function working(w: World): Promise<string[][]> {
     );
 }
 
-/** Waits until the newest kind 8 names exactly `threads`. */
+/** Waits until the newest state of the channel names exactly `threads`. */
 const names = (w: World, ...threads: string[]) =>
   w.b.until(async () => {
     const newest = (await working(w)).at(-1);
@@ -72,9 +73,10 @@ const names = (w: World, ...threads: string[]) =>
 const turnEnds = (w: World, count: number) =>
   w.b.until(
     async () =>
-      // The lines under the replies: the mark of a work's end is a turn-end with none.
-      (await w.read()).texts.filter((x) => x.body.say === "turn-end" && x.body.markdown !== "")
-        .length === count,
+      // The lines under the replies: the mark of a work's end is one with no duration.
+      (await w.r.held()).messages.filter(
+        (m) => rowOf(m) === "work-done" && w.r.body(m).duration !== undefined,
+      ).length === count,
   );
 
 /** What the app shows of `thread` after each message the relay holds. */
@@ -88,23 +90,17 @@ async function shown(w: World, thread: string): Promise<string[]> {
   const states: string[] = [];
   held.messages.forEach((m, index) => {
     const { thread: _sealed, ...body } = w.r.body(m) as Record<string, unknown>;
+    const { signed: _, ...header } = m;
     reading = takeViews(reading, [
       {
+        ...header,
         do: "message",
         position: index + 1,
-        channel: m.channel,
-        sender: m.sender,
-        name: m.name,
-        epoch: m.epoch,
         time: 1_700_000_000_000 + index,
-        kind: m.kind,
         blobs: [],
         again: false,
-        ...(m.to && { to: m.to }),
-        ...(m.re && { re: m.re }),
-        ...(m.thread && { thread: m.thread }),
         text: JSON.stringify(body),
-      } as never,
+      },
     ]);
     const read = reading.channels.get(w.channel)?.threads.get(thread);
     if (read) states.push(threadState(read));

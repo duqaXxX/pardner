@@ -7,7 +7,7 @@ import type { AppUpdate, ArgOf, BotVersion, Prefs, Versions } from "../../app/ho
 import type { HeldUpdate } from "../../app/main/composer-drafts.ts";
 import type { Router } from "../../app/main/router.ts";
 import { startable, underWay } from "../../app/pages/updates/view.ts";
-import { readableBuild } from "../../src/protocol/profile.ts";
+import { readableBuild } from "../../src/protocol/profile-rules.ts";
 import { serial } from "../../src/serial.ts";
 import type { PrefsChange } from "./prefs.ts";
 

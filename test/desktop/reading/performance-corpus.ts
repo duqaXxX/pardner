@@ -3,6 +3,8 @@
  * time the same corpus: synthetic views typed as `MessageView`. No Node import.
  */
 import type { MessageView } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 
 const filled = (value: number, length: number): Uint8Array => new Uint8Array(length).fill(value);
 
@@ -30,7 +32,8 @@ export const refOf = (channel: number, sender: number, position: number): Refere
 interface Made {
   channel: number;
   position: number;
-  kind?: number;
+  /** The field table's row: a text when none is named. */
+  row?: RowName;
   sender?: number;
   to?: number;
   re?: Reference;
@@ -49,7 +52,7 @@ export function view(m: Made): MessageView {
     name: nameOf(m.channel, m.position),
     epoch: filled(9, 32),
     time: BASE_TIME + m.position * 1000,
-    kind: m.kind ?? 1,
+    ...head(m.row ?? "text"),
     blobs: [],
     again: false,
     ...(m.to !== undefined && { to: filled(m.to, 32) }),

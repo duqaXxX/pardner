@@ -5,9 +5,11 @@
  */
 import type { TestContext } from "node:test";
 import { referenceOf, senderOf, toHex } from "../../../src/chat/relay/hex.ts";
-import type { ChatInbound, InboundMessage, ThreadRef } from "../../../src/chat/seam.ts";
+import type { ChatInbound, InboundMessage, SetValues, ThreadRef } from "../../../src/chat/seam.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { MessagesWorld } from "../../core/flows/messages-world.ts";
 import { Party } from "../../protocol/sequence.ts";
 import type { PlainAgent } from "../../support/plain-agent.ts";
@@ -36,6 +38,8 @@ export async function removalRig(t: TestContext, options: { agent?: PlainAgent }
       world.chat.adopt(ref);
       return world.inbound.message({ ...m, ref });
     },
+    set: (place: { thread?: string }, values: SetValues, signal?: AbortSignal) =>
+      world.inbound.set?.({ ...place, channel: world.channel }, values, signal),
     removed: (origins: ReadonlySet<string>) =>
       (world.inbound.removed?.(origins) ?? []).map(({ ref, closes, done }) => {
         stops.push({ thread: ref.thread, closes });
@@ -63,7 +67,7 @@ export async function removalRig(t: TestContext, options: { agent?: PlainAgent }
       thread?: string;
     };
     const item = from.say({
-      kind: 2,
+      ...head("prompt"),
       to: r.bot.id,
       thread: thread === undefined ? undefined : referenceOf(thread),
       content: JSON.stringify(body),
@@ -71,9 +75,9 @@ export async function removalRig(t: TestContext, options: { agent?: PlainAgent }
     from.flush(r.seq, E1, inc);
     return thread ?? toHex(from.id) + toHex(item.name);
   };
-  /** The kinds of what `Inbound` queued, in order, and for each notice the prompt it names. */
-  const notices = (kind: number) =>
-    r.queued.filter((q) => q.draft.kind === kind).map((q) => q.draft as Draft);
+  /** The drafts of `row` that `Inbound` queued, in order. */
+  const notices = (row: RowName) =>
+    r.queued.filter((q) => rowOf(q.draft) === row).map((q) => q.draft as Draft);
   return {
     ...r,
     other,

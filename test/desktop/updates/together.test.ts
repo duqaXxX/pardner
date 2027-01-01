@@ -86,3 +86,17 @@ test("the repository's own declaration reads, and this build is judged by it and
     appOld("999.0.0", manifest.version),
   );
 });
+
+test("messages rules 5 and 6: a link that asks a newer Pardner says so, whatever the versions", () => {
+  for (const [update, text] of [
+    ["required", "Update Pardner."],
+    ["to-go-on", "Update Pardner to go on."],
+  ] as const) {
+    assert.deepEqual(linkWarning({ update }, own()), { update: "app", text }, update);
+    assert.deepEqual(
+      linkWarning({ version: "0.23.0", update }, own("0.24.0")),
+      { update: "app", text },
+      "before what the versions say",
+    );
+  }
+});

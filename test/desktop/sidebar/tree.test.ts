@@ -199,22 +199,13 @@ test("a channel is named by its name, else by the first 4 bytes of its id", () =
 });
 
 test("the lines say why the commands are off", () => {
-  const line = (current: boolean, behind: boolean, notApplied: boolean) =>
-    arrangementLine({ current, behind, notApplied }, "sections");
-  assert.equal(line(false, false, false), "Reading your sections…");
-  assert.equal(
-    line(false, true, false),
-    "Your sections from your other devices are still being read.",
-  );
-  assert.equal(
-    line(true, false, true),
-    "A change was not applied: another device changed your sections or settings first.",
-  );
-  assert.equal(line(true, false, false), undefined);
-  assert.equal(line(false, false, true), "Reading your sections…", "not current wins");
+  const line = (current: boolean, behind: boolean) =>
+    arrangementLine({ current, behind }, "sections");
+  assert.equal(line(false, false), "Reading your sections…");
+  assert.equal(line(false, true), "Your sections from your other devices are still being read.");
+  assert.equal(line(true, false), undefined);
   // The Settings window's row says the same over its own noun (#682).
-  const settings = (behind: boolean) =>
-    arrangementLine({ current: false, behind, notApplied: false }, "settings");
+  const settings = (behind: boolean) => arrangementLine({ current: false, behind }, "settings");
   assert.equal(settings(false), "Reading your settings…");
   assert.equal(settings(true), "Your settings from your other devices are still being read.");
 });

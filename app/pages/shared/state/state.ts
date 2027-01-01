@@ -4,8 +4,9 @@
  * picks of a thread.
  * No DOM here.
  */
-import { readField, WORK_STATES, type WorkState } from "../../../../src/protocol/fields.ts";
-import { KIND_EDIT } from "../../../../src/protocol/kinds.ts";
+
+import { readItem, rowOf } from "../../../../src/protocol/items.ts";
+import { WORK_STATES, type WorkState } from "../../../../src/protocol/words.ts";
 import type { ArgOf, MenuItem, OutboxItem } from "../../../host-interface.ts";
 import { type Hex, refKey, refOfKey } from "../reading/ids.ts";
 import type { Thread } from "../reading/thread.ts";
@@ -29,12 +30,12 @@ export interface StateView {
   readonly locked: boolean;
 }
 
-/** The state of an outbox item of the thread `key`, `undefined` for any other item: the app's other kind 11 in a thread is its note. */
+/** The state of an outbox item of the thread `key`, `undefined` for any other item. */
 function stateOf(item: OutboxItem, key: string): WorkState | undefined {
-  if (item.kind !== KIND_EDIT || item.thread === undefined || refKey(item.thread) !== key)
+  if (rowOf(item) !== "state" || item.thread === undefined || refKey(item.thread) !== key)
     return undefined;
-  const read = readField("state", item.content);
-  return read.ok && read.value.slot === "state" ? read.value.state : undefined;
+  const read = readItem("state", item.content, "app");
+  return read.is === "read" ? read.value.state : undefined;
 }
 
 /** The picks of the thread `key` on their way: the states of `outbox` (this device's) that the relay has not refused, oldest first. */

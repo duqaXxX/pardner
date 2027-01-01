@@ -61,6 +61,7 @@ import type {
   LoadedContext,
   ModelInfo,
   PermissionAnswer,
+  PermissionMode,
   PromptContent,
   QuestionAnswer,
   Repository,
@@ -91,7 +92,7 @@ import { resolvePath } from "../paths.ts";
 import { LoopReply } from "../reply/loop-card.ts";
 import { Previews } from "../reply/previews.ts";
 import { type TaskEvent, type TurnEnded, TurnRenderer } from "../reply/renderer.ts";
-import { type Choice, DEFAULT } from "../setup.ts";
+import { type Choice, DEFAULT, DEFAULT_CHOICE, type StartChoice, withModes } from "../setup.ts";
 import { printedBy, runShell, shellHead } from "../shell.ts";
 import type { RestartMark } from "../state.ts";
 import { endsWork } from "../status.ts";
@@ -122,7 +123,13 @@ import { cadenceOf, promptOf } from "./loops.ts";
 import { SessionMeter } from "./meter.ts";
 import { type Origins, originsOf } from "./origins.ts";
 import { OwnerRequests } from "./owner-requests.ts";
-import { PermissionModes } from "./permission-modes.ts";
+import {
+  type Asked,
+  type AskOptions,
+  type Chosen,
+  type ModeValues,
+  PermissionModes,
+} from "./permission-modes.ts";
 import { logger, type Place, type StatusChange } from "./place.ts";
 import { PromptQueue } from "./prompt-queue.ts";
 import { quoted } from "./quote.ts";
@@ -332,15 +339,25 @@ export class ThreadSession {
    * defaults when that prompt arrives. Kept until that prompt is queued: a hold's Cancel or a stop before it drops the
    * client (`forgetSetup`) but not the choice, which the next message applies again.
    */
-  startChoice: Choice | null = null;
+  startChoice: StartChoice | null = null;
+  /**
+   * While a start is under way: the choice the session held as it began (null: it follows the
+   * channel's defaults) and the switches the words named since. The start reads its choice as these
+   * switches laid over that one, so that a switch no word named still follows the channel.
+   */
+  private starting: { readonly base: StartChoice | null; readonly named: ModeValues } | null = null;
   /** The `/model` and `/effort` words waiting for the session to be idle: a stop drops them. */
   private readonly settingWaits = new Set<AbortController>();
+  /** The read of the model on its way, of `client`, for all who wait on it. */
+  private modelRead: { readonly client: AgentSession; readonly done: Promise<void> } | null = null;
   /** Held while the thread's start connects and applies, so a `/bypass-permissions` typed meanwhile acts after it. */
   private readonly setupLock = new Mutex();
   /** `applyChoice` is running: a model command may be in flight in the agent. */
   private applying = false;
   /** The thread is being forgotten: a start still connecting applies nothing (`interruptStart`). */
   private startEnded = false;
+  /** The client the modes are ending: its reader takes the end of its events as a death. */
+  private ending: AgentSession | null = null;
   /** The mode the agent itself started in. */
   get nativeMode(): string {
     return this.modes.nativeMode;
@@ -469,6 +486,7 @@ export class ThreadSession {
         restartMark: () => this.restartMark(),
         planMark: () => this.modes.planMark,
         bypassAfterPlan: () => this.modes.bypassAfterPlan,
+        markGivenUp: () => this.modes.markGivenUp(),
         tellPlanLoss: () => this.tellPlanLoss(),
         knownSettings: () => this.knownSettings(),
       },
@@ -481,7 +499,8 @@ export class ThreadSession {
       activeRenderer: () => this.activeRenderer,
       planning: () => this.modes.planning,
       bypassAfterPlan: () => this.modes.bypassAfterPlan,
-      planAnswer: (decision) => this.modes.planAnswer(decision),
+      chosenPlan: () => this.modes.chosenPlan,
+      planAnswer: (decision, chosen, signal) => this.modes.answerPlan(decision, chosen, signal),
       react: (state) => this.react(state),
       reactWaitingOrWorking: () => this.reactWaitingOrWorking(),
       idleTimerCheck: () => this.idleTimerCheck(),
@@ -502,17 +521,26 @@ export class ThreadSession {
       closedFlag: () => this.closedFlag,
     });
     this.modes = new PermissionModes(place, {
-      client: () => this.client,
+      client: () => (this.client === this.ending ? null : this.client),
       closedFlag: () => this.closedFlag,
+      endClient: (client) => {
+        this.ending = client;
+        void this.disconnect(client, false);
+      },
       ensureConnected: () => this.ensureConnected(),
-      dropSettled: () => this.dropSettled(),
-      lockSetup: () => this.lockSetup(),
+      lockSetup: (signal) => this.lockSetup(signal),
+      settle: () => this.settleModes(),
       beforeStart: () => this.beforeStart,
       keptMark: () => this.marks.keptMark,
-      unmarkPlan: () => this.marks.unmarkPlan(),
+      chose: (values) => {
+        this.marks.markChosen(values);
+        this.keepChoice(values);
+      },
       planOpen: () => this.requests.planOpen,
+      changed: () => this.showSettings(),
       knownSettings: (ran) => this.knownSettings(ran),
       lastRan: () => this.meter.lastRan,
+      modelBeforePlan: (signal) => this.modelBeforePlan(signal),
     });
     this.predecessor = options.predecessor ?? null;
     this.origins = options.origins;
@@ -763,10 +791,10 @@ export class ThreadSession {
 
   /**
    * The settings as they are now, to a chat that keeps them beside the thread, after a mode the
-   * agent reported: display only, so it never waits on the chat, and nothing while no model is
+   * agent reported or a `set` of the chat's: display only, so it never waits on the chat, and nothing while no model is
    * known (a line leaves out what it does not know).
    */
-  private showSettings(): void {
+  showSettings(): void {
     const settings = this.knownSettings();
     if (settings === undefined || this.thread.settingsChanged === undefined) return;
     this.thread.settingsChanged(settings).catch((error: unknown) => {
@@ -1199,7 +1227,7 @@ export class ThreadSession {
   /** `ensureConnected` for a caller that holds the connect lock. */
   private async connectHeld(signal?: AbortSignal): Promise<AgentSession> {
     if (this.closedFlag) throw new SessionClosed();
-    if (this.client !== null) return this.client;
+    if (this.client !== null && this.client !== this.ending) return this.client;
     // The reader of the process before this one may still be ending (it withdraws the
     // requests that process left, then releases its turns): a process started now would have
     // its turn released by that reader, which ends whatever turn is active when it gets there.
@@ -1277,7 +1305,7 @@ export class ThreadSession {
     }
     // A process started: the owner may have trusted the repository since the channel's folder was checked.
     this.recorder.repositoriesChanged(this.channelId);
-    let mode: string;
+    let reported: PermissionMode | null;
     try {
       const info = await cancellable(client.info(), signal);
       const offered = this.deps.agent.capabilities;
@@ -1289,8 +1317,7 @@ export class ThreadSession {
         this.modelsSeen?.(this.meter.models);
         this.deps.chat.agentModels?.(this.meter.models);
       }
-      const offer = this.modes.offered(client, info.permissionMode, signal);
-      mode = offer.set === null ? offer.wanted : ((await offer.set) ?? offer.wanted);
+      reported = info.permissionMode;
     } catch (error) {
       // A client nobody holds would leave its agent process running.
       await this.disconnect(client, false);
@@ -1301,15 +1328,12 @@ export class ThreadSession {
     this.liveTasks = [];
     this.resumedAtStart = sessionId !== null;
     this.meter.connected(effort);
-    this.modes.connected(mode);
+    this.modes.connected(reported);
     this.workingDirectory = null; // the new process starts in the bound folder
     this.reader = new Task((reading) => this.read(client, reading));
     this.idleTimerCheck(); // a daemon word (`/status`, say) connects with no turn
+    this.settleModes(); // the connect itself sends no mode
     return client;
-  }
-
-  setBypass(on: boolean): Promise<void> {
-    return this.modes.setBypass(on);
   }
 
   /** Whether the session runs in the agent's plan mode. */
@@ -1327,14 +1351,136 @@ export class ThreadSession {
     return this.modes.bypassAfterPlan;
   }
 
-  /** `/plan` or `/plan off` typed in the thread (`PermissionModes.switchPlan`). */
-  switchPlan(on: boolean): Promise<boolean> {
-    return this.modes.switchPlan(on);
+  /**
+   * `/plan`, `/bypass-permissions` or the switches of a `set` (`PermissionModes.ask`). A `/stop`
+   * ends what still waits to be given: `stopped`.
+   */
+  async ask(
+    values: ModeValues,
+    { signal, between }: AskOptions = {},
+  ): Promise<Asked & { readonly stopped?: true }> {
+    return this.untilStopped(
+      async (stop) => {
+        const either = signal === undefined ? stop : AbortSignal.any([signal, stop]);
+        const asked = await this.modes.ask(values, { signal: either, between });
+        // The line and the answer of this word say the settings, which need the model.
+        const read = asked.beforeStart ? null : this.knowModel(either);
+        if (read !== null) await read;
+        return asked;
+      },
+      () => ({ stopped: true as const }),
+    );
   }
 
-  /** `/bypass-permissions on` or `off` typed in the thread (`PermissionModes.switchBypass`). */
-  switchBypass(on: boolean): Promise<boolean> {
-    return this.modes.switchBypass(on);
+  /**
+   * `work` with the signal a `/stop` aborts (`settingWaits`); where the stop ended a wait of it,
+   * what `stopped` answers.
+   */
+  private async untilStopped<T, S>(
+    work: (stop: AbortSignal) => Promise<T>,
+    stopped: () => S | Promise<S>,
+  ): Promise<T | S> {
+    const wait = new AbortController();
+    this.settingWaits.add(wait);
+    try {
+      return await work(wait.signal);
+    } catch (error) {
+      // Only the wait's own cancel: another failure may follow a change.
+      if (wait.signal.aborted && error === wait.signal.reason) return stopped();
+      throw error;
+    } finally {
+      this.settingWaits.delete(wait);
+    }
+  }
+
+  /**
+   * What the thread would start with: the choice kept for it, else what the channel sets its next
+   * thread to.
+   */
+  wantedStart(): StartChoice {
+    const channel = this.deps.state.channel(this.channelId)?.defaults;
+    const starting = this.starting;
+    if (starting === null) return this.startChoice ?? channel ?? DEFAULT_CHOICE;
+    return withModes(starting.base ?? channel ?? DEFAULT_CHOICE, starting.named);
+  }
+
+  /** A switch the owner chose goes into the start choice too, kept until the session is stored. */
+  private keepChoice(values: ModeValues): void {
+    const { state } = this.deps;
+    const thread = state.thread(this.channelId, this.threadId);
+    if (thread === null || thread.sessionId !== null) return;
+    if (this.starting !== null) {
+      this.starting = { ...this.starting, named: { ...this.starting.named, ...values } };
+    }
+    const kept = withModes(this.startChoice ?? thread.start ?? this.wantedStart(), values);
+    // A queued prompt used the start's choice up: the entry alone keeps it, for the session built
+    // after a restart.
+    if (!this.submitted) this.startChoice = kept;
+    state.setStart(this.channelId, this.threadId, kept);
+  }
+
+  /**
+   * The setup lock, asked for here alone: a mode call a `/stop` marked that still holds it has its
+   * process ended, so that the lock is freed as soon as something needs it, also while that stop
+   * still waits.
+   */
+  private lockSetup(signal?: AbortSignal): Promise<() => void> {
+    this.modes.abandonCall();
+    return this.setupLock.acquire(signal);
+  }
+
+  /**
+   * Reads the model of a live process where none is known: a session built again lost it, and
+   * neither a line nor a `set`'s answer says settings without one. Under no lock, so that a read
+   * that never answers holds no other word. `signal` (a `/stop`, a removal) ends the wait and is
+   * not thrown, since what was asked is made all the same. Null where there is nothing to read.
+   */
+  private knowModel(signal?: AbortSignal): Promise<void> | null {
+    const client = this.client;
+    if (client === null || client === this.ending || this.meter.runs().model !== null) return null;
+    let read = this.modelRead;
+    if (read?.client !== client) {
+      read = { client, done: this.meter.learnModel(client) };
+      this.modelRead = read;
+      const over = read;
+      void read.done.finally(() => {
+        if (this.modelRead === over) this.modelRead = null;
+      });
+    }
+    return cancellable(read.done, signal).catch((error: unknown) => {
+      if (!signal?.aborted) throw error;
+    });
+  }
+
+  /** `knowModel` where plan is still to be sent. */
+  private modelBeforePlan(signal?: AbortSignal): Promise<void> | null {
+    return this.modes.planUnsent ? this.knowModel(signal) : null;
+  }
+
+  /** `PermissionModes.reconcile` under the setup lock, not waited for. */
+  private settleModes(): void {
+    // Taken before the lock, which nothing holds for a read.
+    const read = this.modelBeforePlan();
+    void (async () => {
+      if (read !== null) await read;
+      const release = await this.lockSetup();
+      try {
+        await this.modes.reconcile();
+      } finally {
+        release();
+      }
+    })().catch((error: unknown) => {
+      if (error instanceof SessionClosed) return;
+      logger.warning(`could not set a permission mode in ${this.where}: ${errorName(error)}`);
+    });
+  }
+
+  /** `beforeStart`, once a start under way has finished. */
+  private async stillBeforeStart(): Promise<boolean> {
+    const release = await this.lockSetup();
+    const early = this.beforeStart;
+    release();
+    return early;
   }
 
   /**
@@ -1358,6 +1504,12 @@ export class ThreadSession {
     };
   }
 
+  /** What `/model` and `/effort` are judged against: `settings` with the switches left out. */
+  ownSettings(): Choice {
+    const { bypass: _on, planStays: _stays, runs: _runs, ...own } = this.settings();
+    return own;
+  }
+
   /** `settings`, or undefined while nothing says which model runs: a line leaves out what it does not know. */
   knownSettings(ran?: string | null): ThreadSettings | undefined {
     return this.meter.runs(ran).model !== null ? this.settings(ran) : undefined;
@@ -1377,41 +1529,30 @@ export class ThreadSession {
     kind: "model" | "effort",
     decide: (current: Choice, known: boolean) => Choice | string,
   ): Promise<"done" | "stopped" | "before-start" | { readonly refused: string }> {
-    // The start of the thread, if one is under way, finishes first, as for `/bypass-permissions`.
-    const setup = await this.setupLock.acquire();
-    const early = this.beforeStart;
-    setup();
-    if (early) return "before-start";
-    const wait = new AbortController();
-    this.settingWaits.add(wait);
-    try {
-      for (;;) {
-        const client = await this.ensureConnected();
-        const release = await this.idleUnderLock(wait.signal);
-        // A close while waiting leaves the client this was to change: connect again.
-        if (this.client !== client) {
-          release();
-          continue;
+    if (await this.stillBeforeStart()) return "before-start";
+    return this.untilStopped(
+      async (stop) => {
+        for (;;) {
+          const client = await this.ensureConnected();
+          const release = await this.idleUnderLock(stop);
+          // A close while waiting leaves the client this was to change: connect again.
+          if (this.client !== client) {
+            release();
+            continue;
+          }
+          try {
+            await this.meter.learnModel(client, stop);
+            const next = decide(this.ownSettings(), this.knownSettings() !== undefined);
+            if (typeof next === "string") return { refused: next };
+            await this.meter.applySettings(client, kind, next);
+          } finally {
+            release();
+          }
+          return "done" as const;
         }
-        try {
-          await this.meter.learnModel(client, wait.signal);
-          // The model and the effort are what a word judges: the switches are no part of it.
-          const { bypass: _on, planStays: _stays, runs: _runs, ...own } = this.settings();
-          const next = decide(own, this.knownSettings() !== undefined);
-          if (typeof next === "string") return { refused: next };
-          await this.meter.applySettings(client, kind, next);
-        } finally {
-          release();
-        }
-        return "done";
-      }
-    } catch (error) {
-      // Only the wait's own cancel says nothing was changed: another failure may follow a change.
-      if (error instanceof Cancelled && wait.signal.aborted) return "stopped";
-      throw error;
-    } finally {
-      this.settingWaits.delete(wait);
-    }
+      },
+      () => "stopped" as const,
+    );
   }
 
   /**
@@ -1433,26 +1574,57 @@ export class ThreadSession {
 
   /**
    * A thread's start: `prepare` (what comes before the choice: the connect, the choice itself),
-   * then the choice applied, all under the setup lock, so a `/bypass-permissions` or `/plan` typed while the
-   * session connects waits for the start as it does while the choice is applied. An aborted
-   * `signal` (the owner stopped the prompt) applies nothing and rejects with its reason, the
-   * choice kept for the next prompt. The agent's own failure leaves the choice the thread had
-   * before: a later change of the channel's defaults is read again.
+   * then the choice applied, all under the setup lock, so a `/bypass-permissions` or `/plan` typed
+   * while the session connects waits for the start as it does while the choice is applied. The
+   * modes of `wanted`, which need no model list, are taken before the lock is asked for, so such a
+   * word writes its off at once. `prepare` reads the choice again after the connect, and each
+   * switch no word chose meanwhile follows it. An aborted `signal` (the owner stopped the prompt) applies
+   * nothing and rejects with its reason, the choice kept for the next prompt. The agent's own
+   * failure leaves the choice the thread had before, an off said meanwhile included: a later
+   * change of the channel's defaults is read again.
    */
-  async start(prepare: () => Promise<Choice>, signal?: AbortSignal): Promise<void> {
-    const release = await this.setupLock.acquire();
+  async start(
+    wanted: () => Pick<StartChoice, "mode" | "bypass">,
+    prepare: () => Promise<StartChoice>,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const before = this.startChoice;
+    // What an earlier, unsent start left in the process and the thread's entry.
+    const left = this.setupLeft;
+    // (sync) Marked and its takes written before the wait.
+    this.setupApplied = true;
+    const at = this.modes.startChoosing(wanted());
+    this.starting = { base: before, named: {} };
+    let applying = false;
+    const release = await this.lockSetup();
     try {
+      if (left) await this.dropSetup();
       this.startChoice = await prepare();
+      // So that a restart before the session is stored starts with what is started with now.
+      if (Object.keys(this.starting.named).length > 0) {
+        this.deps.state.setStart(this.channelId, this.threadId, this.startChoice);
+      }
       signal?.throwIfAborted();
       if (this.startEnded) throw new SessionClosed();
-      await this.applyChoice(this.startChoice);
+      applying = true;
+      await this.applyChoice(this.startChoice, at);
     } catch (error) {
+      // A failure before `applyChoice`, which undoes its own.
+      if (!applying) {
+        this.setupApplied = false;
+        this.modes.resetWish();
+      }
       // A close is the thread's own to carry on with (the next session starts again with the
       // choice), and a stop keeps what the prompt chose.
-      if (!(error instanceof SessionClosed) && signal?.aborted !== true) this.startChoice = before;
+      if (!(error instanceof SessionClosed) && signal?.aborted !== true) {
+        const off = this.startChoice?.bypass === false;
+        this.starting = null;
+        this.startChoice = before;
+        if (off) this.startChoice = withModes(this.wantedStart(), { bypass: false });
+      }
       throw error;
     } finally {
+      this.starting = null;
       release();
     }
   }
@@ -1464,41 +1636,36 @@ export class ThreadSession {
    */
   async interruptStart(): Promise<void> {
     this.startEnded = true;
+    // An interrupt ends no mode call, and a forgotten thread's process has nothing to keep.
+    this.modes.markCall();
+    this.modes.abandonCall();
     const client = this.client;
     if (this.applying && client !== null) await this.interruptApplied(client);
   }
 
   /** Resolves once no start is under way (the setup lock is free). */
   async startSettled(): Promise<void> {
-    (await this.setupLock.acquire())();
+    (await this.lockSetup())();
   }
 
   /**
    * Apply what the thread starts with, before its first prompt. The effort is written from the
    * choice whatever state.json held (a restart can have left one; the words are refused before
-   * the start). Bypass is written only for a `bypass` choice: `normal` applies and stores no
-   * mode, so the owner's own settings decide, a folder that starts in bypass included, and a
-   * bypass a restart left is cleared by the `forgetSetup` the start runs first. An effort the live client does not
-   * run at is set on it when the back end can (`liveEffort`), and goes through a fresh client
-   * when it cannot (no prompt has been sent, so no session is lost); then the model on the live
-   * client, then the mode: bypass through `setBypass`, plan through `PermissionModes.startPlan`,
-   * session only like `/plan` (measured to make the first turn run in plan, SDK 0.3.332,
-   * 2026-11-30). With plan and bypass after it, bypass is never set at the start.
-   * Measured 2026-09-30 (CLI 2.1.285): a model set on the live session survives a resume and
-   * leaves the owner's own default alone, so the daemon does not store the model. A failure
-   * undoes what was applied (`forgetSetup`) and goes on. The caller holds the setup lock, which
-   * a word's `switchBypass` waits on (`start`).
+   * the start). An effort the live client does not run at is set on it when the back end can
+   * (`liveEffort`), and goes through a fresh client when it cannot (no prompt has been sent, so no
+   * session is lost); then the model on the live client, then the modes (`startModes`): `normal`
+   * applies and stores none, so the owner's own settings decide. Plan is session only, like
+   * `/plan` (measured to make the first turn run in plan, SDK 0.3.332, 2026-11-30). With plan and
+   * bypass after it, bypass is never set at the start. Measured 2026-09-30 (CLI 2.1.285): a model
+   * set on the live session survives a resume and leaves the owner's own default alone, so the
+   * daemon does not store the model. A failure undoes what was applied (`forgetSetup`) and goes
+   * on. The caller holds the setup lock, which a word waits on (`start`).
    */
-  private async applyChoice(choice: Choice): Promise<void> {
-    this.setupApplied = true;
+  private async applyChoice(choice: StartChoice, at: Chosen): Promise<void> {
     this.applying = true;
     const effort = choice.effort === DEFAULT ? null : choice.effort;
-    const bypass = choice.mode === "bypass";
-    // Puts back what waits for a plan the start did not set.
-    let unpend: (() => void) | null = null;
     try {
       this.deps.state.setEffort(this.channelId, this.threadId, effort);
-      if (bypass) this.deps.state.setBypass(this.channelId, this.threadId, true);
       let client = await this.ensureConnected();
       if (!this.meter.runsAt(effort)) {
         if (this.deps.agent.capabilities.liveEffort && client.setEffort !== undefined) {
@@ -1508,21 +1675,8 @@ export class ThreadSession {
       if (choice.model !== DEFAULT && this.deps.agent.capabilities.models) {
         await client.setModel(choice.model);
       }
-      if (bypass && !this.modes.clientRunsBypass) {
-        // A client connected above applies the stored switch itself: this only moves one that
-        // was already live.
-        await this.setBypass(true);
-      }
-      const asked =
-        choice.mode === "plan" ? this.modes.startPlan(client, choice.bypass === true) : null;
-      if (asked !== null) {
-        unpend = asked.undo;
-        const left = asked.planned(await asked.set);
-        if (left !== null) await left;
-      }
+      await this.modes.startModes(choice, at);
     } catch (error) {
-      // Before `forgetSetup`, which may stop short: nothing waits for a plan that was not set.
-      unpend?.();
       try {
         await this.forgetSetup();
       } catch (undo) {
@@ -1542,16 +1696,27 @@ export class ThreadSession {
    * when there is nothing to undo.
    */
   async forgetSetup(): Promise<void> {
+    if (!this.setupLeft) return;
+    this.setupApplied = false;
+    // First, so that a write that fails after it leaves no mode asked.
+    this.modes.resetWish();
+    await this.dropSetup();
+  }
+
+  /** Whether a start whose message was not sent left something of its choice behind. */
+  private get setupLeft(): boolean {
     const stored = this.deps.state.thread(this.channelId, this.threadId);
     const left = stored !== null && (stored.effort !== null || stored.bypass !== null);
-    if (!this.neverRan || !(this.setupApplied || left)) return;
-    this.setupApplied = false;
+    return this.neverRan && (this.setupApplied || left);
+  }
+
+  /** The effort and the client of a start that is not to stand: the next connect reads anew. */
+  private async dropSetup(): Promise<void> {
     this.deps.state.setEffort(this.channelId, this.threadId, null);
-    this.deps.state.setBypass(this.channelId, this.threadId, null);
     // The process has saved nothing worth a notice before the first turn, and a wait would
-    // add its exit to every new thread's start. No line on a lost plan: the next message applies
-    // the start's choice again.
-    await this.dropClient(false, false);
+    // add its exit to every new thread's start. Dropping it loses no plan: the next message
+    // applies the start's choice again.
+    await this.dropClient(false, "none");
   }
 
   /**
@@ -1559,8 +1724,8 @@ export class ThreadSession {
    * is now: the way to a new effort for a back end that cannot change it live.
    */
   private async reconnect(): Promise<AgentSession> {
-    // No line on a lost plan: `applyChoice` sets the start's mode on the new client.
-    await this.dropClient(true, false);
+    // No loss: `applyChoice` sets the start's modes on the new client.
+    await this.dropClient(true, "none");
     return this.ensureConnected();
   }
 
@@ -1671,21 +1836,7 @@ export class ThreadSession {
     return warnings;
   }
 
-  /**
-   * The connect lock, which a drop of the client under way holds until its reader has stopped.
-   * Answers the release for the caller to call: a method that let go of it itself would put a
-   * yield between the release and what the caller does next.
-   */
-  private dropSettled(): Promise<() => void> {
-    return this.connectLock.acquire();
-  }
-
-  /** The setup lock, which a thread's start holds; answers the release, as `dropSettled` does. */
-  private lockSetup(): Promise<() => void> {
-    return this.setupLock.acquire();
-  }
-
-  private async dropClient(awaitExit: boolean, tellPlanLoss: boolean): Promise<void> {
+  private async dropClient(awaitExit: boolean, tellPlanLoss: boolean | "none"): Promise<void> {
     const release = await this.connectLock.acquire();
     try {
       await this.dropClientLocked(awaitExit, tellPlanLoss);
@@ -1698,14 +1849,22 @@ export class ThreadSession {
   /**
    * `dropClient` for a caller that holds the connect lock. What the agent reports it could not
    * save, and a plan mode that ended with the client (`tellPlanLoss`), are kept: the caller posts
-   * them with `announceUnsaved` once it let go of the lock.
+   * them with `announceUnsaved` once it let go of the lock. `none`: a start drops its own client,
+   * and nothing is lost.
    */
-  private async dropClientLocked(awaitExit: boolean, tellPlanLoss = true): Promise<void> {
+  private async dropClientLocked(
+    awaitExit: boolean,
+    tellPlanLoss: boolean | "none" = true,
+  ): Promise<void> {
     this.settleGoalDebt();
     const reader = this.reader;
     this.reader = null;
     const client = this.client;
     this.client = null;
+    if (client !== null) {
+      if (tellPlanLoss === "none") this.modes.dropped();
+      else this.modes.lost(tellPlanLoss);
+    }
     // No process is left to work on anything, and nothing promises that an `abandon` follows.
     if (client !== null) this.agentRuns.endAll();
     this.showThreadStatus();
@@ -1713,8 +1872,6 @@ export class ThreadSession {
       reader.cancel();
       await reader.settled();
     }
-    // After the reader: a mode it had already read cannot land after this.
-    this.modes.takePlanLoss(tellPlanLoss);
     if (client !== null) await this.disconnect(client, awaitExit);
   }
 
@@ -1779,10 +1936,15 @@ export class ThreadSession {
    * tasks. Every turn of this session not yet sent to the agent is dropped with a note: the
    * queued ones, and the one the worker has taken while the process starts. A hold open in this
    * thread is always cancelled too, silently (whoever waits on it tells the owner `Not sent.`
-   * once it wakes). Null when the only effects were a hold cancelled or turns dropped: the
+   * once it wakes). A mode call that has not answered is marked: its process is ended at once when
+   * the stop undoes a start, else only when something needs the setup lock (`lockSetup`), so a
+   * call that answers keeps its process. Null when the only effects were a hold cancelled or turns
+   * dropped: the
    * owner already reads `Not sent.` or the note, and a further notice would only repeat it.
    */
   async stop({ removal = false }: { readonly removal?: boolean } = {}): Promise<boolean | null> {
+    // (sync) The mode call out as the stop begins is the only one it may abandon.
+    this.modes.markCall();
     this.removal = removal;
     this.reports.stopBegins();
     for (const wait of this.settingWaits) wait.abort(new Cancelled());
@@ -1823,6 +1985,9 @@ export class ThreadSession {
       // A start being applied may be inside the agent's own model command, a turn no reply
       // shows: the interrupt ends it, and the start then fails into `forgetSetup`; the stopped
       // prompt says `Not sent.` itself.
+      // A thread never run, or one whose start the stop undoes, has nothing to keep in its
+      // process: one that answers neither its mode call nor the interrupt would hold the thread.
+      if (this.applying || this.neverRan) this.modes.abandonCall();
       if (this.applying) await this.interruptApplied(client);
       return shell ? true : held ? null : false;
     }
@@ -2303,6 +2468,8 @@ export class ThreadSession {
         }),
       );
     }
+    // A mode call under way is over before the mode is read.
+    (await this.lockSetup())();
     const state = texts.fill(texts.named(texts.STATUS_STATE, this.names), {
       mode: this.modes.shownMode,
       // Only a turn's first event carries the version, never the start (measured).
@@ -2410,6 +2577,15 @@ export class ThreadSession {
     // A thread this stop marked goes on at the next start (#632): nothing here says it ended.
     const resumes = !forgotten && !silent && this.marks.goesOn;
     if (resumes) this.cutProcessEnded = new Event();
+    // (sync) With the line below: the modes' last write, made before a next session can exist,
+    // and before anything is posted. A write that fails stops no close: `closeAll` waits on it.
+    try {
+      this.modes.lost(!forgotten);
+    } catch (error) {
+      logger.warning(
+        `could not store the modes of ${this.where} as it closes: ${errorName(error)}`,
+      );
+    }
     this.closedFlag = true;
     // A deletion, or a stop that closes, is the owner's act; work a restart takes up again has
     // not ended.
@@ -2434,8 +2610,9 @@ export class ThreadSession {
         const release = await this.connectLock.acquire();
         try {
           await this.cancelTasks();
-          // After the reader, as in `dropClientLocked`, and before `abandon` posts anything.
-          this.modes.takePlanLoss(!forgotten);
+          // A start in flight at the close may have connected since: its mode goes too, before
+          // `abandon` posts anything.
+          if (this.client !== null) this.modes.lost(!forgotten);
         } finally {
           release();
         }
@@ -2602,6 +2779,12 @@ export class ThreadSession {
     const valid = this.meter.storedEffort(effort);
     // What the session's shell commands get, so that their git is the thread's.
     const shellVariables = await cancellable(this.recorder.mark(this.ref), signal);
+    // Of a client the session holds: one it let go of tells it nothing.
+    let started: AgentSession | null = null;
+    const moved = (mode: PermissionMode): void => {
+      if (started === null || started !== this.client || started === this.ending) return;
+      this.modes.moved(mode);
+    };
     const starting = this.deps.agent.start(
       {
         folder: this.directory,
@@ -2619,6 +2802,13 @@ export class ThreadSession {
           this.requests.answering(request, signal) as Promise<QuestionAnswer>,
       },
       this.daemonActions(),
+      moved,
+    );
+    void starting.then(
+      (client) => {
+        started = client;
+      },
+      () => {},
     );
     try {
       return await cancellable(starting, signal);
@@ -2708,7 +2898,9 @@ export class ThreadSession {
       // being in the worker's hands.
       this.prompts.took(turn);
       try {
-        let client = await this.ensureConnected(signal);
+        // Before the connect, which would put the new process in the plan the mark keeps.
+        if (turn.shell === null && turn.restart === null) await this.giveUpMark(turn, signal);
+        await this.ensureConnected(signal);
         this.meter.refreshUsage();
         if (turn.shell !== null) {
           // A command runs only when nothing does, as the terminal runs one typed while busy;
@@ -2736,8 +2928,10 @@ export class ThreadSession {
             this.idleTimerCheck();
             continue;
           }
+          // Its output is a prompt that is not the mark's own, given up as for a message.
+          await this.giveUpMark(turn, signal);
           // The run can take minutes: the process may have been lost meanwhile.
-          client = await this.ensureConnected(signal);
+          await this.ensureConnected(signal);
         }
         if (!atOnce && !this.reports.atRest) await this.reports.untilRest(signal);
         // The agent runs a command after the turn, never folded into it, and its replay can come
@@ -2755,29 +2949,8 @@ export class ThreadSession {
           await this.endStopped(turn, signal);
           continue;
         }
-        const plan = turn.restart === null ? null : (this.marks.keptMark?.plan ?? null);
-        if (plan !== null) await this.restorePlan(plan, signal);
-        // Either wait may have outlived the process: the prompt goes to the one alive now.
-        client = await this.ensureConnected(signal);
-        // (sync) from the check to the send: a drain raises every flag before its first
-        // await, so no turn is sent in between.
-        if (this.draining) {
-          await this.dropForDrain(turn);
-          continue;
-        }
-        if (this.prompts.stopped(turn)) {
-          await this.endStopped(turn, signal);
-          continue;
-        }
-        // (sync) A resume prompt goes only while its mark stands, to a process in the plan mode
-        // the mark kept.
-        if (turn.restart !== null && !this.resumable(client)) {
-          await this.endUnsentResume(turn, signal);
-          continue;
-        }
-        this.prompts.sending(turn);
-        await cancellable(client.send({ id: turn.uuid, content: turn.prompt }), signal);
-        await this.marks.markSent(turn);
+        if (!(await this.gate(turn, signal))) continue;
+        this.marks.markSent(turn);
         // Nothing is sent behind a command until its turn has ended: its replay can come after
         // its own text (measured 2026-11-09), so a prompt sent now could take its turn.
         if (!atOnce || this.isCommand(turn.prompt)) await turn.done.wait(signal);
@@ -2816,6 +2989,90 @@ export class ThreadSession {
         // is drawn now, on the reply of that work (a prompt that never started is never named).
         await this.showTurnEndIfEnded(signal);
       }
+    }
+  }
+
+  /**
+   * A prompt that is not a restart mark's own gives the mark up, under the setup lock, so that a
+   * plan the process is being put in is either taken or not yet asked. A `/stop` leaves the wait,
+   * and neither it nor a drain gives anything up here.
+   */
+  private async giveUpMark(turn: Turn, signal: AbortSignal): Promise<void> {
+    let dropping: Promise<unknown> = Promise.resolve();
+    await this.untilStopped(
+      async (stop) => {
+        const release = await this.lockSetup(AbortSignal.any([signal, stop]));
+        // (sync) A drain and a stop raise their flags before their first await.
+        if (!this.draining && !this.prompts.stopped(turn)) dropping = this.marks.dropMark();
+        release();
+      },
+      () => {},
+    );
+    await dropping;
+  }
+
+  /**
+   * Sends `turn` once the process takes what was asked of it (`PermissionModes.reconcile`), under
+   * the setup lock, so that no mode call is under way. False when the turn was dropped instead,
+   * and ended here.
+   */
+  private async gate(turn: Turn, signal: AbortSignal): Promise<boolean> {
+    // How often a process went, or was ended, before this turn could be sent.
+    let gone = 0;
+    for (;;) {
+      // A drain or a stop starts no process for a turn it ends.
+      if (this.draining) {
+        await this.dropForDrain(turn);
+        return false;
+      }
+      if (this.prompts.stopped(turn)) {
+        await this.endStopped(turn, signal);
+        return false;
+      }
+      const client = await this.ensureConnected(signal);
+      // A `/stop` leaves the wait, also for a mode call that never answers. Undefined: once more.
+      const sent = await this.untilStopped(
+        async (stop) => {
+          const either = AbortSignal.any([signal, stop]);
+          let release = () => {};
+          let reconciling: Promise<unknown> = Promise.resolve();
+          try {
+            release = await this.lockSetup(either);
+            // (sync) From each check to what follows it: a drain and a stop raise their flags
+            // before their first await.
+            if (this.draining || this.prompts.stopped(turn)) return undefined;
+            const live = () => this.client === client && this.ending !== client;
+            let stuck: { readonly error: unknown } | null = null;
+            if (live()) {
+              const settling = this.modes.reconcile();
+              reconciling = settling;
+              stuck = await cancellable(settling, either);
+            }
+            // A resume prompt whose mark kept plan does not wait for another process: not
+            // resumed.
+            if (!live() && (turn.restart === null || this.marks.keptMark?.plan == null)) {
+              if (++gone > 1) {
+                throw stuck?.error ?? new Error("the process ended before the prompt");
+              }
+              return undefined;
+            }
+            if (this.draining || this.prompts.stopped(turn)) return undefined;
+            // A resume prompt goes only while its mark stands, to a process in the plan mode the
+            // mark kept.
+            if (turn.restart !== null && !this.resumable(client)) return false;
+            this.prompts.sending(turn);
+            await cancellable(client.send({ id: turn.uuid, content: turn.prompt }), signal);
+            return true;
+          } finally {
+            // The lock goes once no mode call of this turn is under way.
+            void reconciling.then(release, release);
+          }
+        },
+        () => undefined,
+      );
+      if (sent === undefined) continue;
+      if (!sent) await this.endUnsentResume(turn, signal);
+      return sent;
     }
   }
 
@@ -2859,7 +3116,7 @@ export class ThreadSession {
     if (this.client === client) {
       this.client = null;
       // (sync) Before anything below is posted.
-      this.modes.takePlanLoss();
+      this.modes.lost();
     }
     this.settleGoalDebt();
     try {
@@ -3164,17 +3421,12 @@ export class ThreadSession {
         }
         this.reports.turnAnnounced();
         break;
-      case "mode_changed":
-        this.modes.reported(event.mode);
-        this.showSettings();
-        break;
       case "message_ended":
         // An agent may title a session while its first turn still runs: the root does not wait
         // for that turn's end. A subagent's message says nothing about the session.
         if (event.parentCallId === null && !this.title.settled) void this.title.refresh();
         break;
       case "turn_ended":
-        this.modes.turnEnded();
         break;
       case "compaction_started":
       case "compaction_ended": {
@@ -3523,6 +3775,26 @@ export class ThreadSession {
   }
 
   /**
+   * `SessionMeter.readTurnEnd` for a turn's end, whose wait on the process a `/stop` ends: the end
+   * is then drawn as for a process that is not asked, so that what the thread holds next is read.
+   */
+  private readTurnEnd(
+    signal: AbortSignal | undefined,
+    live: boolean,
+    work: TurnEndFields["work"],
+  ): Promise<TurnEndFields | null> {
+    return this.untilStopped(
+      (stop) =>
+        this.meter.readTurnEnd(
+          signal === undefined ? stop : AbortSignal.any([signal, stop]),
+          live,
+          work,
+        ),
+      () => this.meter.readTurnEnd(signal, false, work),
+    );
+  }
+
+  /**
    * The turn-end message, once the session has ended everything it was doing (`sessionEnded`): under the
    * reply its latest work wrote into, by an edit. Owed until the chat says it landed there; work
    * that starts while it is read owes its own, on its own reply, and this one is not drawn.
@@ -3543,7 +3815,7 @@ export class ThreadSession {
     // Taken before the turn-end message is read: work that starts during the read gets its own start.
     const work = this.takeWork();
     const live = options.live ?? true;
-    const turnEnd = await this.meter.readTurnEnd(signal, live, work);
+    const turnEnd = await this.readTurnEnd(signal, live, work);
     if (turnEnd === null || this.turnEndOwedTo !== reply || !this.sessionEnded()) return;
     if (await reply.showTurnEnd(turnEnd, signal)) {
       if (this.turnEndOwedTo === reply) {
@@ -3852,6 +4124,7 @@ export class ThreadSession {
     this.endNotesRead = false;
     this.takenIds = [];
     const reply = this.reply(renderer);
+    reply.turnStarts?.();
     this.worksIn(reply);
     if (opening !== null) await renderer.feedOpening(opening, openingAside);
     await writeEnds(renderer, openingEnds, (text) => renderer.feedOpening(text, openingAside));
@@ -3940,26 +4213,6 @@ export class ThreadSession {
   /** Gives up the work a restart cut, with no prompt of it sent; false with no mark. */
   dropMark(): Promise<boolean> {
     return this.marks.dropMark();
-  }
-
-  /**
-   * Puts back the plan mode a restart cut, and the bypass that waited for its approval, on the
-   * process that takes the resume prompt. The check before the send reads a switch that failed.
-   */
-  private async restorePlan(
-    plan: NonNullable<RestartMark["plan"]>,
-    signal: AbortSignal,
-  ): Promise<void> {
-    try {
-      await cancellable(this.switchPlan(true), signal);
-    } catch (error) {
-      if (error instanceof Cancelled) throw error;
-      logger.warning(`could not put plan mode back in ${this.where}: ${errorName(error)}`);
-      return;
-    }
-    // (sync) After the switch, as `switchBypass` in plan: a report of the new process's mode that
-    // is read late drops a wait set before it.
-    if (this.modes.pendAgain(plan)) this.showSettings();
   }
 
   private resumable(client: AgentSession): boolean {
@@ -4201,7 +4454,7 @@ export class ThreadSession {
     const work = { durationMs: Math.max(0, at - card.startedAt), doneAt: at };
     // A run cut short ends with a process on its way out, which a live read can lose to.
     const live = !stopped && !this.closedFlag;
-    card.setEnd(await this.meter.readTurnEnd(signal, live, work), at);
+    card.setEnd(await this.readTurnEnd(signal, live, work), at);
   }
 
   /** The prompts a run took into itself are answered: nobody waits on them any more. */

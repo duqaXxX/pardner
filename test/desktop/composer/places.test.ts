@@ -59,7 +59,6 @@ const picking = (
 };
 const PLACE_GONE = "This composer is gone. Open it again to add the file.";
 const text = (body: string) => ({ is: "text" as const, channel: ID, text: body });
-const prompt = (body: string) => ({ is: "prompt" as const, channel: ID, bot: BOT, text: body });
 /** `size` bytes that are not allocated past 1 MiB: a fake whose `byteLength` says the size, so a test can count what the store sums. */
 const sized = (size: number) => {
   const bytes = new Uint8Array(Math.min(size, 1 << 20));
@@ -130,7 +129,7 @@ test("a send closes the place's window at the call, once the message is accepted
   await new Promise((resolve) => setImmediate(resolve));
 });
 
-test("a stale send, a refused one and a control prompt close no window", () => {
+test("a stale send and a refused one close no window", () => {
   const r = rig();
   r.opens(CHANNEL);
   const { generation } = r.drafts.draft(WINDOW, { place: CHANNEL });
@@ -146,14 +145,6 @@ test("a stale send, a refused one and a control prompt close no window", () => {
   assert.equal(
     r.drafts.send(WINDOW, { place: CHANNEL, generation, message: text(""), files: ["nope"] }).is,
     "refused",
-  );
-  assert.throws(() =>
-    r.drafts.send(WINDOW, {
-      place: CHANNEL,
-      generation,
-      message: { ...prompt("/stop"), control: true },
-      files: [],
-    }),
   );
   assert.deepEqual(r.closed, []);
 });

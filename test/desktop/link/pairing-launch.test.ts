@@ -362,7 +362,7 @@ test("Pair again for another key looks again once it has its turn", async () => 
 
 test("a failed write of what is sent ends the connection with its own words, and Retry builds another", async () => {
   const r = await launched({ keys: true, state: stored("paired") });
-  r.link().emit({ do: "channel-fault", channel: fill(4) }, { do: "store-failed" });
+  r.link().emit({ do: "channels-unreadable", channels: [fill(4)] }, { do: "store-failed" });
   await r.wait((p) => p.is === "fault");
   assert.deepEqual(r.phase(), { is: "fault", kind: "failed", advice: STORE_FAILED });
   assert.equal(
@@ -370,7 +370,7 @@ test("a failed write of what is sent ends the connection with its own words, and
     "Pardner could not save what it is sending (the disk may be full). Nothing was lost on the relay.",
   );
   assert.equal(r.link().stopped, true);
-  assert.deepEqual(r.last("link:channels")?.faulted, [], "what the ended connection told goes");
+  assert.deepEqual(r.last("link:channels")?.unreadable, [], "what the ended connection told goes");
   assert.equal(await r.table["pairing:retry"](null, 1), true);
   assert.equal(r.links.length, 2);
   assert.deepEqual(r.phase(), { is: "paired" });

@@ -1,0 +1,407 @@
+{
+  "case" : "an-unreadable-edit-of-a-top-level-message-stands-in-its-thread",
+  "snapshots" : [
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : {
+            "answers" : {
+
+            },
+            "bound" : {
+
+            },
+            "controls" : {
+
+            },
+            "defaults" : {
+
+            },
+            "github" : {
+
+            },
+            "holdsOnlyPanelMessages" : false,
+            "messages" : [
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "position" : 10
+              }
+            ],
+            "opens" : {
+
+            },
+            "panels" : {
+
+            },
+            "replies" : {
+
+            },
+            "sessions" : [
+
+            ],
+            "threadOf" : {
+              "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+            },
+            "threads" : {
+              "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
+                "answers" : {
+
+                },
+                "awaitsBot" : {
+
+                },
+                "entries" : [
+
+                ],
+                "images" : {
+
+                },
+                "isSession" : false,
+                "isWord" : false,
+                "items" : [
+
+                ],
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "lineIndex" : {
+
+                },
+                "openLines" : [
+
+                ],
+                "owners" : [
+
+                ],
+                "prompts" : {
+
+                },
+                "queued" : [
+
+                ],
+                "replied" : {
+
+                },
+                "requests" : {
+
+                },
+                "root" : {
+                  "body" : {
+                    "is" : "text",
+                    "markdown" : "Heads up."
+                  },
+                  "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
+                  "closes" : false,
+                  "files" : [
+
+                  ],
+                  "key" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                  "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                  "noSession" : false,
+                  "opened" : true,
+                  "position" : 10,
+                  "row" : "text",
+                  "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "time" : 1700000010000,
+                  "topic" : 0,
+                  "type" : 1
+                },
+                "segments" : {
+
+                },
+                "showsSummary" : {
+                  "prompt" : true,
+                  "text" : false
+                },
+                "started" : {
+
+                },
+                "state" : "idle",
+                "turns" : {
+
+                },
+                "unsettledNote" : {
+
+                }
+              }
+            },
+            "timeline" : [
+              10
+            ],
+            "turns" : {
+
+            },
+            "waiting" : 0
+          }
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 0
+    },
+    {
+      "model" : {
+        "apiBots" : [
+
+        ],
+        "arrangement" : {
+          "behind" : false,
+          "current" : false
+        },
+        "botAvatars" : {
+
+        },
+        "botNames" : {
+
+        },
+        "channelNames" : {
+
+        },
+        "channels" : {
+          "0101010101010101010101010101010101010101010101010101010101010101" : {
+            "answers" : {
+
+            },
+            "bound" : {
+
+            },
+            "controls" : {
+
+            },
+            "defaults" : {
+
+            },
+            "github" : {
+
+            },
+            "holdsOnlyPanelMessages" : false,
+            "messages" : [
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "position" : 10
+              },
+              {
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+                "position" : 11
+              }
+            ],
+            "opens" : {
+
+            },
+            "panels" : {
+
+            },
+            "replies" : {
+
+            },
+            "sessions" : [
+
+            ],
+            "threadOf" : {
+              "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+              "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+            },
+            "threads" : {
+              "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
+                "answers" : {
+
+                },
+                "awaitsBot" : {
+
+                },
+                "entries" : [
+                  {
+                    "unreadable" : 1,
+                    "first" : "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
+                  }
+                ],
+                "images" : {
+
+                },
+                "isSession" : false,
+                "isWord" : false,
+                "items" : [
+                  {
+                    "item" : "message",
+                    "message" : {
+                      "position" : 11,
+                      "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
+                      "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
+                      "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+                      "key" : "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+                      "time" : 1700000011000,
+                      "type" : 1,
+                      "topic" : 4,
+                      "row" : "change",
+                      "closes" : false,
+                      "re" : {
+                        "device" : "0303030303030303030303030303030303030303030303030303030303030303",
+                        "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                      },
+                      "body" : {
+                        "is" : "unreadable"
+                      },
+                      "opened" : false,
+                      "files" : [
+
+                      ],
+                      "noSession" : false
+                    }
+                  }
+                ],
+                "key" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "lineIndex" : {
+
+                },
+                "openLines" : [
+
+                ],
+                "owners" : [
+
+                ],
+                "prompts" : {
+
+                },
+                "queued" : [
+
+                ],
+                "replied" : {
+
+                },
+                "requests" : {
+
+                },
+                "root" : {
+                  "body" : {
+                    "is" : "text",
+                    "markdown" : "Heads up."
+                  },
+                  "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
+                  "closes" : false,
+                  "files" : [
+
+                  ],
+                  "key" : "03030303030303030303030303030303030303030303030303030303030303030a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                  "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                  "noSession" : false,
+                  "opened" : true,
+                  "position" : 10,
+                  "row" : "text",
+                  "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "time" : 1700000010000,
+                  "topic" : 0,
+                  "type" : 1
+                },
+                "segments" : {
+
+                },
+                "showsSummary" : {
+                  "prompt" : true,
+                  "text" : true
+                },
+                "started" : {
+
+                },
+                "state" : "idle",
+                "turns" : {
+
+                },
+                "unsettledNote" : {
+
+                }
+              }
+            },
+            "timeline" : [
+              10
+            ],
+            "turns" : {
+
+            },
+            "waiting" : 0
+          }
+        },
+        "erased" : [
+
+        ],
+        "names" : {
+          "channels" : {
+
+          },
+          "devices" : {
+
+          },
+          "personIcons" : {
+
+          },
+          "persons" : {
+
+          }
+        },
+        "ownApps" : [
+
+        ],
+        "profiles" : {
+
+        },
+        "profileShown" : {
+          "base" : false,
+          "behind" : false,
+          "current" : false
+        },
+        "usages" : {
+
+        },
+        "windows" : [
+
+        ]
+      },
+      "step" : 1
+    }
+  ]
+}

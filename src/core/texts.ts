@@ -131,6 +131,9 @@ export const SESSION_GONE = naming(
   "This thread's session no longer exists: {agent} deleted it or cannot find it. Send a " +
     "new message in the channel to start one.",
 );
+/** A report of the agent's (`/usage`, `/context` from the composer) that did not answer. */
+export const REPORT_UNANSWERED = "The report got no answer.";
+export const REPORT_TIMED_OUT = "The report did not answer in time.";
 // Names no cause: the daemon keeps no record of a thread whose entry it dropped, so it cannot
 // tell a thread that never held a session from one whose session may still be resumable.
 export const NOT_A_SESSION =
@@ -233,6 +236,9 @@ export const UPDATE_ANSWER_LOST =
   "The answer to the update could not be sent: the bot lost its copy when it stopped. The update may have started.";
 export const ISSUE_BAD_TITLE = "An issue needs a title of 1 to {limit} characters.";
 export { ISSUE_ANSWERS_MISMATCH };
+// Added to the answer of a control a restart cut: a new issue asked twice is made twice.
+export const ISSUE_ASKED_UNKNOWN =
+  "The issue may exist: check the repository before creating it again.";
 export const ISSUE_ANSWER_REFUSED =
   "The issue was created, but its address could not be shared: {error}. " +
   "Check the repository before creating it again.";
@@ -597,6 +603,17 @@ export const DEFAULTS_KEPT = "The default is unchanged.";
 export const THREAD_SET = "This thread runs {model} · effort {effort} · {mode}.";
 export const THREAD_KEPT = "The thread's settings are unchanged.";
 export const THREAD_SET_STOPPED = "`/stop` came before the change was made: nothing changed.";
+// Said after the lines of what a set made before the stop.
+export const THREAD_SET_STOPPED_AFTER = "`/stop` came before the change was made.";
+// Said in place of the two above where a mode asked with the model already holds.
+export const THREAD_KEPT_MODEL = "The model and the effort are unchanged.";
+export const THREAD_SET_STOPPED_MODEL =
+  "`/stop` came before the model and the effort were changed: they are unchanged.";
+export const THREAD_EFFORT_AT_START = naming(
+  "{agent} takes an effort only when a thread starts. {kept}",
+);
+export const MODE_CHANGED_AGAIN =
+  "The mode was not changed: it changed again while this was waiting.";
 export const THREAD_SET_BEFORE_START =
   "This thread has no session yet: send a first message, then {words}.";
 // An effort word typed where the model the agent runs is not known: the line names no model.
@@ -674,8 +691,6 @@ export const BYPASS_OFF_PLANNING = naming(
 // A card for the plan waits: bypass turned on now would make the card say less than approving does.
 export const BYPASS_WAITS_FOR_PLAN =
   "A plan is waiting for your approval: approve or refuse it first, then send `/bypass-permissions on`.";
-// Between the plan's approval and the mode it sets, no word may land in between (design rule 2).
-export const PLAN_JUST_APPROVED = "The plan was just approved. Send it again in a moment.";
 export const PLAN_ON_LOST = naming(
   "Plan mode was not turned on: {agent}'s process ended meanwhile. Send `/plan on` again.",
 );
@@ -922,10 +937,7 @@ const HELP_BIND_ANY = naming(
 export const HELP_WORDS_ANY: readonly Named[] = HELP_WORDS.map((word) =>
   word.template.startsWith("`/bind ") ? HELP_BIND_ANY : word,
 );
-// The sentence that follows a mistyped word's own help line, on the rule its arguments broke.
-export const RULE_NO_ARGUMENT = "This word takes nothing after it.";
-export const RULE_BYPASS = "Say `on` or `off` after it.";
-export const RULE_PARDNER = "Say `update` or `restart` after it, or nothing.";
+export { RULE_BYPASS, RULE_NO_ARGUMENT, RULE_PARDNER } from "../typed-command.ts";
 // `{query}` is what the owner typed, written as the chat's code span.
 export const HELP_NO_MATCH = "No command matches {query}.";
 export const HELP_AGENT = naming(

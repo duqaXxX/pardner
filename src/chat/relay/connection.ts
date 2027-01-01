@@ -18,15 +18,26 @@ import { dialRelay } from "../../relay-link/tls.ts";
 import { type Pairing, RECEIVE, SIGN } from "./pairing.ts";
 import type { Store } from "./store.ts";
 
+/** Why the bot goes on only once updated (messages design 11, rules 5 and 6), as its log and setup say it. */
+export const UPDATE_WORDS = {
+  required:
+    "update Pardner: the relay no longer takes this version; run pardner update on this machine",
+  "to-go-on":
+    "update Pardner to go on: the relay holds an entry this version cannot read; run pardner update on this machine",
+} as const;
+export type Update = keyof typeof UPDATE_WORDS;
+
 // What each reason of `refused` means (the relay's `Reason` in `src/relay/proofs.ts`) and what the
-// owner does about it; 6 is not here, since the reading turns it into a put-back. 1, 2 and 5 reach
+// owner does about it; 6 is not here, since the reading turns it into a put-back. 1, 2, 5 and 7 reach
 // the log through the reading's `refused`; 3 only through the type, since the bot's `Connection`
-// builds its `Link` with no recovery, and through a give-back that the relay refuses with it.
+// builds its `Link` with no recovery, and through a give-back that the relay refuses with it. 7 comes
+// only to a bot that said its version (`version`).
 const REFUSED: Record<number, string> = {
   1: "this bot was removed from your devices; set it up again with pardner setup and add it in the app, under Settings, Bots, Add a bot",
   2: "the relay does not know this bot; add it in the app, under Settings, Bots, Add a bot",
   3: "the recovery key is not the relay's current one; recover on your device with the current recovery key",
   5: "the relay could not verify this bot's proof of its keys; if this goes on, set it up again with pardner setup and add it in the app, under Settings, Bots, Add a bot",
+  7: UPDATE_WORDS.required,
 };
 
 /** The words for a refusal's reason; a reason with no text still names its number. */
@@ -56,6 +67,8 @@ export interface ConnectionOptions {
   /** Told of the reason of a `refused`, which `on` does not hear of. */
   refused?: (reason: number) => void;
   clock?: Clock;
+  /** The version the bot says it runs before each proof (messages design 11); none is said when absent. */
+  version?: string;
 }
 
 type Event = (now: number) => Effect[];
@@ -97,6 +110,7 @@ export class Connection {
       sign: SIGN,
       kept: keptOf(pairing.relay, { ...store.lists, ...store.saved.kept }),
       stored: { incarnation: store.saved.incarnation, fault: store.saved.fault },
+      ...(options.version === undefined ? {} : { version: options.version }),
     });
     this.reading = this.#link.reading;
     this.#writes = new StoreWrites({ store: () => this.#link.store(), reading: this.reading });
@@ -370,6 +384,9 @@ export class Connection {
         log(`relay: refused: ${refusedWords(out.reason)}`);
         this.#o.refused?.(out.reason);
         return;
+      case "update-needed":
+        log(`relay: ${UPDATE_WORDS["to-go-on"]}`);
+        break;
       case "put-back":
         log("relay: it must be recreated, the bot dials no more");
         break;

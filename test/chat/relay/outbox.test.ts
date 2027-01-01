@@ -22,13 +22,14 @@ import {
 import { decodeEpochEntry, type LoggedEpoch } from "../../../src/protocol/epochs.ts";
 import { readingSealInfo, sealSecret } from "../../../src/protocol/generations.ts";
 import { deviceId, signedId } from "../../../src/protocol/ids.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import {
   checkMemberEntry,
   type LoggedMember,
   spaceNonce,
 } from "../../../src/protocol/member-log.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
-import { Run } from "../../../src/protocol/outbox.ts";
+import { DELETION_TYPE, deletionItem, Run } from "../../../src/protocol/outbox.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import type { Sequence } from "../../../src/relay/sequence.ts";
@@ -50,7 +51,7 @@ import { pair } from "./pair.ts";
 
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 type Submit = (kind: 2 | 3 | 4 | 6, signed: Bytes, sig: Bytes) => Promise<number | undefined>;
-const text = { kind: 1, content: "{}" };
+const text = { ...head("text"), content: JSON.stringify({ markdown: "hi" }) };
 
 let counter = 0;
 /** A relay, alice with the bot added and a channel with its first epoch sealed to both. */
@@ -468,7 +469,7 @@ for (const [name, change] of [
 }
 
 test(
-  "result 1 on a kind the sender may not write: not delivered, the channel goes on",
+  "what the sender may not write, or the channel does not take, is not queued: the channel goes on",
   DARWIN,
   async () => {
     const r = await rig();
@@ -477,16 +478,13 @@ test(
       b.connection.start();
       await b.rested();
       const self = deviceId(platform, loadPairing(r.dir).device);
-      await b.outbox.queue(r.channel, { kind: 2, to: self, content: "{}" }); // a prompt is an app's kind
-      await b.outbox.queue(r.channel, text);
+      const content = JSON.stringify({ text: "p" });
+      const prompt = { ...head("prompt"), to: self, content }; // a prompt is an app's
+      assert.equal(await b.outbox.queue(r.channel, prompt), false);
+      assert.equal(await b.outbox.queue(r.space, text), false); // a conversation's row, in the space
+      assert.equal(await b.outbox.queue(r.channel, text), true);
       await b.until(() => b.queued().length === 0);
       assert.equal((await r.held()).messages.length, 1);
-      assert.ok(
-        b.lines.includes(
-          "relay: a message was refused for its kind, its class or its recipient, not delivered",
-        ),
-      );
-      assert.equal(b.store.saved.faults.size, 0);
     } finally {
       await b.stop();
       await r.stop();
@@ -495,60 +493,127 @@ test(
 );
 
 test(
-  "result 1 on a class the channel does not take: the bot's own refusal, said as one",
+  "result 1: the message leaves the outbox and the channel goes on, with no fault",
   DARWIN,
   async () => {
     const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      await b.outbox.queue(r.space, text); // a conversation's kind, in the person's space
-      await b.until(() => b.lines.some((l) => l.includes("refused")));
-      assert.ok(
-        b.lines.includes(
-          "relay: a message was refused for its kind, its class or its recipient, not delivered",
-        ),
-        b.lines.join("\n"),
-      );
-      assert.equal(b.store.saved.faults.size, 0);
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test(
-  "result 1 the package's checks do not explain is a relay fault: stored, the channel sends no more",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    let calls = 0;
+    let first = true;
     const b = botOn(r, {
-      submit: () => async () => {
-        calls++;
-        return 1;
+      submit: (real) => async (k, s, g) => {
+        if (k === 4 && first) {
+          first = false;
+          return 1;
+        }
+        return real(k, s, g);
       },
     });
     try {
       b.connection.start();
       await b.rested();
       await b.outbox.queue(r.channel, text);
-      await b.until(() => b.store.saved.faults.size === 1);
       await b.outbox.queue(r.channel, text);
-      await new Promise((s) => setTimeout(s, 200));
-      assert.equal(calls, 1);
-      assert.equal(b.queued().length, 2, "kept, not dropped");
-      await b.stop();
-      const again = botOn(r);
-      assert.equal(
-        again.store.saved.faults.has(hex(r.channel)),
-        true,
-        "a restart does not lift it",
+      await b.until(() => b.queued().length === 0);
+      assert.equal((await r.held()).messages.length, 1);
+      assert.ok(
+        b.lines.includes("relay: a message was refused, not delivered"),
+        b.lines.join(" | "),
       );
-      await again.stop();
     } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "a refused item that ends a turn is followed by a short `ended: failed`, and that one refused is only logged",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const sent: { name: string; content: string }[] = [];
+    const b = botOn(r, {
+      submit: (real) => async (k, s, g) => {
+        if (k !== 4) return real(k, s, g);
+        const item = b.queued()[0];
+        sent.push({ name: hex(item?.name as Bytes), content: item?.content as string });
+        return 1;
+      },
+    });
+    try {
+      b.connection.start();
+      await b.rested();
+      const re = { device: b.self, name: fill(8, 16) };
+      // Of a thread that holds no session, which the short ending says too.
+      const content = JSON.stringify({ texts: ["x"], session: false });
+      await b.outbox.queue(r.channel, { ...head("closing"), re, content });
+      await b.until(() => b.queued().length === 0);
+      assert.deepEqual(
+        sent.map((i) => i.content),
+        [content, '{"ended":"failed","session":false}'],
+      );
+      assert.notEqual(sent[0]?.name, sent[1]?.name);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+test(
+  "messages rule 8: a new key the relay refuses: what waits for it is not delivered and never sent by itself, a deletion still goes, and the next connection asks again",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    let refuse = false;
+    let asked = 0;
+    let deletions = 0;
+    const b = botOn(r, {
+      submit: (real) => async (k, s, g) => {
+        if (k === 6) {
+          deletions++;
+          return 0;
+        }
+        const epoch = k === 3 ? decodeEpochEntry(s) : undefined;
+        if (!refuse || !epoch?.ok || !bytesEqual(epoch.value.channel, r.channel))
+          return real(k, s, g);
+        asked++;
+        return 1;
+      },
+    });
+    try {
+      b.connection.start();
+      await b.rested();
+      refuse = true;
+      await r.close(); // a renewed reading key closes the epoch: the channel needs a new one
+      await b.until(() => asked === 1);
+      const deletion = deletionItem(fill(9, 16), new Uint8Array([1]), new Uint8Array([2]));
+      await b.store.change((s) => s.outboxes.set(hex(r.channel), [deletion]));
+      const re = { device: b.self, name: fill(8, 16) };
+      await b.outbox.queue(r.channel, text);
+      await b.outbox.queue(r.channel, {
+        ...head("closing"),
+        re,
+        content: JSON.stringify({ texts: ["x"] }),
+      });
+      await b.until(() => b.queued().every((i) => i.type === DELETION_TYPE) && deletions > 0);
+      refuse = false;
+      await b.outbox.queue(r.channel, text); // the same connection: not asked again
+      await b.until(() => b.queued().every((i) => i.type === DELETION_TYPE));
+      assert.equal(asked, 1);
+      assert.deepEqual((await r.held()).messages, []);
+      assert.equal(
+        b.lines.filter((l) => /epoch entry was refused \(1\), what waits/.test(l)).length,
+        1,
+        b.lines.join(" | "),
+      );
+      const incarnation = b.store.saved.incarnation as Bytes;
+      b.outbox.take({ do: "incarnation", incarnation, first: false, changed: false });
+      await b.outbox.queue(r.channel, text);
+      await b.until(async () => (await r.held()).messages.length === 1);
+      await b.until(() => b.queued().every((i) => i.type === DELETION_TYPE));
+      assert.equal((await r.held()).messages.length, 1, "nothing of before is sent");
+    } finally {
+      await b.stop();
       await r.stop();
     }
   },
@@ -683,7 +748,7 @@ test("a start in the outbox is dropped when the bot starts again", DARWIN, async
   const first = botOn(r);
   try {
     await first.outbox.queue(r.channel, {
-      kind: 3,
+      ...head("started"),
       re: { device: fill(1), name: fill(2, 16) },
       content: "{}",
     });
@@ -691,8 +756,8 @@ test("a start in the outbox is dropped when the bot starts again", DARWIN, async
     assert.equal(first.queued().length, 2);
     const again = botOn(r);
     assert.deepEqual(
-      again.queued().map((i) => i.kind),
-      [1],
+      again.queued().map((i) => rowOf(i)),
+      ["text"],
     );
     await again.stop();
   } finally {
@@ -748,7 +813,7 @@ test("a draft over the frame limit is not delivered", DARWIN, async () => {
   try {
     b.connection.start();
     await b.rested();
-    await b.outbox.queue(r.channel, { kind: 1, content: "x".repeat(2_000_000) });
+    await b.outbox.queue(r.channel, { ...head("text"), content: "x".repeat(2_000_000) });
     await b.outbox.queue(r.channel, text);
     await b.until(() => b.queued().length === 0);
     assert.equal((await r.held()).messages.length, 1);
@@ -770,13 +835,12 @@ test(
       await b.rested();
       // An answer names its own sender in `re`; this one names another device.
       await b.outbox.queue(r.channel, {
-        kind: 4,
+        ...head("piece"),
         re: { device: fill(7), name: fill(8, 16) },
-        content: "{}",
+        content: JSON.stringify({ at: 0, markdown: "x" }),
       });
       await b.outbox.queue(r.channel, text);
       await b.until(() => b.queued().length === 0);
-      assert.equal(b.store.saved.faults.size, 0);
       assert.equal((await r.held()).messages.length, 1);
     } finally {
       await b.stop();

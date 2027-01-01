@@ -3,7 +3,7 @@
  * head, then the turn's length and what became of the prompt. Each row names what it draws (`data-message`, `data-answer`, `data-line`),
  * for its context menu.
  */
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 import { imageOpens, messageOpens, type Openers, pathOpens } from "../panels/viewer/openers.ts";
 import { CallImages, messageFiles } from "../shared/files/files.tsx";
 import type { FileStore } from "../shared/files/store.ts";
@@ -13,10 +13,12 @@ import { isRunLine, lineState, type Thread, type WorkLine } from "../shared/read
 import { LineRow, RunLine, StepRow } from "../shared/rows/call.tsx";
 import { callKeys, type Reply } from "../shared/rows/line.ts";
 import { AnswerSegment, MessageRow, Note, UnreadableRow } from "../shared/rows/message.tsx";
+import { NotDeleted } from "../shared/rows/not-deleted.ts";
 import type { Sender } from "../shared/rows/sender.ts";
 import {
   answered,
   isStepOpen,
+  notDeletedRows,
   stepElementId,
   type ThreadRow,
   toggleStep,
@@ -67,6 +69,7 @@ export function Answered({
   const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
   const ids = useId();
   const { rows, worked, state, reason } = answered(thread, prompt, (key) => blocks.has(key), folds);
+  const noted = notDeletedRows(thread, rows, useContext(NotDeleted));
   const call = (line: WorkLine, folded?: boolean) => {
     const images = thread.images.get(refKey(line.ref));
     return (
@@ -100,7 +103,7 @@ export function Answered({
       case "unreadable": {
         const message = content.is === "message" ? content.message : content.first;
         if (isRunLine(thread, message))
-          return message.sessionText?.is === "run" && <RunLine at={message.sessionText.at} />;
+          return message.body.is === "run" && <RunLine at={message.body.at} />;
         const sender = senders.by.get(message.key) as Sender;
         const { bot } = sender;
         const row = { message, ...sender, duration };
@@ -144,6 +147,7 @@ export function Answered({
           {...named(row.content)}
         >
           {drawn(row)}
+          {noted.has(row.id) && <Note>{noted.get(row.id)}</Note>}
         </div>
       ))}
       {worked !== undefined && <Note>{worked}</Note>}

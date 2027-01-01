@@ -21,7 +21,7 @@ import { refKey } from "./device-reader.ts";
 import { signedId } from "./ids.ts";
 import { ITEM } from "./kinds.ts";
 import { isAdmin, type LoggedMember } from "./member-log.ts";
-import { answerName, type Reference } from "./messages.ts";
+import type { Reference } from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { grown, NAME_SIZE } from "./records.ts";
 import { fail, ok, type Result } from "./result.ts";
@@ -130,7 +130,8 @@ export function ownDevices(
 export interface DeletionWorld {
   devices: readonly LoggedEntry[];
   members: readonly LoggedMember[];
-  held: (device: Bytes, name: Bytes) => { channel: Bytes; deletion: boolean } | undefined;
+  /** Whether the deletion's channel holds a deletion under this sender and name: what another channel holds is not asked (#641). */
+  deletion: (device: Bytes, name: Bytes) => boolean;
 }
 
 /** Why a deletion may not be placed: `decode` is the structure, the rest are design 3.4's rules, in this order. */
@@ -143,8 +144,9 @@ export type DeletionVerdict =
  * Whether a deletion may be placed (design 3.4): the structure, the signer (an active device of
  * the person it names), the signature, then the rules. A deletion of messages names only devices
  * the person's log ever named; one of a channel is an admin's. A deletion in a space, or naming a
- * message of another channel or a deletion, is refused; a message the sequence does not hold, or
- * holds as a tombstone, is no refusal (case 17). The admin branch of the collaboration step joins
+ * deletion of its channel, is refused; a message the sequence does not hold, or holds as a
+ * tombstone, is no refusal (case 17), and neither is one of another channel under the same name: a
+ * deletion is judged inside its channel (#641). The admin branch of the collaboration step joins
  * the `messages` test as a second way to pass, with no change of shape.
  */
 export function checkDeletion(
@@ -174,10 +176,7 @@ export function checkDeletion(
       ? isAdmin(world.members, d.signerPerson)
       : d.targets.every((t) => own(t.device));
   if (!allowed) return refused("authority");
-  for (const t of d.targets) {
-    const held = world.held(t.device, t.name);
-    if (held && (held.deletion || !bytesEqual(held.channel, d.channel))) return refused("target");
-  }
+  if (d.targets.some((t) => world.deletion(t.device, t.name))) return refused("target");
   return { ok: true, value: { deletion: d, id: signedId(platform, signed) } };
 }
 
@@ -213,60 +212,70 @@ export interface Held {
   thread?: Reference | undefined;
 }
 
-/** The keys a row is asked by, made once: the row's own, its thread's, its `re`'s, and its `re`'s name, which an answer's name is looked up by. */
+/** The keys a row is asked by, made once: the row's own, its thread's and its `re`'s, and the thread the row is of. */
 interface RowKeys {
   at: string;
   thread: string | undefined;
   re: string | undefined;
-  reName: string | undefined;
+  of: string;
 }
 
 const keysOfRow = new WeakMap<Held, RowKeys>();
+
+/** The message whose thread `h` is of (messages design 8): its `thread`, else its `re`, else itself. */
+const threadRef = (h: Held): Reference => h.thread ?? h.re ?? { device: h.sender, name: h.name };
+
+/** The thread `h` is of, as a `refKey`. */
+export const threadOf = (h: Held): string => rowKeys(h).of;
 
 /** A row's keys, from the first time it is asked: a row is asked of every deletion of its channel, by `note`, `covers` and the sweep. */
 function rowKeys(h: Held): RowKeys {
   let keys = keysOfRow.get(h);
   if (!keys) {
-    keys = {
-      at: refKey({ device: h.sender, name: h.name }),
-      thread: h.thread && refKey(h.thread),
-      re: h.re && refKey(h.re),
-      reName: h.re && idKey(h.re.name),
-    };
+    const at = refKey({ device: h.sender, name: h.name });
+    const [thread, re] = [h.thread && refKey(h.thread), h.re && refKey(h.re)];
+    keys = { at, thread, re, of: refKey(threadRef(h)) };
     keysOfRow.set(h, keys);
   }
   return keys;
 }
 
-/** Where a row of the index comes from: a message read signed (whole, or a `got` that passed its checks), or the relay's word, a stub's header or a tombstone's. */
-export type Origin = "signed" | "stub" | "tombstone";
+/** Whether two rows hold the same `re` and thread. */
+const saysAs = (x: Held, y: Held): boolean => {
+  const same = (m?: Reference, n?: Reference) => (m && refKey(m)) === (n && refKey(n));
+  return same(x.re, y.re) && same(x.thread, y.thread);
+};
 
-const ORIGINS: readonly Origin[] = ["signed", "stub", "tombstone"];
 // The names of a row, one after the other: its own, its `re`'s and its thread's.
 const NAMES = 3 * NAME_SIZE;
 // The numbers of a row: three devices, each one more than its place among the index's devices (0 for none); the next row that names the
-// same `re`, `re` name and thread; the origin.
-const [SENDER, RE, THREAD, NEXT_RE, NEXT_RE_NAME, NEXT_THREAD, ORIGIN] = [0, 1, 2, 3, 4, 5, 6];
+// same `re` and thread, and the next whose own name starts the same; 1 for a header the relay wrote.
+const [SENDER, RE, THREAD, NEXT_RE, NEXT_THREAD, NEXT_NAME, RELAYED] = [0, 1, 2, 3, 4, 5, 6];
 const NUMBERS = 7;
 
 /** A row the index found, as a walk asks of it. */
 interface Found {
   /** Its key, as `refKey` makes it. */
   at: string;
-  origin: Origin;
+  /** A stub's header or a tombstone's, the relay's word; else a message read signed. */
+  relayed: boolean;
   sender: Bytes;
+  /** Whether it names the message by its thread or by its `re`. */
+  edge: "thread" | "re";
+  /** The key of the thread the row is of: its `thread`, else its `re`, else its own. */
+  of: () => string;
   /** The message, made when the row joins a closure. */
   ref: () => Reference;
 }
 
 /**
- * Who names whom among the rows of a channel (deletion design 3.2), kept as rows are noted: by the `re`, by the name an
- * `re` carries (an answer's name, its prompt's), and by the thread. A closure built over it walks from its targets and
- * reads only what names a covered message, where asking every row until nothing grows costs rows times deletions.
- * A row that names nothing is not kept: only its own key could cover it, and that key is the closure's already.
+ * Who names whom among the rows of a channel (deletion design 3.2), and the thread each name is of (messages design 8),
+ * kept as rows are noted. A closure built over it walks from its targets and reads only what names a covered message,
+ * where asking every row until nothing grows costs rows times deletions.
  *
  * A device notes every message it reads and most channels have no deletion, so a row is 76 bytes of two buffers and no object of
- * its own. The rows that name one message are a ring in the order they came: a map holds the last, whose next is the first.
+ * its own. The rows that name one message are a ring in the order they came: a map holds the last, whose next is the first; so
+ * are the rows whose own name starts with the same bytes.
  */
 export class ClosureIndex {
   #rows = 0;
@@ -275,8 +284,8 @@ export class ClosureIndex {
   #devices: Bytes[] = [];
   #places = new Map<string, number>(); // by `idKey` of a device: one more than its place in `#devices`
   #byRe = new Map<string, number>();
-  #byReName = new Map<string, number>();
   #byThread = new Map<string, number>();
+  #byName = new Map<number, number>(); // by `startOf` a row's own name
 
   /** An index of rows read signed. */
   static of(rows: readonly Held[]): ClosureIndex {
@@ -285,22 +294,21 @@ export class ClosureIndex {
     return index;
   }
 
-  /** A row, with where it comes from: its number, for `held`, or `undefined` for one that names nothing. */
-  add(h: Held, origin: Origin = "signed"): number | undefined {
+  /** A row read signed (whole, or a `got` that passed its checks), or `relayed`, a stub's header or a tombstone's: its number, for `held`. */
+  add(h: Held, relayed = false): number {
     const { re, thread } = h;
-    if (!re && !thread) return undefined;
     const row = this.#rows++;
     this.#names = grown(this.#names, this.#rows * NAMES);
     this.#numbers = grown(this.#numbers, this.#rows * NUMBERS);
     this.#names.set(h.name, row * NAMES);
     this.#numbers[row * NUMBERS + SENDER] = this.#device(h.sender);
-    this.#numbers[row * NUMBERS + ORIGIN] = ORIGINS.indexOf(origin);
+    this.#numbers[row * NUMBERS + RELAYED] = relayed ? 1 : 0;
+    this.#join(this.#byName, startOf(this.#names, row * NAMES), row, NEXT_NAME);
     if (re) {
       const device = this.#device(re.device);
       this.#names.set(re.name, row * NAMES + NAME_SIZE);
       this.#numbers[row * NUMBERS + RE] = device;
       this.#join(this.#byRe, namedKey(re.name, device), row, NEXT_RE);
-      this.#join(this.#byReName, idKey(re.name), row, NEXT_RE_NAME);
     }
     if (thread) {
       const device = this.#device(thread.device);
@@ -313,16 +321,11 @@ export class ClosureIndex {
 
   /** The row `add` gave the number of, as it was noted. */
   held(row: number): Held {
-    const place = (number: number) => this.#numbers[row * NUMBERS + number] as number;
-    const ref = (number: number, which: number): Reference | undefined =>
-      place(number) === 0
-        ? undefined
-        : { device: this.#at(place(number)), name: this.#name(row, which) };
     return {
-      sender: this.#at(place(SENDER)),
+      sender: this.#at(this.#place(row, SENDER)),
       name: this.#name(row, 0),
-      re: ref(RE, 1),
-      thread: ref(THREAD, 2),
+      re: this.#ref(row, RE, 1),
+      thread: this.#ref(row, THREAD, 2),
     };
   }
 
@@ -333,43 +336,106 @@ export class ClosureIndex {
     return false;
   }
 
-  /** The rows that name `m` by their thread, then by their `re`, then the ones whose `re` carries the name with the key `answer`. */
-  *naming(m: Reference, answer: string): Generator<Found> {
+  /** The rows that name `m` by their thread, then by their `re`. */
+  *naming(m: Reference): Generator<Found> {
     const device = this.#places.get(idKey(m.device));
-    if (device !== undefined) {
-      const key = namedKey(m.name, device);
-      yield* this.#ring(this.#byThread.get(key), NEXT_THREAD);
-      yield* this.#ring(this.#byRe.get(key), NEXT_RE);
-    }
-    yield* this.#ring(this.#byReName.get(answer), NEXT_RE_NAME);
+    if (device === undefined) return;
+    const key = namedKey(m.name, device);
+    yield* this.#found(this.#byThread.get(key), NEXT_THREAD, "thread");
+    yield* this.#found(this.#byRe.get(key), NEXT_RE, "re");
   }
 
-  *#ring(last: number | undefined, next: number): Generator<Found> {
+  /** Whether a row of `m` was read signed. */
+  signed(m: Reference): boolean {
+    return this.#rowsOf(m).some((row) => !this.#relayed(row));
+  }
+
+  /** Whether a row of `m` says another `re` or thread than `h` does. */
+  differs(m: Reference, h: Held): boolean {
+    return this.#rowsOf(m).some((row) => !saysAs(this.held(row), h));
+  }
+
+  /**
+   * Whether the message `m` is of the thread `of` (a `refKey`), by the headers held of its name, any of them where it has
+   * several (messages design 8). A name no header is held of says no thread and is followed. So is one with a header not
+   * read signed, the relay's word that nobody signed, unless the walk takes each row's word (`said`): there a header read
+   * signed speaks alone.
+   */
+  sameThread(m: Reference, of: string, said: boolean): boolean {
+    const rows = this.#rowsOf(m);
+    const signed = rows.filter((row) => !this.#relayed(row));
+    const read = said && signed.length > 0 ? signed : rows;
+    return (
+      read.length === 0 ||
+      read.some(
+        (row) =>
+          this.#threadOf(row) === of ||
+          (!said &&
+            this.#relayed(row) &&
+            !signed.some((other) => saysAs(this.held(other), this.held(row)))),
+      )
+    );
+  }
+
+  // The rows of the message `m`: its sender and its name.
+  #rowsOf(m: Reference): number[] {
+    const device = this.#places.get(idKey(m.device));
+    const last = this.#byName.get(startOf(m.name));
+    if (device === undefined || last === undefined) return [];
+    return [...this.#ring(last, NEXT_NAME)].filter(
+      (row) => this.#place(row, SENDER) === device && bytesEqual(this.#name(row, 0), m.name),
+    );
+  }
+
+  *#found(last: number | undefined, next: number, edge: Found["edge"]): Generator<Found> {
     if (last === undefined) return;
-    let row = last;
-    do {
-      row = this.#numbers[row * NUMBERS + next] as number;
-      const found = row;
-      const sender = this.#at(this.#numbers[row * NUMBERS + SENDER] as number);
+    for (const row of this.#ring(last, next)) {
+      const sender = this.#at(this.#place(row, SENDER));
       yield {
         at: refKey({
           device: sender,
           name: this.#names.subarray(row * NAMES, row * NAMES + NAME_SIZE),
         }),
-        origin: ORIGINS[this.#numbers[row * NUMBERS + ORIGIN] as number] as Origin,
+        relayed: this.#relayed(row),
         sender,
-        ref: () => ({ device: sender, name: this.#name(found, 0) }),
+        edge,
+        of: () => this.#threadOf(row),
+        ref: () => ({ device: sender, name: this.#name(row, 0) }),
       };
+    }
+  }
+
+  *#ring(last: number, next: number): Generator<number> {
+    let row = last;
+    do {
+      row = this.#place(row, next);
+      yield row;
     } while (row !== last);
   }
 
   /** Puts `row` last in the ring `key` of `last`, whose links are the number `next` of a row. */
-  #join(last: Map<string, number>, key: string, row: number, next: number): void {
+  #join<K>(last: Map<K, number>, key: K, row: number, next: number): void {
     const before = last.get(key) ?? row;
-    this.#numbers[row * NUMBERS + next] =
-      before === row ? row : (this.#numbers[before * NUMBERS + next] as number);
+    this.#numbers[row * NUMBERS + next] = before === row ? row : this.#place(before, next);
     this.#numbers[before * NUMBERS + next] = row;
     last.set(key, row);
+  }
+
+  #threadOf(row: number): string {
+    return refKey(threadRef(this.held(row)));
+  }
+
+  #relayed(row: number): boolean {
+    return this.#place(row, RELAYED) === 1;
+  }
+
+  #place(row: number, number: number): number {
+    return this.#numbers[row * NUMBERS + number] as number;
+  }
+
+  #ref(row: number, number: number, which: number): Reference | undefined {
+    const place = this.#place(row, number);
+    return place === 0 ? undefined : { device: this.#at(place), name: this.#name(row, which) };
   }
 
   #device(id: Bytes): number {
@@ -403,60 +469,76 @@ const startOf = (names: Bytes, at = 0): number =>
   ((names[at + 2] as number) << 8) |
   (names[at + 3] as number);
 
-/** What a closure reads of the index: `relayed` the headers the relay wrote, stubs' and tombstones' (the closure that decides what the device hides reads none). */
+/**
+ * What a closure reads of the index. `relayed`: the headers the relay wrote, stubs' and tombstones' (the closure that
+ * decides what the device drops walks none). `said`: the walk takes each row's thread as it says it, the relay's
+ * headers included, and a header read signed speaks alone for its name: what only hides takes it so (messages design 8).
+ */
 export interface ClosureView {
   relayed?: boolean;
+  said?: boolean;
 }
 
 /**
- * What a deletion covers (design 3.2): its targets, every message whose `re` or thread names a
- * covered one, and so on, and every message whose `re` names a covered message's answer, which is
- * named after its prompt (`answerName`) so that parts placed before the answer, or after the
- * deletion, are covered too. The closure keeps only what `mine` allows (3.4): a reply of another
- * person to a covered message, or her message in a covered thread, stays. Built over the messages
- * held when a deletion is placed (the rows, or the index a channel keeps of them), and asked of each
- * message that arrives later; a message found covered joins the closure, so that a later one that
- * names it is covered too. The instance forgets with the process that holds it.
+ * What a deletion covers (design 3.2): its targets, every message whose thread names a covered one, every message whose
+ * `re` names a covered one of its own thread (messages design 8), and so on. The closure keeps only what `mine` allows
+ * (3.4): a reply of another person to a covered message, or her message in a covered thread, stays. Built over the
+ * messages held when a deletion is placed (the rows, or the index a channel keeps of them), and asked of each message
+ * that arrives later; a message found covered joins the closure, so that a later one that names it is covered too.
+ * The instance forgets with the process that holds it.
  */
 export class Covered {
   #keys = new Map<string, Reference>();
-  #answers = new Set<string>();
-  #starts = new Set<number>(); // `startOf` every name in the two above
-  #platform: Platform;
+  #seeds = new Set<string>(); // the keys above that no walk gives, targets and names fed: where the walk begins again
+  #starts = new Set<number>(); // `startOf` every name above
   #mine: (sender: Bytes) => boolean;
   #index: ClosureIndex;
   #relayed: boolean;
+  #said: boolean;
 
   constructor(
-    platform: Platform,
     held: readonly Held[] | ClosureIndex,
     targets: readonly Reference[],
     mine: (sender: Bytes) => boolean,
     view: ClosureView = {},
   ) {
-    this.#platform = platform;
     this.#mine = mine;
     this.#index = Array.isArray(held) ? ClosureIndex.of(held) : (held as ClosureIndex); // the package's rules forbid `instanceof`
     this.#relayed = view.relayed ?? true;
-    this.#walk(targets.map((t) => [t, refKey(t)]));
+    this.#said = view.said ?? false;
+    this.#walk(
+      targets.map((t) => {
+        const key = refKey(t);
+        this.#seeds.add(key);
+        return [t, key];
+      }),
+    );
   }
 
   // Each message that joins is asked for what names it, once: the walk costs the rows that name a covered message.
   #walk(from: [Reference, string][]): void {
-    const walk: { m: Reference; answer: string }[] = [];
+    const walk: Reference[] = [];
     const join = (m: Reference, key: string) => {
-      const answer = this.#put(m, key);
-      if (answer !== undefined) walk.push({ m, answer });
+      if (this.#put(m, key)) walk.push(m);
     };
     for (const [m, key] of from) join(m, key);
     for (let i = 0; i < walk.length; i++) {
-      const { m, answer } = walk[i] as (typeof walk)[number];
-      for (const row of this.#index.naming(m, answer)) {
-        if (row.origin !== "signed" && !this.#relayed) continue;
-        if (this.#keys.has(row.at) || !this.#mine(row.sender)) continue;
+      const m = walk[i] as Reference;
+      for (const row of this.#index.naming(m)) {
+        if (this.#keys.has(row.at) || !this.#walks(row)) continue;
+        if (row.edge === "re" && !this.#index.sameThread(m, row.of(), this.#said)) continue;
         join(row.ref(), row.at);
       }
     }
+  }
+
+  // Whether the walk takes a row's word: of a header the relay wrote, never where the view reads signed ones alone, nor where it only hides and the name is read signed.
+  #hears(relayed: boolean, m: () => Reference): boolean {
+    return !relayed || (this.#relayed && !(this.#said && this.#index.signed(m())));
+  }
+
+  #walks(row: Found): boolean {
+    return this.#hears(row.relayed, row.ref) && this.#mine(row.sender);
   }
 
   /** Whether `covers` can say yes to a row of the index: `false` is sure, and asked without making the row. */
@@ -474,51 +556,82 @@ export class Covered {
     return [...this.#keys.values()];
   }
 
-  /** Whether the message is covered: a target or a copy of one under its name, a message of `mine` in a covered thread or answering a covered message; a covered one joins the closure. A row is not changed after its first ask: its keys are kept from then. */
+  /** Whether the message is covered: a target or a copy of one under its name, a message of `mine` in a covered thread or answering a covered message of its thread; a covered one joins the closure. A row is not changed after its first ask: its keys are kept from then. */
   covers(h: Held): boolean {
     const keys = rowKeys(h);
     if (this.#keys.has(keys.at)) return true;
-    const covered = this.#names(h.sender, keys);
+    const covered = this.#takes(h, keys);
     if (covered) this.#put({ device: h.sender, name: h.name }, keys.at);
     return covered;
   }
 
   /**
-   * As `covers`, and a row found covered is walked from as the targets are: a row of the index read before it that names it, or names
-   * what joins after it, joins too. A row read after the rows that name it (pages come newest first) covers them as it joins.
+   * A row the index has just taken, `relayed` as it was added: found covered, it is walked from as the targets are, so that a row read
+   * before it that names it, or names what joins after it, joins too. A new header of a name the closure holds also changes what that name
+   * says, its thread and whether a header of the relay's still counts, which a closure that only grows cannot take back: it is walked again
+   * from its seeds, and so ends the same whatever order the rows were read in. `true` when what it holds changed.
    */
-  reaches(h: Held): boolean {
+  noted(h: Held, relayed = false): boolean {
     const keys = rowKeys(h);
-    if (this.#keys.has(keys.at)) return true;
-    const covered = this.#names(h.sender, keys);
-    if (covered) this.#walk([[{ device: h.sender, name: h.name }, keys.at]]);
-    return covered;
+    const m = { device: h.sender, name: h.name };
+    // A header this view does not hear changes nothing, and walks nothing again.
+    if (this.#said && !this.#hears(relayed, () => m)) return false;
+    if (this.#keys.has(keys.at)) return this.#stale(m, h) && this.#again();
+    if (!this.#hears(relayed, () => m) || !this.#takes(h, keys)) return false;
+    this.#walk([[m, keys.at]]);
+    return true;
   }
 
-  /** Whether a message of `sender` with these keys names a covered message: by its thread, its `re`, or its `re`'s answer name; `mine` alone. */
-  #names(sender: Bytes, keys: RowKeys): boolean {
+  // Whether `h`, a row of the held name `m`, makes of that name something else than the walk took it for.
+  #stale(m: Reference, h: Held): boolean {
+    // Where a header read signed speaks alone, one that says otherwise than the others may take back what brought the name in.
+    if (this.#said && this.#index.differs(m, h)) return true;
+    for (const row of this.#index.naming(m))
+      if (
+        row.edge === "re" &&
+        this.#walks(row) &&
+        this.#index.sameThread(m, row.of(), this.#said) !== this.#keys.has(row.at)
+      )
+        return true;
+    return false;
+  }
+
+  // Walked again from the seeds over the index as it stands: whether what the closure holds changed.
+  #again(): boolean {
+    const before = [...this.#keys.keys()];
+    const seeds = [...this.#seeds].map((key): [Reference, string] => [
+      this.#keys.get(key) as Reference,
+      key,
+    ]);
+    this.#keys.clear();
+    this.#starts.clear();
+    this.#walk(seeds);
+    return this.#keys.size !== before.length || before.some((key) => !this.#keys.has(key));
+  }
+
+  /** Whether a message of `mine` names a covered message: by its thread, or by its `re` inside its own thread. */
+  #takes(h: Held, keys: RowKeys): boolean {
+    if (!this.#mine(h.sender)) return false;
+    if (keys.thread !== undefined && this.#keys.has(keys.thread)) return true;
     return (
-      this.#mine(sender) &&
-      ((keys.thread !== undefined && this.#keys.has(keys.thread)) ||
-        (keys.re !== undefined &&
-          (this.#keys.has(keys.re) || this.#answers.has(keys.reName as string))))
+      keys.re !== undefined &&
+      this.#keys.has(keys.re) &&
+      this.#index.sameThread(h.re as Reference, keys.of, this.#said)
     );
   }
 
   /** A target, or a name fed from a dropped outbox entry (covered by something outside the sequence), joins the closure, so that what names it is covered too (design 3.2). */
   feed(m: Reference): void {
-    this.#put(m, refKey(m));
+    const key = refKey(m);
+    this.#seeds.add(key);
+    this.#put(m, key);
   }
 
-  /** Holds `m` under `key`; the answer name's key when `m` is new (it is hashed once, with the first copy), `undefined` when the closure held it already. */
-  #put(m: Reference, key: string): string | undefined {
+  /** Holds `m` under `key`: whether `m` is new to the closure. */
+  #put(m: Reference, key: string): boolean {
     const known = this.#keys.has(key);
     this.#keys.set(key, m);
-    if (known) return undefined;
-    const name = answerName(this.#platform, m);
-    this.#starts.add(startOf(m.name)).add(startOf(name));
-    const answer = idKey(name);
-    this.#answers.add(answer);
-    return answer;
+    if (!known) this.#starts.add(startOf(m.name));
+    return !known;
   }
 }

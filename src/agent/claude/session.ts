@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import {
   type EffortLevel,
   type HookCallback,
+  type McpServerStatus,
   type Options,
   type SDKControlSetPermissionModeResponse,
   type SDKUserMessage,
@@ -30,6 +31,7 @@ import {
   type ContextUsage,
   type DaemonActions,
   type LoadedContext,
+  type ModeMoved,
   type PermissionMode,
   type Prompt,
   type RequestHandler,
@@ -43,6 +45,7 @@ import { DAEMON_SERVER, daemonServer } from "./daemon-tools.ts";
 import { GOAL_CLEAR, transcriptEvents } from "./goals.ts";
 import { postModelSwitchHookEvents, postToolUseHookEvents, stopHookEvents } from "./hooks.ts";
 import { agentInfo, contextUsage as contextUsageOf, loadedContext } from "./info.ts";
+import { ModeReports } from "./modes.ts";
 import { userMessage } from "./prompt.ts";
 import { permissionResult, questionResult, toRequest } from "./requests.ts";
 import type { ShellSettings } from "./shell-variables.ts";
@@ -107,6 +110,7 @@ export interface QueryHandle extends AsyncIterable<unknown> {
   applyFlagSettings(settings: { effortLevel?: EffortLevel | null }): Promise<void>;
   initializationResult(): Promise<unknown>;
   getContextUsage(): Promise<unknown>;
+  mcpServerStatus(): Promise<McpServerStatus[]>;
   /** Absent in a release that dropped or renamed it: `usageStructured` says so. */
   usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?(opts?: {
     skipBehaviors?: boolean;
@@ -152,6 +156,8 @@ export interface SessionConfig extends StartOptions {
    * defaults.
    */
   readonly bare?: boolean;
+  /** The session is a copy of `resume`'s that keeps nothing on disk: a report's (`reports.ts`). */
+  readonly fork?: boolean;
   /** No hook of the owner's runs (`settings.disableAllHooks`), for a probe that reads their settings. */
   readonly disableHooks?: boolean;
   /**
@@ -161,6 +167,8 @@ export interface SessionConfig extends StartOptions {
   readonly strictMcp?: boolean;
   /** What the model may ask the daemon to do; each present member becomes a tool of its own server. */
   readonly actions?: DaemonActions;
+  /** Told each change of the permission mode that is the agent's own (`AgentBackend.start`). */
+  readonly moved?: ModeMoved;
   /**
    * The owner's own variables for Claude Code, as the daemon's file gives them: they reach the
    * process of a thread's session over everything else in its environment.
@@ -278,6 +286,21 @@ const TRANSCRIPT_ENVIRONMENT: Readonly<Record<string, string>> = {
   CLAUDE_CODE_EAGER_FLUSH: "1",
 };
 
+// What keeps a report's copy from running anything of the session it copies when it resumes it
+// (environment variables page, read 2027-01-01): its scheduled jobs; a turn the session was cut in,
+// which Claude Code continues when `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` is on; and a tool call a
+// hook deferred. Each made the copy run a turn on the real CLI (2.1.356, 2027-01-01). File
+// checkpoints are off here too, against an owner's variable that turns them on. All go over
+// the owner's variables, and into the flag settings too: the `env` of a settings file wins over the
+// process's own (measured the same day), and the flag settings win over that file. `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME`
+// is read from the process alone.
+const COPY_ENVIRONMENT: Readonly<Record<string, string>> = {
+  CLAUDE_CODE_DISABLE_CRON: "1",
+  CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "0",
+  CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME: "1",
+  CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING: "1",
+};
+
 /**
  * The environment a thread's session runs in: the terminal's defaults, under the daemon's own
  * environment and the owner's variables, and the signals the daemon reads from the stream on top.
@@ -362,6 +385,7 @@ export class ClaudeSession implements AgentSession {
   readonly #input = new AsyncQueue<SDKUserMessage>();
   readonly #query: QueryHandle;
   readonly #finished: Promise<void>;
+  readonly #modes: ModeReports;
   #closing = false;
   #ended = false;
   #started = false;
@@ -397,6 +421,7 @@ export class ClaudeSession implements AgentSession {
     this.#exitGraceMs = exitGraceMs;
     this.#config = config;
     this.#agents = config.transcript === undefined ? null : new AgentFiles(config.transcript);
+    this.#modes = new ModeReports((mode) => config.moved?.(mode));
     this.events = this.#queue;
     this.#query = queryFunction({
       prompt: this.#input,
@@ -406,7 +431,7 @@ export class ClaudeSession implements AgentSession {
   }
 
   #options(requests: RequestHandler): Options {
-    const { folder, resume, model, effort, chrome, bare, variables } = this.#config;
+    const { folder, resume, model, effort, chrome, bare, fork, variables } = this.#config;
     const server = bare ? undefined : daemonServer(this.#config.actions, this.#actionsEnd.signal);
     // Makes bypass possible, not active: `setPermissionMode` switches it on the live session.
     // `replay-user-messages` (CLI reference): Claude Code re-emits each prompt with the uuid the
@@ -426,23 +451,27 @@ export class ClaudeSession implements AgentSession {
       includePartialMessages: true,
       // The usage probe starts a session for each read and never resumes one: kept on disk, each
       // would leave a transcript in the owner's projects.
-      ...(bare && { persistSession: false }),
+      ...((bare || fork) && { persistSession: false }),
+      // A report's session is a copy of a thread's, which gets nothing of it.
+      ...(fork && { forkSession: true }),
       // The overlay of this session alone: the hooks off for a probe, and the thread's mark.
       ...((this.#config.disableHooks === true || this.#config.shellSettings !== undefined) && {
         settings: {
           ...this.#config.shellSettings,
           ...(this.#config.disableHooks === true && { disableAllHooks: true }),
+          ...(fork && { env: COPY_ENVIRONMENT }),
         },
       }),
       ...(this.#config.strictMcp === true && { strictMcpConfig: true }),
       ...(server !== undefined && { mcpServers: { [DAEMON_SERVER]: server } }),
       ...(!bare && {
         // A checkpoint of the files at each prompt, as a terminal session keeps one. Whether the
-        // terminal's `/rewind` reads those of a session moved there is not measured.
-        enableFileCheckpointing: true,
+        // terminal's `/rewind` reads those of a session moved there is not measured. None in a
+        // report's copy: its checkpoints are copies of the owner's files under an id of its own.
+        enableFileCheckpointing: fork !== true,
         // The agent's guess at the next prompt after each turn, the composer's hint (#151). The
         // owner's `promptSuggestionEnabled: false` setting still switches it off.
-        promptSuggestions: true,
+        promptSuggestions: fork !== true,
         allowDangerouslySkipPermissions: true,
         systemPrompt: SYSTEM_PROMPT,
         toolConfig: TOOL_CONFIG,
@@ -452,6 +481,7 @@ export class ClaudeSession implements AgentSession {
         env: {
           ...sessionEnvironment(variables),
           ...TRANSCRIPT_ENVIRONMENT,
+          ...(fork && COPY_ENVIRONMENT),
         },
       }),
       extraArgs,
@@ -474,7 +504,12 @@ export class ClaudeSession implements AgentSession {
           if (request.type === "question") {
             return questionResult(await requests.question(request, context.signal), input);
           }
-          return permissionResult(await requests.permission(request, context.signal), input);
+          const answer = await requests.permission(request, context.signal);
+          // The SDK writes the answer as soon as this handler resolves.
+          if (answer.allow && answer.mode !== undefined && !context.signal.aborted) {
+            this.#modes.allowed(answer.mode);
+          }
+          return permissionResult(answer, input);
         } catch (error) {
           logger.error(`could not ask the owner about a call: ${errorName(error)}`);
           return { behavior: "deny", message: REQUEST_UNSHOWN };
@@ -665,6 +700,18 @@ export class ClaudeSession implements AgentSession {
   }
 
   /**
+   * The permission mode as the record tells it, read as it arrives: a hidden command's records
+   * too, and ahead of the reads a record waits behind.
+   */
+  #observeMode(record: unknown): void {
+    if (!isRecord(record) || record.type !== "system") return;
+    if (record.subtype === "init") this.#modes.turnStarted();
+    if (record.subtype !== "status") return;
+    const { permissionMode } = record;
+    if (typeof permissionMode === "string") this.#modes.status(permissionMode);
+  }
+
+  /**
    * Keeps what a close decides on, and ends a wait for the exit at any record but those three:
    * a hook, a replay or a stream event may come before the `running` of a turn that opens.
    */
@@ -738,6 +785,7 @@ export class ClaudeSession implements AgentSession {
       // hidden command's is decided as it comes, when the command is.
       for await (const record of this.#query) {
         this.#observe(record);
+        this.#observeMode(record);
         if (!this.#started && isRecord(record) && record.type === "result") {
           this.#startRefused = record.is_error === true;
         }
@@ -780,7 +828,8 @@ export class ClaudeSession implements AgentSession {
    */
   async ready(): Promise<void> {
     try {
-      await this.#query.initializationResult();
+      const answer = await this.#query.initializationResult();
+      this.#modes.start(agentInfo(answer).permissionMode);
       this.#started = true;
     } catch (error) {
       // The stream is read to its end first: the error result it carries tells a refused resume
@@ -829,7 +878,16 @@ export class ClaudeSession implements AgentSession {
   }
 
   async setPermissionMode(mode: PermissionMode): Promise<PermissionMode | undefined> {
-    return modeAnswered(await this.#ask(() => this.#query.setPermissionMode(modeOf(mode))));
+    const sdkMode = modeOf(mode);
+    const call = this.#modes.calling(mode);
+    try {
+      const answered = modeAnswered(await this.#ask(() => this.#query.setPermissionMode(sdkMode)));
+      call.answered(answered);
+      return answered;
+    } catch (error) {
+      call.refused();
+      throw error;
+    }
   }
 
   /**
@@ -908,6 +966,11 @@ export class ClaudeSession implements AgentSession {
 
   async loaded(): Promise<LoadedContext> {
     return loadedContext(await this.#ask(() => this.#query.getContextUsage()));
+  }
+
+  /** Each MCP server the process loads with its status, as Claude Code reports it now. */
+  mcpServerStatus(): Promise<McpServerStatus[]> {
+    return this.#ask(() => this.#query.mcpServerStatus());
   }
 
   /**

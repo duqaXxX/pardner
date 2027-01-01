@@ -141,7 +141,7 @@ const FIELD_NAME = 0xf0;
 /** The bot's `work` field of the talk's thread. */
 function work(talk: Talk, git: WorkGit): void {
   talk.put(
-    11,
+    "work",
     BOT,
     { git },
     {
@@ -302,7 +302,7 @@ test("the view shows what the thread did and follows it, and the conversation is
 });
 
 test("Escape goes back wherever the focus is in the panel, also after a click on blank space, and the column stays", async () => {
-  await threadWith(GIT, (t) => t.say("title", "Retry a failed payment"));
+  await threadWith(GIT, (t) => t.title("Retry a failed payment"));
   const back = async (from: string) => {
     await page.press("Escape");
     await page.until(gone(VIEW));
@@ -404,8 +404,8 @@ test("while the view shows, a reply is not read", async () => {
   const SUMMARY = `${block(talk.prompt)} .pd-summary .pd-dot:not([data-waiting])`;
   await shows();
   await arrives(talk, () => {
-    const more = talk.put(2, ALICE, { text: "and?" }, { inThread: true, to: BOT });
-    talk.put(5, BOT, { markdown: "Done too." }, { re: more, inThread: true });
+    const more = talk.put("prompt", ALICE, { text: "and?" }, { inThread: true, to: BOT });
+    talk.put("closing", BOT, { texts: ["Done too."] }, { re: talk.turnOf(more), inThread: true });
   });
   await page.until(has(SUMMARY));
   for (let n = 0; n < 5; n++) await frames(page);
@@ -422,8 +422,8 @@ test("in the column a row of a repository the panel serves opens its card alone,
   await waitFor("the item's request", async () => (await sends()).length === 1);
   const [item] = await sends();
   assert.deepEqual(
-    [item?.text, item?.item, item?.number, item?.about?.repository, item?.channel],
-    ["/github-item", "pull", 42, "shop", PANELS],
+    [item?.panel, item?.item, item?.number, item?.about?.repository, item?.channel],
+    ["github-item", "pull", 42, "shop", PANELS],
   );
   assert.equal(await count(page, `${CARD} .pd-github-card-position`), 0, "no list around it");
   await page.press("Escape");
@@ -435,8 +435,8 @@ test("in the column a row of a repository the panel serves opens its card alone,
   await waitFor("the commit's request", async () => (await sends()).length === 2);
   const commit = (await sends())[1];
   assert.deepEqual(
-    [commit?.text, commit?.sha, commit?.about?.repository],
-    ["/commit", "b81f0c2".padEnd(40, "0"), "shop"],
+    [commit?.panel, commit?.sha, commit?.about?.repository],
+    ["commit", "b81f0c2".padEnd(40, "0"), "shop"],
   );
   assert.equal(await count(page, `${CARD} .pd-github-card-position`), 0);
   assert.equal(await page.text(`${CARD} h2`), "Add a retry");
@@ -466,15 +466,20 @@ test("an item of another repository asks to open its page, and its commit is tex
 test("beside a file the thread has the icon and the view, where a row opens no card and Escape keeps the file", async () => {
   const talk = new Talk();
   const prompt = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "read it" },
     { to: BOT, files: [fileView(8, "a.txt", "text/plain", 12)] },
   );
-  talk.put(3, BOT, {}, { re: prompt });
-  talk.put(1, BOT, { say: "task", task: task("Bash: ls") }, { re: prompt, thread: prompt });
+  talk.put("started", BOT, {}, { re: prompt });
   talk.put(
-    11,
+    "line",
+    BOT,
+    { at: 0, ...task("Bash: ls") },
+    { re: talk.turnOf(prompt), thread: prompt },
+  );
+  talk.put(
+    "work",
     BOT,
     { git: GIT },
     {

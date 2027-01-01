@@ -10,7 +10,8 @@ import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { ChatInbound, ThreadGit } from "../../../src/chat/seam.ts";
 import type { ItemState, Place } from "../../../src/code-host/seam.ts";
-import { type FieldSlot, fieldName, fieldSlot } from "../../../src/protocol/fields.ts";
+import { type FieldSlot, fieldSlot } from "../../../src/protocol/fields.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { BASE, World } from "../../core/work/world.ts";
 import { channel, fill } from "../../protocol/sequence.ts";
@@ -27,14 +28,9 @@ const did = (commits: number) => ({ commits, items: 0, issues: 0, repositories: 
 
 /** A field message of the bot's own in `root`'s thread, read back from the journal. */
 async function wrote(r: ReturnType<typeof rig>, slot: FieldSlot, content: object) {
-  r.bot.say({
-    kind: 11,
-    thread: root,
-    re: { device: r.bot.id, name: fieldName(platform, root, slot) },
-    content: JSON.stringify(content),
-  });
+  r.bot.say({ ...head(slot), thread: root, content: JSON.stringify(content) });
   r.bot.flush(r.seq, E1, inc);
-  await r.feed();
+  await r.feed(undefined, false); // the tests rest the reading themselves
 }
 
 /** A provider over `inbound`, whose outbox records what it queues; `works` are the work fields of `ref`'s thread. */
@@ -50,7 +46,7 @@ function provider(inbound: Inbound, self: Uint8Array) {
   const chat = new RelayProvider(self, outbox, inbound, platform, inertOrder(self));
   const works = () =>
     queued
-      .filter((draft) => fieldSlot(platform, { ...draft, sender: self }) === "work")
+      .filter((draft) => fieldSlot(draft) === "work")
       .filter((draft) => draft.thread && idOf(draft.thread) === ref.thread)
       .map((draft) => JSON.parse(draft.content));
   return { chat, works };

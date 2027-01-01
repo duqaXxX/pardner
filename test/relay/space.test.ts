@@ -4,10 +4,11 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Code } from "../../src/protocol/codes.ts";
 import { idKey } from "../../src/protocol/device-log.ts";
+import { head } from "../../src/protocol/items.ts";
 import { encodeMemberEntry, spaceNonce } from "../../src/protocol/member-log.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { Code } from "../../src/relay/sequence.ts";
 import { platform } from "./support.ts";
 import {
   enrolled,
@@ -129,23 +130,10 @@ test("personal space: a relay restarting over a space holding an add and an acce
   assert.equal(again.seq.channels.get(idKey(w.chat))?.persons.size, 2);
 });
 
-test("personal space: a relay restarting over a journal with a kind 13 in a conversation channel, placed before the change, starts [model]", async () => {
-  const w = await world();
-  w.journal.append({
-    kind: MESSAGE,
-    ...message(w.bot, w.chat, w.epochs.chat, { kind: 13, counter: counter++ }),
-  });
-  await w.flush();
-  await w.restart();
-});
-
-test("personal space: a profile outside the space and a prompt inside it are refused by the relay [model]", async () => {
+test("personal space: the relay reads no type, so it takes a profile outside the space and a prompt inside it; the class of a channel is the readers' check (messages design 8) [model]", async () => {
   const w = await world();
   // A device change closed both epochs under `join`; the world joined its devices before them.
-  assert.equal(say(w, w.bot, w.space, w.epochs.space, { kind: 13 }).code, Code.accepted);
-  assert.equal(say(w, w.bot, w.chat, w.epochs.chat, { kind: 13 }).code, Code.refused);
-  const prompt = { kind: 2, to: w.bot.id };
-  assert.equal(say(w, w.alice.first, w.chat, w.epochs.chat, prompt).code, Code.accepted);
-  assert.equal(say(w, w.alice.first, w.space, w.epochs.space, prompt).code, Code.refused);
-  assert.equal(say(w, w.alice.first, w.space, w.epochs.space, { kind: 1 }).code, Code.refused);
+  const prompt = { ...head("prompt"), to: w.bot.id };
+  assert.equal(say(w, w.bot, w.chat, w.epochs.chat, head("profile")).code, Code.accepted);
+  assert.equal(say(w, w.alice.first, w.space, w.epochs.space, prompt).code, Code.accepted);
 });

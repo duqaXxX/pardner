@@ -12,17 +12,20 @@ import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { type Link, RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { PushSink } from "../../../src/chat/relay/push.ts";
 import { type Owner, turnEndContent } from "../../../src/chat/relay/turn-end.ts";
+import { TurnTexts } from "../../../src/chat/relay/turn-texts.ts";
 import {
   ChatError,
   type ChatProvider,
   type Reply,
   type TurnEndFields,
 } from "../../../src/chat/seam.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { LoggedMember } from "../../../src/protocol/member-log.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { formatUntil } from "../../../src/text.ts";
 import { platform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
+import { looseTurns } from "./loose-turns.ts";
 
 const self = new Uint8Array(32).fill(7);
 const person = new Uint8Array(32).fill(1);
@@ -66,8 +69,12 @@ const vectors = JSON.parse(
     text: string | null;
   }>;
 };
-const vector = (name: string) =>
-  (vectors.texts.find((t) => t.name === name) as { content: Record<string, unknown> }).content;
+/** The shared vector `name` of a work's end as the content of a `work-done`: its length is `duration`, or `durationMs` alone. */
+const vector = (name: string) => {
+  const found = vectors.texts.find((t) => t.name === name) as { content: Record<string, unknown> };
+  const { say: _say, markdown, done, settings: _settings, ...rest } = found.content;
+  return { ...(markdown ? { duration: markdown } : {}), ...(done as object), ...rest };
+};
 
 const NOW = 1_764_000_000_000;
 const full = fields({
@@ -229,9 +236,10 @@ function setup(
     holds: options.holds ?? (() => true),
   } as unknown as Outbox;
   const inbound = {
+    ...looseTurns(self, platform, outbox),
     closed: () => false,
     mine: new Set<string>(),
-    replyOf: () => ({ name: new Uint8Array(16), text: "" }),
+    turnOf: () => ({ start: { device: self, name: new Uint8Array(16) }, texts: new TurnTexts() }),
     workRead: () => undefined,
     workBefore: () => undefined,
   } as unknown as Inbound;
@@ -248,16 +256,17 @@ function setup(
   );
   const reply: Reply = provider.thread(ref).openReply(() => {}, prompt);
   const body = (d: Draft | undefined) => JSON.parse(d?.content ?? "null");
-  const texts = () => queued.filter((d) => d.kind === 1);
-  return { provider, reply, queued, texts, body };
+  /** The `work-done` items queued. */
+  const ends = () => queued.filter((d) => rowOf(d) === "work-done");
+  const rows = () => queued.map((d) => rowOf(d));
+  return { provider, reply, queued, ends, rows, body };
 }
 
-test("a turn-end message is a text of its own: kind 1, no re, say turn-end, in the thread", async () => {
+test("a turn-end message is a work-done of its own: no re, in the thread", async () => {
   const w = setup({ owner: owner(alone) });
   assert.equal(await w.reply.showTurnEnd(full), true);
-  const [draft] = w.texts();
+  const [draft] = w.ends();
   assert.equal(draft?.re, undefined);
-  assert.equal(w.body(draft).say, "turn-end");
   assert.deepEqual(w.body(draft), vector("turn-end with every part"));
   assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
 });
@@ -272,7 +281,7 @@ test("usage: with the owner alone, none with a second member, none in a channel 
   for (const [who, usage] of cases) {
     const w = setup({ owner: who });
     await w.reply.showTurnEnd(full);
-    assert.equal("usage" in w.body(w.texts()[0]), usage);
+    assert.equal("usage" in w.body(w.ends()[0]), usage);
   }
 });
 
@@ -283,7 +292,7 @@ test("a second call writes nothing and says true; two overlapping calls write on
     true,
   ]);
   assert.equal(await w.reply.showTurnEnd(full), true);
-  assert.equal(w.texts().length, 1);
+  assert.equal(w.ends().length, 1);
 });
 
 test("a reply whose write was refused is lost: no turn-end message, false", async () => {
@@ -297,7 +306,7 @@ test("a reply the outbox took and then dropped gets no turn-end message: false",
   const w = setup({ holds: () => false });
   await w.reply.text("part", { notice: true });
   assert.equal(await w.reply.showTurnEnd(full), false);
-  assert.equal(w.texts().filter((d) => w.body(d).say === "turn-end").length, 0);
+  assert.equal(w.ends().length, 0);
 });
 
 test("a refused turn-end message leaves settle true and lets the next offer write it", async () => {
@@ -305,7 +314,7 @@ test("a refused turn-end message leaves settle true and lets the next offer writ
   assert.equal(await w.reply.showTurnEnd(full), false);
   assert.equal(await w.reply.settle(), true, "the turn-end message is no part of the reply");
   assert.equal(await w.reply.showTurnEnd(full), true);
-  assert.equal(w.texts().length, 2, "asked again, written once it was taken");
+  assert.equal(w.ends().length, 2, "asked again, written once it was taken");
 });
 
 test("a store write that fails writes one turn-end message in all: the flag stays", async () => {
@@ -313,30 +322,28 @@ test("a store write that fails writes one turn-end message in all: the flag stay
   assert.equal(await w.reply.showTurnEnd(full), false);
   assert.equal(await w.reply.showTurnEnd(full), true);
   assert.equal(await w.reply.showTurnEnd(full), true);
-  assert.equal(w.texts().length, 1);
+  assert.equal(w.ends().length, 1);
 });
 
 test("a turn-end message lands after the text the reply still holds, and its work field after it", async () => {
   const w = setup();
   await w.reply.text("held words");
   await w.reply.showTurnEnd(full);
-  assert.deepEqual(
-    w.queued.map((d) => d.kind),
-    [4, 1, 11],
-  );
+  assert.deepEqual(w.rows(), ["piece", "work-done", "work"]);
   assert.equal(w.body(w.queued[0]).markdown, "held words");
 });
 
-test("the relay declares threadTitles and titleThread queues one text, never calling keep", async () => {
+test("the relay declares threadTitles and titleThread queues the title field alone, never calling keep", async () => {
   const w = setup();
   assert.equal(w.provider.capabilities.threadTitles, true);
   let kept = 0;
   await (w.provider as ChatProvider).titleThread?.(ref, "Fix the turn-end message", () => {
     kept += 1;
   });
-  const [draft] = w.texts();
+  assert.deepEqual(w.rows(), ["title"]);
+  const [draft] = w.queued;
   assert.equal(draft?.re, undefined);
-  assert.deepEqual(w.body(draft), vector("title"));
+  assert.deepEqual(w.body(draft), { title: "Fix the turn-end message" });
   assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
   assert.equal(kept, 0);
 });
@@ -349,28 +356,29 @@ test("a refused title rejects, and the next ask writes it; the same words twice 
   );
   await w.provider.titleThread?.(ref, "Fix the turn-end message");
   await w.provider.titleThread?.(ref, "Fix the turn-end message");
-  assert.equal(w.texts().length, 2, "the refused one and the one taken");
+  assert.equal(w.queued.length, 2, "the refused one and the one taken");
   await w.provider.titleThread?.(ref, "Another");
-  assert.equal(w.texts().length, 3);
+  assert.equal(w.queued.length, 3);
 });
 
 test("two overlapping calls with the same words write one; a failed store write writes one", async () => {
   const w = setup();
   await Promise.all([w.provider.titleThread?.(ref, "Same"), w.provider.titleThread?.(ref, "Same")]);
-  assert.equal(w.texts().length, 1);
+  assert.equal(w.queued.length, 1);
   const f = setup({ answers: [new Error("disk")] });
   await assert.rejects(() => f.provider.titleThread?.(ref, "T") as Promise<void>);
   await f.provider.titleThread?.(ref, "T");
-  assert.equal(f.texts().length, 1, "the draft is held: the same words are not written again");
+  assert.equal(f.queued.length, 2, "refused by the store, asked again");
 });
 
-test("the bot writes turn-end and never the older word turn-end message", async () => {
-  assert.equal(turnEndContent(full, NOW, true).say, "turn-end");
+test("a work's end writes one work-done and nothing else drawn in the thread", async () => {
   for (const who of [owner(alone), owner(shared), undefined]) {
     const w = setup({ owner: who });
     await w.reply.showTurnEnd(full);
-    const words = w.texts().map((d) => w.body(d).say);
-    assert.deepEqual(words, ["turn-end"]);
+    assert.deepEqual(
+      w.rows().filter((row) => row !== "work"),
+      ["work-done"],
+    );
   }
 });
 
@@ -379,10 +387,10 @@ test("a cost is dated by the work's end, whatever the limits were read at", () =
   assert.deepEqual(turnEndContent(cost, NOW, true).usage, { at: 1_763_999_820_000, cost: 1.84 });
 });
 
-test("a work that has ended is one text with no line and the work's length, in the thread", async () => {
+test("a work that has ended is one work-done with its length alone, in the thread", async () => {
   const w = setup({ owner: owner(shared) });
   await w.provider.thread(ref).workEnded?.(252_000);
-  const [draft] = w.texts();
+  const [draft] = w.ends();
   assert.equal(w.queued.length, 1, "nothing but the mark: no field of the panel moves");
   assert.equal(draft?.re, undefined);
   assert.deepEqual(w.body(draft), vector("turn-end that says a work is done"));
@@ -393,7 +401,7 @@ test("a work whose start is not known is marked done with no length", async () =
   const w = setup();
   await w.provider.thread(ref).workEnded?.(null);
   assert.deepEqual(
-    w.body(w.texts()[0]),
+    w.body(w.ends()[0]),
     vector("turn-end that says a work is done, its start unknown"),
   );
 });
@@ -402,10 +410,7 @@ test("the mark of a work's end lands after the text the reply still holds", asyn
   const w = setup();
   await w.reply.text("held words");
   await w.provider.thread(ref).workEnded?.(1);
-  assert.deepEqual(
-    w.queued.map((d) => d.kind),
-    [4, 1],
-  );
+  assert.deepEqual(w.rows(), ["piece", "work-done"]);
   assert.equal(w.body(w.queued[0]).markdown, "held words");
 });
 
@@ -413,7 +418,7 @@ test("a mark the outbox refuses or fails to store never rejects", async () => {
   for (const answer of [false, new Error("disk")]) {
     const w = setup({ answers: [answer] });
     await w.provider.thread(ref).workEnded?.(1);
-    assert.equal(w.texts().length, 1);
+    assert.equal(w.ends().length, 1);
   }
 });
 

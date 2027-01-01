@@ -151,14 +151,14 @@ async function close() {
   await page.until(gone(CARD));
 }
 
-/** The prompts the page asked the host to send. */
+/** The messages the page asked the host to send. */
 const opens = async () =>
   ((await calls(page, "send")) as { message: Record<string, unknown> }[]).map((c) => c.message);
 
 test("a channel's file card and the image under a name open the viewer on that file", async () => {
   const talk = new Talk();
   const said = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "see" },
     {
@@ -180,7 +180,7 @@ test("a channel's file card and the image under a name open the viewer on that f
 test("a thread's files and a call's image open in the thread, and the arrows go through them", async () => {
   const talk = new Talk();
   talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "see" },
     {
@@ -191,9 +191,9 @@ test("a thread's files and a call's image open in the thread, and the arrows go 
   const call = talk.line("Read: /work/seen.png", { path: "/work/seen.png" });
   talk.image(call);
   talk.put(
-    1,
+    "text",
     BOT,
-    { say: "file", title: "report" },
+    { markdown: "", title: "report" },
     {
       inThread: true,
       files: [fileView(0x23, "report.bin", "application/octet-stream")],
@@ -240,8 +240,8 @@ test("a finished call's path is a link, its title alone: the bot is asked for th
   await waitFor("the request", async () => (await opens()).length === 1);
   const [message] = await opens();
   assert.deepEqual(
-    [message?.is, message?.text, message?.channel, message?.open, message?.thread !== undefined],
-    ["prompt", "/open /work/a.ts", CHANNEL_ID, true, true],
+    [message?.is, message?.do, message?.path, message?.channel, message?.thread !== undefined],
+    ["control", "open", "/work/a.ts", CHANNEL_ID, true],
   );
 });
 
@@ -265,7 +265,7 @@ test("a long body's footer offers Open file, which asks for the call's path", as
   await clickOpens(button);
   assert.equal(await read(LINE), "/work/long.txt");
   await waitFor("the request", async () => (await opens()).length === 1);
-  assert.equal((await opens())[0]?.text, "/open /work/long.txt");
+  assert.equal((await opens())[0]?.path, "/work/long.txt");
 });
 
 test("a short preview, once opened, offers Open file with no fold button", async () => {
@@ -281,7 +281,7 @@ test("a short preview, once opened, offers Open file with no fold button", async
   assert.equal(await count(page, `${PANEL} .pd-body-fold`), 0);
   await clickOpens(`${PANEL} .pd-body-open`);
   await waitFor("the request", async () => (await opens()).length === 1);
-  assert.equal((await opens())[0]?.text, "/open /work/a.txt");
+  assert.equal((await opens())[0]?.path, "/work/a.txt");
 });
 
 test("a call under a typed word links its path too", async () => {
@@ -323,15 +323,15 @@ test("a failed or running call, and a call of a bot that is no longer one's own,
 test("the person's own text file shows its first lines in the app, and a removed bot's does not", async () => {
   const talk = new Talk();
   const mine = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "see" },
     { files: [fileView(0x31, "a.txt", "text/plain")] },
   );
   const theirs = talk.put(
-    1,
+    "text",
     BOT,
-    { say: "file", title: "b" },
+    { markdown: "", title: "b" },
     { files: [fileView(0x32, "b.txt", "text/plain")] },
   );
   const text = answers(new TextEncoder().encode("hello\nworld"));

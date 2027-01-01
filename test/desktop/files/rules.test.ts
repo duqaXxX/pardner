@@ -89,7 +89,7 @@ test("a person's prompt and text draw their files, and a bot's text does not", (
   assert.equal(showsFiles({ is: "text", markdown: "x" }, files, true), false);
   assert.equal(showsFiles({ is: "prompt", text: "x" }, [], false), false);
   assert.equal(showsFiles({ is: "text", markdown: "x", say: "notice" }, files, false), false);
-  assert.equal(showsFiles({ is: "answer", markdown: "x" }, files, false), false);
+  assert.equal(showsFiles({ is: "closing", texts: ["x"] }, files, false), false);
   assert.equal(showsFiles({ is: "file", title: "x" }, files, false), false);
 });
 

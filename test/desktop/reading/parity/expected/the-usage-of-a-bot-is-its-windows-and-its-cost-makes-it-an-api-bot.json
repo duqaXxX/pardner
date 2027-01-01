@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -49,8 +48,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
           "0303030303030303030303030303030303030303030303030303030303030303" : {
@@ -76,8 +74,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -117,14 +114,9 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
-          "0505050505050505050505050505050505050505050505050505050505050505" : {
-            "at" : 6000,
-            "cost" : 1.5
-          },
           "0303030303030303030303030303030303030303030303030303030303030303" : {
             "at" : 5000,
             "session" : {
@@ -133,6 +125,10 @@
             "week" : {
               "percent" : 10
             }
+          },
+          "0505050505050505050505050505050505050505050505050505050505050505" : {
+            "at" : 6000,
+            "cost" : 1.5
           }
         },
         "windows" : [

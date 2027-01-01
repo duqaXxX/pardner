@@ -1,6 +1,6 @@
 /**
- * `Stop` and the words a thread's settings send (composer design 9): for a thread's
- * composer, and the activity row's `Stop`: a control prompt to the session's bot in its thread.
+ * `Stop` and what a thread's settings send (composer design 9, messages design 9): for a thread's
+ * composer, and the activity row's `Stop`: a control to the session's bot in its thread.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,9 +10,8 @@ import {
   chooseEffort,
   chooseModel,
   chooseSwitch,
-  controlPrompt,
+  commandLine,
   pressSwitch,
-  STOP,
   stop,
 } from "../../../app/pages/composer/model/control.ts";
 import { IDLE, press } from "../../../app/pages/composer/model/gate.ts";
@@ -53,22 +52,36 @@ const world = (settings?: Record<string, unknown>, models: unknown[] = MODELS) =
   const profiled = withProfile(conversation(), MINI, { name: "mini", models });
   return where(settings ? withSettings(profiled, settings) : profiled, threadPlace(MINE));
 };
+/** The control as the owner would type it. */
 const text = (message: Outgoing | undefined) =>
-  message?.is === "prompt" ? message.text : undefined;
+  message?.is === "control" ? commandLine(message) : undefined;
 
-test("Stop sends /stop as a control prompt to the thread's bot, in the thread", () => {
-  const made = controlPrompt(world(), STOP);
+test("Stop sends a stop control to the thread's bot, in the thread", () => {
+  const made = stop(world());
   assert.deepEqual(made, {
-    is: "prompt",
+    is: "control",
     channel: CHANNEL_ID,
     bot: id(MINI),
     thread: THREAD,
-    text: "/stop",
+    do: "stop",
     files: [],
-    control: true,
   });
-  assert.equal(STOP, "/stop");
+  assert.equal(text(made), "/stop");
   assert.equal(isSendable(made), true, "the contract takes it as it is");
+});
+
+test("a row of a control that did not go says it as the owner would type it", () => {
+  for (const [fields, line] of [
+    [{ do: "set", model: "opus" }, "/model opus"],
+    [{ do: "set", effort: "high" }, "/effort high"],
+    [{ do: "set", plan: false, bypass: false }, "/plan off, /bypass-permissions off"],
+    [{ do: "set", folder: "/srv/a b" }, "/bind /srv/a b"],
+    [{ do: "set", folder: null }, "/unbind"],
+    [{ do: "set" }, ""],
+    [{ do: "stop" }, "/stop"],
+    [{ panel: "word", text: "/help" }, ""],
+  ] as const)
+    assert.equal(commandLine(fields), line, JSON.stringify(fields));
 });
 
 test("Stop is not behind the send's gate: it goes while a long prompt's send awaits its answer, and a held key sends nothing", () => {
@@ -112,46 +125,44 @@ test("a thread whose bot has not reported its settings offers the mode alone and
   ] as const;
   assert.deepEqual(
     presses.map(([which, on]) => text(chooseSwitch(w, which, on))),
-    ["/plan off", "/plan on", "/bypass off", "/bypass on"],
-    "each press sends the word of its own switch",
+    ["/plan off", "/plan on", "/bypass-permissions off", "/bypass-permissions on"],
+    "each press sends the setting of its own switch",
   );
   for (const [which, on] of presses) {
     const made = chooseSwitch(w, which, on);
-    assert.ok(made?.is === "prompt");
-    assert.equal(made.control, true);
+    assert.ok(made?.is === "control");
+    assert.equal(made.do, "set");
     assert.deepEqual(made.thread, THREAD);
     assert.equal(made.bot, id(MINI));
   }
 });
 
-test("before a report, Normal turns bypass off and then leaves plan: `/plan off` alone would put a Plan + Bypass thread in bypass; every other press is one word", () => {
+test("before a report, Normal turns bypass off and leaves plan in one set: plan off alone would put a Plan + Bypass thread in bypass; every other press sets one", () => {
   const w = world();
-  const words = (which: keyof Switches, on: boolean) => pressSwitch(w, which, on).map(text);
-  assert.deepEqual(words("plan", false), ["/bypass off", "/plan off"]);
-  assert.deepEqual(words("plan", true), ["/plan on"]);
-  assert.deepEqual(words("bypass", false), ["/bypass off"]);
-  assert.deepEqual(words("bypass", true), ["/bypass on"]);
-  for (const made of pressSwitch(w, "plan", false)) {
-    assert.ok(made.is === "prompt");
-    assert.equal(made.control, true);
-    assert.deepEqual(made.thread, THREAD);
-    assert.equal(isSendable(made), true);
-  }
-  assert.deepEqual(
-    pressSwitch(inState("PB"), "plan", false).map(text),
-    ["/plan off"],
+  const words = (which: keyof Switches, on: boolean) => text(pressSwitch(w, which, on));
+  assert.equal(words("plan", false), "/plan off, /bypass-permissions off");
+  assert.equal(words("plan", true), "/plan on");
+  assert.equal(words("bypass", false), "/bypass-permissions off");
+  assert.equal(words("bypass", true), "/bypass-permissions on");
+  const made = pressSwitch(w, "plan", false);
+  assert.ok(made?.is === "control");
+  assert.deepEqual(made.thread, THREAD);
+  assert.equal(isSendable(made), true);
+  assert.equal(
+    text(pressSwitch(inState("PB"), "plan", false)),
+    "/plan off",
     "after a report, Mode moves Mode alone",
   );
-  assert.deepEqual(pressSwitch(inState("P"), "plan", true).map(text), ["/plan on"]);
-  assert.deepEqual(pressSwitch(where(conversation(), threadPlace(REMOVED)), "plan", false), []);
+  assert.equal(text(pressSwitch(inState("P"), "plan", true)), "/plan on");
+  assert.equal(pressSwitch(where(conversation(), threadPlace(REMOVED)), "plan", false), undefined);
 });
 
 test("On and then Off, pressed before the bot answered the first: the Off press sends its word", () => {
   // Both presses are judged against the same report: the reading has not moved between them.
   const reported = inState("P");
-  assert.equal(text(chooseSwitch(reported, "bypass", true)), "/bypass on");
-  assert.equal(text(chooseSwitch(reported, "bypass", false)), "/bypass off");
-  assert.deepEqual(pressSwitch(reported, "bypass", false).map(text), ["/bypass off"]);
+  assert.equal(text(chooseSwitch(reported, "bypass", true)), "/bypass-permissions on");
+  assert.equal(text(chooseSwitch(reported, "bypass", false)), "/bypass-permissions off");
+  assert.equal(text(pressSwitch(reported, "bypass", false)), "/bypass-permissions off");
 });
 
 test("Normal and then Plan, pressed before the bot answered the first: the Plan press sends its word", () => {
@@ -167,13 +178,13 @@ test("a thread with reported settings has all three rows on", () => {
   assert.equal(valuesOff(w), undefined);
 });
 
-test("a change sends its word as a control prompt in the thread, and the picker keeps showing what the bot reported", () => {
+test("a change sends a set in the thread, and the picker keeps showing what the bot reported", () => {
   const w = world({ model: "default", effort: "default", mode: "normal", bypass: false });
   const sent = [chooseModel(w, "opus"), chooseEffort(w, "low"), chooseSwitch(w, "plan", true)];
   assert.deepEqual(sent.map(text), ["/model opus", "/effort low", "/plan on"]);
   for (const made of sent) {
-    assert.ok(made?.is === "prompt");
-    assert.equal(made.control, true);
+    assert.ok(made?.is === "control");
+    assert.equal(made.do, "set");
     assert.equal(made.bot, id(MINI));
     assert.deepEqual(made.thread, THREAD);
     assert.equal(isSendable(made), true);
@@ -187,7 +198,15 @@ test("a change sends its word as a control prompt in the thread, and the picker 
 
 test("a model or effort value with a space or a newline sends nothing: the bot would read a second argument or a command", () => {
   const w = world({ model: "default", effort: "default", mode: "normal", bypass: false });
-  for (const value of ["opus\n/bypass on", "a b", "opus ", "", "a\tb", "a\u2028b", "a\u00a0b"]) {
+  for (const value of [
+    "opus\n/bypass-permissions on",
+    "a b",
+    "opus ",
+    "",
+    "a\tb",
+    "a\u2028b",
+    "a\u00a0b",
+  ]) {
     assert.equal(chooseModel(w, value), undefined, JSON.stringify(value));
     assert.equal(chooseEffort(w, value), undefined, JSON.stringify(value));
   }
@@ -219,10 +238,10 @@ const inState = (state: State) => world({ model: "default", effort: "default", .
 test("a press moves one switch of a thread: each state by each press, one word or none, and Plan and Off their word in every state", () => {
   const sent: Record<State, [string?, string?, string?, string?]> = {
     //    Normal       Plan        Off            On
-    N: [undefined, "/plan on", "/bypass off", "/bypass on"],
-    B: [undefined, "/plan on", "/bypass off", undefined],
-    P: ["/plan off", "/plan on", "/bypass off", "/bypass on"],
-    PB: ["/plan off", "/plan on", "/bypass off", undefined],
+    N: [undefined, "/plan on", "/bypass-permissions off", "/bypass-permissions on"],
+    B: [undefined, "/plan on", "/bypass-permissions off", undefined],
+    P: ["/plan off", "/plan on", "/bypass-permissions off", "/bypass-permissions on"],
+    PB: ["/plan off", "/plan on", "/bypass-permissions off", undefined],
   };
   for (const state of Object.keys(sent) as State[]) {
     const w = inState(state);
@@ -244,7 +263,7 @@ test("from any state of a thread to any other: Mode first into plan, Bypass firs
   const after = (from: Switches, word: string): Switches =>
     word.startsWith("/plan")
       ? { ...from, plan: word === "/plan on" }
-      : { ...from, bypass: word === "/bypass on" };
+      : { ...from, bypass: word === "/bypass-permissions on" };
   const press = (from: Switches, which: keyof Switches, on: boolean) => {
     const state = (Object.keys(SWITCHES) as State[]).find(
       (s) => SWITCHES[s].plan === from.plan && SWITCHES[s].bypass === from.bypass,
@@ -253,10 +272,30 @@ test("from any state of a thread to any other: Mode first into plan, Bypass firs
     return text(chooseSwitch(inState(state), which, on));
   };
   const paths: Record<State, Record<State, string[]>> = {
-    N: { N: [], B: ["/bypass on"], P: ["/plan on"], PB: ["/plan on", "/bypass on"] },
-    B: { N: ["/bypass off"], B: [], P: ["/plan on", "/bypass off"], PB: ["/plan on"] },
-    P: { N: ["/plan off"], B: ["/plan off", "/bypass on"], P: [], PB: ["/bypass on"] },
-    PB: { N: ["/bypass off", "/plan off"], B: ["/plan off"], P: ["/bypass off"], PB: [] },
+    N: {
+      N: [],
+      B: ["/bypass-permissions on"],
+      P: ["/plan on"],
+      PB: ["/plan on", "/bypass-permissions on"],
+    },
+    B: {
+      N: ["/bypass-permissions off"],
+      B: [],
+      P: ["/plan on", "/bypass-permissions off"],
+      PB: ["/plan on"],
+    },
+    P: {
+      N: ["/plan off"],
+      B: ["/plan off", "/bypass-permissions on"],
+      P: [],
+      PB: ["/bypass-permissions on"],
+    },
+    PB: {
+      N: ["/bypass-permissions off", "/plan off"],
+      B: ["/plan off"],
+      P: ["/bypass-permissions off"],
+      PB: [],
+    },
   };
   for (const from of Object.keys(paths) as State[]) {
     for (const to of Object.keys(paths) as State[]) {
@@ -282,7 +321,7 @@ test("from any state of a thread to any other: Mode first into plan, Bypass firs
 
 test("while a thread plans, Bypass On can be pressed whether or not the bot's settings name the mode in force", () => {
   const w = world({ model: "default", effort: "default", mode: "plan", bypass: false });
-  assert.equal(text(chooseSwitch(w, "bypass", true)), "/bypass on");
+  assert.equal(text(chooseSwitch(w, "bypass", true)), "/bypass-permissions on");
   const view = settingsView(w);
   assert.equal(view.bypass.off, undefined);
   assert.deepEqual(view.bypass.options, [
@@ -424,3 +463,8 @@ test("a model's name is the bot's text: a direction override is a number, a stac
 });
 
 void devices;
+
+test("the row of a bypass set that did not go reads as the word the owner types", () => {
+  assert.equal(commandLine({ do: "set", bypass: true }), "/bypass-permissions on");
+  assert.equal(commandLine({ do: "set", bypass: false }), "/bypass-permissions off");
+});

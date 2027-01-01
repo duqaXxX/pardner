@@ -12,6 +12,7 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { attach } from "../../../src/chat/relay/attachments.ts";
 import { readImageList } from "../../../src/protocol/image-list.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { hex } from "../../protocol/bot.ts";
 import { fill } from "../../protocol/sequence.ts";
@@ -132,6 +133,8 @@ test("a prompt with no file is read as before, and is not literal", async () => 
   assert.equal(existsSync(r.uploads), false);
 });
 
+const closingOf = (r: ReturnType<typeof rig>) => r.queued.find((q) => rowOf(q.draft) === "closing");
+
 test("a file the rules refuse stops the message: the owner reads why, in the prompt's answer, and nothing is saved", async () => {
   const r = rig();
   const { item, message } = await received(r, { text: "go", thread: undefined }, [
@@ -139,9 +142,10 @@ test("a file the rules refuse stops the message: the owner reads why, in the pro
     { bytes: Buffer.from("MZ"), type: "application/x-msdownload", name: "bad.exe" },
   ]);
   assert.equal(await message.content(), null);
-  const answer = r.queued.find((q) => q.draft.kind === 5);
+  const answer = closingOf(r);
   assert.ok(answer);
-  assert.deepEqual(answer.draft.re, { device: r.app.id, name: item.name });
+  assert.deepEqual(answer.draft.re?.device, r.bot.id, "it closes the turn of the bot's start");
+  assert.notDeepEqual(answer.draft.re?.name, item.name);
   assert.match(
     answer.draft.content,
     /Nothing was sent to the bot: `bad\.exe` is a `application\/x-msdownload` file/,
@@ -149,7 +153,8 @@ test("a file the rules refuse stops the message: the owner reads why, in the pro
   assert.equal(existsSync(r.uploads), false, "a refused message leaves no copy behind");
   message.handled?.(false);
   await wait();
-  assert.equal(r.queued.filter((q) => q.draft.kind === 5).length, 1, "one answer per prompt");
+  const closings = r.queued.filter((q) => rowOf(q.draft) === "closing");
+  assert.equal(closings.length, 1, "one answer per prompt");
 });
 
 test("the chat applies the limits of the agent the daemon runs", async () => {
@@ -158,10 +163,7 @@ test("the chat applies the limits of the agent the daemon runs", async () => {
   r.images.limits = PLAIN_CAPABILITIES.images; // smaller than the rules, which pass this image
   const { message } = await received(r, { text: "go" }, big);
   assert.equal(await message.content(), null);
-  assert.match(
-    r.queued.find((q) => q.draft.kind === 5)?.draft.content ?? "",
-    /`big\.png` is 500x500 px, over the 100x100 px/,
-  );
+  assert.match(closingOf(r)?.draft.content ?? "", /`big\.png` is 500x500 px, over the 100x100 px/);
 });
 
 test("an agent that reads no images has them refused with the type's reason", async () => {
@@ -171,10 +173,7 @@ test("an agent that reads no images has them refused with the type's reason", as
     { bytes: png(10, 10), type: "image/png", name: "s.png" },
   ]);
   assert.equal(await message.content(), null);
-  assert.match(
-    r.queued.find((q) => q.draft.kind === 5)?.draft.content ?? "",
-    /`s\.png` is an image of type `image\/png`/,
-  );
+  assert.match(closingOf(r)?.draft.content ?? "", /`s\.png` is an image of type `image\/png`/);
 });
 
 test("an image whose header gives no side is refused with its type's reason", async () => {
@@ -183,10 +182,7 @@ test("an image whose header gives no side is refused with its type's reason", as
     { bytes: Buffer.from("not a png"), type: "image/png", name: "x.png" },
   ]);
   assert.equal(await message.content(), null);
-  assert.match(
-    r.queued.find((q) => q.draft.kind === 5)?.draft.content ?? "",
-    /`x\.png` is an image of type `image\/png`/,
-  );
+  assert.match(closingOf(r)?.draft.content ?? "", /`x\.png` is an image of type `image\/png`/);
 });
 
 test("a prompt whose blob the relay does not give is not read, as before", async () => {
@@ -196,8 +192,8 @@ test("a prompt whose blob the relay does not give is not read, as before", async
   r.fetching.asked[0]?.answer(undefined);
   await wait();
   assert.deepEqual(
-    r.queued.map((q) => q.draft.kind),
-    [7],
+    r.queued.map((q) => rowOf(q.draft)),
+    ["not-run"],
   );
   assert.equal(r.messages.length, 0);
 });
@@ -229,8 +225,8 @@ test("a prompt deleted during its fetch frees its bytes when its start is droppe
   const before = held();
   await fetched(r, item, 1);
   assert.deepEqual(
-    r.queued.map((q) => q.draft.kind),
-    [3],
+    r.queued.map((q) => rowOf(q.draft)),
+    ["started"],
   );
   assert.ok(held() - before > 30 * MB);
   r.covering.on = true; // a deletion read covers the prompt: its start never lands
@@ -252,8 +248,8 @@ test("a whole-channel deletion of another channel leaves a pending prompt, and i
   r.prompt({ text: "run me" });
   await r.feed();
   assert.deepEqual(
-    r.queued.map((q) => q.draft.kind),
-    [3],
+    r.queued.map((q) => rowOf(q.draft)),
+    ["started"],
   );
   r.covering.on = true;
   r.covering.channel = other; // a deletion of `other` is read before the start of the prompt in the default channel

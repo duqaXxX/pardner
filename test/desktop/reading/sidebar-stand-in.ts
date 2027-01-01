@@ -24,7 +24,6 @@ const NO_ARRANGEMENT: Arrangement = {
   askBeside: true,
   current: false,
   behind: false,
-  notApplied: false,
 };
 
 /** The sections with `section` in place of the one of its id, or added. */

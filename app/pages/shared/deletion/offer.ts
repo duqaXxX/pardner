@@ -2,7 +2,6 @@
  * What a menu offers to delete (deletion design 3.4, D6, D8). Each function reads the
  * reading as it is when it is called: a menu that answers late calls it again with what is held then.
  */
-import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
 import type { DevicesState } from "../../../host-interface.ts";
 import type { Channel } from "../reading/channel.ts";
 import { threadOf } from "../reading/derived.ts";
@@ -58,9 +57,19 @@ function exchangeAsk(root: Message, thread: Thread, prompt: Ref): Ask {
 }
 
 /**
- * The entry of any piece of the bot's reply to the prompt `re` names (a line, a fold, a request), which deletes the exchange (D8). None where
- * the piece names no prompt of the thread, or the prompt is none of the person's devices'. A thread has pieces of a bot only once its root
- * is held, which names the bot.
+ * The deletion of the turn `turn` by its start, of a reply no prompt of the person's opened: it takes everything the bot wrote in it
+ * (messages design 5), and its question says so.
+ */
+const replyOffer = (channel: Hex, turn: Ref, atWork: boolean): Offer => ({
+  title: "Delete…",
+  ask: { subject: "reply", channel, targets: [turn], working: atWork },
+});
+
+/**
+ * The entry of any part of the bot's reply that `re` names, the prompt or the turn's start (a line, a fold, a request): it deletes the
+ * exchange of the prompt (D8), and for a turn no prompt opened the whole turn, by its start (messages design 5). None where `re` names
+ * neither, or what it would name is of none of the person's devices. A thread has parts of a bot only once its root is held, which names
+ * the bot.
  */
 export function offerForReply(
   thread: Thread,
@@ -68,9 +77,15 @@ export function offerForReply(
   devices: ReadonlySet<Hex>,
 ): Offer | undefined {
   const { root } = thread;
+  if (!root || !re) return undefined;
   const prompt = promptNamed(thread, re);
-  if (!root || !prompt || !devices.has(prompt.device)) return undefined;
-  return { title: "Delete…", ask: exchangeAsk(root, thread, prompt) };
+  if (prompt)
+    return devices.has(prompt.device)
+      ? { title: "Delete…", ask: exchangeAsk(root, thread, prompt) }
+      : undefined;
+  const turn = thread.turns.get(refKey(re));
+  if (!turn || !devices.has(re.device)) return undefined;
+  return replyOffer(root.channel, re, !turn.ended && working(thread));
 }
 
 /**
@@ -85,16 +100,13 @@ export function offerFor(
 ): Offer | undefined {
   const ref = refOf(message);
   const member = threadOf(channel, ref);
-  if (message.kind !== KIND_PROMPT && member && message.sender === member.bot) {
+  if (message.row !== "prompt" && member && message.sender === member.bot) {
     const exchange = offerForReply(member, message.re, devices);
     if (exchange) return exchange;
   }
   if (!devices.has(message.sender)) return undefined;
   const opened = channel.threads.get(message.key);
-  if (
-    opened?.root?.key === message.key &&
-    (message.kind === KIND_PROMPT || opened.items.length > 0)
-  )
+  if (opened?.root?.key === message.key && (message.row === "prompt" || opened.items.length > 0))
     return { title: "Delete Thread…", ask: threadAsk(message, opened) };
   const prompt = message.body.is === "prompt";
   return {
@@ -110,7 +122,7 @@ export function offerFor(
 
 /**
  * The entry of a bot's answer: the exchange it belongs to, or the answer alone where it is tied to no prompt of the person's devices and the
- * bot is the person's. The answer is named by what its parts name; one still being written, in a thread at work, is at work.
+ * bot is the person's. The answer is named by its turn's start; one still being written, in a thread at work, is at work.
  */
 export function offerForAnswer(
   thread: Thread,
@@ -121,15 +133,7 @@ export function offerForAnswer(
   if (exchange) return exchange;
   const channel = thread.root?.channel;
   if (channel === undefined || !devices.has(answer.ref.device)) return undefined;
-  return {
-    title: "Delete…",
-    ask: {
-      subject: "message",
-      channel,
-      targets: [answer.ref],
-      working: !answer.done && working(thread),
-    },
-  };
+  return replyOffer(channel, answer.ref, !answer.done && working(thread));
 }
 
 /** The `Delete Thread…` entry of the thread panel's menu, where one of the person's devices wrote the root. */

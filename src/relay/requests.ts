@@ -8,6 +8,7 @@
  */
 
 import { bytesEqual, MLDSA_SIGNATURE } from "../protocol/bytes.ts";
+import { Code } from "../protocol/codes.ts";
 import { idKey } from "../protocol/device-log.ts";
 import { encodeFrame, type Frame, RING_CODE } from "../protocol/frames.ts";
 import { ITEM, type SubmitKind } from "../protocol/kinds.ts";
@@ -20,7 +21,7 @@ import { Outbox } from "./outbox.ts";
 import type { Placed } from "./placed.ts";
 import type { Presence, Watching } from "./presence.ts";
 import type { Serving } from "./proofs.ts";
-import { Code, type Conn } from "./sequence.ts";
+import type { Conn } from "./sequence.ts";
 import type { Peer } from "./server.ts";
 
 /** What one `log` frame holds of entries, under the 1 MiB of a frame whatever its other fields (PD 6.7). */
@@ -386,7 +387,7 @@ export class Requests {
     }
   }
 
-  /** Design 6.3, in its order: the removals the disk covers are told and closed and the blobs the round made unwanted removed, then each follower is given what is new. */
+  /** Design 6.3, in its order: the removals the disk covers are told and closed, then each follower is given what is new. */
   #settle(): void {
     const { rounds } = this.#d.serving;
     if (!this.#d.mayAct()) return;
@@ -396,7 +397,6 @@ export class Requests {
       this.#d.removed(devices);
       blobs.dropRemoved(devices);
     }
-    blobs.sweep();
     this.#d.written();
     // After the removals: a set built here cannot list a bot that this round removed, nor reach a watcher it removed (3.3).
     this.#d.presence.round();

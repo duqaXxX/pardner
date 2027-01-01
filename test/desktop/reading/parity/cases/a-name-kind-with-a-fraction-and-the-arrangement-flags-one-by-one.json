@@ -1,7 +1,7 @@
 {
   "name": "a-name-kind-with-a-fraction-and-the-arrangement-flags-one-by-one",
   "from": [
-    "Conversation.swift 802-815, 841-859: a kind is taken as the number it is, a flag only as a JSON true"
+    "Conversation.swift 802-815, 841-859: a row that is no name is skipped, a flag counts only as a JSON true"
   ],
   "steps": [
     {
@@ -10,7 +10,7 @@
         "do": "names",
         "names": [
           {
-            "kind": 14.5,
+            "row": 14.5,
             "target": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
             "name": "half"
           }
@@ -23,8 +23,7 @@
         "do": "arrangement",
         "sections": [],
         "current": true,
-        "behind": false,
-        "notApplied": false
+        "behind": false
       }
     },
     {
@@ -33,8 +32,7 @@
         "do": "arrangement",
         "sections": [],
         "current": false,
-        "behind": true,
-        "notApplied": false
+        "behind": true
       }
     },
     {
@@ -43,8 +41,7 @@
         "do": "arrangement",
         "sections": [],
         "current": false,
-        "behind": false,
-        "notApplied": true
+        "behind": false
       }
     },
     {
@@ -53,8 +50,7 @@
         "do": "arrangement",
         "sections": [],
         "current": 1,
-        "behind": "true",
-        "notApplied": {}
+        "behind": "true"
       }
     }
   ]

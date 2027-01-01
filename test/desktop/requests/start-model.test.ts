@@ -35,13 +35,12 @@ function rig(
 ) {
   let reading = setOwn(emptyReading(), new Set([hexOf(ALICE, 32)]), new Set([MINI_ID, PICO_ID]));
   let list: DevicesState | undefined = devices();
-  let faulted: string[] = [];
   let presence: Presence = { light: "connected", present: [MINI_ID] };
   let position = 0;
   const listeners = new Set<() => void>();
   let held: SetupWorld | undefined;
   const get = () => {
-    held ??= { reading, devices: list, faulted, presence };
+    held ??= { reading, devices: list, presence };
     return held;
   };
   const tell = () => {
@@ -52,7 +51,7 @@ function rig(
     reading = takeViews(reading, [
       messageView({
         position: ++position,
-        kind: 8,
+        row: "channel",
         sender: MINI,
         name: position,
         text: {
@@ -115,11 +114,10 @@ function rig(
     answers(next: typeof answer) {
       answer = next;
     },
-    set(change: { devices?: DevicesState | null; faulted?: string[]; presence?: Presence }) {
+    set(change: { devices?: DevicesState | null; presence?: Presence }) {
       if (change.devices !== undefined) list = change.devices ?? undefined;
       // The page's store takes the labels from the same list.
       reading = labelled(reading, list);
-      faulted = change.faulted ?? faulted;
       presence = change.presence ?? presence;
       tell();
     },
@@ -227,15 +225,12 @@ test("a bot known only by its pairing label is named in quotes, its initial take
   assert.equal(w.view.markName, "mini-dev");
 });
 
-test("Send is off before the devices are read, in a faulted channel and for a bot that is no active device", () => {
+test("Send is off before the devices are read and for a bot that is no active device", () => {
   const w = rig();
   w.set({ devices: null });
   assert.equal(w.view.canSend, false);
   w.set({ devices: devices() });
   assert.equal(w.view.canSend, true);
-  w.set({ faulted: [CHANNEL_ID] });
-  assert.equal(w.view.canSend, false);
-  w.set({ faulted: [] });
   const gone = devices();
   w.set({ devices: { ...gone, rows: gone.rows.filter((row) => row.id !== MINI_ID) } });
   assert.equal(w.view.canSend, false);

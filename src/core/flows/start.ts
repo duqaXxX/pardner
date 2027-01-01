@@ -6,18 +6,35 @@
 import type { ThreadRef } from "../../chat/seam.ts";
 import { SessionClosed, SessionGone } from "../sessions/errors.ts";
 import type { ThreadSession } from "../sessions/session.ts";
-import { type Choice, choiceOf, DEFAULT, DEFAULT_CHOICE } from "../setup.ts";
+import { choiceOf, DEFAULT, type StartChoice } from "../setup.ts";
 import type { FlowDeps } from "./talk.ts";
 
 /**
- * What `session` starts with, field by field. A value the agent does not list reads as `default`
- * (`choiceOf`); an agent that lists no models takes an effort from its own levels, and a mode it
- * has no word for reads as `normal`, as plan with bypass after it does for an agent with no plan
- * mode; with no bypass, it is plan alone.
+ * The modes `session` starts with, which need no model list. A mode the agent has no word for
+ * reads as `normal`, as plan with bypass after it does for an agent with no plan mode; with no
+ * bypass, it is plan alone. Bypass after the plan is kept only with plan, and an off the owner
+ * said also with neither.
  */
-export function startChoice(deps: FlowDeps, session: ThreadSession): Choice {
-  const wanted =
-    session.startChoice ?? deps.state.channel(session.channelId)?.defaults ?? DEFAULT_CHOICE;
+function startModes(deps: FlowDeps, session: ThreadSession): Pick<StartChoice, "mode" | "bypass"> {
+  const wanted = session.wantedStart();
+  const { permissionModes } = deps.agent.capabilities;
+  const mode =
+    wanted.mode !== "normal" && permissionModes[wanted.mode] === null ? "normal" : wanted.mode;
+  const kept =
+    permissionModes.bypass !== null &&
+    mode !== "bypass" &&
+    (mode === "plan" || wanted.bypass === false);
+  const bypass = kept ? wanted.bypass : undefined;
+  return { mode, ...(bypass !== undefined && { bypass }) };
+}
+
+/**
+ * What `session` starts with, field by field. A value the agent does not list reads as `default`
+ * (`choiceOf`); an agent that lists no models takes an effort from its own levels; the modes as
+ * `startModes` reads them.
+ */
+export function startChoice(deps: FlowDeps, session: ThreadSession): StartChoice {
+  const wanted = session.wantedStart();
   const { capabilities } = deps.agent;
   const checked = choiceOf(session.models, { ...wanted, bypass: false });
   const effort = capabilities.models
@@ -25,19 +42,7 @@ export function startChoice(deps: FlowDeps, session: ThreadSession): Choice {
     : capabilities.effortLevels.includes(wanted.effort)
       ? wanted.effort
       : DEFAULT;
-  const mode =
-    wanted.mode !== "normal" && capabilities.permissionModes[wanted.mode] === null
-      ? "normal"
-      : wanted.mode;
-  // Bypass after the plan only where plan is set and the agent has a bypass: never bypass alone.
-  const bypass =
-    mode === "plan" && wanted.bypass === true && capabilities.permissionModes.bypass !== null;
-  return {
-    model: checked.model,
-    effort,
-    mode,
-    ...(bypass && { bypass: true as const }),
-  };
+  return { model: checked.model, effort, ...startModes(deps, session) };
 }
 
 /**
@@ -56,14 +61,15 @@ export async function startSession(
 ): Promise<ThreadSession> {
   let connected = false;
   const start = (session: ThreadSession) =>
-    session.start(async () => {
-      // First what an earlier, unsent start left: the session it changed is dropped, so the
-      // connect below reads the folder's own mode again.
-      await session.forgetSetup();
-      await session.ensureConnected();
-      connected = true;
-      return startChoice(deps, session);
-    }, signal);
+    session.start(
+      () => startModes(deps, session),
+      async () => {
+        await session.ensureConnected();
+        connected = true;
+        return startChoice(deps, session);
+      },
+      signal,
+    );
   try {
     await start(asked);
     return asked;

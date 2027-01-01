@@ -11,7 +11,7 @@ import type { InFlight, Ticket } from "./in-flight.ts";
 import { type FlowDeps, logger, type Talk } from "./talk.ts";
 
 /** What follows `ChatInbound.caughtUp`. */
-export type CaughtUp = () => Promise<void>;
+export type CaughtUp = () => Promise<readonly MessageId[]>;
 
 type SendResume = (
   ref: ThreadRef,
@@ -49,11 +49,15 @@ export function afterRestart(
 
   return async () => {
     const refused: Promise<void>[] = [];
+    const left: MessageId[] = [];
     for (const [channel, thread, { restart: mark }] of state.threads()) {
       // A thread deleted meanwhile is held by its deletion.
       if (mark === null || sessions.held(channel, thread)) continue;
       // A stop that begins now leaves the marks for the next start.
-      if (talk.stopped || sessions.draining) break;
+      if (talk.stopped || sessions.draining) {
+        left.push(...mark.prompts);
+        continue;
+      }
       const ref = { channel, thread };
       // (sync) With no wait from the chat's answer to the prompt's place in line: a removal the
       // chat reads next finds the messages with it again.
@@ -72,5 +76,6 @@ export function afterRestart(
         .finally(() => ticket.release());
     }
     await Promise.all(refused);
+    return left;
   };
 }

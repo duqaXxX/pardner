@@ -79,16 +79,31 @@ export const GOOD: Record<string, unknown[]> = {
         text: "do",
         files: [],
         images: [{ name: "a.png" }, { name: "b.png" }],
-        control: false,
-        open: false,
+      },
+    },
+    {
+      message: {
+        is: "control",
+        channel: ID,
+        bot: ID,
+        thread: REF,
+        do: "set",
+        folder: "/srv",
+        model: "opus",
+        effort: "high",
+        plan: true,
+        bypass: false,
+        path: "a/b.ts",
         panel: "files",
+        text: "/help",
         about: ABOUT,
+        files: [],
       },
     },
     ...[
       { type: "permission", allow: true },
-      { type: "question", answers: { q: ["a"] }, notes: { q: "n" } },
-      { type: "question", answers: { q: "a" }, notes: {} },
+      { type: "question", answers: { q: ["a"] } },
+      { type: "question", answers: { q: "a" } },
       { type: "shell", run: false },
       { type: "hold", send: true },
       { type: "terminal", go: true },
@@ -322,10 +337,6 @@ export const GOOD: Record<string, unknown[]> = {
         thread: REF,
         text: "do",
         images: [{ name: "a.png" }],
-        control: false,
-        open: false,
-        panel: "files",
-        about: ABOUT,
       },
       files: [],
     },
@@ -440,8 +451,9 @@ export function* wrongShapes(
 }
 
 const CARD_FIELDS = ["name", "description", "picture"];
-/** Where `null` is a value and no wrong shape of a request: a card's removal. */
+/** Where `null` is a value and no wrong shape of a request: a card's removal, and a `set` of no folder. */
 const NULLABLE: Record<string, string[]> = {
+  "channels:send": ["message.folder"],
   "bots:set-card": CARD_FIELDS,
   "bots:card-settled": CARD_FIELDS,
 };
@@ -487,7 +499,7 @@ export const FILE_OPEN = [
 /** A thread's note, which the main window alone sends: so it is no entry of `GOOD`, whose arguments every sender takes. */
 export const NOTE = { message: { is: "note", channel: ID, thread: REF, text: "why" } };
 
-/** A panel request's own fields, which no composer sends and the contract takes of the main and issue windows alone. */
+/** A panel request's own fields, which no composer sends and the sender check takes of the main, thread and issue windows alone. */
 export const PANEL_FIELDS = {
   sha: "ab".repeat(20),
   item: "pull",
@@ -510,12 +522,10 @@ export const OWN = { channel: ID, bot: ID };
 /** What the bound issue page sends, and the panel it names. */
 export const FORM = {
   issue: {
-    is: "prompt",
+    is: "control",
     channel: ID,
     bot: ID,
-    text: "/issue",
     files: [],
-    open: true,
     panel: "issue",
   },
 } as const;

@@ -5,6 +5,7 @@
  * thread or channel is deleted.
  * Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -21,6 +22,7 @@ import {
 import { fromHex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import { buildRows, rowId } from "../../../app/pages/shared/rows/thread-rows.ts";
 import { markedTitle } from "../../../desktop/main/tab-groups.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { agentExchange, type Sent } from "../panels/agent-exchange.ts";
@@ -270,7 +272,7 @@ test("`Go to` the channel stands in the head and asks the main window for its th
 
 test("at its least width the head keeps its title and its buttons inside the window, and `Go to` is what is cut", async () => {
   const talk = new Talk();
-  talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true });
+  talk.put("title", BOT, { title: "Fix the turn-end message" }, { inThread: true });
   talk.answer("Done at last.");
   await open(talk);
   // A channel whose name is longer than the window has room for.
@@ -315,7 +317,7 @@ test("at its least width the head keeps its title and its buttons inside the win
   await page.emit("window:view", 7);
   await arrives(talk, () =>
     talk.put(
-      11,
+      "state",
       ALICE,
       { state: "verify" },
       {
@@ -335,10 +337,10 @@ test("at its least width the head keeps its title and its buttons inside the win
 
 test("where row 1 has no room `Go to` and the status tag take a line under it, and the title is still read (#618)", async () => {
   const talk = new Talk();
-  talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true });
+  talk.put("title", BOT, { title: "Fix the turn-end message" }, { inThread: true });
   talk.answer("Done at last.");
   talk.put(
-    11,
+    "state",
     ALICE,
     { state: "publish" },
     { thread: talk.prompt, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
@@ -420,10 +422,10 @@ test("where row 1 has no room `Go to` and the status tag take a line under it, a
 
 test("beside a long channel name a refused status pick stays inside the narrow window: `Go to` alone is cut (#618)", async () => {
   const talk = new Talk();
-  talk.put(1, BOT, { say: "title", markdown: "Fix it" }, { inThread: true });
+  talk.put("title", BOT, { title: "Fix it" }, { inThread: true });
   talk.answer("Done at last.");
   talk.put(
-    11,
+    "state",
     ALICE,
     { state: "publish" },
     { thread: talk.prompt, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
@@ -459,15 +461,15 @@ test("beside a long channel name a refused status pick stays inside the narrow w
 
 test("a title that is cut is no part of the drag area, so that its tooltip shows: one that fits drags the window, as the head's blank space does", async () => {
   const talk = new Talk();
-  talk.put(1, BOT, { say: "title", markdown: "Fix it" }, { inThread: true });
+  talk.put("title", BOT, { title: "Fix it" }, { inThread: true });
   talk.put(
-    1,
+    "work-done",
     BOT,
-    { say: "turn-end", markdown: "4s", session: "Opus · effort high · ctx 7%" },
+    { duration: "4s", session: "Opus · effort high · ctx 7%" },
     { inThread: true },
   );
   talk.put(
-    11,
+    "state",
     ALICE,
     { state: "publish" },
     { thread: talk.prompt, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
@@ -491,11 +493,11 @@ test("a title that is cut is no part of the drag area, so that its tooltip shows
     assert.notEqual(await region(`${ROW} ${holder}`), "no-drag", holder);
   // A title that comes to be cut, by its own words or by the window.
   await arrives(talk, () =>
-    talk.put(1, BOT, { say: "title", markdown: "a long title ".repeat(20) }, { inThread: true }),
+    talk.put("title", BOT, { title: "a long title ".repeat(20) }, { inThread: true }),
   );
   await noDrag(TITLE, true);
   await arrives(talk, () =>
-    talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true }),
+    talk.put("title", BOT, { title: "Fix the turn-end message" }, { inThread: true }),
   );
   await noDrag(TITLE, false);
   await page.resize(320, 600);
@@ -519,7 +521,7 @@ test("a title that is cut is no part of the drag area, so that its tooltip shows
 
 test("its head's title row is the strip of the traffic lights, which move the window, with the channel and bot as a caption", async () => {
   const talk = new Talk();
-  talk.put(1, BOT, { say: "title", markdown: "Fix the turn-end message" }, { inThread: true });
+  talk.put("title", BOT, { title: "Fix the turn-end message" }, { inThread: true });
   talk.answer("Done at last.");
   await open(talk);
   const ROW = `${HEAD} .pd-thread-title-row`;
@@ -703,7 +705,7 @@ test("a window of one thread takes the drop of a tab anywhere on it, with a ring
 test("a window of one thread takes a tab dropped on the viewer's card, which makes the window inert: the card is inside the element that holds the handlers", async () => {
   const talk = new Talk();
   talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "see" },
     { inThread: true, files: [fileView(0x24, "mine.pdf", "application/pdf")] },
@@ -722,7 +724,7 @@ test("the grip is drawn once the page knows its id, only in a window of one thre
   talk.answer("Done at last.");
   await open(talk);
   await arrives(talk, () => {
-    talk.put(1, BOT, { say: "title", markdown: "A session" }, { inThread: true });
+    talk.put("title", BOT, { title: "A session" }, { inThread: true });
   });
   await page.until(has(`${HEAD} .pd-thread-title`));
   await page.until(has(LIST));
@@ -790,10 +792,10 @@ test("the grip is drawn once the page knows its id, only in a window of one thre
 /** A request of the thread, which is open until it is answered. */
 const request = (talk: Talk) =>
   talk.put(
-    9,
+    "request",
     BOT,
     {
-      thread: ALICE_ID + hexOf(talk.prompt[1], 16),
+      at: 0,
       request: {
         type: "permission",
         toolName: "Bash",
@@ -805,7 +807,7 @@ const request = (talk: Talk) =>
       },
       title: "Allow Bash?",
     },
-    { re: talk.prompt, inThread: true },
+    { re: talk.turnOf(talk.prompt), inThread: true },
   );
 const MARK = `${HEAD} .pd-dot`;
 
@@ -859,7 +861,7 @@ test("its tab is told the thread's work and status, and its head shows the board
   await reports({ ...TAB, work: "running" });
   await arrives(talk, () =>
     talk.put(
-      11,
+      "state",
       ALICE,
       { state: "verify" },
       { inThread: true, re: [ALICE, 0xf0], field: { slot: "state", senderKind: "app" } },
@@ -885,7 +887,7 @@ test("a thread set Done while the link is down has no mark on its tab or head", 
       [CHANNEL_ID]: [
         {
           name: "ab".repeat(16),
-          kind: 11,
+          ...head("state"),
           thread: refOfKey(keyOf(talk.prompt)),
           re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
           content: JSON.stringify({ state: "done" }).padEnd(32),
@@ -894,7 +896,6 @@ test("a thread set Done while the link is down has no mark on its tab or head", 
         },
       ],
     },
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
@@ -942,7 +943,7 @@ test("its title cuts a long session title at 80 characters, between two of them"
   const talk = new Talk();
   const called = async (title: string, cut: string) => {
     await arrives(talk, () => {
-      talk.put(1, BOT, { say: "title", markdown: title }, { inThread: true });
+      talk.put("title", BOT, { title: title }, { inThread: true });
     });
     await titled(`${cut} · #one · alpha`);
   };
@@ -1061,7 +1062,7 @@ test("its Git view asks to open an item's page, has a commit as text, and keeps 
     ],
   };
   talk.put(
-    11,
+    "work",
     BOT,
     { git },
     {
@@ -1088,8 +1089,8 @@ test("its Git view asks to open an item's page, has a commit as text, and keeps 
   const marked = async () => (await calls(page, "setPrefs")).length;
   const before = await marked();
   await arrives(talk, () => {
-    const more = talk.put(2, ALICE, { text: "and?" }, { inThread: true, to: BOT });
-    talk.put(5, BOT, { markdown: "Done too." }, { re: more, inThread: true });
+    const more = talk.put("prompt", ALICE, { text: "and?" }, { inThread: true, to: BOT });
+    talk.put("closing", BOT, { texts: ["Done too."] }, { re: talk.turnOf(more), inThread: true });
   });
   for (let n = 0; n < 5; n++) await frames(page);
   assert.equal(await marked(), before, "nothing is marked as read");
@@ -1125,7 +1126,7 @@ test("a window that closes while a word's answer waits deletes the request and k
     page,
     {
       is: "arrangement",
-      value: { sections: [], panels: PANELS, current: true, behind: false, notApplied: false },
+      value: { sections: [], panels: PANELS, current: true, behind: false },
     },
     {
       is: "profile",
@@ -1188,18 +1189,18 @@ test("the activity row's Stop stops the thread's session", async () => {
   await until("send", 1);
   const [sent] = (await calls(page, "send")) as { message: Record<string, unknown> }[];
   assert.deepEqual(
-    [sent?.message.text, sent?.message.channel, sent?.message.thread],
-    ["/stop", CHANNEL_ID, { device: ALICE_ID, name: hexOf(talk.prompt[1], 16) }],
+    [sent?.message.do, sent?.message.channel, sent?.message.thread],
+    ["stop", CHANNEL_ID, { device: ALICE_ID, name: hexOf(talk.prompt[1], 16) }],
   );
 });
 
 test("a request of the thread is answered by its card", async () => {
   const talk = new Talk();
   talk.put(
-    9,
+    "request",
     BOT,
     {
-      thread: ALICE_ID + hexOf(talk.prompt[1], 16),
+      at: 0,
       request: {
         type: "permission",
         toolName: "Bash",
@@ -1211,7 +1212,7 @@ test("a request of the thread is answered by its card", async () => {
       },
       title: "Allow Bash?",
     },
-    { re: talk.prompt, inThread: true },
+    { re: talk.turnOf(talk.prompt), inThread: true },
   );
   await open(talk);
   await page.until(has(".pd-card-actions .pd-button-prominent"));
@@ -1345,7 +1346,7 @@ async function opensCard(selector: string) {
 test("a file and a call's path open in the viewer's card over the window, the path asked in the thread", async () => {
   const talk = new Talk();
   talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "see" },
     { inThread: true, files: [fileView(0x24, "mine.pdf", "application/pdf")] },
@@ -1371,8 +1372,8 @@ test("a file and a call's path open in the viewer's card over the window, the pa
   await until("send", 1);
   const [sent] = (await calls(page, "send")) as { message: Record<string, unknown> }[];
   assert.deepEqual(
-    [sent?.message.text, sent?.message.channel, sent?.message.open, sent?.message.thread],
-    ["/open /work/a.ts", CHANNEL_ID, true, { device: ALICE_ID, name: hexOf(talk.prompt[1], 16) }],
+    [sent?.message.do, sent?.message.path, sent?.message.channel, sent?.message.thread],
+    ["open", "/work/a.ts", CHANNEL_ID, { device: ALICE_ID, name: hexOf(talk.prompt[1], 16) }],
   );
   assert.equal((await asked("closeWindow")) + (await asked("attachThread")), 0);
 });
@@ -1513,7 +1514,7 @@ async function viewing(talk: Talk, panels: string | null = PANELS, fixtures: Fix
     page,
     {
       is: "arrangement",
-      value: { sections: [], panels, current: true, behind: false, notApplied: false },
+      value: { sections: [], panels, current: true, behind: false },
     },
     {
       is: "profile",
@@ -1536,12 +1537,10 @@ test("a click on an agent's step draws the agent in the window, asking through t
   assert.deepEqual(await calls(page, "send"), [
     {
       message: {
-        is: "prompt",
+        is: "control",
         channel: PANELS,
         bot: BOT_ID,
-        text: "/agent",
         files: [],
-        open: true,
         panel: "agent",
         about: { channel: CHANNEL_ID, thread: keyOf(talk.prompt) },
         run: "s/a",
@@ -1618,7 +1617,7 @@ test("while an agent is shown the thread's window keeps a reply unread, and ‹ 
   await titled("go · #one · alpha");
   await arrives(talk, () => {
     const more = talk.typed("and the rest?");
-    talk.put(5, BOT, { markdown: "Done too." }, { re: more, inThread: true });
+    talk.put("closing", BOT, { texts: ["Done too."] }, { re: talk.turnOf(more), inThread: true });
   });
   await titled("● go · #one · alpha");
   await page.until(has(`${BACK} .pd-dot`));

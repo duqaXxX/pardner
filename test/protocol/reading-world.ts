@@ -18,6 +18,7 @@ import { type LoggedEpoch, sealEpochKey } from "../../src/protocol/epochs.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
 import { readingSealInfo, sealSecret } from "../../src/protocol/generations.ts";
 import { signedId } from "../../src/protocol/ids.ts";
+import { head } from "../../src/protocol/items.ts";
 import {
   checkMemberEntry,
   encodeMemberEntry,
@@ -186,13 +187,8 @@ export function prompt(
   counter = 1,
   incarnation = s.wire.incarnation,
 ) {
-  return message(s.alice.first, s.channel, epoch, {
-    kind: 2,
-    to: s.bot.id,
-    name,
-    counter,
-    incarnation,
-  });
+  const header = { ...head("prompt"), to: s.bot.id, name, counter, incarnation };
+  return message(s.alice.first, s.channel, epoch, header, [], '{"text":"p"}');
 }
 
 /** alice's recovery key as `Reading.hold` and `AppLink.holdRecovery` take it. */

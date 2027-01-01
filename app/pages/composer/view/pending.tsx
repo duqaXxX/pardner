@@ -47,7 +47,7 @@ function PendingRow({
   onDismiss(): void;
 }) {
   const words = statusWords(row.status);
-  const failed = row.status.is === "not-sent" || row.status.is === "not-delivered";
+  const failed = ["not-sent", "not-delivered", "not-saved"].includes(row.status.is);
   return (
     <div
       className="pd-pending"
@@ -149,6 +149,7 @@ export function PendingRows({
         seen: state.seen,
         dismissed: state.dismissed,
         ...(state.claims && { claims: state.claims }),
+        device: phone ? "iPhone" : "Mac",
       }),
     [
       place,
@@ -160,6 +161,7 @@ export function PendingRows({
       outbox,
       undelivered,
       reading,
+      phone,
     ],
   );
   // An entry no row draws any more (read back, or gone) is the store's to forget; one still calling is never.

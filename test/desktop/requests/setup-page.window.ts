@@ -1,7 +1,7 @@
 /**
  * The set-up window of a bot in a real window (P6, unit U5): what a window opened late draws once the link says the
  * channel again, the filter field and the list of folders under real mouse and keys, Return as the button, hostile folder names, and a
- * window that closes halfway. The host is the product's router for a form window bound to the set-up, so a word it refuses fails here.
+ * window that closes halfway. The host is the product's router for a form window bound to the set-up, so a message it refuses fails here.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -55,7 +55,7 @@ interface Channel {
   name?: string;
   root?: string;
   folders?: string[];
-  /** The folder of a `/bind` the bot answered before the window opened. */
+  /** The folder of a `set` the bot answered before the window opened. */
   folder?: string;
   mode?: "first" | "change";
 }
@@ -71,60 +71,44 @@ function replay(channel: Channel): Events["link:reading"][] {
   };
   const value = { do: "profile", bot: filled(MINI, 32), profile };
   log.take({ is: "profile", value: value as unknown as Json });
-  const answered: ViewOptions[] = [
-    {
-      kind: 2,
-      sender: ALICE,
-      to: MINI,
-      name: 1,
-      position: 1,
-      text: { text: "/model opus", control: true },
-    },
-    {
-      kind: 1,
-      sender: MINI,
-      name: 2,
-      position: 2,
-      re: [ALICE, 1],
-      text: { say: "notice", markdown: "x", defaults: KNOWN },
-    },
-    {
-      kind: 2,
-      sender: ALICE,
-      to: MINI,
-      name: 3,
-      position: 3,
-      text: { text: `/bind ${channel.folder}`, control: true },
-    },
-    { kind: 1, sender: MINI, name: 4, position: 4, re: [ALICE, 3], text: bound(channel.folder) },
+  const answered = [
+    ...exchanged(1, { do: "set", model: "opus" }, { markdown: "x", defaults: KNOWN }, 1),
+    ...exchanged(2, { do: "set", folder: channel.folder }, bound(channel.folder), 4),
   ];
   if (channel.folder !== undefined)
     log.take({ is: "delivered", views: answered.map(messageView) as unknown as Json[] });
   return log.replay();
 }
 
-let position = 100;
-/** The word queued as `name` read back, then the bot's answer to it. */
-async function answer(name: number, text: string, body: object): Promise<void> {
-  position += 2;
-  const views = [
-    messageView({
-      kind: 2,
-      sender: ALICE,
-      to: MINI,
-      name,
-      position,
-      text: { text, control: true },
-    }),
-    messageView({
-      kind: 1,
+/** The control queued as `name` read back, the bot's start of it and its `answer`, from `position` on. */
+function exchanged(name: number, control: object, answer: object, position: number): ViewOptions[] {
+  const start = name + 0x40;
+  return [
+    { row: "control", sender: ALICE, to: MINI, name, position, text: control },
+    {
+      row: "started",
       sender: MINI,
-      name: name + 0x40,
+      name: start,
       position: position + 1,
       re: [ALICE, name],
-      text: body,
-    }),
+      text: {},
+    },
+    {
+      row: "control-answer",
+      sender: MINI,
+      name: name + 0x80,
+      position: position + 2,
+      re: [MINI, start],
+      text: answer,
+    },
   ];
+}
+
+let position = 100;
+/** The bot's answer to the `set` queued as `name`, read back with it. */
+async function answer(name: number, body: object): Promise<void> {
+  position += 3;
+  const views = exchanged(name, { do: "set" }, body, position).map(messageView);
   await page.emit("link:reading", { is: "delivered", views: views as unknown as Json[] });
 }
 
@@ -150,7 +134,7 @@ async function open(channel: Channel = {}): Promise<void> {
   );
   await page.until("document.activeElement?.matches('.pd-setup-field')");
   await page.emit("link:devices", devices());
-  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [], unreadable: [] });
+  await page.emit("link:channels", { outboxes: {}, undelivered: {}, unreadable: [] });
   for (const event of replay(channel)) await page.emit("link:reading", event);
   await page.until("document.querySelector('.pd-setup-place bdi')");
 }
@@ -183,10 +167,16 @@ test("what the link told before the form was drawn reaches it", async () => {
 
 const asked = async (method: string) =>
   (await page.calls()).filter((call) => call.method === method).map((call) => call.argument);
+/** What each `set` the window sent carries, its header apart. */
 const sent = async () =>
-  (await asked("send")).map((a) => (a as { message: { text: string } }).message.text);
+  (await asked("send")).map((a) => {
+    const { message } = a as { message: Record<string, unknown> };
+    const { is, channel, bot, files, do: act, ...set } = message;
+    assert.deepEqual([is, channel, bot, files, act], ["control", CHANNEL_ID, MINI_ID, [], "set"]);
+    return set;
+  });
 const sends = (times: number) =>
-  waitFor(`${times} words`, async () => (await asked("send")).length >= times);
+  waitFor(`${times} sets`, async () => (await asked("send")).length >= times);
 const field = () => page.eval<string>("document.querySelector('.pd-setup-field').value");
 const labels = () =>
   page.eval<string[]>(
@@ -279,53 +269,24 @@ test("real keys filter the list, a click picks a folder, and Return sends it and
   assert.equal((await labels()).length, 2, "the rows stay as they were");
   await page.type("\r");
   await sends(1);
-  assert.deepEqual(await asked("send"), [
-    {
-      message: {
-        is: "prompt",
-        channel: CHANNEL_ID,
-        bot: MINI_ID,
-        text: `/bind ${API}`,
-        files: [],
-        control: true,
-      },
-    },
+  assert.deepEqual(await sent(), [
+    { folder: API, model: "default", effort: "default", plan: false, bypass: false },
   ]);
   await says(".pd-form-note", "Waiting for mini\u2026");
   assert.equal(await off(), true);
   assert.equal(await page.eval("document.querySelector('.pd-setup-field').disabled"), true);
   assert.deepEqual(await asked("setupStep"), [{ step: "started" }]);
-
-  await page.set(queued(0x11));
-  await answer(0x10, `/bind ${API}`, bound());
-  await sends(2);
-  await page.set(queued(0x12));
-  await answer(0x11, "/model default", took());
-  await sends(3);
-  await page.set(queued(0x13));
-  await answer(0x12, "/effort default", took());
-  await sends(4);
-  await page.set(queued(0x14));
-  await answer(0x13, "/bypass off", took());
-  await sends(5);
   assert.deepEqual(await asked("closeWindow"), []);
-  await answer(0x14, "/plan off", took());
+  await answer(0x10, { ...took(), ...bound() });
   await waitFor("the window to close", async () => (await asked("closeWindow")).length === 1);
-  assert.deepEqual(await sent(), [
-    `/bind ${API}`,
-    "/model default",
-    "/effort default",
-    "/bypass off",
-    "/plan off",
-  ]);
   assert.deepEqual(await asked("setupStep"), [{ step: "started" }, { step: "done" }]);
   const order = (await page.calls())
     .map((call) => call.method)
     .filter((method) => ["setupStep", "send", "closeWindow"].includes(method));
   assert.deepEqual(
     order,
-    ["setupStep", "send", "send", "send", "send", "send", "setupStep", "closeWindow"],
-    "the composer takes the message before the first word, and hears `done` before the window goes",
+    ["setupStep", "send", "setupStep", "closeWindow"],
+    "the composer takes the message before the set, and hears `done` before the window goes",
   );
   assert.deepEqual(await problems(page), []);
 });
@@ -335,7 +296,7 @@ test("a refusal is shown with its lines, and Return presses the button wherever 
   await page.type("\r");
   await sends(1);
   await page.set(queued(0x11));
-  await answer(0x10, `/bind ${API}`, refusal("Not that \u202efolder.\nTry another."));
+  await answer(0x10, refusal("Not that \u202efolder.\nTry another."));
   await says(".pd-form-problem", "Not that [U+202E]folder.\nTry another.");
   assert.equal(await page.style(".pd-form-problem", "white-space"), "pre-wrap");
   assert.equal(await page.style(".pd-form-problem", "user-select"), "text");
@@ -344,7 +305,7 @@ test("a refusal is shown with its lines, and Return presses the button wherever 
   await page.type("\r");
   await sends(2);
   await page.set(queued(0x12));
-  await answer(0x11, `/bind ${API}`, refusal("No."));
+  await answer(0x11, refusal("No."));
   await says(".pd-form-problem", "No.");
 });
 
@@ -373,11 +334,11 @@ test("a click on a mode keeps Return on the button, and a held Return sends once
     { type: "keyUp", keyCode: "Return" },
   ]);
   await sends(1);
-  assert.deepEqual(await sent(), ["/plan on"]);
+  assert.deepEqual(await sent(), [{ plan: true, bypass: false }]);
   assert.deepEqual(await asked("setupStep"), [], "a change holds no message");
 });
 
-test("Mode and Bypass are picked each on its own: Plan with On says so, with the note under Plan, and Save sends the plan word", async () => {
+test("Mode and Bypass are picked each on its own: Plan with On says so, with the note under Plan, and Save sends both switches in one set", async () => {
   await open({ folder: API, mode: "change" });
   const mode = 'input[name="plan"]';
   const bypass = 'input[name="bypass"]';
@@ -414,10 +375,7 @@ test("Mode and Bypass are picked each on its own: Plan with On says so, with the
   await page.click(`${mode}[value=plan]`);
   await page.click(button);
   await sends(1);
-  await page.set(queued(0x11));
-  await answer(0x10, "/plan on", took());
-  await sends(2);
-  assert.deepEqual(await sent(), ["/plan on", "/bypass on"]);
+  assert.deepEqual(await sent(), [{ plan: true, bypass: true }]);
   assert.deepEqual(await problems(page), []);
 });
 
@@ -438,11 +396,11 @@ test("the menus change the values, and a model with no level says so", async () 
   await page.eval("document.querySelectorAll('select')[1].focus()");
   await page.type("\r");
   await sends(1);
-  assert.deepEqual(await sent(), [`/bind ${API}`], "Return on a menu presses the button");
-  await page.set(queued(0x11));
-  await answer(0x10, `/bind ${API}`, bound());
-  await sends(2);
-  assert.equal((await sent())[1], "/effort low");
+  assert.deepEqual(
+    await sent(),
+    [{ folder: API, effort: "low" }],
+    "Return on a menu presses the button",
+  );
 });
 
 test("the menus share a column, and each mode segment is half as wide again as its text asks", async () => {
@@ -561,28 +519,27 @@ test("hostile folder names show their marks, make no element, and are sent uncha
   ]);
   assert.equal(await page.eval("document.querySelectorAll('img').length"), 0);
   assert.equal(await page.style(".pd-setup-path", "white-space"), "pre", "its spaces are drawn");
-  const forms = hostile.map((name, n) => `/bind ${under(name)}${n === 3 ? "/" : ""}`);
-  for (const [n, word] of forms.entries()) {
+  const forms = hostile.map((name, n) => `${under(name)}${n === 3 ? "/" : ""}`);
+  for (const [n, folder] of forms.entries()) {
     await page.click(row(n + 1));
     await page.type("\r");
     await sends(n + 1);
-    assert.equal((await sent())[n], word);
+    assert.equal((await sent())[n]?.folder, folder);
     await page.set(queued(0x11 + n));
-    await answer(0x10 + n, word, refusal("No."));
+    await answer(0x10 + n, refusal("No."));
     await says(".pd-form-problem", "No.");
   }
   assert.equal(await text(".pd-setup-selected"), `Selected: ${under("two  spaces ")}/`);
   assert.deepEqual(await problems(page), []);
 });
 
-test("a folder the router takes no word of says so, and the window stays", async () => {
+test("a folder the link takes no set of says so, and the window stays", async () => {
   await open({ folders: ["two\nlines"] });
+  // As the link answers a folder with a character the field table refuses.
+  await page.set({ send: { is: "refused", why: "bad-input" } });
   await page.click(row(1));
   await page.type("\r");
-  await says(
-    ".pd-form-problem",
-    "Pardner could not send the message: an unexpected error. Try again.",
-  );
+  await says(".pd-form-problem", "This message cannot be sent.");
   assert.deepEqual(await asked("setupStep"), [{ step: "started" }, { step: "failed" }]);
 });
 
@@ -665,7 +622,7 @@ test("the menus are drawn by the page: the field's thin border, an arrow of the 
   assert.equal(await page.style(menu, "cursor"), "default", "and shows the arrow");
 });
 
-test("Escape while a word waits closes the window, and nothing more is sent", async () => {
+test("Escape while a set waits closes the window, and nothing more is sent", async () => {
   await open({ folder: API });
   await page.click(".pd-setup-modes label:nth-of-type(2)");
   await page.type("\r");
@@ -673,9 +630,9 @@ test("Escape while a word waits closes the window, and nothing more is sent", as
   await page.press("Escape");
   await waitFor("the window to close", async () => (await asked("closeWindow")).length === 1);
   await page.set(queued(0x11));
-  await answer(0x10, `/bind ${API}`, bound());
+  await answer(0x10, { ...took(), ...bound() });
   await says(".pd-setup-selected", `Selected: ${API}`);
-  assert.deepEqual(await sent(), [`/bind ${API}`]);
+  assert.equal((await sent()).length, 1);
   assert.deepEqual(await asked("setupStep"), [{ step: "started" }]);
 });
 
@@ -686,12 +643,12 @@ test("a window going by its own button sends nothing more either", async () => {
   await sends(1);
   await page.eval("window.dispatchEvent(new PageTransitionEvent('pagehide'))");
   await page.set(queued(0x11));
-  await answer(0x10, `/bind ${API}`, bound());
+  await answer(0x10, { ...took(), ...bound() });
   await says(".pd-setup-selected", `Selected: ${API}`);
-  assert.deepEqual(await sent(), [`/bind ${API}`]);
+  assert.equal((await sent()).length, 1);
 });
 
-test("an offline bot is said at once while a word waits", async () => {
+test("an offline bot is said at once while a set waits", async () => {
   await open({ folder: API });
   await page.emit("link:light", "connected");
   await page.emit("link:present", []);
@@ -702,17 +659,4 @@ test("an offline bot is said at once while a word waits", async () => {
   );
   await page.emit("link:present", [MINI_ID]);
   await says(".pd-form-note", "Waiting for mini\u2026");
-});
-
-test("a faulted channel keeps the button off", async () => {
-  await open({ folder: API });
-  await page.emit("link:channels", {
-    outboxes: {},
-    undelivered: {},
-    faulted: [CHANNEL_ID],
-    unreadable: [],
-  });
-  await page.until(`document.querySelector('${button}').disabled`);
-  await page.type("\r");
-  assert.deepEqual(await sent(), []);
 });

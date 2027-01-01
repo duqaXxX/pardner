@@ -1,6 +1,6 @@
 /**
  * The refresh of the sidebar's usage boxes (usage refresh button design, "App"). A click asks each bot of the box that lists `usage` and
- * is online, through the exchange, and the usage a bot answers is kept in memory until its kind 18 is as new. The exchange gives a request
+ * is online, through the exchange, and the usage a bot answers is kept in memory until its usage message is as new. The exchange gives a request
  * no timeout, so a request also ends here: when its bot turns offline before it answered, or on a timer.
  */
 import { shownInProse } from "../../../src/notification/marks.ts";
@@ -23,7 +23,7 @@ const READY = "Refresh usage";
 const OFFLINE = "The bot is offline";
 const OLD = "Update the bot to refresh usage";
 
-/** The answer's blob: the content of a kind 18. */
+/** The answer's blob: the content of a usage message. */
 const readAnswer = (bytes: Uint8Array): SessionUsage | undefined =>
   readSessionUsage(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
 

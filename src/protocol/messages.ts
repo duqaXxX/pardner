@@ -12,29 +12,18 @@ import {
 import { type DeviceKeys, idKey, type LoggedEntry, logOf, writersOf } from "./device-log.ts";
 import type { LoggedEpoch } from "./epochs.ts";
 import { signedId } from "./ids.ts";
-import {
-  KIND_ARRANGEMENT,
-  KIND_DEVICE_NAME,
-  KIND_EDIT,
-  KIND_PART,
-  KIND_PERSON_NAME,
-  KIND_PROFILE,
-  KIND_REPLY,
-  KIND_TEXT,
-  KIND_USAGE,
-} from "./kinds.ts";
-import type { LabelName } from "./labels.ts";
+import { type ItemHead, type RowRule, rowRule } from "./items.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, type Result } from "./result.ts";
 
-/** A message named by its sender and its name: `re` and `thread` of a header, and a notice's prompt. */
+/** A message named by its sender and its name: `re` and `thread` of a header. */
 export interface Reference {
   device: Bytes;
   name: Bytes;
 }
 
 /** A message's header (design 6.4): in clear, and the additional data of its body. */
-export interface MessageHeader {
+export interface MessageHeader extends ItemHead {
   channel: Bytes;
   counter: number;
   epoch: Bytes;
@@ -42,7 +31,6 @@ export interface MessageHeader {
   run: Bytes;
   incarnation: Bytes;
   time: number;
-  kind: number;
   to?: Bytes | undefined;
   re?: Reference | undefined;
   /** The root of the thread the message is in, a message of the same channel (paged-history design 4.7); a root and a message outside any thread carry none. */
@@ -72,71 +60,21 @@ export interface Message {
   ciphertext: Bytes;
 }
 
-/** Why a message may not be shown: `decode` is the structure, the rest are security design 5.6's conditions. */
+/** Why a message may not be shown: `decode` is the structure, then security design 5.6's conditions and the table's (`RowRule`). */
 export type MessageRule =
-  | "decode"
-  | "epoch"
-  | "heads"
-  | "sender"
-  | "signature"
-  | "counter"
-  | "kind"
-  | "class"
-  | "to"
-  | "re";
+  "decode" | "epoch" | "heads" | "sender" | "signature" | "counter" | RowRule;
 export type MessageVerdict =
   { ok: true; value: { message: Message; id: Bytes } } | { ok: false; rule: MessageRule };
+/** `relayChecker`'s: an accepted message with the kind of the device that signed it, which the table's check reads. */
+export type SenderVerdict =
+  | { ok: true; value: { message: Message; id: Bytes }; by: DeviceKeys["kind"] }
+  | { ok: false; rule: MessageRule };
 
-/** The kinds of a person's space, which no conversation channel holds; every other kind, a channel's name included, is the conversation channels' (personal space design 4, S5). */
-const SPACE_KINDS: readonly number[] = [
-  KIND_PROFILE,
-  KIND_PERSON_NAME,
-  KIND_DEVICE_NAME,
-  KIND_ARRANGEMENT,
-  KIND_USAGE,
-];
-// By kind, 1 to 18: how 6.4's table treats `to` and `re` (0 none, 1 required, 2 either), who sends it, and whether it may carry a `thread`.
-const KINDS = [
-  [0, 2, undefined, true],
-  [1, 0, "app", true],
-  [0, 1, "bot", true],
-  [0, 1, "bot", true],
-  [0, 1, "bot", true],
-  [0, 1, "bot", true],
-  [0, 1, "bot", true],
-  [0, 0, "bot", false],
-  [0, 1, "bot", true],
-  [1, 1, "app", true],
-  [2, 1, undefined, true],
-  [0, 0, "bot", false],
-  [0, 0, "bot", false],
-  [0, 0, "app", false],
-  [0, 0, "app", false],
-  [0, 0, "app", false],
-  [0, 0, "app", false],
-  [0, 0, "bot", false],
-] as const;
-/** Whether only a bot may send `kind` (6.4's table, sender column): `fits` reads the `to`, `re` and `thread` columns alone. */
-export const botOnly = (kind: number): boolean => KINDS[kind - 1]?.[2] === "bot";
 /** A sender never seals past this many messages in an epoch (SD 5.7). */
 export const MAX_COUNTER = 100_000;
-const allowed = (rule: number, present: boolean) => rule === 2 || (rule === 1) === present;
-/** Whether 6.4's table allows the kind with this `to`, `re` and `thread`: the encoder's check, and the outbox's. */
-export function fits(h: Pick<MessageHeader, "kind" | "to" | "re" | "thread">): boolean {
-  const rules = KINDS[h.kind - 1];
-  return (
-    !!rules &&
-    allowed(rules[0], h.to !== undefined) &&
-    allowed(rules[1], h.re !== undefined) &&
-    (rules[3] || h.thread === undefined)
-  );
-}
-
-/** The header's bytes; a kind outside the table, a `to`, `re` or `thread` it does not allow, or a counter of 0 throws. */
+/** The header's bytes; a counter of 0 throws, and a `type` or a `topic` past one byte. Which header an item of the table has is the writer's and the reader's to check (`rowRule`). */
 export function encodeHeader(h: MessageHeader): Bytes {
   if (h.counter < 1) throw new RangeError("a counter starts at 1");
-  if (!fits(h))
-    throw new RangeError("a kind outside the table, or a to, re or thread it does not allow");
   return new Writer()
     .b32(h.channel)
     .u32(h.counter)
@@ -145,7 +83,9 @@ export function encodeHeader(h: MessageHeader): Bytes {
     .b16(h.run)
     .b16(h.incarnation)
     .u64(h.time)
-    .u8(h.kind)
+    .u8(h.type)
+    .u8(h.topic)
+    .u8(h.closes ? 1 : 0)
     .opt(h.to, (w, v) => w.b32(v))
     .opt(h.re, writeRef)
     .opt(h.thread, writeRef)
@@ -158,6 +98,11 @@ export function encodeHeader(h: MessageHeader): Bytes {
     .bytes();
 }
 
+const readBit = (r: Reader): boolean => {
+  const bit = r.u8();
+  return bit > 1 ? refuse() : bit === 1;
+};
+
 function readHeader(r: Reader): MessageHeader {
   const h = {
     channel: r.b32(),
@@ -167,7 +112,9 @@ function readHeader(r: Reader): MessageHeader {
     run: r.b16(),
     incarnation: r.b16(),
     time: r.u64(),
-    kind: r.u8(),
+    type: r.u8(),
+    topic: r.u8(),
+    closes: readBit(r),
     to: r.opt((x) => x.b32()),
     re: r.opt(readRef),
     thread: r.opt(readRef),
@@ -177,11 +124,11 @@ function readHeader(r: Reader): MessageHeader {
     ),
     name: r.b16(),
   };
-  if (h.counter < 1 || !fits(h)) refuse();
+  if (h.counter < 1) refuse();
   return h;
 }
 
-/** Reads a header; a kind outside the table, a `to`, `re` or `thread` against it and a counter of 0 are refused. */
+/** Reads a header; a `closes` that is neither 0 nor 1 and a counter of 0 are refused, and no `type` or `topic` is. */
 export const decodeHeader = (bytes: Bytes): Result<MessageHeader> => decode(bytes, readHeader);
 
 /** The signed bytes of a message, label first, signature excluded. */
@@ -286,21 +233,6 @@ export function openMessage(platform: Platform, epochKey: Bytes, m: Message): Re
   return same ? body : fail("open-failed");
 }
 
-const noticeName = (platform: Platform, label: LabelName, prompt: Reference): Bytes =>
-  platform.sha256(writeRef(new Writer().label(label), prompt).bytes()).slice(0, 16);
-
-/** The name of a bot's cut notice for a prompt: a bot that says it twice says it once (SD 5.8). */
-export const cutName = (platform: Platform, prompt: Reference): Bytes =>
-  noticeName(platform, "cut-name", prompt);
-
-/** The name of a bot's not-read notice for a prompt. */
-export const unreadName = (platform: Platform, prompt: Reference): Bytes =>
-  noticeName(platform, "unread-name", prompt);
-
-/** The name of a bot's answer to a prompt: the relay and every device compute it, so a part names an answer not yet placed (deletion design 3.2). */
-export const answerName = (platform: Platform, prompt: Reference): Bytes =>
-  noticeName(platform, "answer-name", prompt);
-
 /** Who writes in `epoch`, with their keys, at a place where each member's log held `length` entries (`writersOf`); `undefined` when a member's log is missing or does not hold the generation the epoch names. */
 function writersIn(
   platform: Platform,
@@ -329,7 +261,7 @@ export function senderKind(
 }
 
 // The rules that read the draft and its channel alone.
-const OWN_RULES: readonly MessageRule[] = ["kind", "class", "to", "re"];
+const OWN_RULES: readonly MessageRule[] = ["writer", "class", "to", "closes", "thread", "re"];
 
 /** Whether the check refuses by one of them: the refusal is then the sender's own, never the relay's (SD 4, I3). */
 export function refusedAsOwn(verdict: MessageVerdict): boolean {
@@ -337,32 +269,25 @@ export function refusedAsOwn(verdict: MessageVerdict): boolean {
 }
 
 /**
- * The check of a message (security design 5.6, conditions 2 and 3, and 6.4's table), built once for
- * `epochs` and the device logs `devices`. A caller builds a new one when an epoch is added; the logs
- * it passed may be appended to meanwhile, since each call reads them. The epoch is one of `epochs` and
- * of the message's channel, and each member's log holds the generation it names; the sender is a
- * device active in its person's log, at the message's place, under that generation (keys design 5),
- * whose signature verifies with its message key (a bot) or its signing key (an app); `length` is how
- * many entries each log held at that place, the end of the generation when not given; the counter is
- * at most 100,000; the sender's kind is the one 6.4 gives the message's kind; `to` is a bot that may
- * write too; and
- * `re` names the sender's own message (or a field name of the sender's) for an edit, its own message for a part, the message of `to` for a reply, and
- * another sender's for a start, an answer, a cut, a not-read notice or a request; a text may answer
- * any message, its sender's own included. A message
- * belongs to the class of its channel: `space` is whether the channel is a person's space, where a
- * profile (and a name) goes and no other kind, while a conversation channel takes the rest (design 4,
- * S5). Holding the epoch's key (condition 1) is `openMessage`'s; a counter seen before (condition 4)
- * is the reader's.
+ * The check of a message both the relay and a reader make (security design 5.6, conditions 2 and 3;
+ * messages design 8), built once for `epochs` and the device logs `devices`. A caller builds a new one
+ * when an epoch is added; the logs it passed may be appended to meanwhile, since each call reads them.
+ * The epoch is one of `epochs` and of the message's channel, and each member's log holds the generation
+ * it names; the sender is a device active in its person's log, at the message's place, under that
+ * generation (keys design 5), whose signature verifies with its message key (a bot) or its signing key
+ * (an app); `length` is how many entries each log held at that place, the end of the generation when not
+ * given; the counter is at most 100,000; and `to` is a bot that may write too. It reads neither `type`
+ * nor `topic`. Holding the epoch's key (condition 1) is `openMessage`'s; a counter seen before
+ * (condition 4) is the reader's.
  */
-export function messageChecker(
+export function relayChecker(
   platform: Platform,
   epochs: readonly LoggedEpoch[],
   devices: readonly (readonly LoggedEntry[])[],
-  space: boolean,
-): (signed: Bytes, signature: Bytes, length?: number) => MessageVerdict {
+): (signed: Bytes, signature: Bytes, length?: number) => SenderVerdict {
   const held = new Map(epochs.map((e) => [idKey(e.id), e]));
   return (signed, signature, length) => {
-    const refused = (rule: MessageRule): MessageVerdict => ({ ok: false, rule });
+    const refused = (rule: MessageRule): SenderVerdict => ({ ok: false, rule });
     const decoded = decodeMessage(signed);
     if (!decoded.ok) return refused("decode");
     const { header: h } = decoded.value;
@@ -379,18 +304,29 @@ export function messageChecker(
     )
       return refused("signature");
     if (h.counter > MAX_COUNTER) return refused("counter");
-    const by = (KINDS[h.kind - 1] as readonly [number, number, string | undefined, boolean])[2];
-    if (by && sender.kind !== by) return refused("kind");
-    if (SPACE_KINDS.includes(h.kind) !== space) return refused("class");
     if (h.to && device(h.to)?.kind !== "bot") return refused("to");
-    const own =
-      h.kind === KIND_REPLY
-        ? h.to
-        : h.kind === KIND_PART || h.kind === KIND_EDIT
-          ? h.sender
-          : undefined;
-    const self = h.re && h.kind !== KIND_TEXT && bytesEqual(h.re.device, h.sender);
-    if (own ? !(h.re && bytesEqual(h.re.device, own)) : self) return refused("re");
-    return { ok: true, value: { message: decoded.value, id: signedId(platform, signed) } };
+    const value = { message: decoded.value, id: signedId(platform, signed) };
+    return { ok: true, value, by: sender.kind };
+  };
+}
+
+/**
+ * The check of a received message by an app or a bot: `relayChecker`'s, then the row of the table its
+ * header names (`rowRule`): who writes it, the class of its channel (`space` is whether that is a
+ * person's space), `to`, `closes`, `thread` and what `re` names. A `type` or a `topic` with no row is
+ * taken, and no reader acts on it (messages design 11).
+ */
+export function messageChecker(
+  platform: Platform,
+  epochs: readonly LoggedEpoch[],
+  devices: readonly (readonly LoggedEntry[])[],
+  space: boolean,
+): (signed: Bytes, signature: Bytes, length?: number) => MessageVerdict {
+  const sent = relayChecker(platform, epochs, devices);
+  return (signed, signature, length) => {
+    const v = sent(signed, signature, length);
+    if (!v.ok) return v;
+    const rule = rowRule(v.value.message.header, v.by, space);
+    return rule ? { ok: false, rule } : { ok: true, value: v.value };
   };
 }

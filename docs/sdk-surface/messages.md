@@ -96,7 +96,7 @@ The sections of this page:
 | `SDKSessionWritesLostMessage` | `session_id` | field | session.ts: ClaudeSession.#report | package | none |
 | `SDKSessionWritesLostMessage` | `transcript_session_ids` | field | session.ts: ClaudeSession.#report | package | none |
 | `SDKStatusMessage` | `compact_result` | field | translate.ts: status | package | none |
-| `SDKStatusMessage` | `permissionMode` | field | translate.ts: status | reference | none |
+| `SDKStatusMessage` | `permissionMode` | field | session.ts: ClaudeSession.#observeMode | reference | none |
 | `SDKStatusMessage` | `status` | field | translate.ts: status | reference | P22 |
 | `SDKSystemMessage` | `claude_code_version` | field | translate.ts: init | reference | P1 |
 | `SDKSystemMessage` | `mcp_servers` | field | translate.ts: init | reference | none |
@@ -219,9 +219,9 @@ The sections of this page:
 | `SDKSessionWritesLostMessage.lost[]` | `"transcript"` | value | session.ts: ClaudeSession.#report | package | none |
 | `SDKSessionWritesLostMessage.subtype` | `"session_writes_lost"` | value | session.ts: ClaudeSession.#observe | package | none |
 | `SDKStatusMessage.status` | `"compacting"` | value | translate.ts: status | reference | P22 |
-| `SDKStatusMessage.subtype` | `"status"` | value | translate.ts: HANDLERS | reference | none |
-| `SDKSystemMessage.subtype` | `"init"` | value | translate.ts: HANDLERS | reference | P1 |
-| `SDKSystemMessage.type` | `"system"` | value | translate.ts: kindOf; session.ts: ClaudeSession.#observe | reference | none |
+| `SDKStatusMessage.subtype` | `"status"` | value | translate.ts: HANDLERS; session.ts: ClaudeSession.#observeMode | reference | none |
+| `SDKSystemMessage.subtype` | `"init"` | value | translate.ts: HANDLERS; session.ts: ClaudeSession.#observeMode | reference | P1 |
+| `SDKSystemMessage.type` | `"system"` | value | translate.ts: kindOf; session.ts: ClaudeSession.#observe, ClaudeSession.#observeMode | reference | none |
 | `SDKTaskNotificationMessage.status` | `"stopped"` | value | translate.ts: taskNotification | package | none |
 | `SDKTaskNotificationMessage.subtype` | `"task_notification"` | value | translate.ts: HANDLERS | reference | none |
 | `SDKTaskProgressMessage.subtype` | `"task_progress"` | value | translate.ts: HANDLERS | reference | none |

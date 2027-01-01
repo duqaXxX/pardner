@@ -127,8 +127,8 @@ test("the panel writes what this Mac holds off and the shared field does not, on
   // One toggle of the two is read back: the other, which the field still lacks, is written again.
   tell("onReading", arrangement([], { notify: { on: false } }));
   assert.deepEqual(acts.at(-1), { act: { is: "notify", done: false, onlyAbsent: true } });
-  // A change lost to another device's edit: the field lacks it, so it is written again.
-  tell("onReading", arrangement([], { notApplied: true }));
+  // Another device's later sidebar holds neither toggle: both are written again.
+  tell("onReading", arrangement([]));
   assert.deepEqual(acts.at(-1), {
     act: { is: "notify", on: false, done: false, onlyAbsent: true },
   });
@@ -245,7 +245,7 @@ test("the panel tells the person's name and picture when they change while paire
   const person = (name: string | null, icon: Uint8Array | null) =>
     tell("onReading", {
       is: "names",
-      value: { names: [{ kind: 15, target: new Uint8Array(32), name, icon }] },
+      value: { names: [{ row: "person", target: new Uint8Array(32), name, icon }] },
     });
 
   person("Sam", null);

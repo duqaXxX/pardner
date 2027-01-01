@@ -7,23 +7,16 @@ import { bytesEqual } from "./bytes.ts";
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import type { FieldSlot } from "./fields.ts";
-import {
-  KIND_ANSWER,
-  KIND_CHANNEL_NAME,
-  KIND_CUT,
-  KIND_EDIT,
-  KIND_PROFILE,
-  KIND_PROMPT,
-  KIND_REQUEST,
-  KIND_STATE,
-  KIND_UNREAD,
-  KIND_USAGE,
-} from "./kinds.ts";
+import { rowOf } from "./items.ts";
 import type { Reference } from "./messages.ts";
 import type { Stub } from "./reading.ts";
+import type { RowName } from "./table.ts";
 
 /** The newest messages a page asks: its size is a proposal for the first measurements (design 5.2). */
 export const PAGE = 100;
+
+/** Whether a header's writer may send its row, into a channel of its class and naming what it names (`rowRule`); a row the table does not hold, any may. A header of one that may not is not read (messages design 8). */
+export type Written = (s: Stub) => boolean;
 
 /** The key a stub has as the root of a thread. */
 export const rootKey = (s: Stub): string => refKey({ device: s.h.sender, name: s.h.name });
@@ -53,61 +46,85 @@ const kept = new WeakMap<readonly Stub[], { read: number; threads: ReadonlyMap<s
 
 /**
  * Every root of a channel (a header with a `to` and no `thread`) by its `refKey`, with the messages of its thread as `membersOf` has them,
- * found in one pass over `heads`. Of several roots of one key the first is the root; every caller takes it from here but the search, which wants the oldest kind 2 root of the key among the members.
+ * found in one pass over `heads`. Of several roots of one key the first is the root; every caller takes it from here but the search, which wants the oldest prompt's root of the key among the members.
  * Kept for this list while it holds as many headers: a list of headers only grows, and a rewind gives another (`Reading.headers`).
  */
 export function threadsOf(heads: readonly Stub[]): ReadonlyMap<string, Thread> {
   const found = kept.get(heads);
   if (found?.read === heads.length) return found.threads;
+  const threads = gather(heads, heads.filter(isRoot));
+  kept.set(heads, { read: heads.length, threads });
+  return threads;
+}
+
+// Each of `roots` by its key, the first of a key, with the messages of its thread as `membersOf` has them, in one pass over `heads`.
+function gather(heads: readonly Stub[], roots: readonly Stub[]): ReadonlyMap<string, Thread> {
   const threads = new Map<string, { root: Stub; members: Stub[] }>();
-  for (const s of heads) {
+  for (const s of roots) {
     const key = rootKey(s);
-    if (isRoot(s) && !threads.has(key)) threads.set(key, { root: s, members: [] });
+    if (!threads.has(key)) threads.set(key, { root: s, members: [] });
   }
   for (const s of heads) {
     const { thread, re } = s.h;
     for (const key of new Set([rootKey(s), thread && refKey(thread), re && refKey(re)]))
       if (key) threads.get(key)?.members.push(s);
   }
-  kept.set(heads, { read: heads.length, threads });
   return threads;
 }
 
 /**
- * The threads of a channel that are open by their headers, by the root's `refKey` (4.3 point 4): the root has a `to` (the thread's bot)
- * and the thread holds a prompt no answer, cut or not-read notice of that bot names, or a request of that bot no edit of that bot names.
- * Wider than the fold on purpose: a reply closes nothing, and the fold alone decides a thread's state over the messages it is given.
+ * The threads of a channel that are open by their headers (messages design 6), by the root's `refKey`, each with its
+ * messages. A root has a `to` (the thread's bot), or starts a turn no prompt opened, with no `re` and no `thread` (its
+ * writer is the bot); and the thread holds a prompt, a request, a line or such a start that bot has not ended. An item is
+ * ended by one with `closes` of the bot that names it; a prompt also by the end of the start that names it. What its
+ * writer may not send holds no thread open, ends nothing and roots none. Wider than the fold on purpose: the fold alone
+ * decides a thread's state over the messages it is given.
  */
-export function openThreads(heads: readonly Stub[]): Map<string, readonly Stub[]> {
-  const threads = threadsOf(heads);
-  const [ended, edited] = [new Set<string>(), new Set<string>()];
-  for (const { h } of heads) {
-    if (h.re && [KIND_ANSWER, KIND_CUT, KIND_UNREAD].includes(h.kind))
-      ended.add(idKey(h.sender) + refKey(h.re));
-    if (h.re && h.kind === KIND_EDIT) edited.add(idKey(h.sender) + refKey(h.re));
+export function openThreads(
+  heads: readonly Stub[],
+  written: Written,
+): Map<string, readonly Stub[]> {
+  const ended = new Set<string>();
+  const starts = new Map<string, string[]>(); // by the sender and what a start names, the starts
+  const unprompted: Stub[] = [];
+  for (const s of heads) {
+    const { h } = s;
+    if (rowOf(h) === "started" && !h.re && !h.thread && written(s)) unprompted.push(s);
+    if (!h.re || !written(s)) continue;
+    const named = idKey(h.sender) + refKey(h.re);
+    if (h.closes) ended.add(named);
+    if (rowOf(h) === "started")
+      starts.set(named, [...(starts.get(named) ?? []), refKey({ device: h.sender, name: h.name })]);
   }
   const open = new Map<string, readonly Stub[]>();
-  for (const [key, { root, members }] of threads) {
-    const bot = root.h.to as Uint8Array;
-    const waits = members.some(
-      ({ h }) =>
-        (h.kind === KIND_PROMPT &&
-          !ended.has(idKey(bot) + refKey({ device: h.sender, name: h.name }))) ||
-        (h.kind === KIND_REQUEST &&
-          bytesEqual(h.sender, bot) &&
-          !edited.has(idKey(bot) + refKey({ device: bot, name: h.name }))),
-    );
+  const turns = unprompted.length > 0 ? gather(heads, unprompted) : [];
+  for (const [key, { root, members }] of [...threadsOf(heads), ...turns]) {
+    if (!written(root)) continue;
+    const bot = root.h.to ?? root.h.sender;
+    const ends = (of: string) => ended.has(idKey(bot) + of);
+    const waits = members.some((s) => {
+      if (!written(s)) return false;
+      const { h } = s;
+      const row = rowOf(h);
+      const at = refKey({ device: h.sender, name: h.name });
+      if (row === "prompt")
+        return !ends(at) && !starts.get(idKey(bot) + at)?.some((start) => ends(start));
+      // A request and a line are the thread's bot's; so is a start of a turn that names no prompt.
+      const asks = row === "request" || row === "line" || (row === "started" && !h.re);
+      return asks && bytesEqual(h.sender, bot) && !ends(at);
+    });
     if (waits) open.set(key, members);
   }
   return open;
 }
 
-/** The stubs of each sender and kind among `kinds`, oldest first, by kind and sender. */
-export function newest(heads: readonly Stub[], kinds: readonly number[]): Map<string, Stub[]> {
+/** The stubs of each sender and row among `rows`, oldest first, by row and sender. */
+export function newest(heads: readonly Stub[], rows: readonly RowName[]): Map<string, Stub[]> {
   const by = new Map<string, Stub[]>();
   for (const s of heads) {
-    if (!kinds.includes(s.h.kind)) continue;
-    const key = `${s.h.kind} ${idKey(s.h.sender)}`;
+    const row = rowOf(s.h);
+    if (!row || !rows.includes(row)) continue;
+    const key = `${row} ${idKey(s.h.sender)}`;
     const list = by.get(key);
     if (list) list.push(s);
     else by.set(key, [s]);
@@ -117,29 +134,32 @@ export function newest(heads: readonly Stub[], kinds: readonly number[]): Map<st
 
 /**
  * What the start set asks of a channel at its first rest (4.3 point 4): of the person's space every message but a bot's profile or usage
- * a later one of the same bot and kind replaces; of a conversation channel its newest name and each bot's newest state. The open
- * threads join through `openThreads`, each whole.
+ * a later one of the same bot and kind replaces; of a conversation channel the newest name its writer may send and each bot's
+ * newest state. The open threads join through `openThreads`, each whole.
  */
-export function startSet(heads: readonly Stub[], space: boolean): number[] {
+export function startSet(heads: readonly Stub[], space: boolean, written: Written): number[] {
   if (space) {
     const old = new Set<number>();
-    for (const list of newest(heads, [KIND_PROFILE, KIND_USAGE]).values())
+    for (const list of newest(heads, ["profile", "usage"]).values())
       for (const s of list.slice(0, -1)) old.add(s.position);
     return heads.filter((s) => !old.has(s.position)).map((s) => s.position);
   }
-  const names = heads.filter((s) => s.h.kind === KIND_CHANNEL_NAME).at(-1);
-  const states = [...newest(heads, [KIND_STATE]).values()].map((l) => l.at(-1) as Stub);
+  const names = heads.filter((s) => rowOf(s.h) === "channel-name" && written(s)).at(-1);
+  const states = [...newest(heads, ["channel"]).values()].map((l) => l.at(-1) as Stub);
   return [...(names ? [names] : []), ...states].map((s) => s.position);
 }
 
-/** The message before the newest of each sender and kind among `kinds` that `reads` does not take: asked once the newest are answered (4.3 point 4), for a newest item that does not read. */
+/** The message before the newest of each sender and row among `rows` that `reads` does not take: asked once the newest are answered (4.3 point 4), for a newest item that does not read. */
 export function fallbacks(
   heads: readonly Stub[],
-  kinds: readonly number[],
-  reads: (sender: Uint8Array, kind: number) => boolean,
+  rows: readonly RowName[],
+  reads: (sender: Uint8Array, row: RowName) => boolean,
 ): number[] {
-  return [...newest(heads, kinds).values()]
-    .filter((l) => l.length > 1 && !reads(l[0]?.h.sender as Uint8Array, l[0]?.h.kind as number))
+  return [...newest(heads, rows).values()]
+    .filter((l) => {
+      const first = l[0] as Stub;
+      return l.length > 1 && !reads(first.h.sender, rowOf(first.h) as RowName);
+    })
     .map((l) => (l.at(-2) as Stub).position);
 }
 
@@ -170,7 +190,7 @@ export interface Page {
 
 /** Whether a stub takes a place in a page: a field comes with its thread and a channel's newest state with the start set. */
 export const inPages = (s: Stub, isField: (s: Stub) => boolean): boolean =>
-  !isField(s) && s.h.kind !== KIND_STATE;
+  !isField(s) && rowOf(s.h) !== "channel";
 
 /**
  * The page of a channel, or of the thread rooted at `root`: the newest `count` messages below `floor` that `held` does not hold, as

@@ -13,6 +13,7 @@ import { createPlatform } from "../../src/platform-js/platform.ts";
 import type { Primitives } from "../../src/platform-js/primitives.ts";
 import { nodePrimitives } from "../../src/platform-node/primitives.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
+import { head } from "../../src/protocol/items.ts";
 import { sealMessage } from "../../src/protocol/messages.ts";
 
 const hex = (s: string) => new Uint8Array(Buffer.from(s, "hex"));
@@ -344,7 +345,7 @@ test("a clock with a fraction of a millisecond gives the package a whole one", (
     sealMessage(
       platform,
       id,
-      { ...header, time: platform.now(), kind: 1, name: short },
+      { ...header, time: platform.now(), ...head("text"), name: short },
       { files: [], content: "hello" },
     ),
   );

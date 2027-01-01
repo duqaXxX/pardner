@@ -322,6 +322,19 @@ test("a log that does not hold this Mac, is refused, put back or at fault sends 
   }
 });
 
+test("messages rule 6: a relay that asks a newer Pardner while the log is read keeps the entry under way", async (t) => {
+  const r = await asking(t);
+  await yes(r);
+  const link = await reading(r);
+  link.emit(refused(7));
+  await r.handled();
+  assert.equal(link.stopped, false, "the log's connection stays, and dials again later");
+  assert.equal(shown(r).reading, true);
+  assert.equal(shown(r).unlisted, undefined);
+  assert.equal(r.load()?.stage, "joining");
+  assert.equal(r.last("link:relay")?.relay?.update, "required");
+});
+
 test("a scanned entry whose log does not hold it yet reads it again at the next `added`", async (t) => {
   const r = await mac(t);
   await enter(r, textFor(), false);

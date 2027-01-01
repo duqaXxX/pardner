@@ -13,13 +13,8 @@ import { createNodePlatform } from "../../platform-node/platform.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import { Run } from "../../protocol/outbox.ts";
 import type { Bytes } from "../../protocol/platform.ts";
-import {
-  encodeProfile,
-  MAX_ICON,
-  type Profile,
-  readableIcon,
-  refusedInName,
-} from "../../protocol/profile.ts";
+import { encodeProfile, type Profile } from "../../protocol/profile.ts";
+import { MAX_ICON, readableIcon, refusedInName } from "../../protocol/profile-rules.ts";
 import { entryCodeText } from "../../protocol/symbols.ts";
 import { BAD_ADDRESS, readAddress } from "../../relay-address.ts";
 import { sizeText } from "../../text.ts";
@@ -29,7 +24,7 @@ import type { ChatProvider } from "../seam.ts";
 import { prepareUploads, sweepEvery } from "./attachments.ts";
 import { BotStateWriters } from "./bot-state.ts";
 import { CardFile } from "./card.ts";
-import { Connection, realClock } from "./connection.ts";
+import { Connection, realClock, UPDATE_WORDS } from "./connection.ts";
 import { type BotEntry, enterByText, readBotText } from "./enter.ts";
 import { AGAIN } from "./hex.ts";
 import { Inbound } from "./inbound.ts";
@@ -131,7 +126,11 @@ export function followEntry(
     };
     const look = () => {
       if (asked) return; // a line printed under the open question would break its redraw
-      const { code, asking, reading, closed, unanswered, unlisted } = entry.view();
+      const { code, asking, reading, closed, unanswered, unlisted, update } = entry.view();
+      if (update) {
+        entry.stop();
+        return reject(new Error(`${UPDATE_WORDS[update]}, then run setup again.`));
+      }
       if (closed && !code && !asking) {
         sayOnce(
           "This text is closed or was already used: make a new one in the app, and paste it here.",
@@ -256,6 +255,7 @@ export function relayChat(): ChatEntry {
           platform,
           store,
           log,
+          version: installedVersion(),
           on: (out) => {
             if (out.do === "put-back" || out.do === "fault") logger.error(RECREATE);
             outbox.take(out);

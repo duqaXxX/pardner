@@ -17,14 +17,7 @@ import { call, hold, type PlainStep, saved, say } from "../../support/plain-agen
 import { settledTurn } from "../../support/settle.ts";
 import { HoldWorld } from "./hold-world.ts";
 import { PLAIN_NAMES } from "./messages-world.ts";
-import {
-  AUTO_MODE,
-  BYPASS_MODE,
-  DEFAULT_MODE,
-  ModeAgent,
-  type Move,
-  PLAN_MODE,
-} from "./mode-agent.ts";
+import { BYPASS_MODE, DEFAULT_MODE, ModeAgent, type Move, PLAN_MODE } from "./mode-agent.ts";
 
 const LIMIT = { timeout: 20000 };
 const WORDS = { model: "model", effort: "effort" };
@@ -33,8 +26,6 @@ const NORMAL = { model: "default", effort: "default", mode: "normal", bypass: fa
 interface Setup {
   /** The mode the folder's own settings start the agent in. */
   readonly native?: string;
-  /** The agent says each new mode (`mode_changed`), as Claude Code does. */
-  readonly reports?: boolean;
   /** The channel's default mode, which the thread starts with. */
   readonly starts?: "plan";
   /** The mode the agent answers when plan is asked, where it keeps another. */
@@ -50,7 +41,6 @@ async function thread(t: TestContext, setup: Setup = {}) {
     plan: true,
     auto: setup.auto,
     words: WORDS,
-    reports: setup.reports ?? true,
   });
   agent.native = setup.native ?? DEFAULT_MODE;
   if (setup.keeps !== undefined) agent.answers.set(PLAN_MODE, setup.keeps);
@@ -463,7 +453,7 @@ test(
   "an approval after /plan off carries the mode in force, and opens no wait",
   LIMIT,
   async (t) => {
-    const w = await thread(t, { reports: false });
+    const w = await thread(t);
     await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     const open = await card(w, [hold()]);
@@ -479,7 +469,7 @@ test(
 
 /**
  * The owner approves the card while the agent has not answered a word's `setPermissionMode`: the
- * agent takes the set before the allow, so the allow carries the mode the word is setting.
+ * allow waits for that call, and carries the mode the word leaves.
  */
 async function approveDuringWord(w: World, requestId: string, text: string, sent: string) {
   const record = w.agent.recorded.at(-1);
@@ -488,11 +478,12 @@ async function approveDuringWord(w: World, requestId: string, text: string, sent
   const typed = w.world.says(text, w.ref.thread);
   await until(`${text} is sent`, () => record?.modes.at(-1) === sent);
   await w.world.chat.as(OWNER).answers(requestId, { type: "permission", allow: true });
-  await until("the allow reached the agent", () =>
-    (record?.moves ?? []).some((move) => move.by === "answer"),
-  );
+  await w.world.settle();
+  const answered = () => (record?.moves ?? []).some((move) => move.by === "answer");
+  assert.equal(answered(), false, "no allow is written ahead of a mode call under way");
   gate.set();
   await typed;
+  await until("the allow reached the agent", answered);
   await w.world.settle();
   return record?.moves.find((move) => move.by === "answer");
 }
@@ -547,28 +538,38 @@ test(
   },
 );
 
-// --- Out of plan by a way that is not pardner's (the owner's rule or hook, a refused mode): a report
-// never sends a mode or stores the switch on. Accepted: the mode the agent reports stays.
+// --- Out of plan by a way that is not pardner's (the owner's rule or hook, a refused mode): the
+// agent's own move never sends bypass or stores the switch on, and bypass it goes to against the
+// owner's last word is left.
+
+/** The agent moves to bypass by itself: the one call that follows leaves it. */
+async function leftIntoBypass(w: World): Promise<void> {
+  const sent = moves(w.agent).length;
+  w.agent.movesItself(BYPASS_MODE);
+  await w.world.settle();
+  assert.deepEqual(
+    moves(w.agent)
+      .slice(sent)
+      .map((move) => move.mode),
+    [DEFAULT_MODE],
+  );
+  assert.equal(stored(w), false);
+  assert.equal(w.world.session(w.ref).bypassAfterPlan, false);
+}
 
 test(
-  "PB left into bypass by the owner's own rule: the switch stays off, nothing sent",
+  "PB left into bypass by the owner's own rule: the bypass that waited is lost, and it is left",
   LIMIT,
   async (t) => {
-    // Accepted: a report never turns bypass on, so the bypass that waited is lost.
     const w = await thread(t);
     await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
-    const sent = moves(w.agent).length;
-    w.agent.movesItself(BYPASS_MODE);
-    await w.world.settle();
-    assert.equal(moves(w.agent).length, sent, "nothing sent");
-    assert.equal(stored(w), false);
-    assert.equal(w.world.session(w.ref).bypassAfterPlan, false);
+    await leftIntoBypass(w);
   },
 );
 
 test(
-  "a folder that starts in bypass, PB left into bypass by the owner's own rule: the switch stays off, nothing sent",
+  "a folder that starts in bypass, a plan the model entered left into bypass: the folder's bypass stays, nothing sent",
   LIMIT,
   async (t) => {
     const w = await thread(t, { native: BYPASS_MODE });
@@ -578,7 +579,8 @@ test(
     w.agent.movesItself(BYPASS_MODE);
     await w.world.settle();
     assert.equal(moves(w.agent).length, sent, "nothing sent");
-    assert.equal(stored(w), false);
+    assert.equal(stored(w), null);
+    assert.deepEqual(settings(w), { ...NORMAL, mode: "bypass", bypass: true });
   },
 );
 
@@ -601,89 +603,8 @@ test(
   },
 );
 
-/** The last process says `mode` while it runs another: a report read late. */
-function staleReport(agent: ModeAgent, mode: string): void {
-  agent.sessions.at(-1)?.emit({ type: "mode_changed", mode });
-}
-
 test(
-  "PB, a report of the normal mode read late while the agent plans: no bypass sent or stored",
-  LIMIT,
-  async (t) => {
-    const w = await thread(t);
-    await word(w, "/plan on");
-    await word(w, "/bypass-permissions on");
-    staleReport(w.agent, DEFAULT_MODE);
-    await w.world.settle();
-    assert.equal(w.agent.recorded.at(-1)?.current, PLAN_MODE, "precondition: the agent plans");
-    assert.ok(!moves(w.agent).some((move) => move.mode === BYPASS_MODE), "bypass never sent");
-    assert.equal(stored(w), false);
-  },
-);
-
-for (const native of [DEFAULT_MODE, AUTO_MODE]) {
-  test(
-    `normal mode ${native}: /plan on from bypass, a report of bypass read late: the agent still plans, nothing sent`,
-    LIMIT,
-    async (t) => {
-      const w = await thread(t, { native, auto: true });
-      await word(w, "/bypass-permissions on");
-      await word(w, "/plan on");
-      const record = w.agent.recorded.at(-1);
-      assert.equal(record?.current, PLAN_MODE, "precondition: the agent plans");
-      const sent = moves(w.agent).length;
-      staleReport(w.agent, BYPASS_MODE);
-      await w.world.settle();
-      assert.equal(moves(w.agent).length, sent, "no mode call after /plan on");
-      assert.equal(record?.current, PLAN_MODE, "the agent still plans");
-    },
-  );
-}
-
-test(
-  "P after /bypass-permissions off with a card, a report of bypass read late, then approved: the allow does not carry bypass",
-  LIMIT,
-  async (t) => {
-    const w = await thread(t);
-    await word(w, "/bypass-permissions on");
-    await word(w, "/plan on");
-    const open = await card(w, [hold()]);
-    await word(w, "/bypass-permissions off");
-    staleReport(w.agent, BYPASS_MODE);
-    await w.world.settle();
-    await answer(w, open.requestId, true);
-    assert.deepEqual(
-      moves(w.agent).filter((move) => move.by === "answer"),
-      [{ by: "answer", mode: DEFAULT_MODE, from: PLAN_MODE }],
-    );
-    assert.equal(stored(w), false);
-  },
-);
-
-test(
-  "a folder that starts in bypass, /bypass-permissions off, a report of bypass read late, /plan on, approved: the allow does not carry bypass",
-  LIMIT,
-  async (t) => {
-    const w = await thread(t, { native: BYPASS_MODE });
-    await word(w, "/bypass-permissions off");
-    assert.equal(stored(w), false, "precondition: explicit off");
-    staleReport(w.agent, BYPASS_MODE);
-    await w.world.settle();
-    await word(w, "/plan on");
-    const open = await card(w, [hold()]);
-    await answer(w, open.requestId, true);
-    assert.deepEqual(
-      moves(w.agent)
-        .filter((move) => move.by === "answer")
-        .map((move) => move.mode),
-      [DEFAULT_MODE],
-    );
-    assert.equal(stored(w), false, "the owner's off is kept");
-  },
-);
-
-test(
-  "a switch stored on that the agent did not take, then /plan on: the settings promise no bypass after the plan",
+  "a switch stored on that the agent did not take, then /plan on: bypass waits for the approval",
   LIMIT,
   async (t) => {
     const w = await thread(t);
@@ -694,118 +615,49 @@ test(
     await word(w, "/plan on");
     const session = w.world.session(w.ref);
     assert.equal(session.planning, true, "precondition: the agent plans");
-    assert.equal(session.bypassAfterPlan, false, "precondition: no bypass waits");
-    assert.equal(session.knownSettings()?.bypass, false);
+    assert.equal(session.bypassAfterPlan, true, "the owner's last word on bypass is on");
+    assert.equal(session.knownSettings()?.bypass, true);
   },
 );
 
 test(
-  "P after /bypass-permissions off, the reports of bypass and of plan read late: no bypass waits, the approval does not carry it",
+  "P after /bypass-permissions off, left into bypass by the owner's own rule: it is left",
   LIMIT,
   async (t) => {
     const w = await thread(t);
     await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     await word(w, "/bypass-permissions off");
-    staleReport(w.agent, BYPASS_MODE);
-    staleReport(w.agent, PLAN_MODE);
-    await w.world.settle();
-    assert.equal(w.world.session(w.ref).bypassAfterPlan, false);
-    assert.equal(stored(w), false);
-    const open = await card(w, [hold()]);
-    await answer(w, open.requestId, true);
-    assert.deepEqual(
-      moves(w.agent).filter((move) => move.by === "answer"),
-      [{ by: "answer", mode: DEFAULT_MODE, from: PLAN_MODE }],
-    );
-    assert.equal(stored(w), false);
+    await leftIntoBypass(w);
   },
 );
 
 test(
-  "/plan on from bypass, a report of bypass read late while the agent plans: the switch is not stored on",
+  "P after /bypass-permissions off, approved, the agent goes back to bypass anyway: it is left",
   LIMIT,
   async (t) => {
-    const w = await thread(t);
-    await word(w, "/bypass-permissions on");
-    await word(w, "/plan on");
-    const sent = moves(w.agent).length;
-    staleReport(w.agent, BYPASS_MODE);
-    await w.world.settle();
-    assert.equal(stored(w), false);
-    assert.ok(
-      !moves(w.agent)
-        .slice(sent)
-        .some((move) => move.mode === BYPASS_MODE),
-      "bypass never sent",
-    );
-  },
-);
-
-test(
-  "P after /bypass-permissions off, left into bypass by the owner's own rule: the switch stays off, nothing sent",
-  LIMIT,
-  async (t) => {
-    // Accepted: the bypass the agent goes back to stays, against the owner's last word.
+    // The agent did not take the allow's mode (a mode the model refuses).
     const w = await thread(t);
     await word(w, "/bypass-permissions on");
     await word(w, "/plan on");
     await word(w, "/bypass-permissions off");
-    const sent = moves(w.agent).length;
-    w.agent.movesItself(BYPASS_MODE);
-    await w.world.settle();
-    assert.equal(moves(w.agent).length, sent, "nothing sent");
-    assert.equal(stored(w), false);
-  },
-);
-
-test(
-  "P after /bypass-permissions off, approved, the agent goes back to bypass anyway: the switch stays off, nothing sent",
-  LIMIT,
-  async (t) => {
-    // No report of the allow's mode: the agent did not take it (a mode the model refuses).
-    const w = await thread(t, { reports: false });
-    await word(w, "/bypass-permissions on");
-    await word(w, "/plan on");
-    await word(w, "/bypass-permissions off");
     const open = await card(w, [hold()]);
     await answer(w, open.requestId, true);
-    const sent = moves(w.agent).length;
-    w.agent.movesItself(BYPASS_MODE);
-    await w.world.settle();
-    assert.equal(moves(w.agent).length, sent, "nothing sent");
-    assert.equal(stored(w), false);
+    await leftIntoBypass(w);
   },
 );
 
-// --- Rule 2: between the approval and the mode it sets, the words wait.
-
-test(
-  "after an approval in plan, /bypass-permissions and /plan are refused until the agent says the mode",
-  LIMIT,
-  async (t) => {
-    const w = await thread(t, { reports: false });
-    await word(w, "/bypass-permissions on");
-    await word(w, "/plan on");
-    const open = await card(w, [hold()]);
-    await answer(w, open.requestId, true);
-    assert.equal(stored(w), true, "the choice is stored with the answer");
-    assert.equal(await word(w, "/bypass-permissions off"), texts.PLAN_JUST_APPROVED);
-    assert.equal(await word(w, "/plan on"), texts.PLAN_JUST_APPROVED);
-    assert.equal(stored(w), true);
-    w.agent.movesItself(BYPASS_MODE);
-    await w.world.settle();
-    assert.equal(await word(w, "/bypass-permissions off"), say_(texts.BYPASS_OFF_THREAD));
-    assert.equal(stored(w), false);
-  },
-);
-
-test("the wait after an approval ends with the turn", LIMIT, async (t) => {
-  const w = await thread(t, { reports: false });
+test("the words are taken right after a plan's approval", LIMIT, async (t) => {
+  const w = await thread(t);
+  await word(w, "/bypass-permissions on");
   await word(w, "/plan on");
-  const open = await card(w);
+  const open = await card(w, [hold()]);
   await answer(w, open.requestId, true);
-  assert.equal(await word(w, "/bypass-permissions on"), say_(texts.BYPASS_ON_PLANNING));
+  assert.equal(stored(w), true, "the choice is stored with the answer");
+  assert.equal(await word(w, "/bypass-permissions off"), say_(texts.BYPASS_OFF_THREAD));
+  assert.equal(stored(w), false);
+  assert.equal(await word(w, "/plan on"), say_(texts.PLAN_ON_THREAD));
+  assert.equal(w.agent.recorded.at(-1)?.current, PLAN_MODE);
 });
 
 // --- The model's own entry into plan.
@@ -864,13 +716,12 @@ test(
       native: BYPASS_MODE,
       starts: "plan",
       keeps: BYPASS_MODE,
-      reports: false,
     });
     const session = w.world.session(w.ref);
     assert.equal(session.planning, false, "precondition: the agent kept its own mode");
     assert.equal(session.bypassAfterPlan, false);
-    assert.equal(stored(w), null);
-    assert.deepEqual(settings(w), { ...NORMAL, mode: "bypass", bypass: true });
+    // Plan was asked and did not take: the folder's bypass does not run in its place.
+    assert.equal(stored(w), false);
   },
 );
 
@@ -892,7 +743,8 @@ test(
     agent.modeFails.set(PLAN_MODE, new Error("refused"));
     const { ref } = await sending;
     await world.settle();
-    assert.deepEqual(agent.recorded[0]?.modes, [PLAN_MODE], "precondition: plan was asked");
+    // Bypass left before the start is undone.
+    assert.deepEqual(agent.recorded[0]?.modes, [PLAN_MODE, DEFAULT_MODE]);
     assert.equal(world.stored(ref)?.bypass, null);
     const session = world.sessions.get(ref.channel, ref.thread);
     assert.equal(session?.bypassAfterPlan ?? false, false);
@@ -1084,7 +936,7 @@ function afterTicks(ticks: number, then: () => void): void {
  * `ticks` microtasks after: the first line of each message the thread shows.
  */
 async function stoppedAfterPlanCall(t: TestContext, refused: boolean, ticks: number) {
-  const agent = new ModeAgent({ plan: true, reports: true });
+  const agent = new ModeAgent({ plan: true });
   const gate = new AsyncEvent();
   agent.gates.setPermissionMode = gate;
   if (refused) agent.modeFails.set(PLAN_MODE, new Error("refused"));
@@ -1117,8 +969,8 @@ test(
   "a /stop after a start's plan is set finds the start over as soon as it did",
   LIMIT,
   async (t) => {
-    assert.deepEqual(await stoppedAfterPlanCall(t, false, 5), ["first", "/stop", texts.NOT_SENT]);
-    assert.deepEqual(await stoppedAfterPlanCall(t, false, 6), [
+    assert.deepEqual(await stoppedAfterPlanCall(t, false, 7), ["first", "/stop", texts.NOT_SENT]);
+    assert.deepEqual(await stoppedAfterPlanCall(t, false, 8), [
       "first",
       "/stop",
       fill(texts.NOT_SENT_ONE, { because: texts.BECAUSE_OWNER_STOPPED }),
@@ -1130,8 +982,8 @@ test(
   "a /stop after a start's plan is refused finds the start undone as soon as it did",
   LIMIT,
   async (t) => {
-    assert.deepEqual(await stoppedAfterPlanCall(t, true, 16), ["first", "/stop", texts.NOT_SENT]);
-    assert.deepEqual(await stoppedAfterPlanCall(t, true, 17), [
+    assert.deepEqual(await stoppedAfterPlanCall(t, true, 19), ["first", "/stop", texts.NOT_SENT]);
+    assert.deepEqual(await stoppedAfterPlanCall(t, true, 20), [
       "first",
       "/stop",
       fill(say_(texts.ERROR_REPLY), { error: "Error" }),
@@ -1165,64 +1017,6 @@ test(
     assert.equal(waiting.at(-1), false);
   },
 );
-
-// --- A word's reply reads the session in the stretch after the word's own. A report the session
-// reads late must still find the reply written: one wait added anywhere in between changes what
-// the owner is told.
-
-/** The lines on the two switches that the thread shows, in order. */
-const switchLines = ({ world, ref }: World) =>
-  world.shown(ref).filter((text) => /^(Plan |Bypass |Plain kept )/.test(text));
-
-/**
- * The owner sends `text` while the agent holds its mode call. The answer comes, and `behind`
- * microtasks after it a report, read late, that the agent is still in its default mode: as close
- * behind as the reply can still be written first.
- */
-async function answeredBeforeAReport({ agent, world, ref }: World, text: string, behind: number) {
-  const gate = new AsyncEvent();
-  agent.gates.setPermissionMode = gate;
-  const asked = () => agent.recorded[0]?.modes.length ?? 0;
-  const before = asked();
-  const said = world.says(text, ref.thread);
-  await until("the mode is asked", () => asked() > before);
-  gate.set();
-  for (let tick = 0; tick < behind; tick += 1) await Promise.resolve();
-  agent.movesItself(DEFAULT_MODE);
-  await said;
-  await world.settle();
-}
-
-test("/plan says plan is on where a report read late comes with the answer", LIMIT, async (t) => {
-  const made = await thread(t, { reports: false });
-  await card(made);
-  await answeredBeforeAReport(made, "/plan on", 1);
-  assert.deepEqual(switchLines(made), [say_(texts.PLAN_ON_THREAD)]);
-});
-
-test(
-  "/bypass-permissions says bypass is on where a report read late comes with the answer",
-  LIMIT,
-  async (t) => {
-    const made = await thread(t, { reports: false });
-    await answeredBeforeAReport(made, "/bypass-permissions on", 2);
-    assert.deepEqual(switchLines(made), [texts.BYPASS_ON_THREAD]);
-  },
-);
-
-test("/plan off has the last word over modes the agent said before it asked", LIMIT, async (t) => {
-  const made = await thread(t, { reports: false });
-  await word(made, "/plan on");
-  const { agent, world, ref } = made;
-  // Two reports wait to be read as the word arrives: both are taken before the agent is asked.
-  const off = world.chat.as(OWNER).says(world.channel, "/plan off", { thread: ref.thread });
-  agent.movesItself(BYPASS_MODE);
-  agent.movesItself(BYPASS_MODE);
-  await off;
-  await world.settle();
-  assert.equal(world.shown(ref).at(-1), texts.PLAN_OFF_THREAD);
-  assert.equal(world.sessions.get(ref.channel, ref.thread)?.mode, DEFAULT_MODE);
-});
 
 // --- The words.
 

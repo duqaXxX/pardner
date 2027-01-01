@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -49,8 +48,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -68,8 +66,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -82,10 +79,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -95,12 +89,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -116,9 +104,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -133,9 +118,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
                 "answers" : {
 
                 },
@@ -170,12 +152,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -188,35 +164,36 @@
                     "text" : "go"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "prompt",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
                   "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
+                  "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
@@ -225,6 +202,9 @@
             "timeline" : [
               10
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -254,8 +234,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -273,8 +252,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -287,10 +265,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -300,12 +275,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -325,9 +294,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -343,9 +309,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
                 "answers" : {
 
                 },
@@ -381,12 +344,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -399,35 +356,41 @@
                     "text" : "go"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "prompt",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
                   "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
+                  "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
                   "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : 1700000011000
                 },
                 "state" : "running",
+                "turns" : {
+                  "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
+                    "prompt" : {
+                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
+                      "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                    }
+                  }
+                },
                 "unsettledNote" : {
                   "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "Started"
                 }
@@ -436,6 +399,9 @@
             "timeline" : [
               10
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -465,8 +431,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -484,8 +449,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -498,10 +462,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -511,12 +472,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -540,9 +495,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -559,9 +511,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
                 "answers" : {
 
                 },
@@ -584,30 +533,32 @@
                     "item" : "message",
                     "message" : {
                       "body" : {
+                        "at" : 0,
                         "is" : "request",
-                        "json" : "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"title\":\"Allow?\",\"request\":{\"type\":\"permission\"}}",
+                        "json" : "{\"at\":0,\"title\":\"Allow?\",\"request\":{\"type\":\"permission\",\"toolName\":\"Bash\",\"input\":{}}}",
                         "title" : "Allow?",
                         "type" : "permission"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                      "control" : false,
+                      "closes" : false,
                       "files" : [
 
                       ],
                       "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "kind" : 9,
                       "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
                       "noSession" : false,
-                      "open" : false,
                       "opened" : true,
                       "position" : 12,
                       "re" : {
-                        "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                        "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                        "device" : "0303030303030303030303030303030303030303030303030303030303030303",
+                        "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
                       },
+                      "row" : "request",
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                      "time" : 1700000012000
+                      "time" : 1700000012000,
+                      "topic" : 0,
+                      "type" : 2
                     }
                   }
                 ],
@@ -628,12 +579,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -648,36 +593,42 @@
                     "text" : "go"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "prompt",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
                   "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
+                  "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "settlement" : "session",
                 "showsSummary" : {
-                  "1" : true,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : true
                 },
                 "started" : {
                   "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : 1700000011000
                 },
                 "state" : "waiting",
+                "turns" : {
+                  "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
+                    "prompt" : {
+                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
+                      "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                    }
+                  }
+                },
                 "unsettledNote" : {
 
                 }
@@ -686,6 +637,9 @@
             "timeline" : [
               10
             ],
+            "turns" : {
+
+            },
             "waiting" : 1
           }
         },
@@ -715,8 +669,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -734,8 +687,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -748,10 +700,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -761,12 +710,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -794,9 +737,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -814,9 +754,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
                 "answers" : {
 
                 },
@@ -839,30 +776,32 @@
                     "item" : "message",
                     "message" : {
                       "body" : {
+                        "at" : 0,
                         "is" : "request",
-                        "json" : "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"title\":\"Allow?\",\"request\":{\"type\":\"permission\"}}",
+                        "json" : "{\"at\":0,\"title\":\"Allow?\",\"request\":{\"type\":\"permission\",\"toolName\":\"Bash\",\"input\":{}}}",
                         "title" : "Allow?",
                         "type" : "permission"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                      "control" : false,
+                      "closes" : false,
                       "files" : [
 
                       ],
                       "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "kind" : 9,
                       "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
                       "noSession" : false,
-                      "open" : false,
                       "opened" : true,
                       "position" : 12,
                       "re" : {
-                        "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                        "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                        "device" : "0303030303030303030303030303030303030303030303030303030303030303",
+                        "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
                       },
+                      "row" : "request",
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                      "time" : 1700000012000
+                      "time" : 1700000012000,
+                      "topic" : 0,
+                      "type" : 2
                     }
                   }
                 ],
@@ -883,12 +822,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -903,36 +836,42 @@
                     "text" : "go"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "prompt",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
                   "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
+                  "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "settlement" : "session",
                 "showsSummary" : {
-                  "1" : true,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : true
                 },
                 "started" : {
                   "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : 1700000011000
                 },
                 "state" : "waiting",
+                "turns" : {
+                  "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
+                    "prompt" : {
+                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
+                      "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                    }
+                  }
+                },
                 "unsettledNote" : {
 
                 }
@@ -941,6 +880,9 @@
             "timeline" : [
               10
             ],
+            "turns" : {
+
+            },
             "waiting" : 1
           }
         },
@@ -970,8 +912,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -989,8 +930,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1003,10 +943,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1016,12 +953,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1053,9 +984,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1074,11 +1002,8 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
                 "answers" : {
-                  "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}"
+
                 },
                 "awaitsBot" : {
                   "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : false
@@ -1099,30 +1024,32 @@
                     "item" : "message",
                     "message" : {
                       "body" : {
+                        "at" : 0,
                         "is" : "request",
-                        "json" : "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"title\":\"Allow?\",\"request\":{\"type\":\"permission\"}}",
+                        "json" : "{\"at\":0,\"title\":\"Allow?\",\"request\":{\"type\":\"permission\",\"toolName\":\"Bash\",\"input\":{}}}",
                         "title" : "Allow?",
                         "type" : "permission"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                      "control" : false,
+                      "closes" : false,
                       "files" : [
 
                       ],
                       "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "kind" : 9,
                       "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
                       "noSession" : false,
-                      "open" : false,
                       "opened" : true,
                       "position" : 12,
                       "re" : {
-                        "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                        "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                        "device" : "0303030303030303030303030303030303030303030303030303030303030303",
+                        "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
                       },
+                      "row" : "request",
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                      "time" : 1700000012000
+                      "time" : 1700000012000,
+                      "topic" : 0,
+                      "type" : 2
                     }
                   }
                 ],
@@ -1143,25 +1070,12 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
-                  "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                    "json" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}",
-                    "reply" : {
-                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                      "name" : "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
-                    },
-                    "taken" : false
-                  }
+
                 },
                 "requests" : {
                   "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                    "is" : "replied"
+                    "is" : "open"
                   }
                 },
                 "root" : {
@@ -1170,36 +1084,42 @@
                     "text" : "go"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "prompt",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
                   "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
+                  "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "settlement" : "session",
                 "showsSummary" : {
-                  "1" : true,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : true
                 },
                 "started" : {
                   "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : 1700000011000
                 },
-                "state" : "running",
+                "state" : "waiting",
+                "turns" : {
+                  "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
+                    "prompt" : {
+                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
+                      "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                    }
+                  }
+                },
                 "unsettledNote" : {
 
                 }
@@ -1208,7 +1128,10 @@
             "timeline" : [
               10
             ],
-            "waiting" : 0
+            "turns" : {
+
+            },
+            "waiting" : 1
           }
         },
         "erased" : [
@@ -1237,8 +1160,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1256,8 +1178,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1270,10 +1191,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1283,12 +1201,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1324,9 +1236,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1353,9 +1262,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
                 "answers" : {
                   "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}"
                 },
@@ -1378,30 +1284,32 @@
                     "item" : "message",
                     "message" : {
                       "body" : {
+                        "at" : 0,
                         "is" : "request",
-                        "json" : "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"title\":\"Allow?\",\"request\":{\"type\":\"permission\"}}",
+                        "json" : "{\"at\":0,\"title\":\"Allow?\",\"request\":{\"type\":\"permission\",\"toolName\":\"Bash\",\"input\":{}}}",
                         "title" : "Allow?",
                         "type" : "permission"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                      "control" : false,
+                      "closes" : false,
                       "files" : [
 
                       ],
                       "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "kind" : 9,
                       "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
                       "noSession" : false,
-                      "open" : false,
                       "opened" : true,
                       "position" : 12,
                       "re" : {
-                        "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                        "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                        "device" : "0303030303030303030303030303030303030303030303030303030303030303",
+                        "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
                       },
+                      "row" : "request",
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                      "time" : 1700000012000
+                      "time" : 1700000012000,
+                      "topic" : 0,
+                      "type" : 2
                     }
                   }
                 ],
@@ -1422,18 +1330,12 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
                   "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
                     "json" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}",
                     "reply" : {
                       "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                      "name" : "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
+                      "name" : "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
                     },
                     "taken" : false
                   }
@@ -1449,36 +1351,42 @@
                     "text" : "go"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "prompt",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
                   "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
+                  "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "settlement" : "session",
                 "showsSummary" : {
-                  "1" : true,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : true
                 },
                 "started" : {
                   "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : 1700000011000
                 },
                 "state" : "running",
+                "turns" : {
+                  "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
+                    "prompt" : {
+                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
+                      "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                    }
+                  }
+                },
                 "unsettledNote" : {
 
                 }
@@ -1487,6 +1395,9 @@
             "timeline" : [
               10
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1516,8 +1427,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1535,8 +1445,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1549,10 +1458,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1562,12 +1468,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1607,9 +1507,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1632,14 +1529,11 @@
               "02020202020202020202020202020202020202020202020202020202020202020f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
               "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
               "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "030303030303030303030303030303030303030303030303030303030303030310101010101010101010101010101010" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "07070707070707070707070707070707070707070707070707070707070707070d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+              "07070707070707070707070707070707070707070707070707070707070707070d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+              "030303030303030303030303030303030303030303030303030303030303030310101010101010101010101010101010" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
                 "answers" : {
                   "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}"
                 },
@@ -1662,30 +1556,32 @@
                     "item" : "message",
                     "message" : {
                       "body" : {
+                        "at" : 0,
                         "is" : "request",
-                        "json" : "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"title\":\"Allow?\",\"request\":{\"type\":\"permission\"}}",
+                        "json" : "{\"at\":0,\"title\":\"Allow?\",\"request\":{\"type\":\"permission\",\"toolName\":\"Bash\",\"input\":{}}}",
                         "title" : "Allow?",
                         "type" : "permission"
                       },
                       "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                      "control" : false,
+                      "closes" : false,
                       "files" : [
 
                       ],
                       "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "kind" : 9,
                       "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
                       "noSession" : false,
-                      "open" : false,
                       "opened" : true,
                       "position" : 12,
                       "re" : {
-                        "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                        "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                        "device" : "0303030303030303030303030303030303030303030303030303030303030303",
+                        "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
                       },
+                      "row" : "request",
                       "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
                       "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                      "time" : 1700000012000
+                      "time" : 1700000012000,
+                      "topic" : 0,
+                      "type" : 2
                     }
                   }
                 ],
@@ -1706,594 +1602,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
-                "replied" : {
-                  "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                    "json" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}",
-                    "reply" : {
-                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                      "name" : "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
-                    },
-                    "taken" : false
-                  }
-                },
-                "requests" : {
-                  "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                    "is" : "replied"
-                  }
-                },
-                "root" : {
-                  "body" : {
-                    "is" : "prompt",
-                    "text" : "go"
-                  },
-                  "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
-                  "files" : [
-
-                  ],
-                  "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
-                  "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "noSession" : false,
-                  "open" : false,
-                  "opened" : true,
-                  "position" : 10,
-                  "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
-                },
-                "segments" : {
-
-                },
-                "sentWords" : {
-
-                },
-                "settlement" : "session",
-                "showsSummary" : {
-                  "1" : true,
-                  "2" : true
-                },
-                "started" : {
-                  "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : 1700000011000
-                },
-                "state" : "running",
-                "unsettledNote" : {
-
-                }
-              }
-            },
-            "timeline" : [
-              10
-            ],
-            "waiting" : 0
-          }
-        },
-        "erased" : [
-
-        ],
-        "names" : {
-          "channels" : {
-
-          },
-          "devices" : {
-
-          },
-          "personIcons" : {
-
-          },
-          "persons" : {
-
-          }
-        },
-        "ownApps" : [
-          "0202020202020202020202020202020202020202020202020202020202020202"
-        ],
-        "profiles" : {
-
-        },
-        "profileShown" : {
-          "base" : false,
-          "behind" : false,
-          "current" : false,
-          "notApplied" : false
-        },
-        "usages" : {
-
-        },
-        "windows" : [
-
-        ]
-      },
-      "step" : 7
-    },
-    {
-      "model" : {
-        "apiBots" : [
-
-        ],
-        "arrangement" : {
-          "behind" : false,
-          "current" : false,
-          "notApplied" : false
-        },
-        "botAvatars" : {
-
-        },
-        "botNames" : {
-
-        },
-        "channelNames" : {
-
-        },
-        "channels" : {
-          "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
-
-            },
-            "bound" : {
-
-            },
-            "controls" : {
-
-            },
-            "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
-
-            },
-            "github" : {
-
-            },
-            "holdsOnlyPanelMessages" : false,
-            "messages" : [
-              {
-                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                "position" : 10
-              },
-              {
-                "key" : "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
-                "position" : 11
-              },
-              {
-                "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                "position" : 12
-              },
-              {
-                "key" : "07070707070707070707070707070707070707070707070707070707070707070d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
-                "position" : 13
-              },
-              {
-                "key" : "02020202020202020202020202020202020202020202020202020202020202020e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
-                "position" : 14
-              },
-              {
-                "key" : "02020202020202020202020202020202020202020202020202020202020202020f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-                "position" : 15
-              },
-              {
-                "key" : "030303030303030303030303030303030303030303030303030303030303030310101010101010101010101010101010",
-                "position" : 16
-              },
-              {
-                "key" : "030303030303030303030303030303030303030303030303030303030303030311111111111111111111111111111111",
-                "position" : 17
-              }
-            ],
-            "opens" : {
-
-            },
-            "panelPrompts" : [
-
-            ],
-            "panels" : {
-
-            },
-            "replies" : {
-              "02020202020202020202020202020202020202020202020202020202020202020f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f" : {
-                "json" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}",
-                "request" : {
-                  "device" : "0303030303030303030303030303030303030303030303030303030303030303",
-                  "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
-                },
-                "to" : "0303030303030303030303030303030303030303030303030303030303030303"
-              }
-            },
-            "sessions" : [
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-            ],
-            "threadOf" : {
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "02020202020202020202020202020202020202020202020202020202020202020e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "02020202020202020202020202020202020202020202020202020202020202020f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "030303030303030303030303030303030303030303030303030303030303030310101010101010101010101010101010" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "030303030303030303030303030303030303030303030303030303030303030311111111111111111111111111111111" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "07070707070707070707070707070707070707070707070707070707070707070d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-            },
-            "threads" : {
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
-                "answers" : {
-                  "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}"
-                },
-                "awaitsBot" : {
-                  "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : false
-                },
-                "bot" : "0303030303030303030303030303030303030303030303030303030303030303",
-                "entries" : [
-                  {
-                    "item" : 12
-                  }
-                ],
-                "images" : {
-
-                },
-                "isSession" : true,
-                "isWord" : false,
-                "items" : [
-                  {
-                    "item" : "message",
-                    "message" : {
-                      "body" : {
-                        "is" : "request",
-                        "json" : "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"title\":\"Allow?\",\"request\":{\"type\":\"permission\"}}",
-                        "title" : "Allow?",
-                        "type" : "permission"
-                      },
-                      "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                      "control" : false,
-                      "files" : [
-
-                      ],
-                      "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "kind" : 9,
-                      "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "noSession" : false,
-                      "open" : false,
-                      "opened" : true,
-                      "position" : 12,
-                      "re" : {
-                        "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                        "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                      },
-                      "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
-                      "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                      "time" : 1700000012000
-                    }
-                  }
-                ],
-                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                "lastReply" : 1700000017000,
-                "lineIndex" : {
-
-                },
-                "openLines" : [
-
-                ],
-                "owners" : [
-                  "0202020202020202020202020202020202020202020202020202020202020202"
-                ],
-                "prompts" : {
-                  "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "running"
-                },
-                "queued" : [
-
-                ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
-                "replied" : {
-                  "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                    "json" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}",
-                    "reply" : {
-                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                      "name" : "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
-                    },
-                    "taken" : false
-                  }
-                },
-                "requests" : {
-                  "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                    "is" : "replied"
-                  }
-                },
-                "root" : {
-                  "body" : {
-                    "is" : "prompt",
-                    "text" : "go"
-                  },
-                  "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
-                  "files" : [
-
-                  ],
-                  "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
-                  "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "noSession" : false,
-                  "open" : false,
-                  "opened" : true,
-                  "position" : 10,
-                  "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
-                },
-                "segments" : {
-
-                },
-                "sentWords" : {
-
-                },
-                "settlement" : "session",
-                "showsSummary" : {
-                  "1" : true,
-                  "2" : true
-                },
-                "started" : {
-                  "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : 1700000011000
-                },
-                "state" : "running",
-                "unsettledNote" : {
-
-                }
-              }
-            },
-            "timeline" : [
-              10
-            ],
-            "waiting" : 0
-          }
-        },
-        "erased" : [
-
-        ],
-        "names" : {
-          "channels" : {
-
-          },
-          "devices" : {
-
-          },
-          "personIcons" : {
-
-          },
-          "persons" : {
-
-          }
-        },
-        "ownApps" : [
-          "0202020202020202020202020202020202020202020202020202020202020202"
-        ],
-        "profiles" : {
-
-        },
-        "profileShown" : {
-          "base" : false,
-          "behind" : false,
-          "current" : false,
-          "notApplied" : false
-        },
-        "usages" : {
-
-        },
-        "windows" : [
-
-        ]
-      },
-      "step" : 8
-    },
-    {
-      "model" : {
-        "apiBots" : [
-
-        ],
-        "arrangement" : {
-          "behind" : false,
-          "current" : false,
-          "notApplied" : false
-        },
-        "botAvatars" : {
-
-        },
-        "botNames" : {
-
-        },
-        "channelNames" : {
-
-        },
-        "channels" : {
-          "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
-
-            },
-            "bound" : {
-
-            },
-            "controls" : {
-
-            },
-            "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
-
-            },
-            "github" : {
-
-            },
-            "holdsOnlyPanelMessages" : false,
-            "messages" : [
-              {
-                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                "position" : 10
-              },
-              {
-                "key" : "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
-                "position" : 11
-              },
-              {
-                "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                "position" : 12
-              },
-              {
-                "key" : "07070707070707070707070707070707070707070707070707070707070707070d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
-                "position" : 13
-              },
-              {
-                "key" : "02020202020202020202020202020202020202020202020202020202020202020e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
-                "position" : 14
-              },
-              {
-                "key" : "02020202020202020202020202020202020202020202020202020202020202020f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
-                "position" : 15
-              },
-              {
-                "key" : "030303030303030303030303030303030303030303030303030303030303030310101010101010101010101010101010",
-                "position" : 16
-              },
-              {
-                "key" : "030303030303030303030303030303030303030303030303030303030303030311111111111111111111111111111111",
-                "position" : 17
-              },
-              {
-                "key" : "030303030303030303030303030303030303030303030303030303030303030312121212121212121212121212121212",
-                "position" : 18
-              }
-            ],
-            "opens" : {
-
-            },
-            "panelPrompts" : [
-
-            ],
-            "panels" : {
-
-            },
-            "replies" : {
-              "02020202020202020202020202020202020202020202020202020202020202020f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f" : {
-                "json" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}",
-                "request" : {
-                  "device" : "0303030303030303030303030303030303030303030303030303030303030303",
-                  "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
-                },
-                "to" : "0303030303030303030303030303030303030303030303030303030303030303"
-              }
-            },
-            "sessions" : [
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-            ],
-            "threadOf" : {
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "02020202020202020202020202020202020202020202020202020202020202020e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "02020202020202020202020202020202020202020202020202020202020202020f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "030303030303030303030303030303030303030303030303030303030303030310101010101010101010101010101010" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "030303030303030303030303030303030303030303030303030303030303030311111111111111111111111111111111" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-              "07070707070707070707070707070707070707070707070707070707070707070d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-            },
-            "threads" : {
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-                  "3e2135824e802e0d9f5f70ba8cc91aee" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                },
-                "answers" : {
-                  "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}"
-                },
-                "awaitsBot" : {
-                  "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : false
-                },
-                "bot" : "0303030303030303030303030303030303030303030303030303030303030303",
-                "entries" : [
-                  {
-                    "item" : 12
-                  }
-                ],
-                "images" : {
-
-                },
-                "isSession" : true,
-                "isWord" : false,
-                "items" : [
-                  {
-                    "item" : "message",
-                    "message" : {
-                      "body" : {
-                        "is" : "request",
-                        "json" : "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"title\":\"Allow?\",\"request\":{\"type\":\"permission\"}}",
-                        "title" : "Allow?",
-                        "type" : "permission"
-                      },
-                      "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                      "control" : false,
-                      "files" : [
-
-                      ],
-                      "key" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "kind" : 9,
-                      "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                      "noSession" : false,
-                      "open" : false,
-                      "opened" : true,
-                      "position" : 12,
-                      "re" : {
-                        "device" : "0202020202020202020202020202020202020202020202020202020202020202",
-                        "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-                      },
-                      "sender" : "0303030303030303030303030303030303030303030303030303030303030303",
-                      "thread" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                      "time" : 1700000012000
-                    }
-                  }
-                ],
-                "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                "lastReply" : 1700000018000,
-                "lineIndex" : {
-
-                },
-                "openLines" : [
-
-                ],
-                "owners" : [
-                  "0202020202020202020202020202020202020202020202020202020202020202"
-                ],
-                "prompts" : {
-                  "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "running"
-                },
-                "queued" : [
-
-                ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
                   "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
                     "json" : "{\"answer\":{\"type\":\"permission\",\"allow\":true}}",
@@ -2315,36 +1623,42 @@
                     "text" : "go"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 2,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "prompt",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
                   "time" : 1700000010000,
-                  "to" : "0303030303030303030303030303030303030303030303030303030303030303"
+                  "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "settlement" : "session",
                 "showsSummary" : {
-                  "1" : true,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : true
                 },
                 "started" : {
                   "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : 1700000011000
                 },
                 "state" : "running",
+                "turns" : {
+                  "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
+                    "prompt" : {
+                      "device" : "0202020202020202020202020202020202020202020202020202020202020202",
+                      "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+                    }
+                  }
+                },
                 "unsettledNote" : {
 
                 }
@@ -2353,6 +1667,9 @@
             "timeline" : [
               10
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -2382,8 +1699,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -2392,7 +1708,7 @@
 
         ]
       },
-      "step" : 9
+      "step" : 7
     }
   ]
 }

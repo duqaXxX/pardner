@@ -33,19 +33,16 @@ const DETAILS_OPEN = `document.querySelector('${PANEL_OF_DETAILS}')?.matches(':p
 /** The session details as their terms and values, one after another. */
 const details = () => all<string>(page, `${PANEL_OF_DETAILS} :is(dt, dd)`, "el.textContent");
 
-const turnEnd = (talk: Talk, session: string, spent?: number, settings?: object) =>
+/** The end of a turn as the bot writes it, with its `settings` in their slot. */
+const turnEnd = (talk: Talk, session: string, spent?: number, settings?: object) => {
   talk.put(
-    1,
+    "work-done",
     BOT,
-    {
-      say: "turn-end",
-      markdown: "4s",
-      session,
-      ...(settings && { settings }),
-      ...(spent !== undefined && { usage: { at: 1, session: null, week: null, cost: spent } }),
-    },
+    { duration: "4s", session, ...(spent !== undefined && { usage: { at: 1, cost: spent } }) },
     { inThread: true },
   );
+  if (settings) talk.put("settings", BOT, { settings }, { inThread: true });
+};
 
 const asked = () =>
   page.eval<{ deletions: { subject: string; working: boolean }[]; closed: number }>(
@@ -59,13 +56,13 @@ test("the title is the session's newest, on one line as it is marked, and none i
   await show(page, talk);
   assert.equal(await count(page, ".pd-thread-title"), 0, "no title of the session's own");
   let from = talk.views.length;
-  talk.say("title", "Fix the turn-end message");
+  talk.title("Fix the turn-end message");
   await more(page, talk, from, has(".pd-thread-title"));
   assert.deepEqual(await texts(page, ".pd-thread-title"), ["Fix the turn-end message"]);
   assert.equal(await page.style(".pd-thread-title", "font-size"), "13px");
   assert.equal(await page.style(".pd-thread-title", "font-weight"), "600");
   from = talk.views.length;
-  talk.say("title", `Rename \u202E ${"a very long title ".repeat(40)}\nand a second line`);
+  talk.title(`Rename \u202E ${"a very long title ".repeat(40)}\nand a second line`);
   await more(
     page,
     talk,
@@ -162,7 +159,7 @@ test("each icon of the head has its name in a tooltip and shows the pointing han
 test("a title that does not fit is cut and is whole in its tooltip", async () => {
   const talk = new Talk();
   const long = `Retry ${"a failed payment ".repeat(20)}end`;
-  talk.say("title", long);
+  talk.title(long);
   await show(page, talk, { panel: 360 });
   assert.equal(await page.eval("document.querySelector('.pd-thread-title').title"), long);
   assert.ok(
@@ -316,15 +313,10 @@ test("the mode mark is the one of the thread's newest settings, whatever the ses
   // The values stand out as the model does, the mark too.
   for (const value of [".pd-session-mark", ".pd-session-model"])
     assert.equal(await page.style(value, "font-weight"), "600", value);
-  // The line on a plan mode that ended carries settings and no session line: the last turn's line stays.
+  // A plan mode that ends writes the settings slot and no session line: the last turn's line stays.
   const tells = async (mode: string, done: string) => {
     const from = talk.views.length;
-    talk.put(
-      1,
-      BOT,
-      { say: "tell", markdown: "Plan mode is off in this session.", settings: settings(mode) },
-      { inThread: true },
-    );
+    talk.put("settings", BOT, { settings: settings(mode) }, { inThread: true });
     await more(page, talk, from, done);
   };
   const first = "document.querySelector('.pd-session > :first-child')?.textContent";
@@ -351,7 +343,7 @@ test("the head names the mode in force of a Default thread and both marks of a p
   assert.deepEqual(await facts(), ["auto mode on", "Opus 5.5"]);
   const tells = async (said: object, done: string) => {
     const from = talk.views.length;
-    talk.put(1, BOT, { say: "tell", markdown: "ok", settings: said }, { inThread: true });
+    talk.put("settings", BOT, { settings: said }, { inThread: true });
     await more(page, talk, from, done);
   };
   const first = "document.querySelector('.pd-session > :first-child')?.textContent";
@@ -368,16 +360,7 @@ test("the head names the mode in force of a Default thread and both marks of a p
 test("a work's end newer than the thread's settings draws its own line's mode mark (#514)", async () => {
   const settings = { model: "opus", effort: "low", mode: "normal", bypass: false };
   const tells = (talk: Talk, mode: string) =>
-    talk.put(
-      1,
-      BOT,
-      {
-        say: "tell",
-        markdown: "Plan mode is off in this session.",
-        settings: { ...settings, mode },
-      },
-      { inThread: true },
-    );
+    talk.put("settings", BOT, { settings: { ...settings, mode } }, { inThread: true });
   const talk = new Talk();
   turnEnd(talk, "⏸ plan mode on · Opus 5.5 · effort low", undefined, { ...settings, mode: "plan" });
   tells(talk, "normal");
@@ -388,6 +371,7 @@ test("a work's end newer than the thread's settings draws its own line's mode ma
   // A session that cannot name its model writes its line and no settings.
   let from = talk.views.length;
   turnEnd(talk, "⚡ bypass permissions on · effort high");
+  field(talk, "work", { session: "⚡ bypass permissions on · effort high" });
   await more(page, talk, from, `${first} === '⚡ bypass permissions on'`);
   assert.deepEqual(await facts(), ["⚡ bypass permissions on"]);
   assert.deepEqual(await details(), ["Effort", "high"]);
@@ -403,13 +387,9 @@ test("a work's end newer than the thread's settings draws its own line's mode ma
 test("a thread in plan mode with no session line yet draws the mark, and the model and effort of its settings", async () => {
   const talk = new Talk();
   talk.put(
-    1,
+    "settings",
     BOT,
-    {
-      say: "tell",
-      markdown: "Plan mode is on.",
-      settings: { model: "opus", effort: "low", mode: "plan", bypass: false },
-    },
+    { settings: { model: "opus", effort: "low", mode: "plan", bypass: false } },
     { inThread: true },
   );
   await show(page, talk, { panel: 700 });
@@ -461,7 +441,7 @@ test("an account with no plan has the session's cost after its line, once the pr
 
 test("a title and a session line of markup are text", async () => {
   const talk = new Talk();
-  talk.say("title", HOSTILE);
+  talk.title(HOSTILE);
   turnEnd(talk, `${HOSTILE} · ${HOSTILE} (+1,-2) · ${HOSTILE} tokens`);
   await show(page, talk);
   assert.equal(await count(page, ".pd-thread-head :is(img, script, iframe, a)"), 0);
@@ -488,21 +468,14 @@ test("a change in another thread renders nothing in the head or the activity row
 
 /** A field message of the bot's in the thread, tagged with its slot as the link tags it. */
 const field = (talk: Talk, slot: "title" | "settings" | "work", content: object) =>
-  talk.put(11, BOT, content, {
+  talk.put(slot, BOT, content, {
     inThread: true,
-    re: [BOT, 0xf0],
     field: { slot, senderKind: "bot" },
   });
 
-test("the head draws the thread's slots over the bot's messages, and the mode mark of the newer of its work and settings slots", async () => {
+test("the head draws the thread's slots over a later turn's end, and the mode mark of the newer of its work and settings slots", async () => {
   const talk = new Talk();
-  talk.say("title", "From the text");
-  turnEnd(talk, "⏸ plan mode on · Haiku 5.5 · effort low", 0.5, {
-    model: "haiku",
-    effort: "low",
-    mode: "plan",
-    bypass: false,
-  });
+  turnEnd(talk, "⏸ plan mode on · Haiku 5.5 · effort low", 0.5);
   field(talk, "title", { title: "From the field" });
   field(talk, "work", {
     session: "Opus 5.5 · effort high · ctx 34%",
@@ -511,14 +484,8 @@ test("the head draws the thread's slots over the bot's messages, and the mode ma
   field(talk, "settings", {
     settings: { model: "opus", effort: "high", mode: "bypass", bypass: true },
   });
-  // The bot's own messages after the slots, as an app that does not know them reads them: the slots stand.
-  talk.say("title", "A newer text");
-  turnEnd(talk, "Sonnet · effort max", 9, {
-    model: "sonnet",
-    effort: "max",
-    mode: "normal",
-    bypass: false,
-  });
+  // A turn's end after the slots carries a session line and a cost of its own: the slots stand.
+  turnEnd(talk, "Sonnet · effort max", 9);
   await show(page, talk, { panel: 700 });
   await tell(page, profile("mini"));
   await page.until("document.querySelector('.pd-session').title.includes('API')");

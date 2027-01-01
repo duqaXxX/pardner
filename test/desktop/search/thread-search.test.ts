@@ -42,7 +42,7 @@ const result = (position: number): SearchResult => ({
   name: nameOf(position),
   channel: A,
   thread: `${ROOT.device}${ROOT.name}`,
-  kind: 2,
+  row: "text",
   time: 1_700_000_000_000,
   snippet: "needle",
 });

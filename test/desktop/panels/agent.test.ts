@@ -25,6 +25,8 @@ import {
 } from "../../../app/pages/shared/reading/store.ts";
 import { opensAgent } from "../../../app/pages/shared/rows/line.ts";
 import { buildRows } from "../../../app/pages/shared/rows/thread-rows.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { fakeLink } from "../reading/fake-link.ts";
 import { filled, hexOf } from "../reading/fixtures.ts";
 import {
@@ -189,12 +191,10 @@ test("the view asks for its run, then again with what it holds after every answe
   const { r, model } = opened(t);
   await r.requests(1);
   const ask = {
-    is: "prompt",
+    is: "control",
     channel: PANELS,
     bot: BOT,
-    text: "/agent",
     files: [],
-    open: true,
     panel: "agent",
     about: CONTENT.about,
     run: "session/agent",
@@ -257,7 +257,7 @@ test("after an answer that said ended, what goes wrong with a later ask is not s
       "not read",
       async (r) => {
         await r.echo(1);
-        r.reply(1, { kind: 7, content: {} });
+        r.reply(1, { row: "not-run" });
       },
     ],
     ["unreadable", (r) => answer(r, 1, { nothing: true })],
@@ -285,10 +285,13 @@ test("a later ask of a finished transcript that cannot be sent says nothing", as
   assert.equal(model.snapshot().entries.length, 2);
 });
 
+// What a restarted bot says of a request it left open (messages design 9, `unknown`).
+const CUT = { content: { markdown: "Not known whether it was done.", unknown: true } };
+
 test("a finished run that starts again is drawn running, and the bot's restart is asked again after its end", async (t) => {
   const { r, model } = await finished(t);
   await r.echo(1);
-  r.reply(1, { kind: 6, content: {} });
+  r.reply(1, CUT);
   await r.requests(3);
   assert.equal(r.sent[2]?.have, "h1");
   await answer(r, 2, {
@@ -300,6 +303,19 @@ test("a finished run that starts again is drawn running, and the bot's restart i
   await until(() => model.snapshot().facts?.ended === false, "the run is read as running");
   assert.equal(model.snapshot().entries.length, 3);
   assert.equal(model.snapshot().following, true);
+});
+
+test("a request the bot's restart cut is asked again, with what the view holds", async (t) => {
+  const { r, model } = opened(t);
+  await r.requests(1);
+  await answer(r, 0, ANSWER);
+  await r.requests(2);
+  await r.echo(1);
+  r.reply(1, CUT);
+  await r.requests(3);
+  assert.equal(r.sent[2]?.have, "h1");
+  assert.equal(r.sent[2]?.run, "session/agent");
+  assert.equal(model.snapshot().sentence, undefined);
 });
 
 // The bot keeps outcomes in memory: after its restart an ended run has none.
@@ -319,19 +335,6 @@ test("an ended answer with no status keeps the one an earlier ended answer gave,
   // The run's own word is no outcome of the end that follows it.
   assert.equal(await then({ ended: false, status: "running" }, "h6"), "running");
   assert.equal(await then({ ended: true }, "h7"), undefined);
-});
-
-test("a request the bot's restart cut is asked again, with what the view holds", async (t) => {
-  const { r, model } = opened(t);
-  await r.requests(1);
-  await answer(r, 0, ANSWER);
-  await r.requests(2);
-  await r.echo(1);
-  r.reply(1, { kind: 6, content: {} });
-  await r.requests(3);
-  assert.equal(r.sent[2]?.have, "h1");
-  assert.equal(r.sent[2]?.run, "session/agent");
-  assert.equal(model.snapshot().sentence, undefined);
 });
 
 test("a refusal is said and ends the follow, what was read staying", async (t) => {
@@ -378,6 +381,22 @@ test("a bot that sends no transcripts and a line with no run each say so and ask
   }
 });
 
+test("a request the bot's restart cut off screen is asked again once back", async (t) => {
+  const { r, model } = opened(t);
+  await r.requests(1);
+  await answer(r, 0, ANSWER);
+  await r.requests(2);
+  model.live(false);
+  await r.echo(1);
+  r.reply(1, CUT);
+  await turns();
+  assert.equal(r.sent.length, 2);
+  assert.equal(model.snapshot().sentence, undefined);
+  model.live(true);
+  await r.requests(3);
+  assert.equal(r.sent[2]?.have, "h1");
+});
+
 // A view under another tab or a card: what comes is read, and nothing more is asked of the bot.
 test("off screen the view takes its answers and asks nothing; back on screen it asks once", async (t) => {
   const { r, model } = opened(t);
@@ -397,22 +416,6 @@ test("off screen the view takes its answers and asks nothing; back on screen it 
   model.live(true);
   await turns();
   assert.equal(r.sent.length, 2, "nothing was owed");
-});
-
-test("a request the bot's restart cut off screen is asked again once back", async (t) => {
-  const { r, model } = opened(t);
-  await r.requests(1);
-  await answer(r, 0, ANSWER);
-  await r.requests(2);
-  model.live(false);
-  await r.echo(1);
-  r.reply(1, { kind: 6, content: {} });
-  await turns();
-  assert.equal(r.sent.length, 2);
-  assert.equal(model.snapshot().sentence, undefined);
-  model.live(true);
-  await r.requests(3);
-  assert.equal(r.sent[2]?.have, "h1");
 });
 
 test("a stopped model asks nothing more, whatever comes", async (t) => {
@@ -905,7 +908,7 @@ function swept(
 const NAMES = {
   old: hexOf(0x61, 16),
   answered: hexOf(0x62, 16),
-  cut: hexOf(0x63, 16),
+  unrun: hexOf(0x63, 16),
   current: hexOf(0x64, 16),
   other: hexOf(0x65, 16),
   phone: hexOf(0x66, 16),
@@ -915,35 +918,52 @@ const NAMES = {
 /** The Panels channel with what an earlier run of the app left, and what is not its to delete. */
 function leftovers(r: ExchangeRig) {
   const request = (sender: string, name: string, panel: string, time: number) =>
-    r.view(
-      sender,
-      name,
-      2,
-      PANELS,
-      JSON.stringify({ text: `/${panel}`, open: true, panel, about: { channel: SHOWN } }),
-      { to: fromHex(BOT), time },
-    );
-  const reply = (name: number, device: string, of: string, panel: string, kind = 5) =>
-    r.view(BOT, hexOf(name, 16), kind, PANELS, JSON.stringify({ markdown: "", panel }), {
+    r.view(sender, name, "control", PANELS, JSON.stringify({ panel, about: { channel: SHOWN } }), {
+      to: fromHex(BOT),
+      time,
+    });
+  const said = (
+    name: number,
+    row: "started" | "not-run" | "control-answer",
+    device: string,
+    of: string,
+  ) =>
+    r.view(BOT, hexOf(name, 16), row, PANELS, "{}", {
       re: { device: fromHex(device), name: fromHex(of) },
     });
+  /** The bot's start of the request `of`, named `name + 0x10`, and its answer, which names the start. */
+  const reply = (name: number, device: string, of: string) => [
+    said(name + 0x10, "started", device, of),
+    said(name, "control-answer", BOT, hexOf(name + 0x10, 16)),
+  ];
   r.deliver(
     request(MAC, NAMES.old, "agent", STARTED - 3000),
-    reply(0x71, MAC, NAMES.old, "agent"),
-    request(MAC, NAMES.cut, "agent", STARTED - 2000),
-    reply(0x72, MAC, NAMES.cut, "agent", 6),
+    ...reply(0x71, MAC, NAMES.old),
+    request(MAC, NAMES.unrun, "agent", STARTED - 2000),
+    said(0x72, "not-run", MAC, NAMES.unrun),
     request(MAC, NAMES.current, "agent", STARTED + 1),
-    reply(0x73, MAC, NAMES.current, "agent"),
+    ...reply(0x73, MAC, NAMES.current),
     request(MAC, NAMES.other, "github", STARTED - 1000),
-    reply(0x74, MAC, NAMES.other, "github"),
+    ...reply(0x74, MAC, NAMES.other),
     request(PHONE, NAMES.phone, "agent", STARTED - 1000),
-    reply(0x75, PHONE, NAMES.phone, "agent"),
+    ...reply(0x75, PHONE, NAMES.phone),
     // Answers that came after their view deleted the request.
-    reply(0x76, MAC, NAMES.gone, "agent"),
-    reply(0x77, PHONE, NAMES.gone, "agent"),
-    reply(0x78, MAC, NAMES.gone, "github"),
+    ...reply(0x76, MAC, NAMES.gone),
+    ...reply(0x77, PHONE, hexOf(0x68, 16)),
+    // One whose start went with the deletion.
+    said(0x78, "control-answer", BOT, hexOf(0x69, 16)),
   );
 }
+
+/** What `leftovers` delivers, and what of it an earlier run of this Mac's leaves. */
+const LEFT = 19;
+const SWEPT = [
+  NAMES.old,
+  ...[0x81, 0x71].map((n) => hexOf(n, 16)),
+  NAMES.unrun,
+  hexOf(0x72, 16),
+  ...[0x86, 0x76, 0x78].map((n) => hexOf(n, 16)),
+];
 
 const held = (r: ExchangeRig, count: number) =>
   until(
@@ -954,22 +974,12 @@ const held = (r: ExchangeRig, count: number) =>
 test("a start of the app deletes the agent exchanges this Mac left, once the Panels channel is read", async (t) => {
   const r = exchangeRig(t);
   leftovers(r);
-  await held(r, 13);
+  await held(r, LEFT);
   const s = swept(t, r);
   await until(() => s.done() === 1, "the sweep's end");
   assert.deepEqual(s.loaded, [PANELS]);
-  assert.deepEqual(
-    [...r.deleted()].sort(),
-    // An answer to a request no longer held goes whatever it names: a refusal names no panel.
-    [
-      NAMES.old,
-      hexOf(0x71, 16),
-      NAMES.cut,
-      hexOf(0x72, 16),
-      hexOf(0x76, 16),
-      hexOf(0x78, 16),
-    ].sort(),
-  );
+  // What a bot said to a request no longer held goes whatever it names: none names a panel.
+  assert.deepEqual([...r.deleted()].sort(), [...SWEPT].sort());
   // Once: what changes afterwards sweeps nothing more.
   s.link.turn("reconnecting");
   s.link.turn("connected");
@@ -985,9 +995,9 @@ test("a start of the app deletes the request of a word an earlier run left", asy
     r.view(
       MAC,
       name,
-      2,
+      "control",
       PANELS,
-      JSON.stringify({ text: "/status", open: true, panel: "word", about: { channel: SHOWN } }),
+      JSON.stringify({ panel: "word", text: "/status", about: { channel: SHOWN } }),
       { to: fromHex(BOT), time },
     );
   r.deliver(word(NAMES.old, STARTED - 3000), word(NAMES.current, STARTED + 1));
@@ -1001,14 +1011,10 @@ test("a start of the app deletes the request of a word an earlier run left", asy
 test("a start of the app deletes the card requests an earlier run left, and not one of this run", async (t) => {
   const r = exchangeRig(t);
   const card = (name: string, time: number) =>
-    r.view(
-      MAC,
-      name,
-      2,
-      PANELS,
-      JSON.stringify({ text: "/card", open: true, panel: "card", card: { name: "Rex" } }),
-      { to: fromHex(BOT), time },
-    );
+    r.view(MAC, name, "control", PANELS, JSON.stringify({ panel: "card", card: { name: "Rex" } }), {
+      to: fromHex(BOT),
+      time,
+    });
   r.deliver(card(NAMES.old, STARTED - 3000), card(NAMES.current, STARTED + 1));
   await held(r, 2);
   const s = swept(t, r);
@@ -1019,7 +1025,7 @@ test("a start of the app deletes the card requests an earlier run left, and not 
 test("a sweep waits for the link, is not done until the history is read, and tries again with the next connection", async (t) => {
   const r = exchangeRig(t);
   leftovers(r);
-  await held(r, 13);
+  await held(r, LEFT);
   const s = swept(t, r, { read: [false, true], light: "reconnecting" });
   await turns();
   assert.deepEqual(s.loaded, [], "nothing is read over a link that is not connected");
@@ -1031,13 +1037,13 @@ test("a sweep waits for the link, is not done until the history is read, and tri
   s.link.turn("reconnecting");
   s.link.turn("connected");
   await until(() => s.done() === 1, "the sweep's end");
-  assert.equal(r.deleted().size, 6);
+  assert.equal(r.deleted().size, SWEPT.length);
 });
 
 test("a deletion the link refuses leaves the sweep to do", async (t) => {
   const r = exchangeRig(t);
   leftovers(r);
-  await held(r, 13);
+  await held(r, LEFT);
   const s = swept(t, r, { refuses: 1 });
   await until(() => s.loaded.length === 1, "the first read");
   await turns();
@@ -1045,7 +1051,7 @@ test("a deletion the link refuses leaves the sweep to do", async (t) => {
   s.link.turn("reconnecting");
   s.link.turn("connected");
   await until(() => s.done() === 1, "the sweep's end");
-  assert.equal(r.deleted().size, 6);
+  assert.equal(r.deleted().size, SWEPT.length);
 });
 
 test("more than one deletion takes is deleted in two", async (t) => {
@@ -1054,10 +1060,10 @@ test("more than one deletion takes is deleted in two", async (t) => {
     r.view(
       BOT,
       i.toString(16).padStart(32, "0"),
-      5,
+      "control-answer",
       PANELS,
-      JSON.stringify({ markdown: "", panel: "agent" }),
-      { re: { device: fromHex(MAC), name: fromHex(NAMES.gone) } },
+      JSON.stringify({ markdown: "" }),
+      { re: { device: fromHex(BOT), name: fromHex(NAMES.gone) } },
     ),
   );
   r.deliver(...late);
@@ -1073,7 +1079,7 @@ test("more than one deletion takes is deleted in two", async (t) => {
 test("a swept run of the app reads nothing, and a person with no Panels channel has nothing to sweep", async (t) => {
   const r = exchangeRig(t);
   leftovers(r);
-  await held(r, 13);
+  await held(r, LEFT);
   const done = swept(t, r, { pending: false });
   await turns();
   assert.deepEqual(done.loaded, []);
@@ -1093,10 +1099,10 @@ test("a swept run of the app reads nothing, and a person with no Panels channel 
 
 // MARK: the sweep over the real reading, told in the link's own order
 
-/** A request of this Mac's and what a bot wrote after its view had deleted it: a start, a refusal (no `panel`), a cut. */
+/** A request of this Mac's and what a bot wrote after its view had deleted it: a start, an answer, a not-run. */
 function afterTheClose() {
   const gone = { device: fromHex(MAC), name: filled(77, 16) };
-  const view = (n: number, sender: string, kind: number, content: object, more: object = {}) => ({
+  const view = (n: number, sender: string, row: RowName, content: object, more: object = {}) => ({
     do: "message",
     position: 5 + n,
     channel: fromHex(PANELS),
@@ -1104,35 +1110,32 @@ function afterTheClose() {
     name: filled(20 + n, 16),
     epoch: filled(9, 32),
     time: 1000 + n,
-    kind,
+    ...head(row),
     blobs: [],
     again: false,
     files: [],
     text: JSON.stringify(content),
     ...more,
   });
+  const re = (sender: string, n: number) => ({
+    re: { device: fromHex(sender), name: filled(n, 16) },
+  });
   return [
-    view(
-      0,
-      MAC,
-      2,
-      { text: "/agent", open: true, panel: "agent", about: { channel: SHOWN } },
-      { to: fromHex(BOT) },
-    ),
-    view(1, BOT, 3, {}, { re: gone }),
-    view(2, BOT, 4, { markdown: "Reading", panel: "agent" }, { re: gone }),
-    view(3, BOT, 5, { markdown: "No transcript.", session: false }, { re: gone }),
-    view(4, BOT, 6, {}, { re: gone }),
-    view(5, BOT, 7, {}, { re: gone }),
+    view(0, MAC, "control", { panel: "agent", about: { channel: SHOWN } }, { to: fromHex(BOT) }),
+    view(1, BOT, "started", {}, { re: gone }),
+    view(2, BOT, "control-answer", { markdown: "No transcript.", session: false }, re(BOT, 21)),
+    view(3, BOT, "not-run", {}, { re: gone }),
+    // Its start went with the deletion.
+    view(4, BOT, "control-answer", { markdown: "" }, re(BOT, 90)),
     // Another Mac's is not this one's to delete.
-    view(6, BOT, 5, { markdown: "" }, { re: { device: fromHex(PHONE), name: filled(78, 16) } }),
+    view(5, BOT, "started", {}, re(PHONE, 78)),
   ];
 }
 
 const LOADED = { is: "loaded", value: { do: "loaded", heads: new Map(), passed: new Map() } };
 const NAMED = {
   is: "arrangement",
-  value: { sections: [], panels: PANELS, current: true, behind: false, notApplied: false },
+  value: { sections: [], panels: PANELS, current: true, behind: false },
 };
 
 /** The sweep over a reading started as a window starts it, whose pages the link refuses before `loaded` (`AppLink.page`). */
@@ -1251,7 +1254,7 @@ test("a link process that ends while the sweep reads leaves the next connection 
   assert.equal(r.done(), 1, `never swept: ${r.pages()} pages asked`);
 });
 
-test("what a bot said to a request already deleted is swept, whatever its kind", async (t) => {
+test("what a bot said to a request already deleted is swept, whatever its row", async (t) => {
   const r = started(t);
   await turns();
   await r.turn("connected");
@@ -1260,7 +1263,7 @@ test("what a bot said to a request already deleted is swept, whatever its kind",
   assert.equal(r.done(), 1);
   assert.deepEqual(
     r.deleted.map((ref) => (ref as { name: string }).name).sort(),
-    [20, 21, 22, 23, 24, 25].map((n) => hexOf(n, 16)),
+    [20, 21, 22, 23, 24].map((n) => hexOf(n, 16)),
   );
 });
 
@@ -1271,10 +1274,9 @@ test("the view follows while it waits or asks again, and no longer once asking c
   await answer(r, 0, ANSWER);
   await until(() => model.snapshot().facts !== undefined, "the first answer");
   await r.requests(2);
-  await r.echo(1);
-  r.reply(1, { kind: 6 });
+  await answer(r, 1, { base: 1, have: "h2", facts: ANSWER.facts, entries: [] });
   await r.requests(3);
-  assert.equal(model.snapshot().following, true, "a bot's restart is asked again");
+  assert.equal(model.snapshot().following, true, "asked again after an answer");
   await r.echo(2);
   r.reply(2, { content: { markdown: "No transcript.", panel: "agent" } });
   await until(() => model.snapshot().sentence === "No transcript.", "the refusal");

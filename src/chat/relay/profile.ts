@@ -12,7 +12,7 @@
 import type { ModelInfo } from "../../agent/seam.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { activeDevices, idKey } from "../../protocol/device-log.ts";
-import { KIND_PROFILE } from "../../protocol/kinds.ts";
+import { head, rowOf } from "../../protocol/items.ts";
 import { openMessage } from "../../protocol/messages.ts";
 import type { Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
@@ -22,14 +22,17 @@ import {
   type ProfileCard,
   type ProfileModel,
   Profiles,
-  readableBuild,
-  readableFolders,
   readableModels,
-  readableRoot,
-  readableVersion,
   readProfile,
 } from "../../protocol/profile.ts";
+import {
+  readableBuild,
+  readableFolders,
+  readableRoot,
+  readableVersion,
+} from "../../protocol/profile-rules.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
+import type { Panel } from "../../protocol/words.ts";
 import { type Card, type CardRequest, cardOf, mergeCard, profileCard } from "./card.ts";
 import { type Clock, realClock } from "./connection.ts";
 import { toHex } from "./hex.ts";
@@ -70,7 +73,7 @@ export interface ProfileOptions {
  * last name `MAX_PANELS` allows, so the request of a word for the owner alone (`word`) has none and
  * rides on `files`.
  */
-export const PROFILE_PANELS = [
+export const PROFILE_PANELS: Panel[] = [
   "files",
   "github",
   "issue-templates",
@@ -255,7 +258,7 @@ export class ProfileWriter {
       this.#senders.clear();
       this.#own.clear();
       this.#runs = noRuns();
-    } else if (out.do === "message" && out.message.header.kind === KIND_PROFILE) {
+    } else if (out.do === "message" && rowOf(out.message.header) === "profile") {
       const { message, place, position } = out;
       const h = message.header;
       // Only the space's own: a spare is of the same class and is accepted as a message, so the filter is here (design 2.3).
@@ -405,7 +408,7 @@ export class ProfileWriter {
     if (!view?.key || !epoch || this.#queuing.has(key)) return;
     if (outbox.profileDropped || this.#unqueued) return;
     const queued = this.#o.store.saved.outboxes.get(key) ?? [];
-    if (queued.some((i) => i.kind === KIND_PROFILE)) return;
+    if (queued.some((i) => rowOf(i) === "profile")) return;
     const want = this.#wanted();
     const { any: newest, ofRun } = this.#own.of(channel, epoch.id);
     // An account, a model list or a folder list not known yet is no difference (condition 2).
@@ -448,7 +451,7 @@ export class ProfileWriter {
     const name = platform.random(16);
     this.#queuing.add(key);
     try {
-      const draft = { kind: KIND_PROFILE, name, content: encodeProfile(want) };
+      const draft = { ...head("profile"), name, content: encodeProfile(want) };
       if (await outbox.queue(channel, draft)) this.#wrote.set(slot, clock.now());
       else this.#unqueued = true;
       this.#rejected = undefined;

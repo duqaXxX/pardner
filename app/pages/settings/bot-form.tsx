@@ -29,7 +29,7 @@ export function EditBot({ form }: { form: Extract<Form, { is: "edit-bot" }> }) {
     createBotModel(form.bot, {
       set: (request) => host.setBotNote(request),
       setCard: (request) => host.setBotCard(request),
-      // A bot put back to an older version keeps its pending edit: a newer one goes with it, else it is hidden and lost.
+      // A pending edit can outlive the read of its bot's profile: a newer one goes with it, else it is hidden and lost.
       takesCard: () => {
         const { profiles, botCards } = reading.snapshot().reading;
         return takesCard(profiles, form.bot) || botCards.has(form.bot);

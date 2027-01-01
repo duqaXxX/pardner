@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Clock } from "../../../src/chat/relay/connection.ts";
 import { RelayProvider, splitParts } from "../../../src/chat/relay/provider.ts";
-import type {
-  ChannelBind,
-  ChannelDefaults,
-  InboundMessage,
-  TaskUpdate,
-  ThreadChat,
-} from "../../../src/chat/seam.ts";
-import { defaultsOf } from "../../../src/protocol/bot-state.ts";
+import type { InboundMessage, TaskUpdate, ThreadChat } from "../../../src/chat/seam.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
+import { ITEM } from "../../../src/protocol/kinds.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
@@ -20,7 +15,11 @@ import { botOn, hex, incarnation, provider, rig } from "./relay-rig.ts";
 type Rig = Awaited<ReturnType<typeof rig>>;
 type Bot = ReturnType<typeof botOn>;
 
-const kind = async (r: Rig, k: number) => (await r.held()).messages.filter((m) => m.kind === k);
+/** What the relay holds of the rows `rows`, in order. */
+const of = async (r: Rig, ...rows: RowName[]) =>
+  (await r.held()).messages.filter((m) => rows.includes(rowOf(m) as RowName));
+/** The items that close a turn. */
+const ends = (r: Rig) => of(r, "closing", "ended");
 
 /** alice's prompt reaches the core; the message the core was handed and its thread. */
 async function prompted(
@@ -55,7 +54,7 @@ test("splitParts cuts at 64 KiB of UTF-8 and never inside a character", () => {
 });
 
 test(
-  "a long reply is written as parts under 64 KiB that name the answer, and the done signal writes one answer",
+  "a long reply is written as pieces under 64 KiB of its turn, and the done signal writes one closing message",
   DARWIN,
   async () => {
     const r = await rig();
@@ -68,30 +67,31 @@ test(
       const long = "x".repeat(70_000);
       await reply.text(long);
       await reply.text(" end", { ending: true });
-      assert.equal(await reply.waitLanded(), true, "every part is read back");
-      const parts = await kind(r, 4);
-      assert.equal(parts.length, 3);
-      const answerName = parts[0]?.re?.name as Uint8Array;
-      for (const part of parts) {
-        assert.equal(hex(part.re?.device as Uint8Array), hex(r.botId));
-        assert.equal(hex(part.re?.name as Uint8Array), hex(answerName));
-        assert.ok(Buffer.byteLength(String(r.body(part).markdown)) <= 65_536);
+      await reply.text("", { ending: true }); // no words, no piece
+      assert.equal(await reply.waitLanded(), true, "every piece is read back");
+      const pieces = await of(r, "piece");
+      assert.equal(pieces.length, 3);
+      const [start] = await of(r, "started");
+      for (const piece of pieces) {
+        assert.deepEqual(piece.re, { device: r.botId, name: start?.name });
+        assert.ok(Buffer.byteLength(String(r.body(piece).markdown)) <= 65_536);
       }
+      // One text, whatever it is cut into: nothing stands between its pieces.
       assert.deepEqual(
-        parts.map((p) => r.body(p).ending),
-        [undefined, undefined, true],
+        pieces.map((p) => r.body(p).at),
+        [0, 0, 0],
       );
-      assert.equal(parts.map((p) => r.body(p).markdown).join(""), `${long} end`);
-      assert.deepEqual(await kind(r, 5), [], "no answer before the core is done");
+      assert.equal(pieces.map((p) => r.body(p).markdown).join(""), `${long} end`);
+      assert.deepEqual(await ends(r), [], "nothing closes the turn before the core is done");
       message.handled?.(true);
       message.handled?.(true); // once: a second call writes nothing
-      await b.until(async () => (await kind(r, 5)).length === 1);
-      const [answer] = await kind(r, 5);
-      assert.equal(hex(answer?.name as Uint8Array), hex(answerName));
-      assert.equal(hex(answer?.re?.name as Uint8Array), message.id.slice(64));
-      assert.deepEqual(r.body(answer as never), {
+      await b.until(async () => (await ends(r)).length === 1);
+      const [closing] = await ends(r);
+      assert.equal(rowOf(closing as never), "closing");
+      assert.deepEqual(closing?.re, { device: r.botId, name: start?.name });
+      assert.deepEqual(r.body(closing as never), {
         thread: message.ref.thread,
-        markdown: `${long} end`,
+        texts: [`${long} end`],
       });
     } finally {
       await b.stop();
@@ -101,7 +101,7 @@ test(
 );
 
 test(
-  "a prompt the core finished with no reply gets an empty answer; none is written once the bot stopped",
+  "a prompt the core finished with no reply ends with `ended`; none is written once the bot stopped",
   DARWIN,
   async () => {
     const r = await rig();
@@ -111,17 +111,13 @@ test(
       await b.rested();
       const first = await prompted(r, b, "/status");
       first.message.handled?.(true);
-      await b.until(async () => (await kind(r, 5)).length === 1);
-      assert.equal(r.body((await kind(r, 5))[0] as never).markdown, "");
+      await b.until(async () => (await ends(r)).length === 1);
+      assert.deepEqual(r.body((await ends(r))[0] as never), { thread: first.message.ref.thread });
       const second = await prompted(r, b, "again");
       b.inbound.start(undefined); // what `RelayProvider.stop` does
       second.message.handled?.(true);
       await new Promise((s) => setTimeout(s, 400));
-      assert.equal(
-        (await kind(r, 5)).length,
-        1,
-        "a prompt the core never finished stays unanswered",
-      );
+      assert.equal((await ends(r)).length, 1, "a prompt the core never finished stays open");
     } finally {
       await b.stop();
       await r.stop();
@@ -149,7 +145,7 @@ test("a reply stops waiting for its read-back when the bot stops", DARWIN, async
   }
 });
 
-test("closeOut answers at once, and false while a part is unread", DARWIN, async () => {
+test("closeOut answers at once, and false while a piece is unread", DARWIN, async () => {
   const r = await rig();
   const b = botOn(r);
   try {
@@ -166,15 +162,13 @@ test("closeOut answers at once, and false while a part is unread", DARWIN, async
   }
 });
 
-test("a part the relay refuses does not count as landed", DARWIN, async () => {
+test("a piece the relay refuses does not count as landed", DARWIN, async () => {
   const r = await rig();
   const b = botOn(r, {
-    // A part (message kind 4) is answered "too large"; the start and the rest go through.
+    // A piece is answered "too large"; the start and the rest go through.
     submit: (real) => async (kind, signed, sig) => {
-      const header = decodeMessage(signed);
-      return kind === 4 && header.ok && header.value.header.kind === 4
-        ? 8
-        : real(kind, signed, sig);
+      const message = kind === ITEM.message ? decodeMessage(signed) : undefined;
+      return message?.ok && rowOf(message.value.header) === "piece" ? 8 : real(kind, signed, sig);
     },
   });
   try {
@@ -191,7 +185,7 @@ test("a part the relay refuses does not count as landed", DARWIN, async () => {
 });
 
 test(
-  "text after the prompt's answer, and of a reply with no prompt of its own, goes out as texts of the thread",
+  "text after the prompt's closing item, and of a reply with no prompt of its own, is a turn of its own",
   DARWIN,
   async () => {
     const r = await rig();
@@ -204,27 +198,27 @@ test(
       await reply.text("BEFORE");
       await reply.finish([]); // the core ends the reply before it settles the prompt
       message.handled?.(true);
-      await b.until(async () => (await kind(r, 5)).length === 1);
+      await b.until(async () => (await ends(r)).length === 1);
       await reply.text("AFTER");
+      await reply.finish([]);
       const report = chat.openReply(() => {}); // a report turn: no prompt
       await report.text("REPORT");
-      await report.waitLanded();
-      await reply.waitLanded();
-      const answers = (await kind(r, 5)).map((m) => ({
-        name: hex(m.name),
-        md: r.body(m).markdown,
-      }));
+      await report.finish([]);
+      await b.until(async () => (await ends(r)).length === 3);
+      const starts = await of(r, "started");
+      assert.equal(starts.length, 3);
       assert.deepEqual(
-        answers.map((a) => a.md),
-        ["BEFORE"],
+        starts.map((m) => !!m.re),
+        [true, false, false],
+        "a turn no prompt opened has a start with no `re`",
       );
-      for (const part of await kind(r, 4))
-        assert.equal(hex(part.re?.name as Uint8Array), answers[0]?.name);
-      const texts = (await kind(r, 1)).map((m) => r.body(m).markdown);
-      assert.deepEqual(texts.filter((t) => t === "AFTER" || t === "REPORT").sort(), [
-        "AFTER",
-        "REPORT",
-      ]);
+      assert.deepEqual(
+        (await ends(r)).map((m) => [hex(m.re?.name as Uint8Array), r.body(m).texts]),
+        ["BEFORE", "AFTER", "REPORT"].map((text, i) => [
+          hex(starts[i]?.name as Uint8Array),
+          [text],
+        ]),
+      );
     } finally {
       await b.stop();
       await r.stop();
@@ -233,7 +227,7 @@ test(
 );
 
 test(
-  "a step is a text of the thread of its own, whether the prompt's answer is open or sent, and no part of it (#608)",
+  "a step is a line of its own, whether the prompt's turn is open or closed, and no piece of it (#608)",
   DARWIN,
   async () => {
     const r = await rig();
@@ -264,20 +258,20 @@ test(
       await reply.step(step);
       await reply.finish([]);
       message.handled?.(true);
-      await b.until(async () => (await kind(r, 5)).length === 1);
+      await b.until(async () => (await ends(r)).length === 1);
       await reply.step({ ...step, id: "step:2" });
-      await reply.waitLanded();
+      await reply.closeOut();
+      await b.until(async () => (await ends(r)).length === 2);
       assert.deepEqual(
-        (await kind(r, 4)).map((part) => r.body(part).markdown),
+        (await of(r, "piece")).map((piece) => r.body(piece).markdown),
         ["Looking."],
       );
-      assert.equal(r.body((await kind(r, 5))[0] as never).markdown, "Looking.");
-      const lines = (await kind(r, 1)).map((m) => r.body(m) as { say?: string; task?: object });
+      assert.deepEqual(r.body((await ends(r))[0] as never).texts, ["Looking."]);
       assert.deepEqual(
-        lines.map((line) => [line.say, (line.task as { kind?: string } | undefined)?.kind]),
+        (await of(r, "line")).map((m) => [r.body(m).kind, r.body(m).at]),
         [
-          ["task", "agent"],
-          ["task", "agent"],
+          ["agent", 1],
+          ["agent", 0],
         ],
       );
     } finally {
@@ -287,48 +281,40 @@ test(
   },
 );
 
-test(
-  "a top-level prompt answered as no session says so in its answer, and its channel lines name it (#68)",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      const { message } = await prompted(r, b, "/bypass-permissions on");
-      const channel = provider(r, b).channel(message.ref.channel);
-      await channel.notice("Bypass applies inside a session.", message.id);
-      await channel.say("A reference.", message.id);
-      await channel.notice("A line of no prompt.");
-      message.handled?.(false);
-      await b.until(async () => (await kind(r, 5)).length === 1);
-      const [answer] = await kind(r, 5);
-      assert.deepEqual(r.body(answer as never), {
-        thread: message.ref.thread,
-        markdown: "",
-        session: false,
-      });
-      const lines = await kind(r, 1);
-      assert.equal(lines.length, 3);
-      const [first, second, third] = lines;
-      for (const line of [first, second]) {
-        assert.equal(hex(line?.re?.device as Uint8Array), message.id.slice(0, 64));
-      }
-      assert.equal(third?.re, undefined, "a line that answers no prompt names none");
-      assert.deepEqual(r.body(first as never), {
-        say: "notice",
-        markdown: "Bypass applies inside a session.",
-      });
-    } finally {
-      await b.stop();
-      await r.stop();
+test("a channel line that answers a prompt names the prompt's turn (#68)", DARWIN, async () => {
+  const r = await rig();
+  const b = botOn(r);
+  try {
+    b.connection.start();
+    await b.rested();
+    const { message } = await prompted(r, b, "/bypass-permissions on");
+    const channel = provider(r, b).channel(message.ref.channel);
+    await channel.notice("Bypass applies inside a session.", message.id);
+    await channel.say("A reference.", message.id);
+    await channel.notice("A line of no prompt.");
+    message.handled?.(false);
+    await b.until(async () => (await ends(r)).length === 1);
+    const lines = await of(r, "text");
+    assert.equal(lines.length, 3);
+    const [first, second, third] = lines;
+    const [start] = await of(r, "started");
+    for (const line of [first, second]) {
+      assert.deepEqual(line?.re, { device: r.botId, name: start?.name });
     }
-  },
-);
+    assert.equal(third?.re, undefined, "a line that answers no prompt names none");
+    assert.deepEqual(r.body(first as never), {
+      thread: message.ref.thread,
+      say: "notice",
+      markdown: "Bypass applies inside a session.",
+    });
+  } finally {
+    await b.stop();
+    await r.stop();
+  }
+});
 
 test(
-  "an answer of a prompt whose thread holds a session carries no flag (#68)",
+  "a closing message of a prompt whose thread holds no session says so (#68)",
   DARWIN,
   async () => {
     const r = await rig();
@@ -336,10 +322,20 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      const { message } = await prompted(r, b, "hello");
-      message.handled?.(true);
-      await b.until(async () => (await kind(r, 5)).length === 1);
-      assert.equal("session" in r.body((await kind(r, 5))[0] as never), false);
+      const none = await prompted(r, b, "/status");
+      const reply = none.chat.openReply(() => {}, none.message.id);
+      await reply.text("No session here.");
+      await reply.finish([]);
+      none.message.handled?.(false);
+      await b.until(async () => (await ends(r)).length === 1);
+      assert.equal(r.body((await ends(r))[0] as never).session, false);
+      const held = await prompted(r, b, "hello");
+      const second = held.chat.openReply(() => {}, held.message.id);
+      await second.text("Hi.");
+      await second.finish([]);
+      held.message.handled?.(true);
+      await b.until(async () => (await ends(r)).length === 2);
+      assert.equal("session" in r.body((await ends(r))[1] as never), false);
     } finally {
       await b.stop();
       await r.stop();
@@ -356,11 +352,14 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      const { message } = await prompted(r, b, "hello");
+      const { message, chat } = await prompted(r, b, "hello");
       await new Promise((s) => setTimeout(s, 200)); // the rejection has been handled
+      const reply = chat.openReply(() => {}, message.id);
+      await reply.text("Done.");
+      await reply.finish([]);
       message.handled?.(true); // the core opened a session, then the turn ended
-      await b.until(async () => (await kind(r, 5)).length === 1);
-      assert.equal("session" in r.body((await kind(r, 5))[0] as never), false);
+      await b.until(async () => (await ends(r)).length === 1);
+      assert.equal("session" in r.body((await ends(r))[0] as never), false);
     } finally {
       await b.stop();
       await r.stop();
@@ -368,132 +367,7 @@ test(
   },
 );
 
-const bindVectors = JSON.parse(
-  readFileSync(
-    new URL("../../protocol/content-vectors/bind-content.json", import.meta.url),
-    "utf8",
-  ),
-) as {
-  cases: Array<{
-    name: string;
-    content: { markdown: string; bind?: ChannelBind };
-    bind: ChannelBind | null;
-  }>;
-};
-
-test(
-  "a channel line writes the bind of a /bind answer in its first piece only, as the shared vectors read (#69)",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      const { message } = await prompted(r, b, "/bind demo");
-      const channel = provider(r, b).channel(message.ref.channel);
-      const written = bindVectors.cases.filter((c) => c.bind !== null);
-      for (const { content } of written)
-        await channel.notice(content.markdown, undefined, content.bind);
-      // Two pieces: the folder rides the first.
-      const long = "a".repeat(65_537);
-      await channel.notice(long, undefined, {
-        folder: "/srv/code/demo",
-        state: "usable",
-        applied: true,
-      });
-      await channel.notice("A line of no bind.");
-      await b.until(async () => (await kind(r, 1)).length === written.length + 3);
-      const lines = (await kind(r, 1)).map((m) => r.body(m as never));
-      assert.deepEqual(
-        lines.slice(0, written.length),
-        written.map((c) => c.content),
-      );
-      assert.deepEqual(lines[written.length], {
-        say: "notice",
-        markdown: "a".repeat(65_536),
-        bind: { folder: "/srv/code/demo", state: "usable", applied: true },
-      });
-      assert.deepEqual(lines[written.length + 1], { say: "notice", markdown: "a" });
-      assert.deepEqual(lines[written.length + 2], {
-        say: "notice",
-        markdown: "A line of no bind.",
-      });
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-const defaultsVectors = JSON.parse(
-  readFileSync(
-    new URL("../../protocol/content-vectors/defaults-content.json", import.meta.url),
-    "utf8",
-  ),
-) as {
-  cases: Array<{
-    name: string;
-    content: { markdown: string; defaults?: ChannelDefaults & { plan?: true } };
-    defaults: ChannelDefaults | null;
-  }>;
-};
-
-/** The core's defaults for what the vectors write: plan with bypass is the mode plan with `bypass` there. */
-const asCore = ({ plan, ...wire }: ChannelDefaults & { plan?: true }): ChannelDefaults =>
-  plan ? { ...wire, mode: "plan", bypass: true } : wire;
-
-test(
-  "a channel line writes the defaults of an answer to a channel word in its first piece only, plan with bypass as the mode bypass with plan, as the shared vectors read (session settings 3.3)",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      const { message } = await prompted(r, b, "/plan on");
-      const channel = provider(r, b).channel(message.ref.channel);
-      // A case with an `advisor` is what an older bot wrote: a reader case, this bot writes none.
-      const written = defaultsVectors.cases.filter(
-        (c) => c.defaults !== null && !("advisor" in (c.content.defaults ?? {})),
-      );
-      for (const { content } of written)
-        await channel.notice(
-          content.markdown,
-          undefined,
-          undefined,
-          content.defaults && asCore(content.defaults),
-        );
-      // Two pieces: the defaults ride the first.
-      const long = "a".repeat(65_537);
-      const defaults = { model: "opus", effort: "high", mode: "plan" } as const;
-      await channel.notice(long, undefined, undefined, defaults);
-      await channel.notice("A line of no defaults.");
-      await b.until(async () => (await kind(r, 1)).length === written.length + 3);
-      const lines = (await kind(r, 1)).map((m) => r.body(m as never));
-      assert.deepEqual(
-        lines.slice(0, written.length),
-        written.map((c) => c.content),
-      );
-      assert.deepEqual(lines[written.length], {
-        say: "notice",
-        markdown: "a".repeat(65_536),
-        defaults,
-      });
-      assert.deepEqual(lines[written.length + 1], { say: "notice", markdown: "a" });
-      assert.deepEqual(lines[written.length + 2], {
-        say: "notice",
-        markdown: "A line of no defaults.",
-      });
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test("a channel notice is placed in the outbox at the call, first piece with its bind (#69)", async () => {
+test("a channel notice is placed in the outbox at the call, piece by piece (#69)", async () => {
   const placed: Array<{ content: string }> = [];
   const outbox = {
     queue: async (_channel: unknown, draft: { content: string }) => {
@@ -509,46 +383,19 @@ test("a channel notice is placed in the outbox at the call, first piece with its
     platform,
     inertOrder(new Uint8Array(32)),
   );
+  // The folder and the defaults the core hands over reach the app in the channel's state, never in the text.
   const bind = { folder: "/srv/code/demo", state: "usable", applied: true } as const;
   const done = relay.channel("ab".repeat(32)).notice("a".repeat(65_537), undefined, bind);
   // Nothing awaited yet: the core orders its replies by this.
   assert.equal(placed.length, 1);
-  assert.deepEqual(JSON.parse(placed[0]?.content as string).bind, bind);
   await done;
-  assert.equal(placed.length, 2);
-  assert.equal(JSON.parse(placed[1]?.content as string).bind, undefined);
-});
-
-test("a channel notice cuts its defaults to what the app reads, as the channel's state does", async () => {
-  const placed: Array<{ content: string }> = [];
-  const outbox = {
-    queue: async (_channel: unknown, draft: { content: string }) => {
-      placed.push(draft);
-      return true;
-    },
-  };
-  const relay = new RelayProvider(
-    new Uint8Array(32),
-    outbox as never,
-    {} as never,
-    platform,
-    inertOrder(new Uint8Array(32)),
+  assert.deepEqual(
+    placed.map((d) => Object.keys(JSON.parse(d.content))),
+    [
+      ["markdown", "say"],
+      ["markdown", "say"],
+    ],
   );
-  const channel = relay.channel("ab".repeat(32));
-  const written = async (defaults: ChannelDefaults) => {
-    await channel.notice("Bound.", undefined, undefined, defaults);
-    return JSON.parse(placed.at(-1)?.content as string).defaults;
-  };
-  const kept = { model: "m".repeat(128), effort: "e".repeat(32), mode: "plan" } as const;
-  assert.deepEqual(await written(kept), kept, "at the limits");
-  const cut = await written({
-    model: "m".repeat(129),
-    effort: "e".repeat(33),
-    mode: "plan",
-    bypass: true,
-  });
-  assert.deepEqual(cut, { model: "default", effort: "default", mode: "bypass", plan: true });
-  assert.ok(defaultsOf(cut), "the app's reader takes them");
 });
 
 /** A clock that moves only when a test says so: `pending` counts the waits not yet over or aborted since `mark`. */
@@ -610,15 +457,15 @@ const call = (id: string): TaskUpdate => ({
   startedAt: null,
 });
 
-/** What the relay holds of a reply, in order: `part`, `text`, `line` and `edit`, each with its words. */
+/** What the relay holds of a reply, in order: `part`, `text`, `line`, `edit` and `card`, a text's with its words. */
 async function trail(r: Rig): Promise<string[]> {
-  const messages = (await r.held()).messages.filter((m) => [1, 4, 9, 11].includes(m.kind));
+  const messages = await of(r, "piece", "text", "line", "line-change", "request");
   return messages.map((m) => {
-    const body = r.body(m as never);
-    if (m.kind === 4) return `part:${body.markdown}`;
-    if (m.kind === 11) return "edit";
-    if (m.kind === 9) return "card";
-    return body.say === "task" ? "line" : `text:${body.markdown}`;
+    const row = rowOf(m);
+    if (row === "piece") return `part:${r.body(m as never).markdown}`;
+    if (row === "line-change") return "edit";
+    if (row === "request") return "card";
+    return row === "line" ? "line" : `text:${r.body(m as never).markdown}`;
   });
 }
 
@@ -750,7 +597,7 @@ test("finish and closeOut flush what is held", DARWIN, () =>
   }),
 );
 
-test("a report turn gets texts at pauses, never every 5 seconds while text flows", DARWIN, () =>
+test("a report turn gets pieces at pauses, never every 5 seconds while text flows", DARWIN, () =>
   pacing(async ({ r, clock, chat, seen }) => {
     const report = chat.openReply(() => {}); // no prompt
     for (let i = 0; i < 120; i++) {
@@ -760,11 +607,11 @@ test("a report turn gets texts at pauses, never every 5 seconds while text flows
     assert.deepEqual(await trail(r), [], "12 seconds of flowing text, nothing written");
     await clock.advance(1_000);
     const [only, ...rest] = await seen(1);
-    assert.ok(only?.startsWith("text:d0 d1 "));
+    assert.ok(only?.startsWith("part:d0 d1 "));
     assert.deepEqual(rest, []);
     await report.text("tail", delta);
     await report.finish([]);
-    assert.deepEqual((await seen(2)).slice(1), ["text:tail"]);
+    assert.deepEqual((await seen(2)).slice(1), ["part:tail"]);
   }),
 );
 
@@ -824,16 +671,16 @@ test("a timer that fired while finish was queued writes nothing of its own", DAR
 
 const real = (ms: number) => new Promise((s) => setTimeout(s, ms));
 
-/** The outbox takes `ms` of real time to queue anything, and notes each kind queued. */
+/** The outbox takes `ms` of real time to queue anything, and notes the row of each item queued. */
 function slowed(b: Bot, ms: number) {
-  const kinds: number[] = [];
+  const rows: (RowName | undefined)[] = [];
   const queue = b.outbox.queue.bind(b.outbox);
   b.outbox.queue = async (...args: Parameters<typeof queue>) => {
     await real(ms);
-    kinds.push(args[1].kind);
+    rows.push(rowOf(args[1]));
     return queue(...args);
   };
-  return kinds;
+  return rows;
 }
 
 test("a request's card is written after the text held before it, the clock not moved", DARWIN, () =>
@@ -862,7 +709,7 @@ test(
       await real(50); // the part of "a" is being written
       await reply.text("b", delta);
       await closing;
-      assert.deepEqual(kinds, [4, 4], "both parts were queued when closeOut resolved");
+      assert.deepEqual(kinds, ["piece", "piece"], "both pieces were queued when closeOut resolved");
       assert.equal(clock.pending, 0);
       assert.deepEqual(await seen(2), ["part:a", "part:b"]);
     }),

@@ -8,6 +8,7 @@ import { cpSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BotReader } from "../../src/protocol/bot-reader.ts";
+import { rowOf } from "../../src/protocol/items.ts";
 import { Run } from "../../src/protocol/outbox.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { failedClosed } from "../../src/relay/directory.ts";
@@ -97,10 +98,10 @@ test(
         incarnationOf(bot.served),
         new Run(platform),
       );
-      const step = reader.read(message.message, message.place, () => "gone");
+      reader.read(message.message, message.place, () => "gone");
       assert.deepEqual(
-        step.notices.map((n) => n.kind),
-        [3],
+        reader.caughtUp().notices.map((n) => rowOf(n)),
+        ["started"],
       );
 
       // The head it holds is the relay's own: given back, the relay accepts it and changes nothing.

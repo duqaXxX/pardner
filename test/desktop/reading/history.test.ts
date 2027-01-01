@@ -57,7 +57,7 @@ test("opening asks pages until the timeline holds 30 rows", async () => {
 
 test("opening counts the rows from the floor down, not the old threads held above a gap [thread state 5]", async () => {
   const r = rig();
-  const old = Array.from({ length: 40 }, (_, i) => row(CHANNEL, i + 1, { kind: 2, to: BOT }));
+  const old = Array.from({ length: 40 }, (_, i) => row(CHANNEL, i + 1, { row: "prompt", to: BOT }));
   await taken(r.link, r.store, delivered(...old));
   r.history.show(CHANNEL);
   await settle();
@@ -210,7 +210,7 @@ test("the cover goes at loaded when there is no channel to show", () => {
 });
 
 test("the cover goes when no read will end", () => {
-  for (const ending of ["refused", "put-back", "fault"]) {
+  for (const ending of ["refused", "put-back", "fault", "update-needed"]) {
     const r = rig({ loaded: false });
     r.link.reading(delivered({ do: ending }));
     assert.equal(r.state().startEnded, true, ending);
@@ -703,7 +703,7 @@ test("a closed thread with none open after it keeps nothing for the panel", asyn
 });
 
 test("a connection that ends for good releases the pages in flight", async () => {
-  for (const ending of ["refused", "put-back", "fault"]) {
+  for (const ending of ["refused", "put-back", "fault", "update-needed"]) {
     const r = rig();
     r.source.holdBack = true;
     let loaded: boolean | undefined;

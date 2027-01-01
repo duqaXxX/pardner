@@ -17,7 +17,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { shown } from "../../../src/notification/marks.ts";
-import { MAX_NOTE } from "../../../src/protocol/fields.ts";
+import { MAX_NOTE } from "../../../src/protocol/words.ts";
 import type { ChannelsState, HostApi, Sent } from "../../host-interface.ts";
 import { createField, type Field } from "../composer/field/field.ts";
 import type { Doc } from "../composer/field/model.ts";

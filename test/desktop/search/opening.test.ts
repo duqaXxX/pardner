@@ -65,7 +65,7 @@ function opening(position: number, serial = 1, channel: Hex = A): Opening {
       sender: ALICE,
       name: nameOf(position),
       channel,
-      kind: 1,
+      row: "text",
       time: 1_700_000_000_000 + position,
       snippet: "alpha",
     },

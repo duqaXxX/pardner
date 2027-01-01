@@ -89,12 +89,12 @@ test("the row says what the session does while it runs, with the bot and a live 
   assert.equal(await page.eval(`document.querySelector('${stop}').disabled`), false);
   assert.equal(await page.style(stop, "cursor"), "pointer");
   assert.equal((await rect(page, stop)).height, 28);
-  // One press, one word of the daemon to the session's bot, in its thread.
+  // One press, one stop to the session's bot, in its thread.
   await page.click(stop);
-  const sent = (await calls(page, "send")) as { message: { text: string; control: boolean } }[];
+  const sent = (await calls(page, "send")) as { message: { is: string; do?: string } }[];
   assert.deepEqual(
-    sent.map((call) => [call.message.text, call.message.control]),
-    [["/stop", true]],
+    sent.map((call) => [call.message.is, call.message.do]),
+    [["control", "stop"]],
   );
   assert.equal(
     await page.style(WORDS, "color"),
@@ -186,7 +186,7 @@ test("`Working…` counts from the start of the turn that runs, not from an olde
   assert.equal(await count(page, TIME), 0);
   const from = talk.views.length;
   const next = talk.typed("and now this");
-  talk.put(3, BOT, {}, { re: next, inThread: true, time: Date.now() - 65_000 });
+  talk.put("started", BOT, {}, { re: next, inThread: true, time: Date.now() - 65_000 });
   await more(page, talk, from, has(TIME));
   assert.match((await texts(page, TIME))[0] as string, /^· 1m 0[5-9]s$/);
   assert.deepEqual(await problems(page), []);
@@ -258,7 +258,12 @@ test("the row counts the tasks that run beside the step, and waiting for you win
   talk.line("Agent", agent("two"));
   await more(page, talk, from, `document.querySelector('${OPENER}').textContent === '2 tasks ▾'`);
   from = talk.views.length;
-  talk.put(9, BOT, { title: "Allow?", request: { type: "approval" } }, { inThread: true });
+  talk.put(
+    "request",
+    BOT,
+    { at: 0, title: "Allow?", request: { type: "approval" } },
+    { inThread: true },
+  );
   await more(
     page,
     talk,
@@ -500,7 +505,12 @@ test("the last task's end takes the list away, and the next task finds it closed
 test("a list that goes while open is no longer open: the next task's starts no clock", async () => {
   const talk = new Talk();
   const only = talk.line("Agent", agent("one"));
-  talk.put(9, BOT, { title: "Allow?", request: { type: "approval" } }, { inThread: true });
+  talk.put(
+    "request",
+    BOT,
+    { at: 0, title: "Allow?", request: { type: "approval" } },
+    { inThread: true },
+  );
   await show(page, talk);
   assert.deepEqual(await intervals(), [], "nothing counts while it waits for you");
   await openList();

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readableBuild } from "../src/protocol/profile.ts";
+import { readableBuild } from "../src/protocol/profile-rules.ts";
 import {
   installedBuild,
   installedVersion,

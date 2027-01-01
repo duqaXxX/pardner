@@ -73,8 +73,14 @@ export interface ReplyRowProps {
   /** Where a request stands. */
   request: RequestStatus | undefined;
   queued: boolean;
+  /** Why a deletion of what the row draws was refused, on the one row that says it (`notDeletedRows`). */
+  refused: string | undefined;
   /** The name of the bot whose offline line stands under the prompt. */
   offline: string | undefined;
+  /** The name of the removed bot the prompt went to: it ended. */
+  removed: string | undefined;
+  /** The line of a prompt its bot was too old to read (`updateNote`). */
+  update: string | undefined;
   /** The folder the channel is bound to, which a call's path is written from. */
   folder: string | undefined;
   /** The row's fold, or its line's step, is open. */
@@ -168,28 +174,41 @@ function drawn(props: ReplyRowProps): ReactNode {
     ) : (
       <Indented>{child}</Indented>
     );
+  // A message's row and an answer's segment put the words of a refused deletion in their own block; any other row, under it.
+  const noted = (drawnRow: ReactNode) =>
+    props.refused === undefined ? (
+      drawnRow
+    ) : (
+      <>
+        {drawnRow}
+        <Indented>
+          <Note>{props.refused}</Note>
+        </Indented>
+      </>
+    );
   switch (content.is) {
     case "message": {
       const { message } = content;
       if (props.as === "run")
         return (
-          message.sessionText?.is === "run" && (
+          message.body.is === "run" &&
+          noted(
             <Indented>
-              <RunLine at={message.sessionText.at} />
-            </Indented>
+              <RunLine at={message.body.at} />
+            </Indented>,
           )
         );
       if (props.as === "notice")
-        return (
+        return noted(
           <Indented>
             <Notice message={message} />
-          </Indented>
+          </Indented>,
         );
       if (message.body.is === "request" && props.request)
-        return (
+        return noted(
           <Indented>
             {props.card?.(message) ?? <Request title={message.body.title} status={props.request} />}
-          </Indented>
+          </Indented>,
         );
       return (
         <MessageRow
@@ -197,13 +216,20 @@ function drawn(props: ReplyRowProps): ReactNode {
           message={message}
           thread
           joins={row.joins}
+          refused={props.refused}
           files={messageFiles(message, who.bot, {
             store: files,
             channel,
             ...messageOpens(opens, channel, thread, message),
           })}
           note={
-            props.offline !== undefined ? (
+            props.removed !== undefined ? (
+              <>
+                <bdi>{props.removed}</bdi> was removed
+              </>
+            ) : props.update !== undefined ? (
+              props.update
+            ) : props.offline !== undefined ? (
               <>
                 <bdi>{props.offline}</bdi> {OFFLINE_WORDS}
               </>
@@ -219,6 +245,7 @@ function drawn(props: ReplyRowProps): ReactNode {
         <UnreadableRow
           {...who}
           message={content.first}
+          refused={props.refused}
           count={content.count}
           thread
           joins={row.joins}
@@ -228,22 +255,24 @@ function drawn(props: ReplyRowProps): ReactNode {
       const { answer } = content;
       return (
         <Block {...who} thread time={answer.time} joins={!showsHead}>
-          <AnswerSegment answer={answer} />
+          <AnswerSegment answer={answer} refused={props.refused} />
         </Block>
       );
     }
     case "line": {
       const drawnCall = call(calls[0] as Call);
-      return content.step ? <Held step>{drawnCall}</Held> : headed(drawnCall);
+      return noted(content.step ? <Held step>{drawnCall}</Held> : headed(drawnCall));
     }
     case "fold":
-      return headed(
-        <FoldRow
-          fold={content.fold}
-          open={props.open}
-          controls={foldControls(props.ids, content.fold)}
-          onToggle={() => props.onToggle(content.fold)}
-        />,
+      return noted(
+        headed(
+          <FoldRow
+            fold={content.fold}
+            open={props.open}
+            controls={foldControls(props.ids, content.fold)}
+            onToggle={() => props.onToggle(content.fold)}
+          />,
+        ),
       );
     case "worked":
       return (

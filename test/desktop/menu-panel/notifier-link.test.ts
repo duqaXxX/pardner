@@ -13,19 +13,8 @@ import { readNoteId } from "../../../src/notification/note-id.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";
 import { fill } from "../../relay/world.ts";
-import {
-  ANSWER,
-  appScreens,
-  bare,
-  PROMPT,
-  type Put,
-  REQUEST,
-  START,
-  type World,
-  world,
-} from "../reading/whole-threads-world.ts";
+import { appScreens, bare, type Put, type World, world } from "../reading/whole-threads-world.ts";
 
-const TEXT = 1;
 const ticks = () => new Promise((resolve) => setImmediate(resolve));
 
 const row = (id: string, kind: "app" | "bot"): DeviceRow => ({
@@ -160,28 +149,41 @@ function chain(w: World) {
 }
 
 const ask = (w: World, text: string, thread?: Put): Put =>
-  w.put(0, w.app, PROMPT, { text }, { to: w.bot.id, ...(thread && { thread: bare(thread) }) });
-const by = (prompt: Put, thread = prompt) => ({ re: bare(prompt), thread: bare(thread) });
-const start = (w: World, prompt: Put, thread = prompt) =>
-  w.put(0, w.bot, START, {}, by(prompt, thread));
+  w.put(0, w.app, "prompt", { text }, { to: w.bot.id, ...(thread && { thread: bare(thread) }) });
+/** The start of each prompt's turn, which the bot's items of the turn name. */
+const turns = new WeakMap<Put, Put>();
+const start = (w: World, prompt: Put, thread = prompt) => {
+  const started = w.put(0, w.bot, "started", {}, { re: bare(prompt), thread: bare(thread) });
+  turns.set(prompt, started);
+  return started;
+};
+const ofTurn = (prompt: Put, thread: Put) => {
+  const turn = turns.get(prompt);
+  assert.ok(turn, "the prompt's turn started");
+  return { re: bare(turn), thread: bare(thread) };
+};
 const answer = (w: World, prompt: Put, thread = prompt) =>
-  w.put(0, w.bot, ANSWER, { markdown: "Done." }, by(prompt, thread));
+  w.put(0, w.bot, "closing", { texts: ["Done."] }, ofTurn(prompt, thread));
 const request = (w: World, prompt: Put, thread = prompt) =>
   w.put(
     0,
     w.bot,
-    REQUEST,
+    "request",
     {
+      at: 0,
       title: "Allow?",
       request: { type: "permission", toolName: "Bash", input: { command: "ls" } },
     },
-    by(prompt, thread),
+    ofTurn(prompt, thread),
   );
+/** A word the bot tells in the thread, or the length of a turn's work as its end draws it. */
 const say = (w: World, prompt: Put, what: "tell" | "turn-end", thread = prompt) =>
-  w.put(0, w.bot, TEXT, { say: what, markdown: "x" }, by(prompt, thread));
+  what === "tell"
+    ? w.put(0, w.bot, "text", { say: what, markdown: "x" }, { thread: bare(thread) })
+    : w.put(0, w.bot, "work-done", { duration: "4s" }, { thread: bare(thread) });
 /** The bot's mark that the work of `thread` has ended. */
 const endWork = (w: World, prompt: Put, thread = prompt) =>
-  w.put(0, w.bot, TEXT, { say: "turn-end", markdown: "", done: {} }, by(prompt, thread));
+  w.put(0, w.bot, "work-done", {}, { thread: bare(thread) });
 
 /** A thread whose work ended: the start set does not ask it, the states do. */
 function ended(w: World): Put {
@@ -308,7 +310,7 @@ test("after a relay restart only what was written since is notified", async () =
 test("after a relay restart, opening a thread closed on another Mac tells no old end of work", async () => {
   for (const how of ["thread", "channel"] as const) {
     const w = world();
-    w.put(0, w.app, TEXT, { markdown: "chat" });
+    w.put(0, w.app, "text", { markdown: "chat" });
     const c = chain(w);
     const page = await c.open();
     c.connect();

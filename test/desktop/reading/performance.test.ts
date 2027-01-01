@@ -13,7 +13,6 @@ import type { MessageView } from "../../../src/protocol/index.ts";
 import { heapUsed } from "../../support/heap.ts";
 import { fakeLink } from "./fake-link.ts";
 import { hexOf } from "./fixtures.ts";
-import { answerNamesOf } from "./parity/reading-fold.ts";
 import {
   BIG,
   fold,
@@ -76,7 +75,7 @@ test("10,000 messages in one channel, newest first in 40 older pages: each rebui
   let current = emptyReading();
   for (const [i, page] of olderPages().entries()) {
     const before = current;
-    current = takeViews(current, page, answerNamesOf(page));
+    current = takeViews(current, page);
     if (i === 0) continue;
     const old = before.channels.get(hexOf(1, 32));
     const now = current.channels.get(hexOf(1, 32));

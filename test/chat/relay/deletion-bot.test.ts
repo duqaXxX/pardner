@@ -9,15 +9,30 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fromHex, toHex } from "../../../src/chat/relay/hex.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
-import { answerName, decodeMessage, type Reference } from "../../../src/protocol/messages.ts";
-import { KIND_DELETION } from "../../../src/protocol/outbox.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
+import { decodeMessage, type Reference } from "../../../src/protocol/messages.ts";
+import { DELETION_TYPE } from "../../../src/protocol/outbox.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { platform } from "../../relay/support.ts";
 import { fill, signedDeletion } from "../../relay/world.ts";
 import { botOn, heldDecisions, hex, incarnation, rig, type Submit } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 const line = (markdown = "x") => JSON.stringify({ say: "say", markdown });
+const TEXT = head("text");
+type Messages = Awaited<ReturnType<Rig["held"]>>["messages"];
+/** Whether the relay holds a text. */
+const texted = async (r: Rig) => (await r.held()).messages.some((m) => rowOf(m) === "text");
+/** The items of `messages` that closed a turn. */
+const closings = (messages: Messages) =>
+  messages.filter((m) => rowOf(m) === "closing" || rowOf(m) === "ended");
+/** The request card the bot wrote in the turn of `prompt`, as `name`. */
+const card = (b: ReturnType<typeof botOn>, prompt: Reference, name: Uint8Array) => ({
+  ...head("request"),
+  re: b.inbound.startOf(prompt)?.start as Reference,
+  name,
+  thread: prompt,
+  content: JSON.stringify({ at: 0, title: "Run", request: { type: "permission" } }),
+});
 /** A thread the deletions in these tests do not cover: a root nobody wrote. */
 const other: Reference = { device: fill(5), name: fill(5, 16) };
 const idOf = (m: Reference) => toHex(m.device) + toHex(m.name);
@@ -48,11 +63,11 @@ async function residual(
   gone: Uint8Array,
 ) {
   const edit = { device: r.botId as Uint8Array, name: gone };
-  assert.equal(await b.outbox.queue(r.channel, { kind: 1, re: edit, content: line() }), true);
-  await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+  assert.equal(await b.outbox.queue(r.channel, { ...TEXT, re: edit, content: line() }), true);
+  await b.until(async () => texted(r));
   hold.on = true;
   assert.equal(
-    await b.outbox.queue(r.channel, { kind: 1, name: gone, thread: root, content: line("gone") }),
+    await b.outbox.queue(r.channel, { ...TEXT, name: gone, thread: root, content: line("gone") }),
     true,
   );
 }
@@ -74,24 +89,6 @@ async function prompted(r: Rig, b: ReturnType<typeof botOn>) {
 }
 
 test(
-  "a prompt's answer is named after the prompt, so a part is tied to it before the answer is placed",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      const prompt = await prompted(r, b);
-      assert.deepEqual(b.inbound.replyOf(prompt).name, answerName(platform, prompt));
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test(
   "from the moment a thread's deletion is read nothing is written into it, and the bot's other writes go on",
   DARWIN,
   async () => {
@@ -105,19 +102,19 @@ test(
       await b.until(() => b.outs.some((o) => o.do === "deletion"));
       // The bot's own gate keeps the first line out; the relay would refuse it with 12 too.
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, thread: root, content: line() }),
+        await b.outbox.queue(r.channel, { ...TEXT, thread: root, content: line() }),
         true,
       );
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, thread: other, content: line("kept") }),
+        await b.outbox.queue(r.channel, { ...TEXT, thread: other, content: line("kept") }),
         true,
       );
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+      await b.until(async () => texted(r));
       await b.until(() => b.queued().length === 0);
       const held = (await r.held()).messages;
       assert.deepEqual(
-        held.map((m) => m.kind),
-        [1],
+        held.map((m) => rowOf(m)),
+        ["text"],
         "the prompt and its start are erased, and no line of the thread was sent",
       );
     } finally {
@@ -148,7 +145,7 @@ test(
       const root = await prompted(r, b);
       assert.equal(
         await b.outbox.queue(r.channel, {
-          kind: 1,
+          ...TEXT,
           name: late,
           thread: root,
           content: line("late"),
@@ -157,10 +154,10 @@ test(
       );
       await b.until(() => twelves > 0);
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, thread: other, content: line("after") }),
+        await b.outbox.queue(r.channel, { ...TEXT, thread: other, content: line("after") }),
         true,
       );
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+      await b.until(async () => texted(r));
       // The relay holds it before the bot has read it back, which is what takes it out of the queue
       await b.until(() => b.queued().length === 1);
       assert.deepEqual(
@@ -168,10 +165,8 @@ test(
         [hex(late)],
         "answered 12, it stays, and the item after it is sent",
       );
-      assert.deepEqual([...b.store.saved.faults], [], "and the channel is not stopped");
       await erase(r, 9, [root]);
       await b.until(() => b.queued().length === 0);
-      assert.deepEqual([...b.store.saved.faults], []);
       assert.equal(b.outbox.holds([late]), false, "it never landed");
     } finally {
       await b.stop();
@@ -193,7 +188,7 @@ test(
       const root = await prompted(r, b);
       await residual(r, b, hold, root, fill(70, 16));
       await erase(r, 9, [root]);
-      await b.until(async () => !(await r.held()).messages.some((m) => m.kind === 1));
+      await b.until(async () => !(await texted(r)));
       await b.until(() => b.queued().length === 0);
       const sweeps = b.outs.filter(
         (o) =>
@@ -217,13 +212,13 @@ test(
     try {
       b.connection.start();
       await b.rested();
-      assert.equal(await b.outbox.queue(r.channel, { kind: 1, content: "{}" }), true);
+      assert.equal(await b.outbox.queue(r.channel, { ...TEXT, content: "{}" }), true);
       assert.equal(b.queued().length, 1);
       await erase(r, 9);
       await b.until(() => b.outs.some((o) => o.do === "deletion"));
       await b.until(() => b.queued().length === 0);
       assert.ok(!b.connection.reading.channels().some((c) => hex(c) === hex(r.channel)));
-      assert.equal(await b.outbox.queue(r.channel, { kind: 1, content: "{}" }), true);
+      assert.equal(await b.outbox.queue(r.channel, { ...TEXT, content: "{}" }), true);
       assert.equal(b.queued().length, 0, "nothing is queued into a deleted channel");
     } finally {
       await b.stop();
@@ -248,7 +243,7 @@ test(
       const root = await prompted(r, b);
       await residual(r, b, hold, root, fill(70, 16));
       await erase(r, 9, [root]);
-      const deletions = () => b.queued().filter((i) => i.kind === KIND_DELETION);
+      const deletions = () => b.queued().filter((i) => i.type === DELETION_TYPE);
       await b.until(() => deletions().length === 1);
       const rests = b.outs.filter((o) => o.do === "rest").length;
       for (let n = 0; n < 2; n++) {
@@ -290,7 +285,6 @@ test(
         await b.until(() => b.outs.filter((o) => o.do === "rest").length > rests + n);
       }
       assert.equal(sent, 1);
-      assert.deepEqual([...b.store.saved.faults], []);
       assert.ok(b.lines.some((l) => l.includes("a deletion was refused")));
     } finally {
       await b.stop();
@@ -322,10 +316,10 @@ test(
       assert.deepEqual(b.gone[0]?.stop, [{ channel: hex(r.channel), thread: idOf(root) }]);
       // The thread itself is not deleted: writes into it go on.
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, thread: root, content: line("again") }),
+        await b.outbox.queue(r.channel, { ...TEXT, thread: root, content: line("again") }),
         true,
       );
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 1));
+      await b.until(async () => texted(r));
     } finally {
       await b.stop();
       await r.stop();
@@ -369,15 +363,16 @@ test(
       b.connection.start();
       await b.rested();
       const first = await prompted(r, b);
-      // The answer's parts are tied to the prompt by the answer's name: a deletion of that name covers them.
-      await erase(r, 9, [{ device: r.botId, name: answerName(platform, first) }]);
+      // What the turn writes names its start: a deletion of the start covers it.
+      const start = b.inbound.startOf(first)?.start as Reference;
+      await erase(r, 9, [start]);
       await b.until(() => b.gone.length === 1);
       assert.deepEqual(b.gone[0]?.stop, [{ channel: hex(r.channel), thread: idOf(first) }]);
       // Answered, the prompt is no turn at work: a deletion of it stops nothing, and the thread is told deleted.
       const again = await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "two" });
       await b.until(() => b.messages.length === 2);
       b.messages[1]?.handled?.(true);
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 5));
+      await b.until(async () => closings((await r.held()).messages).length === 1);
       const second = { device: r.alice.first.id, name: fromHex(again.name) };
       await erase(r, 10, [second]);
       await b.until(() => b.gone.length === 2);
@@ -424,53 +419,6 @@ test(
 );
 
 test(
-  "an owner's reply a deletion covers is never handed on, though it was read before the deletion [unit 3 row 9]",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      const first = await prompted(r, b);
-      const asked = fill(60, 16);
-      assert.equal(
-        await b.outbox.queue(r.channel, {
-          kind: 9,
-          re: first,
-          name: asked,
-          thread: first,
-          content: JSON.stringify({ request: { type: "permission" } }),
-        }),
-        true,
-      );
-      await b.until(() => b.queued().length === 0);
-      b.inbound.expect(asked, {
-        requestId: "id1",
-        ref: { channel: hex(r.channel), thread: idOf(first) },
-        type: "permission",
-      });
-      const held = heldDecisions(b);
-      const reply = await r.send(
-        { kind: 10, to: r.botId, re: { device: r.botId, name: asked } },
-        { answer: { type: "permission", allow: true } },
-      );
-      // The bot's start of the reply read back is what hands it on, after a write of the store the test holds.
-      await b.until(() => held.count() === 1);
-      await erase(r, 9, [{ device: r.alice.first.id, name: fromHex(reply.name) }]);
-      await b.until(() => b.outs.some((o) => o.do === "deletion"));
-      held.release();
-      // The deletion's step is queued behind the hand-on: once the core is told, the hand-on has run.
-      await b.until(() => b.gone.length === 1);
-      assert.deepEqual(b.answers, [], "read, and its deletion with it, before the core had it");
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test(
   "a close the core is long in finishing holds no prompt of another thread, and a prompt into its thread waits for it [unit 3 rows 10 and 15]",
   DARWIN,
   async () => {
@@ -498,7 +446,9 @@ test(
         { text: "third", thread: idOf(root) },
       );
       await b.until(
-        () => b.outs.filter((o) => o.do === "message" && o.message.header.kind === 3).length === 4,
+        () =>
+          b.outs.filter((o) => o.do === "message" && rowOf(o.message.header) === "started")
+            .length === 4,
       );
       await new Promise((resolve) => setTimeout(resolve, 300));
       assert.equal(b.messages.length, 3, "held back while the core closes the thread");
@@ -528,23 +478,19 @@ test(
         { text: "again", thread: idOf(root) },
       );
       await b.until(() => b.messages.length === 2);
+      const start = b.inbound.startOf(root)?.start as Reference;
       await erase(r, 9, [{ device: r.alice.first.id, name: fromHex(second.name) }]);
       await b.until(() => b.gone.length === 1);
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 6));
+      await b.until(async () => closings((await r.held()).messages).length > 0);
       // The core is done with the cut turn: it would answer it, quoting what the close dropped.
       b.messages[0]?.handled?.(true);
       b.messages[1]?.handled?.(true);
       await b.until(() => b.queued().length === 0);
       const held = (await r.held()).messages;
       assert.deepEqual(
-        held.filter((m) => m.kind === 6).map((m) => toHex(m.re?.name ?? new Uint8Array())),
-        [toHex(root.name)],
-        "the earlier prompt is cut, once",
-      );
-      assert.deepEqual(
-        held.filter((m) => m.kind === 5),
-        [],
-        "no answer: the cut prompt's would quote, and the deleted prompt's is covered",
+        closings(held).map((m) => [toHex(m.re?.name ?? new Uint8Array()), r.body(m).ended]),
+        [[toHex(start.name), "stopped"]],
+        "the earlier prompt is cut, once, and nothing answers either",
       );
     } finally {
       await b.stop();
@@ -567,7 +513,7 @@ test(
       await b.until(() => b.outs.some((o) => o.do === "deletion"));
       const name = fill(70, 16);
       assert.equal(
-        await b.outbox.queue(r.channel, { kind: 1, name, thread: root, content: line() }),
+        await b.outbox.queue(r.channel, { ...TEXT, name, thread: root, content: line() }),
         true,
       );
       assert.equal(await b.outbox.landed([name]), false);
@@ -600,7 +546,7 @@ test(
       await b.rested();
       const root = await prompted(r, b);
       const sending = b.outbox.queueFile(r.channel, {
-        kind: 1,
+        ...TEXT,
         thread: root,
         content: line("see"),
         files: [{ bytes: Uint8Array.of(1), type: "t", name: "a" }],
@@ -611,7 +557,7 @@ test(
       assert.equal(await sending, "queued");
       assert.equal(b.queued().length, 0);
       assert.deepEqual(
-        (await r.held()).messages.filter((m) => m.kind === 1),
+        (await r.held()).messages.filter((m) => rowOf(m) === "text"),
         [],
       );
     } finally {
@@ -633,13 +579,7 @@ test(
       await b.rested();
       const first = await prompted(r, b);
       const asked = fill(60, 16);
-      await b.outbox.queue(r.channel, {
-        kind: 9,
-        re: first,
-        name: asked,
-        thread: first,
-        content: JSON.stringify({ request: { type: "permission" } }),
-      });
+      await b.outbox.queue(r.channel, card(b, first, asked));
       await b.until(() => b.queued().length === 0);
       // The core's own id for the request is not the message's name.
       b.inbound.expect(asked, {
@@ -706,20 +646,18 @@ test(
     try {
       // Two replies after the prompt, then the prompt's deletion: the relay erases all three, and the bot reads
       // the second and the third as tombstones, which no one signed.
-      const reply = await r.send({ kind: 1, re: root }, { text: "again", thread: idOf(root) });
+      const reply = await r.send({ ...TEXT, re: root }, { markdown: "again", thread: idOf(root) });
       const last = await r.send(
-        { kind: 1, re: { device: r.alice.first.id, name: fromHex(reply.name) } },
-        { text: "and again", thread: idOf(root) },
+        { ...TEXT, re: { device: r.alice.first.id, name: fromHex(reply.name) } },
+        { markdown: "and again", thread: idOf(root) },
       );
       const name = fill(70, 16);
       const part = {
-        kind: 4,
+        ...TEXT,
         name,
-        re: {
-          device: r.botId,
-          name: answerName(platform, { device: r.alice.first.id, name: fromHex(last.name) }),
-        },
-        content: JSON.stringify({ say: "say", markdown: SECRET }), // names no thread: only its `re` ties it to the deleted prompt
+        // Its thread is the last reply, erased: only a chain of tombstones ties it to the deleted prompt.
+        thread: { device: r.alice.first.id, name: fromHex(last.name) },
+        content: JSON.stringify({ say: "say", markdown: SECRET }),
         files: [{ bytes: Uint8Array.of(1, 2, 3), type: "text/plain", name: "a.txt" }],
       };
       assert.equal(await b.outbox.queueFile(r.channel, part), "queued");
@@ -769,7 +707,7 @@ test(
     const b = botOn(r, {
       submit: (real) => async (k, s, g) => {
         const m = k === 4 ? decodeMessage(s) : undefined;
-        if (!m?.ok || m.value.header.kind !== 1) return real(k, s, g); // the bot's other messages go through
+        if (!m?.ok || rowOf(m.value.header) !== "text") return real(k, s, g); // the bot's other messages go through
         codes.push(12);
         return 12; // a relay at fault: nothing a device read covers it
       },
@@ -780,7 +718,7 @@ test(
       const root = await prompted(r, b);
       assert.equal(
         await b.outbox.queue(r.channel, {
-          kind: 1,
+          ...TEXT,
           name: fill(70, 16),
           thread: root,
           content: line(),
@@ -811,26 +749,20 @@ test(
     } finally {
       await first.stop();
     }
-    const reply = await r.send({ kind: 1, re: root }, { text: "again", thread: idOf(root) });
+    const reply = await r.send({ ...TEXT, re: root }, { markdown: "again", thread: idOf(root) });
     const last = await r.send(
-      { kind: 1, re: { device: r.alice.first.id, name: fromHex(reply.name) } },
-      { text: "and again", thread: idOf(root) },
+      { ...TEXT, re: { device: r.alice.first.id, name: fromHex(reply.name) } },
+      { markdown: "and again", thread: idOf(root) },
     );
     const nameI = fill(70, 16);
     const nameJ = fill(71, 16);
     const queue = async (b: ReturnType<typeof botOn>) => {
-      // I names the answer to the last reply, so its chain to the prompt runs through tombstones; J names I.
-      const i = {
-        kind: 4,
-        name: nameI,
-        re: {
-          device: r.botId,
-          name: answerName(platform, { device: r.alice.first.id, name: fromHex(last.name) }),
-        },
-        content: JSON.stringify({ say: "say", markdown: "x" }),
-      };
+      // I is in the thread of the last reply, so its chain to the prompt runs through tombstones; J names I.
+      const under = { device: r.alice.first.id, name: fromHex(last.name) };
+      const i = { ...TEXT, name: nameI, thread: under, content: line() };
       assert.equal(await b.outbox.queue(r.channel, i), true);
-      const j = { kind: 4, name: nameJ, re: { device: r.botId, name: nameI }, content: i.content };
+      // J names I in I's thread, which is what carries the closure from the one to the other.
+      const j = { ...i, name: nameJ, re: { device: r.botId, name: nameI } };
       assert.equal(await b.outbox.queue(r.channel, j), true);
     };
     const codes: [number, number | undefined][] = [];
@@ -876,7 +808,6 @@ test(
       await new Promise((s) => setTimeout(s, 500));
       assert.deepEqual(sent, [], "nothing of the chain is sent again");
       assert.deepEqual(b.queued(), [], "I and J are both gone");
-      assert.deepEqual([...b.store.saved.faults], []);
     } finally {
       await b.stop();
       await r.stop();
@@ -920,9 +851,9 @@ async function deletedInFlight(
     await b.rested();
     root = await prompted(r, b);
     armed.on = true;
-    const reply = { kind: 1, name, thread: root, content: line(SECRET) };
+    const reply = { ...TEXT, name, thread: root, content: line(SECRET) };
     assert.equal(await b.outbox.queue(r.channel, reply), true);
-    assert.equal(await b.outbox.queue(r.channel, { kind: 1, name: after, content: line() }), true);
+    assert.equal(await b.outbox.queue(r.channel, { ...TEXT, name: after, content: line() }), true);
     assert.equal(await b.outbox.landed([after]), true, "the message behind it lands");
     assert.deepEqual(codes, [12], "the relay answers the reply deleted");
     assert.deepEqual(

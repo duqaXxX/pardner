@@ -195,6 +195,24 @@ test("the new device's screens: the code, the question, the closed text and the 
   );
 });
 
+test("messages rules 5 and 6: a first screen whose link asks a newer Pardner says so, and keeps its Cancel", () => {
+  const asks = (update: "required" | "to-go-on") =>
+    ({ reachable: true, light: "unreached", relay: { ...RELAY, update } }) as const;
+  assert.deepEqual(said(rig({ ...ENTERING, reading: true }, asks("required")).screen()), [
+    "Joining",
+    ["Update Pardner."],
+    ["Cancel"],
+  ]);
+  assert.deepEqual(said(rig({ ...ENTERING, reading: true }, asks("to-go-on")).screen()), [
+    "Joining",
+    ["Update Pardner to go on."],
+    ["Cancel"],
+  ]);
+  assert.deepEqual(lines(rig({ is: "enrolling", asksSecret: false }, asks("required")).screen()), [
+    "Update Pardner.",
+  ]);
+});
+
 test("`reading` comes before `closed` and the question, which is asked again when it ends", () => {
   const model = rig({ ...ENTERING, code: CODE, asking: true, closed: true, reading: true });
   assert.deepEqual(said(model.screen()), ["Joining", ["Reading your devices…"], ["Cancel"]]);

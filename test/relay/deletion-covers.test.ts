@@ -7,17 +7,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { mock, test } from "node:test";
+import { Code } from "../../src/protocol/codes.ts";
 import { idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
 import { refKey } from "../../src/protocol/device-reader.ts";
-import {
-  answerName,
-  decodeMessage,
-  type MessageHeader,
-  type Reference,
-} from "../../src/protocol/messages.ts";
+import { decodeMessage, type MessageHeader, type Reference } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { erase } from "../../src/relay/erase.ts";
-import { Code } from "../../src/relay/sequence.ts";
 import { PlainCovered, seeded } from "../protocol/plain-closure.ts";
 import { memoryUsed } from "../support/heap.ts";
 import { DELETION, EPOCH, MESSAGE } from "./deletion-world.ts";
@@ -266,12 +261,10 @@ async function compared(seed: number): Promise<{ codes: Set<number>; stopped: bo
     devices: new Set(active.map((k) => idKey(k.id))),
   });
   const epochs = [known()];
-  // Few names, and the answers' names of some of them: two copies of one name occur.
+  // Few names: two copies of one name occur, in threads of their own.
   const names = Array.from({ length: 7 }, (_, i) => numbered(40 + i));
   const refs = all.flatMap((k) => names.map((name) => ({ device: k.id, name })));
-  const answers = refs.slice(0, 14).map((m) => answerName(platform, m));
-  const any = () =>
-    rand.chance(0.25) ? { device: rand.pick(all).id, name: rand.pick(answers) } : rand.pick(refs);
+  const any = () => rand.pick(refs);
   const own = (h: MessageHeader) => refKey({ device: h.sender, name: h.name });
 
   const held: (MessageHeader & { position: number; erased?: boolean })[] = [];
@@ -280,13 +273,20 @@ async function compared(seed: number): Promise<{ codes: Set<number>; stopped: bo
     mine: (sender: Bytes) => boolean;
     closure: PlainCovered;
   }[] = [];
-  let erased = new Set<string>();
+  // The names of the erased messages and refused arrivals, each with the threads it has (none for a refused one).
+  const erased = new Map<string, Set<string>>();
+  const erasedName = (h: MessageHeader, thread?: string) => {
+    const threads = erased.get(own(h)) ?? new Set<string>();
+    erased.set(own(h), thread === undefined ? threads : threads.add(thread));
+  };
+  const threadOf = (h: MessageHeader) =>
+    h.thread ? refKey(h.thread) : h.re ? refKey(h.re) : own(h);
   const taken = (closure: PlainCovered) =>
     held
       .filter((h) => !h.erased && closure.covers(h))
       .map((h) => {
         h.erased = true;
-        erased.add(own(h));
+        erasedName(h, threadOf(h));
         return h.position;
       });
 
@@ -330,7 +330,8 @@ async function compared(seed: number): Promise<{ codes: Set<number>; stopped: bo
       if (rand.chance(0.8)) r.rewrite();
     } else if (what < 27) {
       // A start builds each closure again over what the journal holds, and the refusals are forgotten (case 22).
-      erased = new Set(held.filter((h) => h.erased).map(own));
+      erased.clear();
+      for (const h of held) if (h.erased) erasedName(h, threadOf(h));
       const want = deletions.flatMap((d) => {
         d.closure = new PlainCovered(held, d.targets, d.mine);
         return taken(d.closure);
@@ -347,7 +348,7 @@ async function compared(seed: number): Promise<{ codes: Set<number>; stopped: bo
       const sent = r.say(
         sender,
         {
-          name: rand.chance(0.2) ? rand.pick(answers) : rand.pick(names),
+          name: rand.pick(names),
           ...(rand.chance(0.55) && { re: any() }),
           ...(rand.chance(0.25) && { thread: any() }),
         },
@@ -357,9 +358,11 @@ async function compared(seed: number): Promise<{ codes: Set<number>; stopped: bo
       let want: number = into === current ? 0 : Code.ended;
       // An epoch that does not know the sender says nothing of the message, so no closure is asked.
       if (into.devices.has(idKey(sender.id))) {
+        const threads = h.re && erased.get(refKey(h.re));
+        const answers = threads && (threads.size === 0 || threads.has(threadOf(h)));
         if (deletions.some((d) => d.closure.covers(h))) want = Code.deleted;
-        else if ([h.re, h.thread].some((m) => m && erased.has(refKey(m)))) {
-          erased.add(own(h));
+        else if (answers || (h.thread && erased.has(refKey(h.thread)))) {
+          erasedName(h);
           want = Code.deleted;
         }
       }
@@ -428,7 +431,9 @@ test("a deletion walks alone: it erases what the sequence holds, and only what i
   assert.deepEqual([h.code, n.code], [0, Code.deleted]);
   assert.deepEqual(r.del([r.at(52)]), [], "a name an earlier closure holds ties nothing to it");
   assert.deepEqual(r.del([r.at(61)]), [h.position], "and stops no later walk");
-  assert.equal(r.say(r.alice.first, { name: numbered(62), re: r.at(60) }).code, Code.deleted);
+  // What answers the erased one carries its thread, as every item whose `re` names a non-root does (messages design 8).
+  const late = { name: numbered(62), re: r.at(60), thread: r.at(61) };
+  assert.equal(r.say(r.alice.first, late).code, Code.deleted);
 });
 
 test("two persons whose logs are of one length keep a cover each", async () => {

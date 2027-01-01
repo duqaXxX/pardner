@@ -1,4 +1,6 @@
 import { toHex } from "../../src/protocol/bytes.ts";
+import { rowOf } from "../../src/protocol/items.ts";
+import type { RowName } from "../../src/protocol/table.ts";
 import {
   type ArgOf,
   type Binding,
@@ -107,7 +109,7 @@ const entryOf = <T>(table: Record<string, T>, channel: string | undefined): Reco
 
 /** The views of a delivery that carry no channel's text: the link's own. */
 const OWN_VIEWS = new Set(
-  "read incarnation rest present give-back refused put-back fault".split(" "),
+  "read incarnation rest present give-back refused put-back fault update-needed".split(" "),
 );
 /** What the link read that holds no channel's text. */
 const OWN_READING = new Set<Reading["is"]>([
@@ -140,7 +142,6 @@ function seenByIssue(
     return {
       outboxes: entryOf(state.outboxes, channel),
       undelivered: entryOf(state.undelivered, channel),
-      faulted: state.faulted.filter(mine),
       unreadable: state.unreadable.filter(mine),
       ...(mine(state.creating) && { creating: state.creating }),
       ...(state.refusal && mine(state.refusal.channel) && { refusal: state.refusal }),
@@ -160,6 +161,34 @@ function seenByIssue(
   // Its positions name every channel; an issue window tells of nothing by them.
   if (reading.is === "loaded") return { is: "loaded" };
   return OWN_READING.has(reading.is) ? reading : undefined;
+}
+
+/** The names and settings the relay refused, which a Settings window's panes say (messages design 10): all it is told of. */
+function seenBySettings(state: ChannelsState): ChannelsState {
+  const panes: readonly (RowName | undefined)[] = ["person", "device", "sidebar"];
+  return {
+    outboxes: {},
+    unreadable: [],
+    undelivered: Object.fromEntries(
+      Object.entries(state.undelivered).flatMap(([channel, items]) => {
+        const kept = items.filter((item) => !item.targets && panes.includes(rowOf(item)));
+        return kept.length === 0 ? [] : [[channel, kept]];
+      }),
+    ),
+  };
+}
+
+/** `state` without the refused items of `names`, which another window says. */
+function saidElsewhere(state: ChannelsState, names: ReadonlySet<string>): ChannelsState {
+  return {
+    ...state,
+    undelivered: Object.fromEntries(
+      Object.entries(state.undelivered).flatMap(([channel, items]) => {
+        const kept = items.filter((item) => !names.has(item.name));
+        return kept.length === 0 ? [] : [[channel, kept]];
+      }),
+    ),
+  };
 }
 
 export interface Router {
@@ -202,6 +231,10 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
   const windows = new Map<number, Sender & { target: Target }>();
   // The last payload of each state event, replaced by the next, for the windows opened later.
   const last = new Map<keyof Events, unknown>();
+  // The refusals each Settings window was last told of, by channel and name alone: it takes no other off the link.
+  const toldRefused = new Map<number, ReadonlySet<string>>();
+  // The names of the items each Settings and form window's own sends queued.
+  const queued = new Map<number, Set<string>>();
   const endings: ((kind: WindowKind) => void)[] = [];
 
   const route: Router["route"] = async (from, name, args) => {
@@ -216,8 +249,14 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     const fits = request.arg === null ? argument === undefined : request.arg.is(argument);
     if (!fits || args.length > (request.arg === null ? 0 : 1))
       throw new Refusal(channel, "wrong shape");
-    if (!senderMayCall(kind, window.binding, channel, argument))
+    if (!senderMayCall(kind, window.binding, channel, argument, queued.get(from.id)))
       throw new Refusal(channel, "not allowed");
+    if (kind === "settings" && channel === "channels:acknowledge") {
+      const { channel: of, names } = argument as ArgOf<"channels:acknowledge">;
+      const told = toldRefused.get(from.id);
+      if (!names.every((name) => told?.has(`${of} ${name}`)))
+        throw new Refusal(channel, "not allowed");
+    }
     // The recovery key is answered only while a sheet shows: no other phase asks the link for it.
     if (
       channel === "pairing:recovery-key" &&
@@ -228,7 +267,12 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     const handle = table[request.as];
     if (handle === undefined) throw new Refusal(channel, "not built");
     const { target: _, ...sender } = window;
-    return handle(sender, argument);
+    const answer = await handle(sender, argument);
+    const sent = answer as { is?: unknown; name?: unknown } | null | undefined;
+    if ((kind === "settings" || kind === "form") && sent?.is === "queued")
+      if (typeof sent.name === "string")
+        queued.set(from.id, (queued.get(from.id) ?? new Set()).add(sent.name));
+    return answer;
   };
 
   // Every event leaves through here: what a window does not hear, or may not see, is not sent.
@@ -238,6 +282,26 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
     payload: unknown,
   ) => {
     if (!(WINDOWS[kind].hears as readonly string[]).includes(event)) return;
+    if (kind === "settings" && event === "link:channels") {
+      const seen = seenBySettings(payload as ChannelsState);
+      const keys = Object.entries(seen.undelivered).flatMap(([channel, items]) =>
+        items.map(({ name }) => `${channel} ${name}`),
+      );
+      toldRefused.set(target.id, new Set(keys));
+      target.send(event, seen);
+      return;
+    }
+    if (kind === "main" && event === "link:channels") {
+      // What an open Settings window wrote is said there alone (messages design 10).
+      const theirs = [...windows.values()]
+        .filter((one) => one.kind === "settings")
+        .flatMap((one) => [...(queued.get(one.id) ?? [])]);
+      target.send(
+        event,
+        theirs.length ? saidElsewhere(payload as ChannelsState, new Set(theirs)) : payload,
+      );
+      return;
+    }
     if (kind !== "issue" || (event !== "link:channels" && event !== "link:reading")) {
       target.send(event, payload);
       return;
@@ -260,6 +324,8 @@ export function createRouter(handlers: { main: MainHandlers; link: LinkInterface
       windows.set(target.id, window);
       target.once("destroyed", () => {
         windows.delete(target.id);
+        toldRefused.delete(target.id);
+        queued.delete(target.id);
         for (const listener of endings) listener(kind);
       });
       target.on("did-finish-load", () => {

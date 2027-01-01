@@ -53,7 +53,7 @@ const result = (position: number, over: Partial<SearchResult> = {}): SearchResul
   sender: ALICE,
   name: nameOf(position),
   channel: A,
-  kind: 2,
+  row: "prompt",
   time: 1_700_000_000_000,
   snippet: "needle",
   ...over,

@@ -85,16 +85,7 @@ const waits = (deck: Deck, channel: number, found: { root: Ref; request: Ref }) 
 
 /** The bot's mark that a work of the thread `root` has ended. */
 const mark = (deck: Deck, root: Ref, channel: number, seconds: number, sender = BOT): Ref =>
-  deck.send(
-    1,
-    channel,
-    sender,
-    { say: "turn-end", markdown: "", done: { durationMs: 4000 } },
-    seconds,
-    {
-      thread: root,
-    },
-  );
+  deck.send("work-done", channel, sender, { durationMs: 4000 }, seconds, { thread: root });
 
 const done = (deck: Deck, channel: number, root: Ref, at: Ref) => ({
   is: "done" as const,
@@ -170,7 +161,7 @@ test("a request that waits again is raised whatever its position", () => {
   const deck = new Deck();
   const found = waiting(deck);
   const asked = deck.reading;
-  const reply = deck.send(10, ONE, ALICE, { answer: { type: "permission", allow: true } }, 10, {
+  deck.send("decision", ONE, ALICE, { answer: { type: "permission", allow: true } }, 10, {
     to: BOT,
     re: found.request,
     thread: found.root,
@@ -181,15 +172,14 @@ test("a request that waits again is raised whatever its position", () => {
     "replied",
     "the reply stands",
   );
-  deck.send(5, ONE, BOT, { markdown: "Not allowed here." }, 11, { re: reply, thread: found.root });
-  assert.equal(deck.thread(found.root, ONE).requests.get(keyOf(found.request))?.is, "open");
+  // Read again without the reply, as from a relay whose store went back: the request is open.
   const later = (held: ReadonlyMap<string, number>) =>
     new Map([...held].map(([id, at]) => [id, at + 1]));
   const known = { seen: later(seenOf(asked)), heads: later(headsOf(asked)) };
-  assert.deepEqual(told(replied, deck.reading, { ...known, again: [found.request] }), [
+  assert.deepEqual(told(replied, asked, { ...known, again: [found.request] }), [
     waits(deck, ONE, found),
   ]);
-  assert.deepEqual(told(replied, deck.reading, known), []);
+  assert.deepEqual(told(replied, asked, known), []);
 });
 
 test("changes are ordered by position within a channel and by the channels' order across them", () => {
@@ -221,10 +211,10 @@ test("the bot's mark of a work's end raises done, once", () => {
   assert.deepEqual(told(deck.reading, deck.reading), [], "judged, it is told once");
 });
 
-test("an answered prompt and its turn-end line raise nothing without the mark, as from an older bot", () => {
+test("an answered prompt and its turn-end line raise nothing without the mark", () => {
   const { deck, root, old } = running();
   deck.answer(root, root, ONE, 30);
-  deck.send(1, ONE, BOT, { say: "turn-end", markdown: "4s" }, 31, { thread: root });
+  deck.send("work-done", ONE, BOT, { duration: "4s" }, 31, { thread: root });
   assert.equal(threadState(deck.thread(root, ONE)), "idle");
   assert.deepEqual(told(old, deck.reading), []);
 });
@@ -271,7 +261,7 @@ test("a session that was waiting and ends in one batch raises no done: it was an
   const deck = new Deck();
   const found = waiting(deck);
   const old = deck.reading;
-  deck.send(11, ONE, BOT, { answered: true }, 10, { re: found.request, thread: found.root });
+  deck.send("outcome", ONE, BOT, { answered: true }, 10, { re: found.request, thread: found.root });
   deck.answer(found.root, found.root, ONE, 20);
   mark(deck, found.root, ONE, 21);
   assert.deepEqual(
@@ -286,7 +276,7 @@ test("a mark that comes with the end of a request nobody answered raises done", 
     const deck = new Deck();
     const found = waiting(deck);
     const old = deck.reading;
-    deck.send(11, ONE, BOT, edit, 10, { re: found.request, thread: found.root });
+    deck.send("outcome", ONE, BOT, edit, 10, { re: found.request, thread: found.root });
     const end = mark(deck, found.root, ONE, 21);
     assert.deepEqual(
       told(old, deck.reading).filter((change) => change.is === "done"),
@@ -301,12 +291,12 @@ test("a mark that comes with the owner's answer raises no done, however the requ
     const deck = new Deck();
     const found = waiting(deck);
     const old = deck.reading;
-    deck.send(10, ONE, ALICE, { answer: { type: "permission", allow: false } }, 10, {
+    deck.send("decision", ONE, ALICE, { answer: { type: "permission", allow: false } }, 10, {
       to: BOT,
       re: found.request,
       thread: found.root,
     });
-    deck.send(11, ONE, BOT, edit, 11, { re: found.request, thread: found.root });
+    deck.send("outcome", ONE, BOT, edit, 11, { re: found.request, thread: found.root });
     mark(deck, found.root, ONE, 21);
     assert.deepEqual(
       told(old, deck.reading).filter((change) => change.is === "done"),
@@ -321,8 +311,8 @@ test("one request answered and another withdrawn unanswered raises done", () => 
   const found = waiting(deck);
   const other = deck.request(bash("npm test"), found.root, ONE, 3);
   const old = deck.reading;
-  deck.send(11, ONE, BOT, { answered: true }, 10, { re: found.request, thread: found.root });
-  deck.send(11, ONE, BOT, { withdrawn: true }, 11, { re: other, thread: found.root });
+  deck.send("outcome", ONE, BOT, { answered: true }, 10, { re: found.request, thread: found.root });
+  deck.send("outcome", ONE, BOT, { withdrawn: true }, 11, { re: other, thread: found.root });
   const end = mark(deck, found.root, ONE, 21);
   assert.deepEqual(
     told(old, deck.reading).filter((change) => change.is === "done"),
@@ -333,7 +323,7 @@ test("one request answered and another withdrawn unanswered raises done", () => 
 test("a session answered elsewhere and read at work again raises done at its end", () => {
   const deck = new Deck();
   const found = waiting(deck);
-  deck.send(11, ONE, BOT, { answered: true }, 10, { re: found.request, thread: found.root });
+  deck.send("outcome", ONE, BOT, { answered: true }, 10, { re: found.request, thread: found.root });
   const old = deck.reading;
   deck.answer(found.root, found.root, ONE, 20);
   const end = mark(deck, found.root, ONE, 21);
@@ -344,7 +334,10 @@ test("a request answered elsewhere or withdrawn is gone", () => {
   const deck = new Deck();
   const found = waiting(deck);
   const old = deck.reading;
-  deck.send(11, ONE, BOT, { withdrawn: true }, 10, { re: found.request, thread: found.root });
+  deck.send("outcome", ONE, BOT, { withdrawn: true }, 10, {
+    re: found.request,
+    thread: found.root,
+  });
   assert.deepEqual(told(old, deck.reading, { raised: [found.request] }), [
     { is: "gone", request: keyOf(found.request) },
   ]);
@@ -354,7 +347,7 @@ test("a request the owner replied to is gone", () => {
   const deck = new Deck();
   const found = waiting(deck);
   const old = deck.reading;
-  deck.send(10, ONE, ALICE, { answer: { type: "permission", allow: true } }, 10, {
+  deck.send("decision", ONE, ALICE, { answer: { type: "permission", allow: true } }, 10, {
     to: BOT,
     re: found.request,
     thread: found.root,

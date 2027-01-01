@@ -24,7 +24,13 @@ import type {
   TickedItem,
   TickedSource,
 } from "../../../host-interface.ts";
-import { BOT_WORDS, type Exchange, type Panel } from "../../panels/exchange/exchange.ts";
+import {
+  BOT_WORDS,
+  botSaid,
+  controlOutcome,
+  type Exchange,
+  type Panel,
+} from "../../panels/exchange/exchange.ts";
 import { utf8 } from "../../panels/viewer/content.ts";
 import { isActiveBot } from "../../shared/presence.ts";
 import { senderName } from "../../shared/reading/naming.ts";
@@ -45,14 +51,17 @@ import {
   type Typing,
   backspaceAtStart as unlabel,
 } from "../model/bots.ts";
+import { commandLine, tookSet } from "../model/control.ts";
 import { failureLine, SENT_THREW } from "../model/failure.ts";
 import { IDLE, press, released } from "../model/gate.ts";
 import type { Draft } from "../model/outgoing.ts";
 import type { Place } from "../model/place.ts";
 import { type Claims, noteSeen, type Row } from "../model/rows.ts";
 import { plan } from "../model/send.ts";
-import { canBind, firstMention, setupNotice } from "../model/setup.ts";
+import { createSetCard } from "../model/set-card.ts";
+import { firstMention, setupNotice } from "../model/setup.ts";
 import type { PartDraft, PartField } from "./field-part.ts";
+import { botShown } from "./hint.ts";
 
 /** What the page asks of the host for a place's composer. */
 export type ComposerHost = Pick<
@@ -150,9 +159,15 @@ export interface ComposerState {
   readonly unsent: boolean;
   /** The word the card above the composer answers, and the request of its answer; none with no card. */
   readonly answer:
-    | { readonly line: string; readonly bot: string; readonly panel: Panel<string> }
+    | {
+        readonly line: string;
+        readonly bot: string;
+        readonly panel: Pick<Panel<string>, "subscribe" | "snapshot">;
+      }
     | undefined;
   readonly sending: boolean;
+  /** What the bot said of a picker's `set` it refused, under the pickers until the next press (messages design 9). */
+  readonly refusedSet: string | undefined;
   /** The names an outbox listing held, and the refused items the owner closed. */
   readonly seen: ReadonlySet<string>;
   readonly dismissed: ReadonlySet<string>;
@@ -233,8 +248,8 @@ export interface Controller {
   toggleFormatting(): void;
   /** A file main holds for the draft (a pick, or an attach that was answered): its chip, or its tile with a thumbnail when it is an image. */
   took(file: DraftFile): void;
-  /** A word of the daemon: sent as it is, with no draft; a failure leaves a failed row. */
-  command(...messages: Outgoing[]): Promise<void>;
+  /** A word of the daemon: sent as it is, with no draft; a failure leaves a failed row. A `set` is then waited for (`refusedSet`). */
+  command(message: Extract<Outgoing, { is: "control" }>): Promise<void>;
   emoji(): Promise<void>;
   close(): void;
 }
@@ -285,6 +300,7 @@ export function createController(deps: ControllerDeps): Controller {
     unsent: false,
     answer: undefined,
     sending: false,
+    refusedSet: undefined,
     seen: new Set(),
     dismissed: new Set(),
   });
@@ -311,6 +327,21 @@ export function createController(deps: ControllerDeps): Controller {
   let ticked = false;
   /** The card's requests, made at the first word; a new word replaces the one before. */
   let card: Panel<string> | undefined;
+  /** The set whose answer the card holds, in place of a word's. */
+  let setting: ReturnType<typeof createSetCard> | undefined;
+  /** The picker's `set` whose answer is waited for. */
+  let picked: { name: string; set: Extract<Outgoing, { is: "control" }> } | undefined;
+
+  function readPicked() {
+    if (!picked) return;
+    const { name, set } = picked;
+    const came = controlOutcome(world(), set.channel, name);
+    if (!came) return;
+    picked = undefined;
+    // The relay's refusal has its row above the composer.
+    if (!("body" in came) || tookSet(set, came)) return;
+    put({ refusedSet: botSaid(came, botShown(world(), set.bot)) ?? BOT_WORDS.unreadable });
+  }
   /** The composers that draw the place now. */
   let drawn = 0;
 
@@ -496,6 +527,7 @@ export function createController(deps: ControllerDeps): Controller {
 
   function ask(bot: string, about: { channel: string; thread?: string }, line: string) {
     if (!deps.answers) return;
+    setting = undefined;
     // A word's answer is the markdown the channel would show.
     card ??= deps.answers.exchange().panel({ word: "word", words: BOT_WORDS, read: utf8 });
     // The card of the word before goes whole, its answer included.
@@ -505,9 +537,35 @@ export function createController(deps: ControllerDeps): Controller {
     put({ answer: { line, bot, panel: card } });
   }
 
+  function askSet(message: Extract<Outgoing, { is: "control" }>, line: string, unsent: () => void) {
+    card?.use(undefined);
+    setting = createSetCard({
+      host,
+      message,
+      world,
+      botName: () => botShown(world(), message.bot),
+      device: deps.device,
+      unsent,
+    });
+    put({ answer: { line, bot: message.bot, panel: setting } });
+  }
+
   function closeAnswer() {
     card?.use(undefined);
+    setting = undefined;
     put({ answer: undefined });
+  }
+
+  /**
+   * The text of a send that did not go comes back only into an empty field with no label and no edit since (plan 5.3): what was typed
+   * meanwhile is never overwritten. A panel's own label, which `address` writes again at once, is no later choice.
+   */
+  function giveBack(text: string, label: string | undefined, typed: boolean, edited: boolean) {
+    if (!untouched(state.get(), appLabel({ panel: place.panel === true }, label)) || edited) return;
+    given(text, label, typed);
+    dirty = true;
+    serial += 1;
+    schedule();
   }
 
   async function submit(toNew = false) {
@@ -522,7 +580,7 @@ export function createController(deps: ControllerDeps): Controller {
     take();
     // The panel's composer is addressed again, whether or not its view is there to do it.
     readdress();
-    const { reading, devices, channels } = world();
+    const { reading, devices } = world();
     // The open bot list takes Return; a press of Send or Command-Return meanwhile sends nothing.
     const picking = isPicking(typing(), env());
     // A new thread from a thread's composer is judged and sent as the channel's composer's, to the bot whose items are ticked.
@@ -544,11 +602,19 @@ export function createController(deps: ControllerDeps): Controller {
     );
     if (planned.is === "nothing") return;
     if (planned.is === "refused") return notify(planned.notice);
-    if (planned.is === "settings" || planned.is === "answer") {
-      // The command is answered here, not sent: the draft is emptied as a send empties it, and main hears the empty text.
+    if (planned.is === "settings" || planned.is === "answer" || planned.is === "set") {
+      // The command is answered here, no message of the conversation: the draft is emptied as a send empties it, and main hears
+      // the empty text.
       if (planned.is === "settings") deps.openSettings?.(planned.channel);
-      else ask(planned.bot, planned.about, planned.line);
+      else if (planned.is === "set") {
+        // A `set` that cannot be queued gives the line back, unless the field was written in since it was emptied.
+        const { text, label, typed } = state.get();
+        askSet(planned.message, planned.line, () => {
+          if (!closed) giveBack(text, label, typed, serial !== emptied);
+        });
+      } else ask(planned.bot, planned.about, planned.line);
       own("", undefined);
+      const emptied = serial;
       put({ notice: undefined, picker: { closed: false, index: 0 } });
       return readdress();
     }
@@ -561,9 +627,7 @@ export function createController(deps: ControllerDeps): Controller {
         bot: message.bot,
         text: planned.text,
         files: planned.pieces.length > 0,
-        canBind: canBind(devices, channels, place.channel),
       });
-      if (first.is === "wait") return;
       if (first.is === "ask") {
         // Main holds its own copy of the draft: it is told what the field says now, before it is asked to.
         flush();
@@ -590,15 +654,8 @@ export function createController(deps: ControllerDeps): Controller {
     reader = undefined;
     given("", undefined);
     put({ notice: undefined, picker: { closed: false, index: 0 } });
-    // The text goes back only into an empty field with no label and no edit since (plan 5.3): what was typed meanwhile is never
-    // overwritten. A panel's own label, which `address` writes again at once, is no later choice.
     const restore = (words: string) => {
-      if (untouched(state.get(), appLabel({ panel: place.panel === true }, label)) && !dirty) {
-        given(text, label, typed);
-        dirty = true;
-        serial += 1;
-        schedule();
-      }
+      giveBack(text, label, typed, dirty);
       notify(words);
     };
     let answer: Awaited<ReturnType<HostApi["sendDraft"]>>;
@@ -687,8 +744,10 @@ export function createController(deps: ControllerDeps): Controller {
     if (closed) return;
     // A word typed before the bot's profile was read was not asked: it is as soon as the profile says the bot serves it.
     const waiting = state.get().answer;
-    if (waiting && waiting.panel.snapshot().step === "idle")
-      waiting.panel.refresh({ text: waiting.line });
+    if (card && waiting?.panel === card && card.snapshot().step === "idle")
+      card.refresh({ text: waiting.line });
+    setting?.read();
+    readPicked();
     const next = noteSeen(state.get().seen, world().channels?.outboxes[place.channel] ?? []);
     if (next !== state.get().seen) put({ seen: next });
   });
@@ -849,30 +908,33 @@ export function createController(deps: ControllerDeps): Controller {
       const next = await host.draft({ place }).catch(() => undefined);
       if (next !== undefined && !closed) put({ files: next.files });
     },
-    async command(...messages) {
-      for (const message of messages) {
-        let line: string | undefined;
-        try {
-          line = failureLine(await host.send({ message }), deps.device);
-        } catch {
-          line = SENT_THREW;
-        }
-        if (line === undefined) continue;
-        if (closed) return;
-        local += 1;
-        const failed: Entry = {
-          id: `local-${local}`,
-          text: "text" in message ? message.text : "",
-          ...(message.is === "prompt" && { label: message.bot }),
-          phase: "failed",
-          line,
-          control: true,
-          at: Date.now(),
-        };
-        put({ local: [...state.get().local, failed] });
-        // The words after one that was not queued stay: each counts on the one before it.
-        return;
+    async command(message) {
+      const set = message.do === "set";
+      if (set) {
+        picked = undefined;
+        put({ refusedSet: undefined });
       }
+      let line: string | undefined;
+      try {
+        const sent = await host.send({ message });
+        line = failureLine(sent, deps.device);
+        if (set && sent.is === "queued" && !closed) picked = { name: sent.name, set: message };
+        readPicked();
+      } catch {
+        line = SENT_THREW;
+      }
+      if (line === undefined || closed) return;
+      local += 1;
+      const failed: Entry = {
+        id: `local-${local}`,
+        text: commandLine(message),
+        label: message.bot,
+        phase: "failed",
+        line,
+        control: true,
+        at: Date.now(),
+      };
+      put({ local: [...state.get().local, failed] });
     },
     emoji: async () => {
       await host.showEmoji().catch(() => {});

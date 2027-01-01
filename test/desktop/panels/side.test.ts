@@ -123,11 +123,17 @@ const id = (byte: number) => hexOf(byte, 32);
 function reading(github: Partial<Record<number, boolean | "repository">>): ReadingState {
   let state = setOwn(emptyReading(), new Set([id(ALICE)]), new Set([id(ZED), id(ADA)]));
   let at = 0;
-  const put = (kind: number, sender: number, text: object, to?: number, re?: [number, number]) => {
+  const put = (
+    row: "prompt" | "started" | "channel",
+    sender: number,
+    text: object,
+    to?: number,
+    re?: [number, number],
+  ) => {
     at += 1;
     state = takeViews(state, [
       messageView({
-        kind,
+        row,
         sender,
         name: at,
         position: at,
@@ -138,11 +144,11 @@ function reading(github: Partial<Record<number, boolean | "repository">>): Readi
     ]);
   };
   for (const bot of [ZED, ADA]) {
-    put(2, ALICE, { text: "go" }, bot);
-    put(3, bot, {}, undefined, [ALICE, at]);
+    put("prompt", ALICE, { text: "go" }, bot);
+    put("started", bot, {}, undefined, [ALICE, at]);
   }
   for (const bot of Object.keys(github).map(Number)) {
-    put(8, bot, {
+    put("channel", bot, {
       folder: "/srv/demo",
       state: "usable",
       defaults: { model: "default", effort: "default", mode: "normal" },

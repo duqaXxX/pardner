@@ -3,7 +3,7 @@
  * Panels channel, and the answer that says the issue's number and address or why not. One for a window, over the window's own exchange: its
  * requests and what they read live in memory alone, so a page that reloads starts with nothing sent.
  */
-import { fitsFrame, promptContent } from "../../../message-content.ts";
+import { controlContent, fitsFrame } from "../../../message-content.ts";
 import { listenerSet } from "../../shared/store.ts";
 import {
   type Exchange,
@@ -40,8 +40,6 @@ export const ISSUE_WORDS = {
 export const ISSUE_PANEL_WORDS: PanelWords = {
   unreadable: ISSUE_WORDS.unreadable,
   notSent: ISSUE_WORDS.notSent,
-  restarted: (bot) =>
-    `${bot} restarted before it answered. The issue may exist: check the repository before creating it again.`,
   notRead: (bot) => `${bot} could not read the request. Try again.`,
 };
 
@@ -189,11 +187,11 @@ export function createIssueForm({
     tell();
   };
 
-  // The bot's profile may come after the window opens: the templates are asked once it says it serves them.
+  // The bot's profile may come after the window opens, and a restart may cut the request: the templates are asked then.
   let served = templates.snapshot().served;
   templates.subscribe(() => {
-    const now = templates.snapshot().served;
-    if (now !== served) {
+    const { served: now, cut } = templates.snapshot();
+    if (now !== served || cut) {
       served = now;
       templates.follow(place);
     }
@@ -248,17 +246,14 @@ export function createIssueForm({
       if (draft.selection?.is === "template" && templates.snapshot().served !== true)
         return put({ notice: ISSUE_WORDS.templatesGone });
       const own = fields();
-      // The content the link writes (`message-content.ts`), measured as the frame takes it, with `beside`, which the link may add.
+      // The content the link writes (`message-content.ts`), measured as the frame takes it.
       const { channel, thread, repository } = place;
       const about = {
         channel,
         ...(thread !== undefined && { thread }),
         ...(repository !== undefined && { repository }),
       };
-      const content = promptContent(
-        { ...own, about, open: true, panel: "issue", text: "/issue", beside: true },
-        [],
-      );
+      const content = controlContent({ ...own, about, panel: "issue" });
       if (!fitsFrame(content)) return put({ notice: ISSUE_WORDS.tooLong });
       draft = { ...draft, notice: undefined };
       issue.refresh(own);

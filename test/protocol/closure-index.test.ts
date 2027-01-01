@@ -7,12 +7,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Deleted } from "../../src/protocol/deleted.ts";
-import { ClosureIndex, Covered, type Held, type Origin } from "../../src/protocol/deletion.ts";
+import { ClosureIndex, Covered, type Held } from "../../src/protocol/deletion.ts";
 import { idKey } from "../../src/protocol/device-log.ts";
 import { refKey } from "../../src/protocol/device-reader.ts";
-import { answerName, type Reference } from "../../src/protocol/messages.ts";
+import type { Reference } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { platform } from "../relay/support.ts";
 import { fill, numbered } from "../relay/world.ts";
 import { memoryUsed } from "../support/heap.ts";
 import { PlainCovered, seeded } from "./plain-closure.ts";
@@ -41,30 +40,35 @@ test("idKey is the string the old expression built, for every byte value and for
 const memberKeys = (c: { members(): Reference[] } | PlainCovered) =>
   (c instanceof PlainCovered ? [...c.keys.values()] : c.members()).map(refKey).sort();
 
-/** A random world: a few senders, a pool of names (some of them the answer names of others), rows that name them. */
-function world(rand: ReturnType<typeof seeded>) {
+/**
+ * A random world: a few senders, a pool of names, rows that name them. An `honest` one holds one header for each name,
+ * of the thread of what it names, as every writer makes them; else any header names anything in any thread.
+ */
+function world(rand: ReturnType<typeof seeded>, honest = false) {
   const senders = [fill(11), fill(12), fill(13)];
   const base = Array.from({ length: 6 }, (_, i) => fill(40 + i, 16));
   const refs: Reference[] = senders.flatMap((device) => base.map((name) => ({ device, name })));
-  // Names that are the answer to a pool message: a part placed before its answer names one of these.
-  const answers = Array.from({ length: 4 }, () => answerName(platform, rand.pick(refs)));
-  const answered: Reference[] = senders.flatMap((device) =>
-    answers.map((name) => ({ device, name })),
-  );
-  const everything = [...refs, ...answered];
-  const target = () => rand.pick(everything);
+  const target = () => rand.pick(refs);
   const mineSet = new Set(senders.filter(() => rand.chance(0.6)).map(idKey));
+  const bare = (at: Reference): Held => ({ sender: at.device, name: at.name });
+  // Each name names an earlier one of the pool, so that no chain turns back.
+  const headers: Held[] = [];
+  const roots: Reference[] = [];
+  for (const [i, at] of refs.entries()) {
+    const h = bare(at);
+    if (i > 0 && rand.chance(0.7)) {
+      const named = headers[rand.int(i)] as Held;
+      h.re = { device: named.sender, name: named.name };
+      h.thread = named.thread ?? named.re ?? (rand.chance(0.5) ? h.re : undefined);
+    } else if (roots.length > 0 && rand.chance(0.3)) h.thread = rand.pick(roots);
+    if (!h.re && !h.thread) roots.push(at);
+    headers.push(h);
+  }
   const row = (): Held => {
-    const at = target();
-    const h: Held = { sender: at.device, name: at.name };
-    if (rand.chance(0.7)) {
-      const named = rand.pick(everything);
-      // An `re` names a message, or an answer not yet placed (its name is the answer's name).
-      h.re = rand.chance(0.25)
-        ? { device: named.device, name: answerName(platform, rand.pick(refs)) }
-        : named;
-    }
-    if (rand.chance(0.3)) h.thread = rand.pick(refs);
+    if (honest) return rand.pick(headers);
+    const h = bare(target());
+    if (rand.chance(0.7)) h.re = target();
+    if (rand.chance(0.3)) h.thread = target();
     return h;
   };
   return {
@@ -81,12 +85,9 @@ test("the index gives back each row as it was noted, and the rows that name a me
   for (let seed = 1; seed <= 40; seed++) {
     const rand = seeded(seed);
     const w = world(rand);
-    const rows = Array.from({ length: 60 }, (): [Held, Origin] => [
-      w.row(),
-      rand.pick(["signed", "stub", "tombstone"] as const),
-    ]);
+    const rows = Array.from({ length: 60 }, (): [Held, boolean] => [w.row(), rand.chance(0.6)]);
     const index = new ClosureIndex();
-    const kept: [Held, Origin][] = [];
+    const kept: [Held, boolean][] = [];
     const numbers: number[] = [];
     const check = () => {
       for (const [i, [h]] of kept.entries()) {
@@ -95,16 +96,14 @@ test("the index gives back each row as it was noted, and the rows that name a me
       }
       for (let i = 0; i < 12; i++) {
         const m = w.target();
-        const answer = idKey(answerName(platform, m));
         const same = (r: Reference | undefined) => r !== undefined && refKey(r) === refKey(m);
         const want = [
           ...kept.filter(([h]) => same(h.thread)),
           ...kept.filter(([h]) => same(h.re)),
-          ...kept.filter(([h]) => h.re && idKey(h.re.name) === answer),
-        ].map(([h, origin]) => [refKey({ device: h.sender, name: h.name }), origin]);
-        const got = [...index.naming(m, answer)];
+        ].map(([h, relayed]) => [refKey({ device: h.sender, name: h.name }), relayed]);
+        const got = [...index.naming(m)];
         assert.deepEqual(
-          got.map((f) => [f.at, f.origin]),
+          got.map((f) => [f.at, f.relayed]),
           want,
           `seed ${seed}, after ${kept.length} rows`,
         );
@@ -114,13 +113,9 @@ test("the index gives back each row as it was noted, and the rows that name a me
         }
       }
     };
-    for (const [h, origin] of rows) {
-      const number = index.add(h, origin);
-      if (!h.re && !h.thread) assert.equal(number, undefined, "a row that names nothing");
-      else {
-        kept.push([h, origin]);
-        numbers.push(number as number);
-      }
+    for (const [h, relayed] of rows) {
+      numbers.push(index.add(h, relayed));
+      kept.push([h, relayed]);
       if (rand.chance(0.15)) check();
     }
     check();
@@ -139,7 +134,7 @@ test("a row of the index costs a fraction of the arrays it is noted from (#722)"
   const each = (memoryUsed() - before) / ROWS;
   // 1,900 bytes and more as objects in three maps; 290 to 350 as rows here, whose buffers have just grown (130 at 100,000 rows).
   assert.ok(each < 900, `${Math.round(each)} bytes a row`);
-  assert.equal([...index.naming({ device: fill(1), name: numbered(0) }, "")].length, 8);
+  assert.equal([...index.naming({ device: fill(1), name: numbered(0) })].length, 8);
 });
 
 test(`a closure that walks the index covers what asking every row until nothing grows covers, over ${CASES} seeded cases (B3)`, () => {
@@ -153,10 +148,10 @@ test(`a closure that walks the index covers what asking every row until nothing 
     const where = `seed ${seed}`;
 
     const plain = new PlainCovered(before, [...targets, ...fed], w.mine);
-    const fromArray = new Covered(platform, before, [...targets, ...fed], w.mine);
+    const fromArray = new Covered(before, [...targets, ...fed], w.mine);
     const index = new ClosureIndex();
     for (const h of before) index.add(h);
-    const fromIndex = new Covered(platform, index, [...targets, ...fed], w.mine);
+    const fromIndex = new Covered(index, [...targets, ...fed], w.mine);
     for (const walked of [fromArray, fromIndex]) {
       assert.equal(walked.size, plain.size, `${where}: size after the build`);
       assert.deepEqual(memberKeys(walked), memberKeys(plain), `${where}: members after the build`);
@@ -202,7 +197,7 @@ test("the order rows reach the index changes no closure, and every row is answer
     for (let order = 0; order < 3; order++) {
       const index = new ClosureIndex();
       for (const h of rand.shuffle(rows)) index.add(h);
-      const closure = new Covered(platform, index, targets, w.mine);
+      const closure = new Covered(index, targets, w.mine);
       assert.deepEqual(memberKeys(closure), memberKeys(plain), `seed ${seed}, order ${order}`);
       for (const h of rows)
         assert.equal(closure.covers(h), plain.covers(h), `seed ${seed}, order ${order}`);
@@ -220,18 +215,19 @@ test("the device's view leaves the relay's headers out, stubs' and tombstones', 
     const targets = w.some(w.target, 3);
     const index = new ClosureIndex();
     for (const h of rows) index.add(h);
-    for (const h of tombs) index.add(h, rand.chance(0.5) ? "stub" : "tombstone");
+    for (const h of tombs) index.add(h, true);
 
-    const device = new Covered(platform, index, targets, w.mine, { relayed: false });
-    const judge = new Covered(platform, index, targets, w.mine);
+    const device = new Covered(index, targets, w.mine, { relayed: false });
+    const judge = new Covered(index, targets, w.mine);
+    const headers = { signed: rows, relayed: tombs };
     assert.deepEqual(
       memberKeys(device),
-      memberKeys(new PlainCovered(rows, targets, w.mine)),
+      memberKeys(new PlainCovered(rows, targets, w.mine, headers)),
       `seed ${seed}: device`,
     );
     assert.deepEqual(
       memberKeys(judge),
-      memberKeys(new PlainCovered([...rows, ...tombs], targets, w.mine)),
+      memberKeys(new PlainCovered([...rows, ...tombs], targets, w.mine, headers)),
       `seed ${seed}: judge`,
     );
   }
@@ -240,16 +236,16 @@ test("the device's view leaves the relay's headers out, stubs' and tombstones', 
 test("a closure that rows reach in any order, each walked from as it joins, ends as the plain closure over them all, and a relayed row is never walked to (stub headers design 2.3)", () => {
   for (let seed = 5000; seed < 5000 + CASES / 2; seed++) {
     const rand = seeded(seed);
-    const w = world(rand);
+    const w = world(rand, true);
     const rows = w.some(w.row, 30);
     const relayed = w.some(w.row, 10).filter((h) => h.re || h.thread);
     const targets = w.some(w.target, 3);
     const index = new ClosureIndex();
-    for (const h of relayed) index.add(h, "stub");
-    const closure = new Covered(platform, index, targets, w.mine, { relayed: false });
+    for (const h of relayed) index.add(h, true);
+    const closure = new Covered(index, targets, w.mine, { relayed: false });
     for (const h of rand.shuffle(rows)) {
       index.add(h);
-      closure.reaches(h);
+      closure.noted(h);
     }
     assert.deepEqual(
       memberKeys(closure),
@@ -259,7 +255,7 @@ test("a closure that rows reach in any order, each walked from as it joins, ends
   }
 });
 
-/** What `Deleted` was before the index, for one channel and the deletions read: the three closures as plain ones. */
+/** What `Deleted` was before the index, for one channel and the deletions read: the closures as plain ones. */
 class PlainDeleted {
   rows: Held[] = [];
   tombs: Held[] = [];
@@ -267,32 +263,52 @@ class PlainDeleted {
     targets: Reference[];
     mine: (s: Bytes) => boolean;
     closure: PlainCovered;
+    said: PlainCovered;
     judge?: PlainCovered;
   }[] = [];
+  all = () => [...this.rows, ...this.tombs];
   note(h: Held, thread?: Reference) {
-    if (!h.re && !thread) return;
     const row = thread ? { ...h, thread } : h;
     this.rows.push(row);
     for (const d of this.deletions) {
-      const known = d.closure.size;
-      d.closure.covers(row);
-      if (d.closure.size > known) d.closure.grow(this.rows, { device: row.sender, name: row.name });
+      for (const closure of [d.closure, d.said]) {
+        const known = closure.size;
+        closure.covers(row);
+        if (closure.size > known)
+          closure.grow(closure === d.said ? this.all() : this.rows, {
+            device: row.sender,
+            name: row.name,
+          });
+      }
       d.judge?.covers(row);
     }
   }
   noteTombstone(h: Held) {
-    if (!h.re && !h.thread) return;
     this.tombs.push(h);
-    for (const d of this.deletions) d.judge?.covers(h);
+    const key = (r: Held) => refKey({ device: r.sender, name: r.name });
+    const read = this.rows.some((r) => key(r) === key(h));
+    for (const d of this.deletions) {
+      const known = d.said.size;
+      if (!read) d.said.covers(h);
+      if (d.said.size > known) d.said.grow(this.all(), { device: h.sender, name: h.name });
+      d.judge?.covers(h);
+    }
   }
   add(targets: Reference[], mine: (s: Bytes) => boolean) {
-    this.deletions.push({ targets, mine, closure: new PlainCovered(this.rows, targets, mine) });
+    const headers = { signed: this.rows, relayed: this.tombs };
+    this.deletions.push({
+      targets,
+      mine,
+      closure: new PlainCovered(this.rows, targets, mine, headers),
+      said: new PlainCovered(this.all(), targets, mine, { ...headers, said: true }),
+    });
   }
   covers(h: Held, thread?: Reference, read = false) {
     const row = thread ? { ...h, thread } : h;
     return this.deletions.some((d) => {
       if (read) {
-        d.judge ??= new PlainCovered([...this.rows, ...this.tombs], d.targets, d.mine);
+        const headers = { signed: this.rows, relayed: this.tombs };
+        d.judge ??= new PlainCovered(this.all(), d.targets, d.mine, headers);
         return d.judge.covers(row);
       }
       return d.closure.covers(row);
@@ -300,20 +316,25 @@ class PlainDeleted {
   }
 }
 
-test("a Deleted answers `covers` and `members` as the closures before the index did, over a random sequence of rows, tombstones and deletions (B2, B3)", () => {
+test("a Deleted answers `covers` and `members` as the plain closures do, over a random sequence of rows, tombstones and deletions (B2, B3)", () => {
   const channel = fill(1);
   for (let seed = 3000; seed < 3000 + CASES / 2; seed++) {
     const rand = seeded(seed);
-    const w = world(rand);
-    const deleted = new Deleted(platform, []);
+    const w = world(rand, true);
+    const deleted = new Deleted([]);
     const plain = new PlainDeleted();
     let deletions = 0;
     const where = (step: number) => `seed ${seed}, step ${step}`;
+    // Half the asks give the thread beside the row, as the caller that noted it without one does.
+    const split = (h: Held): [Held, Reference | undefined] => {
+      if (rand.chance(0.5)) return [h, undefined];
+      const { thread, ...rest } = h;
+      return [rest, thread];
+    };
     for (let step = 0; step < 40; step++) {
       const what = rand.int(10);
       if (what < 5) {
-        const h = w.row();
-        const thread = rand.chance(0.2) ? w.target() : undefined;
+        const [h, thread] = split(w.row());
         deleted.note(channel, h, false, thread);
         plain.note(h, thread);
       } else if (what < 6) {
@@ -331,8 +352,7 @@ test("a Deleted answers `covers` and `members` as the closures before the index 
         plain.add(targets, w.mine);
         deletions++;
       } else {
-        const h = w.row();
-        const thread = rand.chance(0.2) ? w.target() : undefined;
+        const [h, thread] = split(w.row());
         const read = rand.chance(0.4);
         assert.equal(
           deleted.covers(channel, h, thread, read),
@@ -354,7 +374,9 @@ test("a Deleted answers `covers` and `members` as the closures before the index 
         .map(refKey)
         .sort();
       const d = plain.deletions[i] as PlainDeleted["deletions"][number];
-      const want = [...new Set([...memberKeys(d.closure), ...d.targets.map(refKey)])].sort();
+      const want = [
+        ...new Set([...memberKeys(d.closure), ...memberKeys(d.said), ...d.targets.map(refKey)]),
+      ].sort();
       assert.deepEqual(members, want, `${where(100)}: members of deletion ${i}`);
     }
   }

@@ -4,10 +4,12 @@
  * go. The link's side is played by the fake host's answers and its `link:channels`, the menu by the harness, which answers it when the
  * test does. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { ChannelsState, OutboxItem } from "../../../app/host-interface.ts";
 import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { count, rect } from "../rows/page.ts";
@@ -34,9 +36,8 @@ const NAME = hexOf(0x61, 16);
 
 /** A state field message of `from`'s in the thread; `content` undefined is one this device cannot open. */
 const field = (talk: Talk, content: object | undefined, from = ALICE) =>
-  talk.put(11, from, content, {
+  talk.put("state", from, content, {
     inThread: true,
-    re: [from, 0xf1],
     field: { slot: "state", senderKind: "app" },
   });
 
@@ -44,7 +45,7 @@ const field = (talk: Talk, content: object | undefined, from = ALICE) =>
 const queued = (talk: Talk, state: string, itemState: OutboxItem["state"] = "waiting") =>
   ({
     name: NAME,
-    kind: 11,
+    ...head("state"),
     thread: refOfKey(keyOf(talk.prompt)),
     re: { device: hexOf(ALICE, 32), name: hexOf(0xf1, 16) },
     content: JSON.stringify({ state }).padEnd(32),
@@ -54,7 +55,6 @@ const queued = (talk: Talk, state: string, itemState: OutboxItem["state"] = "wai
 
 const channels = (outbox: OutboxItem[], undelivered: OutboxItem[] = []): ChannelsState => ({
   outboxes: outbox.length > 0 ? { [CHANNEL_ID]: outbox } : {},
-  faulted: [],
   unreadable: [],
   undelivered: undelivered.length > 0 ? { [CHANNEL_ID]: undelivered } : {},
 });
@@ -266,7 +266,12 @@ test("Not saved. stays when an older pick is read back after the refusal, and wh
 
 test("a thread that is no session, a typed word's, has no tag and no Status entry", async () => {
   const talk = new Talk();
-  talk.put(5, BOT, { markdown: "Bound.", session: false }, { re: talk.prompt, inThread: true });
+  talk.put(
+    "closing",
+    BOT,
+    { texts: ["Bound."], session: false },
+    { re: talk.turnOf(talk.prompt), inThread: true },
+  );
   await shown(talk);
   assert.equal(await count(page, ".pd-thread-head"), 1);
   assert.equal(await count(page, STATE), 0);

@@ -3,10 +3,12 @@
  * end and what is held is drawn, a restart, a reset, a channel left and the panel's `#channel`. The history's own state is
  * `reading/history.test.ts`'s. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Json, Reading } from "../../../app/host-interface.ts";
 import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { channelId } from "../reading/sidebar-changes.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
@@ -128,7 +130,7 @@ test("what is on its way is drawn under the spinner, a failure too, and moves in
   await opening(talk);
   const item = (name: string, text: string, state: "waiting" | "refused") => ({
     name: name.repeat(16),
-    kind: 1,
+    ...head("text"),
     content: JSON.stringify({ markdown: text }),
     state,
     files: [],
@@ -136,7 +138,6 @@ test("what is on its way is drawn under the spinner, a failure too, and moves in
   await page.emit("link:channels", {
     outboxes: { [CHANNEL_ID]: [item("a1", "just sent", "waiting")] },
     undelivered: { [CHANNEL_ID]: [item("a2", "nobody took it", "refused")] },
-    faulted: [],
     unreadable: [],
   });
   await page.until(`document.querySelectorAll("#pd-conversation .pd-pending").length === 2`);

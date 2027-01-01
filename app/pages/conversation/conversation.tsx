@@ -6,7 +6,7 @@
  * click `shared/column/context-menu.ts`'s.
  */
 import { Fragment, type MouseEvent, type ReactNode, useMemo, useSyncExternalStore } from "react";
-import type { WorkState } from "../../../src/protocol/fields.ts";
+import type { WorkState } from "../../../src/protocol/words.ts";
 import type { OutboxItem } from "../../host-interface.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
@@ -30,7 +30,7 @@ import { isSession } from "../shared/reading/thread.ts";
 import { useReadingState } from "../shared/reading/use-reading.ts";
 import { HeadAbove } from "../shared/rows/above.ts";
 import { channelJoins, headAfter, opensThread } from "../shared/rows/grouping.ts";
-import { offlineBot } from "../shared/rows/sender.ts";
+import { offlineBot, removedBot, updateNote } from "../shared/rows/sender.ts";
 import type { StateSources } from "../shared/state/control.tsx";
 import { stateView } from "../shared/state/state.ts";
 import { unheard } from "../shared/store.ts";
@@ -49,8 +49,6 @@ export interface ConversationProps {
   /** The keys of the threads that have their own window, none when absent. */
   detached?: ReadonlySet<string> | undefined;
   presence: BotsPresence;
-  /** The link stopped sending in this channel. */
-  faulted: boolean;
   /** The link could not read this channel: a message in it is one it cannot handle. Sends go on. */
   unreadable: boolean;
   files: FileStore;
@@ -93,10 +91,7 @@ function Messages({
   state,
   shown,
   outbox,
-}: Omit<
-  ConversationProps,
-  "reading" | "channel" | "faulted" | "unreadable" | "menus" | "states"
-> & {
+}: Omit<ConversationProps, "reading" | "channel" | "unreadable" | "menus" | "states"> & {
   state: BlockProps["state"];
   /** This device's messages on their way in the channel: a state picked here stands before it is read back. */
   outbox: readonly OutboxItem[] | undefined;
@@ -148,6 +143,8 @@ function Messages({
           queued={promptQueued(message, thread)}
           unread={unread?.has(message.key) ?? false}
           offline={offlineBot(message, thread, presence, reading)}
+          removed={removedBot(message, thread, reading)}
+          update={updateNote(message, thread, reading)}
           away={thread !== undefined && runsAway(thread, presence)}
           folder={boundFolder(channel, bot)}
           today={day}
@@ -195,7 +192,6 @@ function Messages({
 export function Conversation({
   reading: store,
   channel: id,
-  faulted,
   unreadable,
   menus,
   states,
@@ -233,11 +229,6 @@ export function Conversation({
     void popRowMenu(event.target as Element, id, () => store.snapshot().reading, menus);
   return (
     <>
-      {faulted && (
-        <p className="pd-fault">
-          Pardner stopped sending in this channel: the relay answered what it should not.
-        </p>
-      )}
       {unreadable && (
         <p className="pd-fault">
           Pardner could not read this channel: a message in it is not one Pardner can handle. New

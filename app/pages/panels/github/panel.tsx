@@ -163,14 +163,14 @@ export function GithubPanel({
   const kept = keptAt(useSyncExternalStore(model.subscribe, model.get), place);
   // Until the effect below has followed the place, what is held may be of another one.
   const state = stateAt(snapshot, place);
-  const { value, served, refused, sentence } = state;
+  const { value, served, refused, sentence, cut } = state;
 
   // The view appears: it asks again, over the lists it holds too. A request that still waits is not replaced.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the view appears
   useLayoutEffect(() => model.follow(place, { reload: true }), []);
-  // The channel, the bot or the picked repository changes, or the bot's profile says what it serves.
+  // The channel, the bot or the picked repository changes, the bot's profile says what it serves, or a restart cut the request.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `place` is its parts, which are listed
-  useLayoutEffect(() => model.follow(place), [model, channel, bot, pick, served]);
+  useLayoutEffect(() => model.follow(place), [model, channel, bot, pick, served, cut]);
 
   // A bot's refusal is not the status: it is the alert in place of the lists, which an old bot's line does not take away.
   const said = panelStatus(state, botName ?? "", UPDATE_THE_BOT);

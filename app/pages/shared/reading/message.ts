@@ -1,42 +1,28 @@
 /**
- * A message as the screens read it (app data design, 4.1 and 6): the link's view, with its body read once by kind (relay chat module design,
- * 3.7 and 3.8). What the body does not say is `unreadable`, never a throw: the text comes from another device and is checked here as data.
+ * A message as the screens read it (app data design, 4.1 and 6): the link's view, with its body read once by the field table's row of its
+ * header (messages design, sections 3 and 7). What the body does not say is `unreadable`, never a throw: the text comes from another device
+ * and is checked here as data.
  */
 
-import type { ThreadStep } from "../../../../src/protocol/bot-state.ts";
-import {
-  BIND_STATES,
-  type BindState,
-  defaultsOf,
-  readState,
-} from "../../../../src/protocol/bot-state.ts";
-import {
-  FIELD_SLOTS,
-  type FieldSlot,
-  type FieldValue,
-  readField,
-  settingsOf,
-} from "../../../../src/protocol/fields.ts";
+import type { Bind, ThreadStep } from "../../../../src/protocol/bot-state.ts";
+import { type FieldSlot, type FieldValue, isFieldSlot } from "../../../../src/protocol/fields.ts";
 import { readImageList } from "../../../../src/protocol/image-list.ts";
+import { isInfo, readItem, rowOf } from "../../../../src/protocol/items.ts";
 import {
-  KIND_ANSWER,
-  KIND_ARRANGEMENT,
-  KIND_BUILD,
-  KIND_CHANNEL_NAME,
-  KIND_CUT,
-  KIND_DEVICE_NAME,
-  KIND_EDIT,
-  KIND_PART,
-  KIND_PERSON_NAME,
-  KIND_PROFILE,
-  KIND_PROMPT,
-  KIND_REPLY,
-  KIND_REQUEST,
-  KIND_START,
-  KIND_STATE,
-  KIND_TEXT,
-  KIND_UNREAD,
-} from "../../../../src/protocol/kinds.ts";
+  type HookFailure,
+  type LineDetail,
+  readCalls,
+  readDetail,
+  readFailures,
+} from "../../../../src/protocol/line-parts.ts";
+import type { Content, RowName } from "../../../../src/protocol/table.ts";
+import {
+  LINE_KINDS,
+  LINE_STATUSES,
+  type LineKind,
+  type LineStatus,
+  RUN_LIMIT,
+} from "../../../../src/protocol/words.ts";
 import {
   type Hex,
   isRecord,
@@ -44,16 +30,15 @@ import {
   parseObject,
   type Ref,
   readBytesId,
-  readHex,
   readRef,
   refKey,
-  refOfKey,
 } from "./ids.ts";
 import { type SessionChoice, type ThreadSettings, threadSettings } from "./session-settings.ts";
-import { readSessionText, type SessionText } from "./session-text.ts";
+import { readSessionUsage, type SessionUsage } from "./session-text.ts";
 
-export type LineStatus = "pending" | "in_progress" | "complete" | "error";
-const STATUSES: readonly unknown[] = ["pending", "in_progress", "complete", "error"];
+export type { Bind, HookFailure, LineDetail, LineKind, LineStatus };
+
+const STATUSES: readonly unknown[] = LINE_STATUSES;
 
 /** Whether the call has ended, well or not. */
 export const isClosed = (status: LineStatus): boolean =>
@@ -85,29 +70,6 @@ export interface LineFold {
 /** The sentence for `count` calls. */
 export const foldSentence = (fold: LineFold, count: number): string =>
   (count === 1 ? fold.one : fold.many).replaceAll("{n}", String(count));
-
-/** The kinds of step a line can be (#608). */
-const LINE_KINDS = ["shell", "read", "write", "skill", "agent", "message"] as const;
-export type LineKind = (typeof LINE_KINDS)[number];
-
-/** A hook of the owner's that failed on a call, as the bot writes it (`HookFailure`): the row's title and last line, and all it said. */
-export interface HookFailure {
-  readonly title: string;
-  readonly line: string;
-  readonly text: string;
-  readonly count: number;
-}
-
-/** The most rows a line draws: five distinct failures and the row that counts the rest. */
-const HOOK_ROWS = 6;
-
-/** What a step's row shows when it is opened (#608): what the call was given and what it said. */
-export interface LineDetail {
-  readonly input?: string;
-  readonly output?: string;
-  /** The input is words to read, drawn as Markdown. */
-  readonly prose?: true;
-}
 
 /** A `TaskUpdate` as the bot writes it into a line's body: without `id`, `name` and `folded`, `startedAt` as wall-clock milliseconds. */
 export interface LineFields {
@@ -178,112 +140,75 @@ function readPreview(value: unknown): LinePreview | undefined {
   };
 }
 
-/** The failures of a line's body: the well-formed ones, at most `HOOK_ROWS`; none when no one is. */
-function readFailures(value: unknown): HookFailure[] {
-  if (!Array.isArray(value)) return [];
-  const failures: HookFailure[] = [];
-  for (const each of value) {
-    if (!isRecord(each) || failures.length === HOOK_ROWS) continue;
-    const { title, line, text, count } = each;
-    if (typeof title === "string" && typeof line === "string" && typeof text === "string")
-      if (typeof count === "number" && Number.isInteger(count) && count > 0)
-        failures.push({ title, line, text, count });
-  }
-  return failures;
-}
-
-// A string of line ends alone draws nothing.
-const words = (value: unknown) =>
-  typeof value === "string" && /[^\r\n]/.test(value) ? value : undefined;
-
-/** A line's detail, the well-formed parts of it; none when it holds no text to show. */
-function readDetail(value: unknown): LineDetail | undefined {
-  if (!isRecord(value)) return undefined;
-  const input = words(value.input);
-  const output = words(value.output);
-  if (input === undefined && output === undefined) return undefined;
-  return {
-    ...(input !== undefined && { input }),
-    ...(output !== undefined && { output }),
-    ...(value.prose === true && { prose: true as const }),
-  };
-}
-
-/** The longest `run` the window's request takes (`app/host-interface.ts`). */
-const MOST_RUN = 256;
-
-/** A line's fields as a message's body holds them, which the answer of the `agent` panel holds too; undefined for no line. */
-export function readLine(o: unknown): LineFields | undefined {
-  if (!isRecord(o) || typeof o.title !== "string" || !STATUSES.includes(o.status)) return undefined;
-  const preview = readPreview(o.preview);
-  const detail = readDetail(o.detail);
-  const hookFailures = readFailures(o.hookFailures);
-  const startedAt = jsonNumber(o.startedAt);
+/**
+ * The fields of a line that `o` holds, each read as a line's: a key it holds with a value that does not read, or `null`, is there
+ * with no value, so that a change that empties a field empties it.
+ */
+function lineParts(o: Record<string, unknown>): Partial<LineFields> {
   const fold =
     Array.isArray(o.fold) && o.fold.length === 2 && o.fold.every((word) => typeof word === "string")
       ? { one: o.fold[0] as string, many: o.fold[1] as string }
       : undefined;
-  const kind = LINE_KINDS.find((known) => known === o.kind);
-  return {
-    title: o.title,
-    status: o.status as LineStatus,
-    ...(typeof o.details === "string" && { details: o.details }),
-    ...(typeof o.output === "string" && { output: o.output }),
-    task: o.task === true,
-    message: o.message === true,
-    calls: Math.trunc(jsonNumber(o.calls) ?? 0),
-    ...(preview && { preview }),
-    ...(startedAt !== undefined && { startedAt }),
-    ...(typeof o.agent === "string" && { agent: o.agent }),
-    ...(typeof o.agentType === "string" && { agentType: o.agentType }),
-    ...(typeof o.model === "string" && { model: o.model }),
-    ...(typeof o.effort === "string" && { effort: o.effort }),
-    ...(hookFailures.length > 0 && { hookFailures }),
-    ...(typeof o.path === "string" && { path: o.path }),
-    ...(fold && { fold }),
-    ...(kind && { kind }),
-    ...(o.denied === true && { denied: true as const }),
-    ...(o.step === true && { step: true as const }),
-    ...(o.background === true && { background: true as const }),
-    ...(detail && { detail }),
-    ...(typeof o.run === "string" && o.run !== "" && o.run.length <= MOST_RUN && { run: o.run }),
+  const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+  const yes = (value: unknown) => (value === true ? (true as const) : undefined);
+  const readers: { readonly [K in keyof LineFields]-?: (value: unknown) => LineFields[K] } = {
+    title: (v) => text(v) as string,
+    status: (v) => (STATUSES.includes(v) ? (v as LineStatus) : (undefined as never)),
+    details: text,
+    output: text,
+    task: (v) => v === true,
+    message: (v) => v === true,
+    calls: (v) => readCalls(v) ?? 0,
+    preview: readPreview,
+    startedAt: jsonNumber,
+    agent: text,
+    agentType: text,
+    model: text,
+    effort: text,
+    hookFailures: readFailures,
+    path: text,
+    fold: () => fold,
+    kind: (v) => LINE_KINDS.find((known) => known === v),
+    denied: yes,
+    step: yes,
+    background: yes,
+    detail: readDetail,
+    run: (v) => (typeof v === "string" && v !== "" && v.length <= RUN_LIMIT ? v : undefined),
   };
+  return Object.fromEntries(
+    Object.entries(readers).flatMap(([key, read]) =>
+      Object.hasOwn(o, key) ? [[key, (read as (value: unknown) => unknown)(o[key])]] : [],
+    ),
+  );
 }
 
-/** The words the app's controls send without a value. */
-const CONTROL_WORDS: ReadonlySet<string> = new Set([
-  "/stop",
-  "/bypass on",
-  "/bypass off",
-  "/plan on",
-  "/plan off",
-]);
-/** The words the app's controls send with one value. */
-const VALUE_WORDS: ReadonlySet<string> = new Set(["/model", "/effort"]);
-const BIND_PREFIX = "/bind ";
+const NO_LINE = { task: false, message: false, calls: 0 };
 
-/** Whether `text` is `/bind` with a path that is not all blanks: the path is everything after the first space, blanks inside it included. */
-export const isBind = (text: string) =>
-  text.startsWith(BIND_PREFIX) && !/^\p{White_Space}*$/u.test(text.slice(BIND_PREFIX.length));
+/** `fields` without the keys that hold no value. */
+const held = (fields: Partial<LineFields>): LineFields =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as unknown as LineFields;
 
-/** Whether `text` is a control word: one of the fixed words, `/bind` with a path, or one of the words with one value. */
-export function isControlWord(text: string): boolean {
-  if (CONTROL_WORDS.has(text) || isBind(text)) return true;
-  const parts = text.split(" ");
-  return parts.length === 2 && VALUE_WORDS.has(parts[0] ?? "") && parts[1] !== "";
+/** A line's fields as a message's body holds them, which the answer of the `agent` panel holds too; undefined for no line. */
+export function readLine(o: unknown): LineFields | undefined {
+  if (!isRecord(o) || typeof o.title !== "string" || !STATUSES.includes(o.status)) return undefined;
+  return lineOf(o);
 }
 
-/** Whether a prompt's content fields mark a control: the flag is a JSON boolean (`1` is not one) and the text is a control word. */
-export function holdsControl(fields: Record<string, unknown> | undefined): boolean {
-  const text = fields?.text;
-  return fields?.control === true && typeof text === "string" && isControlWord(text);
+/** The fields of a line known to hold a title and a status, as a body the field table has read does. */
+const lineOf = (o: Record<string, unknown>): LineFields => held({ ...NO_LINE, ...lineParts(o) });
+
+/** The line `fields` as the change `o` leaves it: what the change holds takes the place of what stood, and a title or a status that does not read stands. */
+export function changedLine(fields: LineFields, o: Record<string, unknown>): LineFields {
+  const { title, status, ...parts } = lineParts(o);
+  return held({
+    ...fields,
+    ...parts,
+    ...(title !== undefined && { title }),
+    ...(status && { status }),
+  });
 }
-
-/** Whether the bot's answer to this word is hidden whatever it says: `/stop`'s effect is seen elsewhere. A word that changes a value has its confirmation read and not drawn, and its refusal drawn. */
-export const hidesAnswer = (text: string): boolean => text === "/stop";
-
-/** Whether the word changes the model, the effort or the mode of a thread or of a channel's new threads: `/stop` and `/bind` do not. */
-export const changesSettings = (text: string): boolean => text !== "/stop" && !isBind(text);
 
 /** A file of an opened body, without the key that opens its blob. */
 export interface FileInfo {
@@ -304,69 +229,79 @@ const IMAGE_TYPES: ReadonlySet<string> = new Set([
 /** Whether the file's type is one that goes as an image. */
 export const isImageFile = (file: FileInfo): boolean => IMAGE_TYPES.has(file.type);
 
-/** What a body says, by kind. Requests and replies keep their JSON as written: the screen of questions and approvals reads it. */
+/** What a body says, by the row of the field table. Requests and decisions keep their JSON as written: the screen of questions and approvals reads it. */
 export type Body =
-  /** Kind 1: a text, `say` being how a bot asks it drawn (`notice`, `say`, `tell`), none for a person's. */
+  /** A text, `say` being how a bot asks it drawn (`notice`, `say`, `tell`), none for a person's. */
   | { readonly is: "text"; readonly markdown: string; readonly say?: string }
-  /** Kind 2: a prompt of the owner's. */
+  /** A text with a title: a file, which is the message's one blob and whose name it is. */
+  | { readonly is: "file"; readonly title: string }
+  /** A prompt to a bot. */
   | { readonly is: "prompt"; readonly text: string }
-  /** Kinds 6, 7: the bot cut the prompt named by `re`, or did not read it; `why` is `removed` when the content says its sender was removed, and any other value of the field is skipped. */
-  | { readonly is: "cut" | "not-read"; readonly why?: "removed" }
-  /** Kind 3: the bot started the prompt named by `re`; kinds 8, 12, 13: the bot's state, a build, a profile, nothing in the conversation; kinds 14 to 17: names and the arrangement, read elsewhere; a body that did not open. */
+  /** The start of a turn, or of a control: it names the prompt or the control with `re`, and nothing for a turn no prompt opened. */
+  | { readonly is: "started" }
+  /** The bot did not run the prompt or the control named by `re`; `why` is kept where the app says it: its sender was removed, or only a newer bot reads it. */
+  | { readonly is: "not-run"; readonly why?: "removed" | "newer-bot" }
+  /** The message that ends the turn named by `re`: every text it wrote, how it ended when not by itself, and whether one was cut. */
   | {
-      readonly is: "start" | "state" | "build" | "profile" | "naming" | "unreadable";
+      readonly is: "closing";
+      readonly texts: readonly string[];
+      readonly ended?: string;
+      readonly cut?: true;
     }
-  /** Kind 4: a piece of the answer named by `re`, as it is written; kind 5: the whole answer to the prompt named by `re`. */
-  | { readonly is: "part" | "answer"; readonly markdown: string }
-  /** Kind 9: a question or an approval for the owner. */
+  /** The end of a turn that wrote no text. */
+  | { readonly is: "ended"; readonly ended?: string }
+  /** A piece of the text `at` of the turn named by `re`, as it is written. */
+  | { readonly is: "piece"; readonly at: number; readonly markdown: string }
+  /** A line of the turn named by `re`, as its first sight. `at`: the texts of the turn before it. */
+  | { readonly is: "line"; readonly at: number; readonly fields: LineFields }
+  /** The fields that changed of the line named by `re`, which it ends when the header closes. */
+  | { readonly is: "line-change"; readonly change: Readonly<Record<string, unknown>> }
+  /** The images a call's result held, which are the message's files; `line` is the name of the line they belong to. */
+  | { readonly is: "image"; readonly line: Hex }
+  /** A scheduled run, at `at` on the bot's clock (epoch milliseconds). The line's words are the app's own. */
+  | { readonly is: "run"; readonly at: number }
+  /** The sender's own message named by `re`, rewritten as `markdown` or withdrawn. */
+  | { readonly is: "change"; readonly withdrawn: boolean; readonly markdown?: string }
+  /** A question or an approval for the owner. */
   | {
       readonly is: "request";
+      readonly at: number;
       readonly title: string;
       readonly type?: string;
       readonly json: string;
     }
-  /** Kind 10: the owner's answer to the request named by `re`. */
-  | { readonly is: "reply"; readonly type?: string; readonly json: string }
-  /** Kind 11: the request, or the bot's own text, named by `re` withdrawn or rewritten as `markdown`; a request also answered elsewhere. */
+  /** The owner's answer to the request named by `re`. */
+  | { readonly is: "decision"; readonly type: string; readonly json: string }
+  /** What became of the request named by `re`; `markdown` is the sentence that takes its place. */
   | {
-      readonly is: "edit";
+      readonly is: "outcome";
       readonly withdrawn: boolean;
       readonly answered: boolean;
       readonly markdown?: string;
     }
-  /** Kind 1 with `say` "file": the bot sent a file, which is the message's one blob; `title` is its name. */
-  | { readonly is: "file"; readonly title: string }
-  /** Kind 1 with `say` "image" and a `line` of 16 bytes: the images a call's result held, which are the message's files; `line` is the name of the line they belong to. */
-  | { readonly is: "image"; readonly line: Hex }
-  /** Kind 1 with `say` "task": a line of the turn, as its first sight; kind 11 whose body holds a `task`: the line named by `re`, as it stands now. */
-  | { readonly is: "line" | "line-edit"; readonly fields: LineFields };
-
-/** The folder a bot's answer to `/bind` says the channel is bound to, and whether the bot can use it (channel folder design, 1). */
-export interface Bind {
-  readonly folder: string;
-  readonly state: BindState;
-  /** Whether the bind took effect (true), or the reply only carries the stored folder (false). */
-  readonly applied?: boolean;
-}
-
-/** The `bind` of a kind 1 content; `undefined` unless it is an object with a folder and one of the four states: the text is then drawn alone. */
-function readBind(value: unknown): Bind | undefined {
-  if (!isRecord(value) || typeof value.folder !== "string") return undefined;
-  const state = BIND_STATES.find((known) => known === value.state);
-  if (!state) return undefined;
-  // Only a JSON boolean is `applied`: any other value is skipped alone.
-  return {
-    folder: value.folder,
-    state,
-    ...(typeof value.applied === "boolean" && { applied: value.applied }),
-  };
-}
+  /** A work's end: with a length or a session's line it stands under the reply, with neither it marks that the whole work ended. */
+  | {
+      readonly is: "work-done";
+      readonly duration?: string;
+      readonly durationMs?: number;
+      readonly session?: string;
+      readonly usage?: SessionUsage;
+    }
+  /** A control of the app (messages design 9), which no screen draws. */
+  | { readonly is: "control"; readonly do?: string; readonly panel?: string }
+  /** What a bot answered to the control named by `re`, which no screen draws as a row. */
+  | { readonly is: "control-answer"; readonly markdown?: string; readonly unknown?: true }
+  /**
+   * An item that is nothing in the conversation (a field, a state, a name), or a content that does not read; with
+   * `newer` it is of a form only a newer Pardner reads (messages design 11, rules 2 and 4).
+   */
+  | { readonly is: "other" | "unreadable"; readonly newer?: true };
 
 /** The file a thread's session writes, and since when (the bot's clock). */
 export type FileStep = Readonly<Pick<ThreadStep, "path" | "at">>;
 
 /**
- * A channel's setup and defaults as its bot's kind 8 says them (paged-history design 4.8), read by the protocol's codec (`readState`):
+ * A channel's setup and defaults as its bot's state message says them (paged-history design 4.8), read by the table's `channel` row:
  * a known field that does not read leaves the whole item unread, `steps` apart, whose entries that do not read are left out.
  */
 export interface ChannelState {
@@ -385,10 +320,8 @@ export interface ChannelState {
   readonly repository: boolean;
 }
 
-function readChannelState(content: string): ChannelState | undefined {
-  const read = readState(content);
-  if (!read.ok) return undefined;
-  const { folder, state, defaults, working, steps, unbound, github, repository } = read.value;
+function readChannelState(value: Content<"channel">): ChannelState {
+  const { folder, state, defaults, working, steps, unbound, github, repository } = value;
   return {
     bind: { folder, state },
     defaults,
@@ -423,7 +356,13 @@ export interface Message {
   readonly key: string;
   /** Milliseconds since the epoch. */
   readonly time: number;
-  readonly kind: number;
+  /** The header's type and topic, as the link gave them. */
+  readonly type: number;
+  readonly topic: number;
+  /** The row of the field table the header names; absent for a type, or a topic of a message or an approval, this version does not know. */
+  readonly row?: RowName;
+  /** The header says it ends the item its `re` names. */
+  readonly closes: boolean;
   readonly to?: Hex;
   readonly re?: Ref;
   /** The thread the header names, the key of its opening prompt's reference; absent for one that opens a thread or has none. */
@@ -432,31 +371,19 @@ export interface Message {
   /** Whether the content opened as a JSON object: false for one this device cannot open, whose header thread is all that is known of its place. */
   readonly opened: boolean;
   readonly files: readonly FileInfo[];
-  /** The name of the bot's answer to this prompt (kind 2): the store computes it once, before the fold (`answer-name.ts`). */
-  readonly answerName?: Hex;
-  /** A kind 5 that says its prompt's thread holds no session (`"session": false`): the prompt was answered as a word, or refused. */
+  /** The end of a turn or a control's answer that says no session ran (`"session": false`): a word, or a refusal. */
   readonly noSession: boolean;
-  /** A kind 1 that carries a bind field (the bot's answer to `/bind`). */
+  /** A control's answer that says the channel's folder. */
   readonly bind?: Bind;
-  /** A kind 8 whose content reads as a channel's state; absent for any other message and for a state the codec refuses. */
+  /** A channel's state its content reads as; absent for any other message and for a state the codec refuses. */
   readonly channelState?: ChannelState;
-  /** A kind 1 whose `say` is `turn-end`, `title`, `run` or `next`: what the session's bot says around its turn. It is still a `text` body, drawn so when it comes from anyone but the session's bot. */
-  readonly sessionText?: SessionText;
-  /** A kind 2 whose content says `"control": true` with one of the words the app's controls send. Whether it is the owner's is the reading's to decide: the prompt is never drawn. */
-  readonly control: boolean;
-  /** A kind 1 with a `defaults` field: what the bot's answer to a channel's word says new threads start with. */
+  /** What a control's answer says new threads start with. */
   readonly defaults?: SessionChoice;
-  /** A kind 1 with a `settings` field: what the bot's line to a thread's word, or its turn-end message, says the session runs with. */
+  /** What a control's answer says the session runs with. */
   readonly settings?: ThreadSettings;
-  /** A kind 1 with an `answers` field: the owner's message that held the word this line of the bot's answers; absent when the field does not read as a message's id. */
-  readonly answers?: Ref;
-  /** A kind 2 whose content says `"open": true`: a click on a call's path, which the bot answers with the file. It is never drawn. */
-  readonly open: boolean;
-  /** A kind 2 whose content has a string `panel`: a panel's request, which no screen draws from any sender. */
-  readonly panel?: string;
   /** The channel a panel's request says it was asked from (`about.channel`), which its own channel, the Panels one, does not. */
   readonly panelChannel?: string;
-  /** A kind 5 that names the time the file it carries was last changed, on the bot's clock. */
+  /** A control's answer that names the time the file it carries was last changed, on the bot's clock. */
   readonly modified?: number;
   /** A field message of its thread, opened or not: it holds a value of the thread and is read as no other message is. */
   readonly field?: MessageField;
@@ -469,15 +396,18 @@ export const refOf = (message: Message): Ref => ({ device: message.sender, name:
 export const isNotice = (message: Message): boolean =>
   message.body.is === "text" && message.body.say === "notice";
 
-/** Whether a thread's hint stands when this message of the session's bot comes after it: a work's end and a title. */
-export const leavesHint = (message: Message): boolean =>
-  message.sessionText?.is === "turn-end" || message.sessionText?.is === "title";
+/** An information item and a decision are drawn as no row (messages design 4). */
+export const isRowless = (message: Pick<Message, "type" | "row">): boolean =>
+  isInfo(message) || message.row === "decision";
+
+/** Whether a thread's hint stands when this message of the session's bot comes after it: a work's end. */
+export const leavesHint = (message: Message): boolean => message.body.is === "work-done";
 
 /**
  * `files` with the images the content's `images` names first, in the order of its entries, then the others as they were; `files` as they were when
  * the list is malformed (`readImageList`, the rules the bot reads it by) or an
- * entry's `name` is not the name of exactly one file of the message, of an image type, which no other entry names. A prompt and a text to people
- * (kind 1) both carry it.
+ * entry's `name` is not the name of exactly one file of the message, of an image type, which no other entry names. A prompt and a text both
+ * carry it.
  */
 function placed(
   files: readonly FileInfo[],
@@ -522,73 +452,97 @@ function readFiles(value: unknown): FileInfo[] {
   });
 }
 
-function bodyOf(kind: number, o: Record<string, unknown>, text: string): Body {
-  const markdown = str(o.markdown);
-  switch (kind) {
-    case KIND_TEXT: {
-      if (o.say === "file")
-        return typeof o.title === "string" ? { is: "file", title: o.title } : { is: "unreadable" };
-      if (o.say === "image") {
-        const line = readHex(o.line, 16);
-        return line === undefined ? { is: "unreadable" } : { is: "image", line };
-      }
-      if (o.say === "task") {
-        const fields = readLine(o.task);
-        return fields ? { is: "line", fields } : { is: "unreadable" };
-      }
+// What the content `value` of a row says, `json` being its text.
+function bodyOf(name: RowName, value: unknown, json: string): Body {
+  switch (name) {
+    case "prompt":
+      return { is: "prompt", text: (value as Content<"prompt">).text };
+    case "text": {
+      const { markdown, say, title } = value as Content<"text">;
+      if (title !== undefined) return { is: "file", title };
       return markdown === undefined
         ? { is: "unreadable" }
-        : { is: "text", markdown, ...(typeof o.say === "string" && { say: o.say }) };
+        : { is: "text", markdown, ...(say !== undefined && { say }) };
     }
-    case KIND_PROMPT:
-      return typeof o.text === "string" ? { is: "prompt", text: o.text } : { is: "unreadable" };
-    case KIND_START:
-      return { is: "start" };
-    case KIND_PART:
-      return markdown === undefined ? { is: "unreadable" } : { is: "part", markdown };
-    case KIND_ANSWER:
-      return markdown === undefined ? { is: "unreadable" } : { is: "answer", markdown };
-    case KIND_CUT:
-      return { is: "cut", ...(o.why === "removed" && { why: "removed" as const }) };
-    case KIND_UNREAD:
-      return { is: "not-read", ...(o.why === "removed" && { why: "removed" as const }) };
-    case KIND_STATE:
-      return { is: "state" };
-    case KIND_REQUEST: {
-      const type = isRecord(o.request) ? str(o.request.type) : undefined;
-      return typeof o.title === "string" && isRecord(o.request)
-        ? { is: "request", title: o.title, ...(type !== undefined && { type }), json: text }
-        : { is: "unreadable" };
+    case "closing": {
+      const { texts, ended, cut } = value as Content<"closing">;
+      return { is: "closing", texts, ...(ended && { ended }), ...(cut && { cut }) };
     }
-    case KIND_REPLY: {
-      const type = isRecord(o.answer) ? str(o.answer.type) : undefined;
-      return isRecord(o.answer)
-        ? { is: "reply", ...(type !== undefined && { type }), json: text }
-        : { is: "unreadable" };
+    case "piece": {
+      const { at, markdown } = value as Content<"piece">;
+      return { is: "piece", at, markdown };
     }
-    case KIND_EDIT: {
-      if (isRecord(o.task)) {
-        const fields = readLine(o.task);
-        return fields ? { is: "line-edit", fields } : { is: "unreadable" };
-      }
+    case "line": {
+      const line = value as Content<"line">;
+      if (line.of !== undefined) return { is: "image", line: line.of };
+      if (line.scheduledAt !== undefined) return { is: "run", at: line.scheduledAt };
+      return { is: "line", at: line.at, fields: lineOf(line) };
+    }
+    case "line-change":
+      return { is: "line-change", change: value as Record<string, unknown> };
+    case "change": {
+      const { markdown, withdrawn } = value as Content<"change">;
       return {
-        is: "edit",
-        withdrawn: o.withdrawn === true,
-        answered: o.answered === true,
+        is: "change",
+        withdrawn: withdrawn === true,
         ...(markdown !== undefined && { markdown }),
       };
     }
-    case KIND_BUILD:
-      return { is: "build" };
-    case KIND_PROFILE:
-      return { is: "profile" };
-    case KIND_CHANNEL_NAME:
-    case KIND_PERSON_NAME:
-    case KIND_DEVICE_NAME:
-    case KIND_ARRANGEMENT:
-      return { is: "naming" };
+    case "request": {
+      const { at, title, request } = value as Content<"request">;
+      const type = request?.type;
+      return { is: "request", at, title, ...(type !== undefined && { type }), json };
+    }
+    case "decision":
+      return { is: "decision", type: (value as Content<"decision">).answer.type, json };
+    case "outcome": {
+      const { withdrawn, answered, markdown } = value as Content<"outcome">;
+      return {
+        is: "outcome",
+        withdrawn: withdrawn === true,
+        answered: answered === true,
+        ...(markdown !== undefined && { markdown }),
+      };
+    }
+    case "started":
+      return { is: "started" };
+    case "not-run": {
+      const { why } = value as Content<"not-run">;
+      return { is: "not-run", ...((why === "removed" || why === "newer-bot") && { why }) };
+    }
+    case "ended": {
+      const { ended } = value as Content<"ended">;
+      return { is: "ended", ...(ended && { ended }) };
+    }
+    case "work-done": {
+      const { duration, durationMs, session, usage } = value as Content<"work-done">;
+      const read = readSessionUsage(usage);
+      return {
+        is: "work-done",
+        ...(duration !== undefined && duration !== "" && { duration }),
+        ...(durationMs !== undefined && { durationMs }),
+        ...(session !== undefined && { session }),
+        ...(read && { usage: read }),
+      };
+    }
+    case "control": {
+      const { do: act, panel } = value as Content<"control">;
+      return {
+        is: "control",
+        ...(act !== undefined && { do: act }),
+        ...(panel !== undefined && { panel }),
+      };
+    }
+    case "control-answer": {
+      const { markdown, unknown } = value as Content<"control-answer">;
+      return {
+        is: "control-answer",
+        ...(typeof markdown === "string" && { markdown }),
+        ...(unknown && { unknown }),
+      };
+    }
     default:
-      return { is: "unreadable" };
+      return { is: "other" };
   }
 }
 
@@ -597,13 +551,24 @@ const aboutChannel = (about: unknown): string | undefined =>
   isRecord(about) && typeof about.channel === "string" ? about.channel : undefined;
 
 /** The link's tag of a field message, with the value of `content`; `undefined` for a tag that names no slot. */
-function readFieldTag(tag: unknown, content: string | undefined): MessageField | undefined {
+function readFieldTag(
+  tag: unknown,
+  content: string | undefined,
+  // The content as the header's row has already read it, which a slot of that row does not read again.
+  row: RowName | undefined,
+  already: ReturnType<typeof readItem> | undefined,
+): MessageField | undefined {
   if (!isRecord(tag)) return undefined;
-  const slot = FIELD_SLOTS.find((known) => known === tag.slot);
-  if (!slot) return undefined;
+  const { slot } = tag;
+  if (!isFieldSlot(slot)) return undefined;
   const kind = tag.senderKind === "app" || tag.senderKind === "bot" ? tag.senderKind : undefined;
-  const read = content === undefined ? undefined : readField(slot, content);
-  const value = read?.ok ? read.value : undefined;
+  const read = slot === row || content === undefined ? already : readItem(slot, content, "app");
+  // A state of a later version's word is one this version does not read: the thread's state is unknown, not any it knows.
+  const value =
+    read?.is === "read" &&
+    (slot !== "state" || (read.value as Content<"state">).state !== undefined)
+      ? ({ slot, ...read.value } as FieldValue)
+      : undefined;
   return {
     slot,
     ...(kind && { senderKind: kind }),
@@ -612,46 +577,62 @@ function readFieldTag(tag: unknown, content: string | undefined): MessageField |
   };
 }
 
-/** A view the link delivered (`{do: "message", ...}`), or `undefined` when it is not one. */
-export function readMessage(view: unknown): Message | undefined {
+/**
+ * A view the link delivered (`{do: "message", ...}`), or `undefined` when it is not one, and for an information item this version does
+ * not know, by its topic or by a field it must not skip (a thread's field and a start are kept then, unread). `known` is the row of a
+ * view whose header does not say whom it went to, which tells a prompt from a text.
+ */
+export function readMessage(view: unknown, known?: RowName): Message | undefined {
   if (!isRecord(view) || view.do !== "message") return undefined;
-  const { position, kind } = view;
+  const { position, type, topic } = view;
   const channel = readBytesId(view.channel, 32);
   const sender = readBytesId(view.sender, 32);
   const name = readBytesId(view.name, 16);
   const time = jsonNumber(view.time);
   if (
     !Number.isSafeInteger(position) ||
-    !Number.isSafeInteger(kind) ||
+    !Number.isSafeInteger(type) ||
+    !Number.isSafeInteger(topic) ||
     !channel ||
     !sender ||
     !name ||
     time === undefined
   )
     return undefined;
+  const to = readBytesId(view.to, 32);
+  const closes = view.closes === true;
+  const row = known ?? rowOf({ type: type as number, topic: topic as number, closes, to });
+  // An information item of a topic this version does not know says nothing (messages design 11); with `closes` its header still ends
+  // what it names (design 6).
+  const info = isInfo({ type: type as number });
+  if (row === undefined && !closes && info) return undefined;
   const header = readRef(view.thread);
   const thread = header && refKey(header);
-  const held = readFiles(view.files);
+  const files = readFiles(view.files);
   const bytes = typeof view.text === "string" ? view.text : undefined;
-  const fields = parseObject(bytes);
-  const k = kind as number;
   const re = readRef(view.re);
-  const to = readBytesId(view.to, 32);
-  const defaults = k === KIND_TEXT ? defaultsOf(fields?.defaults) : undefined;
-  const line = k === KIND_TEXT ? settingsOf(fields?.settings) : undefined;
-  const settings = line && threadSettings(line);
-  const bind = k === KIND_TEXT ? readBind(fields?.bind) : undefined;
-  const answers =
-    k === KIND_TEXT && typeof fields?.answers === "string" ? refOfKey(fields.answers) : undefined;
-  const sessionText = k === KIND_TEXT && fields ? readSessionText(fields) : undefined;
+  const read = row !== undefined && bytes !== undefined ? readItem(row, bytes, "app") : undefined;
+  // Unknown to this version (design 11): an information item says nothing, any other asks for a newer Pardner.
+  const newer = row === undefined || read?.is === "unknown";
+  const value = read?.is === "read" ? read.value : undefined;
   // The codec reads the text itself: it skips a key it does not know however deep that nests, where `parseObject` gives the whole
-  // body up, so a state that reads has opened.
+  // body up, so a content that reads has opened.
+  const opened = value !== undefined || parseObject(bytes) !== undefined;
+  const field = readFieldTag(view.field, bytes, row, read);
+  // Two are kept all the same, unread: a field of a thread, which locks what would write over it (the note, the state), and a
+  // start, whose header names the prompt it answers (design 6).
+  if (read?.is === "unknown" && info && !closes && !field && row !== "started") return undefined;
+  const answer =
+    row === "control-answer" ? (value as Content<"control-answer"> | undefined) : undefined;
+  const settings = answer?.settings && threadSettings(answer.settings);
+  const panelChannel =
+    row === "control" ? aboutChannel((value as Content<"control"> | undefined)?.about) : undefined;
   const channelState =
-    k === KIND_STATE && bytes !== undefined ? readChannelState(bytes) : undefined;
-  const opened = fields ?? (channelState && {});
-  const modified = k === KIND_ANSWER ? jsonNumber(fields?.modified) : undefined;
-  const field = readFieldTag(view.field, bytes);
-  const panelChannel = k === KIND_PROMPT && fields?.panel ? aboutChannel(fields.about) : undefined;
+    row === "channel" && value !== undefined
+      ? readChannelState(value as Content<"channel">)
+      : undefined;
+  const images =
+    row === "prompt" || row === "text" ? (value as Content<"text"> | undefined) : undefined;
   return {
     item: "message",
     position: position as number,
@@ -660,26 +641,30 @@ export function readMessage(view: unknown): Message | undefined {
     name,
     key: sender + name,
     time,
-    kind: k,
+    type: type as number,
+    topic: topic as number,
+    ...(row !== undefined && { row }),
+    closes,
     ...(to !== undefined && { to }),
     ...(re && { re }),
     ...(thread !== undefined && { thread }),
-    body: opened && bytes !== undefined ? bodyOf(k, opened, bytes) : { is: "unreadable" },
-    opened: opened !== undefined,
+    body:
+      row !== undefined && value !== undefined
+        ? bodyOf(row, value, bytes as string)
+        : { is: "unreadable", ...(newer && !info && { newer: true as const }) },
+    opened,
     // The body writes its files by blob id, so the order the owner placed the images in is the content's `images`.
-    files: k === KIND_PROMPT || k === KIND_TEXT ? placed(held, fields) : held,
-    noSession: k === KIND_ANSWER && fields?.session === false,
-    ...(bind && { bind }),
+    files: images ? placed(files, images) : files,
+    noSession:
+      answer?.session === false ||
+      ((row === "closing" || row === "ended") &&
+        (value as Content<"closing" | "ended"> | undefined)?.session === false),
+    ...(answer?.bind && { bind: answer.bind }),
     ...(channelState && { channelState }),
-    ...(sessionText && { sessionText }),
-    control: k === KIND_PROMPT && holdsControl(fields),
-    ...(defaults && { defaults }),
+    ...(answer?.defaults && { defaults: answer.defaults }),
     ...(settings && { settings }),
-    ...(answers && { answers }),
-    open: k === KIND_PROMPT && fields?.open === true,
-    ...(k === KIND_PROMPT && typeof fields?.panel === "string" && { panel: fields.panel }),
     ...(panelChannel !== undefined && { panelChannel }),
-    ...(modified !== undefined && { modified }),
+    ...(answer?.modified !== undefined && { modified: answer.modified }),
     ...(field && { field }),
   };
 }

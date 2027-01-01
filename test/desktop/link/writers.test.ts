@@ -1,7 +1,7 @@
 /**
  * The app's writers of the protocol (P1 design 2.6): what `channels:send` becomes, one row of the
  * table at a time. The expected contents are written out whole
- * (sorted keys, no escaped slash).
+ * (the fields in the table's order, no escaped slash).
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,11 +9,9 @@ import { test } from "node:test";
 import { type ArgOf, REQUESTS } from "../../../app/host-interface.ts";
 import { writeDraft, writeNote, writeState } from "../../../app/link/writers.ts";
 import { MAX_CONTENT } from "../../../app/message-content.ts";
-import { fieldName } from "../../../src/protocol/fields.ts";
 import { readImageList } from "../../../src/protocol/image-list.ts";
-import { fits } from "../../../src/protocol/messages.ts";
+import { mayQueue, rowOf } from "../../../src/protocol/items.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
-import { platform as nodePlatform } from "../../relay/support.ts";
 
 type Outgoing = ArgOf<"channels:send">["message"];
 
@@ -26,6 +24,9 @@ const root = { device: "d1".repeat(32), name: "e1".repeat(16) };
 const request = { device: bot, name: "f1".repeat(16) };
 const bytes = (hex: string) => new Uint8Array(Buffer.from(hex, "hex"));
 const png = { bytes: new Uint8Array([1, 2, 3]), type: "image/png", name: "image-1.png" };
+/** Whether the table lets an app queue `draft` into a conversation channel. */
+const queueable = (draft: Parameters<typeof mayQueue>[0]) =>
+  mayQueue(draft, { sender: bytes("a1".repeat(32)), by: "app", space: false });
 
 /** The draft of a message the contract takes: a case the router would refuse proves nothing here. */
 function written(message: Outgoing) {
@@ -33,13 +34,13 @@ function written(message: Outgoing) {
   const made = writeDraft(platform, message);
   assert.ok(made.is === "draft", `refused: ${made.is === "refused" && made.why}`);
   assert.deepEqual(made.channel, bytes(message.channel));
-  assert.ok(fits(made.draft), "the protocol's table of kinds refuses the header");
+  assert.ok(queueable(made.draft), "the protocol's table refuses the header");
   return made.draft;
 }
 
-test("a text is kind 1, its content {markdown}, with the page's thread and files", () => {
+test("a text is the message row `text`, its content {markdown}, with the page's thread and files", () => {
   const draft = written({ is: "text", channel, thread: root, text: "see a/b", files: [png] });
-  assert.equal(draft.kind, 1);
+  assert.equal(rowOf(draft), "text");
   assert.equal(draft.content, '{"markdown":"see a/b"}');
   assert.deepEqual(draft.thread, { device: bytes(root.device), name: bytes(root.name) });
   assert.equal(draft.to, undefined);
@@ -47,7 +48,7 @@ test("a text is kind 1, its content {markdown}, with the page's thread and files
   assert.deepEqual(draft.files, [png]);
 });
 
-test("a message of a channel's composer has no thread, whatever its kind", () => {
+test("a message of a channel's composer has no thread, whatever it is", () => {
   assert.equal(written({ is: "text", channel, text: "hi", files: [] }).thread, undefined);
   assert.equal(written({ is: "prompt", channel, bot, text: "hi", files: [] }).thread, undefined);
 });
@@ -59,22 +60,22 @@ test("a prompt's beside is written when the link says not to ask, and left out o
     assert.ok(out.is === "draft");
     return out.draft.content;
   };
-  assert.equal(content(true), '{"beside":true,"text":"go"}');
+  assert.equal(content(true), '{"text":"go","beside":true}');
   assert.equal(content(false), '{"text":"go"}');
   assert.equal(content(), '{"text":"go"}');
 });
 
-test("a prompt's start is written as a sorted key, in the shape of the channel's defaults on the wire", () => {
+test("a prompt's start is written in the shape of the channel's defaults on the wire, and no reader may skip it", () => {
   const start = (choice: object) =>
     written({ is: "prompt", channel, bot, text: "go", files: [], start: choice as never }).content;
   assert.equal(
     start({ model: "opus", effort: "high", mode: "plan" }),
-    '{"start":{"effort":"high","mode":"plan","model":"opus"},"text":"go"}',
+    '{"text":"go","start":{"model":"opus","effort":"high","mode":"plan"},"needed":["start"]}',
   );
   // Plan with bypass is mode `bypass` with `plan: true`, as `wireDefaults` writes it.
   assert.equal(
     start({ plan: true, mode: "bypass", model: "default", effort: "default" }),
-    '{"start":{"effort":"default","mode":"bypass","model":"default","plan":true},"text":"go"}',
+    '{"text":"go","start":{"model":"default","effort":"default","mode":"bypass","plan":true},"needed":["start"]}',
   );
   assert.equal(
     written({ is: "prompt", channel, bot, text: "go", files: [] }).content,
@@ -82,7 +83,7 @@ test("a prompt's start is written as a sorted key, in the shape of the channel's
   );
 });
 
-test("a prompt is kind 2 to the bot, its content {text} alone when it asks nothing more", () => {
+test("a prompt is a message to the bot, its content {text} alone when it asks nothing more", () => {
   const draft = written({
     is: "prompt",
     channel,
@@ -90,51 +91,56 @@ test("a prompt is kind 2 to the bot, its content {text} alone when it asks nothi
     thread: root,
     text: "go",
     files: [],
-    control: false,
-    open: false,
     images: [],
   });
-  assert.equal(draft.kind, 2);
+  assert.equal(rowOf(draft), "prompt");
   assert.deepEqual(draft.to, bytes(bot));
   assert.deepEqual(draft.thread, { device: bytes(root.device), name: bytes(root.name) });
   assert.equal(draft.content, '{"text":"go"}');
 });
 
-test("a panel's request adds control, open, panel and about, keys sorted at every level", () => {
-  const draft = written({
-    is: "prompt",
-    channel,
-    bot,
-    text: "/open a/b.ts",
-    files: [],
-    control: true,
-    open: true,
-    panel: "open",
-    about: { thread: "t:1", channel: bot },
-  });
-  assert.equal(
-    draft.content,
-    `{"about":{"channel":"${bot}","thread":"t:1"},"control":true,"open":true,"panel":"open","text":"/open a/b.ts"}`,
-  );
-  const about = written({
-    is: "prompt",
-    channel,
-    bot,
-    text: "/x",
-    files: [],
-    about: { channel: bot },
-  });
-  assert.equal(about.content, `{"about":{"channel":"${bot}"},"text":"/x"}`);
+test("a prompt holds no command and no panel field: a control carries them", () => {
+  for (const extra of [{ control: true }, { open: true }, { panel: "files" }, { run: "s" }]) {
+    const message = { is: "prompt", channel, bot, text: "/x", files: [], ...extra };
+    assert.equal(REQUESTS["channels:send"].arg.is({ message }), false, JSON.stringify(extra));
+  }
 });
 
-test("a panel's own fields are written beside its word, keys sorted at every level, an empty text kept", () => {
-  const draft = written({
-    is: "prompt",
-    channel,
-    bot,
-    text: "/issue",
-    files: [],
-    open: true,
+/** A control to the bot in the channel, with `fields`. */
+const control = (fields: object) =>
+  written({ is: "control", channel, bot, files: [], ...fields } as Outgoing);
+
+test("a control is the info row `control` to the bot, in the page's thread, its content the fields", () => {
+  const draft = control({ thread: root, do: "set", model: "opus", effort: "high" });
+  assert.equal(rowOf(draft), "control");
+  assert.deepEqual(draft.to, bytes(bot));
+  assert.deepEqual(draft.thread, { device: bytes(root.device), name: bytes(root.name) });
+  assert.equal(draft.re, undefined);
+  assert.equal(draft.content, '{"do":"set","model":"opus","effort":"high"}');
+  assert.equal(control({ do: "stop" }).content, '{"do":"stop"}');
+});
+
+test("a set names plan and bypass as fields no reader may skip, and sets no folder with null", () => {
+  assert.equal(
+    control({ do: "set", folder: "/srv/a b", plan: true, bypass: false }).content,
+    '{"do":"set","folder":"/srv/a b","plan":true,"bypass":false,"needed":["plan","bypass"]}',
+  );
+  assert.equal(control({ do: "set", folder: null }).content, '{"do":"set","folder":null}');
+});
+
+test("an open names its path, from the tree with the panel's subject", () => {
+  assert.equal(
+    control({ do: "open", path: "a/b c.ts", thread: root }).content,
+    '{"do":"open","path":"a/b c.ts"}',
+  );
+  assert.equal(
+    control({ do: "open", path: "/a/é.ts", about: { thread: "t:1", channel: bot } }).content,
+    `{"do":"open","path":"/a/é.ts","about":{"channel":"${bot}","thread":"t:1"}}`,
+  );
+});
+
+test("a panel's own fields are written beside its name, an empty text kept", () => {
+  const draft = control({
     panel: "issue",
     title: "Crash / on start",
     body: "",
@@ -144,78 +150,62 @@ test("a panel's own fields are written beside its word, keys sorted at every lev
     sha: "cd".repeat(20),
     item: "pull",
     number: 7,
+    files: [png],
   });
   assert.equal(
     draft.content,
-    `{"answers":{"0":"v1","1":["a"],"2":[true,false]},"body":"","by":"Ana","item":"pull","number":7,"open":true,"panel":"issue","sha":"${"cd".repeat(20)}","template":{"file":"bug.yml","oid":"${"ab".repeat(20)}"},"text":"/issue","title":"Crash / on start"}`,
+    `{"panel":"issue","sha":"${"cd".repeat(20)}","item":"pull","number":7,"title":"Crash / on start","body":"","by":"Ana","template":{"file":"bug.yml","oid":"${"ab".repeat(20)}"},"answers":{"0":"v1","1":["a"],"2":[true,false]}}`,
+  );
+  assert.deepEqual(draft.files, [png]);
+  assert.equal(
+    control({ panel: "word", text: "/help" }).content,
+    '{"panel":"word","text":"/help"}',
   );
 });
 
 test("an agent's request is written with its run and, after the first answer, what the window holds", () => {
   const ask = (have?: string) =>
-    written({
-      is: "prompt",
-      channel,
-      bot,
-      text: "/agent",
-      files: [],
-      open: true,
+    control({
       panel: "agent",
       about: { channel: bot, thread: "t:1" },
       run: "s/a",
       ...(have !== undefined && { have }),
     }).content;
-  const about = `{"about":{"channel":"${bot}","thread":"t:1"},`;
-  assert.equal(ask(), `${about}"open":true,"panel":"agent","run":"s/a","text":"/agent"}`);
-  assert.equal(
-    ask("h1"),
-    `${about}"have":"h1","open":true,"panel":"agent","run":"s/a","text":"/agent"}`,
-  );
+  const head = `{"panel":"agent","about":{"channel":"${bot}","thread":"t:1"},"run":"s/a"`;
+  assert.equal(ask(), `${head}}`);
+  assert.equal(ask("h1"), `${head},"have":"h1"}`);
 });
 
 test("a card request is written with the changed fields, a removal as null, and the old copy as its seed", () => {
-  const made = written({
-    is: "prompt",
-    channel,
-    bot,
-    text: "/card",
-    files: [],
-    open: true,
-    panel: "card",
-    card: { name: null, description: "d" },
-    seed: { name: "Old" },
-  }).content;
   assert.equal(
-    made,
-    '{"card":{"description":"d","name":null},"open":true,"panel":"card","seed":{"name":"Old"},"text":"/card"}',
+    control({ panel: "card", card: { name: null, description: "d" }, seed: { name: "Old" } })
+      .content,
+    '{"panel":"card","card":{"name":null,"description":"d"},"seed":{"name":"Old"}}',
   );
 });
 
 test("an update's `restart` is written beside its `expect`, for the bot to cut the running work or wait", () => {
-  const { content } = written({
-    is: "prompt",
-    channel,
-    bot,
-    text: "/update",
-    files: [],
-    open: true,
-    panel: "update",
-    expect: "0.18.0",
-    restart: "now",
-  });
   assert.equal(
-    content,
-    '{"expect":"0.18.0","open":true,"panel":"update","restart":"now","text":"/update"}',
+    control({ panel: "update", expect: "0.18.0", restart: "now" }).content,
+    '{"panel":"update","expect":"0.18.0","restart":"now"}',
   );
+});
+
+test("a control the table would not read back is refused as bad input", () => {
+  const made = (fields: object) =>
+    writeDraft(platform, { is: "control", channel, bot, files: [], ...fields } as Outgoing);
+  const bad = { is: "refused", why: "bad-input" };
+  assert.deepEqual(made({ do: "set", folder: "/a\nb" }), bad);
+  assert.deepEqual(made({ do: "set", model: "o\u200bpus" }), bad);
 });
 
 test("a new issue's text past what one message holds is refused as too long", () => {
   const made = writeDraft(platform, {
-    is: "prompt",
+    is: "control",
     channel,
     bot,
-    text: "/issue",
     files: [],
+    panel: "issue",
     title: "t",
     body: "x".repeat(MAX_CONTENT),
   });
@@ -226,7 +216,8 @@ test("a list of images is written in its order, a digest for each, for a prompt 
   const second = { bytes: new Uint8Array([9]), type: "image/png", name: "été 2.png" };
   const digest = (b: Bytes) => createHash("sha256").update(b).digest("hex");
   const images = [{ name: "été 2.png" }, { name: "image-1.png" }, { name: "image-1.png" }];
-  const entries = `[{"name":"été 2.png","sha256":"${digest(second.bytes)}"},{"name":"image-1.png","sha256":"${digest(png.bytes)}"},{"name":"image-1.png","sha256":"${digest(png.bytes)}"}]`;
+  const entry = (name: string, b: Bytes) => `{"sha256":"${digest(b)}","name":"${name}"}`;
+  const entries = `[${entry("été 2.png", second.bytes)},${entry("image-1.png", png.bytes)},${entry("image-1.png", png.bytes)}]`;
   const prompt = written({
     is: "prompt",
     channel,
@@ -235,11 +226,11 @@ test("a list of images is written in its order, a digest for each, for a prompt 
     files: [png, second],
     images,
   });
-  assert.equal(prompt.kind, 2);
-  assert.equal(prompt.content, `{"images":${entries},"text":"look"}`);
+  assert.equal(rowOf(prompt), "prompt");
+  assert.equal(prompt.content, `{"text":"look","images":${entries}}`);
   const text = written({ is: "text", channel, text: "look", files: [png, second], images });
-  assert.equal(text.kind, 1);
-  assert.equal(text.content, `{"images":${entries},"markdown":"look"}`);
+  assert.equal(rowOf(text), "text");
+  assert.equal(text.content, `{"markdown":"look","images":${entries}}`);
   assert.deepEqual(text.files, [png, second]);
   // The bot reads the list the app writes, the text not read.
   const read = readImageList(JSON.parse(prompt.content).images);
@@ -298,7 +289,7 @@ test("an image whose name is on two files is refused", () => {
   assert.deepEqual(made, { is: "refused", why: "bad-input" });
 });
 
-test("a reply is kind 10 to the request's sender, naming it, in the page's thread", () => {
+test("a reply is a decision to the request's sender, naming it, in the page's thread", () => {
   const draft = written({
     is: "reply",
     channel,
@@ -306,30 +297,42 @@ test("a reply is kind 10 to the request's sender, naming it, in the page's threa
     thread: root,
     answer: { type: "permission", allow: true },
   });
-  assert.equal(draft.kind, 10);
+  assert.equal(rowOf(draft), "decision");
   assert.deepEqual(draft.to, bytes(request.device));
   assert.deepEqual(draft.re, { device: bytes(request.device), name: bytes(request.name) });
   assert.deepEqual(draft.thread, { device: bytes(root.device), name: bytes(root.name) });
-  assert.equal(draft.content, '{"answer":{"allow":true,"type":"permission"}}');
+  assert.equal(draft.content, '{"answer":{"type":"permission","allow":true}}');
   assert.equal(draft.files, undefined);
 });
 
 test("the five answer shapes, and a skipped question as answers: null", () => {
   type Answer = Extract<Outgoing, { is: "reply" }>["answer"];
-  const cases: [Answer, string][] = [
-    [{ type: "permission", allow: false }, '{"allow":false,"type":"permission"}'],
+  const cases: [Answer, object][] = [
     [
-      { type: "question", answers: { "b?": ["y", "x"], "a?": "one/two" }, notes: {} },
-      '{"answers":{"a?":"one/two","b?":["y","x"]},"notes":{},"type":"question"}',
+      { type: "permission", allow: false },
+      { type: "permission", allow: false },
     ],
-    [{ type: "question", notes: {} }, '{"answers":null,"notes":{},"type":"question"}'],
-    [{ type: "shell", run: true }, '{"run":true,"type":"shell"}'],
-    [{ type: "hold", send: false }, '{"send":false,"type":"hold"}'],
-    [{ type: "terminal", go: true }, '{"go":true,"type":"terminal"}'],
+    [
+      { type: "question", answers: { "b?": ["y", "x"], "a?": "one/two" } },
+      { type: "question", answers: { "b?": ["y", "x"], "a?": "one/two" } },
+    ],
+    [{ type: "question" }, { type: "question", answers: null }],
+    [
+      { type: "shell", run: true },
+      { type: "shell", run: true },
+    ],
+    [
+      { type: "hold", send: false },
+      { type: "hold", send: false },
+    ],
+    [
+      { type: "terminal", go: true },
+      { type: "terminal", go: true },
+    ],
   ];
   for (const [answer, expected] of cases) {
     const draft = written({ is: "reply", channel, request, answer });
-    assert.equal(draft.content, `{"answer":${expected}}`);
+    assert.deepEqual(JSON.parse(draft.content), { answer: expected });
   }
 });
 
@@ -344,50 +347,42 @@ test("the frame limit is on the final content in bytes", () => {
   assert.deepEqual(writeDraft(platform, text('"'.repeat(MAX_CONTENT / 2))), over);
 });
 
-test("a note is the field message of its thread's root: kind 11, its re the sender and the root's note name, its content {note}", () => {
-  const self = bytes("a1".repeat(32));
+test("a note is the field message of its thread's root: the row `note` in the root's thread, its content {note}", () => {
   const rootRef = { device: bytes(root.device), name: bytes(root.name) };
   for (const text of ["Why it exists\nand where I left off", "", "😀".repeat(500)]) {
-    const made = writeNote(nodePlatform, self, { is: "note", channel, thread: root, text });
+    const made = writeNote({ is: "note", channel, thread: root, text });
     assert.ok(made.is === "draft", text);
     assert.deepEqual(made.channel, bytes(channel));
-    assert.equal(made.draft.kind, 11);
+    assert.equal(rowOf(made.draft), "note");
     assert.deepEqual(made.draft.thread, rootRef);
-    assert.deepEqual(made.draft.re, {
-      device: self,
-      name: fieldName(nodePlatform, rootRef, "note"),
-    });
+    assert.equal(made.draft.re, undefined);
     assert.equal(made.draft.content, JSON.stringify({ note: text }));
     assert.equal(made.draft.to, undefined);
-    assert.ok(fits(made.draft), "the protocol's table of kinds refuses the header");
+    assert.ok(queueable(made.draft), "the protocol's table refuses the header");
   }
   const long = { is: "note", channel, thread: root, text: "x".repeat(501) } as const;
-  assert.deepEqual(writeNote(nodePlatform, self, long), { is: "refused", why: "bad-input" });
+  assert.deepEqual(writeNote(long), { is: "refused", why: "bad-input" });
 });
 
-test("writeDraft refuses a note: only writeNote, which knows the sender, writes one", () => {
+test("writeDraft refuses a note: only writeNote writes one", () => {
   assert.deepEqual(writeDraft(platform, { is: "note", channel, thread: root, text: "x" }), {
     is: "refused",
     why: "bad-input",
   });
 });
 
-test("a state is the field message of its thread's root: kind 11, its re the sender and the root's state name, its content padded to 32 bytes", () => {
-  const self = bytes("a1".repeat(32));
+test("a state is the field message of its thread's root: the row `state`, its content padded to 32 bytes", () => {
   const rootRef = { device: bytes(root.device), name: bytes(root.name) };
   for (const state of ["active", "verify", "publish", "done"] as const) {
-    const made = writeState(nodePlatform, self, { is: "state", channel, thread: root, state });
+    const made = writeState({ is: "state", channel, thread: root, state });
     assert.ok(made.is === "draft", state);
     assert.deepEqual(made.channel, bytes(channel));
-    assert.equal(made.draft.kind, 11);
+    assert.equal(rowOf(made.draft), "state");
     assert.deepEqual(made.draft.thread, rootRef);
-    assert.deepEqual(made.draft.re, {
-      device: self,
-      name: fieldName(nodePlatform, rootRef, "state"),
-    });
+    assert.equal(made.draft.re, undefined);
     assert.equal(made.draft.content, JSON.stringify({ state }).padEnd(32));
     assert.equal(made.draft.to, undefined);
-    assert.ok(fits(made.draft), "the protocol's table of kinds refuses the header");
+    assert.ok(queueable(made.draft), "the protocol's table refuses the header");
   }
 });
 
@@ -403,7 +398,7 @@ test("writeDraft refuses a state, and what it writes into a thread is no field: 
       text,
       files: [],
     });
-    assert.equal(sent.kind, 2, text);
+    assert.equal(rowOf(sent), "prompt", text);
     assert.equal(sent.re, undefined, text);
   }
 });

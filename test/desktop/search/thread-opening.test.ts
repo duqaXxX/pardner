@@ -49,7 +49,7 @@ function opening(position: number, serial = 1, thread: string | null = KEY): Ope
       name: nameOf(position),
       channel: A,
       ...(thread !== null && { thread }),
-      kind: 2,
+      row: "text",
       time: 1_700_000_000_000 + position,
       snippet: "alpha",
     },

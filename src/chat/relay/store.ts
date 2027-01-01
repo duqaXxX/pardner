@@ -68,11 +68,9 @@ export interface Saved extends Identity {
    * the file; its bytes are the blob file `blobs/<id hex>` (design G 3.5), and `blob` is empty.
    */
   outboxes: Map<string, OutboxItem[]>;
-  /** The channels where the bot met a relay fault: stored until a new pairing (row N2). */
-  faults: Set<string>;
 }
 
-/** Whether a store stops its bot from dialing until a new pairing. A channel's fault (`faults`) stops that channel alone. */
+/** Whether a store stops its bot from dialing until a new pairing. */
 export const dialsNoMore = (saved: Saved): boolean => saved.fault || saved.kept.putBack;
 
 const sameBot = (a: Identity, b: Identity) =>
@@ -114,12 +112,11 @@ const fresh = (who: Identity): Saved => ({
   incarnation: undefined,
   fault: false,
   outboxes: new Map(),
-  faults: new Set(),
 });
 
 const HEX = /^(?:[0-9a-f]{2})*$/;
 
-// Bytes, maps and sets are tagged so that the file holds what the protocol's own types hold. The
+// Bytes and maps are tagged so that the file holds what the protocol's own types hold. The
 // replacer reads the holder's raw value: a Node Buffer would otherwise reach it through `toJSON`.
 function encode(saved: Saved, files: Files): string {
   check(saved);
@@ -140,7 +137,6 @@ function encode(saved: Saved, files: Files): string {
       const raw = this[key];
       if (isBytes(raw)) return { $hex: toHex(raw) };
       if (raw instanceof Map) return { $map: [...raw] };
-      if (raw instanceof Set) return { $set: [...raw] };
       return value;
     },
   );
@@ -174,7 +170,9 @@ function check(saved: Saved): void {
       if (
         !isRecord(item) ||
         !isBytes(item.name) ||
-        !Number.isInteger(item.kind) ||
+        !Number.isInteger(item.type) ||
+        !Number.isInteger(item.topic) ||
+        typeof item.closes !== "boolean" ||
         !text(item.content) ||
         !Array.isArray(item.files) ||
         !item.files.every(
@@ -201,7 +199,6 @@ function check(saved: Saved): void {
         bad("outbox item");
     }
   }
-  for (const channel of saved.faults) if (!text(channel)) bad("fault");
 }
 
 /** The text of `path`, `undefined` when there is no file; one that cannot be read is refused, naming it and `remedy`. */
@@ -231,16 +228,15 @@ interface Content {
 /** Throws for anything but what a store of this version writes. */
 function decode(content: string): Content {
   const read = JSON.parse(content, (_key, value: unknown) => {
-    const tagged = value as { $hex?: unknown; $map?: unknown; $set?: unknown } | null;
+    const tagged = value as { $hex?: unknown; $map?: unknown } | null;
     if (text(tagged?.$hex)) {
       if (!HEX.test(tagged.$hex)) throw new Error("bad hex");
       return Uint8Array.from(Buffer.from(tagged.$hex, "hex"));
     }
     if (Array.isArray(tagged?.$map)) return new Map(tagged.$map as [unknown, unknown][]);
-    if (Array.isArray(tagged?.$set)) return new Set(tagged.$set);
     return value;
   }) as Saved & { version?: unknown; count?: Counts };
-  if (!isRecord(read) || !(read.outboxes instanceof Map) || !(read.faults instanceof Set)) {
+  if (!isRecord(read) || !(read.outboxes instanceof Map)) {
     throw new Error("wrong shape");
   }
   for (const items of read.outboxes.values())

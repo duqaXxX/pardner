@@ -175,6 +175,16 @@ test("a chat that refuses drops the mark, and the thread says why unless the mes
   }
 });
 
+test("a stop under way leaves the marks for the next start, and says which prompts they hold", async (t) => {
+  const agent = new PlainAgent();
+  const stopped = await cut(t, agent);
+  const world = await stopped.start();
+  world.sessions.draining = true;
+  assert.deepEqual(await world.inbound.caughtUp?.(), [stopped.cut]);
+  assert.deepEqual(mark(world, stopped.ref)?.prompts, [stopped.cut]);
+  assert.deepEqual(prompts(agent), []);
+});
+
 test("a folder no longer trusted refuses the prompt for good", async (t) => {
   const agent = new Trusting();
   const stopped = await cut(t, agent);
@@ -484,8 +494,8 @@ async function cutPlanning(t: TestContext, agent: ModeAgent) {
   return cut(t, agent, {
     before: async (world, ref) => {
       const session = world.sessions.get(ref.channel, ref.thread);
-      await session?.switchPlan(true);
-      await session?.switchBypass(true);
+      await session?.ask({ plan: true });
+      await session?.ask({ bypass: true });
     },
   });
 }
@@ -540,8 +550,8 @@ test("when plan cannot be put back, nothing is sent and the thread says both", a
   const stopped = await cutPlanning(t, agent);
   const world = await stopped.start();
   const start = agent.start.bind(agent);
-  agent.start = async (options, requests) => {
-    const session = await start(options, requests);
+  agent.start = async (...args) => {
+    const session = await start(...args);
     session.setPermissionMode = async () => {
       throw new Error("no such mode");
     };
@@ -561,16 +571,20 @@ test("a process lost between the plan switch and the send: nothing is sent, and 
   const agent = new ModeAgent({ plan: true });
   const stopped = await cutPlanning(t, agent);
   const world = await stopped.start();
-  await world.inbound.planLost?.(stopped.ref, LOGGED);
-  const session = world.sessions.get(stopped.ref.channel, stopped.ref.thread);
-  assert.ok(session);
-  const switchPlan = session.switchPlan.bind(session);
-  session.switchPlan = async (on) => {
-    const switched = await switchPlan(on);
-    agent.sessions.at(-1)?.kill();
-    await until("the loss is read", () => !session.connected);
-    return switched;
+  const start = agent.start.bind(agent);
+  agent.start = async (...args) => {
+    const client = await start(...args);
+    const set = client.setPermissionMode.bind(client);
+    client.setPermissionMode = async (mode) => {
+      const answered = await set(mode);
+      agent.sessions.at(-1)?.kill();
+      const session = world.sessions.get(stopped.ref.channel, stopped.ref.thread);
+      await until("the loss is read", () => session?.connected === false);
+      return answered;
+    };
+    return client;
   };
+  await world.inbound.planLost?.(stopped.ref, LOGGED);
   const before = world.shown(stopped.ref).length;
   await caughtUp(world);
   assert.deepEqual(prompts(agent), []);
@@ -717,8 +731,8 @@ test("a prompt the owner wrote into the resumed turn has given the mark up", asy
   const gate = new AsyncEvent();
   t.after(() => gate.set());
   const start = agent.start.bind(agent);
-  agent.start = async (options, requests) => {
-    const session = await start(options, requests);
+  agent.start = async (...args) => {
+    const session = await start(...args);
     const plain = agent.sessions.at(-1);
     if (plain) plain.playGate = gate.wait();
     return session;
@@ -786,6 +800,59 @@ test("a mark given back while the bot stops keeps the plan mode the drain ended 
   agent.sessions.at(-1)?.release();
   await world.settle();
   assert.deepEqual(mark(world, stopped.ref), kept);
+});
+
+test("the owner's message after a login that failed the resumed turn keeps plan and its bypass", async (t) => {
+  const agent = new ModeAgent({ plan: true });
+  const stopped = await cutPlanning(t, agent);
+  const world = await stopped.start();
+  await world.inbound.planLost?.(stopped.ref, LOGGED);
+  agent.next(authFail("Login expired"));
+  await caughtUp(world);
+  assert.notEqual(mark(world, stopped.ref), null, "the mark is given back");
+  agent.next(say("Done."));
+  await world.says("go on", stopped.ref.thread);
+  await world.settle();
+  const session = world.sessions.get(stopped.ref.channel, stopped.ref.thread);
+  assert.equal(agent.recorded.at(-1)?.current, PLAN_MODE);
+  assert.equal(session?.settings().bypass, true);
+});
+
+test("the owner's message after a resume whose start failed does not run in plan", async (t) => {
+  const agent = new ModeAgent({ plan: true });
+  const stopped = await cutPlanning(t, agent);
+  const world = await stopped.start();
+  await world.inbound.planLost?.(stopped.ref, LOGGED);
+  const start = agent.start.bind(agent);
+  agent.start = async () => {
+    throw new Error("no start");
+  };
+  await caughtUp(world);
+  agent.start = start;
+  agent.next(say("Done."));
+  await world.says("go on", stopped.ref.thread);
+  await world.settle();
+  assert.notEqual(agent.recorded.at(-1)?.current, PLAN_MODE);
+});
+
+test("a command whose output goes to the agent gives a standing mark up, as a message does", async (t) => {
+  const agent = new ModeAgent({ plan: true, shell: true });
+  const stopped = await cutPlanning(t, agent);
+  const world = await stopped.start();
+  const start = agent.start.bind(agent);
+  agent.start = async () => {
+    throw new Error("no start");
+  };
+  await caughtUp(world);
+  agent.start = start;
+  assert.notEqual(mark(world, stopped.ref), null, "the mark stands");
+  agent.next(say("Done."));
+  const sending = world.says("!echo hi", stopped.ref.thread);
+  const shell = await world.asked("shell", stopped.ref);
+  await world.chat.as(OWNER).answers(shell.requestId, { type: "shell", run: true });
+  await sending;
+  await until("the output is sent", () => prompts(agent).length > 0);
+  assert.equal(mark(world, stopped.ref), null);
 });
 
 test("a mode the owner set during the failed turn is the one the mark gives back", async (t) => {

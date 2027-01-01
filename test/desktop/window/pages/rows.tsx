@@ -148,9 +148,7 @@ function Calls({ thread, folder, opener }: { thread: Thread; folder?: string; op
             ))}
           {content.is === "message" &&
             isRunLine(thread, content.message) &&
-            content.message.sessionText?.is === "run" && (
-              <RunLine at={content.message.sessionText.at} />
-            )}
+            content.message.body.is === "run" && <RunLine at={content.message.body.at} />}
         </div>
       ))}
     </div>

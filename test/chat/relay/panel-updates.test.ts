@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UpdatesPanel } from "../../../src/chat/seam.ts";
 import { texts } from "../../../src/core/port.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { OWNER_AND_ANOTHER, rig, wait } from "./inbound-rig.ts";
 
 const STATE: UpdatesPanel = {
@@ -29,17 +30,17 @@ const wire = ({ jobs, ...rest }: UpdatesPanel) => ({ ...rest, relays: jobs });
 const asked = async (content: object, setup: (r: ReturnType<typeof rig>) => void = () => {}) => {
   const r = rig();
   setup(r);
-  r.prompt({ open: true, ...content });
+  r.control(content);
   await r.feed();
   await r.echo();
   await wait();
   return r;
 };
 const answers = (r: Awaited<ReturnType<typeof asked>>) =>
-  r.queued.filter((q) => q.draft.kind === 5);
+  r.queued.filter((q) => rowOf(q.draft) === "control-answer");
 
 test("an updates read is served with no about, and answered as updates.json", async () => {
-  const r = await asked({ text: "/updates", panel: "updates" }, (r) => {
+  const r = await asked({ panel: "updates" }, (r) => {
     r.panels.run = async () => STATE;
   });
   assert.deepEqual(r.panels.asked, [["updates", undefined]]);
@@ -64,7 +65,7 @@ test("a state that is blocked is a state, not the core's refusal sentence", asyn
     blocked: { kind: "outside", text: "This copy updates outside the app: it is a link." },
     phase: { kind: "failed", version: "0.3.1", text: "npm could not reach the registry" },
   };
-  const r = await asked({ text: "/updates", panel: "updates" }, (r) => {
+  const r = await asked({ panel: "updates" }, (r) => {
     r.panels.run = async () => state;
   });
   const [a] = answers(r);
@@ -82,7 +83,7 @@ test("the declaration of the newer version goes out with the state, as the core 
     { version: "0.3.1", kind: "unknown" },
   ] as const) {
     const state: UpdatesPanel = { ...STATE, declaration };
-    const r = await asked({ text: "/updates", panel: "updates" }, (r) => {
+    const r = await asked({ panel: "updates" }, (r) => {
       r.panels.run = async () => state;
     });
     const sent = JSON.parse(Buffer.from(answers(r)[0]?.draft.files?.[0]?.bytes ?? []).toString());
@@ -93,7 +94,7 @@ test("the declaration of the newer version goes out with the state, as the core 
 
 test("whatever about the request carries, the read is the bot's: a bad one is no refusal", async () => {
   for (const about of [undefined, null, "x", {}, { channel: 5 }, { channel: "abc" }]) {
-    const r = await asked({ text: "/updates", panel: "updates", about }, (r) => {
+    const r = await asked({ panel: "updates", about }, (r) => {
       r.panels.run = async () => STATE;
     });
     assert.deepEqual(r.panels.asked, [["updates", undefined]], JSON.stringify(about));
@@ -104,7 +105,7 @@ test("whatever about the request carries, the read is the bot's: a bad one is no
 test("a channel with another person in it is refused before the core, as every panel is", async () => {
   const r = rig();
   r.members.log = [...OWNER_AND_ANOTHER];
-  r.prompt({ text: "/updates", open: true, panel: "updates" });
+  r.control({ panel: "updates" });
   await r.feed();
   await r.echo();
   await wait();
@@ -115,7 +116,7 @@ test("a channel with another person in it is refused before the core, as every p
 });
 
 test("a refusal of the core is a sentence with no blob", async () => {
-  const r = await asked({ text: "/updates", panel: "updates" }, (r) => {
+  const r = await asked({ panel: "updates" }, (r) => {
     r.panels.run = async () => ({ refusal: "no" });
   });
   const [a] = answers(r);
@@ -124,14 +125,14 @@ test("a refusal of the core is a sentence with no blob", async () => {
 });
 
 test("a core with no updates panel, or one that throws, gets the sentence of a prompt not run", async () => {
-  const r = await asked({ text: "/updates", panel: "updates" }, (r) => {
+  const r = await asked({ panel: "updates" }, (r) => {
     delete (r.target as { panelUpdates?: unknown }).panelUpdates;
   });
   assert.equal(
     JSON.parse(answers(r)[0]?.draft.content ?? "{}").markdown,
     "The bot did not run this prompt.",
   );
-  const t = await asked({ text: "/updates", panel: "updates" }, (r) => {
+  const t = await asked({ panel: "updates" }, (r) => {
     r.panels.run = async () => {
       throw new TypeError("the core threw");
     };

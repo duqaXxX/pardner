@@ -297,6 +297,15 @@ test("a refusal on the recovery connection is told and the next connection is th
   );
 });
 
+test("messages rule 6: a reset recovery refused for this version dials no recovery connection: only a device the log holds is told that", () => {
+  const a = rig(true);
+  a.link.start(0);
+  a.hello(1);
+  a.give(1, [{ type: "refused", reason: 7 }], 1);
+  a.link.closed(1, 2);
+  assert.deepEqual(dials(a.link.tick(10 ** 6)), ["2:active"]);
+});
+
 test("recover is taken only before the link starts", () => {
   const a = rig(false);
   const again = { key: { id: fill(1), sign: "x", receiving: "y" } };

@@ -1,10 +1,12 @@
 /**
  * What `link:channels` carries (P1 design 3.2), folded from the package's effects: the creation in
- * progress, each channel's outbox, the last refused creation, the channels the link stopped
- * sending in and the channels it could not read.
+ * progress, each channel's outbox with what was not delivered, the last refused creation and the
+ * channels it could not read.
  */
+import { refKey } from "../../src/notification/ids.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
-import type { AppEffect, OutboxView } from "../../src/protocol/index.ts";
+import type { AppEffect, OutboxView, View } from "../../src/protocol/index.ts";
+import { DELETION_TYPE } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { type ChannelsState, type OutboxItem, PANELS_NAME } from "../host-interface.ts";
 import { hostRef } from "./host-values.ts";
@@ -12,27 +14,20 @@ import { hostRef } from "./host-values.ts";
 /** The effects the fold reads. */
 export type ChannelsEffect = Extract<
   AppEffect,
-  {
-    do:
-      | "outbox"
-      | "creating"
-      | "channel-refused"
-      | "channel-fault"
-      | "channel-fault-dropped"
-      | "channels-unreadable";
-  }
+  { do: "outbox" | "creating" | "channel-refused" | "channels-unreadable" }
 >;
 
 const empty = (): ChannelsState => ({
   outboxes: {},
-  faulted: [],
   unreadable: [],
   undelivered: {},
 });
 
 const row = (item: OutboxView): OutboxItem => ({
   name: toHex(item.name),
-  kind: item.kind,
+  type: item.type,
+  topic: item.topic,
+  closes: item.closes,
   to: item.to && toHex(item.to),
   re: item.re && hostRef(item.re),
   thread: item.thread && hostRef(item.thread),
@@ -41,6 +36,8 @@ const row = (item: OutboxView): OutboxItem => ({
   files: item.files.map(({ name, type }) => ({ name, type })),
   sent: item.sent,
   size: item.size,
+  code: item.code,
+  targets: item.targets?.map(hostRef),
 });
 
 /** `map` with `key` holding `items`, or without it when there are none. */
@@ -72,12 +69,36 @@ export class ChannelsBoard {
     }
     const id = channel as string; // only `creating` has none
     if (effect.do === "outbox") this.#outbox(id, effect.items.map(row));
-    else if (effect.do === "channel-refused") {
-      if (!this.#quiet.has(id)) this.#change({ refusal: { channel: id, code: effect.code } });
-    } else {
-      const others = this.state.faulted.filter((c) => c !== id);
-      this.#change({ faulted: effect.do === "channel-fault" ? [...others, id] : others });
+    else if (!this.#quiet.has(id)) this.#change({ refusal: { channel: id, code: effect.code } });
+  }
+
+  /**
+   * An item refused and read back all the same is delivered (messages design 10): the message under its name, or the
+   * deletion of what it named, takes it out of the ones not delivered. True when one went.
+   */
+  delivered(views: readonly View[]): boolean {
+    const before = this.state;
+    for (const view of views) {
+      if (view.do !== "message" && view.do !== "deletion") continue;
+      const id = toHex(view.channel);
+      const kept = this.state.undelivered[id];
+      if (!kept) continue;
+      let gone: (item: OutboxItem) => boolean;
+      if (view.do === "message") {
+        const name = toHex(view.name);
+        gone = (item) => item.name === name;
+      } else {
+        const covered = new Set(view.covered.map((r) => refKey(hostRef(r))));
+        gone = ({ type, targets }) =>
+          type === DELETION_TYPE &&
+          (view.scope === "channel" ||
+            (!!targets?.length && targets.every((t) => covered.has(refKey(t)))));
+      }
+      const rest = kept.filter((item) => !gone(item));
+      if (rest.length < kept.length)
+        this.#change({ undelivered: holding(this.state.undelivered, id, rest) });
     }
+    return this.state !== before;
   }
 
   /** The screen took these refused items of `channel`: they are not kept any longer. */

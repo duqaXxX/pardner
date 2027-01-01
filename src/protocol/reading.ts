@@ -47,6 +47,7 @@ import {
   type Message,
   type MessageHeader,
   messageChecker,
+  refusedAsOwn,
 } from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { chainLink, type RelayHead } from "./proofs.ts";
@@ -99,7 +100,8 @@ export interface Who {
   light?: true;
 }
 
-export type State = "reading" | "rest" | "giving-back" | "refused" | "put-back" | "fault";
+export type State =
+  "reading" | "rest" | "giving-back" | "refused" | "update-needed" | "put-back" | "fault";
 
 /** What the caller does next. `read` and `give-back` are for it to send; the rest it acts on. */
 export type Out =
@@ -108,6 +110,8 @@ export type Out =
   /** `request`: the `get` a light reading took the message from, absent for one read in a pass (message search design 3.2: the caller routes by it). */
   | { do: "message"; message: Message; place: Place; position: number; request?: number }
   | { do: "deletion"; channel: Bytes; deletion: Deletion; position: number }
+  /** What stays of an erased message, unsigned: a bot's own says that what it names was started and is over (messages design 3). */
+  | { do: "tombstone"; header: NonNullable<Tombstone["header"]> }
   /** The entry at `position` makes these devices inactive: a `remove` names one, a `reset` drops every device it does not keep. Said again by every pass from 0. */
   | { do: "removed"; devices: Bytes[]; position: number }
   | { do: "rest"; first: boolean }
@@ -118,7 +122,9 @@ export type Out =
   /** The oldest app the relay says it works with (#705): an app's alone, taken only on a connection that asked. */
   | { do: "min-app"; version: string }
   | { do: "give-back"; head: RelayHead; mark: Bytes }
-  | { do: "refused"; reason: 1 | 2 | 3 | 5 }
+  | { do: "refused"; reason: 1 | 2 | 3 | 5 | 7 }
+  /** A log entry this version cannot read: the device goes on only once updated (messages design 11). */
+  | { do: "update-needed" }
   | { do: "put-back" }
   | { do: "fault"; why: string };
 
@@ -140,8 +146,8 @@ interface Channel {
   keys: Map<string, Bytes>;
   check?: ReturnType<typeof messageChecker> | undefined;
   deleted?: true;
-  /** What `#held` says of each of its messages: one object for them all. */
-  held?: { channel: Bytes; deletion: boolean };
+  /** Its deletions read, by `refKey`: what a deletion of it may not target. A deletion is judged inside its channel (#641). */
+  deletions?: Set<string>;
 }
 
 /**
@@ -230,11 +236,10 @@ export class Reading {
   // Condition 4 by position (design 4.3 point 2): each triple's first position, from the messages that passed, by a `got` or whole, in the
   // order they passed; a stub's header claims nothing (stub headers design 2.6)
   #claims = new Map<string, number>();
-  #noted = new Set<number>(); // the positions whose message the closures and `#held` took, once in a reading
+  #noted = new Set<number>(); // the positions whose message the closures took, once in a reading
   #stubs = new Map<number, Stub>(); // every message read as a stub: what a `got` is checked and placed against
   #heads = new Map<string, Stub[]>(); // the same by channel, in position order: what the start set and the pages are chosen from
   #asks = new Map<number, Set<number>>(); // per `get` in flight, the positions asked and not yet answered
-  #held = new Map<string, { channel: Bytes; deletion: boolean }>(); // every message and deletion read, for a deletion's check
   #tombs = new Map<string, Tombstone>(); // read and not judged: a deletion that covers one may come after it
   #recoveries: Identity[];
   #secrets: Secrets = new Map(); // the reading secrets learned from the log, in memory alone
@@ -259,7 +264,7 @@ export class Reading {
     this.#light = reader.light === true;
     this.#incarnation = stored.incarnation;
     this.kept = kept;
-    this.deleted = new Deleted(reader.platform, kept.fed);
+    this.deleted = new Deleted(kept.fed);
     if (kept.putBack) this.#state = "put-back";
     else if (stored.fault) this.#state = "fault";
   }
@@ -553,12 +558,11 @@ export class Reading {
     this.#noted.clear();
     this.#stubs.clear();
     this.#heads.clear();
-    this.#held.clear();
     this.#tombs.clear();
     this.deleted.reset();
   }
 
-  #refused(reason: 1 | 2 | 3 | 5 | 6): Out[] {
+  #refused(reason: 1 | 2 | 3 | 5 | 6 | 7): Out[] {
     if (reason === 6) return this.#putBack();
     this.#served = false;
     this.#state = "refused";
@@ -583,6 +587,13 @@ export class Reading {
     this.#state = "put-back";
     this.kept.putBack = true;
     return [{ do: "put-back" }];
+  }
+
+  // Nothing is kept and the cursor stays before the entry: the next connection reads it again, and a version that knows it goes on.
+  #updateNeeded(): Out[] {
+    this.#served = false;
+    this.#state = "update-needed";
+    return [{ do: "update-needed" }];
   }
 
   #fault(why: string): Out[] {
@@ -660,13 +671,16 @@ export class Reading {
     const { platform, person } = this.#r;
     const bad = (what: string) => this.#fault(`${what} refused`);
     // The kind is the relay's word, outside the id and the running hash: bytes that do not open with its structure's label are not of it,
-    // and an honest relay places nothing it did not take as that kind. Bytes of the kind this reader cannot decode, a newer form's, are skipped below.
+    // and an honest relay places nothing it did not take as that kind. Bytes of the kind this reader cannot decode are a newer
+    // form's: a message or a deletion is skipped below, and an entry of who is in, which devices or which keys stops the reading.
+    // So a newer log entry keeps its log's label and item kind and takes a new kind of entry: under a new label it would be a
+    // fault, which no update clears.
     const label = LABELS[kind];
     if (!label || !bytesEqual(signed.subarray(0, label.length), label))
       return this.#fault("an item that is not of its kind");
     if (kind === ITEM.device) {
       const v = checkDeviceEntry(platform, this.#log, signed, sig);
-      if (!v.ok) return bad("a device entry");
+      if (!v.ok) return v.rule === "decode" ? this.#updateNeeded() : bad("a device entry");
       if (this.#log.length === 0 && !bytesEqual(v.value.id, person))
         return this.#fault("not the person I was given");
       const before = activeDevices(platform, this.#log);
@@ -679,7 +693,7 @@ export class Reading {
       if (devices.length) return [{ do: "removed", devices, position }];
     } else if (kind === ITEM.member) {
       const d = decodeMemberEntry(signed);
-      if (!d.ok) return bad("a member entry");
+      if (!d.ok) return this.#updateNeeded();
       const id = d.value.channel ?? signedId(platform, signed);
       const c: Channel = this.#channels.get(idKey(id)) ?? {
         members: [],
@@ -693,7 +707,8 @@ export class Reading {
       if (v.value.space) this.#space ??= idKey(id);
     } else if (kind === ITEM.epoch) {
       const d = decodeEpochEntry(signed);
-      const c = d.ok && this.#channels.get(idKey(d.value.channel));
+      if (!d.ok) return this.#updateNeeded();
+      const c = this.#channels.get(idKey(d.value.channel));
       if (!c) return bad("an epoch entry");
       const v = checkEpochEntry(platform, c.epochs, c.members, [this.#log], signed, sig);
       if (!v.ok) return bad("an epoch entry");
@@ -714,7 +729,7 @@ export class Reading {
     return {
       devices: this.#log,
       members: c.members,
-      held: (device, name) => this.#held.get(refKey({ device, name })),
+      deletion: (device, name) => c.deletions?.has(refKey({ device, name })) === true,
     };
   }
 
@@ -730,9 +745,9 @@ export class Reading {
   }
 
   /**
-   * A message read as a stub: its header is the relay's word until its `got` passes the checks (design 4.3 point 1), so it grows only the
-   * judge's and the relay's closures, as a tombstone's does, and decides nothing the device hides, refuses, drops or signs (stub headers
-   * design 2.1). The epochs and the log read at its position are kept for its `got`.
+   * A message read as a stub: its header is the relay's word until its `got` passes the checks (design 4.3 point 1), so it grows the judge's
+   * and the relay's closures and what the device hides, as a tombstone's does, and decides nothing the device refuses, drops or signs (stub
+   * headers design 2.1). The epochs and the log read at its position are kept for its `got`.
    */
   #stub(position: number, header: Bytes): Out[] {
     const decoded = decodeHeader(header);
@@ -764,12 +779,10 @@ export class Reading {
     else this.#heads.set(idKey(h.channel), [stub]);
   }
 
-  /** What a message that passed says to the deletions' closures, and where it is held for a deletion's check; once a reading per position, as a page asked again brings the same row. */
-  #note(h: MessageHeader, position: number, c: Channel): void {
+  /** What a message that passed says to the deletions' closures; once a reading per position, as a page asked again brings the same row. */
+  #note(h: MessageHeader, position: number): void {
     if (this.#noted.has(position)) return;
     this.#noted.add(position);
-    c.held ??= { channel: h.channel, deletion: false };
-    this.#held.set(refKey({ device: h.sender, name: h.name }), c.held);
     const held = { sender: h.sender, name: h.name, re: h.re };
     this.deleted.note(h.channel, held, bytesEqual(h.sender, this.#r.self), h.thread);
   }
@@ -819,7 +832,7 @@ export class Reading {
       : [];
   }
 
-  /** A tombstone: its header judges tombstones and decides nothing a device hides, and it is not in `#held`, since its channel is the relay's word; it is judged at the relay's end (design 3.6 point 2). One a `got` brings skips the check of order: a channel deleted while the `get` waited gives an honest one. */
+  /** A tombstone: its header judges tombstones and, beside the closure, what the screens hide, and drops nothing; it is judged at the relay's end (design 3.6 point 2). One a `got` brings skips the check of order: a channel deleted while the `get` waited gives an honest one. */
   #tomb(t: Tombstone, got = false): Out[] {
     // An honest relay places only member entries after a channel's deletion: a tombstone of the channel here hides an entry (design 3.6).
     if (!got && this.deleted.deleted(t.channel))
@@ -827,7 +840,8 @@ export class Reading {
     const h = t.header;
     if (h) this.deleted.noteTombstone(t.channel, h);
     this.#tombs.set(idKey(t.id), t);
-    return [];
+    // A `got` is a light reading's, which closes no turn: it is told of none.
+    return h && !got ? [{ do: "tombstone", header: h }] : [];
   }
 
   /** The fault of the first tombstone no deletion covers: a relay cannot make a device lose a message it holds without a signed reason. Its header decides nothing else. */
@@ -859,7 +873,7 @@ export class Reading {
     // A channel not read has no member log: the check still verifies the signer and the signature first.
     const world: DeletionWorld = c
       ? this.#world(c)
-      : { devices: this.#log, members: [], held: () => undefined };
+      : { devices: this.#log, members: [], deletion: () => false };
     const verdict = checkDeletion(platform, world, signed, sig);
     if (!verdict.ok)
       return !c && verdict.rule === "channel"
@@ -867,10 +881,8 @@ export class Reading {
         : [];
     if (!c || c.deleted) return []; // the relay refuses a deletion in a channel already deleted
     const { deletion } = verdict.value;
-    this.#held.set(refKey({ device: deletion.signer, name: deletion.name }), {
-      channel: deletion.channel,
-      deletion: true,
-    });
+    c.deletions ??= new Set();
+    c.deletions.add(refKey({ device: deletion.signer, name: deletion.name }));
     this.deleted.add(deletion.channel, deletion, ownDevices(platform, this.#log));
     if (deletion.scope === "channel") {
       Object.assign(c, { deleted: true, epochs: [], check: undefined });
@@ -897,7 +909,13 @@ export class Reading {
     const length = stub ? stub.length : this.#log.length;
     const v = c.check(signed, sig, length);
     const last = stub ? c.epochs[stub.epochs - 1] : c.epochs.at(-1);
-    if (!v.ok || !last) return [];
+    if (!v.ok) {
+      // The table refuses it after its signature verified, and no reader acts on it (messages design 8). The relay reads no row, so a
+      // deletion reaches through it there: the closures take it, or the tombstone of what names it would be a fault here.
+      if (refusedAsOwn(v)) this.#note(d.value.header, position);
+      return [];
+    }
+    if (!last) return [];
     const h = v.value.message.header;
     // An epoch entered after the stub's position is none a whole read holds there.
     if (stub && c.epochs.findIndex((e) => bytesEqual(e.id, h.epoch)) >= stub.epochs) return [];
@@ -905,11 +923,11 @@ export class Reading {
     const first = this.#claims.get(slotKey(h)) ?? position;
     this.#claims.set(slotKey(h), first);
     if (first !== position) return [];
-    this.#note(h, position, c);
+    this.#note(h, position);
     // A light reading keeps a whole message's header as a stub's, so that a page asks it again once it is dropped.
     if (!stub && this.#light) this.#keep(position, h);
     const held = { sender: h.sender, name: h.name, re: h.re };
-    if (this.deleted.covers(h.channel, held, h.thread)) return []; // never shown, never run
+    if (this.deleted.hides(h.channel, held, h.thread)) return []; // never shown, never run
     const own = sealOf(last.entry, this.#r.person);
     const writers = own && writersOf(this.#r.platform, this.#log, own.generation, length);
     this.#learn();

@@ -43,7 +43,7 @@ export default async function (running: Running) {
       is: "names",
       value: {
         do: "names",
-        names: [{ kind: 15, target: new Uint8Array(32).fill(7), name, ...(icon && { icon }) }],
+        names: [{ row: "person", target: new Uint8Array(32).fill(7), name, ...(icon && { icon }) }],
       },
     });
   };

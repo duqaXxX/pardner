@@ -80,7 +80,7 @@ const position = (change: Extract<Change, { is: "waiting" | "done" }>): number =
 /**
  * What changed between `old` and `now` that the owner is told of, or no longer. A message is news above its thread's position in `seen`,
  * or, for a thread with none, above its channel's in `heads`. `raised` are
- * the requests whose notification may be on screen; `again` are requests that waited before and wait again (the bot refused a reply),
+ * the requests whose notification may be on screen; `again` are requests that waited before and wait again (a reading that lost the reply),
  * raised whatever their position. `checks` is what the call before returned: once `stated`, the
  * heads seen in a thread that is not on screen are not returned again, and what was told is. A thread that cannot be judged tells nothing
  * and the others are still told; the first error caught is returned as `failed`, for the caller to throw once it applied the changes.

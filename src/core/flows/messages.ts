@@ -438,12 +438,14 @@ export function messages(
       // The same-folder hold, then the terminal: true when nothing stands between the message and
       // the session, false when the owner cancelled (each question tells it itself).
       const beside = outgoing.kind === "shell" ? outgoing.beside : outgoing.message.beside;
+      // The owner's message the questions below hold, whose turn they are of.
+      const asking = outgoing.kind === "shell" ? outgoing.id : outgoing.message.id;
       const besideOthers = async (): Promise<boolean> => {
         // `beside`: the owner chose not to be asked about another thread of the folder (#575).
         if (!session.busy && !beside) {
           const other = sessions.workingIn({ besides: session });
           if (other !== null && other !== besideOf) {
-            if (!(await others.hold.beforeSending(ref, session, other, ticket.signal))) {
+            if (!(await others.hold.beforeSending(ref, session, other, ticket.signal, asking))) {
               // the start that nothing was sent for
               if (started && !talk.stopped) await session.forgetSetup();
               return false;
@@ -460,7 +462,8 @@ export function messages(
           // Continue does, and a stop that lands before the call returns must still restore it
           // (`reactAfterHold` recomputes the mark, harmless on an exit that left none).
           held = session;
-          if (!(await others.terminal.beforeSending(ref, session, ticket.signal, resumption))) {
+          const { signal } = ticket;
+          if (!(await others.terminal.beforeSending(ref, session, signal, resumption, asking))) {
             return false;
           }
           ticket.signal.throwIfAborted();
@@ -484,6 +487,7 @@ export function messages(
         const answer = await askOwner(deps, talk, ref, asked, {
           kind: "shell",
           title: texts.SHELL_TITLE,
+          prompt: asking,
           signal: ticket.signal,
           request: (requestId): ShellRequest => ({
             type: "shell",
@@ -663,6 +667,7 @@ export function messages(
     const { ref } = message;
     // (sync) A prompt or a command takes its ticket the moment it is handed over; a
     // `/stop` aborts the tickets of its thread, or of its channel, before anything is awaited.
+    // A mode word in a session's thread takes one too: its sender's removal aborts it.
     const read = classify(message);
     const { command } = read;
     let aborted = 0;
@@ -672,9 +677,10 @@ export function messages(
           ? inFlight.abortChannel(ref.channel)
           : inFlight.abortThread(ref);
     }
+    const waits = read.session !== null && (command?.kind === "plan" || command?.kind === "bypass");
     const ticket =
-      command === null || ["passthrough", "shell"].includes(command.kind)
-        ? inFlight.take(ref, originsOf(deps.chat, message.id))
+      command === null || waits || ["passthrough", "shell"].includes(command.kind)
+        ? inFlight.take(ref, originsOf(deps.chat, message.id), waits)
         : null;
     ticketOf.set(message, ticket);
     try {
@@ -790,6 +796,7 @@ export function messages(
             outside,
             aborted,
             answers,
+            signal: ticket?.signal,
           }),
         wordReport(ref, message),
       );
@@ -896,7 +903,7 @@ export function messages(
     // The read-back of what the chat was told is whole: what differs since is told now.
     caughtUp: async () => {
       sessions.recorder.tellAll();
-      await takeUp();
+      return takeUp();
     },
     // A failure of a prompt itself (or of the session it starts) lands in that session's
     // thread: it is the turn's one push. A word answers where it was typed instead.

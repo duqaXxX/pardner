@@ -2,7 +2,7 @@
  * What a session runs with, as the bot says it (session settings design 3.1, 3.3, 3.5): the three values, the model list of a bot's profile,
  * the options a picker offers over them, and the terminal's words that change them.
  */
-import type { FieldSettings } from "../../../../src/protocol/fields.ts";
+import type { FieldSettings } from "../../../../src/protocol/bot-state.ts";
 import { isRecord } from "./ids.ts";
 
 /** The mode as the bot writes it, one of three; what a person picks is the two `Switches`. `normal` is the one the owner's Claude Code settings give. */
@@ -73,7 +73,7 @@ export const PLAN_NOTE =
 /** Said under the bots' cards of Channel Settings and in the `Change...` window, larger and in the brand's colour: a change of what new threads start with is not seen in a thread that is already open. */
 export const OPEN_THREADS_NOTE = "Threads already open keep what they use.";
 
-/** The `settings` of the bot's line to `/model`, `/effort`, `/bypass` or `/plan` in a thread, and of its turn-end message: what the session runs with, whether bypass is on (in plan: for after the approval) and, from a bot that says it, the name of the mode in force. */
+/** A thread's settings as its bot reports them, in the thread's `settings` field and in its answer to a `set`: what the session runs with, whether bypass is on (in plan: for after the approval) and, from a bot that says it, the name of the mode in force. */
 export interface ThreadSettings {
   readonly choice: SessionChoice;
   readonly bypass: boolean;
@@ -166,25 +166,12 @@ export const SessionWord = {
 
   // Each word moves its own switch and leaves the other, at the top of a channel and in a thread.
   plan: (on: boolean): string => `/plan ${on ? "on" : "off"}`,
-  bypass: (on: boolean): string => `/bypass ${on ? "on" : "off"}`,
+  bypass: (on: boolean): string => `/bypass-permissions ${on ? "on" : "off"}`,
 
   /**
-   * The words that bring a channel's defaults from `known` (none while the bot has said none) to `to`, in the order they are sent. For Plan
-   * with bypass `/plan on` goes first, also where `known` already plans, since another device may have changed the default: a run that stops
-   * between the two words leaves no default of bypass without plan. For the rest `/bypass` goes first.
-   */
-  defaults(to: Switches, known: Switches | undefined): string[] {
-    const bypass = !known || to.bypass !== known.bypass ? [this.bypass(to.bypass)] : [];
-    const plan =
-      !known || to.plan !== known.plan || (to.plan && to.bypass && bypass.length > 0)
-        ? [this.plan(to.plan)]
-        : [];
-    return to.plan && to.bypass ? [...plan, ...bypass] : [...bypass, ...plan];
-  },
-
-  /**
-   * Whether `settings`, what the bot reports after `word`, shows the word took effect: the value it names is the one in force. `/bypass on` took
-   * effect when the mode is bypass, or when the session plans with bypass after it, and `/bypass off` when neither the mode nor `bypass` is on.
+   * Whether `settings`, what the bot reports after `word`, shows the word took effect: the value it names is the one in force.
+   * `/bypass-permissions on` took effect when the mode is bypass, or when the session plans with bypass after it, and `off` when neither
+   * the mode nor `bypass` is on.
    */
   confirms(word: string, settings: ThreadSettings): boolean {
     const [command, argument, ...rest] = word.split(" ");
@@ -192,7 +179,7 @@ export const SessionWord = {
     const { choice } = settings;
     if (command === "/model") return choice.model === argument;
     if (command === "/effort") return choice.effort === argument;
-    if (command === "/bypass") {
+    if (command === "/bypass-permissions") {
       return argument === "on"
         ? choice.mode === "bypass" || (choice.mode === "plan" && settings.bypass)
         : argument === "off" && choice.mode !== "bypass" && !settings.bypass;

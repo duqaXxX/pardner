@@ -10,14 +10,34 @@ import { idOf } from "../../../src/chat/relay/hex.ts";
 import type { InboundMessage } from "../../../src/chat/seam.ts";
 import { setLevel, setWriter } from "../../../src/log.ts";
 import type { LoggedEntry } from "../../../src/protocol/device-log.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import { epochOf, fill, Party } from "../../protocol/sequence.ts";
-import { E1, inc, rig, wait } from "./inbound-rig.ts";
+import { E1, inc, REF, rig, wait } from "./inbound-rig.ts";
+
+const rows = (r: ReturnType<typeof rig>) => r.queued.map((q) => rowOf(q.draft));
+/** The thread the requests and decisions below are in. */
+const root = { device: fill(70, 32), name: fill(71, 16) };
+/** A request of the bot's own, in the sequence. */
+function request(r: ReturnType<typeof rig>, name: number) {
+  const re = { device: r.bot.id, name: fill(60, 16) };
+  const item = { ...head("request"), re, thread: root, name: fill(name, 16), content: "{}" };
+  const asked = r.bot.say(item);
+  r.bot.flush(r.seq, E1, inc);
+  return asked;
+}
+/** A decision of the owner's app on the request `name`. */
+function decide(r: ReturnType<typeof rig>, name: Uint8Array, answer: object) {
+  const re = { device: r.bot.id, name };
+  const content = JSON.stringify({ answer });
+  r.app.say({ ...head("decision"), to: r.bot.id, thread: root, re, content });
+  r.app.flush(r.seq, E1, inc);
+}
 
 test("a prompt of the owner reaches the core once, after its start is read back", async () => {
   const r = rig();
   r.prompt({ text: "hello" });
   await r.feed();
-  assert.deepEqual([r.queued.map((q) => q.draft.kind), r.messages.length], [[3], 0]);
+  assert.deepEqual([rows(r), r.messages.length], [["started"], 0]);
   await r.echo();
   assert.equal(r.messages.length, 1);
   const m = r.messages[0] as InboundMessage;
@@ -51,7 +71,7 @@ test("C3: a prompt to another device, from a removed device, or of an ended epoc
   await r.feed({ ...r.bot.place, log: [genesis, added, removal], length: 3 }); // its sender removed at its place
   r.prompt({ text: "z" });
   await r.feed({ ...r.bot.place, epoch: epochOf(2) }); // an epoch that has ended
-  const queued = r.queued.map((q) => q.draft.kind); // before the echo empties it
+  const queued = rows(r); // before the echo empties it
   await r.echo();
   assert.deepEqual([queued, r.messages, r.decisions.size], [[], [], 0]);
 });
@@ -67,15 +87,12 @@ test("a prompt from a device that is not the owner's reaches no session, gets no
   });
   const r = rig();
   const stranger = new Party();
-  stranger.say({ kind: 2, to: r.bot.id, content: JSON.stringify({ text: `let me in ${MARKER}` }) });
+  const content = JSON.stringify({ text: `let me in ${MARKER}` });
+  stranger.say({ ...head("prompt"), to: r.bot.id, content });
   stranger.flush(r.seq, E1, inc);
   r.prompt({ text: "mine" });
   await r.feed();
-  assert.deepEqual(
-    r.queued.map((q) => q.draft.kind),
-    [3],
-    "one start, the owner's: none for the stranger's",
-  );
+  assert.deepEqual(rows(r), ["started"], "one start, the owner's: none for the stranger's");
   await r.echo();
   assert.deepEqual(
     r.messages.map((m) => m.text),
@@ -88,7 +105,7 @@ test("a prompt from a device that is not the owner's reaches no session, gets no
 test("a prompt whose file the relay does not give is said not read, and never reaches the core", async () => {
   const r = rig();
   r.app.say({
-    kind: 2,
+    ...head("prompt"),
     to: r.bot.id,
     content: JSON.stringify({ text: "see" }),
     files: [{ bytes: Uint8Array.of(1), type: "t", name: "a" }],
@@ -97,43 +114,25 @@ test("a prompt whose file the relay does not give is said not read, and never re
   await r.feed();
   r.fetching.asked[0]?.answer(undefined);
   await wait();
-  assert.deepEqual(
-    r.queued.map((q) => q.draft.kind),
-    [7],
-  );
+  assert.deepEqual(rows(r), ["not-run"]);
   await r.echo();
   assert.equal(r.messages.length, 0);
 });
 
-test("the owner's answer to a request reaches the core once, when it has the request's type; a reply of another type is answered and not handed on", async () => {
+test("the owner's decision on a request reaches the core once, when it has the request's type; the one taken ends its request as answered", async () => {
   const r = rig();
-  const ref = { channel: "c", thread: "t" };
+  const ref = REF;
   const ask = (name: number, type: "shell" | "hold") => {
-    const asked = r.bot.say({
-      kind: 9,
-      re: { device: r.app.id, name: fill(60, 16) },
-      name: fill(name, 16),
-      content: "{}",
-    });
-    r.bot.flush(r.seq, E1, inc);
+    const asked = request(r, name);
     r.inbound.expect(asked.name, { requestId: `id${name}`, ref, type });
     return asked;
   };
   const one = ask(1, "shell");
   const two = ask(2, "hold");
-  const say = (to: typeof one, answer: object) => {
-    r.app.say({
-      kind: 10,
-      to: r.bot.id,
-      thread: { device: fill(70, 32), name: fill(71, 16) },
-      re: { device: r.bot.id, name: to.name },
-      content: JSON.stringify({ answer }),
-    });
-    r.app.flush(r.seq, E1, inc);
-  };
-  say(one, { type: "shell", run: true });
-  say(two, { type: "permission", allow: true });
+  decide(r, one.name, { type: "shell", run: true });
+  decide(r, two.name, { type: "permission", allow: true });
   await r.feed();
+  assert.deepEqual(rows(r), ["outcome"], "one end, and no start and no answer");
   await r.echo();
   await r.echo();
   assert.deepEqual(
@@ -141,10 +140,7 @@ test("the owner's answer to a request reaches the core once, when it has the req
     [["id1", "shell"]],
   );
   assert.equal(r.messages.length, 0, "no prompt");
-  const kinds = r.seq.items.map((m) => m.header.kind);
-  assert.equal(kinds.filter((k) => k === 5).length, 2, "each reply is answered once");
-  await r.echo();
-  assert.equal(r.answers.length, 1);
+  assert.equal(r.inbound.waiting.size, 1, "the other request still waits");
 });
 
 test("C7: a message of another channel is not held by a turn that never ends", async () => {
@@ -153,7 +149,7 @@ test("C7: a message of another channel is not held by a turn that never ends", a
   r.prompt({ text: "a" });
   const other = fill(2);
   r.app.outbox = []; // what is built stays built in its channel
-  r.app.say({ kind: 2, to: r.bot.id, content: JSON.stringify({ text: "c" }) });
+  r.app.say({ ...head("prompt"), to: r.bot.id, content: JSON.stringify({ text: "c" }) });
   r.app.flush(r.seq, E1, inc, other);
   await r.feed();
   await r.echo();
@@ -168,28 +164,15 @@ test("a reconnection under the same incarnation keeps a start in flight and a wa
   r.reconnect(); // dropped and dialed again; the outbox keeps the start
   await r.echo();
   assert.equal(r.messages.length, 1, "the prompt still runs");
-  const asked = r.bot.say({
-    kind: 9,
-    re: { device: r.app.id, name: fill(60, 16) },
-    name: fill(1, 16),
-    content: "{}",
-  });
-  r.bot.flush(r.seq, E1, inc);
+  const asked = request(r, 1);
   r.inbound.expect(asked.name, {
     requestId: "id1",
-    ref: { channel: "c", thread: "t" },
+    ref: REF,
     type: "hold",
   });
   await r.feed();
   r.reconnect();
-  r.app.say({
-    kind: 10,
-    to: r.bot.id,
-    thread: { device: fill(70, 32), name: fill(71, 16) },
-    re: { device: r.bot.id, name: asked.name },
-    content: JSON.stringify({ answer: { type: "hold", send: true } }),
-  });
-  r.app.flush(r.seq, E1, inc);
+  decide(r, asked.name, { type: "hold", send: true });
   await r.feed();
   await r.echo();
   assert.deepEqual(
@@ -208,25 +191,10 @@ test("a new incarnation forgets a start in flight", async () => {
 });
 
 async function waits(r: ReturnType<typeof rig>, type: "hold" | "permission") {
-  const asked = r.bot.say({
-    kind: 9,
-    re: { device: r.app.id, name: fill(60, 16) },
-    name: fill(1, 16),
-    content: "{}",
-  });
-  r.bot.flush(r.seq, E1, inc);
-  r.inbound.expect(asked.name, { requestId: "id1", ref: { channel: "c", thread: "t" }, type });
+  const asked = request(r, 1);
+  r.inbound.expect(asked.name, { requestId: "id1", ref: REF, type });
   await r.feed();
-  return (answer: object) => {
-    r.app.say({
-      kind: 10,
-      to: r.bot.id,
-      thread: { device: fill(70, 32), name: fill(71, 16) },
-      re: { device: r.bot.id, name: asked.name },
-      content: JSON.stringify({ answer }),
-    });
-    r.app.flush(r.seq, E1, inc);
-  };
+  return (answer: object) => decide(r, asked.name, answer);
 }
 
 test("a malformed answer is not handed on, the request stays waiting, and the correct retry reaches the core", async () => {
@@ -272,167 +240,127 @@ test("an answer the core throws on keeps the request waiting", async () => {
   assert.deepEqual([r.answers.length, r.inbound.waiting.size], [2, 0]);
 });
 
-test("a prompt started and not handed on is answered, so a restart does not say it cut", async () => {
+test("a prompt the bot cannot read is said not run, and never reaches the core", async () => {
   const r = rig();
-  r.app.say({ kind: 2, to: r.bot.id, content: JSON.stringify({ txt: "typo" }) });
+  const content = JSON.stringify({ txt: "typo" });
+  r.app.say({ ...head("prompt"), to: r.bot.id, content });
   r.app.flush(r.seq, E1, inc);
   await r.feed();
+  assert.deepEqual(rows(r), ["not-run"]);
+  assert.equal(JSON.parse(r.queued[0]?.draft.content ?? "{}").why, "unreadable");
   await r.echo();
-  const answer = r.queued.find((q) => q.draft.kind === 5);
-  assert.equal(
-    JSON.parse(answer?.draft.content ?? "{}").markdown,
-    "The bot did not run this prompt.",
-  );
-  assert.deepEqual([...r.decisions.values()], ["done"]);
+  assert.deepEqual([r.messages.length, [...r.decisions.values()]], [0, ["unread"]]);
 });
 
-test("a hand-on with the provider stopped is answered not run; a reply with it stopped is left alone", async () => {
+const closings = (r: ReturnType<typeof rig>) =>
+  r.queued.filter((q) => rowOf(q.draft) === "closing").map((q) => JSON.parse(q.draft.content));
+
+test("a hand-on with the provider stopped is closed as not run", async () => {
   const r = rig();
+  await r.feed(); // the first rest: the core was asked what it takes up
   r.inbound.start(undefined);
   r.prompt({ text: "x" });
   await r.feed();
   await r.echo();
   assert.equal(r.messages.length, 0);
-  assert.equal(r.queued.filter((q) => q.draft.kind === 5).length, 1);
+  assert.equal(closings(r).length, 1);
 });
 
-const said = (r: ReturnType<typeof rig>) =>
-  r.queued.filter((q) => q.draft.kind === 5).map((q) => JSON.parse(q.draft.content).markdown);
-
-test("a reply is answered with the reason when it was not handed on", async () => {
+test("a decision that is not handed on says nothing", async () => {
   const stopped = rig();
   const stop = await waits(stopped, "hold");
   stopped.inbound.start(undefined);
   stop({ type: "hold", send: true });
   await stopped.feed();
   await stopped.echo();
-  assert.deepEqual(said(stopped), ["The bot could not take this answer."]);
+  assert.deepEqual(rows(stopped), []);
   const threw = rig();
   const reply = await waits(threw, "hold");
   threw.throwing.on = true;
   reply({ type: "hold", send: true });
   await threw.feed();
   await threw.echo();
-  assert.deepEqual(said(threw), ["The bot could not take this answer."]);
-  const bad = rig();
-  const malformed = await waits(bad, "hold");
-  malformed({ type: "hold" });
-  await bad.feed();
-  await bad.echo();
-  assert.deepEqual(said(bad), ["The bot could not read this answer."]);
+  assert.deepEqual(rows(threw), []);
   const gone = rig();
   const late = await waits(gone, "hold");
   gone.inbound.waiting.clear(); // a restart: no request waits
   late({ type: "hold", send: true });
   await gone.feed();
   await gone.echo();
-  assert.deepEqual(said(gone), ["The bot is no longer waiting for this answer."]);
+  assert.deepEqual([rows(gone), gone.answers], [[], []]);
 });
 
-/** A question request of the bot, with its texts held by `expect` (`restart` false) or rebuilt from its own kind 9 (`restart` true). */
-async function asksQuestions(r: ReturnType<typeof rig>, restart: boolean) {
-  const asked = r.bot.say({
-    kind: 9,
-    re: { device: r.app.id, name: fill(60, 16) },
-    name: fill(1, 16),
-    thread: { device: fill(70, 32), name: fill(71, 16) },
-    content: JSON.stringify({
-      request: {
-        type: "question",
-        toolName: "AskUserQuestion",
-        title: null,
-        questions: [
-          { header: "", text: "Which?", multiSelect: false, options: [] },
-          { header: "", text: "Why?", multiSelect: false, options: [] },
-        ],
-      },
-      title: "x",
-    }),
+/** A question request of the bot, with its texts held by `expect`. */
+async function asksQuestions(r: ReturnType<typeof rig>) {
+  const asked = request(r, 1);
+  r.inbound.expect(asked.name, {
+    requestId: "id1",
+    ref: REF,
+    type: "question",
+    questions: ["Which?", "Why?"],
   });
-  r.bot.flush(r.seq, E1, inc);
-  if (!restart)
-    r.inbound.expect(asked.name, {
-      requestId: "id1",
-      ref: { channel: "c", thread: "t" },
-      type: "question",
-      questions: ["Which?", "Why?"],
-    });
   await r.feed();
-  // The rig's target accepts any request id; in the daemon the core answers false for a rebuilt request.
-  // What this asserts is what the bot hands the target, not that the owner's answer is delivered.
-  if (restart) assert.equal(r.inbound.waiting.size, 1, "the request is rebuilt from the kind 9");
-  return (answer: object) => {
-    r.app.say({
-      kind: 10,
-      to: r.bot.id,
-      thread: { device: fill(70, 32), name: fill(71, 16) },
-      re: { device: r.bot.id, name: asked.name },
-      content: JSON.stringify({ answer }),
-    });
-    r.app.flush(r.seq, E1, inc);
-  };
+  return (answer: object) => decide(r, asked.name, answer);
 }
 
-for (const restart of [false, true]) {
-  test(`an answer whose keys name no question is refused and the request keeps waiting${restart ? " (rebuilt after a restart)" : ""}`, async () => {
-    const r = rig();
-    const reply = await asksQuestions(r, restart);
-    reply({ type: "question", answers: { "Which?": "a", Other: "b" }, notes: {} });
-    await r.feed();
-    await r.echo();
-    const first = said(r);
-    reply({ type: "question", answers: { "Which?": "a" }, notes: { Other: "n" } });
-    await r.feed();
-    await r.echo();
-    const second = said(r);
-    assert.deepEqual(
-      [...first, ...second],
-      ["The bot could not read this answer.", "The bot could not read this answer."],
-    );
-    assert.deepEqual([r.answers.length, r.inbound.waiting.size], [0, 1]);
-    reply({ type: "question", answers: { "Which?": ["a"], "Why?": "b" }, notes: { "Why?": "n" } });
-    await r.feed();
-    await r.echo();
-    assert.deepEqual([r.answers.length, r.inbound.waiting.size], [1, 0]);
-  });
-}
-
-test("a skipped question set (answers null) is still accepted", async () => {
+test("an answer whose keys name no question is not handed on and the request keeps waiting", async () => {
   const r = rig();
-  const reply = await asksQuestions(r, false);
-  reply({ type: "question", answers: null, notes: {} });
+  const reply = await asksQuestions(r);
+  reply({ type: "question", answers: { "Which?": "a", Other: "b" } });
+  await r.feed();
+  await r.echo();
+  assert.deepEqual([r.answers.length, r.inbound.waiting.size, rows(r)], [0, 1, []]);
+  reply({ type: "question", answers: { "Which?": ["a"], "Why?": "b" } });
   await r.feed();
   await r.echo();
   assert.deepEqual([r.answers.length, r.inbound.waiting.size], [1, 0]);
 });
 
-test("a note needs an answered question and an answer names at least one question", async () => {
+test("a skipped question set (answers null) is still accepted", async () => {
   const r = rig();
-  const reply = await asksQuestions(r, false);
-  reply({ type: "question", answers: { "Which?": "a" }, notes: { "Why?": "n" } }); // a note, no answer
+  const reply = await asksQuestions(r);
+  reply({ type: "question", answers: null });
   await r.feed();
   await r.echo();
-  reply({ type: "question", answers: null, notes: { "Why?": "n" } });
-  await r.feed();
-  await r.echo();
-  reply({ type: "question", answers: {}, notes: {} });
+  assert.deepEqual([r.answers.length, r.inbound.waiting.size], [1, 0]);
+});
+
+test("an answer names at least one question, and the app's notes are not read", async () => {
+  const r = rig();
+  const reply = await asksQuestions(r);
+  reply({ type: "question", answers: {} });
   await r.feed();
   await r.echo();
   assert.deepEqual([r.answers.length, r.inbound.waiting.size], [0, 1]);
   reply({ type: "question", answers: { "Which?": "a" }, notes: { "Which?": "n" } });
   await r.feed();
   await r.echo();
-  assert.deepEqual([r.answers.length, r.inbound.waiting.size], [1, 0]);
+  assert.deepEqual(r.answers[0]?.[1], {
+    type: "question",
+    answers: { "Which?": "a" },
+    notes: {},
+  });
 });
 
 test("a top-level prompt not handed on is answered as no session (#68)", async () => {
   const r = rig();
+  await r.feed(); // the first rest: the core was asked what it takes up
   r.inbound.start(undefined);
   r.prompt({ text: "x" });
   await r.feed();
   await r.echo();
-  const [answer] = r.queued.filter((q) => q.draft.kind === 5);
-  assert.equal(JSON.parse(answer?.draft.content ?? "{}").session, false);
+  assert.equal(closings(r)[0]?.session, false);
+});
+
+test("a top-level prompt answered outside its thread, with no text, says no session (#68)", async () => {
+  const r = rig();
+  r.prompt({ text: "/x" });
+  await r.feed();
+  await r.echo();
+  (r.messages[0] as InboundMessage).handled?.(false);
+  await wait();
+  const ends = r.queued.filter((q) => rowOf(q.draft) === "ended").map((q) => q.draft.content);
+  assert.deepEqual(ends, ['{"session":false}']);
 });
 
 test("a prompt of a thread not handed on is answered with no flag (#68)", async () => {
@@ -447,98 +375,39 @@ test("a prompt of a thread not handed on is answered with no flag (#68)", async 
   r.prompt({ text: "y", thread: first.ref.thread });
   await r.feed();
   await r.echo();
-  const answer = JSON.parse(r.queued.findLast((q) => q.draft.kind === 5)?.draft.content ?? "{}");
-  assert.equal(answer.markdown, "The bot did not run this prompt.");
+  const answer = closings(r).at(-1) ?? {};
+  assert.deepEqual(answer.texts, ["The bot did not run this prompt."]);
   assert.equal("session" in answer, false);
-});
-
-test("the bot's own edit of a line (a body with a task) ends no request and keeps no key", async () => {
-  const r = rig();
-  const edit = async (content: object, name: number) => {
-    const asked = r.bot.say({
-      kind: 9,
-      re: { device: r.app.id, name: fill(60, 16) },
-      name: fill(name, 16),
-      content: "{}",
-    });
-    r.bot.flush(r.seq, E1, inc);
-    r.inbound.expect(asked.name, {
-      requestId: `id${name}`,
-      ref: { channel: "c", thread: "t" },
-      type: "hold",
-    });
-    r.bot.say({
-      kind: 11,
-      re: { device: r.bot.id, name: asked.name },
-      content: JSON.stringify(content),
-    });
-    r.bot.flush(r.seq, E1, inc);
-    await r.feed();
-  };
-  await edit({ thread: "t", task: { title: "Bash(ls)", status: "complete" } }, 1);
-  assert.equal(r.inbound.waiting.size, 1, "a line's edit leaves the name alone");
-  await edit({ thread: "t", withdrawn: true }, 2);
-  assert.equal(
-    r.inbound.waiting.size,
-    1,
-    "a withdrawal ends its own request (the other still waits)",
-  );
-  assert.deepEqual(
-    [...r.inbound.waiting.values()].map((w) => w.requestId),
-    ["id1"],
-  );
 });
 
 test("paged history 4.7: the bot's notices and answers of a prompt take its header's thread, and a top-level prompt's take none", async () => {
   const r = rig();
   r.prompt({ text: "first" });
   await r.feed();
-  const top = r.queued.map((q) => [q.draft.kind, q.draft.thread]);
-  assert.deepEqual(top, [[3, undefined]], "a root's start carries no thread");
+  const top = r.queued.map((q) => [rowOf(q.draft), q.draft.thread]);
+  assert.deepEqual(top, [["started", undefined]], "a root's start carries no thread");
   await r.echo();
   const root = (r.messages[0] as InboundMessage).ref.thread;
   r.prompt({ text: "again", thread: root });
   await r.feed();
   assert.deepEqual(
-    r.queued.map((q) => [q.draft.kind, q.draft.thread && idOf(q.draft.thread)]),
-    [[3, root]],
+    r.queued.map((q) => [rowOf(q.draft), q.draft.thread && idOf(q.draft.thread)]),
+    [["started", root]],
     "a prompt in a thread: its start is in the thread, named in the header",
   );
   for (const q of r.queued) assert.equal(q.draft.content, "{}", "the body holds none");
 });
 
-test("paged history 4.7: the answer to a reply takes the thread the reply's header names, and none when it names none", async () => {
-  const reply = async (thread: { device: Uint8Array; name: Uint8Array } | undefined) => {
-    const r = rig();
-    const asked = r.bot.say({
-      kind: 9,
-      re: { device: r.app.id, name: fill(60, 16) },
-      name: fill(1, 16),
-      content: "{}",
-    });
-    r.bot.flush(r.seq, E1, inc);
-    r.inbound.expect(asked.name, {
-      requestId: "id1",
-      ref: { channel: "c", thread: "t" },
-      type: "hold",
-    });
-    await r.feed();
-    r.inbound.start(undefined); // the answer is a refusal: the reply is not handed on
-    r.app.say({
-      kind: 10,
-      to: r.bot.id,
-      thread,
-      re: { device: r.bot.id, name: asked.name },
-      content: JSON.stringify({ answer: { type: "hold", send: true } }),
-    });
-    r.app.flush(r.seq, E1, inc);
-    await r.feed();
-    await r.echo();
-    const [answer] = r.queued.filter((q) => q.draft.kind === 5);
-    assert.ok(answer);
-    return answer.draft.thread;
-  };
-  const named = { device: fill(70, 32), name: fill(71, 16) };
-  assert.deepEqual(await reply(named), named);
-  assert.equal(await reply(undefined), undefined);
+test("a closing message over the room of one is cut there and says so (messages design 5)", async () => {
+  const r = rig();
+  const prompt = r.prompt({ text: "p" });
+  await r.feed();
+  await r.echo();
+  const whole = "a line of the answer\n".repeat(100_000);
+  r.inbound.turnOf({ device: r.app.id, name: prompt.name })?.texts.add(whole);
+  r.messages[0]?.handled?.(true);
+  await wait();
+  const [closing] = closings(r);
+  assert.equal(closing?.cut, true);
+  assert.ok((closing?.texts[0]?.length ?? 0) > 500_000 && closing.texts[0].length < whole.length);
 });

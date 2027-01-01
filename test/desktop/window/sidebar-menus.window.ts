@@ -106,16 +106,12 @@ test("the row's … is a button of 22, hidden until the pointer or the keyboard 
   );
 });
 
-test("the entries are off while the device is not ready or not current, and Rename for a faulted channel", async () => {
+test("the entries are off while the device is not ready or not current", async () => {
   await show(page, { ...FILLED, current: false }, { ready: false });
   await rightClick(page, `${rowOf(TWO)} .pd-row-main`);
   const [asked] = (await called(page, "popMenu")) as { items: MenuItem[] }[];
   const off = asked?.items.flatMap((entry) => (entry.enabled === false ? [entry.label] : []));
   assert.deepEqual(off, ["Rename…", "Delete Channel…", "Move to Section", "Move Up", "Move Down"]);
-  await show(page, FILLED, { channels: { faulted: [TWO] } });
-  await rightClick(page, `${rowOf(TWO)} .pd-row-main`);
-  const [faulted] = (await called(page, "popMenu")) as { items: MenuItem[] }[];
-  assert.deepEqual(faulted?.items[0], item("rename", "Rename…", false));
 });
 
 /** Pops channel TWO's menu with `choice` as the person's. */

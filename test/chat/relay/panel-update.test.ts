@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UpdateAnswer } from "../../../src/chat/seam.ts";
 import { texts } from "../../../src/core/port.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { OWNER_AND_ANOTHER, rig, wait } from "./inbound-rig.ts";
 
 const ANSWER: UpdateAnswer = {
@@ -32,17 +33,17 @@ const asked = async (content: object, setup: (r: ReturnType<typeof rig>) => void
   const r = rig();
   r.panels.run = async () => ANSWER;
   setup(r);
-  r.prompt({ open: true, ...content });
+  r.control(content);
   await r.feed();
   await r.echo();
   await wait();
   return r;
 };
 const answers = (r: Awaited<ReturnType<typeof asked>>) =>
-  r.queued.filter((q) => q.draft.kind === 5);
+  r.queued.filter((q) => rowOf(q.draft) === "control-answer");
 
 test("an update request hands expect to the core, takes no about, and answers update.json", async () => {
-  const r = await asked({ text: "/update", panel: "update", expect: "0.3.1" });
+  const r = await asked({ panel: "update", expect: "0.3.1" });
   assert.deepEqual(r.panels.asked, [["update", undefined, "0.3.1", "wait"]]);
   assert.equal(r.messages.length, 0, "no session or turn");
   const [a] = answers(r);
@@ -60,12 +61,11 @@ test("an update request hands expect to the core, takes no about, and answers up
 
 test("a request with no expect, or one that is no text, is asked as none: no field names a version", async () => {
   for (const expect of [undefined, null, 5, true, {}, ["0.3.1"]]) {
-    const r = await asked({ text: "/update", panel: "update", expect });
+    const r = await asked({ panel: "update", expect });
     assert.deepEqual(r.panels.asked, [["update", undefined, null, "wait"]], JSON.stringify(expect));
   }
   // Any other field is not read: only `expect` reaches the core.
   const r = await asked({
-    text: "/update",
     panel: "update",
     version: "9.9.9",
     install: "9.9.9",
@@ -79,17 +79,20 @@ test("`restart` is `now` only when the request says so: an older app, or any oth
     ["now", "now"],
     ["wait", "wait"],
     [undefined, "wait"],
-    ["NOW", "wait"],
     [true, "wait"],
   ]) {
-    const r = await asked({ text: "/update", panel: "update", expect: "0.3.1", restart });
+    const r = await asked({ panel: "update", expect: "0.3.1", restart });
     assert.deepEqual(r.panels.asked, [["update", undefined, "0.3.1", taken]], String(restart));
   }
+  // A word the bot does not know is never skipped in an item addressed to it (messages design 11).
+  const r = await asked({ panel: "update", expect: "0.3.1", restart: "NOW" });
+  assert.deepEqual(r.panels.asked, []);
+  assert.ok(r.seq.items.some((m) => rowOf(m.header) === "not-run"));
 });
 
 test("a text expect goes as it is: the core compares it, the relay does not judge it", async () => {
   for (const expect of ["", "latest", "0.3.1 --global"]) {
-    const r = await asked({ text: "/update", panel: "update", expect });
+    const r = await asked({ panel: "update", expect });
     assert.deepEqual(r.panels.asked, [["update", undefined, expect, "wait"]]);
   }
 });
@@ -97,7 +100,7 @@ test("a text expect goes as it is: the core compares it, the relay does not judg
 test("a channel with another person in it is refused before the core: no install", async () => {
   const r = rig();
   r.members.log = [...OWNER_AND_ANOTHER];
-  r.prompt({ text: "/update", open: true, panel: "update", expect: "0.3.1" });
+  r.control({ panel: "update", expect: "0.3.1" });
   await r.feed();
   await r.echo();
   await wait();
@@ -107,19 +110,19 @@ test("a channel with another person in it is refused before the core: no install
 });
 
 test("a refusal of the core, a core with no such member and a core that throws are sentences with no blob", async () => {
-  const refused = await asked({ text: "/update", panel: "update", expect: "0.3.1" }, (r) => {
+  const refused = await asked({ panel: "update", expect: "0.3.1" }, (r) => {
     r.panels.run = async () => ({ refusal: "no" });
   });
   assert.equal(JSON.parse(answers(refused)[0]?.draft.content ?? "{}").markdown, "no");
   assert.equal(answers(refused)[0]?.draft.files, undefined);
-  const none = await asked({ text: "/update", panel: "update", expect: "0.3.1" }, (r) => {
+  const none = await asked({ panel: "update", expect: "0.3.1" }, (r) => {
     delete (r.target as { panelUpdate?: unknown }).panelUpdate;
   });
   assert.equal(
     JSON.parse(answers(none)[0]?.draft.content ?? "{}").markdown,
     "The bot did not run this prompt.",
   );
-  const threw = await asked({ text: "/update", panel: "update", expect: "0.3.1" }, (r) => {
+  const threw = await asked({ panel: "update", expect: "0.3.1" }, (r) => {
     r.panels.run = async () => {
       throw new TypeError("the core threw");
     };

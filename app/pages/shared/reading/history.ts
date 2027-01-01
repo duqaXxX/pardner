@@ -103,6 +103,11 @@ function removed<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
   return next;
 }
 
+/** A view after which the link reads no more for now: refused, put back, at fault, or stopped at an entry of a newer form. */
+export const endsReading = (view: unknown): boolean =>
+  isRecord(view) && ENDINGS.has(view.do as string);
+const ENDINGS = new Set(["refused", "put-back", "fault", "update-needed"]);
+
 /** The history of one store: what the store tells it (`HistoryFeed`) and what the screens call (`screens`). */
 export function paging(
   door: HistoryDoor,
@@ -641,10 +646,7 @@ export function paging(
       return shown;
     },
     views(views) {
-      const ends = views.some(
-        (v) => isRecord(v) && (v.do === "refused" || v.do === "put-back" || v.do === "fault"),
-      );
-      if (ends) endPages();
+      if (views.some(endsReading)) endPages();
     },
     loaded() {
       // After a relay restart no reading counts as read, and none holds its first message until a floor or a page says so again.
