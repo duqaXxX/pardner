@@ -9,6 +9,7 @@ import { fromHex, toHex } from "../../../src/chat/relay/hex.ts";
 import { relayChat } from "../../../src/chat/relay/module.ts";
 import type { ChatInbound, InboundMessage } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { fill, signedDeletion } from "../../relay/world.ts";
 import { botOn, incarnation, rig } from "./relay-rig.ts";
@@ -33,11 +34,17 @@ for (const deletes of [false, true])
         await first.stop();
       }
       const [{ ref, id }] = first.messages as [(typeof first.messages)[number]];
-      const second = botOn(r);
+      let resumed: ReturnType<typeof first.inbound.resume> | undefined;
+      // As the core does: the cut prompt is taken up while the bot is told it is caught up, before anything closes it.
+      const second = botOn(r, {
+        caughtUp: () => {
+          resumed = second.inbound.resume(ref, [id], [toHex(r.alice.first.id)]);
+        },
+      });
       try {
         second.connection.start();
-        await second.rested();
-        const taken = second.inbound.resume(ref, [id], [toHex(r.alice.first.id)]);
+        await second.until(() => resumed !== undefined);
+        const taken = resumed as NonNullable<typeof resumed>;
         assert.ok("handled" in taken, JSON.stringify(taken));
         if (deletes) {
           const erasure = signedDeletion(r.alice.first, {
@@ -53,7 +60,7 @@ for (const deletes of [false, true])
         taken.handled(true);
         // The answer's write is queued before this one, so its absence is read once this one landed.
         const after = {
-          kind: 1,
+          ...head("text"),
           name: fill(70, 16),
           content: JSON.stringify({ markdown: "after" }),
         };
@@ -62,8 +69,9 @@ for (const deletes of [false, true])
         await second.until(async () =>
           (await held()).some((m) => toHex(m.name) === toHex(after.name)),
         );
-        const answered = (await held()).filter(
-          (m) => m.kind === 5 && m.re && toHex(m.re.name) === sent,
+        // The one turn of this test: its start, which a deletion of the prompt covers, and what closes it.
+        const answered = (await held()).filter((m) =>
+          ["closing", "ended"].includes(rowOf(m) ?? ""),
         );
         assert.equal(answered.length, deletes ? 0 : 1);
       } finally {
@@ -92,8 +100,10 @@ test(
       message: async (m: InboundMessage) => {
         messages.push(m);
       },
+      // The prompt of the run before is left open, for `resume` to take up after this returns.
       caughtUp: async () => {
         told++;
+        return messages.map((m) => m.id as string);
       },
     } as unknown as ChatInbound;
     const until = async (done: () => boolean) => {

@@ -22,6 +22,7 @@ import {
 import { type Context, canSend, plan, sendCase } from "../../../app/pages/composer/model/send.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
+  ALICE,
   BOBS,
   CHANNEL_ID,
   CHANNEL_PLACE,
@@ -76,14 +77,14 @@ test("the channel with a label sends a prompt to the bot, kind 2, and opens a th
     text: "fix it",
   });
   assert.equal("thread" in made.message, false, "no thread: it opens one");
-  assert.equal(made.kind, 2);
+  assert.equal(made.message.is, "prompt");
 });
 
 test("the channel with no label sends a text, kind 1", () => {
   const ctx = context();
   const made = sent(ctx, draft("hello all"));
   assert.deepEqual(made.message, { is: "text", channel: CHANNEL_ID, text: "hello all" });
-  assert.equal(made.kind, 1);
+  assert.equal(made.message.is, "text");
   assert.deepEqual(sendCase(ctx, draft("hello all")), { is: "text" });
 });
 
@@ -91,7 +92,7 @@ test("a thread whose root went to an own active bot sends a prompt to it, in the
   const ctx = context(threadPlace(MINE));
   for (const label of [undefined, id(STUDIO)]) {
     const made = sent(ctx, draft("and the docs", { ...(label && { label }) }));
-    assert.equal(made.kind, 2);
+    assert.equal(made.message.is, "prompt");
     assert.deepEqual(made.message, {
       is: "prompt",
       channel: CHANNEL_ID,
@@ -114,7 +115,7 @@ test("any other thread sends a text in the thread, kind 1", () => {
   for (const key of [BOBS, PEOPLE]) {
     const ctx = context(threadPlace(key));
     const made = sent(ctx, draft("me too"));
-    assert.equal(made.kind, 1);
+    assert.equal(made.message.is, "text");
     assert.deepEqual(made.message, {
       is: "text",
       channel: CHANNEL_ID,
@@ -157,13 +158,17 @@ test("a command with no bot is refused, and a leading space sends it as text", (
     refused(ctx, draft("/bind x")),
     "Mention a bot to send it a command. To send people text that starts with / or !, begin it with a space.",
   );
-  assert.equal(sent(ctx, draft(" /bind x")).kind, 1);
+  assert.equal(sent(ctx, draft(" /bind x")).message.is, "text");
   assert.equal(
     refused(context(threadPlace(PEOPLE)), draft("!ls")),
     "Commands go to a bot: use a session's thread.",
   );
-  assert.equal(sent(context(threadPlace(MINE)), draft("/compact")).kind, 2, "a bot reads commands");
-  assert.equal(sent(ctx, draft("!ls", { label: id(MINI) })).kind, 2);
+  assert.equal(
+    sent(context(threadPlace(MINE)), draft("/compact")).message.is,
+    "prompt",
+    "a bot reads commands",
+  );
+  assert.equal(sent(ctx, draft("!ls", { label: id(MINI) })).message.is, "prompt");
 });
 
 const IN_THREAD = "/bind works in the channel, not inside a thread.";
@@ -185,24 +190,16 @@ test("a bare /bind to a bot of the channel opens the channel's settings and send
   assert.deepEqual(plan(panel, draft("/bind")), { is: "settings", channel: CHANNEL_ID });
 });
 
-test("a /bind with a folder, and every other word, is sent to the bot as before", () => {
-  const ctx = context(CHANNEL_PLACE, { opensSettings: true });
-  for (const text of [
-    "/bind demo",
-    "/bind `demo`",
-    "/bind\ndemo",
-    "/bindx",
-    "/binding",
-    "/unbind",
-    "/model x",
-  ])
-    assert.equal(sent(ctx, draft(text, { label: id(MINI) })).kind, 2, text);
+test("a line that is no word of a setting is sent to the bot as a prompt", () => {
+  const ctx = context(CHANNEL_PLACE, { opensSettings: true, showsAnswers: true });
+  for (const text of ["/bindx", "/binding", "/modelx", "/plans", "/compact", "/clear", "/stop"])
+    assert.equal(sent(ctx, draft(text, { label: id(MINI) })).message.is, "prompt", text);
 });
 
 test("a bare /bind with no bot to receive it keeps the refusal of a command with no bot", () => {
   const ctx = context(CHANNEL_PLACE, { opensSettings: true });
   assert.match(refused(ctx, draft("/bind")), /^Mention a bot to send it a command\./);
-  assert.equal(sent(ctx, draft(" /bind")).kind, 1, "a leading space sends it as text");
+  assert.equal(sent(ctx, draft(" /bind")).message.is, "text", "a leading space sends it as text");
   assert.equal(
     refused(context(CHANNEL_PLACE, { opensSettings: true }), draft("/bind", { label: id(4) })),
     "This bot was removed from your devices.",
@@ -210,11 +207,11 @@ test("a bare /bind with no bot to receive it keeps the refusal of a command with
   );
 });
 
-test("a window that cannot open the settings refuses a bare /bind with where to find them, and still sends /bind with a folder", () => {
-  const ctx = context();
+test("a window that cannot open the settings refuses a bare /bind with where to find them", () => {
+  const ctx = context(CHANNEL_PLACE, { showsAnswers: true });
   assert.equal(refused(ctx, draft("/bind", { label: id(MINI) })), FROM_SIDEBAR);
   assert.equal(refused(ctx, draft("/bind ``", { label: id(MINI) })), FROM_SIDEBAR);
-  assert.equal(sent(ctx, draft("/bind demo", { label: id(MINI) })).kind, 2);
+  assert.equal(plan(ctx, draft("/bind demo", { label: id(MINI) })).is, "set");
 });
 
 test("a /bind in a session's thread is refused with the words of the bot, with a folder or not", () => {
@@ -225,8 +222,7 @@ test("a /bind in a session's thread is refused with the words of the bot, with a
     for (const text of ["/bind", "/BIND", "/bind demo", " /bind"])
       assert.equal(refused(ctx, draft(text)), IN_THREAD, text);
   const ctx = context(threadPlace(MINE));
-  assert.equal(sent(ctx, draft("/unbind")).kind, 2, "another word is the bot's to answer");
-  assert.equal(sent(ctx, draft("/bindx")).kind, 2);
+  assert.equal(sent(ctx, draft("/bindx")).message.is, "prompt");
   // A thread that holds no bot's session keeps its own refusal of every command.
   assert.equal(
     refused(context(threadPlace(PEOPLE)), draft("/bind")),
@@ -266,7 +262,7 @@ test("the panel's composer sends to the bot it was addressed to, never text to t
     "The bot of this list is not one of your active bots.",
   );
   const made = sent(context(panel, { addressed: id(STUDIO) }), draft("go", { label: id(MINI) }));
-  assert.equal(made.kind, 2);
+  assert.equal(made.message.is, "prompt");
   assert.ok(made.message.is === "prompt" && made.message.bot === id(STUDIO), "its own bot wins");
 });
 
@@ -303,23 +299,23 @@ test("the body counts its encoded bytes: a text at the limit goes and one byte m
   const ctx = context();
   const bot = context(CHANNEL_PLACE);
   const one = (n: number, label?: string) => draft("a".repeat(n), { ...(label && { label }) });
-  assert.equal(sent(ctx, one(MAX_CONTENT - 15)).kind, 1);
+  assert.equal(sent(ctx, one(MAX_CONTENT - 15)).message.is, "text");
   assert.equal(refused(ctx, one(MAX_CONTENT - 14)), "This message is too long to send.");
-  assert.equal(sent(bot, one(MAX_CONTENT - 25, id(MINI))).kind, 2);
+  assert.equal(sent(bot, one(MAX_CONTENT - 25, id(MINI))).message.is, "prompt");
   assert.equal(refused(bot, one(MAX_CONTENT - 24, id(MINI))), "This message is too long to send.");
 });
 
 test("an escaped character counts what it takes once written, the multi-byte ones their bytes", () => {
   const ctx = context();
   const control = (n: number) => draft("\u0001".repeat(n)); // six bytes each once escaped
-  assert.equal(sent(ctx, control(166_664)).kind, 1);
+  assert.equal(sent(ctx, control(166_664)).message.is, "text");
   assert.equal(refused(ctx, control(166_665)), "This message is too long to send.");
   assert.equal(refused(ctx, control(170_000)), "This message is too long to send.");
   const emoji = (n: number) => draft("\u{1F600}".repeat(n)); // four bytes each
-  assert.equal(sent(ctx, emoji(249_996)).kind, 1);
+  assert.equal(sent(ctx, emoji(249_996)).message.is, "text");
   assert.equal(refused(ctx, emoji(249_997)), "This message is too long to send.");
   const quote = (n: number) => draft('"'.repeat(n)); // two bytes each
-  assert.equal(sent(ctx, quote(499_992)).kind, 1);
+  assert.equal(sent(ctx, quote(499_992)).message.is, "text");
   assert.equal(refused(ctx, quote(499_993)), "This message is too long to send.");
 });
 
@@ -377,10 +373,10 @@ test("the frame is checked on the final content, with its images key", () => {
   let most = MAX_CONTENT;
   while (Buffer.byteLength(content(most)) > MAX_CONTENT) most -= 1;
   const withImage = (filler: number) => draft("x".repeat(filler), { label, pieces: [image] });
-  assert.equal(sent(context(), withImage(most)).kind, 2);
+  assert.equal(sent(context(), withImage(most)).message.is, "prompt");
   assert.equal(refused(context(), withImage(most + 1)), "This message is too long to send.");
   // The same filler with no image fits: it is the images key that passes the limit.
-  assert.equal(sent(context(), draft("x".repeat(most + 1), { label })).kind, 2);
+  assert.equal(sent(context(), draft("x".repeat(most + 1), { label })).message.is, "prompt");
 });
 
 test("the entries of three pictures with long names are all in the message", () => {
@@ -452,7 +448,7 @@ test("a text to people carries its images as a prompt does, the text with no wor
   const ctx = context();
   const pieces = [picture("b.png"), picture("a.png")];
   const text = sent(ctx, draft("see", { pieces }));
-  assert.equal(text.kind, 1);
+  assert.equal(text.message.is, "text");
   assert.equal(text.message.text, "see");
   assert.deepEqual(text.message.is === "text" && text.message.images, [
     { name: "b.png" },
@@ -627,7 +623,6 @@ test("each answer that queued nothing has its line, and a call that threw has it
   const table: [string, string][] = [
     ["not-ready", "Pardner could not save the message. Try again."],
     ["bad-input", "This message cannot be sent."],
-    ["fault", "Pardner stopped sending in this channel."],
     ["not-member", "This Mac is not a member of this channel."],
     ["too-long", "The message could not be sent (too-long)."],
   ];
@@ -742,6 +737,7 @@ const CARD_WORDS = [
   "/pardner",
   "  /Status  ",
   "\n/guide\n",
+  "/usage",
 ];
 
 /** A composer that draws the card: the main window's, a thread's window's and the phone's. */
@@ -776,18 +772,15 @@ test("a panel's composer asks its bot about the channel", () => {
 });
 
 test("any other line goes where it went: /pardner update and restart, a word with text the bot reads as a prompt, another word", () => {
+  // `/pardner update` and `restart` are the channel's words: in a thread they are refused.
+  for (const text of ["/pardner update", "/pardner restart"])
+    assert.equal(sent(drawing(), draft(text, { label: id(MINI) })).message.is, "prompt", text);
   for (const text of [
-    "/pardner update",
-    "/pardner restart",
-    "/pardner now",
     "/status now",
     "/guide me",
     "/memory add this",
+    "/context all",
     "/stop",
-    "/bypass on",
-    "/model big",
-    "/resume",
-    "/usage",
     "`/status`",
     "say /status",
     "/",
@@ -795,6 +788,133 @@ test("any other line goes where it went: /pardner update and restart, a word wit
     assert.equal(sent(drawing(), draft(text, { label: id(MINI) })).message.is, "prompt", text);
     assert.equal(sent(drawing(threadPlace(MINE)), draft(text)).message.is, "prompt", text);
   }
+  assert.equal(sent(drawing(), draft("/resume", { label: id(MINI) })).message.is, "prompt");
+});
+
+test("/usage goes to the card anywhere, and /context from a session's thread", () => {
+  for (const text of ["/usage", "/context"])
+    assert.equal(plan(drawing(threadPlace(MINE)), draft(text)).is, "answer", text);
+  assert.equal(plan(drawing(), draft("/usage", { label: id(MINI) })).is, "answer");
+});
+
+/** The `set` a typed line of the channel's or the thread's composer asks of `mini`. */
+const setOf = (line: string, fields: object, thread = false) => ({
+  is: "set",
+  line,
+  message: {
+    is: "control",
+    channel: CHANNEL_ID,
+    bot: id(MINI),
+    ...(thread && { thread: { device: id(ALICE), name: hexOf(1, 16) } }),
+    do: "set",
+    ...fields,
+    files: [],
+  },
+});
+
+test("a typed setting is sent as a set, its answer for the card, in the channel and in a session's thread", () => {
+  const cases: [string, object][] = [
+    ["/model opus", { model: "opus" }],
+    ["/MODEL `opus[1m]`", { model: "opus[1m]" }],
+    ["/effort high", { effort: "high" }],
+    // A word alone sets nothing: its answer says what is in force.
+    ["/model", {}],
+    ["/effort", {}],
+    ["/plan", { plan: true }],
+    ["/plan ON ", { plan: true }],
+    ["/plan off", { plan: false }],
+    ["/bypass-permissions on", { bypass: true }],
+    ["/bypass off", { bypass: false }],
+  ];
+  for (const [line, fields] of cases) {
+    const channel = plan(drawing(), draft(line, { label: id(MINI) }));
+    assert.deepEqual(channel, setOf(line, fields), line);
+    assert.deepEqual(
+      plan(drawing(threadPlace(MINE)), draft(line)),
+      setOf(line, fields, true),
+      line,
+    );
+    assert.ok(channel.is === "set" && isSendable(channel.message), line);
+  }
+});
+
+test("/bind with a folder and /unbind set the channel's folder", () => {
+  for (const [line, folder] of [
+    ["/bind demo", "demo"],
+    ["/bind `demo`", "demo"],
+    ["/bind\ndemo", "demo"],
+    ["/bind  /srv/a b/é ", "/srv/a b/é"],
+    ["/unbind", null],
+  ] as const)
+    assert.deepEqual(
+      plan(drawing(), draft(line, { label: id(MINI) })),
+      setOf(line, { folder }),
+      line,
+    );
+});
+
+test("a command in the wrong place or with a wrong value is refused with a notice, and nothing is sent", () => {
+  const MODEL = "/model takes one value: /model <value>, or /model default.";
+  const EFFORT = "/effort takes one value: /effort <value>, or /effort default.";
+  const BYPASS = "Say on or off after /bypass-permissions.";
+  const PLAN =
+    "/plan takes no text: send /plan on its own, then your request as a separate message.";
+  const OPEN_IN_CHANNEL = "/open works inside a session's thread, not in the channel.";
+  const PARDNER = "Say update or restart after /pardner, or nothing.";
+  const PARDNER_THREAD =
+    "/pardner update and /pardner restart work in the channel, not inside a thread.";
+  const inChannel: [string, string][] = [
+    ["/unbind now", "/unbind takes nothing after it."],
+    ["/terminal", "/terminal works inside a session's thread, not in the channel."],
+    ["/context", "/context works inside a session's thread, not in the channel."],
+    ["/plan add a test", PLAN],
+    ["/bypass-permissions", BYPASS],
+    ["/bypass maybe", BYPASS],
+    ["/model a b", MODEL],
+    ["/model opus\n/bypass on", MODEL],
+    ["/model o\u200bpus", MODEL],
+    [`/model ${"m".repeat(129)}`, MODEL],
+    ["/effort a b", EFFORT],
+    [`/effort ${"e".repeat(33)}`, EFFORT],
+    ["/bind /a\nb", "/bind takes a folder's path, on one line."],
+  ];
+  inChannel.push(
+    ["/open", OPEN_IN_CHANNEL],
+    ["/open src/app.ts", OPEN_IN_CHANNEL],
+    ["/pardner now", PARDNER],
+    ["/PARDNER `update` now", PARDNER],
+  );
+  for (const [line, notice] of inChannel)
+    assert.equal(refused(drawing(), draft(line, { label: id(MINI) })), notice, line);
+  const inThread: [string, string][] = [
+    ["/unbind", "/unbind works in the channel, not inside a thread."],
+    ["/resume", "/resume works in the channel, not inside a thread."],
+    ["/resume 12", "/resume works in the channel, not inside a thread."],
+    ["/plan add a test", PLAN],
+    ["/model a b", MODEL],
+    ["/unbind now", "/unbind works in the channel, not inside a thread."],
+    ["/open", "/open takes the path of a file: /open <path>."],
+    ["/open ``", "/open takes the path of a file: /open <path>."],
+    ["/pardner update", PARDNER_THREAD],
+    ["/pardner RESTART", PARDNER_THREAD],
+    ["/pardner now", PARDNER],
+  ];
+  for (const [line, notice] of inThread)
+    assert.equal(refused(drawing(threadPlace(MINE)), draft(line)), notice, line);
+  assert.equal(
+    sent(drawing(threadPlace(MINE)), draft("/open src/app.ts")).message.is,
+    "prompt",
+    "with a path, in a thread, it goes to the bot",
+  );
+});
+
+test("a typed setting with a file is a prompt, and a window that draws no conversation refuses one without", () => {
+  const made = sent(drawing(), draft("/model opus", { label: id(MINI), pieces: [chip("a.txt")] }));
+  assert.equal(made.message.is, "prompt");
+  assert.equal(
+    refused(context(), draft("/model opus", { label: id(MINI) })),
+    "Close this window and send it from the conversation: the answer shows there.",
+  );
 });
 
 test("a word that is no prompt of the owner's bot asks nothing: text to people, another person's thread", () => {

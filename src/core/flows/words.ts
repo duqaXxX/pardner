@@ -6,9 +6,12 @@
  * thread, and `/open` shares its file there. A word that only answers with a text can also be
  * asked by the app for the owner alone (`panelWord`), which posts nothing.
  */
+import { type Report, ResumeRefused } from "../../agent/seam.ts";
 import type { ChatInbound, MessageId, ThreadRef } from "../../chat/seam.ts";
+import { errorName } from "../../values.ts";
 import {
   type Command,
+  commandWord,
   helpText,
   parseCommand,
   type Shell,
@@ -19,22 +22,18 @@ import {
 import { guideText } from "../guide.ts";
 import { memoryText, skillsText } from "../loaded.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
-import {
-  BypassUnavailable,
-  BypassWaitsForPlan,
-  PlanJustApproved,
-  PlanNotSet,
-  PlanUnavailable,
-} from "../sessions/errors.ts";
+import { SessionGone, StartsBlocked } from "../sessions/errors.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import { shareFile } from "../sessions/share.ts";
+import { DEFAULT } from "../setup.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
 import type { OtherFlows } from "./contract.ts";
 import type { InFlight } from "./in-flight.ts";
 import { touchedBy } from "./open.ts";
+import { switchMode } from "./set.ts";
 import { channelStatus, channelWaits } from "./status.ts";
-import type { FlowDeps, Talk } from "./talk.ts";
+import { type FlowDeps, logger, type Talk } from "./talk.ts";
 
 /** Where a word was typed. */
 export interface WordPlace {
@@ -48,6 +47,8 @@ export interface WordPlace {
   readonly outside: boolean;
   /** The prompts this word aborted before they reached a session (a `/stop`); 0 for any other. */
   readonly aborted: number;
+  /** A mode word's own in a session's thread: its sender's removal, or a stop, aborts it. */
+  readonly signal?: AbortSignal | undefined;
   /** The top-level prompt this word answers, which its channel lines are drawn under; undefined elsewhere. */
   readonly answers: MessageId | undefined;
 }
@@ -277,9 +278,61 @@ const answersText = (command: Command): command is TextWord =>
   (command.kind === "pardner" && command.action === "show");
 
 /**
- * `ChatInbound.panelWord`: the text the channel's path would post for the word `line`, at the
- * place `about` names. It posts nothing and opens no session. Undefined for any other line, which
- * does nothing, and once the daemon has stopped.
+ * The text of a report of the agent's (`AgentBackend.reports`): one about a session is asked of
+ * the thread's, and refused where there is none. A report starts an agent process, so it passes
+ * what a session's start passes and is refused with its words: a session's folder is there,
+ * readable and trusted, and no update blocks a start. Once `signal` is aborted nothing is read
+ * (the answer is empty), and the read under way is told.
+ */
+async function reportText(
+  deps: FlowDeps,
+  report: Report,
+  channel: string,
+  thread: string | undefined,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { sessions } = deps;
+  let read: () => Promise<string>;
+  if (report.about === "account") {
+    // In no folder of the owner's and with none of their settings, so there is none to check.
+    read = () => report.read(signal);
+  } else {
+    const session = thread === undefined ? null : sessions.get(channel, thread);
+    const id =
+      thread === undefined ? null : (deps.state.thread(channel, thread)?.sessionId ?? null);
+    if (session === null || id === null) return texts.NOT_A_SESSION;
+    const unavailable = await sessions.unavailable(session.directory);
+    if (unavailable !== null) throw unavailable;
+    const model = session.knownSettings()?.model;
+    const about = {
+      folder: session.directory,
+      session: id,
+      model: model === undefined || model === DEFAULT ? null : model,
+    };
+    read = () => report.read(about, signal);
+  }
+  const blocked = await sessions.startGate();
+  // No await between these checks and the read's start: an install may begin meanwhile.
+  if (blocked()) throw new StartsBlocked();
+  if (signal?.aborted) return "";
+  try {
+    return await read();
+  } catch (error) {
+    // The session is gone from the agent's side, said as a thread's next message would say it.
+    if (error instanceof ResumeRefused) throw new SessionGone(deps.names, { cause: error });
+    if (signal?.aborted) throw error;
+    // Every other failure of a read is a report with no answer; its code alone says nothing.
+    logger.warning(`a report got no answer in ${channel}/${thread ?? ""}: ${errorName(error)}`);
+    const late = error instanceof Error && error.name === "TimeoutError";
+    return late ? texts.REPORT_TIMED_OUT : texts.REPORT_UNANSWERED;
+  }
+}
+
+/**
+ * `ChatInbound.panelWord`: the text the channel's path would post for the word `line`, or the
+ * agent's report for a command of its own it answers so, at the place `about` names. It posts
+ * nothing and opens no session. Undefined for any other line, which does nothing, and once the
+ * daemon has stopped.
  */
 export function panelWord(
   deps: FlowDeps,
@@ -306,22 +359,46 @@ export function panelWord(
         return say.pardner(session);
     }
   };
-  return async ({ channel, thread }, line) => {
+  // What answers `line`, or undefined for a line that is no word to answer.
+  const answerOf = (
+    line: string,
+    channel: string,
+    thread: string | undefined,
+    signal: AbortSignal | undefined,
+  ) => {
     const command = parseCommand(line);
-    if (command === null || !answersText(command) || talk.stopped) return undefined;
-    const session = thread === undefined ? null : deps.sessions.get(channel, thread);
+    if (command === null) return undefined;
+    if (answersText(command)) {
+      const session = thread === undefined ? null : deps.sessions.get(channel, thread);
+      return () => text(command, channel, session);
+    }
+    // A report takes no argument.
+    if (command.kind !== "passthrough" || commandWord(command.text) !== command.text) {
+      return undefined;
+    }
+    const report = deps.agent.reports?.get(command.text.toLowerCase());
+    return report && (() => reportText(deps, report, channel, thread, signal));
+  };
+  return async ({ channel, thread }, line, signal) => {
+    const answer = answerOf(line, channel, thread, signal);
+    if (answer === undefined || talk.stopped) return undefined;
     let markdown: string | undefined;
     // A failure is the answer, in the words the thread would be told.
     await talk.replyOnFailure(
       { channel, thread: thread ?? "" },
       async () => {
-        markdown = await text(command, channel, session);
+        try {
+          markdown = await answer();
+        } catch (error) {
+          // A read cut short because nobody asks any more is no failure to tell.
+          if (!signal?.aborted) throw error;
+        }
       },
       async (told) => {
         markdown = told;
       },
     );
-    return markdown === undefined || talk.stopped ? undefined : { markdown };
+    return markdown === undefined || talk.stopped || signal?.aborted ? undefined : { markdown };
   };
 }
 
@@ -331,11 +408,17 @@ export function wordFlow(deps: FlowDeps, talk: Talk, others: OtherFlows): WordFl
   const stopThread = threadStop(deps, talk);
   const { unserved } = say;
 
-  // `/open <path>` shares the file by the rule of a click on a call's line.
-  const shareTyped = async (ref: ThreadRef, session: ThreadSession, target: string) => {
+  // `/open <path>` shares the file by the rule of a click on a call's line. `message`: the word's own.
+  const shareTyped = async (
+    ref: ThreadRef,
+    session: ThreadSession,
+    target: string,
+    message: MessageId,
+  ) => {
     const thread = chat.thread(ref);
     const limit = chat.fileLimit;
-    if (thread.share === undefined || limit === undefined) {
+    const share = thread.share?.bind(thread);
+    if (share === undefined || limit === undefined) {
       await talk.tell(ref, named(texts.OPEN_UNAVAILABLE, names));
     } else if (target === "") {
       await talk.tell(ref, texts.OPEN_NEEDS_PATH);
@@ -343,7 +426,10 @@ export function wordFlow(deps: FlowDeps, talk: Talk, others: OtherFlows): WordFl
       const said = await shareFile(
         session.directory,
         session.workingDirectory ?? session.directory,
-        { share: thread.share.bind(thread), written: () => thread.written() },
+        {
+          share: (file) => share({ ...file, prompt: message }),
+          written: () => thread.written(),
+        },
         limit,
         target,
         deps.stopped,
@@ -358,9 +444,22 @@ export function wordFlow(deps: FlowDeps, talk: Talk, others: OtherFlows): WordFl
       await talk.tell(ref, said);
     }
   };
+  /** What a `/plan` or `/bypass-permissions` typed in a thread answers: the line, and the mark when it took. */
+  const switched = async (
+    ref: ThreadRef,
+    message: MessageId,
+    done: Awaited<ReturnType<typeof switchMode>>,
+  ): Promise<void> => {
+    // A removed sender's word is answered by nothing.
+    if (done.line === "") return;
+    // Both: the line says what changed and is gone on reload, the mark stays.
+    if (done.took) await talk.acknowledge(ref, message);
+    const carried = "settings" in done ? { settings: done.settings } : {};
+    await talk.tell(ref, done.line, { ...carried, answers: message });
+  };
   const pardner = others.pardner;
 
-  return async (ref, message, command, { session, outside, aborted, answers }) => {
+  return async (ref, message, command, { session, outside, aborted, answers, signal }) => {
     const { channel, thread } = ref;
     const where = session === null ? null : thread;
     const quiet = session !== null;
@@ -418,51 +517,8 @@ export function wordFlow(deps: FlowDeps, talk: Talk, others: OtherFlows): WordFl
           else await others.defaults.set(channel, { kind: "bypass", on: command.on }, answers);
           return;
         }
-        let switched: boolean;
-        try {
-          switched = await session.switchBypass(command.on);
-        } catch (error) {
-          const refusal =
-            error instanceof BypassUnavailable
-              ? named(texts.BYPASS_UNAVAILABLE, names)
-              : error instanceof BypassWaitsForPlan
-                ? texts.BYPASS_WAITS_FOR_PLAN
-                : error instanceof PlanJustApproved
-                  ? texts.PLAN_JUST_APPROVED
-                  : null;
-          if (refusal === null) throw error;
-          await talk.tell(ref, refusal, { answers: message });
-          return;
-        }
-        if (!switched) {
-          // The start writes its own choice over the switch (`applyChoice`): one flipped before
-          // it would not hold, so the word changed nothing.
-          await talk.tell(ref, texts.BYPASS_BEFORE_START, { answers: message });
-        } else if (session.planning) {
-          // The word said what follows the plan's approval: plan stays on.
-          await talk.acknowledge(ref, message);
-          await talk.tell(
-            ref,
-            named(command.on ? texts.BYPASS_ON_PLANNING : texts.BYPASS_OFF_PLANNING, names),
-            { settings: session.knownSettings(), answers: message },
-          );
-        } else if (session.bypassInForce !== command.on) {
-          // The choice is stored, but the agent answered another mode: no mark, since nothing
-          // took effect, and the line names the mode the session is in.
-          await talk.tell(
-            ref,
-            texts.fill(named(texts.BYPASS_KEPT_MODE, names), { mode: session.mode }),
-            { settings: session.knownSettings(), answers: message },
-          );
-        } else {
-          // Both: the line says what changed and is gone on reload, the mark stays.
-          await talk.acknowledge(ref, message);
-          await talk.tell(
-            ref,
-            command.on ? texts.BYPASS_ON_THREAD : named(texts.BYPASS_OFF_THREAD, names),
-            { settings: session.knownSettings(), answers: message },
-          );
-        }
+        const done = await switchMode(session, "bypass", command.on, names, signal);
+        await switched(ref, message, done);
         return;
       }
       case "plan": {
@@ -476,45 +532,8 @@ export function wordFlow(deps: FlowDeps, talk: Talk, others: OtherFlows): WordFl
           else await others.defaults.set(channel, { kind: "plan", on: command.on }, answers);
           return;
         }
-        let switched: boolean;
-        try {
-          switched = await session.switchPlan(command.on);
-        } catch (error) {
-          const refusal =
-            error instanceof PlanUnavailable
-              ? named(texts.PLAN_UNAVAILABLE, names)
-              : error instanceof PlanNotSet
-                ? named(texts.PLAN_ON_LOST, names)
-                : error instanceof PlanJustApproved
-                  ? texts.PLAN_JUST_APPROVED
-                  : null;
-          if (refusal === null) throw error;
-          await talk.tell(ref, refusal, { answers: message });
-          return;
-        }
-        if (!switched) {
-          await talk.tell(ref, texts.PLAN_BEFORE_START, { answers: message });
-        } else if (command.on && !session.planning) {
-          // The agent answered another mode: plan is not on, and the switch is as it was.
-          await talk.tell(ref, fill(named(texts.PLAN_KEPT_MODE, names), { mode: session.mode }), {
-            settings: session.knownSettings(),
-            answers: message,
-          });
-        } else {
-          await talk.acknowledge(ref, message);
-          const line = command.on
-            ? named(
-                session.bypassAfterPlan ? texts.PLAN_ON_THREAD_BYPASS : texts.PLAN_ON_THREAD,
-                names,
-              )
-            : session.bypassInForce
-              ? named(texts.PLAN_OFF_TO_BYPASS, names)
-              : texts.PLAN_OFF_THREAD;
-          await talk.tell(ref, line, {
-            settings: session.knownSettings(),
-            answers: message,
-          });
-        }
+        const done = await switchMode(session, "plan", command.on, names, signal);
+        await switched(ref, message, done);
         return;
       }
       case "status": {
@@ -564,14 +583,14 @@ export function wordFlow(deps: FlowDeps, talk: Talk, others: OtherFlows): WordFl
         if (session === null) {
           await talk.inChannel(channel, texts.TERMINAL_TOP_LEVEL, answers);
         } else {
-          await others.terminal.move(ref, session);
+          await others.terminal.move(ref, session, message);
         }
         return;
       case "open":
         if (session === null) {
           await talk.inChannel(channel, texts.OPEN_TOP_LEVEL, answers);
         } else {
-          await shareTyped(ref, session, command.target);
+          await shareTyped(ref, session, command.target, message);
         }
         return;
       case "pardner":

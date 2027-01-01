@@ -12,7 +12,7 @@ import {
   oneLine,
   requestDetail,
 } from "../../../../src/notification/request-detail.ts";
-import type { WorkState } from "../../../../src/protocol/fields.ts";
+import type { WorkState } from "../../../../src/protocol/words.ts";
 import { elapsed } from "../../../../src/text.ts";
 import type { Work } from "../../../host-interface.ts";
 import { boundFolder, type Channel } from "../../shared/reading/channel.ts";
@@ -23,6 +23,7 @@ import type { Message } from "../../shared/reading/message.ts";
 import { endedWords, type Region, sessionName } from "../../shared/reading/naming.ts";
 import {
   type AnswerGroup,
+  interrupted,
   isRunLine,
   lineState,
   newestPrompt,
@@ -244,7 +245,13 @@ function read(thread: Thread, folder: string | undefined): Session | undefined {
   return {
     ...base,
     group: thread.state === "unknown" ? "active" : (thread.state ?? "active"),
-    chip: status === "cut" ? "Interrupted" : status === "not-read" ? "Not run" : "Ended",
+    // A prompt whose bot was removed has ended, and no run cut it.
+    chip:
+      status === "not-read"
+        ? "Not run"
+        : interrupted(thread, prompt?.key ?? "")
+          ? "Interrupted"
+          : "Ended",
     time: { is: "ended", at },
     ...detailed(stoppedDetail(thread, prompt) ?? lastReply(thread)),
   };

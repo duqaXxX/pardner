@@ -10,9 +10,9 @@ import { test } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { Writer } from "../../src/protocol/bytes.ts";
 import { signedId } from "../../src/protocol/ids.ts";
+import { head } from "../../src/protocol/items.ts";
 import { labelBytes } from "../../src/protocol/labels.ts";
 import {
-  cutName,
   decodeBody,
   decodeHeader,
   decodeMessage,
@@ -24,7 +24,6 @@ import {
   type MessageHeader,
   openMessage,
   sealMessage,
-  unreadName,
 } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
@@ -42,7 +41,7 @@ const base: Omit<MessageHeader, "blobs"> = {
   run: fill(4, 16),
   incarnation: fill(5, 16),
   time: 1_700_000_000_000,
-  kind: 1,
+  ...head("text"),
   name: fill(6, 16),
 };
 const header = (over: Partial<MessageHeader> = {}): MessageHeader => ({
@@ -56,7 +55,9 @@ const err = (result: { ok: boolean; error?: string }) => (result.ok ? "ok" : res
 
 /** The header's bytes written field by field, with none of the package's checks: a decoder's input. */
 function raw(over: {
-  kind?: number;
+  type?: number;
+  topic?: number;
+  closes?: number;
   counter?: number;
   to?: boolean;
   re?: boolean;
@@ -71,7 +72,9 @@ function raw(over: {
     .b16(base.run)
     .b16(base.incarnation)
     .u64(base.time)
-    .u8(over.kind ?? 1);
+    .u8(over.type ?? 1)
+    .u8(over.topic ?? 0)
+    .u8(over.closes ?? 0);
   w.opt(over.to ? fill(10) : undefined, (x, v) => x.b32(v));
   w.opt(over.re ? re : undefined, (x, v) => x.b32(v.device).b16(v.name));
   w.opt(over.thread ? thread : undefined, (x, v) => x.b32(v.device).b16(v.name));
@@ -79,91 +82,52 @@ function raw(over: {
   return w.b16(base.name).bytes();
 }
 
-// What the table of 6.4 allows, by kind, spelled out apart from the code's own table.
-const ALLOWED: Record<number, string[]> = {
-  1: ["none", "re"],
-  2: ["to"],
-  3: ["re"],
-  4: ["re"],
-  5: ["re"],
-  6: ["re"],
-  7: ["re"],
-  8: ["none"],
-  9: ["re"],
-  10: ["to+re"],
-  11: ["re", "to+re"],
-  12: ["none"],
-  13: ["none"],
-  14: ["none"],
-  15: ["none"],
-  16: ["none"],
-  17: ["none"],
-  18: ["none"],
-};
-// The kinds a conversation holds in a thread (design 4.7): the others refuse a header with a `thread`.
-const THREADED = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11];
-const shapes: Record<string, { to: boolean; re: boolean }> = {
-  none: { to: false, re: false },
-  to: { to: true, re: false },
-  re: { to: false, re: true },
-  "to+re": { to: true, re: true },
-};
+const BOOLS = [false, true];
 
-test("a header of each kind encodes and decodes back to the same bytes", () => {
-  for (const [kind, list] of Object.entries(ALLOWED)) {
-    const shape = shapes[list[0] as string] as { to: boolean; re: boolean };
-    const h = header({
-      kind: Number(kind),
-      to: shape.to ? fill(10) : undefined,
-      re: shape.re ? re : undefined,
-      blobs: [fill(12), fill(11)],
-    });
-    const bytes = encodeHeader(h);
-    const back = decodeHeader(bytes);
-    assert.ok(back.ok);
-    assert.deepEqual(back.value.blobs, [fill(11), fill(12)], "sorted on the wire");
-    assert.deepEqual(encodeHeader(back.value), bytes);
-    assert.deepEqual(back.value.re, h.re);
-    assert.equal(back.value.thread, undefined);
-  }
+test("a header of any type, topic and shape encodes as its fields in order and decodes back: which shapes a row takes is not the codec's", () => {
+  for (const [type, topic] of [
+    [1, 0],
+    [1, 4],
+    [2, 6],
+    [3, 25],
+    [0, 0],
+    [255, 255],
+  ] as const)
+    for (const closes of BOOLS)
+      for (const to of BOOLS)
+        for (const answers of BOOLS)
+          for (const threaded of BOOLS) {
+            const h = header({
+              type,
+              topic,
+              closes,
+              to: to ? fill(10) : undefined,
+              re: answers ? re : undefined,
+              thread: threaded ? thread : undefined,
+            });
+            const at = `${type}.${topic} closes=${closes} to=${to} re=${answers} thread=${threaded}`;
+            const flags = {
+              type,
+              topic,
+              closes: closes ? 1 : 0,
+              to,
+              re: answers,
+              thread: threaded,
+            };
+            const bytes = encodeHeader(h);
+            assert.deepEqual(bytes, raw(flags), at);
+            const back = decodeHeader(bytes);
+            assert.ok(back.ok, at);
+            assert.deepEqual(back.value, h, at);
+          }
 });
 
-test("a header with a thread encodes and decodes back to the same bytes, the thread after the re", () => {
-  for (const kind of THREADED) {
-    const shape = shapes[(ALLOWED[kind] as string[])[0] as string] as { to: boolean; re: boolean };
-    const h = header({
-      kind,
-      to: shape.to ? fill(10) : undefined,
-      re: shape.re ? re : undefined,
-      thread,
-    });
-    const bytes = encodeHeader(h);
-    assert.deepEqual(bytes, raw({ kind, ...shape, thread: true }), `kind ${kind}: field by field`);
-    const back = decodeHeader(bytes);
-    assert.ok(back.ok);
-    assert.deepEqual(back.value.thread, thread);
-    assert.deepEqual(encodeHeader(back.value), bytes);
-  }
-});
-
-test("the kind table both ways: the decoder takes exactly the shapes the table allows", () => {
-  for (let kind = 1; kind <= 18; kind++)
-    for (const [shape, flags] of Object.entries(shapes)) {
-      for (const threaded of [false, true]) {
-        const allowed =
-          (ALLOWED[kind] as string[]).includes(shape) && (!threaded || THREADED.includes(kind));
-        const at = `kind ${kind} ${shape}${threaded ? " with a thread" : ""}`;
-        assert.equal(decodeHeader(raw({ kind, ...flags, thread: threaded })).ok, allowed, at);
-        const h = header({
-          kind,
-          to: flags.to ? fill(10) : undefined,
-          re: flags.re ? re : undefined,
-          thread: threaded ? thread : undefined,
-        });
-        if (allowed) encodeHeader(h);
-        else assert.throws(() => encodeHeader(h), RangeError, at);
-      }
-    }
+test("the blobs of a header are sorted on the wire", () => {
+  const bytes = encodeHeader(header({ blobs: [fill(12), fill(11)] }));
+  const back = decodeHeader(bytes);
+  assert.ok(back.ok);
+  assert.deepEqual(back.value.blobs, [fill(11), fill(12)]);
+  assert.deepEqual(encodeHeader(back.value), bytes);
 });
 
 test("a thread's presence byte is 0 or 1, and its bytes are whole", () => {
@@ -196,12 +160,10 @@ test("a message sealed with a thread opens, and one whose header's thread change
   }
 });
 
-test("a kind outside the table fails to decode, and does not encode", () => {
-  for (const kind of [0, 19, 255]) {
-    assert.equal(decodeHeader(raw({ kind })).ok, false);
-    assert.throws(() => encodeHeader(header({ kind })), RangeError);
-  }
-  assert.throws(() => encodeHeader(header({ kind: 1.5 })), RangeError);
+test("a closes byte other than 0 or 1 is refused, and a type or a topic past a byte does not encode", () => {
+  assert.equal(decodeHeader(raw({ closes: 2 })).ok, false);
+  for (const over of [{ type: 256 }, { topic: 256 }, { type: 1.5 }, { topic: -1 }])
+    assert.throws(() => encodeHeader(header(over)), RangeError, JSON.stringify(over));
 });
 
 test("a counter of 0 is refused, in both directions", () => {
@@ -376,23 +338,6 @@ test("never allowed 5: two runs of a sender seal one counter under two keys [mod
   assert.notDeepEqual(ct(a), ct(b));
   const c = sealMessage(platform, epochKey, { ...base, counter: 2 }, empty);
   assert.notDeepEqual(ct(a), ct(c));
-});
-
-test("the cut name and the not-read name come from their own labels, the prompt's sender and its name", () => {
-  const prompt = { device: fill(3), name: fill(9, 16) };
-  const cut = cutName(platform, prompt);
-  const unread = unreadName(platform, prompt);
-  assert.equal(cut.length, 16);
-  const by = (label: "cut-name" | "unread-name") =>
-    platform
-      .sha256(new Writer().label(label).b32(prompt.device).b16(prompt.name).bytes())
-      .slice(0, 16);
-  assert.deepEqual(cut, by("cut-name"));
-  assert.deepEqual(unread, by("unread-name"));
-  assert.notDeepEqual(cut, unread);
-  assert.deepEqual(cutName(platform, prompt), cut, "a bot that says it twice says it once");
-  assert.notDeepEqual(cutName(platform, { ...prompt, name: fill(10, 16) }), cut);
-  assert.notDeepEqual(cutName(platform, { ...prompt, device: fill(4) }), cut);
 });
 
 test("R1-5: a counter past 100,000 is not sealed", () => {

@@ -25,10 +25,7 @@ const words = (read: Read) => [
 ];
 const count = (read: Read, part: string) =>
   words(read).filter((text) => text.includes(part)).length;
-const taskLines = (read: Read) =>
-  read.texts.flatMap((text) =>
-    text.body.say === "task" ? [text.body.task as { title: string; kind?: string }] : [],
-  );
+const taskLines = (read: Read) => read.lines as unknown as { title: string; kind?: string }[];
 const lines = (read: Read) => taskLines(read).length;
 const endSteps = (read: Read) =>
   taskLines(read).filter((line) => line.kind === "shell" && END_TITLE.test(line.title)).length;

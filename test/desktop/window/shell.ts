@@ -83,12 +83,12 @@ export async function tell(page: Page, ...events: (Reading | undefined)[]): Prom
 /** The `names` event of the channels `entries` name, and the person's own when given. */
 export const names = (entries: [channel: Hex, name: string][], person?: string): Reading => {
   const told: NameShown[] = entries.map(([channel, name]) => ({
-    kind: 14,
+    row: "channel-name",
     target: fromHex(channel),
     name,
   }));
   if (person !== undefined)
-    told.push({ kind: 15, target: new Uint8Array(32).fill(7), name: person });
+    told.push({ row: "person", target: new Uint8Array(32).fill(7), name: person });
   return { is: "names", value: { do: "names", names: told } as unknown as Json };
 };
 
@@ -101,7 +101,6 @@ export const arrangement = (
     panels?: Hex;
     askBeside?: boolean;
     notify?: NotifyToggles;
-    notApplied?: boolean;
   } = {},
 ): Reading => ({
   is: "arrangement",
@@ -113,7 +112,6 @@ export const arrangement = (
     ...(flags.notify && { notify: flags.notify }),
     current: flags.current ?? true,
     behind: flags.behind ?? false,
-    notApplied: flags.notApplied ?? false,
   },
 });
 

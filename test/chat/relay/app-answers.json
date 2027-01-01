@@ -87,8 +87,7 @@
         "answers": {
           "Which?": "b",
           "Why?": "x"
-        },
-        "notes": {}
+        }
       }
     },
     {
@@ -137,8 +136,7 @@
             "y",
             "and more"
           ]
-        },
-        "notes": {}
+        }
       }
     },
     {
@@ -163,8 +161,7 @@
       },
       "answer": {
         "type": "question",
-        "answers": null,
-        "notes": {}
+        "answers": null
       }
     },
     {

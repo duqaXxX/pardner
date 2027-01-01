@@ -6,6 +6,7 @@
 import type { Events, Json, Reading } from "../../../app/host-interface.ts";
 import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { task } from "../rows/session.ts";
 import { arrangement, arrived, devices, names } from "./shell.ts";
@@ -26,6 +27,21 @@ export const WAITING = root(0x20);
 export const RUNNING = root(0x40);
 export const RESTING = root(0x60);
 
+/** The first piece of a reply of `RUNNING`'s turn, which a line of the channel counts. */
+export function replying(now: number): Reading {
+  const piece = view(NOTES, {
+    row: "piece",
+    sender: BRUNO,
+    name: 0x4f,
+    position: 900,
+    time: now - 30_000,
+    text: { at: 0, markdown: "The export stops on the empty rows." },
+    thread: [ALICE, 0x40],
+    re: [BRUNO, 0x41],
+  });
+  return { is: "delivered", views: [piece] as unknown as Json[] };
+}
+
 /** The device list: this iPhone and the two bots. */
 export function phoneDevices(): Events["link:devices"] {
   const list = devices();
@@ -42,6 +58,9 @@ function view(
   return { ...messageView(options), channel: fromHex(channel) };
 }
 
+/** As the link tags a bot's title of a thread. */
+const TITLED = { field: { slot: "title", senderKind: "bot" } } as const;
+
 /** The events of a paired phone at `now`, in order. */
 export function scene(now: number): Reading[] {
   let position = 0;
@@ -50,7 +69,7 @@ export function scene(now: number): Reading[] {
     channel: Hex,
     minutes: number,
     sender: number,
-    kind: number,
+    row: RowName,
     name: number,
     text: Record<string, unknown>,
     more: Partial<Parameters<typeof messageView>[0]> = {},
@@ -58,7 +77,7 @@ export function scene(now: number): Reading[] {
     position++;
     views.push(
       view(channel, {
-        kind,
+        row,
         sender,
         name,
         position,
@@ -77,28 +96,29 @@ export function scene(now: number): Reading[] {
     prompt: string,
     title: string,
   ) => {
-    const re: [number, number] = [ALICE, name];
-    const key = root(name);
-    put(channel, minutes, ALICE, 2, name, { text: prompt }, { to: bot });
-    put(channel, minutes, bot, 3, name + 1, {}, { re });
+    const thread: [number, number] = [ALICE, name];
+    const start: [number, number] = [bot, name + 1];
+    put(channel, minutes, ALICE, "prompt", name, { text: prompt }, { to: bot });
+    put(channel, minutes, bot, "started", name + 1, {}, { re: thread });
     let next = name + 2;
+    /** How many texts of the turn are complete, which a line and a request say. */
+    let texts = 0;
     const say = (
       at: number,
+      row: RowName,
       content: Record<string, unknown>,
-      kind = 1,
       more: Partial<Parameters<typeof messageView>[0]> = {},
-    ) => put(channel, at, bot, kind, next++, { thread: key, ...content }, { thread: re, ...more });
-    say(minutes, { say: "title", markdown: title });
+    ) => put(channel, at, bot, row, next++, content, { thread, re: start, ...more });
+    say(minutes, "title", { title }, TITLED);
     return {
-      say,
-      line: (at: number, task: Record<string, unknown>) =>
-        say(at, { say: "task", markdown: "", task }),
-      part: (at: number, markdown: string) => say(at, { markdown }, 4, { re }),
-      answer: (at: number, markdown: string) => say(at, { markdown }, 5, { re }),
-      turnEnd: (at: number, length: string) =>
-        say(at, {
-          say: "turn-end",
-          markdown: length,
+      line: (at: number, task: Record<string, unknown>) => say(at, "line", { at: texts, ...task }),
+      ask: (at: number, title: string, request: Record<string, unknown>) =>
+        say(at, "request", { at: texts, title, request }),
+      part: (at: number, markdown: string) => say(at, "piece", { at: texts++, markdown }),
+      answer: (at: number, markdown: string) => say(at, "closing", { texts: [markdown] }),
+      turnEnd: (at: number, duration: string) =>
+        say(at, "work-done", {
+          duration,
           session: "Opus 5.5 · effort high · main +12 −3 · ctx 14%",
         }),
     };
@@ -109,11 +129,11 @@ export function scene(now: number): Reading[] {
     fold: ["Read {n} file", "Read {n} files"],
   });
 
-  put(RATES, 1500, BOB, 1, 0x80, {
+  put(RATES, 1500, BOB, "text", 0x80, {
     markdown: "The new price list arrives on Friday. Keep the old one until then.",
   });
 
-  put(RATES, 1600, ATLAS, 8, 0x70, {
+  put(RATES, 1600, ATLAS, "channel", 0x70, {
     folder: "/srv/code/rates-engine",
     state: "usable",
     defaults: { model: "opus", effort: "high", mode: "normal" },
@@ -166,21 +186,12 @@ export function scene(now: number): Reading[] {
     status: "complete",
     output: "rounds 1.004 to 1.00\nrounds 1.005 to 1.01",
   });
-  fix.say(
-    2,
-    {
-      thread: WAITING,
-      title: "Allow this command?",
-      request: {
-        type: "permission",
-        toolName: "Bash",
-        description: "Compare the invoice totals before and after the change",
-        input: { command: "node scripts/invoice-totals.js --month 2026-11 --compare main" },
-      },
-    },
-    9,
-    { re: [ALICE, 0x20] },
-  );
+  fix.ask(2, "Allow this command?", {
+    type: "permission",
+    toolName: "Bash",
+    description: "Compare the invoice totals before and after the change",
+    input: { command: "node scripts/invoice-totals.js --month 2026-11 --compare main" },
+  });
 
   const exporting = session(
     NOTES,
@@ -207,7 +218,7 @@ export function scene(now: number): Reading[] {
       is: "names",
       value: {
         do: "names",
-        names: [{ kind: 16, target: filled(BOB, 32), name: "bob" }],
+        names: [{ row: "device", target: filled(BOB, 32), name: "bob" }],
       } as unknown as Json,
     },
     arrangement([{ id: "work", name: "Work", channels: [RATES, NOTES], parent: null }]),
@@ -229,7 +240,7 @@ export function scene(now: number): Reading[] {
       views: [
         ...views,
         view(GENERAL, {
-          kind: 1,
+          row: "text",
           sender: BOB,
           name: 0x90,
           position: position + 1,
@@ -242,7 +253,7 @@ export function scene(now: number): Reading[] {
   ];
 }
 
-/** The keys of the threads `extras` adds: a turn the bot lost, a prompt it never ran, and one of every call a row opens. */
+/** The keys of the threads `extras` adds: a turn the bot lost, a later prompt it never ran, and one of every call a row opens. */
 export const CUT = root(0xa0);
 export const UNREAD_PROMPT = root(0xb0);
 export const CALLS = root(0xc0);
@@ -263,32 +274,41 @@ export function extras(now: number): Reading {
   const put = (
     channel: Hex,
     sender: number,
-    kind: number,
+    row: RowName,
     name: number,
     text: Record<string, unknown>,
     more: Partial<Parameters<typeof messageView>[0]> = {},
   ) => {
     position++;
-    views.push(view(channel, { kind, sender, name, position, time: now - 30_000, text, ...more }));
+    views.push(view(channel, { row, sender, name, position, time: now - 30_000, text, ...more }));
   };
+  /** A prompt to atlas with its start and its title. */
   const session = (channel: Hex, name: number, prompt: string, title: string) => {
-    const re: [number, number] = [ALICE, name];
-    const thread = root(name);
-    put(channel, ALICE, 2, name, { text: prompt }, { to: ATLAS });
-    put(channel, ATLAS, 3, name + 1, {}, { re });
+    const thread: [number, number] = [ALICE, name];
+    const start: [number, number] = [ATLAS, name + 1];
+    put(channel, ALICE, "prompt", name, { text: prompt }, { to: ATLAS });
+    put(channel, ATLAS, "started", name + 1, {}, { re: thread });
     let next = name + 2;
-    const say = (kind: number, content: Record<string, unknown>, more = {}) =>
-      put(channel, ATLAS, kind, next++, { thread, ...content }, { thread: re, ...more });
-    say(1, { say: "title", markdown: title });
+    const say = (row: RowName, content: Record<string, unknown>, more = {}) =>
+      put(channel, ATLAS, row, next++, content, { thread, re: start, ...more });
+    say("title", { title }, TITLED);
     return {
-      say,
-      line: (task: Record<string, unknown>) => say(1, { say: "task", markdown: "", task }),
-      end: (kind: number) => say(kind, {}, { re }),
-      answer: (markdown: string) => say(5, { markdown }, { re }),
+      line: (task: Record<string, unknown>) => say("line", { at: 0, ...task }),
+      lost: () => say("ended", { ended: "restart" }),
+      /** A later prompt of the thread, which the bot never ran. */
+      unread: (text: string) => {
+        const later: [number, number] = [ALICE, next++];
+        put(channel, ALICE, "prompt", later[1], { text }, { to: ATLAS, thread });
+        put(channel, ATLAS, "not-run", next++, {}, { re: later, thread });
+      },
+      answer: (markdown: string) => say("closing", { texts: [markdown] }),
     };
   };
-  session(RATES, 0xa0, "rename the rate columns", "Rename the rate columns").end(6);
-  session(RATES, 0xb0, "clean the old logs", "Clean the old logs").end(7);
+  session(RATES, 0xa0, "rename the rate columns", "Rename the rate columns").lost();
+  // Its first prompt was answered: one that never ran opens no session, and the board lists none.
+  const old = session(RATES, 0xb0, "clean the old logs", "Clean the old logs");
+  old.answer("Cleaned.");
+  old.unread("and the caches");
   const calls = session(GENERAL, 0xc0, "run every kind of call", "Check the calls");
   calls.line({
     title: "Bash(npm run export -- --month 2026-11 --month 2026-11 --month 2026-11 --mo…)",
@@ -336,50 +356,39 @@ export function extras(now: number): Reading {
     },
   });
   calls.answer(WIDE);
-  // A bot bound by its answer to `/bind`, which has not said what its new threads start with.
-  put(GENERAL, ALICE, 2, 0xd0, { text: "/bind /srv/code/general", control: true }, { to: ATLAS });
+  // A bot bound by its answer to a `set`, which has not said what its new threads start with.
+  put(GENERAL, ALICE, "control", 0xd0, { do: "set", folder: "/srv/code/general" }, { to: ATLAS });
+  put(GENERAL, ATLAS, "started", 0xd1, {}, { re: [ALICE, 0xd0] });
   put(
     GENERAL,
     ATLAS,
-    1,
-    0xd1,
-    {
-      say: "notice",
-      markdown: "Bound.",
-      bind: { folder: "/srv/code/general", state: "usable", applied: true },
-    },
-    { re: [ALICE, 0xd0] },
+    "control-answer",
+    0xd2,
+    { markdown: "Bound.", bind: { folder: "/srv/code/general", state: "usable", applied: true } },
+    { re: [ATLAS, 0xd1] },
   );
   // A word whose answer stands under it in the channel, with no thread to open.
-  put(GENERAL, ALICE, 2, 0xe0, { text: "/context" }, { to: ATLAS });
+  const word: [number, number] = [ALICE, 0xe0];
+  const under = { thread: word, re: [ATLAS, 0xe1] as [number, number] };
+  put(GENERAL, ALICE, "prompt", 0xe0, { text: "/context" }, { to: ATLAS });
+  put(GENERAL, ATLAS, "started", 0xe1, {}, { thread: word, re: word });
+  put(GENERAL, ATLAS, "closing", 0xe2, { texts: ["Context used: 14%."], session: false }, under);
   put(
     GENERAL,
     ATLAS,
-    1,
-    0xe1,
-    { say: "notice", markdown: "Context used: 14%." },
-    { re: [ALICE, 0xe0] },
-  );
-  put(
-    GENERAL,
-    ATLAS,
-    1,
-    0xe2,
+    "line",
+    0xe3,
     {
-      thread: root(0xe0),
-      say: "task",
-      markdown: "",
-      task: {
-        title: "SendMessage(ops)",
-        status: "complete",
-        message: true,
-        output: "The answer to the word, up to WORD-END.",
-        hookFailures: [
-          { title: "PostToolUse hook", line: "blocked", text: "All of it: WORD-HOOK", count: 1 },
-        ],
-      },
+      at: 0,
+      title: "SendMessage(ops)",
+      status: "complete",
+      message: true,
+      output: "The answer to the word, up to WORD-END.",
+      hookFailures: [
+        { title: "PostToolUse hook", line: "blocked", text: "All of it: WORD-HOOK", count: 1 },
+      ],
     },
-    { thread: [ALICE, 0xe0], re: [ALICE, 0xe0] },
+    under,
   );
   return { is: "delivered", views: views as unknown as Json[] };
 }
@@ -390,33 +399,34 @@ export const LAUNCHED = root(0xf0);
 export const AGENT_LINE = hexOf(ATLAS, 32) + hexOf(0xf3, 16);
 export const PATH_LINE = hexOf(ATLAS, 32) + hexOf(0xf4, 16);
 
-/** `LAUNCHED`'s views, then `more` replies of atlas's, written at `now`: each a content with its kind. */
+/** `LAUNCHED`'s views, then `more` items of atlas's turn, written at `now`: each a row with its content. */
 export function launched(
   now: number,
-  more: [kind: number, content: Record<string, unknown>][] = [],
+  more: [row: RowName, content: Record<string, unknown>][] = [],
 ): Reading {
-  const re: [number, number] = [ALICE, 0xf0];
+  const thread: [number, number] = [ALICE, 0xf0];
   const inThread = (
-    kind: number,
+    row: RowName,
     name: number,
     content: Record<string, unknown>,
     rest: Partial<Parameters<typeof messageView>[0]> & { files?: FileView[] } = {},
   ) =>
     view(GENERAL, {
-      kind,
+      row,
       sender: ATLAS,
       name,
       position: 600 + name,
       time: now - 20_000,
-      text: { thread: LAUNCHED, ...content },
-      thread: re,
+      text: content,
+      thread,
+      re: [ATLAS, 0xf1],
       ...rest,
     });
   const line = (name: number, title: string, fields: Record<string, unknown>) =>
-    inThread(1, name, { say: "task", markdown: "", task: task(title, fields) });
+    inThread("line", name, { at: 0, ...task(title, fields) });
   const views = [
     view(GENERAL, {
-      kind: 2,
+      row: "prompt",
       sender: ALICE,
       name: 0xf0,
       to: ATLAS,
@@ -425,15 +435,15 @@ export function launched(
       text: { text: "check the docs" },
     }),
     view(GENERAL, {
-      kind: 3,
+      row: "started",
       sender: ATLAS,
       name: 0xf1,
-      re,
+      re: thread,
       position: 600 + 0xf1,
       time: now - 20_000,
       text: {},
     }),
-    inThread(1, 0xf2, { say: "title", markdown: "Check the docs page" }),
+    inThread("title", 0xf2, { title: "Check the docs page" }, TITLED),
     line(0xf3, "Check the docs", {
       task: true,
       kind: "agent",
@@ -445,13 +455,13 @@ export function launched(
     }),
     line(0xf4, "Update(notes.md)", { kind: "edit", path: "/srv/code/general/notes.md" }),
     inThread(
-      1,
+      "text",
       0xf5,
-      { say: "file", title: "notes.txt", markdown: "" },
+      { title: "notes.txt", markdown: "" },
       { files: [fileView(0xf5, "notes.txt", "text/plain")] },
     ),
-    inThread(5, 0xf6, { markdown: "Started it." }, { re }),
-    ...more.map(([kind, content], at) => inThread(kind, 0xf7 + at, content, { re, time: now })),
+    inThread("closing", 0xf6, { texts: ["Started it."] }),
+    ...more.map(([row, content], at) => inThread(row, 0xf7 + at, content, { time: now })),
   ];
   return { is: "delivered", views: views as unknown as Json[] };
 }

@@ -1274,9 +1274,7 @@ test("a compaction starts once however often the agent says it is compacting", (
 test("a permission mode report does not end a compaction", () => {
   const translator = new Translator();
   translator.translate(record("compact", 73));
-  assert.deepEqual(translator.translate(record("permission-mode-status", 0)), [
-    { type: "mode_changed", mode: "bypassPermissions" },
-  ]);
+  assert.deepEqual(translator.translate(record("permission-mode-status", 0)), []);
   assert.deepEqual(translator.translate(record("compact", 74)), [{ type: "compaction_ended" }]);
 });
 
@@ -1304,11 +1302,8 @@ test("every compaction that starts ends, and a status frame alone says nothing",
   assert.deepEqual(perRecord("clear")[1], []);
 });
 
-test("a permission mode the agent reports is a change of mode", () => {
-  assert.deepEqual(perRecord("permission-mode-status"), [
-    [{ type: "mode_changed", mode: "bypassPermissions" }],
-    [{ type: "mode_changed", mode: "auto" }],
-  ]);
+test("a permission mode the agent reports is no event: the session tells its own moves", () => {
+  assert.deepEqual(perRecord("permission-mode-status"), [[], []]);
 });
 
 test("a rate limit event says the cached limits are stale", () => {

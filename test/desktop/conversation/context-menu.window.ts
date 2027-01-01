@@ -146,8 +146,8 @@ test("a link's menu is the message's own, with no entry of the link", async () =
 
 test("a file and an unreadable row offer Copy, of the whole", async () => {
   const talk = emptied();
-  const file = talk.put(1, BOT, { say: "file", title: "notes.txt" });
-  const sealed = talk.put(1, BOB, undefined);
+  const file = talk.put("text", BOT, { markdown: "", title: "notes.txt" });
+  const sealed = talk.put("text", BOB, undefined);
   await column(page, talk);
   assert.deepEqual(await menu(await at(page, body(file), "notes")), ["Copy", "Delete…"]);
   assert.deepEqual(await menu(await at(page, body(sealed), "cannot")), ["Copy"]);
@@ -161,7 +161,7 @@ test("Delete… asks for the message, Delete Thread… for the thread", async ()
   const talk = emptied();
   const mine = talk.said("mine");
   const prompt = talk.prompted("a session");
-  talk.put(3, BOT, {}, { re: prompt });
+  talk.put("started", BOT, {}, { re: prompt });
   await column(page, talk);
   await menu(await at(page, body(mine), "mine"));
   await answer("Delete…");
@@ -186,7 +186,7 @@ test("Delete… asks for the message, Delete Thread… for the thread", async ()
 test("the summary row opens the menu of its block's message", async () => {
   const talk = emptied();
   const prompt = talk.prompted("a session");
-  talk.put(3, BOT, {}, { re: prompt });
+  talk.put("started", BOT, {}, { re: prompt });
   await column(page, talk);
   assert.deepEqual(await menu(await inside(page, `${block(prompt)} .pd-summary`)), [
     "Copy as Markdown",
@@ -220,7 +220,7 @@ test("a deletion chosen late asks what is offered then", async () => {
   await column(page, talk);
   await menu(await at(page, body(mine), "mine"));
   const from = talk.views.length;
-  talk.put(1, ALICE, { markdown: "a reply" }, { thread: mine });
+  talk.put("text", ALICE, { markdown: "a reply" }, { thread: mine });
   await page.emit("link:reading", delivered(talk, from));
   await page.until(has(`${block(mine)} .pd-summary`));
   await answer("Delete…");
@@ -249,11 +249,26 @@ async function worked() {
   const word = talk.word("!ls");
   const first = talk.under(word, "Bash(ls one)", { fold: RAN });
   talk.under(word, "Bash(ls two)", { fold: RAN });
-  const notice = talk.put(1, BOT, { markdown: "A notice." }, { re: word, thread: word });
-  talk.put(1, BOB, undefined, { re: word, thread: word });
-  talk.put(1, BOB, undefined, { re: word, thread: word });
-  talk.put(1, BOT, { say: "run", at: 1_763_999_940_000, markdown: "Running" }, { thread: word });
-  talk.put(4, BOT, { markdown: "The **answer** is short" }, { re: [BOT, 200], thread: word });
+  const notice = talk.put(
+    "text",
+    BOT,
+    { markdown: "A notice." },
+    { re: talk.turnOf(word), thread: word },
+  );
+  talk.put("text", BOB, undefined, { re: talk.turnOf(word), thread: word });
+  talk.put("text", BOB, undefined, { re: talk.turnOf(word), thread: word });
+  talk.put(
+    "line",
+    BOT,
+    { at: 0, title: "Running", status: "complete", scheduledAt: 1_763_999_940_000 },
+    { thread: word },
+  );
+  talk.put(
+    "piece",
+    BOT,
+    { at: 0, markdown: "The **answer** is short" },
+    { re: [BOT, 200], thread: word },
+  );
   await column(page, talk);
   const row = (selector: string) => `${block(word)} .pd-answered-row${selector}`;
   const answer = row(`[data-answer="${refKey({ device: hexOf(BOT, 32), name: hexOf(200, 16) })}"]`);
@@ -304,8 +319,13 @@ test("a message under a word has its own menu; a run's line and unreadable ones 
 
 test("a call with nothing to offer pops no menu", async () => {
   const talk = emptied();
-  const word = talk.put(2, BOB, { text: "!ls" }, { to: BOT });
-  talk.put(5, BOT, { markdown: "", session: false }, { re: word, thread: word });
+  const word = talk.put("prompt", BOB, { text: "!ls" }, { to: BOT });
+  talk.put(
+    "closing",
+    BOT,
+    { texts: [""], session: false },
+    { re: talk.turnOf(word), thread: word },
+  );
   talk.under(word, "Bash(ls)");
   await column(page, talk);
   await none(await inside(page, `${block(word)} [data-line]`, 40));

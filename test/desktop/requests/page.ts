@@ -3,10 +3,12 @@
  * the panel, real keys with their `keypress` (which is what activates a focused button), and what the page sent. The requests are the ones
  * of `test/chat/relay/app-answers.json`, the shapes the bot sends. Synthetic content.
  */
+
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OutboxItem } from "../../../app/host-interface.ts";
-import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
+import { head } from "../../../src/protocol/items.ts";
+import { BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { BOT, keyOf, type Ref } from "../rows/session.ts";
@@ -80,10 +82,10 @@ export function asking(request: unknown, title = "Allow Bash?"): { talk: Talk; r
 
 export const ask = (talk: Talk, request: unknown, title = "Allow Bash?"): Ref =>
   talk.put(
-    9,
+    "request",
     BOT,
-    { thread: ALICE_ID + hexOf(talk.prompt[1], 16), request, title },
-    { re: talk.prompt, inThread: true },
+    { at: 0, request, title },
+    { re: talk.turnOf(talk.prompt), inThread: true },
   );
 
 /** The window, paired, with the talk's thread open in the panel and its card drawn. */
@@ -151,14 +153,13 @@ export const outbox = (
   page.emit("link:channels", {
     outboxes: { [CHANNEL_ID]: items },
     undelivered: { [CHANNEL_ID]: undelivered },
-    faulted: [],
     unreadable: [],
   });
 
-/** A kind 10 item of the outbox that answers the request `ref`. */
+/** An item of the outbox that answers the request `ref`. */
 export const item = ([, at]: Ref, state: OutboxItem["state"], name = QUEUED): OutboxItem => ({
   name,
-  kind: 10,
+  ...head("decision"),
   to: BOT_ID,
   re: { device: BOT_ID, name: hexOf(at, 16) },
   content: '{"answer":{"allow":true,"type":"permission"}}',

@@ -82,9 +82,11 @@ const NAMES: Record<WindowKind, number> = {
   thread: 46,
   // `window:showing-thread`, `notify:delivered`, `notify:remove` and `notify:open`: its notifications (iPhone push design 10).
   phone: 54,
-  settings: 32,
+  // `channels:acknowledge` and `link:channels`: a name or a setting the relay refused is said on its pane (messages design 10).
+  settings: 34,
   composer: 26,
-  form: 22,
+  // `channels:acknowledge`: the same for a channel's or a bot's form.
+  form: 23,
   "menu-panel": 20,
   issue: 14,
   file: 11,

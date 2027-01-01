@@ -123,12 +123,10 @@ test("what is held of one place reads as not asked in another", () => {
 test("a request goes to the Panels channel as the panel writes it, about the place", async (t) => {
   const { r, files } = await asked(t);
   assert.deepEqual(r.sent[0], {
-    is: "prompt",
+    is: "control",
     channel: PANELS,
     bot: BOT,
-    text: "/files",
     files: [],
-    open: true,
     panel: "files",
     about: { channel: SHOWN },
   });
@@ -146,7 +144,6 @@ test("a thread of the place is in `about`, and a request's own fields beside its
   await r.requests(1);
   assert.deepEqual(r.sent[0]?.about, { channel: SHOWN, thread });
   assert.equal(r.sent[0]?.sha, "e34dd3d");
-  assert.equal(r.sent[0]?.text, "/commit");
 });
 
 test("the bot's own state is asked about no channel: `updates` carries no `about`, and `update` the version it expects", async (t) => {
@@ -157,7 +154,6 @@ test("the bot's own state is asked about no channel: `updates` carries no `about
   await r.requests(1);
   assert.equal("about" in (r.sent[0] as object), false);
   assert.equal(r.sent[0]?.panel, "updates");
-  assert.equal(r.sent[0]?.text, "/updates");
   const act = panel(r, "update");
   act.use(PLACE);
   act.refresh({ expect: "0.18.0" });
@@ -340,7 +336,7 @@ test("an answer is read, kept with its time, and the request and every reply are
   const { r, files } = await asked(t);
   r.answers.fetch = [LIST];
   await r.echo(0);
-  const start = r.reply(0, { kind: 3, content: {} });
+  const start = r.reply(0, { row: "started" });
   assert.equal(files.snapshot().step, "waiting", "a start is not the answer");
   const answer = r.reply(0, { files: [answerFile()] });
   assert.equal(files.snapshot().step, "fetching");
@@ -356,8 +352,13 @@ test("an answer is read, kept with its time, and the request and every reply are
 for (const [what, reply, sentence, refused] of [
   ["a refusal", { content: { markdown: "No folder." } }, "No folder.", true],
   ["an empty answer", { content: { markdown: "" } }, WORDS.unreadable, false],
-  ["a restart", { kind: 6, content: {} }, "Mini restarted.", false],
-  ["a request not read", { kind: 7, content: {} }, "Mini could not read the request.", false],
+  ["a request not read", { row: "not-run" }, "Mini could not read the request.", false],
+  [
+    "a request only a newer bot reads",
+    { row: "not-run", content: { why: "newer-bot" } },
+    "Update Mini to use this.",
+    false,
+  ],
   [
     "an answer with text beside its file",
     { content: { markdown: "No." }, files: [answerFile()] },
@@ -368,11 +369,12 @@ for (const [what, reply, sentence, refused] of [
   test(`${what} is the panel's sentence, and everything is deleted`, async (t) => {
     const { r, files } = await asked(t);
     await r.echo(0);
+    const started = "row" in reply ? [] : [r.reply(0, { row: "started" })];
     const name = r.reply(0, reply);
     assert.equal(files.snapshot().step, "failed");
     assert.equal(files.snapshot().sentence, sentence);
     assert.equal(files.snapshot().refused, refused);
-    assert.deepEqual(r.deleted(), new Set([r.ref(0).name, name]));
+    assert.deepEqual(r.deleted(), new Set([r.ref(0).name, ...started, name]));
     assert.equal(r.calls("fetchFile").length, 0);
   });
 
@@ -385,10 +387,11 @@ for (const [what, fetched] of [
     const { r, files } = await asked(t);
     r.answers.fetch = [fetched];
     await r.echo(0);
+    const start = r.reply(0, { row: "started" });
     const name = r.reply(0, { files: [answerFile()] });
     await until(() => files.snapshot().step === "failed", "the blob is final");
     assert.equal(files.snapshot().sentence, WORDS.unreadable);
-    assert.deepEqual(r.deleted(), new Set([r.ref(0).name, name]));
+    assert.deepEqual(r.deleted(), new Set([r.ref(0).name, start, name]));
     assert.equal(r.calls("fetchFile").length, 1);
   });
 
@@ -442,7 +445,7 @@ test("the value stays while a newer request waits and when it fails", async (t) 
   await r.requests(2);
   assert.deepEqual(files.snapshot().value, { folder: "/work" });
   await r.echo(1);
-  r.reply(1, { kind: 6, content: {} });
+  r.reply(1, { row: "not-run" });
   assert.equal(files.snapshot().step, "failed");
   assert.deepEqual(files.snapshot().value, { folder: "/work" });
 });
@@ -495,7 +498,7 @@ test("a new place forgets what was read and deletes its request; the same place 
 test("`follow` asks again only after a failure that is not the bot's refusal, or to reload", async (t) => {
   const { r, files } = await asked(t);
   await r.echo(0);
-  r.reply(0, { kind: 6, content: {} });
+  r.reply(0, { row: "not-run" });
   files.follow(PLACE);
   await turns();
   assert.equal(r.sent.length, 1, "a failure stays until the panel appears again");
@@ -552,16 +555,16 @@ test("a message of another sender to a request is left alone", async (t) => {
   assert.equal(r.exchange.lateReplies().size, 0);
 });
 
-for (const kind of [5, 6, 7])
-  test(`a deleted request waits no more once its bot's kind ${kind} came, whatever its body`, async (t) => {
+for (const row of ["control-answer", "not-run"] as const)
+  test(`a deleted request waits no more once its bot's ${row} came, whatever its body`, async (t) => {
     const { r, files } = await asked(t);
     await r.echo(0);
     files.cancel();
     assert.deepEqual([...r.exchange.lateReplies()], [refKey(r.ref(0))]);
-    const start = r.reply(0, { kind: 3, content: {} });
+    const start = r.reply(0, { row: "started" });
     await until(() => r.deleted().has(start), "the start is deleted");
-    assert.equal(r.exchange.lateReplies().size, 1);
-    const last = r.reply(0, { kind, content: {} });
+    assert.ok(r.exchange.lateReplies().has(refKey(r.ref(0))), "the start is not the last word");
+    const last = r.reply(0, { row, content: {} });
     await until(() => r.deleted().has(last), "the last word is deleted");
     assert.equal(r.exchange.lateReplies().size, 0);
   });
@@ -633,8 +636,18 @@ test("a late reply of a deleted request is deleted with no view, and reads as pa
   });
   const held = () => r.reading.snapshot().reading.channels.get(PANELS);
   assert.equal(held()?.panels.size, 0);
-  const late = r.reply(0, { kind: 3, content: {} });
+  const late = r.reply(0, { row: "started" });
   await until(() => r.deleted().has(late), "the late start is deleted");
+  // The answer names the start, which its deletion has taken from the reading too.
+  r.deliver({
+    do: "deletion",
+    channel: Buffer.from(PANELS, "hex"),
+    scope: "messages",
+    covered: [{ device: Buffer.from(BOT, "hex"), name: Buffer.from(late, "hex") }],
+  });
+  const answer = r.reply(0, { content: { markdown: "late" } });
+  await until(() => r.deleted().has(answer), "the late answer is deleted");
+  assert.equal(r.exchange.lateReplies().size, 0);
 });
 
 test("every request is deleted by its channel and its reference", async (t) => {
@@ -716,19 +729,19 @@ test("a file of the tree is asked through the Panels channel, read and deleted",
   viewer.open({ from: "tree", place: PLACE, path: "/work/src/notes.md" });
   await r.requests(1);
   assert.deepEqual(r.sent[0], {
-    is: "prompt",
+    is: "control",
     channel: PANELS,
     bot: BOT,
-    text: "/open /work/src/notes.md",
+    do: "open",
+    path: "/work/src/notes.md",
     files: [],
-    open: true,
-    panel: "open",
     about: { channel: SHOWN },
   });
   const hold = gate();
   r.held.fetch = hold.wait;
   r.answers.fetch = [fileBytes("# Notes\n")];
   await r.echo(0);
+  const start = r.reply(0, { row: "started" });
   const answer = r.reply(0, {
     content: { markdown: "", panel: "open", modified: 1_790_000_120_000 },
     files: [answerFile(0xb2, "notes.md")],
@@ -743,7 +756,7 @@ test("a file of the tree is asked through the Panels channel, read and deleted",
   assert.equal(file.type, "application/octet-stream");
   assert.equal(file.modified, 1_790_000_120_000);
   assert.equal(viewer.snapshot().file, undefined);
-  assert.deepEqual(r.deleted(), new Set([r.ref(0).name, answer]));
+  assert.deepEqual(r.deleted(), new Set([r.ref(0).name, start, answer]));
 });
 
 test("a bot that serves no files panel is not asked for a file of the tree", async (t) => {
@@ -765,13 +778,13 @@ test("a call's path goes in its thread, asks no Panels channel and deletes nothi
   viewer.open({ from: "call", channel: SHOWN, root, bot: BOT, path: "src/a b.ts" });
   await r.requests(1);
   assert.deepEqual(r.sent[0], {
-    is: "prompt",
+    is: "control",
     channel: SHOWN,
     bot: BOT,
     thread: root,
-    text: "/open src/a b.ts",
+    do: "open",
+    path: "src/a b.ts",
     files: [],
-    open: true,
   });
   assert.equal(r.calls("aloneIn").length, 0);
   r.answers.fetch = [fileBytes("a")];
@@ -847,8 +860,8 @@ test("a sent file is fetched with no request, and its bytes held are reused", as
   assert.equal(viewer.snapshot().value, undefined);
 });
 
-test("a bot's name with hidden code points is shown marked in the restart and not-read sentences", async (t) => {
-  for (const kind of [6, 7]) {
+test("a bot's name with hidden code points is shown marked in the not-read sentence", async (t) => {
+  {
     const r = exchangeRig(t);
     r.fake.emit("link:reading", {
       is: "profile",
@@ -862,7 +875,7 @@ test("a bot's name with hidden code points is shown marked in the restart and no
     panel.follow(PLACE);
     await r.requests(1);
     await r.echo(0);
-    r.reply(0, { kind, content: {} });
+    r.reply(0, { row: "not-run" });
     await until(() => panel.snapshot().step === "failed", "the sentence");
     const sentence = panel.snapshot().sentence ?? "";
     assert.ok(sentence.includes("[U+202E]"), sentence);
@@ -877,7 +890,7 @@ test("an exchange that deletes at close deletes nothing while it lives, then eve
   files.refresh();
   await r.requests(2);
   await r.echo(1);
-  const started = r.reply(1, { kind: 3, content: {} });
+  const started = r.reply(1, { row: "started" });
   await turns();
   assert.deepEqual(r.calls("deleteMessages"), []);
   assert.ok(r.exchange.lateReplies().has(refKey(r.ref(0))), "what is kept is panel traffic still");
@@ -885,7 +898,7 @@ test("an exchange that deletes at close deletes nothing while it lives, then eve
   assert.equal(r.calls("deleteMessages").length, 1);
   const all = r.reading.snapshot().reading.channels.get(PANELS)?.panels;
   const replies = [0, 1].flatMap((n) => all?.get(refKey(r.ref(n)))?.replies ?? []);
-  assert.equal(replies.length, 2, "one answer, one start");
+  assert.equal(replies.length, 3, "one answer, two starts");
   assert.deepEqual(
     r.deleted(),
     new Set([r.ref(0).name, r.ref(1).name, ...replies.map((x) => x.name)]),
@@ -923,16 +936,44 @@ test("a request that lands after the exchange is purged and stopped is deleted a
   assert.deepEqual(r.deleted(), new Set([r.ref(0).name]));
 });
 
-test("a request the bot's restart cut says so, and no other failure does", async (t) => {
-  for (const [kind, cut] of [
-    [6, true],
-    [7, undefined],
+test("a request the bot's restart cut says the bot's sentence and is asked again when the panel reappears, and no other failure is", async (t) => {
+  for (const [options, cut, asks] of [
+    [{ content: { markdown: "Not known whether it was done.", unknown: true } }, true, 2],
+    [{ row: "not-run" }, undefined, 2],
+    [{ content: { markdown: "No folder." } }, undefined, 1],
   ] as const) {
     const { r, files } = await asked(t);
     await r.echo(0);
-    r.reply(0, { kind, content: {} });
-    assert.equal(files.snapshot().cut, cut, `kind ${kind}`);
-    files.refresh();
-    assert.equal(files.snapshot().cut, undefined, "a new request forgets it");
+    r.reply(0, options);
+    await until(() => files.snapshot().step === "failed", "the failure");
+    assert.equal(files.snapshot().cut, cut);
+    if (cut) assert.equal(files.snapshot().sentence, "Not known whether it was done.");
+    files.follow(PLACE, { retrying: true });
+    await turns();
+    assert.equal(r.sent.length, asks, JSON.stringify(options));
+    if (asks === 2) assert.equal(files.snapshot().cut, undefined, "a new request forgets it");
   }
+});
+
+test("a panel's list that a restart cut while on screen is asked again once it is followed, what was read kept", async (t) => {
+  const { r, files } = await asked(t);
+  await answered(r, files, 0);
+  files.refresh();
+  await r.requests(2);
+  await r.echo(1);
+  r.reply(1, { content: { markdown: "Not known whether it was done.", unknown: true } });
+  await until(() => files.snapshot().step === "failed", "the cut");
+  // The view follows its place again, as it does when `cut` changes.
+  files.follow(PLACE);
+  await r.requests(3);
+  assert.equal(files.snapshot().cut, undefined);
+  assert.ok(files.snapshot().value, "the list read before stays");
+});
+
+test("the sentence of a cut request shows its hidden characters", async (t) => {
+  const { r, files } = await asked(t);
+  await r.echo(0);
+  r.reply(0, { content: { markdown: "Not known\u202e whether.", unknown: true } });
+  await until(() => files.snapshot().step === "failed", "the cut");
+  assert.equal(files.snapshot().sentence, "Not known[U+202E] whether.");
 });

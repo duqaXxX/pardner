@@ -84,8 +84,8 @@ test("the app's link answers, is forked again once killed, stops with the app, a
   });
   const [init] = run.fork.posted;
   assert.deepEqual(
-    { ...init, ownName: typeof init?.ownName },
-    { is: "init", data: outcome.userData, set: "dev", ownName: "string" },
+    { ...init, ownName: typeof init?.ownName, version: typeof init?.version },
+    { is: "init", data: outcome.userData, set: "dev", ownName: "string", version: "string" },
   );
   assert.ok(run.fork.posted.some((message) => message.is === "network-up"));
   // Written while the app quit: the link was asked to stop and answered before the app ended.

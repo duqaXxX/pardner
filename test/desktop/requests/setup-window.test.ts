@@ -1,9 +1,8 @@
 /**
- * The set-up window of a bot in a channel (P6, unit U0): the window that sends `/bind` and what new
- * threads start with (`/model`, `/effort`, `/plan`, `/bypass`), so it is bound to the channel
- * and bot it was opened with and may send those words and nothing else; the steps it sends (`setup:step`); and who may open
- * it. Each refusal has its own case, here against the contract and the router; the one form window of
- * the main process is `form-window.window.ts`'s.
+ * The set-up window of a bot in a channel (P6, unit U0): the window that sends the folder and what new
+ * threads start with as a `set` (messages design 9), so it is bound to the channel and bot it was opened with and may send
+ * that and nothing else; the steps it sends (`setup:step`); and who may open it. Each refusal has its own case, here against
+ * the contract and the router; the one form window of the main process is `form-window.window.ts`'s.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,7 +21,6 @@ import {
   type MainHandlers,
   type Sender,
 } from "../../../app/main/router.ts";
-import { SessionWord } from "../../../app/pages/shared/reading/session-settings.ts";
 import { ABOUT, FILE, GOOD, ID, OTHER, REF } from "../good-arguments.ts";
 
 type Form = Extract<Content, { kind: "form" }>["form"];
@@ -48,8 +46,8 @@ const FORM_REQUESTS = [
   ...["window:content", "window:close", "prefs:get"],
 ] as Channel[];
 
-const message = (text: string, over: Record<string, unknown> = {}) => ({
-  message: { is: "prompt", ...BOUND_TO, text, files: [], control: true, ...over },
+const message = (fields: Record<string, unknown>) => ({
+  message: { is: "control", ...BOUND_TO, do: "set", files: [], ...fields },
 });
 const goods = (channel: Channel): unknown[] =>
   REQUESTS[channel].arg === null ? [undefined] : (GOOD[channel] ?? []);
@@ -67,118 +65,48 @@ test("a set-up's form is bound to its channel and bot, a channel's settings to i
   for (const other of OTHERS) assert.equal(bindingOf(form(other)), null, other.is);
 });
 
-test("a set-up's window sends each of its words, to its bot in its channel", () => {
-  for (const text of [
-    "/bind /srv/projects/a",
-    "/bind /srv/a b/ünï cödé/😀‍👩 ",
-    "/bind ./~notes",
-    "/bind ./ leading",
-    `/bind /${"a".repeat(4095)}`,
-    `/bind /${"😀".repeat(4095)}`,
-    "/model opus",
-    "/model default",
-    "/model claude-opus[1m]",
-    `/model ${"m".repeat(128)}`,
-    "/effort high",
-    `/effort ${"e".repeat(64)}`,
-    "/plan on",
-    "/plan off",
-    "/bypass on",
-    "/bypass off",
+test("a set-up's window sends a set of its settings, to its bot in its channel", () => {
+  for (const fields of [
+    { folder: "/srv/a b/ünï cödé/😀‍👩 " },
+    { folder: `/${"a".repeat(4095)}` },
+    { model: "opus" },
+    { model: "claude-opus[1m]", effort: "e".repeat(32) },
+    { model: "m".repeat(128) },
+    { plan: true },
+    { bypass: false },
+    { folder: "/srv/a", model: "default", effort: "high", plan: true, bypass: true },
   ])
-    assert.equal(may(message(text)), true, JSON.stringify(text.slice(0, 40)));
-  // Empty lists of images and a flag that is off say what their absence says (`writers.ts`).
-  assert.equal(may(message("/bypass on", { images: [], open: false })), true);
+    assert.equal(may(message(fields)), true, JSON.stringify(fields).slice(0, 60));
 });
 
-test("every word the set-up's pickers write is one its window may send", () => {
-  const words = [
-    SessionWord.model("opus"),
-    SessionWord.effort("high"),
-    ...[true, false].flatMap((on) => [SessionWord.plan(on), SessionWord.bypass(on)]),
-  ];
-  for (const text of words) assert.equal(may(message(text)), true, text);
-});
-
-test("a set-up's window is refused every other word", () => {
-  for (const text of [
-    "",
-    "hello",
-    "!ls",
-    "/bind",
-    "/bind ",
-    "/bind  /srv",
-    "/bind\t/srv",
-    "/binding /srv",
-    "/Bind /srv",
-    " /bind /srv",
-    "/unbind",
-    "/stop",
-    "/rewind",
-    "/open /srv/a",
-    "/compact",
-    "/model",
-    "/model ",
-    "/effort",
-    "/effort ",
-    "/model  opus",
-    "/model opus\n/bypass on",
-    "/model opus\r!ls",
-    "/model opus\u2028/bypass on",
-    "/model opus\u0085!ls",
-    "/model \u0085opus",
-    "/model \0opus",
-    `/model ${"a".repeat(129)}`,
-    "/advisor opus",
-    "/plan",
-    "/bypass",
-    "/bypass ON",
-    "/bypass maybe",
-    "/bypass  on",
-    "/bypass on ",
-    "/bypass on now",
-    "/plan on\n",
-    "/plan on\n!ls",
-    "/bind /srv\n/bypass on",
-    "/bind /srv\r!ls",
-    "/bind /srv\u2028/bypass on",
-    "/bind /srv\u2029!ls",
-    "/bind /srv\0",
-    "/model opus\n/bypass on",
-    "/effort high\u0085!ls",
-    "x\n/bypass on",
-    `/bind /${"a".repeat(4096)}`,
-    `/model ${"m".repeat(129)}`,
-    `/effort ${"e".repeat(65)}`,
-  ])
-    assert.equal(may(message(text)), false, JSON.stringify(text.slice(0, 40)));
-});
-
-test("a set-up's window is refused a word that is not that one shape", () => {
-  const word = "/bypass on";
-  assert.equal(may(message(word)), true, "the control");
+test("a set-up's window is refused every other control and message", () => {
+  const set = { model: "opus" };
+  assert.equal(may(message(set)), true, "the control");
   for (const [what, over] of Object.entries({
     "another channel": { channel: THIRD },
     "another bot": { bot: THIRD },
     "the bot as the channel": { channel: OTHER },
     "the channel as the bot": { bot: ID },
-    "no control flag": { control: undefined },
-    "a control flag that is off": { control: false },
+    "a stop": { do: "stop" },
+    "an open": { do: "open", path: "/srv/a" },
+    "no command": { do: undefined },
+    "a path": { path: "/srv/a" },
+    "a line": { text: "!ls" },
     "a thread": { thread: REF },
     "a file": { files: [FILE] },
-    "an image": { images: [{ name: "a.png" }] },
     "a panel": { panel: "files" },
-    "an empty panel": { panel: "" },
+    "a panel's field": { restart: "now" },
     "a subject": { about: ABOUT },
-    "an open flag": { open: true },
+    "no folder set, an unbind": { folder: null },
   }))
-    assert.equal(may(message(word, over)), false, what);
-  // Not a prompt: a text for the channel's people, and a bot's request answered.
-  assert.equal(
-    may({ message: { is: "text", channel: ID, text: word, files: [] } }),
-    false,
-    "a text",
-  );
+    assert.equal(may(message({ ...set, ...over })), false, what);
+  // Not a `set`: a prompt, a text for the channel's people, and a bot's request answered.
+  for (const other of [{ is: "prompt", bot: OTHER }, { is: "text" }])
+    assert.equal(
+      may({ message: { channel: ID, text: "/bypass on", files: [], ...other } }),
+      false,
+      other.is,
+    );
   for (const argument of GOOD["channels:send"] ?? [])
     assert.equal(may(argument), false, JSON.stringify(argument));
   for (const answer of [
@@ -192,23 +120,47 @@ test("a set-up's window is refused a word that is not that one shape", () => {
     );
 });
 
-test("a set-up's window sends its step, its words and what a window needs, and no other request", () => {
+/** The names a window's own sends queued, as the router keeps them. */
+const QUEUED_BY_IT: ReadonlySet<string> = new Set([REF.name]);
+
+test("a set-up's window takes away the refusal of its own set alone, and no other form any", () => {
+  const acknowledge = (
+    binding: Parameters<typeof senderMayCall>[1],
+    channel: string,
+    queued = QUEUED_BY_IT,
+  ) => {
+    const argument = { channel, names: [REF.name] };
+    assert.equal(REQUESTS["channels:acknowledge"].arg.is(argument), true);
+    return senderMayCall("form", binding, "channels:acknowledge", argument, queued);
+  };
+  assert.equal(acknowledge(BOUND_TO, ID), true);
+  assert.equal(acknowledge(BOUND_TO, ID, new Set()), false, "a message it did not send");
+  assert.equal(acknowledge(BOUND_TO, THIRD), false);
+  assert.equal(acknowledge(bindingOf(SETTINGS), ID), false);
+  assert.equal(acknowledge(null, ID), false);
+});
+
+test("a set-up's window sends its step, its set and what a window needs, and no other request", () => {
   const allowed = [
-    ...["setup:step", "link:sync", "window:fit", "channels:send"],
+    ...["setup:step", "link:sync", "window:fit", "channels:send", "channels:acknowledge"],
     ...["window:content", "window:close", "prefs:get"],
   ];
+  const own: Partial<Record<Channel, unknown>> = {
+    "channels:send": message({ plan: true }),
+    "channels:acknowledge": { channel: ID, names: [REF.name] },
+  };
   for (const channel of Object.keys(REQUESTS) as Channel[]) {
-    const arguments_ = channel === "channels:send" ? [message("/plan on")] : goods(channel);
+    const arguments_ = channel in own ? [own[channel]] : goods(channel);
     for (const argument of arguments_)
       assert.equal(
-        senderMayCall("form", BOUND_TO, channel, argument),
+        senderMayCall("form", BOUND_TO, channel, argument, QUEUED_BY_IT),
         allowed.includes(channel),
         `${channel} ${JSON.stringify(argument)?.slice(0, 80)}`,
       );
   }
 });
 
-test("the other forms stay as they were: no word is refused them, and none of them tells a step or opens a window", () => {
+test("the other forms stay as they were: no message is refused them, and none of them tells a step or opens a window", () => {
   for (const content of [undefined, ...OTHERS.map(form), SETTINGS]) {
     const binding = content === undefined ? null : bindingOf(content);
     const what = content?.kind === "form" ? content.form.is : "no content";
@@ -216,7 +168,7 @@ test("the other forms stay as they were: no word is refused them, and none of th
       for (const argument of goods(channel))
         assert.equal(senderMayCall("form", binding, channel, argument), true, `${what} ${channel}`);
     assert.equal(
-      senderMayCall("form", binding, "channels:send", message("/rewind", { channel: THIRD })),
+      senderMayCall("form", binding, "channels:send", message({ channel: THIRD })),
       true,
       what,
     );
@@ -226,10 +178,14 @@ test("the other forms stay as they were: no word is refused them, and none of th
       for (const argument of goods("window:open"))
         assert.equal(senderMayCall("form", binding, "window:open", argument), false, what);
   }
-  // The form kind gained those two requests with the set-up, then a bot's picture to convert (P9), then the message window's Send, and no other.
+  // The form kind gained those two requests with the set-up, then a bot's picture to convert (P9), the message window's Send and the
+  // set-up's acknowledgement of a refused set, and no other.
   assert.deepEqual(
     [...WINDOWS.form.may].sort(),
-    [...FORM_REQUESTS, "setup:step", "window:open", "picture:convert", "start:send"].sort(),
+    [
+      ...FORM_REQUESTS,
+      ...["setup:step", "window:open", "picture:convert", "start:send", "channels:acknowledge"],
+    ].sort(),
   );
 });
 
@@ -259,7 +215,7 @@ test("the composer's window opens no window itself: its ask of a set-up is `comp
   for (const argument of GOOD["window:open"] ?? [])
     assert.equal(open((argument as { content: Content }).content), false);
   // What else the composer sends is as it was.
-  assert.equal(senderMayCall("composer", null, "channels:send", message("/rewind")), true);
+  assert.equal(senderMayCall("composer", null, "channels:send", message({ model: "opus" })), true);
 });
 
 test("setup:step takes one of three words and nothing the main process knows by itself", () => {
@@ -310,7 +266,7 @@ test("the router holds a set-up's window to its binding, and gives its handler t
   const h = harness();
   const from = h.open("form", setUp());
   await h.router.route(from, "setup:step", [{ step: "started" }]);
-  await h.router.route(from, "channels:send", [message("/bind /srv/a")]);
+  await h.router.route(from, "channels:send", [message({ folder: "/srv/a" })]);
   assert.deepEqual(
     h.heard.map((entry) => [entry.method, entry.from.binding]),
     [
@@ -319,8 +275,8 @@ test("the router holds a set-up's window to its binding, and gives its handler t
     ],
   );
   for (const [channel, argument] of [
-    ["channels:send", message("/rewind")],
-    ["channels:send", message("/bypass on", { channel: THIRD })],
+    ["channels:send", { message: { is: "text", channel: ID, text: "hi", files: [] } }],
+    ["channels:send", message({ bypass: true, channel: THIRD })],
     ["channels:delete", { channel: ID }],
     ["channels:create", { name: "general" }],
     ["channels:delete-messages", { channel: ID, targets: [REF] }],

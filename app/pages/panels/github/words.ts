@@ -59,7 +59,6 @@ export const listWords = (host: () => string | null): PanelWords => {
       return `${capital(lists())} could not be read.`;
     },
     notSent: FILES_WORDS.notSent,
-    restarted: (bot) => `${bot} restarted before sending ${lists()}. Refresh to ask again.`,
     notRead: FILES_WORDS.notRead,
   };
 };

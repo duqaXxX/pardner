@@ -7,20 +7,23 @@
  * process (`liveEffort`) or only by starting another. `native` is the mode a process says it
  * started in, as a folder whose own settings start the agent in bypass makes it. A test holds
  * what the core waits on: `gates` hold every start of a process (until the gate is set), every
- * `setModel`, `setEffort` and `setPermissionMode` in the same way, and `modelFails` makes `setModel` reject.
- * With `reports`, a process says its new mode (`mode_changed`) after each `setPermissionMode` and
- * after an allow that names one, as Claude Code does; `moves` records every mode the core sent,
- * by either way, with the mode the process was in.
+ * `setModel`, `setEffort`, `contextUsage` and `setPermissionMode` in the same way, and `modelFails`
+ * makes `setModel` reject.
+ * `moves` records every mode the core sent, by either way (`setPermissionMode` or an allow that
+ * names one), with the mode the process was in. A process tells the core only of the modes it moves
+ * to by itself (`movesItself`), as the seam says.
  */
 import type {
   AgentWords,
   Capabilities,
+  DaemonActions,
   ModelInfo,
+  ModeMoved,
   PermissionMode,
   RequestHandler,
   StartOptions,
 } from "../../../src/agent/seam.ts";
-import type { AsyncEvent } from "../../support/fake-clock.ts";
+import { AsyncEvent } from "../../support/fake-clock.ts";
 import { PLAIN_MODELS, PlainAgent, type PlainSession } from "../../support/plain-agent.ts";
 
 export const DEFAULT_MODE = "standard";
@@ -47,7 +50,7 @@ export interface Recorded {
   interrupts: number;
   /** Every mode the core sent, by `setPermissionMode` or with an allow, and the mode it was in then. */
   readonly moves: Move[];
-  /** The mode the process runs in, as it last said it. */
+  /** The mode the process runs in. */
   current: string;
 }
 
@@ -71,10 +74,12 @@ export interface ModeAgentOptions {
   readonly words?: Partial<AgentWords>;
   /** The plain agent's `terminal`: the agent reads the turns a terminal wrote. */
   readonly terminal?: true;
-  /** A process says its new mode (`mode_changed`) once it is in it. */
-  readonly reports?: boolean;
+  /** The plain agent's `shell`: the agent reads the owner's shell commands. */
+  readonly shell?: true;
   /** The agent names its modes (`permissionModes.names`, `MODE_NAMES`). */
   readonly names?: true;
+  /** The plain agent's `promptDuringTurn`: a prompt is taken into the running turn. */
+  readonly promptDuringTurn?: true;
 }
 
 /** What a test holds the core on: each waits until set. */
@@ -84,6 +89,7 @@ export interface Gates {
   setModel?: AsyncEvent;
   setEffort?: AsyncEvent;
   setPermissionMode?: AsyncEvent;
+  contextUsage?: AsyncEvent;
 }
 
 export class ModeAgent extends PlainAgent {
@@ -94,6 +100,11 @@ export class ModeAgent extends PlainAgent {
   readonly gates: Gates = {};
   /** `setModel` rejects with this. */
   modelFails: Error | null = null;
+  /**
+   * A mode call from here on never answers: it rejects once its process is closed, as the SDK's
+   * `Query.close()` rejects what is unanswered (sdk.mjs 0.3.356).
+   */
+  silent = false;
   /** `setPermissionMode` rejects with this for the mode it names. */
   readonly modeFails = new Map<string, Error>();
   /** Called with the mode of each allow that names one, before the process takes it. */
@@ -113,7 +124,8 @@ export class ModeAgent extends PlainAgent {
    */
   inForce: string | null = null;
 
-  readonly #reports: boolean;
+  // Where each process tells the core of a mode it moved to.
+  readonly #movers = new Map<PlainSession, ModeMoved | undefined>();
 
   constructor(options: ModeAgentOptions = {}) {
     super({
@@ -121,6 +133,8 @@ export class ModeAgent extends PlainAgent {
         models: options.models === true ? PLAIN_MODELS : options.models,
       }),
       ...(options.terminal === true && { terminal: true as const }),
+      ...(options.shell === true && { shell: {} }),
+      ...(options.promptDuringTurn === true && { promptDuringTurn: true as const }),
     });
     const capabilities: Capabilities = {
       ...this.capabilities,
@@ -134,19 +148,21 @@ export class ModeAgent extends PlainAgent {
       },
     };
     (this as { capabilities: Capabilities }).capabilities = Object.freeze(capabilities);
-    this.#reports = options.reports === true;
     if (options.words !== undefined) {
       (this as { words: AgentWords }).words = Object.freeze({ ...this.words, ...options.words });
     }
   }
 
-  /** The last process moves to `mode` on its own, as a model that enters plan mode by a tool, and says so. */
-  movesItself(mode: string): void {
-    const record = this.recorded.at(-1);
-    const session = this.sessions.at(-1);
+  /**
+   * A process, the last one unless `at` names another, moves to `mode` on its own, as a model that
+   * enters plan mode by a tool, and tells so.
+   */
+  movesItself(mode: string, at = -1): void {
+    const record = this.recorded.at(at);
+    const session = this.sessions.at(at);
     if (record === undefined || session === undefined) throw new Error("no process");
     record.current = mode;
-    session.emit({ type: "mode_changed", mode });
+    this.#movers.get(session as PlainSession)?.(mode);
   }
 
   /** Opens every gate: what a block that failed leaves shut must not keep the teardown waiting. */
@@ -154,7 +170,12 @@ export class ModeAgent extends PlainAgent {
     for (const gate of Object.values(this.gates)) gate.set();
   }
 
-  override async start(options: StartOptions, requests: RequestHandler) {
+  override async start(
+    options: StartOptions,
+    requests: RequestHandler,
+    _actions?: DaemonActions,
+    told?: ModeMoved,
+  ) {
     const record: Recorded = {
       modes: [],
       models: [],
@@ -165,11 +186,6 @@ export class ModeAgent extends PlainAgent {
     };
     this.recorded.push(record); // a start held at its gate is already on the record
     await this.gates.start?.wait();
-    let live: PlainSession | null = null;
-    const moved = (mode: string) => {
-      record.current = mode;
-      if (this.#reports) live?.emit({ type: "mode_changed", mode });
-    };
     const session = await super.start(options, {
       question: requests.question,
       permission: async (request, signal) => {
@@ -177,20 +193,30 @@ export class ModeAgent extends PlainAgent {
         if (answer.allow && answer.mode !== undefined) {
           this.onAnswer?.(answer.mode);
           record.moves.push({ by: "answer", mode: answer.mode, from: record.current });
-          moved(answer.mode);
+          record.current = answer.mode;
         }
         return answer;
       },
     });
-    live = session as PlainSession; // the plain agent starts plain sessions
+    this.#movers.set(session as PlainSession, told); // the plain agent starts plain sessions
+    const closing = new AsyncEvent();
+    const close = session.close.bind(session);
+    session.close = (options) => {
+      closing.set();
+      return close(options);
+    };
     session.setPermissionMode = async (mode) => {
       record.modes.push(mode);
       record.moves.push({ by: "set", mode, from: record.current });
+      if (this.silent) {
+        await closing.wait();
+        throw new Error("Query closed before response received");
+      }
       await this.gates.setPermissionMode?.wait();
       const fails = this.modeFails.get(mode);
       if (fails !== undefined) throw fails;
       const answered = this.answers.has(mode) ? this.answers.get(mode) : mode;
-      moved(answered ?? mode);
+      record.current = answered ?? mode;
       return answered;
     };
     session.setModel = async (model) => {
@@ -206,6 +232,7 @@ export class ModeAgent extends PlainAgent {
       };
     }
     session.contextUsage = async () => {
+      await this.gates.contextUsage?.wait();
       if (this.usage === "fails") throw new Error("the context usage does not answer");
       if (this.usage === "unknown") return { model: null, percentage: null };
       // The default entry runs while none was set, and its id may be a listed model's too.

@@ -37,29 +37,38 @@ import {
   under,
 } from "../requests/setup-rig.ts";
 
-/** One thing said in the channel: `from` answers a word of alice's with `answer`. */
+/** One thing done in the channel: `from` answers a `set` of alice's with `answer`. */
 type Step = (give: (view: ViewOptions) => void, ref: number) => void;
 
-const word =
-  (from: number, text: string, answer: object, control = true): Step =>
+const set =
+  (from: number, fields: object, answer: object): Step =>
   (give, ref) => {
-    const said = control ? { text, control: true } : { text };
-    give({ kind: 2, sender: ALICE, to: from, name: ref, text: said });
-    give({ kind: 1, sender: from, name: ref + 100, re: [ALICE, ref], text: answer });
+    give({ row: "control", sender: ALICE, to: from, name: ref, text: { do: "set", ...fields } });
+    give({ row: "started", sender: from, name: ref + 50, re: [ALICE, ref], text: {} });
+    give({
+      row: "control-answer",
+      sender: from,
+      name: ref + 100,
+      re: [from, ref + 50],
+      text: answer,
+    });
   };
 const bind = (bot: number, folder: string, state = "usable") =>
-  word(bot, `/bind ${folder}`, bound(folder, state));
+  set(bot, { folder }, bound(folder, state));
 const started = (bot: number, model: string, effort: string, mode: string, advisor?: string) =>
-  word(bot, `/model ${model}`, {
-    say: "notice",
-    markdown: "x",
-    defaults: { model, effort, mode, ...(advisor === undefined ? {} : { advisor }) },
-  });
+  set(
+    bot,
+    { model },
+    {
+      markdown: "x",
+      defaults: { model, effort, mode, ...(advisor === undefined ? {} : { advisor }) },
+    },
+  );
 const stated =
   (bot: number, folder: string, unbound?: boolean): Step =>
   (give, ref) =>
     give({
-      kind: 8,
+      row: "channel",
       sender: bot,
       name: ref + 100,
       text: { folder, state: "usable", defaults: KNOWN, working: [], unbound },
@@ -93,7 +102,6 @@ function reading(...steps: Step[]) {
 const world = (...steps: Step[]) => ({
   reading: reading(...steps),
   devices: devices(),
-  faulted: [] as string[],
 });
 const cards = (...steps: Step[]) => botCards(world(...steps), CHANNEL_ID);
 const first = (...steps: Step[]) => {
@@ -132,11 +140,11 @@ test("Starts reads not known yet until the bot has said, Default for default, an
 });
 
 test("Starts names plan with bypass after it as one mode", () => {
-  const both = word(MINI, "/plan on", {
-    say: "notice",
-    markdown: "x",
-    defaults: { model: "opus", effort: "high", mode: "bypass", plan: true },
-  });
+  const both = set(
+    MINI,
+    { plan: true },
+    { markdown: "x", defaults: { model: "opus", effort: "high", mode: "bypass", plan: true } },
+  );
   assert.equal(
     first(bind(MINI, A), both).starts,
     "⏸ plan mode on, then ⚡ bypass permissions on · Opus 5.5 · effort high",
@@ -227,9 +235,9 @@ test("a newer answer replaces the older, and a refusal keeps the folder that sta
     cards(bind(MINI, "/srv/code/a"), bind(MINI, "/srv/code/b", "missing")).map((c) => c.folder),
     ["/srv/code/b"],
   );
-  const refused = word(
+  const refused = set(
     MINI,
-    "/bind /elsewhere",
+    { folder: "/elsewhere" },
     bound("/srv/code/a", "usable", false, "Not allowed."),
   );
   assert.deepEqual(
@@ -250,13 +258,13 @@ test("a bot whose folder was removed keeps its card with No folder, until it is 
 });
 
 test("a bot that never answered a bind is no card, nor is one an older bot answered", () => {
-  const hello = word(MINI, "hello", { say: "notice", markdown: "Hi." }, false);
+  const hello = set(MINI, {}, { markdown: "Hi." });
   assert.deepEqual(cards(hello), []);
   assert.deepEqual(
     cards(hello, bind(PICO, "/srv/code/web")).map((c) => c.name),
     ["pico"],
   );
-  assert.deepEqual(cards(word(MINI, `/bind ${A}`, { say: "notice", markdown: "Bound." })), []);
+  assert.deepEqual(cards(set(MINI, { folder: A }, { markdown: "Bound." })), []);
 });
 
 test("a channel the page does not hold has no card", () => {
@@ -271,7 +279,6 @@ test("Change is on for an active bot of a channel that takes a set-up", () => {
     );
   assert.deepEqual(on({}), { [GONE_ID]: false, [MINI_ID]: true, [PICO_ID]: true });
   const none = { [GONE_ID]: false, [MINI_ID]: false, [PICO_ID]: false };
-  assert.deepEqual(on({ faulted: [CHANNEL_ID] }), none, "a faulted channel");
   assert.deepEqual(
     botCards({ ...two, devices: undefined }, CHANNEL_ID).map((c) => c.canChange),
     [false, false, false],
@@ -297,10 +304,10 @@ const ofThisRelease = (...steps: Step[]) => {
       bot: filled(bot, 32),
       profile: { name, models: MODELS, root: "/srv/code", folders: [] },
     });
-  return { reading: read, devices: devices(), faulted: [] as string[] };
+  return { reading: read, devices: devices() };
 };
 
-test("a channel offers a set-up of each active bot of this release that has no folder in it", () => {
+test("a channel offers a set-up of each active bot with a folder list that has no folder in it", () => {
   assert.deepEqual(botsToSetUp(ofThisRelease(), CHANNEL_ID), [
     { bot: MINI_ID, name: "mini", shownName: "mini", canSetUp: true },
     { bot: PICO_ID, name: "pico", shownName: "pico", canSetUp: true },
@@ -310,7 +317,7 @@ test("a channel offers a set-up of each active bot of this release that has no f
     ["pico"],
     "a bot with a card is changed, not set up",
   );
-  assert.deepEqual(botsToSetUp(world(), CHANNEL_ID), [], "an older bot has no root to list");
+  assert.deepEqual(botsToSetUp(world(), CHANNEL_ID), [], "no profile read, no root to list");
 });
 
 test("the cards and the offers of a channel go by name, numbers as numbers", () => {
@@ -346,12 +353,7 @@ test("the card of a bot known only by its pairing label draws it in quotes, its 
   assert.deepEqual([card?.name, card?.shownName], ["old", "\u201cold\u201d"]);
 });
 
-test("a set-up is offered but off while the channel takes none", () => {
-  const stuck = { ...ofThisRelease(), faulted: [CHANNEL_ID] };
-  assert.deepEqual(
-    botsToSetUp(stuck, CHANNEL_ID).map((offer) => offer.canSetUp),
-    [false, false],
-  );
+test("no set-up is offered before the device list is read", () => {
   const unread = { ...ofThisRelease(), devices: undefined };
   assert.deepEqual(botsToSetUp(unread, CHANNEL_ID), [], "no device list, no active bot known");
 });
@@ -369,7 +371,7 @@ test("the header says the folder and what new threads start with, the whole fold
   assert.deepEqual(facts(bind(MINI, A))?.values, [], "nothing to draw as a value");
 });
 
-/** The channel's facts with both bots' profiles carrying `root`, as a bot of this release's do; no `root` is an older bot's. */
+/** The channel's facts with both bots' profiles carrying `root`, as a bot's whose scan read it do; `undefined` for one whose scan gave none. */
 const factsUnder = (root: string | undefined, ...steps: Step[]) => {
   let read = reading(...steps);
   for (const [bot, name] of [
@@ -429,7 +431,7 @@ test("the header says the folder's last part when the root is the folder, not ab
   assert.equal(
     factsUnder(undefined, bind(MINI, under("pardner/demo")))?.text,
     "demo · New threads: not known yet",
-    "an older bot tells no root",
+    "a bot that tells no root",
   );
   assert.equal(
     factsUnder("/", bind(MINI, "/srv/demo"))?.text,

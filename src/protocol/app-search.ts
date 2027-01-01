@@ -4,7 +4,7 @@
  */
 import { type AppEffect, GET_WINDOW, type PartHost, type SearchScope } from "./app-link-types.ts";
 import { toHex } from "./bytes.ts";
-import { beginsThread } from "./kinds.ts";
+import { beginsThread } from "./items.ts";
 import type { Effect } from "./link.ts";
 import { openMessage } from "./messages.ts";
 import { membersOf } from "./paging.ts";

@@ -70,7 +70,7 @@ test("a device name the link shows replaces the label in the list, and leaving s
   const r = await reading(paired(), logThree());
   const names = (name: string | null) => ({
     do: "names" as const,
-    names: [{ kind: 16, target: A.id, name }],
+    names: [{ row: "device" as const, target: A.id, name }],
   });
   const labelOfA = () => r.list().rows.find((row) => row.id === A.hex)?.label;
   await r.read(names("Mac Studio"));
@@ -809,7 +809,7 @@ test("a removal while another runs is refused, and so is an add", async () => {
 
 test("a removal the log refuses is named as one, and the device leaves the act", async () => {
   const r = await reading(paired(), logThree());
-  await r.read({ do: "names", names: [{ kind: 16, target: A.id, name: "Mac Studio" }] });
+  await r.read({ do: "names", names: [{ row: "device", target: A.id, name: "Mac Studio" }] });
   r.link().built = [built(REM_A3)];
   r.link().submitAnswers = [1];
   assert.deepEqual(await removal(r, [A.hex, B.hex], A.hex), {});

@@ -82,7 +82,7 @@ test("the line goes when the bot starts or answers", () => {
   const talk = new Talk();
   const prompt = talk.prompted();
   assert.notEqual(line(talk, prompt), undefined);
-  talk.put(3, BOT, {}, { re: prompt });
+  talk.put("started", BOT, {}, { re: prompt });
   assert.equal(line(talk, prompt), undefined, "started");
 });
 
@@ -97,7 +97,7 @@ test("a word's line goes with the bot's start, not with a text of the bot after 
   assert.notEqual(of(), undefined, "no sign of the bot yet");
   talk.say("tell", "Model set to opus.");
   assert.notEqual(of(), undefined, "no start names it yet");
-  talk.put(3, BOT, {}, { re: word });
+  talk.put("started", BOT, {}, { re: word });
   assert.equal(of(), undefined, "started");
 });
 
@@ -127,6 +127,8 @@ test("a prompt behind one that still runs is queued, the one that runs is not", 
 
 // MARK: what a summary speaks
 
+const TITLE = { slot: "title", senderKind: "bot" } as const;
+
 const spoken = (talk: Talk) => {
   const senders = sendersOf(talk.message(talk.prompt), talk.thread, talk.state);
   return spokenSummary(talk.thread, senders.session?.name);
@@ -136,14 +138,19 @@ test("the summary speaks the session's title first", () => {
   const talk = new Talk();
   talk.answer();
   const before = spoken(talk);
-  talk.say("title", "Fix the turn-end message");
+  talk.put("title", BOT, { title: "Fix the turn-end message" }, { inThread: true, field: TITLE });
   assert.equal(spoken(talk), `Fix the turn-end message, ${before}`);
 });
 
 test("the summary speaks the title as the row draws it", () => {
   const talk = new Talk();
   const marks = "\u{0301}";
-  talk.say("title", `Fix e${marks.repeat(31)} \u{202E}`);
+  talk.put(
+    "title",
+    BOT,
+    { title: `Fix e${marks.repeat(31)} \u{202E}` },
+    { inThread: true, field: TITLE },
+  );
   const written = `e${marks.repeat(30)}[U+0301]`;
   assert.ok(spoken(talk).startsWith(`Fix ${written} [U+202E], `), spoken(talk));
 });
@@ -154,13 +161,13 @@ test("with no title the summary speaks the bot first, then the replies, the last
   talk.publishProfile();
   assert.match(spoken(talk), /^alpha, 1 reply, Last reply \d\d:\d\d( [AP]M)?$/);
   talk.typed("more");
-  talk.put(3, BOT, {}, { re: [ALICE, talk.position - 1], inThread: true });
+  const turn = talk.put("started", BOT, {}, { re: [ALICE, talk.position - 1], inThread: true });
   assert.match(spoken(talk), /^alpha, 2 replies, Last reply [^,]+, Running$/);
   talk.put(
-    9,
+    "request",
     BOT,
-    { title: "Allow?", request: { type: "permission" } },
-    { re: talk.prompt, inThread: true },
+    { at: 0, title: "Allow?", request: { type: "permission" } },
+    { re: turn, inThread: true },
   );
   assert.match(spoken(talk), /, Waiting for you$/);
 });
@@ -168,7 +175,7 @@ test("with no title the summary speaks the bot first, then the replies, the last
 test("a thread between people speaks no bot and no state", () => {
   const talk = new Talk();
   const root = talk.said("lunch?");
-  talk.put(1, ALICE, { markdown: "yes" }, { thread: root });
+  talk.put("text", ALICE, { markdown: "yes" }, { thread: root });
   const thread = talk.threadAt(root);
   assert.equal(sendersOf(talk.message(root), thread, talk.state).session, undefined);
   assert.match(spokenSummary(thread, undefined), /^1 reply, Last reply [^,]+$/);
@@ -184,7 +191,7 @@ test("the same reading gives the same senders, a new name, picture or kind does 
   assert.ok(sameSenders(before, of()));
   assert.equal(before.by.get(keyOf(prompt))?.mention, `@${botName(BOT_ID, talk.state)}`);
   const named = takeNames(talk.state, {
-    names: [{ kind: 15, target: filled(8, 32), name: "Alice" }],
+    names: [{ row: "person", target: filled(8, 32), name: "Alice", icon: null }],
   });
   assert.ok(sameSenders(before, of(named)), "no app of the person's is known yet");
   const own = setOwn(named, new Set([ALICE_ID]), new Set([BOT_ID]));
@@ -200,7 +207,7 @@ test("the same reading gives the same senders, a new name, picture or kind does 
 test("the senders of what stands under a typed word are read too, and only there", () => {
   const talk = new Talk();
   const word = talk.word();
-  talk.put(1, BOT, { markdown: "Commands." }, { thread: word });
+  talk.put("text", BOT, { markdown: "Commands." }, { thread: word });
   const under = sendersOf(talk.message(word), talk.threadAt(word), talk.state);
   assert.equal(under.by.size, 2);
   assert.equal(under.session, undefined, "a word has no summary");
@@ -226,7 +233,12 @@ test("a session runs away from its bot while it runs and its bot, one of the act
 
 test("a session that waits for the owner is not drawn offline", () => {
   const talk = new Talk();
-  talk.put(9, BOT, { title: "Allow?", request: { type: "approval" } }, { inThread: true });
+  talk.put(
+    "request",
+    BOT,
+    { at: 0, title: "Allow?", request: {} },
+    { re: talk.turn, inThread: true },
+  );
   assert.equal(runsAway(talk.thread, { ...away, activeBots: new Set([BOT_ID]) }), false);
 });
 

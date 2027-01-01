@@ -13,6 +13,8 @@ import type {
   ThreadChat,
   TurnEndFields,
 } from "../../../src/chat/seam.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
+import { ITEM } from "../../../src/protocol/kinds.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
@@ -96,11 +98,9 @@ async function writes(reply: Reply, text = "words") {
   await reply.settle();
 }
 
-/** What the relay holds of the thread, in order: the kind of each message and its `say`. */
+/** What the relay holds, in order: the row of each message. */
 async function order(r: Rig) {
-  return (await r.held()).messages.map(
-    (m) => `${m.kind}${r.body(m).say ? `:${r.body(m).say}` : ""}`,
-  );
+  return (await r.held()).messages.map((m) => rowOf(m));
 }
 
 test(
@@ -186,8 +186,8 @@ test(
       await settled(b);
       assert.equal(reply.last, true);
       assert.deepEqual(
-        (await order(r)).filter((k) => k === "2" || k === "4").slice(-2),
-        ["2", "4"],
+        (await order(r)).filter((k) => k === "prompt" || k === "piece").slice(-2),
+        ["prompt", "piece"],
         "the relay holds alice's message, then the part",
       );
     } finally {
@@ -250,7 +250,8 @@ test(
       await p.thread(message.ref).suggestNext?.("what next");
       const image = { mediaType: "image/png", data: Uint8Array.from([137, 80, 78, 71]) };
       await reply.image?.("toolu_1", [image]);
-      await b.until(async () => (await order(r)).includes("1:image"));
+      // The images are a line of their own, beside the call's.
+      await b.until(async () => (await order(r)).filter((k) => k === "line").length === 2);
       assert.equal(reply.last, true);
       await settled(b);
       assert.equal(reply.last, true);
@@ -265,48 +266,38 @@ test(
   },
 );
 
-test(
-  "another sender's text or prompt counts, its title, its lines and a click do not",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      const { message, reply } = await started(r, b);
-      const thread = message.ref.thread;
-      const text = async (body: object) => {
-        // The bot's own row is read back first, so another sender's row lands below it.
-        await settled(b);
-        const sent = await r.send({ kind: 1 }, { thread, ...body });
-        await seen(b, sent.name);
-      };
-      await writes(reply);
-      await text({ say: "title", markdown: "A title" });
-      await text({ say: "task", markdown: "another bot's line" });
-      await says(r, b, thread, { text: "/open a.txt", open: true });
-      assert.equal(reply.last, true, "a title, another bot's line and a click are not rows");
-      // The app draws another sender's turn-end message as a message, even with no text.
-      await text({ say: "turn-end", markdown: "" });
-      assert.equal(reply.last, false, "another sender's turn-end message is drawn");
-      await writes(reply);
-      await text({ say: "say", markdown: "a member writes" });
-      assert.equal(reply.last, false, "a text of another sender is");
-      await writes(reply);
-      assert.equal(reply.last, true);
-      await text({ markdown: "a text with no say" });
-      assert.equal(reply.last, false, "a text with no say is drawn too");
-      await writes(reply);
+test("another sender's text or prompt counts, a click does not", DARWIN, async () => {
+  const r = await rig();
+  const b = botOn(r);
+  try {
+    b.connection.start();
+    await b.rested();
+    const { message, reply } = await started(r, b);
+    const thread = message.ref.thread;
+    const text = async (body: object) => {
+      // The bot's own row is read back first, so another sender's row lands below it.
       await settled(b);
-      await says(r, b, thread);
-      assert.equal(reply.last, false, "a prompt is");
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
+      const sent = await r.send(head("text"), { thread, ...body });
+      await seen(b, sent.name);
+    };
+    await writes(reply);
+    await says(r, b, thread, { do: "open", path: "a.txt" }, head("control"));
+    assert.equal(reply.last, true, "a click is not a row");
+    await text({ markdown: "a member writes", say: "say" });
+    assert.equal(reply.last, false, "a text of another sender is");
+    await writes(reply);
+    assert.equal(reply.last, true);
+    await text({ markdown: "a text with no say" });
+    assert.equal(reply.last, false, "a text with no say is drawn too");
+    await writes(reply);
+    await settled(b);
+    await says(r, b, thread);
+    assert.equal(reply.last, false, "a prompt is");
+  } finally {
+    await b.stop();
+    await r.stop();
+  }
+});
 
 test("a message of another thread changes nothing here", DARWIN, async () => {
   const r = await rig();
@@ -404,7 +395,7 @@ test(
       await writes(other);
       await reply.closeOut();
       message.handled?.(true);
-      await b.until(async () => (await order(r)).includes("5"));
+      await b.until(async () => (await order(r)).includes("closing"));
       await settled(b);
       assert.equal(other.last, true, "the answer's text is drawn inside the reply's own parts");
       assert.equal(reply.last, false);
@@ -424,8 +415,9 @@ test(
     let gate: Promise<void> | undefined;
     const b = botOn(r, {
       submit: (real) => async (kind, signed, sig) => {
-        const header = decodeMessage(signed);
-        if (!refuse || !header.ok || header.value.header.kind !== 4) return real(kind, signed, sig);
+        const message = kind === ITEM.message ? decodeMessage(signed) : undefined;
+        if (!refuse || !message?.ok || rowOf(message.value.header) !== "piece")
+          return real(kind, signed, sig);
         await gate;
         return 8;
       },
@@ -461,8 +453,9 @@ test(
     let refuse = false;
     const b = botOn(r, {
       submit: (real) => async (kind, signed, sig) => {
-        const header = decodeMessage(signed);
-        if (!refuse || !header.ok || header.value.header.kind !== 4) return real(kind, signed, sig);
+        const message = kind === ITEM.message ? decodeMessage(signed) : undefined;
+        if (!refuse || !message?.ok || rowOf(message.value.header) !== "piece")
+          return real(kind, signed, sig);
         await gate;
         return 8; // too large: the item is dropped, and nothing is read afterwards
       },
@@ -562,7 +555,7 @@ test(
       assert.equal(reply.last, false, "the refusal is an answer below it");
       await settled(b);
       assert.equal(reply.last, false);
-      assert.ok((await order(r)).includes("5"));
+      assert.ok((await order(r)).includes("closing"));
     } finally {
       await b.stop();
       await r.stop();
@@ -586,10 +579,11 @@ test(
       assert.equal(reply.last, true, "the turn-end message is the reply's own row");
       await settled(b);
       assert.equal(reply.last, true);
-      const sent = await r.send(
-        { kind: 1 },
-        { thread: message.ref.thread, say: "say", markdown: "hi" },
-      );
+      const sent = await r.send(head("text"), {
+        thread: message.ref.thread,
+        say: "say",
+        markdown: "hi",
+      });
       await seen(b, sent.name);
       assert.equal(reply.last, false, "the turn-end message was matched on read-back");
     } finally {
@@ -613,14 +607,15 @@ test(
       assert.equal(await reply.waitLanded(), true);
       await says(r, b, message.ref.thread);
       assert.equal(reply.last, false);
-      assert.equal(await reply.showTurnEnd({ ...turnEnd, work: null }), true);
+      const line = { ...turnEnd, work: null, folder: "/work/app" };
+      assert.equal(await reply.showTurnEnd(line), true);
       await settled(b);
       assert.equal(
         reply.last,
         false,
-        "the turn-end message has no text: the app draws nothing for it",
+        "the turn-end message has no length: the app draws nothing for it",
       );
-      assert.ok((await order(r)).includes("1:turn-end"), "and the relay holds it");
+      assert.ok((await order(r)).includes("work-done"), "and the relay holds it");
     } finally {
       await b.stop();
       await r.stop();

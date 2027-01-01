@@ -11,7 +11,7 @@ import {
   takeProfile,
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
-import { filled, hexOf, labelled, messageView } from "../reading/fixtures.ts";
+import { filled, labelled, messageView } from "../reading/fixtures.ts";
 import {
   ALICE,
   BOB,
@@ -63,8 +63,7 @@ let position = 100;
 /** One message of a bot or of the owner, in a thread when `thread` is its `[sender byte, name byte]`. */
 export function put(
   reading: ReadingState,
-  options: {
-    kind: number;
+  options: Pick<Parameters<typeof messageView>[0], "row" | "field"> & {
     sender: number;
     text: Record<string, unknown>;
     thread?: [number, number];
@@ -73,14 +72,12 @@ export function put(
   },
 ): ReadingState {
   position += 1;
-  const { kind, sender, text, thread, to, re } = options;
+  const { thread, to, re, ...rest } = options;
   return takeViews(reading, [
     messageView({
-      kind,
-      sender,
+      ...rest,
       name: position,
       position,
-      text,
       time: 1_700_000_000_000 + position * 1000,
       ...(thread && { thread }),
       ...(to !== undefined && { to }),
@@ -91,25 +88,32 @@ export function put(
 
 /** The bot's guess at the next prompt in each of the threads of `rig.ts`: the owner's own, bob's bot's, and the removed bot's. */
 export function hinted(reading: ReadingState, guess: unknown = "run the tests"): ReadingState {
-  const threads: [string, number, [number, number]][] = [
-    [hexOf(ALICE, 32) + hexOf(1, 16), MINI, [ALICE, 1]],
-    [hexOf(BOB, 32) + hexOf(3, 16), BOBS_BOT, [BOB, 3]],
-    [hexOf(ALICE, 32) + hexOf(2, 16), GONE, [ALICE, 2]],
+  const threads: [number, [number, number]][] = [
+    [MINI, [ALICE, 1]],
+    [BOBS_BOT, [BOB, 3]],
+    [GONE, [ALICE, 2]],
   ];
   return threads.reduce(
-    (state, [key, bot, thread]) =>
-      put(state, { kind: 1, sender: bot, thread, text: { thread: key, say: "next", next: guess } }),
+    (state, [bot, thread]) =>
+      put(state, {
+        row: "next",
+        sender: bot,
+        thread,
+        text: { next: guess },
+        field: { slot: "next", senderKind: "bot" },
+      }),
     reading,
   );
 }
 
-/** The turn-end message of the bot's turn in the owner's thread, with the `settings` it reports. */
+/** What the bot of the owner's thread says its session runs with. */
 export const withSettings = (reading: ReadingState, settings: Record<string, unknown>) =>
   put(reading, {
-    kind: 1,
+    row: "settings",
     sender: MINI,
     thread: [ALICE, 1],
-    text: { thread: hexOf(ALICE, 32) + hexOf(1, 16), say: "turn-end", markdown: "5s", settings },
+    text: { settings },
+    field: { slot: "settings", senderKind: "bot" },
   });
 
 /** The state of the channel a bot says (kind 8): its folder, and whether it removed it. */
@@ -120,7 +124,7 @@ export const withBound = (
   unbound = false,
 ) =>
   put(reading, {
-    kind: 8,
+    row: "channel",
     sender: bot,
     text: {
       folder: "/srv/code/demo",

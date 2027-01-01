@@ -161,9 +161,6 @@ function useListings({ channels, model, reading, picks }: RepositoriesPageProps)
   // The page appears: each bot is asked again, over the lists it holds too. A request that still waits is not replaced.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the page appears
   useLayoutEffect(() => model.all.appear(places), []);
-  // A channel, its bot or its picked repository changes, or a bot's profile says what it serves.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `places` is what `key` holds
-  useLayoutEffect(() => model.all.follow(places), [model, key]);
   const panels = asked.map(({ channel }) => model.all.of(channel));
   // biome-ignore lint/correctness/useExhaustiveDependencies: the panels are those of `key`'s channels
   const subscribe = useMemo(() => joined(...panels), [model, key]);
@@ -174,6 +171,10 @@ function useListings({ channels, model, reading, picks }: RepositoriesPageProps)
       last.current = next;
     return last.current;
   });
+  const cuts = states.map((state) => state.cut === true).join();
+  // A channel, its bot or its picked repository changes, a bot's profile says what it serves, or a restart cut a request.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `places` is what `key` holds, and `cuts` what the lists say
+  useLayoutEffect(() => model.all.follow(places), [model, key, cuts]);
   // Until the effect above has followed a place, what is held of its channel may be of another one.
   const listings = asked.map((one, at) => ({
     ...one,

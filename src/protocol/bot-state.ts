@@ -1,15 +1,14 @@
 /**
- * What a bot says of its own state (paged-history design 4.8): its account's usage, kind 18, in
- * the person's space; and one channel's setup, defaults and threads at work, kind 8, in the channel.
- * The codecs of their contents (which usage a device shows: `usages.ts`). A field a codec does not
- * know is ignored, so that a later version's item still reads; a known field that does not read
- * refuses the whole item (crypto.md 9), the steps apart: one is a passing word on a row, so what
- * of it does not read is left out.
+ * What a bot says of its own state (paged-history design 4.8): its account's usage, the table's `usage` row, in
+ * the person's space; and one channel's setup, defaults and threads at work, the `channel` row, in the channel.
+ * The types of the two contents come from the field table (`table.ts`, rows `usage` and `channel`), which reads and
+ * writes them by the types and the rules of their parts, written here (which usage a device shows: `usages.ts`). A step is
+ * a passing word on a row, so what of it does not read is left out.
  */
 
-import { isCount, isRecord, jsonObject } from "./bytes.ts";
+import { isCount, isRecord } from "./bytes.ts";
 import { folderText, text } from "./name-rule.ts";
-import { fail, ok, type Result } from "./result.ts";
+import type { Content } from "./table.ts";
 
 /** One limit of the account: how much of it is used, and when it resets (milliseconds since the epoch), `null` when the agent does not say. */
 export interface UsageWindow {
@@ -17,18 +16,41 @@ export interface UsageWindow {
   resetsAt: number | null;
 }
 
-/** The account's usage (kind 18): the limits and the cost, `at` being when the limits were read, or when the cost was noted for an account with none. */
-export interface Usage {
-  at: number;
-  session: UsageWindow | null;
-  week: UsageWindow | null;
-  /** The estimated cost of a session of an account with no plan, in dollars. */
-  cost?: number | undefined;
-}
+/**
+ * The account's usage (the table's `usage` row): the limits and the cost, `at` being when the limits were read, or
+ * when the cost was noted for an account with none. `cost` is the estimated cost of a session of an account with no plan, in
+ * dollars.
+ */
+export type Usage = Content<"usage">;
 
 /** The words of the bind check (`ChannelBind.state`): whether a session can start in the folder. */
 export const BIND_STATES = ["usable", "untrusted", "missing", "unreadable"] as const;
 export type BindState = (typeof BIND_STATES)[number];
+
+/** The folder a bot's answer to `/bind` says the channel is bound to, and whether the bot can use it (channel folder design, 1). */
+export interface Bind {
+  readonly folder: string;
+  readonly state: BindState;
+  /** Whether the bind took effect (true), or the reply only carries the stored folder (false). */
+  readonly applied?: boolean;
+}
+
+/** The `bind` of an answer of the bot's; `undefined` unless it is an object with a folder and one of the four states. */
+export function readBind(value: unknown): Bind | undefined {
+  if (!isRecord(value) || typeof value.folder !== "string") return undefined;
+  const state = BIND_STATES.find((known) => known === value.state);
+  if (!state) return undefined;
+  // Only a JSON boolean is `applied`: any other value is skipped alone.
+  return {
+    folder: value.folder,
+    state,
+    ...(typeof value.applied === "boolean" && { applied: value.applied }),
+  };
+}
+
+/** Whether `plan` stands beside `mode`: it is absent, or said true beside the mode bypass. */
+export const planBeside = (plan: unknown, mode: unknown): boolean =>
+  plan === undefined || (plan === true && mode === "bypass");
 
 /** What a channel's next thread starts with (the defaults word's answer). */
 export interface StateDefaults {
@@ -40,7 +62,7 @@ export interface StateDefaults {
 }
 
 /**
- * The defaults as the bot keeps them, plan and bypass two switches (`mode` plan with `bypass`), in the shape the kind 8 and the
+ * The defaults as the bot keeps them, plan and bypass two switches (`mode` plan with `bypass`), in the shape the channel's state and the
  * answer to a channel's word carry: plan with bypass is the mode bypass with `plan`, so that a reader that does not know `plan`
  * shows bypass.
  */
@@ -91,21 +113,18 @@ export interface ThreadStep extends WorkingRoot {
   at: number;
 }
 
-/** A conversation channel as its bot holds it: the folder, whether a session can start there, the defaults, and the roots of the threads working beyond a prompt's own turn. */
-export interface ChannelState {
-  folder: string;
-  state: BindState;
-  defaults: StateDefaults;
-  working: WorkingRoot[];
-  /** The files the threads write now, for calls no line says until they end. Written only when not empty; a reader that does not know the field says none. */
-  steps?: ThreadStep[];
-  /** The bot removed the channel's folder (`/unbind`): `folder` is the last one. Written only when true; a reader that does not know the field shows the channel as bound. */
-  unbound?: boolean;
-  /** The channel's folder, or a repository in a direct subfolder of a folder in none, has a GitHub remote, for the app's GitHub view. Written only when true; a reader that does not know the field shows none. */
-  github?: boolean;
-  /** The channel's folder, or a repository in a direct subfolder of a folder in none, is in a trusted repository whose `origin` no code host knows, or that has none: the app shows its commits, and `github` stays false so an older app shows no GitHub icon. Written only when true. */
-  repository?: boolean;
-}
+/**
+ * A conversation channel as its bot holds it (the table's `channel` row): the folder, whether a session can start there, the
+ * defaults, and the roots of the threads working beyond a prompt's own turn. Each field below is written only when it says
+ * something, and a reader that does not know it shows nothing of it:
+ * - `steps`: the files the threads write now, for calls no line says until they end;
+ * - `unbound`: the bot removed the channel's folder (`/unbind`), `folder` being the last one; without it the channel shows as bound;
+ * - `github`: the folder, or a repository in a direct subfolder of a folder in none, has a GitHub remote, for the app's GitHub view;
+ * - `repository`: the folder, or a repository in a direct subfolder of a folder in none, is in a trusted repository whose
+ *   `origin` no code host knows, or that has none: the app shows its commits, and `github` stays false so an older app shows no
+ *   GitHub icon.
+ */
+export type ChannelState = Content<"channel">;
 
 /** The most roots a state names; a bot with more at work names the first of the sorted list. */
 export const MAX_WORKING = 64;
@@ -115,8 +134,49 @@ const NAME = /^[0-9a-f]{32}$/;
 const MAX_PERCENT = 1_000;
 export const MAX_COST = 1_000_000_000;
 
-/** A limit as `readUsage` takes it: `undefined` when it does not read, `null` for none. */
-function readWindow(v: unknown): UsageWindow | null | undefined {
+/** What a thread runs with, as a turn-end carries it: `mode` is the one in force, `bypass` the thread's switch (in plan, what follows the approval), `runs` the name of the mode in force. */
+export interface FieldSettings {
+  model: string;
+  effort: string;
+  mode: "normal" | "plan" | "bypass";
+  bypass: boolean;
+  /** Plan stays in a new process of the agent; written only when true. */
+  planStays?: true | undefined;
+  /** The name of the mode in force, 1 to 64 characters (code points); absent from a bot that does not say it. */
+  runs?: string | undefined;
+}
+
+const MAX_RUNS = 64;
+const filled = (v: unknown): v is string => typeof v === "string" && v !== "";
+/** A name of the mode in force (`FieldSettings.runs`): 1 to 64 code points. */
+const isRuns = (v: unknown): v is string =>
+  // A code point is one or two UTF-16 units: a longer string is refused before it is split.
+  filled(v) && v.length <= 2 * MAX_RUNS && [...v].length <= MAX_RUNS;
+
+/** The settings `v` holds, as a settings slot or a line of the bot's carries them, or `undefined`: an unknown key is skipped. */
+export function settingsOf(v: unknown): FieldSettings | undefined {
+  if (!isRecord(v)) return undefined;
+  const { model, effort, mode, bypass, planStays, runs } = v;
+  if (
+    !filled(model) ||
+    !filled(effort) ||
+    !(MODES as readonly unknown[]).includes(mode) ||
+    typeof bypass !== "boolean"
+  )
+    return undefined;
+  if (runs !== undefined && !isRuns(runs)) return undefined;
+  return {
+    model,
+    effort,
+    mode: mode as FieldSettings["mode"],
+    bypass,
+    ...(planStays === true && { planStays }), // as the bot reads it: anything but true is no word
+    ...(runs !== undefined && { runs }),
+  };
+}
+
+/** A limit of a usage: `undefined` when it does not read, `null` for none. */
+export function readWindow(v: unknown): UsageWindow | null | undefined {
   if (v === null || v === undefined) return null;
   if (!isRecord(v)) return undefined;
   const { percent, resetsAt } = v;
@@ -125,37 +185,8 @@ function readWindow(v: unknown): UsageWindow | null | undefined {
   return { percent, resetsAt: resetsAt ?? null };
 }
 
-/** The usage of a message's content (4.8 item 1), or `bad-input`. */
-export function readUsage(content: string): Result<Usage> {
-  const json = jsonObject(content);
-  if (!json || !isCount(json.at)) return fail("bad-input");
-  const session = readWindow(json.session);
-  const week = readWindow(json.week);
-  if (session === undefined || week === undefined) return fail("bad-input");
-  const usage: Usage = { at: json.at, session, week };
-  if ("cost" in json) {
-    const { cost } = json;
-    if (typeof cost !== "number" || !(cost >= 0 && cost <= MAX_COST)) return fail("bad-input");
-    usage.cost = cost;
-  }
-  return ok(usage);
-}
-
-/** The content of a usage; one `readUsage` would refuse throws. */
-export function encodeUsage(u: Usage): string {
-  const window = (w: UsageWindow | null) => w && { percent: w.percent, resetsAt: w.resetsAt };
-  const content = JSON.stringify({
-    at: u.at,
-    session: window(u.session),
-    week: window(u.week),
-    ...(u.cost !== undefined && { cost: u.cost }),
-  });
-  if (!readUsage(content).ok) throw new RangeError("a usage readUsage refuses");
-  return content;
-}
-
 /**
- * The defaults of a kind 8 or the start of a prompt (one shape): `plan` is true beside bypass or absent; an optional text: absent is
+ * The defaults of a channel's state or the start of a prompt (one shape): `plan` stands as `planBeside` says; an optional text: absent is
  * off, a key of another type or length refuses the whole value (crypto.md 9); `undefined` when it does not read.
  */
 export const defaultsOf = (v: unknown): StateDefaults | undefined =>
@@ -163,7 +194,7 @@ export const defaultsOf = (v: unknown): StateDefaults | undefined =>
   text(v.model, 1, 128) &&
   text(v.effort, 1, 32) &&
   (MODES as readonly unknown[]).includes(v.mode) &&
-  (v.plan === undefined || (v.plan === true && v.mode === "bypass"))
+  planBeside(v.plan, v.mode)
     ? {
         model: v.model,
         effort: v.effort,
@@ -207,55 +238,12 @@ export function readableWorking(working: readonly WorkingRoot[]): WorkingRoot[] 
 }
 
 /** The steps of a state that read, by the same rule, for the reader and the writer alike; none for what is no list. */
-const readableSteps = (steps: unknown): ThreadStep[] =>
+export const readableSteps = (steps: unknown): ThreadStep[] =>
   Array.isArray(steps) ? byRoot(steps, readStep) : [];
 
-/** A channel's state from a message's content (4.8 item 2), or `bad-input`. */
-export function readState(content: string): Result<ChannelState> {
-  const json = jsonObject(content);
-  if (!json || !folderText(json.folder)) return fail("bad-input");
-  const defaults = defaultsOf(json.defaults);
-  const word = BIND_STATES.find((s) => s === json.state);
-  const list = json.working;
-  if (!defaults || !word || !Array.isArray(list) || list.length > MAX_WORKING)
-    return fail("bad-input");
-  // An optional JSON boolean: `1` and `0` are no boolean here, whatever a platform's reader makes of them (crypto.md 9).
-  for (const flag of [json.unbound, json.github, json.repository])
-    if (flag !== undefined && typeof flag !== "boolean") return fail("bad-input");
-  const roots = list.map(readRoot);
-  if (!roots.every((r) => r !== undefined)) return fail("bad-input");
-  const steps = readableSteps(json.steps);
-  return ok({
-    folder: json.folder,
-    state: word,
-    defaults,
-    working: readableWorking(roots),
-    ...(steps.length > 0 && { steps }),
-    ...(json.unbound === true && { unbound: true }),
-    ...(json.github === true && { github: true }),
-    ...(json.repository === true && { repository: true }),
-  });
-}
-
-/** The content of a channel's state, its roots sorted so that the same set is one string; one `readState` would refuse throws. */
-export function encodeState(s: ChannelState): string {
-  const { folder, state, defaults: d } = s;
-  const steps = readableSteps(s.steps);
-  const content = JSON.stringify({
-    folder,
-    state,
-    defaults: {
-      model: d.model,
-      effort: d.effort,
-      mode: d.mode,
-      ...(d.plan === true && { plan: true }),
-    },
-    working: readableWorking(s.working).map((r) => ({ sender: r.sender, name: r.name })),
-    ...(steps.length > 0 && { steps }),
-    ...(s.unbound === true && { unbound: true }),
-    ...(s.github === true && { github: true }),
-    ...(s.repository === true && { repository: true }),
-  });
-  if (!readState(content).ok) throw new RangeError("a state readState refuses");
-  return content;
+/** The roots a state's `working` reads as, or `undefined`: no list, more than `MAX_WORKING`, or a root that does not read. */
+export function readWorking(working: unknown): WorkingRoot[] | undefined {
+  if (!Array.isArray(working) || working.length > MAX_WORKING) return undefined;
+  const roots = working.map(readRoot);
+  return roots.every((r) => r !== undefined) ? readableWorking(roots) : undefined;
 }

@@ -92,15 +92,15 @@ test("the list is newest first, with labels, adder, position and this Mac", () =
 test("a name the link shows replaces the label, and leaving shows the label again", () => {
   const names = new Map<string, string>();
   takeDeviceNames(names, [
-    { kind: 16, target: bytes(A), name: "Mac Studio" },
-    { kind: 16, target: bytes(B), name: "Mac mini" },
-    { kind: 14, target: bytes(S), name: "a channel's name" },
+    { row: "device", target: bytes(A), name: "Mac Studio" },
+    { row: "device", target: bytes(B), name: "Mac mini" },
+    { row: "channel-name", target: bytes(S), name: "a channel's name" },
   ]);
   const state = devicesState(NO_DEVICES, read({ names }));
   assert.equal(row(state, A).label, "Mac Studio");
   assert.equal(row(state, B).label, "Mac mini");
   assert.equal(row(state, S).label, undefined);
-  takeDeviceNames(names, [{ kind: 16, target: bytes(A), name: null }]);
+  takeDeviceNames(names, [{ row: "device", target: bytes(A), name: null }]);
   assert.equal(row(devicesState(state, read({ names })), A).label, "Studio Mac");
 });
 

@@ -1,6 +1,6 @@
 /**
  * A request of the bot's as the cards and the notifications read it (requests design 2.1): the core's `OwnerRequest` without its ids,
- * decoded once from the kind 9 body's JSON. A request this device cannot read, or of a type it does not know, decodes to `undefined` and
+ * decoded once from the request message's JSON. A request this device cannot read, or of a type it does not know, decodes to `undefined` and
  * gets no controls.
  */
 import { isRecord, parseObject } from "../values.ts";
@@ -162,7 +162,7 @@ export function indented(value: unknown, limit = MAX_INDENTED): string | undefin
   }
 }
 
-/** The request of a kind 9 body (`{request, title}`), or `undefined` when it does not read as one of the five types or nests past what the system's JSON reader takes. */
+/** The request of a request message's body (`{request, title}`), or `undefined` when it does not read as one of the five types or nests past what the system's JSON reader takes. */
 export function readOwnerRequest(json: string, limit = MAX_INDENTED): OwnerRequest | undefined {
   const body = parseObject(json);
   try {

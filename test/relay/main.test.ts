@@ -22,7 +22,7 @@ import { tempDirSync } from "../support/temp.ts";
 import { relayChild as child } from "./child.ts";
 import { init, initArgs, listeningOn, textOf } from "./process-support.ts";
 import { DARWIN, makeRelayDir, platform } from "./support.ts";
-import { keyed, person } from "./world.ts";
+import { genesisLog, keyed, person } from "./world.ts";
 
 const POSIX = {
   skip: process.platform === "win32" ? "a signal kills the child on Windows" : false,
@@ -301,7 +301,7 @@ async function serveVersion(version: () => string | null, madeLate = false) {
   let signal = () => {};
   const serving = serveWith(dir, {
     exec: () => {},
-    release: () => ({ version: version(), minApp: null }),
+    release: () => ({ version: version(), minApp: null, minBot: null }),
     signals: (handler) => {
       signal = handler;
       return () => {};
@@ -342,7 +342,7 @@ test(
 );
 
 test(
-  "the minimum app the start read is what the second about of a connection is told (#705)",
+  "the minimum app the start read is what the second about of a connection is told (#705), and a bot below the minimum bot is refused (messages design 11)",
   DARWIN,
   async (t) => {
     const dir = join(tempDirSync("pardner-test-relay-"), "relay");
@@ -350,7 +350,7 @@ test(
     let signal = () => {};
     const serving = serveWith(dir, {
       exec: () => {},
-      release: () => ({ version: "1.2.3", minApp: "1.0.0" }),
+      release: () => ({ version: "1.2.3", minApp: "1.0.0", minBot: "1.1.0" }),
       signals: (handler) => {
         signal = handler;
         return () => {};
@@ -379,6 +379,18 @@ test(
         { type: "min-app-is", version: "1.0.0" },
       ],
     );
+    const bot = keyed("bot", "main-min-bot");
+    assert.deepEqual(await link.submit(1, alice.add(genesisLog(alice), bot)), {
+      type: "result",
+      request: 1,
+      code: 0,
+    });
+    const older = await dial(platform, port, made.key);
+    older.send({ type: "my-version", version: "1.0.0" });
+    assert.deepEqual(await older.proveActive(alice.id, bot.id, bot.sign), {
+      type: "refused",
+      reason: 7,
+    });
     link.close();
   },
 );

@@ -1,7 +1,7 @@
 /**
  * The main window's side of New issue: it opens the window for a place
- * with the Panels channel it resolved, and reads the GitHub lists again once an issue request of this Mac is answered, or its bot restarted
- * before answering, since the issue may then exist. The window that asked works on its own: the main page reads its answer from its own
+ * with the Panels channel it resolved, and reads the GitHub lists again once an issue request of this Mac is answered or is cut by its bot's
+ * restart, since the issue may then exist. The window that asked works on its own: the main page reads its answer from its own
  * reading, before that window has fetched the blob and deleted the request. One for a pairing, outside the React tree.
  */
 import type { HostApi } from "../../../host-interface.ts";
@@ -49,12 +49,15 @@ export function issueOpener({
     const mac = thisDevice(link.get().devices);
     if (mac === undefined) return;
     for (const channel of reading.snapshot().reading.channels.values()) {
-      for (const [key, { prompt, answer }] of channel.panels) {
-        if (seen.has(key) || prompt.panel !== "issue" || prompt.sender !== mac) continue;
-        if (answer.is !== "file" && answer.is !== "cut") continue;
+      for (const [key, { control, answer }] of channel.panels) {
+        const { body, sender } = control;
+        if (seen.has(key) || sender !== mac || body.is !== "control" || body.panel !== "issue")
+          continue;
+        // A refusal too, and a request a restart cut: the issue may exist.
+        if (answer.is !== "file" && answer.is !== "refused" && answer.is !== "cut") continue;
         seen.add(key);
         for (const place of opened)
-          if (place.bot === prompt.to && place.channel === prompt.panelChannel)
+          if (place.bot === control.to && place.channel === control.panelChannel)
             github.refreshed(place);
       }
     }

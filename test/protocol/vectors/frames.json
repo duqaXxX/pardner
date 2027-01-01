@@ -1756,22 +1756,6 @@
       "fails": "decode"
     },
     {
-      "name": "a result with the retired code 6",
-      "op": "frame",
-      "reader": "device",
-      "bytes": "00000006440000000906",
-      "proven": true,
-      "fails": "decode"
-    },
-    {
-      "name": "a result with the retired code 10",
-      "op": "frame",
-      "reader": "device",
-      "bytes": "0000000644000000090a",
-      "proven": true,
-      "fails": "decode"
-    },
-    {
       "name": "a frame of the unused type 0x0b",
       "op": "frame",
       "reader": "relay",
@@ -2861,13 +2845,6 @@
       "op": "frame",
       "reader": "device",
       "bytes": "00000093130000000900000020abababababababababababababababababababababababababababababababab0200000011636f6d2e6578616d706c652e70686f6e650505050505050505050505050505050505050505050505050505050505050505000001a3185c50000000002806060606060606060606060606060606060606060606060606060606060606060606060606060606",
-      "fails": "decode"
-    },
-    {
-      "name": "a result with the unused code 16",
-      "op": "frame",
-      "reader": "device",
-      "bytes": "00000006440000000910",
       "fails": "decode"
     },
     {

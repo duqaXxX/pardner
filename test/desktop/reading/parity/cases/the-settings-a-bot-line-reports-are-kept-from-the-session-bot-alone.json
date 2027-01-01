@@ -14,7 +14,9 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 2,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
@@ -33,7 +35,9 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 3,
+          "type": 3,
+          "topic": 7,
+          "closes": false,
           "blobs": [],
           "again": false,
           "re": {
@@ -55,7 +59,9 @@
           "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000012000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "thread": {
@@ -63,7 +69,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"notice\",\"markdown\":\"x\",\"settings\":{\"model\":\"not-mine\",\"effort\":\"high\",\"mode\":\"normal\",\"bypass\":false}}"
+          "text": "{\"say\":\"notice\",\"markdown\":\"x\"}"
         }
       ]
     },
@@ -73,19 +79,25 @@
           "do": "message",
           "position": 13,
           "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
-          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "sender": { "$hex": "0404040404040404040404040404040404040404040404040404040404040404" },
           "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000013000,
-          "kind": 1,
+          "type": 3,
+          "topic": 14,
+          "closes": false,
           "blobs": [],
           "again": false,
           "thread": {
             "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
+          "field": {
+            "slot": "settings",
+            "senderKind": "bot"
+          },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"notice\",\"markdown\":\"x\",\"settings\":{\"model\":\"opus\",\"effort\":\"high\",\"mode\":\"normal\",\"bypass\":false}}"
+          "text": "{\"settings\":{\"model\":\"not-mine\",\"effort\":\"high\",\"mode\":\"normal\",\"bypass\":false}}"
         }
       ]
     },
@@ -99,7 +111,9 @@
           "name": { "$hex": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000014000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "thread": {
@@ -107,7 +121,59 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"notice\",\"markdown\":\"no settings\"}"
+          "text": "{\"say\":\"notice\",\"markdown\":\"x\"}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 15,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000015000,
+          "type": 3,
+          "topic": 14,
+          "closes": false,
+          "blobs": [],
+          "again": false,
+          "thread": {
+            "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
+          },
+          "field": {
+            "slot": "settings",
+            "senderKind": "bot"
+          },
+          "files": [],
+          "text": "{\"settings\":{\"model\":\"opus\",\"effort\":\"high\",\"mode\":\"normal\",\"bypass\":false}}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 16,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "10101010101010101010101010101010" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000016000,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
+          "blobs": [],
+          "again": false,
+          "thread": {
+            "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
+            "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
+          },
+          "files": [],
+          "text": "{\"say\":\"notice\",\"markdown\":\"no settings\"}"
         }
       ]
     }

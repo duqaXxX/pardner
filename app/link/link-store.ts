@@ -73,7 +73,7 @@ const fresh = (): State => ({
 });
 
 const VERSION = 1;
-const OUTBOX_VERSION = 1;
+const OUTBOX_VERSION = 2;
 const FILES = [
   "link.json",
   "link-ids",
@@ -96,7 +96,7 @@ const unreadable = (): never => {
 };
 const hexed = (value: unknown, size: number): Bytes => bytesOfHex(value, size) ?? unreadable();
 
-// The outbox's fields that hold bytes, in base64 in the file; `faults` holds bytes as its elements.
+// The outbox's fields that hold bytes, in base64 in the file.
 // Decided by name, which holds because an item's `files` never reach the disk (the link writes the
 // outbox without them): a file's key and blob would be bytes under other names.
 const BYTE_FIELDS = new Set([
@@ -426,15 +426,14 @@ export class LinkStore {
     try {
       const o = jsonObject(this.#host.crypto, data) ?? unreadable();
       if (o.version !== OUTBOX_VERSION || !this.#belongsHere(o)) unreadable();
-      const { channels, faults, pending = null, space = null, names } = o;
-      if (!Array.isArray(channels) || !Array.isArray(faults)) return unreadable();
+      const { channels, pending = null, space = null, names } = o;
+      if (!Array.isArray(channels)) return unreadable();
       if (!(pending === null || isRecord(pending)) || !(space === null || isRecord(space))) {
         return unreadable();
       }
       const outbox = {
         pending: revived(pending),
         channels: revived(channels),
-        faults: faults.map(fromBase64),
         ...(space !== null && { space: revived(space) }),
       } as AppOutbox;
       // The names the person set that the app has not read back: one that does not read costs the
@@ -462,10 +461,8 @@ export class LinkStore {
   writeOutbox(what: AppOutbox): void {
     const path = this.#path("outbox.json");
     const refuse = () => new LinkStoreMismatch("an outbox this store does not know");
-    if (!isRecord(what) || !Array.isArray(what.channels) || !Array.isArray(what.faults)) {
-      throw refuse();
-    }
-    const { channels, faults, pending = null, space = null, names } = what;
+    if (!isRecord(what) || !Array.isArray(what.channels)) throw refuse();
+    const { channels, pending = null, space = null, names } = what;
     for (const entry of [pending, space]) {
       if (entry !== null && !entry.signed) throw refuse();
     }
@@ -478,7 +475,6 @@ export class LinkStore {
         ...this.#identityFields(),
         pending: written(pending),
         channels: written(channels),
-        faults: written(faults),
         ...(space !== null && { space: written(space) }),
         ...(names !== undefined && { names: written(names) }),
       }),

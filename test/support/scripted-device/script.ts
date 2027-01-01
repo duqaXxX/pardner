@@ -56,6 +56,7 @@ import {
 import { sealBlobUnderKey } from "../../../src/protocol/files.ts";
 import { readingSealInfo, sealSecret, secretsOf } from "../../../src/protocol/generations.ts";
 import { deviceId, recoveryKeyId, signedId } from "../../../src/protocol/ids.ts";
+import { head as rowHead } from "../../../src/protocol/items.ts";
 import { encodeMemberEntry, spaceNonce } from "../../../src/protocol/member-log.ts";
 import { sealMessage } from "../../../src/protocol/messages.ts";
 import type { Bytes, Platform } from "../../../src/protocol/platform.ts";
@@ -449,7 +450,7 @@ export async function run(
       run: named(step.run ?? "run1"),
       incarnation: named(step.incarnation ?? "I1"),
       time: 1_700_000_000_000,
-      kind: Number(step.kind ?? 1),
+      ...rowHead("text"),
       to: step.to === undefined ? undefined : key(step.to).id,
       re: reference(step.re),
       thread: reference(step.thread),

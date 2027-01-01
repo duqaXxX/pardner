@@ -10,7 +10,7 @@ import fs from "node:fs";
 import { dirname, join } from "node:path";
 import type { SessionStatus, ThreadRef } from "../chat/seam.ts";
 import { errorCode, isPositiveInteger, isRecord, stringOrNull } from "../values.ts";
-import type { Choice } from "./setup.ts";
+import type { Choice, StartChoice } from "./setup.ts";
 import { dumpRegister, parseRegister, type Register } from "./work/register.ts";
 
 // A thread with no session id that was opened longer ago than this never finished its first
@@ -101,13 +101,14 @@ export interface ThreadState {
   // restart and an idle close. Ids, never content; replaced at each answer, cleared when the
   // thread's session id changes; empty in a file without it.
   readonly terminalsAllowed: readonly string[];
-  // What this thread starts with when its owner chose it with the message that opened it (the
-  // message window): kept until the first session id is stored, so that a message sent after
-  // a hold's Cancel, a stop or a restart still starts the thread with it. Words and a flag, in
-  // the shape of a channel's `defaults` (plan with bypass is `mode: "plan"` with `bypass: true`),
-  // never content; null for any other thread, and in a file without it; removed when the
-  // thread's session id is stored.
-  readonly start: Choice | null;
+  // What this thread starts with, kept until its first session id is stored, so that a message
+  // sent after a hold's Cancel, a stop or a restart still starts the thread with it: chosen with
+  // the message that opened it (the message window), or written with a mode the owner chose
+  // since, over the channel's defaults where none was chosen. Words and a flag, in the shape of a
+  // channel's `defaults` (plan with bypass is `mode: "plan"` with `bypass: true`; `bypass: false`
+  // once the owner said off), never content; null with neither, and in a file without it; removed
+  // when the thread's session id is stored.
+  readonly start: StartChoice | null;
   // What a restart cut of the thread's work, from the stop that wrote it to the prompt that takes it
   // up, or to what drops it (#632). Ids, counts and words, never content; on disk `restart`, written
   // only when set; null in a file without it.
@@ -137,7 +138,7 @@ export interface RestartMark {
 export interface ChannelRecord {
   /** The channel's folder; null after `/unbind`, when no new session starts until `/bind`. */
   readonly directory: string | null;
-  /** The folder the channel has, or had when `/unbind` removed it: written to disk and told in the kind 8. */
+  /** The folder the channel has, or had when `/unbind` removed it: written to disk and told in the channel's state. */
   readonly last: string;
   /** What the channel's next thread starts with (`/model`, `/effort`, `/bypass-permissions`, `/plan` at its top); null when none was set. On disk plan and bypass both on are `mode: "plan"` with `bypass: true`, which an older bot reads as plan. */
   readonly defaults: Choice | null;
@@ -331,7 +332,7 @@ export function parseThread(raw: Raw): ThreadState {
     ended: statusOrNull(raw.ended),
     rootPrompt: stringOrNull(raw.root_prompt),
     terminalsAllowed: stringList(raw.terminals_allowed),
-    start: parseDefaults(raw.start),
+    start: parseStart(raw.start),
     restart: parseRestartMark(raw.restart),
     register: parseRegister(raw.register),
   };
@@ -354,13 +355,20 @@ function parseDefaults(value: unknown): Choice | null {
     : null;
 }
 
+/** A thread's `start`: a `Choice` whose `bypass` is also false once the owner said off. */
+function parseStart(value: unknown): StartChoice | null {
+  const choice = parseDefaults(value);
+  if (choice === null || !isRecord(value) || value.bypass !== false) return choice;
+  return { ...choice, bypass: false };
+}
+
 /** A `Choice` as `parseDefaults` reads it: a channel's `defaults` and a thread's `start`. */
-function dumpChoice(choice: Choice): Record<string, unknown> {
+function dumpChoice(choice: StartChoice): Record<string, unknown> {
   return {
     model: choice.model,
     effort: choice.effort,
     mode: choice.mode,
-    ...(choice.bypass === true && { bypass: true }),
+    ...(choice.bypass !== undefined && { bypass: choice.bypass }),
   };
 }
 
@@ -679,8 +687,8 @@ export class StateStore {
     }
   }
 
-  /** Record what a thread starts with, chosen with its first message (`start`); a no-op for a thread that does not exist. */
-  setStart(channelId: string, threadId: string, start: Choice): void {
+  /** Record what a thread starts with (`start`); a no-op for a thread that does not exist. */
+  setStart(channelId: string, threadId: string, start: StartChoice): void {
     const current = this.thread(channelId, threadId);
     if (current !== null) this.setThread(channelId, threadId, { ...current, start });
   }

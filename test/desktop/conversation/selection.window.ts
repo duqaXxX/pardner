@@ -110,7 +110,7 @@ test("Select All takes the one text that was pressed", async () => {
 test("Select All with no selection takes nothing of the column, before a press and after one on no text", async () => {
   const talk = emptied();
   const one = talk.said("alpha one two.");
-  await column(page, talk, { faulted: true });
+  await column(page, talk, { unreadable: true });
   await page.selectAll();
   await frames(page);
   assert.equal(await selected(page), "");
@@ -197,7 +197,7 @@ async function streaming() {
   const talk = emptied();
   const word = talk.word("!tail");
   const part = (markdown: string) =>
-    talk.put(4, BOT, { markdown }, { re: [BOT, 200], thread: word });
+    talk.put("piece", BOT, { at: 0, markdown }, { re: [BOT, 200], thread: word });
   part("First paragraph stays.\n\nThe last paragraph grows");
   await column(page, talk);
   const unit = `${block(word)} [data-answer] .pd-msg-body`;
@@ -433,20 +433,20 @@ test("a preview's body is a text of its own: it can be selected and copied, and 
   const word = talk.word("!diff");
   const after = talk.said("after the word", 7);
   talk.put(
-    1,
+    "line",
     BOT,
     {
-      say: "task",
-      task: task("Update(a.txt)", {
+      at: 0,
+      ...task("Update(a.txt)", {
         preview: {
           title: "Update(a.txt)",
           summary: "Added 1 line",
-          body: "  5 kept line\n+ 6 new line",
+          body: " 5 kept line\n+ 6 new line",
           language: "diff",
         },
       }),
     },
-    { re: word, thread: word },
+    { re: talk.turnOf(word), thread: word },
   );
   await column(page, talk);
   const diff = `${block(word)} .pd-diff`;

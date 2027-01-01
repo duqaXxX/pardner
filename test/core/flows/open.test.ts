@@ -55,6 +55,15 @@ test("/open outside a session's thread is answered as the top level is, whatever
   assert.deepEqual(shared(world), [[ref, "the notes"]]);
 });
 
+test("a file asked with `/open` is shared for the word's own message", async (t) => {
+  const world = await MessagesWorld.make(t, { files: true });
+  const ref = await world.opened();
+  writeFileSync(join(world.folder, "notes.md"), "the notes");
+  const sent = await world.says("/open notes.md", ref.thread);
+  await world.settle();
+  assert.equal(world.chat.shared().at(-1)?.prompt, sent.id);
+});
+
 test("two replies sent while a repository lookup is slow reach the agent in the order they were sent", async (t) => {
   // Nothing waits on a repository when a prompt arrives: a slow lookup (a cold cache, a slow git)
   // must not hold a prompt, or let a later one overtake it.

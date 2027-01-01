@@ -83,6 +83,8 @@ export interface LinkEnvironment {
   readonly device: Device;
   /** This Mac's name, which the device that lets it in is shown. */
   readonly ownName?: string | undefined;
+  /** This app's version, which the relay is told (messages design 11). */
+  readonly version?: string | undefined;
   /** `<app group>/<app>/push`, which the iPhone alone has: its notification extension reads what the link writes there. */
   readonly pushFolder?: string | undefined;
   /** What writes `entry.json` there, the iPhone's alone as the folder is. */
@@ -278,6 +280,9 @@ export function createPairing(env: LinkEnvironment): Pairing {
     present = next;
     tell("link:present", present);
   }
+  /** Why a newer Pardner is asked for, until a connection is served. */
+  type RelayUpdate = NonNullable<NonNullable<Events["link:relay"]["relay"]>["update"]>;
+  let relayUpdate: RelayUpdate | null = null;
   const tellRelay = () =>
     tell("link:relay", {
       reachable,
@@ -288,6 +293,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
           ...(relayVersion !== null && { version: relayVersion }),
           ...(relayMinApp !== null && { minApp: relayMinApp }),
           ...(relaySilent && { silent: true as const }),
+          ...(relayUpdate !== null && { update: relayUpdate }),
         },
       }),
     });
@@ -296,6 +302,10 @@ export function createPairing(env: LinkEnvironment): Pairing {
     const version = silent ? null : next;
     if (version !== relayVersion) relayMinApp = null; // another version drops the minimum
     [relayVersion, relaySilent] = [version, silent];
+    tellRelay();
+  }
+  function setUpdate(next: RelayUpdate | null): void {
+    relayUpdate = next;
     tellRelay();
   }
   function setReachable(next: boolean): void {
@@ -355,6 +365,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     options: Pick<RelayOptions, "enrol" | "recover"> = {},
   ): void {
     if (shutDown) return;
+    setUpdate(null); // what an earlier connection was refused for is not this one's
     const { signing, receiving } = deviceKeys();
     const store = opened().openLink({ signing, receiving, relay: next.relay.key });
     const mine = { inOrder: serial() } as Run;
@@ -370,6 +381,8 @@ export function createPairing(env: LinkEnvironment): Pairing {
         on: (event) => on(mine, event),
         ...options,
         ...(env.ownName !== undefined && { ownName: env.ownName }),
+        // A build no release made names itself 0.0.0: it says none, which a relay serves, rather than be refused.
+        ...(env.version !== undefined && env.version !== "0.0.0" && { version: env.version }),
         // The name typed at setup or at a join (names design 4.2, 4.3).
         ...(next.name !== undefined && { typedName: next.name }),
       });
@@ -396,6 +409,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     const mine = run;
     run = undefined;
     setPresent(null);
+    relayUpdate = null;
     setRelayVersion(null);
     setLight("ended");
     for (const hook of hooks) hook.stopped?.();
@@ -482,9 +496,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
   async function deliver(view: View): Promise<void> {
     setReachable(true);
     // An entry's log that is refused, put back or at fault: not in it, as far as this device can tell (entry design 7).
-    if (state?.entry && ["refused", "put-back", "fault"].includes(view.do)) return entering.notIn();
+    // A relay that asks a newer Pardner (reason 7) says nothing of the log: the entry goes on (messages design 11).
+    const notRead =
+      view.do === "put-back" || view.do === "fault" || (view.do === "refused" && view.reason !== 7);
+    if (state?.entry && notRead) return entering.notIn();
     switch (view.do) {
       case "rest":
+        setUpdate(null);
         setLight("connected");
         becomePaired();
         break;
@@ -501,8 +519,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
         break;
       case "refused":
         setLight("unreached");
-        if (view.reason === 2 && state?.stage === "enrolling") askForSecret();
+        if (view.reason === 7) setUpdate("required");
+        else if (view.reason === 2 && state?.stage === "enrolling") askForSecret();
         else if (view.reason === 1 && removable(state)) await markRemoved();
+        break;
+      case "update-needed": // the link stops at a newer entry and waits, as after a refusal: never green
+        setLight("unreached");
+        setUpdate("to-go-on");
         break;
       case "put-back":
         await end({ is: "put-back", advice: PUT_BACK });

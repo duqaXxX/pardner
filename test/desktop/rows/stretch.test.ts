@@ -112,7 +112,12 @@ test("a running step, one that waits, an interrupted one and a request end the s
     hookFailures: [{ title: "t", line: "l", text: "x", count: 1 }],
   });
   s.call("Bash: d");
-  s.put(9, BOT, { title: "Allow?", request: { type: "permission" } }, { inThread: true });
+  s.put(
+    "request",
+    BOT,
+    { at: 0, title: "Allow?", request: { type: "permission" } },
+    { re: s.turn, inThread: true },
+  );
   s.call("Bash: e");
   const one = "fold(1) Ran 1 shell command";
   assert.deepEqual(folded(s), [
@@ -173,11 +178,10 @@ test("waiting on background work and finishing are two steps of their own words"
 
 test("a text, a step, a text and the closing answer of the texts alone keep their order", () => {
   const s = new Session();
-  const name = 200;
-  s.put(4, BOT, { markdown: "Looking." }, { re: [BOT, name], inThread: true });
+  s.put("piece", BOT, { at: 0, markdown: "Looking." }, { re: s.turn, inThread: true });
   s.step('Agent "x" finished', "agent", FINISHED);
-  s.put(4, BOT, { markdown: "\n\nDone." }, { re: [BOT, name], inThread: true });
-  s.put(5, BOT, { markdown: "Looking.\n\nDone." }, { re: s.prompt, inThread: true, name });
+  s.put("piece", BOT, { at: 1, markdown: "\n\nDone." }, { re: s.turn, inThread: true });
+  s.put("closing", BOT, { texts: ["Looking.", "\n\nDone."] }, { re: s.turn, inThread: true });
   assert.deepEqual(folded(s), ["segment", "fold(1) Finished 1 agent", "segment"]);
   assert.deepEqual(
     s.rows.flatMap(({ content }) => (content.is === "segment" ? [content.answer.markdown] : [])),
@@ -354,13 +358,10 @@ test("a typed word's answer draws its open folds' lines too", () => {
   const s = new Session();
   const word = s.word();
   s.put(
-    1,
+    "line",
     BOT,
-    { say: "task", task: { title: "Bash: ls", status: "complete", fold: RAN } },
-    {
-      re: word,
-      thread: word,
-    },
+    { at: 0, title: "Bash: ls", status: "complete", fold: RAN },
+    { re: s.wordTurn, thread: word },
   );
   const thread = s.channel.threads.get(keyOf(word));
   assert.ok(thread);

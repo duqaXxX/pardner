@@ -17,8 +17,8 @@ sessions. A vulnerability goes to the **Security** tab, never to an issue (see
    fails on a name a doc cites that the source no longer defines (`sinks.ReplySink`,
    `ThreadSession.mode`), and on a variable or a word that
    [docs/setup.md](docs/setup.md) does not name.
-4. A new `/word` of the daemon is a member of the `Word` union of `src/core/commands.ts` with its
-   entry in `WORD`, and needs a line in the `/guide` text (the `GUIDE_` parts of `src/core/texts.ts`, which
+4. A new `/word` of the daemon is a member of the `Word` union of `src/typed-command.ts`, the parser the
+   daemon and the app's composer share, with its entry in `WORD`, and needs a line in the `/guide` text (the `GUIDE_` parts of `src/core/texts.ts`, which
    `src/core/guide.ts` assembles) and in `texts.HELP_WORDS`: `test/core/commands.test.ts` fails until both explain it. Change the guide
    whenever a behaviour it describes changes. The word also needs a row in the Commands table of
    [README.md](README.md), which `test/docs.test.ts` checks against `WORD`.

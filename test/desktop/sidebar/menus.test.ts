@@ -33,7 +33,7 @@ const entry = (id: string, label: string, enabled?: boolean): MenuItem => ({
 
 /** W (a1) holds channels 1, 2, 3; C (a2) is inside it and empty; channel 4 is under "Channels". */
 const tree = treeOf(held(1, 2, 3, 4), layout([0xa1, "W", [1, 2, 3]], [0xa2, "C", [], 0xa1]));
-const on = { tree, ready: true, current: true, faulted: [] as string[] };
+const on = { tree, ready: true, current: true };
 
 test("a channel's menu in a section: its entries in order, and its home off", () => {
   assert.deepEqual(pops(channelMenu({ ...on, channel: channel(2) })), [
@@ -85,25 +85,22 @@ test("a window with no section still offers Channels and New Section", () => {
   });
 });
 
-test("the channel's entries are off until ready, and Rename also for a faulted channel", () => {
+test("the channel's entries are off until ready, and the moves until the sections are read", () => {
   const states = (change: Partial<typeof on>) =>
     channelMenu({ ...on, ...change, channel: channel(2) }).map((item) => item.enabled !== false);
   // Rename, Settings, Delete, Move to Section, Move Up, Move Down
   assert.deepEqual(states({ ready: false }), [false, true, false, true, true, true]);
-  assert.deepEqual(states({ faulted: [channel(2)] }), [false, true, true, true, true, true]);
-  assert.deepEqual(states({ faulted: [channel(1)] }), [true, true, true, true, true, true]);
   assert.deepEqual(states({ current: false }), [true, true, true, false, false, false]);
 });
 
-test("the header's menu: Channel Settings always, Delete until ready, Rename also for a faulted channel", () => {
+test("the header's menu: Channel Settings always, Rename and Delete until ready", () => {
   const menu = (rename: boolean, remove: boolean) => [
     entry("rename", "Rename…", rename),
     { is: "item", id: "settings", label: "Channel Settings…" },
     entry("delete", "Delete Channel…", remove),
   ];
-  assert.deepEqual(pops(headerMenu({ ready: true, faulted: false })), menu(true, true));
-  assert.deepEqual(pops(headerMenu({ ready: true, faulted: true })), menu(false, true));
-  assert.deepEqual(pops(headerMenu({ ready: false, faulted: false })), menu(false, false));
+  assert.deepEqual(pops(headerMenu({ ready: true })), menu(true, true));
+  assert.deepEqual(pops(headerMenu({ ready: false })), menu(false, false));
 });
 
 test("64 sections fit the submenu the router takes, indented one em space a level", () => {

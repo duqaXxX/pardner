@@ -23,6 +23,7 @@ import { ownerRequest } from "../../../app/pages/shared/reading/derived.ts";
 import { emptyReading } from "../../../app/pages/shared/reading/reading.ts";
 import * as texts from "../../../src/core/texts.ts";
 import { LIMIT } from "../../../src/notification/marks.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import {
   BOT_ID,
@@ -127,7 +128,7 @@ for (const { name, request, answer } of FIXTURES) {
     assert.ok(written.is === "draft");
     const { draft } = written;
     const hex = (bytes: Uint8Array | undefined) => Buffer.from(bytes ?? []).toString("hex");
-    assert.equal(draft.kind, 10);
+    assert.equal(rowOf(draft), "decision");
     assert.equal(hex(draft.to), BOT_ID);
     assert.deepEqual([hex(draft.re?.device), hex(draft.re?.name)], [REQUEST.device, REQUEST.name]);
     assert.deepEqual(
@@ -157,7 +158,7 @@ test("testAQuestionIsAnsweredOnceEveryQuestionHasAnAnswer", () => {
   other(card, 1, " \n\t ");
   assert.deepEqual(
     controls()?.primary.answer,
-    { type: "question", answers: { "Which?": "a", "Why?": "x" }, notes: {} },
+    { type: "question", answers: { "Which?": "a", "Why?": "x" } },
     "blank text is no answer, and does not replace the choice",
   );
   pick(card, 0, "b");
@@ -165,7 +166,6 @@ test("testAQuestionIsAnsweredOnceEveryQuestionHasAnAnswer", () => {
   assert.deepEqual(controls()?.primary.answer, {
     type: "question",
     answers: { "Which?": "own", "Why?": "x" },
-    notes: {},
   });
   pick(card, 0, "a");
   assert.equal(questionChoice(card.entry, 0).other, "", "a choice made after Other replaces it");
@@ -185,17 +185,11 @@ test("a multiple choice toggles, keeps the question's order, and with nothing pi
   assert.ok(given?.type === "question");
   assert.deepEqual(Object.entries(given.answers ?? {}), [["__proto__", ["x", "y"]]]);
   assert.ok(card.press());
-  const written = writeDraft(platform, card.sent[0] as never);
-  assert.ok(written.is === "draft");
-  assert.equal(
-    written.draft.content,
-    '{"answer":{"answers":{"__proto__":["x","y"]},"notes":{},"type":"question"}}',
-    "a question's text never reaches the object's prototype",
-  );
-  card.entry = NEW_ENTRY;
-  pick(card, 0, "x");
-  pick(card, 0, "x");
-  assert.equal(answer(), undefined);
+  // The protocol's reader refuses such a key, so no decision is written with it.
+  assert.deepEqual(writeDraft(platform, card.sent[0] as never), {
+    is: "refused",
+    why: "bad-input",
+  });
 });
 
 test("testTheControlsOfEachTypeAndTheirNames", () => {
@@ -602,37 +596,13 @@ test("a request the reading no longer holds is open with no controls", () => {
   assert.deepEqual(state, { is: "open", notes: [], line: "Waiting for you" });
 });
 
-test("a setup request of a bot older than v0.18.0 keeps its title, has no control and waits", () => {
-  // As v0.17.0 wrote it.
-  const card = session(
-    {
-      type: "setup",
-      models: [
-        {
-          value: "sonnet",
-          isDefault: true,
-          resolvedModel: null,
-          displayName: "Sonnet",
-          description: null,
-          supportsEffort: true,
-          supportedEffortLevels: ["low", "high"],
-        },
-      ],
-      efforts: [],
-      bypassOffered: true,
-      selection: { model: "default", effort: "default", bypass: false },
-    },
-    "Set up this session",
-  );
-  assert.equal(cardHeading(card.request, false), "Set up this session");
-  assert.deepEqual(card.body, { is: "none" });
-  assert.deepEqual(card.state, { is: "open", notes: [], line: "Waiting for you" });
-});
-
-test("testAnUnreadableRequestHasNoControls", () => {
+test("messages rule 2: a request of a type this version does not know has no controls and asks for a newer one", () => {
   const card = session({ type: "something new" });
-  assert.equal(card.state.is === "open" && card.state.controls, undefined);
-  assert.equal(card.state.is === "open" && card.state.line, "Waiting for you");
+  assert.deepEqual(card.state, {
+    is: "open",
+    line: "Waiting for you",
+    notes: ["This message needs a newer Pardner."],
+  });
 });
 
 test("Other is trimmed of what Swift trims: U+0085 and U+200B go, U+FEFF stays", () => {

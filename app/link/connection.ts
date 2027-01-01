@@ -20,6 +20,7 @@ import {
   appLink,
   type CreateError,
   type DeviceActError,
+  type NameShown,
   type PageAnswer,
   type ProfileAnswer,
   type PushRegistration,
@@ -137,6 +138,8 @@ export interface RelayOptions {
   enrol?: AppLinkOptions["enrol"];
   recover?: RecoverOptions;
   ownName?: string;
+  /** This app's version, which the relay is told before each proof; none is said when absent. */
+  version?: string;
   typedName?: string;
   /** The phone's note key, as the link asks for it (`AppLinkOptions.noteKey`). */
   noteKey?: AppLinkOptions["noteKey"];
@@ -239,6 +242,7 @@ export class RelayConnection {
         ...(outbox && { outbox }),
         ...(o.enrol && { enrol: o.enrol }),
         ...(o.ownName !== undefined && { ownName: o.ownName }),
+        ...(o.version !== undefined && { version: o.version }),
         ...(o.typedName !== undefined && { typedName: o.typedName }),
         ...(o.noteKey && { noteKey: o.noteKey }),
         ...(o.constants && { constants: o.constants }),
@@ -359,9 +363,13 @@ export class RelayConnection {
     return this.#queued((now) => this.#link.send(channel, draft, now));
   }
 
-  /** Sets a name the person typed: kind 14 names the channel `target`, 16 this device; the person's is `setProfile`'s. */
-  setName(kind: number, target: Bytes | undefined, text: string): Promise<Queued<SendError>> {
-    return this.#queued((now) => this.#link.setName(kind, target, text, now));
+  /** Sets a name the person typed: `channel-name` names the channel `target`, `device` this device; the person's is `setProfile`'s. */
+  setName(
+    row: NameShown["row"],
+    target: Bytes | undefined,
+    text: string,
+  ): Promise<Queued<SendError>> {
+    return this.#queued((now) => this.#link.setName(row, target, text, now));
   }
 
   /** What the link reads of the iPhone's notifications (`AppLink.pushState`): none until it is at rest. */
@@ -369,7 +377,7 @@ export class RelayConnection {
     return this.#call<PushState | undefined>(undefined, (answer) => answer(this.#link.pushState()));
   }
 
-  /** Sets this device's push registration, or takes it back with `undefined` (kind 16, with the name it has). */
+  /** Sets this device's push registration, or takes it back with `undefined` (in the device's name message, with the name it has). */
   setPush(push: PushRegistration | undefined): Promise<Queued<SendError>> {
     return this.#queued((now) => this.#link.setPush(push, now));
   }

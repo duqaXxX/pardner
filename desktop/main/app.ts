@@ -495,6 +495,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
             data: folder,
             set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
             ownName,
+            version: app.getVersion(),
           },
           versions,
           told: (phase) => personsMenu.phase(name, phase),

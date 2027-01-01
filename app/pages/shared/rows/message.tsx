@@ -13,7 +13,8 @@ import { Markdown } from "../markdown/view.tsx";
 import { refKey } from "../reading/ids.ts";
 import type { Message } from "../reading/message.ts";
 import { time as clock, dateTime, shownText, unreadableWords, worked } from "../reading/naming.ts";
-import { type AnswerGroup, shownOf } from "../reading/thread.ts";
+import { type AnswerGroup, needsNewer, shownOf } from "../reading/thread.ts";
+import { TEXT_CUT } from "../sentences.ts";
 import { cardText, WhoCard, WhoMark } from "./who-card.tsx";
 import "./message.css";
 
@@ -99,6 +100,8 @@ export interface MessageRowProps extends Omit<BlockProps, "time" | "children"> {
   mention?: string | undefined;
   /** The line under the body: `Queued`, or that the bot is offline. */
   note?: ReactNode;
+  /** Why a deletion of it was refused, under the note. */
+  refused?: string | undefined;
   /** It stands on the selected band, where a code span is drawn on `surface`. */
   tinted?: boolean | undefined;
   /** The message's files, drawn where a message has files to show: under a person's words, or in place of a file's. */
@@ -151,7 +154,7 @@ export function MessageBody({
 
 /** One message in its block. */
 export function MessageRow(props: MessageRowProps) {
-  const { message, mention, note, tinted, files, instead, ...head } = props;
+  const { message, mention, note, refused, tinted, files, instead, ...head } = props;
   return (
     <Block {...head} time={message.time}>
       {instead ?? (
@@ -164,6 +167,7 @@ export function MessageRow(props: MessageRowProps) {
         />
       )}
       {note !== undefined && <Note>{note}</Note>}
+      {refused !== undefined && <Note>{refused}</Note>}
     </Block>
   );
 }
@@ -173,18 +177,31 @@ export function UnreadableRow({ count, ...row }: MessageRowProps & { count: numb
   if (count === 1) return <MessageRow {...row} />;
   return (
     <div className="pd-msg-run">
-      <Unreadable words={unreadableWords(count)} />
+      <Unreadable words={unreadableWords(count, needsNewer(row.message))} />
+      {row.refused !== undefined && <Note>{row.refused}</Note>}
     </div>
   );
 }
 
 /** A segment of a bot's answer, with no head of its own. */
-export function AnswerSegment({ answer }: { answer: AnswerGroup }) {
+export function AnswerSegment({
+  answer,
+  refused,
+}: {
+  answer: AnswerGroup;
+  /** Why a deletion of it was refused: on one segment of an answer alone. */
+  refused?: string | undefined;
+}) {
   return (
     <div className="pd-msg-body">
       {/* Every segment of one answer has the same `ref`: its place tells them apart. No length, so that a block opened
           while the answer streams stays open. */}
-      <Markdown text={shownOf(answer)} foldKey={`${refKey(answer.ref)}@${answer.position}`} />
+      <Markdown
+        text={shownOf(answer)}
+        foldKey={`${refKey(answer.ref)}@${answer.position}.${answer.at}`}
+      />
+      {answer.cut && <Note>{TEXT_CUT}</Note>}
+      {refused !== undefined && <Note>{refused}</Note>}
     </div>
   );
 }

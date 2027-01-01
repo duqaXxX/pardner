@@ -6,9 +6,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fromHex } from "../../../src/chat/relay/hex.ts";
-import { fieldDraft, fieldName, fieldSlot } from "../../../src/protocol/fields.ts";
+import { fieldDraft, fieldSlot } from "../../../src/protocol/fields.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { platform } from "../../relay/support.ts";
 import { botOn, hex, incarnation, rig } from "./relay-rig.ts";
 
 test(
@@ -22,29 +22,23 @@ test(
       await b.rested();
       const sent = await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "go" });
       const root = { device: r.alice.first.id, name: fromHex(sent.name) };
-      const draft = fieldDraft(platform, r.botId, root, { slot: "title", title: "Fix the login" });
+      const draft = fieldDraft(root, { slot: "title", title: "Fix the login" });
       assert.ok(draft.ok);
       assert.equal(await b.outbox.queue(r.channel, draft.value), true, "the outbox takes it");
-      const held = async () => (await r.held()).messages.filter((m) => m.kind === 11);
+      const held = async () =>
+        (await r.held()).messages.filter((m) => ["title", "note"].includes(rowOf(m) ?? ""));
       await b.until(async () => (await held()).length === 1);
       const [title] = await held();
       assert.ok(title);
-      assert.deepEqual([title.sender, title.thread, title.re], [r.botId, root, draft.value.re]);
-      assert.equal(fieldSlot(platform, title), "title");
+      assert.deepEqual([title.sender, title.thread, title.re], [r.botId, root, undefined]);
+      assert.equal(fieldSlot(title), "title");
       assert.deepEqual(r.body(title), {
         title: "Fix the login",
         thread: hex(root.device) + sent.name,
       });
       // The app's note, written as the app's outbox writes it: `send` fails on any result but 0.
-      await r.send(
-        {
-          kind: 11,
-          thread: root,
-          re: { device: r.alice.first.id, name: fieldName(platform, root, "note") },
-        },
-        { note: "why" },
-      );
-      const note = (await held()).find((m) => fieldSlot(platform, m) === "note");
+      await r.send({ ...head("note"), thread: root }, { note: "why" });
+      const note = (await held()).find((m) => fieldSlot(m) === "note");
       assert.ok(note, "the relay placed the app's note");
     } finally {
       await b.stop();

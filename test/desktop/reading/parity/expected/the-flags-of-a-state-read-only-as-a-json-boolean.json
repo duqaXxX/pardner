@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -49,8 +48,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -68,8 +66,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -82,10 +79,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -95,12 +89,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -116,9 +104,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -137,6 +122,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -166,8 +154,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -185,8 +172,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -199,10 +185,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -212,12 +195,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -237,9 +214,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -258,6 +232,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -287,8 +264,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -306,8 +282,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -320,10 +295,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -333,12 +305,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -362,9 +328,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -383,6 +346,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -412,8 +378,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -431,8 +396,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -445,10 +409,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -458,12 +419,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -491,9 +446,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -512,6 +464,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -541,8 +496,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -560,8 +514,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -574,10 +527,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -587,12 +537,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -624,9 +568,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -645,6 +586,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -674,8 +618,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -693,8 +636,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -707,10 +649,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -720,12 +659,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -761,9 +694,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -782,6 +712,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -811,8 +744,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -830,8 +762,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -844,10 +775,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -857,12 +785,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -902,9 +824,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -923,6 +842,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -952,8 +874,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -971,8 +892,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -985,10 +905,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -998,12 +915,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1047,9 +958,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1068,6 +976,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1097,8 +1008,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1116,8 +1026,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1130,10 +1039,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1143,12 +1049,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1196,9 +1096,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1217,6 +1114,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1246,8 +1146,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1265,8 +1164,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1279,10 +1177,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1292,12 +1187,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1349,9 +1238,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1370,6 +1256,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1399,8 +1288,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1418,8 +1306,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1432,10 +1319,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1445,12 +1329,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1506,9 +1384,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1527,6 +1402,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1556,8 +1434,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1575,8 +1452,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1589,10 +1465,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1602,12 +1475,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1667,9 +1534,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1688,6 +1552,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1717,8 +1584,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1736,8 +1602,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1750,10 +1615,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1776,12 +1638,6 @@
                 "mode" : "normal",
                 "model" : "a"
               }
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
-
             },
             "github" : {
               "0303030303030303030303030303030303030303030303030303030303030303" : true
@@ -1844,9 +1700,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1865,6 +1718,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1894,8 +1750,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1913,8 +1768,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1927,10 +1781,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1953,12 +1804,6 @@
                 "mode" : "normal",
                 "model" : "a"
               }
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
-
             },
             "github" : {
               "0303030303030303030303030303030303030303030303030303030303030303" : false
@@ -2025,9 +1870,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -2046,6 +1888,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -2075,8 +1920,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 

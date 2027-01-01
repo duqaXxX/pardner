@@ -4,7 +4,6 @@
  */
 import { toHex } from "../../src/protocol/bytes.ts";
 import type { AppEffect, NameShown } from "../../src/protocol/index.ts";
-import { KIND_DEVICE_NAME } from "../../src/protocol/kinds.ts";
 import type { DevicesState } from "../host-interface.ts";
 import type { PairingState } from "./pairing-store.ts";
 
@@ -35,8 +34,8 @@ export interface DevicesRead {
 
 /** Applies a `names` effect to the device names shown: it is a delta, and `null` shows none. */
 export function takeDeviceNames(names: Map<string, string>, shown: readonly NameShown[]): void {
-  for (const { kind, target, name } of shown) {
-    if (kind !== KIND_DEVICE_NAME) continue;
+  for (const { row, target, name } of shown) {
+    if (row !== "device") continue;
     if (name === null) names.delete(toHex(target));
     else names.set(toHex(target), name);
   }

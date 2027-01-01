@@ -10,6 +10,7 @@ import { decodeFrame, encodeFrame, type Frame, FrameCutter } from "./frames.ts";
 import type { SubmitKind } from "./kinds.ts";
 import type { Effect, LinkState, Persist } from "./link-types.ts";
 import type { Bytes } from "./platform.ts";
+import { readableVersion } from "./profile-rules.ts";
 import { checkRelayProof, type Proof, sessionOf, signProof } from "./proofs.ts";
 import { type Kept, type Out, Reading, type Who } from "./reading.ts";
 import { type RecoverOptions, Recovery, shapedRecover } from "./recover.ts";
@@ -46,6 +47,11 @@ export interface LinkOptions {
    * or a refusal 2 on a connection that carried it (device pairing design 3.5). A value that cannot be framed throws a `RangeError`.
    */
   enrol?: Enrol;
+  /**
+   * This device's version, said before each `prove active` (messages design 11): a relay whose release asks a newer one refuses
+   * with reason 7. None is said for a value no frame carries, nor on a recovery or an upload connection.
+   */
+  version?: string;
   /**
    * A recovery (recovery design 2.3): without `reset` the link reads the device log on a recovery connection, tells it and stops;
    * with one every connection tries `prove-active` first, and a refusal that is not a removal sends the reset on a recovery connection
@@ -580,6 +586,8 @@ export class Link {
     // The relay never answers `enrol`: the proof that follows says whether entry 0 was placed.
     if (this.#enrol) this.#send({ type: "enrol", ...this.#enrol }, fx);
     this.#carried = !!this.#enrol;
+    const { version } = this.#o;
+    if (readableVersion(version)) this.#send({ type: "my-version", version }, fx);
     const proof: Proof = { ...session, kind: "active", person: who.person, device: who.self };
     this.#send({ type: "prove-active", proof, sig: signProof(who.platform, sign, proof) }, fx);
     this.#s = "proving";
@@ -699,14 +707,19 @@ export class Link {
         break;
       }
       case "refused":
-        // Not a removal: the device is not in the log yet, or the reset is what the relay still waits for.
-        if (this.#recover?.reset && out.reason !== 1) this.#next = "recover";
-        this.#slow = [1, 5].includes(out.reason) || (out.reason === 2 && !!this.reading.kept.head);
+        // Not a removal, nor a version too old (both told only to a device the log holds): the device is not in the log yet, or
+        // the reset is what the relay still waits for.
+        if (this.#recover?.reset && out.reason !== 1 && out.reason !== 7) this.#next = "recover";
+        this.#slow =
+          [1, 5, 7].includes(out.reason) || (out.reason === 2 && !!this.reading.kept.head);
         // The secret did not hold (3.5): sent again on the back-off it would be refused again, so the app is asked for it.
         if (out.reason === 2 && this.#carried) {
           [this.#enrol, this.#carried] = [undefined, false];
           fx.push({ do: "enrol-refused" });
         }
+        break;
+      case "update-needed": // dialled again as after a refusal: nothing but another version of this device changes the answer
+        this.#slow = true;
         break;
       case "put-back":
       case "fault":

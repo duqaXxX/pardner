@@ -1,4 +1,5 @@
-import { fromJson, hex, object, only } from "../shape.ts";
+import { hex, object, only } from "../../src/protocol/shape.ts";
+import { fromJson } from "../utf8.ts";
 
 const id = hex(32);
 /** A device or a bot's id as it names a folder or a file: 32 bytes in lowercase hex. */

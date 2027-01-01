@@ -519,6 +519,11 @@ export interface Reply extends ReplySink {
    */
   rest(): void;
   /**
+   * A turn of the agent's starts writing into this reply, also one that finished: a report's, whose work a chat
+   * that tells turns apart then counts as the turn at work.
+   */
+  turnStarts?(): void;
+  /**
    * Whether nothing the thread's reader draws sits below this reply's newest message: at least no message of the
    * owner's and no other reply; a chat that sees more counts more (the relay counts every message).
    */
@@ -613,9 +618,15 @@ export interface ThreadChat {
    * (`ChatInbound.answer`); `title` is the request in one line. Resolves with the message that
    * shows it; rejects with `ChatError` when it could not be shown. A permission and a question
    * wait on the owner wherever he is, and he is told of each, where the chat can tell him of one
-   * message among the others; the others answer what he has just written in the thread.
+   * message among the others; the others answer what he has just written in the thread. `prompt` is
+   * the owner's message the core asks it for, when it asks for one.
    */
-  ask(requestId: string, request: OwnerRequest, title: string): Promise<MessageId>;
+  ask(
+    requestId: string,
+    request: OwnerRequest,
+    title: string,
+    prompt?: MessageId,
+  ): Promise<MessageId>;
   /**
    * Removes a request that was decided or is stale, or a notice by the id `withdrawableNotice` resolved with;
    * one already gone counts as removed. False when the chat did not remove it and it still shows.
@@ -625,12 +636,13 @@ export interface ThreadChat {
    * Shares a file into the thread: `name` is its file name, `title` what the chat shows for it.
    * Nothing is posted by the daemon on success. Rejects with a `ChatError` whose name is the
    * reason when the chat refused (a file over its own size limit, a missing permission). Present
-   * with `fileUpload`.
+   * with `fileUpload`. `prompt` is the owner's message the file was asked with, when the core knows it.
    */
   share?(file: {
     readonly name: string;
     readonly title: string;
     readonly content: Uint8Array;
+    readonly prompt?: MessageId;
   }): Promise<void>;
   /**
    * Rewrites an answered question into the record of its answers, with nothing left to press.
@@ -908,7 +920,7 @@ export type ListPick =
     };
 
 /**
- * The account's usage as the bot tells its app (kind 18): the limits and, for an account with no plan, the cost, `at`
+ * The account's usage as the bot tells its app: the limits and, for an account with no plan, the cost, `at`
  * being when the limits were read (when the cost was noted, with no limit).
  */
 export interface BotUsage {
@@ -1099,6 +1111,29 @@ export interface InboundMessage {
    * now; false for a top-level prompt answered as a word or refused before any session opened.
    */
   handled?(session: boolean): void;
+}
+
+/**
+ * What a `set` control asks for (`ChatInbound.set`): each value absent is left as it is, and a
+ * `folder` of null takes the channel's folder away, as `/unbind` does.
+ */
+export interface SetValues {
+  readonly folder?: string | null;
+  readonly model?: string;
+  readonly effort?: string;
+  readonly plan?: boolean;
+  readonly bypass?: boolean;
+}
+
+/** The answer to a `set`: a line for the owner, what is now in force or why not, and the values that hold. */
+export interface SetAnswer {
+  readonly markdown: string;
+  /** A channel's folder, when the set named one. */
+  readonly bind?: ChannelBind;
+  /** What a channel's next thread starts with, when the set chose or asked it. */
+  readonly defaults?: ChannelDefaults;
+  /** What a thread runs with, when the set changed or asked it. */
+  readonly settings?: ThreadSettings;
 }
 
 /** A file the owner opened from a call's line (`ChatInbound.openFile`). */
@@ -1402,13 +1437,13 @@ export interface UpdatesPanel {
 /**
  * What the owner's ask to install came to (`ChatInbound.panelUpdate`): `started` (the install
  * goes on after the answer), `stale` (what the owner was shown is no longer the newest the bot
- * knows, or nothing was shown: nothing was installed), or `refused` with a reason as a word and
- * the sentence the owner reads.
+ * knows, or nothing was shown: nothing was installed), or `refused` with the sentence the owner
+ * reads.
  */
 export type UpdateOutcome =
   | { readonly kind: "started" }
   | { readonly kind: "stale" }
-  | { readonly kind: "refused"; readonly why: string; readonly text: string };
+  | { readonly kind: "refused"; readonly text: string };
 
 /** The answer to an ask to install: the outcome, and the state of the update as the panel reads it after the decision. */
 export interface UpdateAnswer extends UpdatesPanel {
@@ -1442,9 +1477,11 @@ export interface RemovalStop {
 export interface ChatInbound {
   /**
    * The chat has read all that was written while the daemon was away, and takes nothing newer
-   * until this resolves: called once in a process. Resolves without waiting for a prompt it starts.
+   * until this resolves: called once in a process. Resolves without waiting for a prompt it starts,
+   * with the messages of the cut work it left for the next start (a stop under way), which the chat
+   * keeps open.
    */
-  caughtUp?(): Promise<void>;
+  caughtUp?(): Promise<readonly MessageId[]>;
   /**
    * The owner wrote `message`. Order: a provider calls `message` and `stop` for the messages and
    * stops of one channel, whatever thread they are in, in the order the owner sent them; a
@@ -1502,6 +1539,20 @@ export interface ChatInbound {
    * `message`.
    */
   stop(ref: ThreadRef): Promise<boolean>;
+  /**
+   * The owner changed settings with a control of the chat: in a thread with `thread`, else of the
+   * channel. A set is all or nothing: every value is checked before anything is stored, and the
+   * same words typed end in the same functions. With no value it asks what is in force. Called in
+   * the order described at `message`; the answer may wait for a turn that runs, after bypass off
+   * and plan on are already in force. `signal` is
+   * aborted when the sender's device is removed or the request deleted: nothing is stored or
+   * applied after that, and the answer is read by nobody.
+   */
+  set?(
+    place: { readonly channel: string; readonly thread?: string },
+    values: SetValues,
+    signal?: AbortSignal,
+  ): Promise<SetAnswer>;
   /**
    * The senders `origins` (`ChatProvider.originOf`) are no longer the owner's: what came from them
    * stops. Their prompts on the way or queued are dropped and their questions cancelled; a session
@@ -1570,7 +1621,8 @@ export interface ChatInbound {
    * with a line that names `by`, the owner's person. With
    * `template` (a file and its `oid` as `panelIssueTemplates` listed them) the issue is made from
    * that template: its labels and assignees are applied, and for an issue form the body is built
-   * from `answers`, `body` being ignored. A refusal is the owner's sentence.
+   * from `answers`, `body` being ignored. A refusal is the owner's sentence. `signal` is aborted
+   * when the sender's device is removed or the request deleted: no issue is made after that.
    */
   panelIssue?(
     about: PanelAbout,
@@ -1581,6 +1633,7 @@ export interface ChatInbound {
       readonly template?: { readonly file: string; readonly oid: string };
       readonly answers?: IssueAnswers;
     },
+    signal?: AbortSignal,
   ): Promise<CreatedIssue | { readonly refusal: string }>;
   /**
    * The owner opened a commit of the GitHub view's list or of a thread's Git view: its message, files and diff, read with git
@@ -1621,19 +1674,26 @@ export interface ChatInbound {
    * The owner typed `line`, a word that answers with a text, to read it alone: the core answers
    * what a `message` of that line would post in the channel or thread `about` names, and posts
    * nothing. It opens no session. Undefined for a line that is no such word, which runs nothing,
-   * and once the daemon stops.
+   * once the daemon stops, and once `signal` is aborted (the sender's device removed, or the
+   * request deleted): no process is started for the answer after that.
    */
-  panelWord?(about: PanelAbout, line: string): Promise<{ readonly markdown: string } | undefined>;
+  panelWord?(
+    about: PanelAbout,
+    line: string,
+    signal?: AbortSignal,
+  ): Promise<{ readonly markdown: string } | undefined>;
   /**
    * The owner asked to install the update the Updates panel showed: `expect` is the newer version
    * it showed, `null` when the request named none. The core installs the newer version it knows
    * and only when it is `expect`; no request names a version to install. The answer comes once
    * the decision is made and the install goes on after it. It takes no `about`. `restart` says
-   * what the restart after the install does with the work running: `wait` when absent.
+   * what the restart after the install does with the work running: `wait` when absent. `signal`
+   * as for `panelIssue`: an install already under way goes on.
    */
   panelUpdate?(
     expect: string | null,
     restart?: RestartChoice,
+    signal?: AbortSignal,
   ): Promise<UpdateAnswer | { readonly refusal: string }>;
 }
 
@@ -1645,12 +1705,15 @@ export type Presence = "gone" | "there" | "no answer";
 
 /**
  * What `ChatProvider.resume` answers. With `handled` the chat holds the prompts as open again, and
- * the core calls it once: with `answer` true once the work that goes on for them ended, false when
- * they get no answer from it. With `refused` the work is not to go on: the owner deleted a prompt,
- * or a device that wrote there was removed, or none is known.
+ * the core calls it: with `answer` true once the work that goes on for them ended, false when
+ * they get no answer from it. With `refused` the work is not to go on: the owner deleted a prompt
+ * (also said, so that nothing is told, of work whose turns are all closed already), or a device
+ * that wrote there was removed, or none is known.
  */
 export type TakenUp =
-  | { readonly handled: (answer: boolean) => void }
+  // `later`, with no answer: the mark is given back, and the work waits for the next start; given up
+  // before that start, the core calls again, with no `later`.
+  | { readonly handled: (answer: boolean, later?: boolean) => void }
   | { readonly refused: "deleted" | "removed-device" | "no-device" };
 
 /**

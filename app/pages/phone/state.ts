@@ -4,7 +4,7 @@
  * which says what history is read. One page draws every screen, so these are the desktop's stores with
  * no window around them.
  */
-import type { WorkState } from "../../../src/protocol/fields.ts";
+import type { WorkState } from "../../../src/protocol/words.ts";
 import type { HostOf, Prefs } from "../../host-interface.ts";
 import { inFrame } from "../composer/view/animation-frame.ts";
 import { AnswerCard } from "../composer/view/answer-card.tsx";

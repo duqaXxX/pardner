@@ -36,7 +36,6 @@ const standing = (name: string | null = "Ada", more: Partial<ShownProfile> = {})
   current: true,
   behind: false,
   base: true,
-  notApplied: false,
   ...more,
 });
 const noBase = standing(null, { base: false });
@@ -114,10 +113,6 @@ test("the lines the device state gives", () => {
   assert.equal(
     notice(standing("Ada", { current: false, behind: true })),
     "Your profile from your other devices is still being read.",
-  );
-  assert.equal(
-    notice(standing("Ada", { notApplied: true })),
-    "Your last change to your profile was not applied. Make it again if you still want it.",
   );
   assert.equal(notice(standing()), undefined);
 });
@@ -300,14 +295,13 @@ test("an earlier call's outcome does not clear a later commit's value", async ()
   );
 });
 
-test("a commit that took no part shows the standing profile, and the name typed again is sent", async () => {
+test("another device's later profile shows, and the name typed again is sent", async () => {
   const r = rig(standing("Margaret", { icon: B }));
   r.model.type("Mags");
   await r.commit();
   r.written(standing("Mags", { icon: B }));
   assert.equal(r.state().edited, undefined);
-  const lost = standing("Margaret", { icon: B, notApplied: true });
-  r.written(lost);
+  r.written(standing("Margaret", { icon: B }));
   r.model.type("Mags");
   await r.commit();
   assert.deepEqual(
@@ -508,4 +502,57 @@ test("each change is told to who listens", async () => {
   off();
   r.model.type("Gr");
   assert.equal(told, 1);
+});
+
+test("a write the relay refuses says so on the pane, until the next try", async () => {
+  const r = rig();
+  r.model.type("Grace");
+  await r.commit();
+  r.model.refused("Not saved. The relay is full.");
+  assert.equal(r.state().problem, "Not saved. The relay is full.");
+  r.model.type("Grace H");
+  await r.commit();
+  assert.equal(r.state().problem, undefined);
+});
+
+test("a name or a picture the relay refused leaves its field for the one in force, and the same value is sent again", async () => {
+  const r = rig();
+  r.model.type("Grace");
+  await r.commit();
+  await r.choose(B);
+  r.model.refused("Not saved.");
+  assert.deepEqual(
+    [r.state().edited, r.state().picture, r.state().problem],
+    [undefined, undefined, "Not saved."],
+  );
+  r.model.type("Grace");
+  await r.commit();
+  await r.choose(B);
+  assert.deepEqual(r.patches.slice(2), [{ name: "Grace" }, { picture: B }]);
+});
+
+test("a refusal leaves a name typed since in the field", async () => {
+  const r = rig();
+  r.model.type("Grace");
+  await r.commit();
+  r.model.type("Grace Hopper");
+  r.model.refused("Not saved.");
+  assert.equal(r.state().edited, "Grace Hopper");
+});
+
+test("a refused write releases its own field alone: a name still on its way stays", async () => {
+  const r = rig();
+  const names = ["aa".repeat(16), "bb".repeat(16)];
+  r.calls.answer = () => ({ is: "queued", name: names[r.patches.length - 1] as string });
+  await r.choose(B);
+  r.model.type("Grace");
+  await r.commit();
+  assert.equal(r.patches.length, 2, "the picture, then the name");
+  r.model.refused("Not saved.", names[0]);
+  assert.equal(r.state().picture, undefined);
+  assert.equal(r.state().edited, "Grace");
+  await r.commit();
+  assert.equal(r.patches.length, 2, "the name is in flight and is not sent again");
+  r.model.refused("Not saved.", names[1]);
+  assert.equal(r.state().edited, undefined);
 });

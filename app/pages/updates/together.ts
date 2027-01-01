@@ -14,11 +14,21 @@ const OWN: { readonly version: string; readonly declaration: Declaration } = {
   declaration: readDeclaration(manifest[DECLARATION_FIELD], manifest.version),
 };
 
-/** Why this app and the relay cannot work together, and which to update; none when both satisfy each other or a version is not known. */
+/** What the link says when it stopped until a newer Pardner (messages design 11, rules 5 and 6). */
+export const UPDATE_WORDS = {
+  required: "Update Pardner.",
+  "to-go-on": "Update Pardner to go on.",
+} as const;
+
+/**
+ * Why this app and the relay cannot work together, and which to update; none when both satisfy each other or a version is not known.
+ * A link that stopped until a newer Pardner says that before anything the versions say.
+ */
 export function linkWarning(
-  relay: { version?: string; minApp?: string } | undefined,
+  relay: { version?: string; minApp?: string; update?: keyof typeof UPDATE_WORDS } | undefined,
   own = OWN,
 ): { readonly update: "app" | "relay"; readonly text: string } | undefined {
+  if (relay?.update !== undefined) return { update: "app", text: UPDATE_WORDS[relay.update] };
   if (relay?.version === undefined) return undefined;
   const known = { app: own.version, bot: null, relay: relay.version };
   const ours = checkUpdate("app", { version: own.version, ...own.declaration }, known);

@@ -39,8 +39,7 @@
         ],
         "panels": "0909090909090909090909090909090909090909090909090909090909090909",
         "current": true,
-        "behind": 1,
-        "notApplied": true
+        "behind": 1
       }
     },
     {
@@ -50,8 +49,7 @@
         "sections": null,
         "panels": "xyz",
         "current": false,
-        "behind": true,
-        "notApplied": false
+        "behind": true
       }
     },
     {
@@ -60,7 +58,7 @@
         "do": "names",
         "names": [
           {
-            "kind": 14,
+            "row": "channel-name",
             "target": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
             "name": "hidden panels"
           }
@@ -74,8 +72,7 @@
         "sections": [],
         "panels": "0909090909090909090909090909090909090909090909090909090909090909",
         "current": true,
-        "behind": false,
-        "notApplied": false
+        "behind": false
       }
     }
   ]

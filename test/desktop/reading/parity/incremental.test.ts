@@ -32,7 +32,8 @@ test("every case folded step by step writes no state it started from, and leaves
       state = next;
       steps++;
     });
-    const ctx = { own: state.ownApps, ownBots: state.ownBots, goneBots: state.goneBots };
+    const { ownApps: own, ownBots, goneBots, goneApps } = state;
+    const ctx = { own, ownBots, goneBots, goneApps };
     for (const [id, channel] of state.channels)
       assert.deepEqual(
         JSON.parse(plain(channelJson(readChannel(id, channel.messages, ctx)))),

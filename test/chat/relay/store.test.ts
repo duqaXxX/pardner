@@ -20,6 +20,7 @@ import { setWriter } from "../../../src/log.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import type { AppPersist } from "../../../src/protocol/app-link-types.ts";
 import { BotReader, type Decision } from "../../../src/protocol/bot-reader.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { pair } from "./pair.ts";
@@ -58,18 +59,17 @@ const ref = (name: string) => name.padEnd(48, "-");
 const decisions = (all: Record<string, Decision>) =>
   new Map(Object.entries(all).map(([name, decision]) => [ref(name), decision]));
 
-test("what is kept survives a restart: bytes, maps and sets come back as they were", async () => {
+test("what is kept survives a restart: bytes and maps come back as they were", async () => {
   const { dir, who } = await paired();
   const store = Store.open(dir, who);
   await store.change((s, lists) => {
     lists.decide(decisions({ "ref-1": "done" }));
     lists.append({ ...NOTHING, ids: new Uint8Array(32).fill(9), putBack: true });
     s.incarnation = new Uint8Array(16).fill(4);
-    s.faults.add(channel);
     s.outboxes.set(channel, [
       {
         name: new Uint8Array(16).fill(2),
-        kind: 1,
+        ...head("text"),
         content: "x",
         files: [],
         built: { signed: new Uint8Array([1, 2]), signature: new Uint8Array([3]) },
@@ -81,7 +81,6 @@ test("what is kept survives a restart: bytes, maps and sets come back as they we
   assert.equal(hex(again.ids.at(0)), "09".repeat(32));
   assert.equal(again.kept.putBack, true);
   assert.equal(hex(again.incarnation as Uint8Array), "04".repeat(16));
-  assert.ok(again.faults.has(channel));
   assert.deepEqual(again.outboxes.get(channel)?.[0]?.built?.signed, new Uint8Array([1, 2]));
 });
 
@@ -158,15 +157,15 @@ test("C14: a new pairing resets the store and keeps only what was decided", asyn
   const { dir, who } = await paired(relayA);
   await Store.open(dir, who).change((s, lists) => {
     lists.decide(decisions({ "ref-1": "done" }));
-    s.faults.add(channel);
     s.kept.putBack = true;
-    s.outboxes.set(channel, [{ name: new Uint8Array(16), kind: 1, content: "x", files: [] }]);
+    s.outboxes.set(channel, [
+      { name: new Uint8Array(16), ...head("text"), content: "x", files: [] },
+    ]);
   });
   const next = await paired(relayB, dir);
   const saved = read(dir, next.who);
   assert.equal(saved.decided.get(ref("ref-1")), "done");
   assert.equal(hex(saved.relay), hex(relayB));
-  assert.equal(saved.faults.size, 0);
   assert.equal(saved.outboxes.size, 0);
   assert.equal(saved.kept.putBack, false);
   assert.equal(saved.ids.length, 0);
@@ -176,8 +175,9 @@ test("C14: a reset that failed beside a new pairing is finished at the next star
   const { dir, who } = await paired(relayA);
   await Store.open(dir, who).change((s, lists) => {
     lists.decide(decisions({ "ref-1": "cut" }));
-    s.faults.add(channel);
-    s.outboxes.set(channel, [{ name: new Uint8Array(16), kind: 1, content: "old", files: [] }]);
+    s.outboxes.set(channel, [
+      { name: new Uint8Array(16), ...head("text"), content: "old", files: [] },
+    ]);
   });
   mkdirSync(join(dir, "store.json.tmp")); // the reset's write fails
   await pair(dir, person, relayB, { warn: () => {} });
@@ -188,7 +188,6 @@ test("C14: a reset that failed beside a new pairing is finished at the next star
   assert.ok(readFileSync(join(dir, "store.json"), "utf8").includes("old"));
   const saved = read(dir, identityOf(platform, pairing.device, pairing.relay));
   assert.equal(saved.decided.get(ref("ref-1")), "cut");
-  assert.equal(saved.faults.size, 0);
   assert.equal(saved.outboxes.size, 0);
   assert.equal(hex(saved.relay), hex(relayB));
   // The reset is on disk: a second start finds a store of this pairing.
@@ -226,12 +225,14 @@ test("M1: two concurrent changes are both on disk, and the writes are one at a t
   const store = Store.open(dir, who);
   const first = store.change((_, lists) => lists.decide(decisions({ a: "done" })));
   const second = store.change((_, lists) => lists.decide(decisions({ b: "cut" })));
-  const third = store.change((s) => s.faults.add(channel));
+  const third = store.change((s) => {
+    s.incarnation = new Uint8Array(16).fill(4);
+  });
   await Promise.all([first, second, third]);
   const saved = read(dir, who);
   assert.equal(saved.decided.get(ref("a")), "done");
   assert.equal(saved.decided.get(ref("b")), "cut");
-  assert.ok(saved.faults.has(channel));
+  assert.equal(hex(saved.incarnation as Uint8Array), "04".repeat(16));
   // No temporary file is left, and a change that arrives during a write is in the next one.
   assert.deepEqual(
     readdirSync(dir).filter((n) => n.endsWith(".tmp")),
@@ -326,10 +327,9 @@ test("C15: a file that parses with an inner field of the wrong type stops the st
     "an outbox item with a file": {
       ...good,
       outboxes: {
-        $map: [["c", [{ name: bytes, kind: 1, content: "x", files: [{ key: bytes }] }]]],
+        $map: [["c", [{ name: bytes, ...head("text"), content: "x", files: [{ key: bytes }] }]]],
       },
     },
-    "a fault": { ...good, faults: { $set: [1] } },
     hex: { ...good, relay: { $hex: "zz" } },
   };
   for (const [name, content] of Object.entries(cases)) {
@@ -349,7 +349,7 @@ test("an outbox item that carries a file is refused: the store never holds a fil
   await assert.rejects(
     store.change((s) =>
       s.outboxes.set(channel, [
-        { name: new Uint8Array(16), kind: 1, content: "x", files: [file as never] },
+        { name: new Uint8Array(16), ...head("text"), content: "x", files: [file as never] },
       ]),
     ),
     ConfigError,
@@ -373,7 +373,7 @@ test("an edit that throws, or that the check refuses, changes nothing and blocks
     store.change((s, lists) => {
       lists.decide(changes);
       s.outboxes.set(channel, [
-        { name: new Uint8Array(16), kind: 1, content: "x", files: [file as never] },
+        { name: new Uint8Array(16), ...head("text"), content: "x", files: [file as never] },
       ]);
     }),
     ConfigError,

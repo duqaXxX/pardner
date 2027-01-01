@@ -10,7 +10,7 @@
         "do": "names",
         "names": [
           {
-            "kind": 15,
+            "row": "person",
             "target": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
             "name": "Ada"
           }
@@ -24,8 +24,7 @@
         "current": true,
         "behind": true,
         "base": false,
-        "pending": null,
-        "notApplied": true
+        "pending": null
       }
     },
     {
@@ -37,8 +36,7 @@
         "base": true,
         "pending": {
           "name": 5
-        },
-        "notApplied": false
+        }
       }
     },
     {
@@ -48,8 +46,7 @@
         "current": false,
         "behind": false,
         "base": false,
-        "pending": null,
-        "notApplied": true
+        "pending": null
       }
     }
   ]

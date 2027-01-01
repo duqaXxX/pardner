@@ -20,7 +20,6 @@ export const CARD_CACHE = 8;
 export const requestWords = (unreadable: string): PanelWords => ({
   unreadable,
   notSent: "The request could not be sent. Read again.",
-  restarted: (bot) => `${bot} restarted before it answered. Read again.`,
   notRead: (bot) => `${bot} could not read the request. Read again.`,
 });
 

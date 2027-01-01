@@ -1,32 +1,33 @@
 /**
  * The relay chat as the seam's provider (design 3.8, 3.9): it declares the capabilities of the `CAPABILITIES`
- * object below (the core offers only what they say), the lines of the
- * daemon's own written as texts (kind 1), and the owner's prompts and answers handed to the core
- * by `Inbound`; a request to the owner (kind 9) and its withdrawal or rewrite (kind 11) are written
- * here. A reply is written as parts (kind 4), each naming the answer its prompt gets when the core is
- * done with the prompt (`Inbound`, 3.8), and the turn's tool calls as lines (a text, then an edit when the
- * line changes); a work's end is a text of its own (`turn-end`), and so is the mark that the work is done (no
- * line, `done`), a session's title another (`title`), and the running list draws nothing. Beside the title, the settings and a work's end go the thread's field messages
- * (thread fields design 5), which the app holds whatever window of the thread it holds.
+ * object below (the core offers only what they say), the lines of the daemon's own written as texts, and the
+ * owner's prompts and answers handed to the core by `Inbound`; a request to the owner and its outcome are
+ * written here. A reply is written as the items of its turn (messages design 5), each naming the turn's start:
+ * the pieces of its texts, its tool calls as lines and their changes, and, for a turn no prompt opened, the
+ * start and the item that ends it (`Inbound` ends a prompt's). The end of a work is a `work-done`, a session's
+ * title a field of its thread, and the running list draws nothing. Beside the title, the settings and a work's
+ * end go the thread's fields (thread fields design 5), which the app holds whatever window of the thread it holds.
  */
 
 import { isDeepStrictEqual } from "node:util";
 import { getLogger } from "../../log.ts";
-import { wireDefaults } from "../../protocol/bot-state.ts";
+import { closingChange } from "../../protocol/bot-reader.ts";
 import { utf8Prefix } from "../../protocol/bytes.ts";
 import { refKey } from "../../protocol/device-reader.ts";
 import { type FieldValue, fieldDraft, type WorkField } from "../../protocol/fields.ts";
-import { KIND_EDIT, KIND_PART, KIND_REQUEST, KIND_TEXT } from "../../protocol/kinds.ts";
+import { head, writeItem } from "../../protocol/items.ts";
+import type { Reference } from "../../protocol/messages.ts";
+import type { Draft } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
-import { MAX_FOLDERS, readableFolder } from "../../protocol/profile.ts";
+import { MAX_FOLDERS, readableFolder } from "../../protocol/profile-rules.ts";
+import type { RowName } from "../../protocol/table.ts";
+import { NEXT_LIMIT } from "../../protocol/words.ts";
 import { serial } from "../../serial.ts";
 import { errorName } from "../../values.ts";
 import {
   type AgentAccount,
   type BotStateSink,
-  type ChannelBind,
   type ChannelChat,
-  type ChannelDefaults,
   type ChatCapabilities,
   ChatError,
   type ChatInbound,
@@ -36,6 +37,7 @@ import {
   type OwnerRequest,
   type Reply,
   type TakenUp,
+  type TaskStatus,
   type TaskUpdate,
   type ThreadChat,
   type ThreadGit,
@@ -43,16 +45,17 @@ import {
   type ThreadSettings,
   type ThreadWorkSink,
 } from "../seam.ts";
-import { readableDefaults } from "./bot-state.ts";
 import { type Clock, realClock } from "./connection.ts";
-import { fromHex, referenceOf, senderOf, toHex } from "./hex.ts";
+import { fromHex, idOf, referenceOf, senderOf, toHex } from "./hex.ts";
 import { type Inbound, questionsOf } from "./inbound.ts";
-import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
+import { fitLine, type Line, type LinePart, REQUEST_ROOM } from "./line.ts";
 import { codeSpan, markupSafe } from "./markup.ts";
 import type { Order } from "./order.ts";
 import { NOT_SENT, NOT_TAKEN_BY_RELAY, type Outbox, TOO_LARGE_FOR_RELAY } from "./outbox.ts";
 import type { PushSink } from "./push.ts";
+import type { Report } from "./reports.ts";
 import { type Owner, ownerAlone, turnEndContent } from "./turn-end.ts";
+import type { TurnTexts } from "./turn-texts.ts";
 
 const logger = getLogger("pardner.chat.relay.provider");
 
@@ -72,16 +75,18 @@ const CAPABILITIES: ChatCapabilities = {
   lineImages: true,
 };
 
-/** The request as the app needs it: the core's id and the agent's call id stay on the bot (store the minimum). */
+/**
+ * The request as the app needs it: the core's id, the agent's call id and its words for the tool, which
+ * the title already holds, stay on the bot (store the minimum), and so does what the table's row does
+ * not name, which `writeItem` leaves out.
+ */
+const KEPT_ON_THE_BOT = new Set(["requestId", "callId", "verb"]);
 const shown = (request: OwnerRequest) =>
-  Object.fromEntries(Object.entries(request).filter(([k]) => k !== "requestId" && k !== "callId"));
+  Object.fromEntries(Object.entries(request).filter(([k]) => !KEPT_ON_THE_BOT.has(k)));
 
 /** Text held in a reply goes out 5 seconds after its first character, or 1 second after its last call. */
 const FIRST_MS = 5000;
 const PAUSE_MS = 1000;
-
-/** A guess at the next prompt is cut to this many characters, whole code points (E1 3.2): the measured ones are three to five words. */
-const NEXT_LIMIT = 2000;
 
 /** The name's ending of an image file, by its media type (E2 3.1). */
 const IMAGE_EXTENSIONS: Record<string, string> = {
@@ -94,7 +99,26 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
 /** The line of a thread whose work the stop of a removal ended (design of 2026-12-22, M3): the core writes none for it. */
 const STOPPED_BY_REMOVAL = "Stopped: the device that started it was removed.";
 
-/** A part holds at most 64 KiB of text (3.8); a longer text becomes several, cut between characters. */
+/** The title of the line a scheduled task's run starts with (step E1 3.1). */
+const SCHEDULED_RUN = "Running scheduled task";
+
+/** A turn as its items are written: the start they name, and its texts so far. */
+interface Writing {
+  readonly start: Reference;
+  readonly texts: TurnTexts;
+}
+
+/** Whether a line of `status` has ended: its thread stays open until a change ends it. */
+const ended = (status: TaskStatus) => status === "complete" || status === "error";
+
+/** A draft of the row `row`; `closes` counts for a row that may end what it names or leave it open. */
+const item = (row: RowName, content: string, at: Partial<Draft> = {}): Draft => ({
+  ...at,
+  ...head(row, at.closes),
+  content,
+});
+
+/** A piece holds at most 64 KiB of text (3.8); a longer text becomes several, cut between characters. */
 const PART = 65_536;
 
 /** `text` in pieces of at most `PART` bytes of UTF-8, none cut inside a character. */
@@ -145,7 +169,6 @@ export class RelayProvider implements ChatProvider {
   #outbox: Outbox;
   #inbound: Inbound;
   #self: Bytes;
-  #platform: Platform;
   #random: Platform["random"];
   #link: Link | undefined;
   #steady: { time(): number } | undefined;
@@ -167,6 +190,10 @@ export class RelayProvider implements ChatProvider {
   #work = new Map<string, { value: WorkField; at: number }>();
   /** By thread, the `work` field handed to the outbox with no answer yet: what is told meanwhile is compared with it. */
   #sending = new Map<string, WorkField>();
+  /** By thread, the turn a scheduled run opened, which the next reply that writes one with no prompt takes. */
+  #scheduled = new Map<string, Promise<Report | undefined>>();
+  /** By thread, the turn of the reply at work, which a request and a shared file name; `by` is the reply's token. */
+  #writers = new Map<string, { by: object; turn: Writing; report: Report | undefined }>();
   /** By thread, what the core last told of what the thread did. */
   #git = new Map<string, ThreadGit>();
   /** The threads told while the read-back was not whole. */
@@ -201,7 +228,6 @@ export class RelayProvider implements ChatProvider {
     this.#clock = clock;
     this.#link = link;
     this.#steady = steady;
-    this.#platform = platform;
     this.#now = () => platform.now();
     this.#self = self;
     this.#random = (length) => platform.random(length);
@@ -217,47 +243,75 @@ export class RelayProvider implements ChatProvider {
     if (open) await Promise.all([...open].map((flush) => flush()));
   }
 
-  /** A text of the bot's own (3.8): `say` says how the app draws it. Resolves with the name of its first piece, which an edit of the text would name. */
+  /**
+   * A text of the daemon's own (3.8): `say` says how the app draws it. One that answers a prompt (`answers`) names
+   * that prompt's turn. Resolves with the id of its first piece, which a change of the text names (`#edit`).
+   */
   async #text(
     channel: string,
     say: "notice" | "say" | "tell",
     markdown: string,
     thread?: string,
-    re?: MessageId,
-    bind?: ChannelBind,
-    defaults?: ChannelDefaults,
-    settings?: ThreadSettings,
     answers?: MessageId,
+    settings?: ThreadSettings,
     at?: number,
   ) {
-    // A line that answers a top-level prompt names it (`re`), which is how the app draws it under that prompt.
-    const reference = re ? referenceOf(re) : undefined;
+    const prompt = answers === undefined ? undefined : referenceOf(answers);
+    const turn = prompt && this.#inbound.startOf(prompt);
+    // A line of the channel that answers a prompt is in the prompt's thread, which the app draws it under.
+    const root = thread === undefined ? turn?.thread : referenceOf(thread);
     // A long text is several texts, each at most 64 KiB (3.8).
     const pieces = splitParts(markdown);
     const parts = pieces.length ? pieces : [markdown];
     const first = this.#random(16);
     // A text in a thread is a row of it; every piece carries a name, which the tracker matches on read-back.
     const ref = thread ? { channel, thread } : undefined;
-    const root = thread ? referenceOf(thread) : undefined;
     for (const [index, piece] of parts.entries()) {
       const name = index === 0 ? first : this.#random(16);
-      // The folder, the defaults, the thread's settings and the word a line answers ride the first piece only: a reader takes them from the answer's start.
-      const content = JSON.stringify({
-        say,
-        markdown: piece,
-        ...(bind && index === 0 ? { bind } : {}),
-        ...(defaults && index === 0 ? { defaults: readableDefaults(wireDefaults(defaults)) } : {}),
-        ...(settings && index === 0 ? { settings } : {}),
-        ...(answers && index === 0 ? { answers } : {}),
-      });
-      const draft = { kind: KIND_TEXT, re: reference, thread: root, content, name };
+      const content = writeItem("text", { markdown: piece, say });
+      const draft = item("text", content, { re: turn?.start, thread: root, name });
       const send = () => this.#outbox.queue(fromHex(channel), draft);
       const queued = await (ref ? this.#order.row(ref, name, undefined, send) : send());
       if (!queued) throw new ChatError("relay_not_queued", { failure: "failed" });
     }
     // Before the text's call resolves: a stop waits only on what is queued by then.
     if (ref && settings) await this.#field(ref, { slot: "settings", settings }, at);
-    return toHex(first);
+    return `${root ? idOf(root) : ""}${toHex(first)}`;
+  }
+
+  /**
+   * The turn a scheduled run opened in the thread of `key` that no reply has taken, if it still takes writes, or was deleted:
+   * the reply that takes a deleted one writes nothing of the run.
+   */
+  async #takeScheduled(key: string): Promise<Report | undefined> {
+    const opening = this.#scheduled.get(key);
+    this.#scheduled.delete(key);
+    const turn = await opening;
+    const reports = this.#inbound.reports;
+    return turn && (reports.writes(turn) || reports.isCut(turn.start)) ? turn : undefined;
+  }
+
+  /**
+   * The turn at work in `ref`'s thread (messages design 5), which a request and a shared file name when the core asks
+   * them for no message: the one the reply at work writes, else one a scheduled run just opened, else that of the
+   * prompt the core works on, else a report's.
+   */
+  async #turnAtWork(ref: ThreadRef): Promise<Writing | undefined> {
+    const key = `${ref.channel}/${ref.thread}`;
+    const writer = this.#writers.get(key);
+    const reports = this.#inbound.reports;
+    // A deleted report that goes on working is what asks: what it asks is no other turn's.
+    if (this.#deletedAtWork(ref)) return undefined;
+    if (writer && (!writer.report || reports.writes(writer.report))) return writer.turn;
+    const run = await this.#scheduled.get(key);
+    if (run && reports.writes(run)) return run;
+    return this.#inbound.turnAtWork(ref) ?? reports.list(ref).at(-1);
+  }
+
+  /** Whether the reply at work in `ref`'s thread writes a turn that was deleted. */
+  #deletedAtWork(ref: ThreadRef): boolean {
+    const report = this.#writers.get(`${ref.channel}/${ref.thread}`)?.report;
+    return report !== undefined && this.#inbound.reports.isCut(report.start);
   }
 
   /** Whether settings handed over after `at` were queued in the thread: those of `at` would put older ones back. */
@@ -278,7 +332,7 @@ export class RelayProvider implements ChatProvider {
     again = false,
   ): Promise<boolean> {
     const root = referenceOf(ref.thread);
-    const draft = root ? fieldDraft(this.#platform, this.#self, root, value) : undefined;
+    const draft = root ? fieldDraft(root, value) : undefined;
     const key = `${ref.channel}/${ref.thread}`;
     const before = this.#settings.get(key);
     const content = draft?.ok ? draft.value.content : undefined;
@@ -377,72 +431,65 @@ export class RelayProvider implements ChatProvider {
   }
 
   /**
-   * A text the app reads by its `say` alone (a scheduled run's line, a guess at the next prompt; step E1
-   * 3.1, 3.2; the mark that a work is done, a turn-end with no text), after what the thread's open replies
-   * hold. A refusal is logged, never thrown: the run's reply goes on. The text's name once queued.
-   */
-  #aside(
-    ref: ThreadRef,
-    content: { say: string } & Record<string, unknown>,
-  ): Promise<Bytes | undefined> {
-    return this.#quietly(
-      ref,
-      content.say,
-      async () => {
-        await this.#flushed(ref);
-        const text = JSON.stringify(content);
-        const name = this.#random(16);
-        const thread = referenceOf(ref.thread);
-        const send = () =>
-          this.#outbox.queue(fromHex(ref.channel), {
-            kind: KIND_TEXT,
-            thread,
-            name,
-            content: text,
-          });
-        // Only a scheduled run's line is a row: the app draws a guess at the next prompt apart, and no row
-        // for the mark, so neither is counted in the thread's order.
-        const queued = await (content.say === "run"
-          ? this.#order.row(ref, name, undefined, send)
-          : send());
-        if (!queued) throw new ChatError("relay_not_queued", { failure: "failed" });
-        return name;
-      },
-      undefined,
-    );
-  }
-
-  /**
    * A request to the owner (3.8): its name is the message id, kept with the id, thread and type the
-   * answer must have before anything is written, so that no reply can arrive first.
+   * answer must have before anything is written, so that no reply can arrive first. It names the turn
+   * of `message`, where the core asks it for one of the owner's; else the turn at work, else the latest
+   * prompt's, whose work may go on after its turn has closed (messages design 5).
    */
-  async #ask(ref: ThreadRef, requestId: string, request: OwnerRequest, title: string) {
+  async #ask(
+    ref: ThreadRef,
+    requestId: string,
+    request: OwnerRequest,
+    title: string,
+    message?: MessageId,
+  ) {
     await this.#flushed(ref);
-    const re = this.#inbound.promptOf(ref);
-    if (!re) throw new ChatError("relay_no_prompt", { failure: "refused", permanent: true });
+    const named = message === undefined ? undefined : referenceOf(message);
+    const prompt = this.#inbound.promptOf(ref);
+    const known =
+      (named && this.#inbound.turnOf(named)) ??
+      (await this.#turnAtWork(ref)) ??
+      (prompt && !this.#deletedAtWork(ref) ? this.#inbound.turnOf(prompt) : undefined);
     const body = shown(request);
-    const content = JSON.stringify({ request: body, title });
+    // The texts come from the body as written, as `#ownRequest` reads them after a restart.
+    const questions = questionsOf(body);
+    if (request.type === "question" && !questions)
+      throw new ChatError("relay_not_queued", { failure: "failed" });
+    let content: string;
+    try {
+      content = writeItem("request", {
+        at: known?.texts.step() ?? 0,
+        title,
+        request: body as never,
+      });
+    } catch {
+      throw new ChatError("relay_not_queued", { failure: "failed" });
+    }
     // A request is not split: one that cannot fit is refused, so the core says it could not be shown.
     if (Buffer.byteLength(content) > REQUEST_ROOM)
       throw new ChatError("relay_too_large", { failure: "refused", permanent: true });
+    const own = known ? undefined : await this.#inbound.reports.open(ref);
+    const turn = known ?? own;
+    if (!turn) throw new ChatError("relay_not_queued", { failure: "failed" });
     const name = this.#random(16);
-    // The texts come from the body as written, as `#ownRequest` reads them after a restart.
-    const questions = questionsOf(body);
     if (request.type === "question") {
-      if (!questions) throw new ChatError("relay_not_queued", { failure: "failed" });
-      this.#inbound.expect(name, { requestId, ref, type: request.type, questions });
+      this.#inbound.expect(name, {
+        requestId,
+        ref,
+        type: request.type,
+        questions: questions as string[],
+      });
     } else this.#inbound.expect(name, { requestId, ref, type: request.type });
+    const draft = item("request", content, {
+      re: turn.start,
+      thread: referenceOf(ref.thread),
+      name,
+    });
     const queued = await this.#order
-      .row(ref, name, undefined, () =>
-        this.#outbox.queue(fromHex(ref.channel), {
-          kind: KIND_REQUEST,
-          re,
-          thread: referenceOf(ref.thread),
-          name,
-          content,
-        }),
-      )
+      .row(ref, name, undefined, () => this.#outbox.queue(fromHex(ref.channel), draft))
       .catch(() => false);
+    // A turn opened for this request alone has nothing more to say.
+    if (own) await this.#inbound.reports.end(own);
     if (!queued) {
       this.#inbound.waiting.delete(refKey({ device: this.#self, name }));
       throw new ChatError("relay_not_queued", { failure: "failed" });
@@ -451,31 +498,37 @@ export class RelayProvider implements ChatProvider {
     return toHex(name);
   }
 
-  /** An edit of the bot's own request, or of its text in a thread or in the channel (kind 11): once queued, nothing waits on the request. False when it was not queued. */
+  /**
+   * Ends the bot's own request with its `outcome`, or writes again or withdraws a text of the daemon's with a
+   * `change`; once queued, nothing waits on the request. A request's id is its name; a text's is led by the id of the
+   * thread it is in, when it is in one, so that a change of it names the thread also after a restart, before anything
+   * is read back. False when it was not queued.
+   */
   async #edit(
     { channel, thread }: { channel: string; thread?: string },
     message: MessageId,
-    body: object,
+    body: { readonly withdrawn?: true; readonly answered?: true; readonly markdown?: string },
   ): Promise<boolean> {
-    const name = fromHex(message);
-    if (name.length !== 16) return false;
-    const content = JSON.stringify(body);
-    const queued = await this.#outbox
-      .queue(fromHex(channel), {
-        kind: KIND_EDIT,
-        re: { device: this.#self, name },
-        thread: thread === undefined ? undefined : referenceOf(thread),
-        content,
-      })
-      .catch(() => false);
+    const name = fromHex(message.slice(-32));
+    const root = message.length > 32 ? referenceOf(message.slice(0, -32)) : undefined;
+    if (name.length !== 16 || (message.length > 32 && !root)) return false;
+    const row = thread !== undefined && !root ? "outcome" : "change";
+    // A decision ends its request itself (`Inbound`): what the core does with a decided one writes nothing.
+    if (row === "outcome" && this.#inbound.decides(name, body.markdown !== undefined)) return true;
+    const draft = item(row, writeItem(row, body), {
+      re: { device: this.#self, name },
+      thread: root ?? (thread === undefined ? undefined : referenceOf(thread)),
+    });
+    const queued = await this.#outbox.queue(fromHex(channel), draft).catch(() => false);
     if (queued) this.#inbound.end(name);
     return queued;
   }
 
   /**
-   * A reply (3.8). While the prompt it is for has no answer yet, its text is written as parts (kind 4) that name
-   * that answer and is added to its text. Text written after the answer, or by a reply with no prompt of its own
-   * (a report turn), goes out as texts of the thread (kind 1): no part names an answer that is sent or never will be.
+   * A reply (3.8). While the prompt it is for has no closing item yet, what it writes is of the prompt's turn. Written
+   * after it, or by a reply with no prompt of its own (a report turn, a scheduled run), it is of a turn no prompt
+   * opened, which the reply ends, and no other reply does; after a restart such a reply goes on the turn taken up
+   * again. A reply that is closed out writes a late text as a text of the thread's.
    */
   #reply(ref: ThreadRef, prompt?: MessageId): Reply {
     const outbox = this.#outbox;
@@ -496,39 +549,75 @@ export class RelayProvider implements ChatProvider {
     const names: Bytes[] = [];
     let lost = false;
     let turnEndShown = false;
-    const write = async (
-      kind: number,
-      name: Bytes,
-      content: string,
-      re?: { device: Bytes; name: Bytes },
-    ) => {
-      const draft = { kind, re, thread, name, content };
+    const reports = inbound.reports;
+    // The turn no prompt opened that this reply opened, or took from a scheduled run: it ends that one alone.
+    let own: Report | undefined;
+    // The closes of the thread's session seen when this reply was opened.
+    const born = inbound.cuts(ref);
+    const prompted = (): Writing | undefined =>
+      reference
+        ? inbound.closed(reference)
+          ? undefined
+          : inbound.turnOf(reference)
+        : inbound.resumedTurn(ref);
+    /**
+     * Whether a deletion or a removal took what this reply writes: none of what it holds is written then. A close of the
+     * session takes nothing from a reply whose prompt's turn is still open: another device's removal closes it too, and
+     * what a deletion covers the outbox drops.
+     */
+    const severed = () =>
+      (inbound.cuts(ref) !== born && !prompted()) ||
+      (own !== undefined && reports.isCut(own.start));
+    /** The turn a write of this reply is of; none when the start of a new one could not be queued. */
+    const turn = async (): Promise<Writing | undefined> => {
+      const given = prompted();
+      if (given) return given;
+      if (own && reports.writes(own)) return own;
+      if (own && reports.isCut(own.start)) return undefined;
+      // A scheduled run's turn is for the reply that renders it: not a closed-out one, nor a finished one.
+      const taken = over || finished ? undefined : await this.#takeScheduled(threadKey);
+      own = taken ?? (await reports.open(ref));
+      if (!own || !reports.isCut(own.start)) return own;
+      // This reply still renders the deleted run: what is asked meanwhile is its own, not a waiting prompt's.
+      atWork(own);
+      return undefined;
+    };
+    const atWork = (current: Writing) => {
+      const report = current === own ? own : undefined;
+      this.#writers.set(threadKey, { by: token, turn: current, report });
+    };
+    const atRest = () => {
+      if (this.#writers.get(threadKey)?.by === token) this.#writers.delete(threadKey);
+    };
+    const write = async (row: "piece" | "text", content: string, re?: Reference) => {
+      const name = random(16);
+      const draft = item(row, content, { re, thread, name });
       const send = () => outbox.queue(fromHex(ref.channel), draft);
       if (await order.row(ref, name, token, send).catch(() => false)) names.push(name);
       else lost = true;
     };
-    // The lines written for this reply, by the core's id: the line's text name and the update as last written.
+    // The end of a turn no prompt opened is part of the reply's end.
+    const endOwn = async () => {
+      const sent = own && (await reports.end(own));
+      if (sent === false) lost = true;
+      else if (sent) names.push(sent);
+    };
+    // The lines written for this reply, by the core's id: the line's name, turn and `at`, the update as last
+    // written, and whether a change has said how it ended.
     // A line is no part of `names`: one the outbox refuses must not make the reply unlanded (design 2.5).
-    const lines = new Map<string, { name: Bytes; last: TaskUpdate }>();
+    interface Written {
+      name: Bytes;
+      start: Reference;
+      at: number;
+      last: TaskUpdate;
+      closed: boolean;
+    }
+    const lines = new Map<string, Written>();
     let finished = false;
     const lineOf = (u: TaskUpdate): Line => {
       const { id: _id, name: _name, startedAt, ...rest } = u;
       const ago = steady && startedAt !== null ? (steady.time() - startedAt) * 1000 : null;
       return { ...rest, startedAt: ago === null ? null : Math.round(wall() - ago) };
-    };
-    /** Writes a line's text (`first`) or its edit, both by the text's `name`; true when queued. */
-    const putLine = async (u: TaskUpdate, name: Bytes, first: boolean) => {
-      const frame = first ? { say: "task" } : {};
-      const content = fitLine(frame, lineOf(u), REQUEST_ROOM);
-      if (content === undefined) return;
-      // Before the text is queued, which can be read back at once: the bot closes no line this process wrote.
-      if (first) inbound.mine.add(toHex(name));
-      const draft = first
-        ? { kind: KIND_TEXT, re: reference, thread, name, content }
-        : { kind: KIND_EDIT, re: { device: me, name }, thread, content };
-      const send = () => outbox.queue(fromHex(ref.channel), draft);
-      // A line's text is a row of the thread; its edits are not.
-      return (first ? order.row(ref, name, token, send) : send()).catch(() => false);
     };
     const writing = () => !!reference && !finished && !inbound.closed(reference);
     // A line's edit follows when its status, task, output, model, background mark, run, hook failures, preview or detail changed; at the turn's end, when any field did.
@@ -544,15 +633,59 @@ export class RelayProvider implements ChatProvider {
           JSON.stringify(a.hookFailures) !== JSON.stringify(b.hookFailures) ||
           JSON.stringify(a.preview) !== JSON.stringify(b.preview) ||
           JSON.stringify(a.detail) !== JSON.stringify(b.detail);
+    /** The fields that changed from `before` to `after`, as written; one `after` no longer has is left out. */
+    const difference = (before: TaskUpdate, after: TaskUpdate): LinePart => {
+      const was = before as unknown as Record<string, unknown>;
+      const is = after as unknown as Record<string, unknown>;
+      return Object.fromEntries(
+        Object.entries(lineOf(after)).filter(
+          ([key]) => JSON.stringify(was[key]) !== JSON.stringify(is[key]),
+        ),
+      );
+    };
+    /** Writes what changed of the line `held`, ending it when `u` says it ended; true when queued. */
+    const change = async (held: Written, fields: LinePart, u: TaskUpdate) => {
+      // A deletion took the line with its turn.
+      if (reports.isCut(held.start)) return false;
+      const closes = !held.closed && ended(u.status);
+      const content = fitLine("line-change", fields, REQUEST_ROOM, u.status === "error");
+      if (content === undefined) return false;
+      const re = { device: me, name: held.name };
+      const draft = item("line-change", content, { re, thread, closes });
+      const queued = await outbox.queue(fromHex(ref.channel), draft).catch(() => false);
+      if (queued && closes) held.closed = true;
+      return queued;
+    };
+    /** Writes the line of `u` whole; one that has already ended is ended by a change that says nothing more. */
+    const first = async (u: TaskUpdate) => {
+      if (severed()) return;
+      const current = await turn();
+      if (!current) return;
+      // A line a finished reply writes belongs to work behind it: what is asked meanwhile is not its turn's.
+      if (!finished) atWork(current);
+      const at = current.texts.step();
+      const content = fitLine("line", { ...lineOf(u), at }, REQUEST_ROOM);
+      if (content === undefined) return;
+      const name = random(16);
+      // Before it is queued, which can be read back at once: the bot closes no line this process wrote.
+      inbound.mine.add(toHex(name));
+      const draft = item("line", content, { re: current.start, thread, name });
+      const send = () => outbox.queue(fromHex(ref.channel), draft);
+      await order.row(ref, name, token, send).catch(() => false);
+      // Kept whether or not the queue said yes: a refusal is mostly a store write that failed after the draft
+      // was held, so writing the line again would show one call twice.
+      const held = { name, start: current.start, at, last: u, closed: false };
+      lines.set(u.id, held);
+      if (ended(u.status)) await change(held, {}, u);
+    };
     const update = async (u: TaskUpdate, closing: boolean) => {
       const held = lines.get(u.id);
-      if (!held) {
-        const name = random(16);
-        // Kept whether or not the queue said yes: a refusal is mostly a store write that failed after the draft
-        // was held, so writing the line again would show one call twice. A line too large to write is not kept.
-        if ((await putLine(u, name, true)) !== undefined) lines.set(u.id, { name, last: u });
-      } else if (changed(held.last, u, closing) && (await putLine(u, held.name, false)))
-        held.last = u;
+      if (!held) await first(u);
+      else if (changed(held.last, u, closing)) {
+        if (await change(held, difference(held.last, u), u)) held.last = u;
+      }
+      // A closed-out reply ends the turn a late line opened at once: nothing else of it will.
+      if (over) await endOwn();
     };
     // A call's line and a step of the daemon's alike: after what is still held, as a line of its own.
     const writeLine = (u: TaskUpdate) =>
@@ -579,6 +712,7 @@ export class RelayProvider implements ChatProvider {
     let timer: AbortController | undefined;
     let queued = false; // a flush of the timer waits in the queue: one at a time
     let closed = false;
+    let over = false; // closed out, what was held written
     const disarm = () => {
       timer?.abort();
       timer = undefined;
@@ -611,23 +745,25 @@ export class RelayProvider implements ChatProvider {
       buffer = "";
       if (markdown) await put(markdown);
     };
-    const put = async (markdown: string, options?: { ending?: boolean }) => {
+    const put = async (markdown: string) => {
+      if (!markdown || severed()) return;
       const pieces = splitParts(markdown);
-      if (reference && !inbound.closed(reference)) {
-        const answer = inbound.replyOf(reference);
-        answer.text += markdown;
-        if (pieces.length === 0 && options?.ending) pieces.push("");
-        for (const [i, piece] of pieces.entries()) {
-          const ending = options?.ending && i === pieces.length - 1;
-          const content = JSON.stringify({ markdown: piece, ...(ending ? { ending } : {}) });
-          await write(KIND_PART, random(16), content, { device: me, name: answer.name });
-        }
-      } else {
-        for (const piece of pieces) {
-          const content = JSON.stringify({ say: "say", markdown: piece });
-          await write(KIND_TEXT, random(16), content);
-        }
+      if (over) {
+        for (const piece of pieces)
+          await write("text", writeItem("text", { markdown: piece, say: "say" }));
+        return;
       }
+      const current = await turn();
+      if (!current) {
+        // What was deleted is not lost: nothing of it is to be written.
+        if (severed()) return;
+        lost = true;
+        return;
+      }
+      atWork(current);
+      const at = current.texts.add(markdown);
+      for (const piece of pieces)
+        await write("piece", writeItem("piece", { at, markdown: piece }), current.start);
     };
     return {
       get last() {
@@ -642,7 +778,7 @@ export class RelayProvider implements ChatProvider {
         if (!held)
           return enqueue(async () => {
             await flush();
-            await put(markdown, options);
+            await put(markdown);
           });
         lastAt = clock.now();
         if (!buffer) {
@@ -653,13 +789,30 @@ export class RelayProvider implements ChatProvider {
         arm();
         return Promise.resolve();
       },
+      turnStarts() {
+        // What a deleted turn still held is none of the next one's; a text of that one may follow at once.
+        if (own && reports.isCut(own.start)) {
+          disarm();
+          buffer = "";
+          own = undefined;
+        }
+        void enqueue(async () => {
+          finished = false;
+        });
+      },
       task: writeLine,
       step: writeLine,
       finish: (closing, signal) =>
         enqueue(async () => {
           await flush();
           for (const u of closing) if (!signal?.aborted) await update(u, true);
+          const worked = !finished;
           finished = true;
+          // A scheduled run whose reply wrote nothing more: its turn is this reply's to end.
+          if (worked && !prompted() && !(own && reports.writes(own)))
+            own = (await this.#takeScheduled(threadKey)) ?? own;
+          await endOwn();
+          atRest();
         }),
       rest() {},
       // The images of a call under its line (E2 3.1). Only the seal needs the queue; the blob files, the puts and the append
@@ -672,6 +825,7 @@ export class RelayProvider implements ChatProvider {
             logger.warning(`dropped the images of call ${id}: its line was not written`);
             return;
           }
+          if (reports.isCut(held.start)) return;
           const kept = images.filter((one) => {
             if (one.data.length <= limit) return true;
             logger.warning(
@@ -680,24 +834,39 @@ export class RelayProvider implements ChatProvider {
             return false;
           });
           if (kept.length === 0) return;
-          const content = JSON.stringify({ say: "image", line: toHex(held.name) });
+          const name = random(16);
+          inbound.mine.add(toHex(name));
+          // A line of its own, with no words: it names the line whose images it holds.
+          const content = writeItem("line", {
+            at: held.at,
+            title: "",
+            status: "complete",
+            of: toHex(held.name),
+          });
           const files = kept.map((one, i) => ({
             bytes: one.data,
             type: one.mediaType,
             name: `image-${i + 1}.${IMAGE_EXTENSIONS[one.mediaType] ?? "img"}`,
           }));
           // Called, not awaited: `queueFile` seals and keeps the blob files before its first wait.
+          const draft = { ...item("line", content, { re: held.start, thread, name }), files };
           void outbox
-            .queueFile(fromHex(ref.channel), { kind: KIND_TEXT, thread, content, files })
-            .then(
-              (sent) => {
-                if (sent !== "queued") logger.warning(`dropped the images of call ${id}: ${sent}`);
-              },
-              (error) => logger.warning(`dropped the images of call ${id}: ${errorName(error)}`),
+            .queueFile(fromHex(ref.channel), draft)
+            .then(async (sent) => {
+              if (sent !== "queued") {
+                logger.warning(`dropped the images of call ${id}: ${sent}`);
+                return;
+              }
+              // It has nothing more to say: it ends at once, or its thread would stay open.
+              const done = { ...closingChange(), re: { device: me, name }, thread };
+              await outbox.queue(fromHex(ref.channel), done);
+            })
+            .catch((error) =>
+              logger.warning(`dropped the images of call ${id}: ${errorName(error)}`),
             );
         }),
-      // A text of its own after what is still held; the flag keeps the first turn-end message drawn (seam). A turn-end message is no
-      // part of `names`, so a refused one leaves the reply landed. A rejected queue keeps the flag: the draft is
+      // A `work-done` after what is still held; the flag keeps the first one drawn (seam). It is no part of `names`,
+      // so a refused one leaves the reply landed. A rejected queue keeps the flag: the draft is
       // held and the next pump sends it.
       showTurnEnd: (turnEnd) => {
         // Its settings are those of this call: one handed over while the message waits is newer.
@@ -708,21 +877,21 @@ export class RelayProvider implements ChatProvider {
           if (lost || !outbox.holds(names)) return false;
           if (turnEndShown) return true;
           turnEndShown = true;
-          // With a newer field already queued the message carries none: a start reads a text's settings too.
-          const told = this.#outdated(ref, at) ? { ...turnEnd, settings: undefined } : turnEnd;
-          const fields = turnEndContent(told, wall(), ownerAlone(owner, fromHex(ref.channel)));
-          const content = JSON.stringify(fields);
-          const name = random(16);
-          const put = () =>
-            outbox.queue(fromHex(ref.channel), { kind: KIND_TEXT, thread, name, content });
-          // The app draws a turn-end message as a row only when it has text: one with none is written and not counted.
-          const queued = await (fields.markdown ? order.row(ref, name, token, put) : put()).catch(
-            () => undefined,
-          );
-          if (queued === undefined) return false;
-          if (!queued) {
-            turnEndShown = false;
-            return false;
+          const fields = turnEndContent(turnEnd, wall(), ownerAlone(owner, fromHex(ref.channel)));
+          // One with no length and no line would draw nothing, and would read as the mark that a work is done.
+          if (fields.duration !== undefined || fields.session !== undefined) {
+            const name = random(16);
+            const draft = item("work-done", writeItem("work-done", fields), { thread, name });
+            const put = () => outbox.queue(fromHex(ref.channel), draft);
+            // The app draws it as a row only when it has a length: one with none is not counted.
+            const queued = await (fields.duration ? order.row(ref, name, token, put) : put()).catch(
+              () => undefined,
+            );
+            if (queued === undefined) return false;
+            if (!queued) {
+              turnEndShown = false;
+              return false;
+            }
           }
           // Its settings, and its session's line and cost when it has either. None for a forced end (no work): it still
           // has the folder's line but no cost, and would replace the last work's.
@@ -743,7 +912,12 @@ export class RelayProvider implements ChatProvider {
         open.delete(flushNow);
         await enqueue(flush);
         // Behind whatever queued meanwhile, so the answer covers it.
-        return enqueue(async () => !lost && outbox.holds(names));
+        return enqueue(async () => {
+          await endOwn();
+          atRest();
+          over = true;
+          return !lost && outbox.holds(names);
+        });
       },
       waitLanded: async (signal) => {
         await enqueue(flush);
@@ -764,25 +938,7 @@ export class RelayProvider implements ChatProvider {
       async (markdown: string, settings?: ThreadSettings, answers?: MessageId) => {
         const at = ++this.#handed;
         await this.#flushed(ref);
-        // With a newer field already queued the line carries that one: a start reads a text's settings too, and the app
-        // hides the line that confirms a word only while the line's settings show the word in force.
-        const newest = this.#settings.get(`${ref.channel}/${ref.thread}`)?.value;
-        const told =
-          settings && this.#outdated(ref, at) && newest?.slot === "settings"
-            ? newest.settings
-            : settings;
-        await this.#text(
-          ref.channel,
-          say,
-          markdown,
-          ref.thread,
-          undefined,
-          undefined,
-          undefined,
-          told,
-          answers,
-          at,
-        );
+        await this.#text(ref.channel, say, markdown, ref.thread, answers, settings, at);
       };
     // Resolves with the name of the text, which `withdraw` names in its edit; null when it was not queued.
     const notice = (markdown: string) =>
@@ -799,19 +955,57 @@ export class RelayProvider implements ChatProvider {
       openReply: (_onOpen, prompt) => this.#reply(ref, prompt),
       written() {},
       workEnded: async (durationMs) => {
-        const name = await this.#aside(ref, {
-          say: "turn-end",
-          markdown: "",
-          done: durationMs === null ? {} : { durationMs },
-        });
-        if (name) this.#link?.pushes?.done(ref, name, durationMs);
+        const name = this.#random(16);
+        const done = async () => {
+          await this.#flushed(ref);
+          const content = writeItem("work-done", durationMs === null ? {} : { durationMs });
+          const draft = item("work-done", content, { thread: referenceOf(ref.thread), name });
+          if (!(await this.#outbox.queue(fromHex(ref.channel), draft)))
+            throw new ChatError("relay_not_queued", { failure: "failed" });
+          return true;
+        };
+        if (await this.#quietly(ref, "work-done", done, false))
+          this.#link?.pushes?.done(ref, name, durationMs);
       },
+      // The run's own line, the first of a turn no prompt opened, which the run's reply goes on.
       scheduledRun: async (at) => {
-        await this.#aside(ref, { say: "run", at, markdown: "Running scheduled task" });
+        const run = async () => {
+          await this.#flushed(ref);
+          const key = `${ref.channel}/${ref.thread}`;
+          const reports = this.#inbound.reports;
+          // A run said again before a reply took the first one's turn goes into it.
+          const held = await this.#scheduled.get(key);
+          const opening = held && reports.writes(held) ? Promise.resolve(held) : reports.open(ref);
+          this.#scheduled.set(key, opening);
+          const turn = await opening;
+          if (!turn) throw new ChatError("relay_not_queued", { failure: "failed" });
+          const name = this.#random(16);
+          this.#inbound.mine.add(toHex(name));
+          const thread = referenceOf(ref.thread);
+          const content = writeItem("line", {
+            at: turn.texts.step(),
+            title: SCHEDULED_RUN,
+            status: "complete",
+            scheduledAt: at,
+          });
+          const line = item("line", content, { re: turn.start, thread, name });
+          const send = () => this.#outbox.queue(fromHex(ref.channel), line);
+          if (!(await this.#order.row(ref, name, undefined, send)))
+            throw new ChatError("relay_not_queued", { failure: "failed" });
+          const done = { ...closingChange(), re: { device: this.#self, name }, thread };
+          await this.#outbox.queue(fromHex(ref.channel), done);
+        };
+        await this.#quietly(ref, "run", run, undefined);
       },
       suggestNext: async (next) => {
         const cut = Array.from(next).slice(0, NEXT_LIMIT).join("");
-        await this.#aside(ref, { say: "next", next: cut });
+        // An empty guess is none: the table takes no content for it.
+        if (cut === "") return;
+        const guess = async () => {
+          await this.#flushed(ref);
+          await this.#field(ref, { slot: "next", next: cut });
+        };
+        await this.#quietly(ref, "next", guess, undefined);
       },
       notice: async (markdown) => {
         await notice(markdown);
@@ -830,7 +1024,7 @@ export class RelayProvider implements ChatProvider {
           () => text("tell")(markdown, options?.settings, options?.answers),
           undefined,
         ),
-      ask: (requestId, request, title) => this.#ask(ref, requestId, request, title),
+      ask: (requestId, request, title, prompt) => this.#ask(ref, requestId, request, title, prompt),
       withdraw: (request) => this.#edit(ref, request, { withdrawn: true }),
       keepAnswers: async (request) => {
         if (!(await this.#edit(ref, request, { answered: true })))
@@ -842,20 +1036,24 @@ export class RelayProvider implements ChatProvider {
       },
       // The file row is written after the thread's open replies, and resolves once appended (design G 3.4).
       // The error's name is the sentence the owner reads in `SHARE_REFUSED`.
-      share: async ({ name, title, content }) => {
+      share: async ({ name, title, content, prompt }) => {
         await this.#flushed(ref);
         const row = this.#random(16);
         // Recorded once the row is in the list, where its place is fixed.
-        const sent = await this.#outbox.queueFile(
-          fromHex(ref.channel),
-          {
-            kind: KIND_TEXT,
-            name: row,
+        // A file asked for one of the owner's messages is of its turn, any other of the turn at work.
+        const named = prompt === undefined ? undefined : referenceOf(prompt);
+        const re =
+          (named && this.#inbound.startOf(named)?.start) ?? (await this.#turnAtWork(ref))?.start;
+        const draft = {
+          ...item("text", writeItem("text", { markdown: "", title }), {
+            re,
             thread: referenceOf(ref.thread),
-            content: JSON.stringify({ say: "file", title }),
-            files: [{ bytes: content, type: "application/octet-stream", name }],
-          },
-          () => this.#order.queued(ref, row),
+            name: row,
+          }),
+          files: [{ bytes: content, type: "application/octet-stream", name }],
+        };
+        const sent = await this.#outbox.queueFile(fromHex(ref.channel), draft, () =>
+          this.#order.queued(ref, row),
         );
         if (sent === "queued") return;
         this.#order.refused(ref, row);
@@ -869,14 +1067,18 @@ export class RelayProvider implements ChatProvider {
       link: async () => null,
       endReply: async () => false,
       close: async () => {
+        // A scheduled run no reply wrote: nothing else would end its turn in this run.
+        const run = await this.#takeScheduled(`${ref.channel}/${ref.thread}`);
+        if (run) await this.#inbound.reports.end(run);
+        this.#writers.delete(`${ref.channel}/${ref.thread}`);
         this.#order.forget(ref);
       },
     };
   }
 
   /**
-   * The title as a text the app reads as the thread's name, and as the thread's title field; the root keeps the
-   * owner's words, so `keep` is never called. Either not queued fails the call, and the next writes both again.
+   * The title as the thread's title field, which the app reads as the thread's name; the root keeps the owner's
+   * words, so `keep` is never called. One not queued fails the call, and the next writes it again.
    */
   async titleThread(ref: ThreadRef, title: string): Promise<void> {
     const key = `${ref.channel}/${ref.thread}`;
@@ -884,13 +1086,7 @@ export class RelayProvider implements ChatProvider {
     if (before === title) return;
     // Taken before the await, so two calls with the same words write one.
     this.#titles.set(key, title);
-    const content = JSON.stringify({ say: "title", markdown: title });
-    const thread = referenceOf(ref.thread);
-    if (
-      (await this.#outbox.queue(fromHex(ref.channel), { kind: KIND_TEXT, thread, content })) &&
-      (await this.#field(ref, { slot: "title", title }))
-    )
-      return;
+    if (await this.#field(ref, { slot: "title", title })) return;
     if (this.#titles.get(key) === title)
       before === undefined ? this.#titles.delete(key) : this.#titles.set(key, before);
     throw new ChatError("relay_not_queued", { failure: "failed" });
@@ -901,9 +1097,9 @@ export class RelayProvider implements ChatProvider {
       await this.#text(channel, say, markdown, undefined, answers);
     };
     return {
-      // Placed in the outbox before the first await, as `bind.ts` relies on.
-      notice: (markdown, answers, bind, defaults) =>
-        this.#text(channel, "notice", markdown, undefined, answers, bind, defaults),
+      // Placed in the outbox before the first await, as `bind.ts` relies on. The folder and the defaults it
+      // says reach the app in the channel's state.
+      notice: (markdown, answers) => this.#text(channel, "notice", markdown, undefined, answers),
       say: text("say"),
       tell: (markdown) => text("tell")(markdown),
       withdraw: async () => false,

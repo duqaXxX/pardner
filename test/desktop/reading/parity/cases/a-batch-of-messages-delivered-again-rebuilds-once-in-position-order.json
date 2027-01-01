@@ -14,7 +14,9 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 2,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
@@ -33,7 +35,9 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false
         }
@@ -49,7 +53,9 @@
           "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000012000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false
         }
@@ -65,7 +71,9 @@
           "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000013000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "files": [],
@@ -83,7 +91,9 @@
           "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000012000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": true,
           "thread": {
@@ -91,7 +101,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"say\",\"markdown\":\"second\"}"
+          "text": "{\"say\":\"say\",\"markdown\":\"second\"}"
         },
         {
           "do": "message",
@@ -101,7 +111,9 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": true,
           "thread": {
@@ -109,7 +121,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"say\",\"markdown\":\"first\"}"
+          "text": "{\"say\":\"say\",\"markdown\":\"first\"}"
         }
       ]
     }

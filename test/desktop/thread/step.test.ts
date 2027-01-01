@@ -81,11 +81,12 @@ test("only a line of the thread's own bot names the step", () => {
   const talk = new Talk();
   talk.line("Read: /w/mine.ts", { ...running, kind: "read", path: "/w/mine.ts" });
   const other = BOT + 1;
+  const theirs = talk.put("started", other, {}, { re: talk.prompt, inThread: true });
   talk.put(
-    1,
+    "line",
     other,
-    { say: "task", task: { title: "Read: /w/theirs.ts", ...running, fold: [] } },
-    { re: talk.prompt, inThread: true },
+    { at: 0, title: "Read: /w/theirs.ts", ...running, fold: [] },
+    { re: theirs, inThread: true },
   );
   assert.equal(currentStep(talk.thread)?.words, "Reading mine.ts");
 });
@@ -137,7 +138,12 @@ test("a prompt sent while the bot works aside does not make its step left over",
   const start = turnOf(talk);
   talk.answer();
   writes(talk, "/w/a.ts", start + 1_000, true);
-  talk.put(3, BOT, {}, { re: talk.typed("and then"), inThread: true, time: start + 60_000 });
+  talk.put(
+    "started",
+    BOT,
+    {},
+    { re: talk.typed("and then"), inThread: true, time: start + 60_000 },
+  );
   assert.equal(runningTurnStart(talk.thread), start + 60_000);
   assert.deepEqual(currentStep(talk.thread), { words: "Writing a.ts", since: start + 1_000 });
 });
@@ -145,7 +151,7 @@ test("a prompt sent while the bot works aside does not make its step left over",
 test("the turn's start is the running prompt's: a prompt that waits behind it does not restart it, and a task alone has none", () => {
   const talk = new Talk();
   const start = (prompt: ReturnType<Talk["typed"]>, time: number) =>
-    talk.put(3, BOT, {}, { re: prompt, inThread: true, time });
+    talk.put("started", BOT, {}, { re: prompt, inThread: true, time });
   const first = runningTurnStart(talk.thread);
   assert.notEqual(first, undefined);
   start(talk.typed("and then"), (first as number) + 60_000);
@@ -161,8 +167,8 @@ test("a scheduled run's line older than the start of a prompt that was cut does 
   talk.answer();
   talk.run();
   const cut = talk.typed("and then");
-  talk.put(3, BOT, {}, { re: cut, inThread: true });
-  talk.put(6, BOT, {}, { re: cut, inThread: true });
+  const turn = talk.put("started", BOT, {}, { re: cut, inThread: true });
+  talk.put("ended", BOT, { ended: "stopped" }, { re: turn, inThread: true });
   assert.equal(runningTurnStart(talk.thread), undefined);
 });
 
@@ -176,7 +182,7 @@ test("with no prompt running, a scheduled run's line newer than every prompt's s
   assert.equal(runningTurnStart(talk.thread), run.time);
   // A prompt the bot started and answered after the run: the run is over.
   const again = talk.typed("and then");
-  talk.put(3, BOT, {}, { re: again, inThread: true });
-  talk.put(5, BOT, { markdown: "Done." }, { re: again, inThread: true });
+  const turn = talk.put("started", BOT, {}, { re: again, inThread: true });
+  talk.put("closing", BOT, { texts: ["Done."] }, { re: turn, inThread: true });
   assert.equal(runningTurnStart(talk.thread), undefined);
 });

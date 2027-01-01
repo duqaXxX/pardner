@@ -86,7 +86,6 @@ test("a form's fields are its elements by index, as the window draws them; label
     {
       index: 1,
       type: "input",
-      id: "version",
       label: "Version or commit",
       description: "The output of `tool --version`, or the commit you installed from.",
       placeholder: "1.2.3, or 79fc27b",
@@ -95,7 +94,6 @@ test("a form's fields are its elements by index, as the window draws them; label
     {
       index: 2,
       type: "input",
-      id: "platform",
       label: "Platform",
       description: "",
       value: "macOS",
@@ -104,7 +102,6 @@ test("a form's fields are its elements by index, as the window draws them; label
     {
       index: 3,
       type: "textarea",
-      id: "steps",
       label: "What you did",
       description: "",
       placeholder: "1. `run it`\n2. A file attached\n",
@@ -113,13 +110,11 @@ test("a form's fields are its elements by index, as the window draws them; label
     {
       index: 4,
       type: "textarea",
-      id: "actual",
       label: "What happened",
       description: "The reply, and any line from the log.",
-      render: "text",
       required: false,
     },
-    { index: 5, type: "textarea", id: "notes", label: "Notes", description: "", required: false },
+    { index: 5, type: "textarea", label: "Notes", description: "", required: false },
     {
       index: 6,
       type: "checkboxes",
@@ -133,7 +128,6 @@ test("a form's fields are its elements by index, as the window draws them; label
   assert.deepEqual(feature.fields?.[0], {
     index: 0,
     type: "dropdown",
-    id: "area",
     label: "Area",
     description: "",
     options: ["Core", "App", "Docs"],
@@ -144,7 +138,6 @@ test("a form's fields are its elements by index, as the window draws them; label
   assert.deepEqual(feature.fields?.[1], {
     index: 1,
     type: "dropdown",
-    id: "kinds",
     label: "Kinds",
     description: "",
     options: ["Small", "Large", "Other"],
@@ -581,7 +574,6 @@ test("the text of a number is its source text; an empty value or placeholder is 
     label: "12",
     description: "",
     value: "1.50",
-    render: "3",
     required: false,
   });
   assert.deepEqual(plain, {

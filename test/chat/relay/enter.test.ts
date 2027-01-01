@@ -3,14 +3,22 @@
  * the text and adds the bot, and what the bot keeps on disk is read at each step.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv } from "node:util";
 import { type BotEntry, enterByText } from "../../../src/chat/relay/enter.ts";
-import { relaySetup } from "../../../src/chat/relay/module.ts";
+import { followEntry, relaySetup } from "../../../src/chat/relay/module.ts";
 import { loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { answerWizard } from "../../../src/core/wizard.ts";
 import { nodePrimitives } from "../../../src/platform-node/primitives.ts";
@@ -23,10 +31,12 @@ import {
   entryToken,
   entryTokenHash,
 } from "../../../src/protocol/entry-text.ts";
-import { encodeFrame, type Frame } from "../../../src/protocol/frames.ts";
+import { decodeFrame, encodeFrame, type Frame } from "../../../src/protocol/frames.ts";
 import { deviceId } from "../../../src/protocol/ids.ts";
+import { labelBytes } from "../../../src/protocol/labels.ts";
 import { entryCodeText } from "../../../src/protocol/symbols.ts";
 import { run } from "../../../src/relay/main.ts";
+import { installedVersion } from "../../../src/version.ts";
 import { enrolAndProve, init, listeningOn } from "../../relay/process-support.ts";
 import { DARWIN, platform } from "../../relay/support.ts";
 import { genesisLog, person } from "../../relay/world.ts";
@@ -40,25 +50,39 @@ const secret = new Uint8Array(32).fill(3);
 const LIVE = { ...DARWIN, timeout: 20_000 };
 const PAIRING_FILES = ["keys.json", "pairing.json", "store.json"];
 
-/** A relay, alice's first app connected to it, a bot's folder and the text that alice's app shows. */
-async function relay(t: TestContext) {
+/**
+ * A relay, alice's first app connected to it, a bot's folder and the text that alice's app shows. With `minBot` the relay's
+ * release asks bots for that version at least.
+ */
+async function relay(t: TestContext, minBot: string | null = null) {
   const dir = join(tempDirSync("pardner-test-relay-"), "relay");
   const { key, secret: enrolment } = await init(dir);
   const lines: string[] = [];
-  let signal = () => {};
-  const serving = run(["serve", "--dir", dir, "--listen", "127.0.0.1:0"], {
-    exec: () => {},
-    err: (line) => void lines.push(line),
-    signals: (handler) => {
-      signal = handler;
-      return () => {};
-    },
-  });
-  t.after(async () => {
-    signal();
-    await serving;
-  });
-  const port = await listeningOn(() => lines.join("\n"), serving);
+  /** Serves `folder` until the test ends, or `stop`. */
+  const serve = async (folder: string, least: string | null) => {
+    const said: string[] = [];
+    let signal = () => {};
+    const serving = run(["serve", "--dir", folder, "--listen", "127.0.0.1:0"], {
+      exec: () => {},
+      err: (line) => {
+        said.push(line);
+        lines.push(line);
+      },
+      signals: (handler) => {
+        signal = handler;
+        return () => {};
+      },
+      release: () => ({ version: installedVersion(), minApp: null, minBot: least }),
+    });
+    const stop = async () => {
+      signal();
+      await serving;
+    };
+    t.after(stop);
+    return { port: await listeningOn(() => said.join("\n"), serving), stop };
+  };
+  const first = await serve(dir, minBot);
+  const { port } = first;
   const alice = person();
   assert.equal((await enrolAndProve(port, key, alice, enrolment)).type, "served");
   const app = await dial(platform, port, key);
@@ -82,6 +106,17 @@ async function relay(t: TestContext) {
     app,
     text,
     write,
+    /**
+     * The text for the relay served again with no minimum: the bot's `pardner update`, seen from the relay. A copy of its
+     * folder is served, since this process holds the first one's lock.
+     */
+    async updated() {
+      await first.stop();
+      const copy = join(tempDirSync("pardner-test-relay-"), "relay");
+      cpSync(dir, copy, { recursive: true });
+      const again = await serve(copy, null);
+      return encodeEntryText(platform, { ...text, address: `127.0.0.1:${again.port}` });
+    },
     folder: tempDirSync("pardner-test-bot-"),
     pasted: encodeEntryText(platform, text),
     /** The app opens the text. */
@@ -214,7 +249,6 @@ function damage(
   change: (content: {
     kept: { putBack: boolean };
     fault: boolean;
-    faults: unknown;
     signing: string;
     message: string;
     relay: string;
@@ -243,10 +277,6 @@ test(
       await again.until((view) => view.closed);
       again.entry.stop();
     }
-    // A channel's fault stops that channel alone: the bot still dials.
-    writeFileSync(join(r.folder, "store.json"), store);
-    damage(r.folder, "store.json", (s) => (s.faults = { $set: ["ab"] }));
-    assert.equal(await bot(t, r.folder, r.pasted).entry.done, "still-in");
   },
 );
 
@@ -289,13 +319,23 @@ test("no pairing, and one that is not of the held keys, enter as new ones", LIVE
 
 /** A relay of the test's own: it answers a knock `added`, and `prove active` with the frames `proved` sends. */
 async function lying(t: TestContext, proved: (reply: (...frames: Frame[]) => void) => void) {
-  const seen = { knocks: 0, reads: 0 };
+  const seen = { knocks: 0, reads: 0, versions: [] as string[] };
   const fake = await fakeRelay(platform, (reply, count, data) => {
-    // The type byte follows the frame's 4 bytes of length.
-    if (data[4] === 0x01) {
+    // A chunk may hold the version and the proof: each frame starts with its 4 bytes of length.
+    let proof = false;
+    let knock = false;
+    for (let at = 0; at < data.length; ) {
+      const end = at + 4 + Buffer.from(data.subarray(at, at + 4)).readUInt32BE(0);
+      const frame = decodeFrame(data.slice(at, end), false, "relay");
+      if (frame.ok && frame.value.type === "my-version") seen.versions.push(frame.value.version);
+      proof ||= frame.ok && frame.value.type === "prove-active";
+      knock ||= frame.ok && frame.value.type === "knock";
+      at = end;
+    }
+    if (proof) {
       seen.reads++;
       proved(reply);
-    } else if (count === 1) {
+    } else if (count === 1 && knock) {
       seen.knocks++;
       reply(encodeFrame({ type: "knock-is", state: "added" }, false));
     }
@@ -342,6 +382,121 @@ test(
       await b.until(() => lie.seen.knocks === 3);
       assert.equal(lie.seen.reads, 2);
       b.entry.stop();
+    }
+  },
+);
+
+/** `who`'s log with, after its entry 0, an entry of a kind this version does not know. */
+const newer =
+  (who: ReturnType<typeof person>) =>
+  (reply: (...frames: Frame[]) => void): void => {
+    const { genesis } = who;
+    const next = who.remove(genesisLog(who), who.first);
+    const signed = next.signed.slice();
+    // Past the label: the person (1 + 32), the sequence number (8), the entry before (1 + 32), then the kind.
+    signed[labelBytes("device-entry").length + 74] = 9;
+    const entry = { type: "item", kind: 1 } as const;
+    reply(
+      served,
+      { type: "position", from: 0, incarnation },
+      { ...entry, position: 0, signed: genesis.signed, sig: genesis.sig },
+      { ...entry, position: 1, signed, sig: next.sig },
+    );
+  };
+
+test(
+  "messages rules 5 and 6: a relay that asks a newer Pardner ends setup's reading, saying which",
+  LIVE,
+  async (t) => {
+    for (const update of ["required", "to-go-on"] as const) {
+      const r = await added(t);
+      const proved =
+        update === "required"
+          ? (reply: (...frames: Frame[]) => void) => reply({ type: "refused", reason: 7 })
+          : newer(r.alice);
+      const who = r.alice.id as Uint8Array<ArrayBuffer>;
+      // The held keys, then new ones after `Yes`.
+      const lie = await lying(t, proved);
+      pairedWith(r.folder, lie.fake.key);
+      const held = bot(t, r.folder, lie.text(who));
+      await held.until((view) => view.update !== undefined);
+      assert.equal(held.entry.view().update, update);
+      assert.deepEqual([lie.seen.reads, lie.seen.knocks], [1, 0], update);
+      assert.deepEqual(lie.seen.versions, [installedVersion()], update);
+      const folder = tempDirSync("pardner-test-bot-");
+      const fresh = bot(t, folder, lie.text(who));
+      await fresh.until((view) => view.asking);
+      assert.deepEqual(onDisk(folder), [undefined, undefined, undefined], "nothing before `Yes`");
+      fresh.entry.yes();
+      await fresh.until((view) => view.update !== undefined);
+      assert.equal(fresh.entry.view().update, update);
+      assert.deepEqual([lie.seen.reads, lie.seen.knocks], [2, 1], update);
+      // The relay served the new keys' proof, or refused them for their version alone: they are kept for the update.
+      assert.ok(onDisk(folder).every(Boolean), update);
+    }
+  },
+);
+
+test(
+  "messages rule 6: a bot too old that the app added keeps its keys, and is still in once updated",
+  LIVE,
+  async (t) => {
+    const r = await relay(t, "999.0.0");
+    r.invite();
+    const first = bot(t, r.folder, r.pasted);
+    const { request } = await r.asked();
+    await r.write({ kind: "add", device: request.device, proof: request.proof });
+    await first.until((view) => view.asking);
+    assert.deepEqual(onDisk(r.folder), [undefined, undefined, undefined], "nothing before `Yes`");
+    first.entry.yes();
+    await first.until((view) => view.update !== undefined);
+    assert.equal(first.entry.view().update, "required");
+    assert.equal(
+      deviceId(platform, loadPairing(r.folder).device).join(),
+      deviceId(platform, request.device).join(),
+      "the bot the app added",
+    );
+    const written = onDisk(r.folder);
+    assert.equal(await bot(t, r.folder, await r.updated()).entry.done, "still-in");
+    assert.deepEqual(onDisk(r.folder), written);
+  },
+);
+
+test(
+  "messages rules 5 and 6: setup fails saying to update, where it would wait",
+  LIVE,
+  async () => {
+    for (const [update, why] of [
+      ["required", "update Pardner: the relay no longer takes this version"],
+      ["to-go-on", "update Pardner to go on: the relay holds an entry this version cannot read"],
+    ] as const) {
+      let stopped = 0;
+      const entry: BotEntry = {
+        name: "studio",
+        address: "127.0.0.1:1",
+        view: () => ({
+          code: undefined,
+          asking: false,
+          reading: true,
+          closed: false,
+          unanswered: false,
+          update,
+        }),
+        yes: () => {},
+        stop: () => void stopped++,
+        done: new Promise(() => {}),
+      };
+      const ended = followEntry(
+        (changed) => {
+          setImmediate(changed);
+          return entry;
+        },
+        { say: () => assert.fail("nothing else"), confirm: () => assert.fail("no question") },
+      );
+      await assert.rejects(ended, {
+        message: `${why}; run pardner update on this machine, then run setup again.`,
+      });
+      assert.equal(stopped, 1);
     }
   },
 );

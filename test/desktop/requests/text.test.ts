@@ -122,7 +122,6 @@ test("the not sent words, by what the call answered", () => {
   assert.equal(notSentWords({ is: "not-saved" }), save);
   assert.equal(notSentWords({ is: "ended" }), "Pardner is not connected. Try again in a moment.");
   const refused = (why: string) => notSentWords({ is: "refused", why });
-  assert.equal(refused("fault"), "Pardner stopped sending in this channel.");
   assert.equal(refused("not-member"), "This Mac is not a member of this channel.");
   assert.equal(
     notSentWords({ is: "refused", why: "not-member" }, "iPhone"),

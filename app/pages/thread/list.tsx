@@ -4,7 +4,15 @@
  * lazily or virtualised. How the list scrolls is `shared/column/scroller.tsx`'s, what its rows offer on a right click
  * `shared/column/context-menu.ts`'s. The panel mounts one list for the thread it has open.
  */
-import { Fragment, type MouseEvent, type ReactNode, useCallback, useId, useState } from "react";
+import {
+  Fragment,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useId,
+  useState,
+} from "react";
 import type { OpenAgent } from "../panels/agent/content.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
@@ -33,12 +41,14 @@ import { HeadAbove } from "../shared/rows/above.ts";
 import type { Found } from "../shared/rows/found.ts";
 import { isSystemEvent } from "../shared/rows/grouping.ts";
 import { callKey, callKeys, type Reply, stepHides } from "../shared/rows/line.ts";
-import { offlineBot, senderOf } from "../shared/rows/sender.ts";
+import { NotDeleted } from "../shared/rows/not-deleted.ts";
+import { offlineBot, removedBot, senderOf, updateNote } from "../shared/rows/sender.ts";
 import {
   buildRows,
   type CallFold,
   isFoldOpen,
   isStepOpen,
+  notDeletedRows,
   rowId,
   type ThreadRow,
   toggleFold,
@@ -158,6 +168,9 @@ function Replies({
   const days = dayLabels([root?.time, ...rows.map((row) => row.time)], Date.now());
   const count = rows.length > 0 ? dividerWords(replies(thread)) : undefined;
   const waiting = queued(thread);
+  const notDeleted = useContext(NotDeleted);
+  // The opening message is a row of its own, over `rows`, and says its own words; a turn no prompt opened has none.
+  const noted = notDeletedRows(thread, rows, notDeleted);
   const folder = boundFolder(channel, bot);
 
   const drawn = (row: ThreadRow, opening = false) => {
@@ -202,7 +215,10 @@ function Replies({
         }
         request={own?.body.is === "request" ? (thread.requests.get(own.key) ?? OPEN) : undefined}
         queued={message !== undefined && waiting.has(message.key)}
+        refused={opening ? notDeleted.get(row.id) : noted.get(row.id)}
         offline={message && offlineBot(message, thread, presence, reading)}
+        removed={message && removedBot(message, thread, reading)}
+        update={message && updateNote(message, thread, reading)}
         folder={folder}
         open={
           content.is === "fold"

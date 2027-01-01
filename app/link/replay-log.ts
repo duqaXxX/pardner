@@ -4,11 +4,17 @@
  * that its size is the paging's: a message a deletion or a drop took is gone from it, and its text with it. Pure: no Electron, no I/O.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
-import type { DeletionView, MessageView, NameShown, View } from "../../src/protocol/index.ts";
-import { KIND_STATE, KIND_TEXT } from "../../src/protocol/kinds.ts";
+import type {
+  ChannelBackView,
+  DeletionView,
+  MessageView,
+  NameShown,
+  View,
+} from "../../src/protocol/index.ts";
+import { head, rowOf } from "../../src/protocol/items.ts";
 import type { Json, Reading } from "../host-interface.ts";
 
-type Said = Exclude<View, MessageView | DeletionView>;
+type Said = Exclude<View, MessageView | DeletionView | ChannelBackView>;
 /** An event that carries one effect of the protocol, kept as it came. */
 type Valued = Extract<Reading, { value: Json }>;
 
@@ -35,7 +41,7 @@ function emptied(channel: Uint8Array): View[] {
       name,
       epoch: device,
       time: 0,
-      kind: KIND_TEXT,
+      ...head("text"),
       blobs: [],
       again: false,
     },
@@ -49,7 +55,7 @@ export class ReplayLog {
   readonly #erased = new Map<string, DeletionView>();
   /** The newest of each other thing the link says of itself (`rest`, `refused`...): a page reads that it was said, never how often. */
   readonly #said = new Map<Said["do"], Said>();
-  /** The `names` effect tells what changed, so the names are merged by kind and target. */
+  /** The `names` effect tells what changed, so the names are merged by row and target. */
   readonly #names = new Map<string, NameShown>();
   readonly #profiles = new Map<string, Valued>();
   readonly #usages = new Map<string, Valued>();
@@ -90,13 +96,13 @@ export class ReplayLog {
           channel: Uint8Array;
           gone: DeletionView["covered"];
         };
-        // The states of the bots (kind 8) stay through a drop, as a page keeps them.
+        // The bots' states of the channel stay through a drop, as a page keeps them.
         this.#remove(channel, gone, true);
         break;
       }
       case "names":
         for (const name of (event.value as unknown as { names: NameShown[] }).names)
-          this.#names.set(`${name.kind} ${toHex(name.target)}`, name);
+          this.#names.set(`${name.row} ${toHex(name.target)}`, name);
         break;
       case "profile":
         this.#profiles.set(toHex((event.value as { bot: Uint8Array }).bot), event);
@@ -125,9 +131,10 @@ export class ReplayLog {
         break;
       }
       case "reached":
-        // What said that no read ends: a failed dial, and a refusal the link dialled again after.
+        // What said that no read ends: a failed dial, and a refusal or a newer entry the link dialled again after.
         this.#marks.delete("unreached");
         this.#said.delete("refused");
+        this.#said.delete("update-needed");
         break;
       case "states":
       case "unreached":
@@ -187,6 +194,12 @@ export class ReplayLog {
       this.#channels.set(key, held);
       held.messages.set(view.position, view);
       this.#raise(key, view.position);
+    } else if (view.do === "channel-back") {
+      const key = toHex(view.channel);
+      this.#erased.delete(key);
+      // Held with no message until one is told: a page holds it again the same way.
+      if (!this.#channels.has(key))
+        this.#channels.set(key, { id: new Uint8Array(view.channel), messages: new Map() });
     } else if (view.do !== "deletion") {
       // A new incarnation asks the start set again: a `loaded` and a `states` heard before it say nothing of this one.
       if (view.do === "incarnation" && view.changed) {
@@ -215,7 +228,7 @@ export class ReplayLog {
     if (!messages) return;
     const gone = new Set(refs.map((ref) => toHex(ref.device) + toHex(ref.name)));
     for (const [position, m] of messages)
-      if (gone.has(toHex(m.sender) + toHex(m.name)) && !(keepingStates && m.kind === KIND_STATE))
+      if (gone.has(toHex(m.sender) + toHex(m.name)) && !(keepingStates && rowOf(m) === "channel"))
         messages.delete(position);
   }
 }

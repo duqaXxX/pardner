@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -49,8 +48,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -68,8 +66,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -82,25 +79,19 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
 
             },
             "controls" : {
-
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
+                "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "to" : "0303030303030303030303030303030303030303030303030303030303030303"
+              }
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -116,15 +107,12 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-            ],
             "panels" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
                 "answer" : {
                   "is" : "sent"
                 },
-                "prompt" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "control" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                 "replies" : [
 
                 ]
@@ -145,6 +133,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -174,8 +165,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -193,8 +183,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -207,25 +196,20 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
 
             },
             "controls" : {
-
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
+                "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                "turn" : true
+              }
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -245,15 +229,12 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-            ],
             "panels" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
                 "answer" : {
                   "is" : "started"
                 },
-                "prompt" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "control" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                 "replies" : [
                   "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
                 ]
@@ -274,6 +255,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+              "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+            },
             "waiting" : 0
           }
         },
@@ -303,8 +287,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -322,8 +305,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -336,25 +318,21 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
-
+            "answers" : {
+              "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
             },
             "bound" : {
 
             },
             "controls" : {
-
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
+                "ended" : true,
+                "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                "turn" : true
+              }
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -378,16 +356,13 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-            ],
             "panels" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
                 "answer" : {
                   "is" : "refused",
                   "text" : "This channel has no folder."
                 },
-                "prompt" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "control" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                 "replies" : [
                   "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
                   "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
@@ -409,6 +384,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+              "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+            },
             "waiting" : 0
           }
         },
@@ -438,8 +416,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -457,8 +434,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -471,25 +447,21 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
-
+            "answers" : {
+              "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
             },
             "bound" : {
 
             },
             "controls" : {
-
+              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
+                "ended" : true,
+                "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "to" : "0303030303030303030303030303030303030303030303030303030303030303",
+                "turn" : true
+              }
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -517,16 +489,13 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-              "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
-            ],
             "panels" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
                 "answer" : {
                   "is" : "refused",
                   "text" : "This channel has no folder."
                 },
-                "prompt" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+                "control" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                 "replies" : [
                   "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
                   "03030303030303030303030303030303030303030303030303030303030303030c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c"
@@ -548,6 +517,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+              "03030303030303030303030303030303030303030303030303030303030303030b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+            },
             "waiting" : 0
           }
         },
@@ -577,8 +549,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 

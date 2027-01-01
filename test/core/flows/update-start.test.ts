@@ -78,14 +78,17 @@ test("under-way: a second start while one installs is refused with the version o
   const second = await flow.start(VERSION);
   assert.deepEqual(second, {
     kind: "refused",
-    why: "under-way",
     text: fill(texts.UPDATE_UNDER_WAY, { version: VERSION }),
   });
   assert.equal(host.installs.length, 1);
   release();
   await updates.settled(new AbortController().signal);
   const third = await flow.start(VERSION);
-  assert.equal(third.kind === "refused" && third.why, "under-way", "restarting counts too");
+  assert.equal(
+    third.kind === "refused" && third.text,
+    fill(texts.UPDATE_UNDER_WAY, { version: VERSION }),
+    "restarting counts too",
+  );
 });
 
 test("draining: a daemon that is stopping installs nothing and takes no lock", async (t) => {
@@ -93,7 +96,6 @@ test("draining: a daemon that is stopping installs nothing and takes no lock", a
   await world.sessions.drain(AbortSignal.abort());
   assert.deepEqual(await flow.start(VERSION), {
     kind: "refused",
-    why: "draining",
     text: texts.UPDATE_DRAINING,
   });
   untouched(world, host);
@@ -110,11 +112,15 @@ test("draining: a stop that cancelled the install before npm starts is the same 
     return found;
   };
   const decision = await flow.start(VERSION);
-  assert.equal(decision.kind === "refused" && decision.why, "draining");
+  assert.equal(decision.kind === "refused" && decision.text, texts.UPDATE_DRAINING);
   untouched(world, host);
   assert.equal(updates.phase.kind, "idle");
   const later = await flow.start(VERSION);
-  assert.equal(later.kind === "refused" && later.why, "draining", "the stop holds for good");
+  assert.equal(
+    later.kind === "refused" && later.text,
+    texts.UPDATE_DRAINING,
+    "the stop holds for good",
+  );
 });
 
 test("elsewhere: the machine's lock is held, or another process replaces the copy", async (t) => {
@@ -122,7 +128,6 @@ test("elsewhere: the machine's lock is held, or another process replaces the cop
   host.lockTaken = true;
   assert.deepEqual(await flow.start(VERSION), {
     kind: "refused",
-    why: "elsewhere",
     text: texts.UPDATE_ELSEWHERE,
   });
   untouched(world, host);
@@ -130,7 +135,7 @@ test("elsewhere: the machine's lock is held, or another process replaces the cop
   host.lockTaken = false;
   host.copy = { swapping: true };
   const swapping = await flow.start(VERSION);
-  assert.equal(swapping.kind === "refused" && swapping.why, "elsewhere");
+  assert.equal(swapping.kind === "refused" && swapping.text, texts.UPDATE_ELSEWHERE);
   untouched(world, host);
   assert.equal(updates.phase.kind, "idle");
 });
@@ -140,7 +145,6 @@ test("already-runs: the version asked is not newer than the one that runs", asyn
   for (const asked of [host.installed, "0.2.9"]) {
     assert.deepEqual(await flow.start(asked), {
       kind: "refused",
-      why: "already-runs",
       text: fill(texts.UPDATE_ALREADY_RUNS, { latest: host.installed }),
     });
   }
@@ -154,7 +158,6 @@ test("outside: a copy that updates outside the chat says why, and is no failure"
   host.copy = { refusal: { kind: "link" } };
   assert.deepEqual(await flow.start(VERSION), {
     kind: "refused",
-    why: "outside",
     text: fill(named(texts.UPDATE_OUTSIDE, PLAIN_NAMES), { reason: texts.UPDATE_REASON_LINK }),
   });
   untouched(world, host);
@@ -165,7 +168,6 @@ test("unknown: npm that cannot prove the copy is a failure the page keeps", asyn
   const { world, host, updates, flow } = await started(t);
   host.copy = { refusal: { kind: "npm", failure: { kind: "network" } } };
   const decision = await flow.start(VERSION);
-  assert.equal(decision.kind === "refused" && decision.why, "unknown");
   assert.equal(
     decision.kind === "refused" && decision.text,
     fill(texts.UPDATE_UNKNOWN, { reason: texts.UPDATE_WHY_NETWORK }),
@@ -179,7 +181,6 @@ test("not-a-service: no service runs the daemon", async (t) => {
   host.service = false;
   assert.deepEqual(await flow.start(VERSION), {
     kind: "refused",
-    why: "not-a-service",
     text: named(texts.UPDATE_NOT_A_SERVICE, PLAIN_NAMES),
   });
   untouched(world, host);
@@ -191,7 +192,6 @@ test("copy-holds: the copy already holds the version, and a restart is what is l
   host.held = VERSION;
   assert.deepEqual(await flow.start(VERSION), {
     kind: "refused",
-    why: "copy-holds",
     text: fill(texts.UPDATE_COPY_HOLDS, { latest: VERSION, installed: host.installed }),
   });
   untouched(world, host);
@@ -203,7 +203,6 @@ test("by-hand: a relay service runs from the copy, and a relay is updated by han
   host.loadedJobs = [{ title: "the default relay", version: host.installed }];
   assert.deepEqual(await flow.start(VERSION), {
     kind: "refused",
-    why: "by-hand",
     text: FAKE_BY_HAND.held,
   });
   untouched(world, host);
@@ -220,7 +219,6 @@ test("by-hand-unlisted: the services beside the daemon cannot be listed, so noth
   host.jobsFailure = "launchctl list failed";
   assert.deepEqual(await flow.start(VERSION), {
     kind: "refused",
-    why: "by-hand-unlisted",
     text: FAKE_BY_HAND.unlisted,
   });
   untouched(world, host);
@@ -262,7 +260,10 @@ test("two starts at once: the second finds the claim of the first before anythin
   const { host, updates, flow } = await started(t);
   const [first, second] = await Promise.all([flow.start(VERSION), flow.start(VERSION)]);
   assert.equal(first.kind, "started");
-  assert.equal(second.kind === "refused" && second.why, "under-way");
+  assert.equal(
+    second.kind === "refused" && second.text,
+    fill(texts.UPDATE_UNDER_WAY, { version: VERSION }),
+  );
   await updates.settled(new AbortController().signal);
   assert.equal(host.installs.length, 1);
 });

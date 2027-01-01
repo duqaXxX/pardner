@@ -4,8 +4,8 @@
  * a screen, it only sets a line. It lives as long as the screens do, so a Cancel or a refused value finds the form still filled.
  */
 
+import { codePoints } from "../../../../src/protocol/shape.ts";
 import type { Device, Entered, Events, HostApi, Phase, Results } from "../../../host-interface.ts";
-import { codePoints } from "../../../shape.ts";
 import { FAILED } from "../../shared/sentences.ts";
 import { held } from "../../shared/store.ts";
 import { type FieldName, fitName, type Refused, unsendableRecover } from "./fields.ts";
@@ -36,7 +36,7 @@ export interface PairingLink {
   readonly phase: Phase;
   readonly light: Events["link:light"];
   readonly reachable: boolean;
-  readonly relay?: { readonly address: string; readonly key: string };
+  readonly relay?: Readonly<NonNullable<Events["link:relay"]["relay"]>>;
 }
 
 interface LinkStore {

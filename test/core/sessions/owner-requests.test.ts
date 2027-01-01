@@ -140,7 +140,8 @@ function requestsOf() {
     activeRenderer: () => session.renderer,
     planning: () => session.planning,
     bypassAfterPlan: () => session.waits,
-    planAnswer: (decision: Decision): Decision => {
+    chosenPlan: () => 0,
+    planAnswer: async (decision: Decision): Promise<Decision> => {
       log.push(`plan answer ${books()}`);
       return { ...decision, mode: "after-plan" } as PermissionAnswer;
     },
@@ -253,7 +254,7 @@ test("a call that ended is not one a request can be posted below", async () => {
   await decision;
 });
 
-test("the mode of an approved plan is asked as the answer is read, before the line runs", async () => {
+test("the mode of an approved plan is asked last, once its line runs and no card is open", async () => {
   const rig = requestsOf();
   const decision = rig.ask(PLAN);
   await rig.posted();
@@ -261,9 +262,9 @@ test("the mode of an approved plan is asked as the answer is read, before the li
   rig.answer(APPROVE);
   assert.deepEqual(await decision, { allow: true, mode: "after-plan" });
   assert.deepEqual(rig.log, [
-    // The request is still on the books and the agent has nothing yet.
-    "plan answer open=1 plan=true asked=true",
     "release call-1",
+    // The request is still on the books and the agent has nothing yet; no word meets an open card.
+    "plan answer open=1 plan=false asked=true",
     "idle check open=0 plan=false asked=false",
     "react after open=0 plan=false asked=false",
   ]);

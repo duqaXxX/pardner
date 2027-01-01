@@ -27,17 +27,25 @@ const DIRECT: readonly string[] = [
   "src/protocol/bytes.ts",
   "src/protocol/fields.ts",
   "src/protocol/image-list.ts",
+  "src/protocol/items.ts",
   "src/protocol/kinds.ts",
+  "src/protocol/line-parts.ts",
   "src/protocol/notify-toggles.ts",
+  "src/protocol/words.ts",
   "src/text.ts",
   "src/values.ts",
 ];
 /** The files those import by value, followed to the end. */
 const REACHED: readonly string[] = [
   "src/notification/subject.ts",
+  "src/protocol/files.ts",
   "src/protocol/labels.ts",
   "src/protocol/name-rule.ts",
+  "src/protocol/profile-rules.ts",
+  "src/protocol/push.ts",
   "src/protocol/result.ts",
+  "src/protocol/shape.ts",
+  "src/protocol/table.ts",
   "src/protocol/work-git.ts",
 ];
 /** The one package, and the one file of the model that may import it. */
@@ -177,10 +185,10 @@ const harmless = (type: string, value: string): boolean => {
   );
 };
 
-/** Whether the statement of a `const` may stand at module level; false for any other statement. */
-const harmlessConst = (statement: string): boolean => {
+/** What the statement of one `const` declares; `undefined` for any other statement, and for one with a second declarator. */
+const declaration = (statement: string): { type: string; value: string } | undefined => {
   const declared = /^(?:export\s+)?const\s+(?:[\w$]+|[[{][^=]*[\]}])/.exec(statement);
-  if (!declared) return false;
+  if (!declared) return undefined;
   const rest = statement.slice(declared[0].length);
   const at = top(rest, true).search(/=(?![=>])/);
   const type = rest.slice(0, at).replace(/^\s*:/, "").trim();
@@ -189,8 +197,15 @@ const harmlessConst = (statement: string): boolean => {
     .replace(/;\s*$/, "")
     .trim();
   // A second name after a comma would be judged by the first one's type and value.
-  if (/,\s*(?:[\w$]+|\[\s*\]|\{\s*\})\s*(?::(?:[^=]|=>)*)?=(?![=>])/.test(top(value))) return false;
-  return harmless(type, value);
+  if (/,\s*(?:[\w$]+|\[\s*\]|\{\s*\})\s*(?::(?:[^=]|=>)*)?=(?![=>])/.test(top(value)))
+    return undefined;
+  return { type, value };
+};
+
+/** Whether the statement of a `const` may stand at module level; false for any other statement. */
+const harmlessConst = (statement: string): boolean => {
+  const found = declaration(statement);
+  return found !== undefined && harmless(found.type, found.value);
 };
 
 /**
@@ -198,7 +213,7 @@ const harmlessConst = (statement: string): boolean => {
  * names or a type holds nothing, nor does a function or a class with no static field (a static method is fine). A list of what is
  * forbidden would miss the next form of keeping text, so the list is of what is allowed.
  */
-const kept = (source: string): string[] =>
+const kept = (source: string, built: (statement: string) => boolean = () => false): string[] =>
   statements(blank(withoutLeadingComments(source))).flatMap((statement) => {
     const head = statement.split("\n")[0] as string;
     if (
@@ -216,16 +231,114 @@ const kept = (source: string): string[] =>
         ? [`a static field: ${head}`]
         : [];
     }
-    return harmlessConst(statement) ? [] : [`kept at module level: ${head}`];
+    return harmlessConst(statement) || built(statement) ? [] : [`kept at module level: ${head}`];
   });
 
 /** The refusals of a file the model loads from outside its folder. */
-const listedRefusals = (path: string, source: string): string[] => [
+const listedRefusals = (
+  path: string,
+  source: string,
+  built?: (statement: string) => boolean,
+): string[] => [
   ...forbidden(blank(source)),
   ...engineNeutral(path, source),
   ...pageStorage(path, source),
-  ...kept(source),
+  ...kept(source, built),
 ];
+
+/**
+ * The field table builds its shapes as it loads, by calls of the constructors of `shape.ts` and of the helpers of
+ * `table.ts` over constants: they describe the contents and hold none. In these three files alone, a `const` may therefore
+ * be one such call, the calls inside it being of those too, or one of the literals the file needs, by its name. Any other
+ * `const` stays refused, which is how a text would be kept.
+ */
+const TABLE_FILES = ["src/protocol/items.ts", "src/protocol/shape.ts", "src/protocol/table.ts"];
+const CONSTRUCTORS: ReadonlySet<string> = new Set([
+  // `shape.ts`
+  ..."shape text codePoints visibleCodePoints int num hex bytes word only checked fromReader".split(
+    " ",
+  ),
+  ..."searchable needed maybe skipped list record union object fields carrying".split(" "),
+  // `table.ts`
+  ..."row orNull asked".split(" "),
+]);
+const LITERALS: Readonly<Record<string, readonly string[]>> = {
+  // A symbol, which holds nothing.
+  "src/protocol/shape.ts": ["BAD"],
+  "src/protocol/table.ts": ["COST", "LINE", "TABLE", "root", "sections", "startMode"],
+};
+/** The calls of the platform the table's constants make inside a constructor's: each gives a value of its arguments and keeps nothing. */
+const PLATFORM: ReadonlySet<string> = new Set([
+  ".repeat",
+  "Object.fromEntries",
+  "NOTIFY_TOGGLES.map",
+]);
+
+/** Whether the arrow at `at` is an argument of a call of `PLATFORM`, which calls it as the module loads. */
+const calledAsItLoads = (code: string, at: number): boolean => {
+  let depth = 0;
+  for (let i = at - 1; i >= 0; i--) {
+    const ch = code.charAt(i);
+    if (")]}".includes(ch)) depth++;
+    else if ("([{".includes(ch) && depth-- === 0)
+      return ch === "(" && PLATFORM.has(/[\w$.]*$/.exec(code.slice(0, i))?.[0] ?? "");
+  }
+  return false;
+};
+
+/** `code` without the bodies of its arrows, which run when an arrow is called and not as the module loads, but for a callback of `PLATFORM`'s, which does. */
+const withoutArrowBodies = (code: string): string => {
+  let out = "";
+  let from = 0;
+  for (let at = code.indexOf("=>"); at >= 0; at = code.indexOf("=>", from)) {
+    out += code.slice(from, at + 2);
+    if (calledAsItLoads(code, at)) {
+      from = at + 2;
+      continue;
+    }
+    // A body ends at the bracket that closes it, or before the comma or the closing bracket after it.
+    const block = /^\s*\{/.test(code.slice(at + 2));
+    let depth = 0;
+    for (from = at + 2; from < code.length; from++) {
+      const ch = code.charAt(from);
+      if (depth === 0 && !block && ",;)]}".includes(ch)) break;
+      if ("([{".includes(ch)) depth++;
+      else if (")]}".includes(ch) && --depth === 0 && block) {
+        from++;
+        break;
+      }
+    }
+  }
+  return out + code.slice(from);
+};
+
+/** Whether every call `value` makes as the module loads is of a constructor or of `PLATFORM` by its name, none of a function called at once. */
+const constructorsAlone = (value: string): boolean => {
+  const loads = withoutArrowBodies(value);
+  const calls = loads.matchAll(/([\w$.]+)\s*(?:<(?:[^<>()]|<[^<>]*>)*>\s*)?\(/g);
+  return (
+    !/[)\]}]\s*\(/.test(loads) &&
+    [...calls].every(([, name = ""]) => CONSTRUCTORS.has(name) || PLATFORM.has(name))
+  );
+};
+
+const builtByTheTable = (path: string, statement: string): boolean => {
+  const found = declaration(statement);
+  if (!found) return false;
+  const name = /\bconst\s+([\w$]*)/.exec(statement)?.[1] ?? "";
+  // A function inside a literal may make a collection of its own, which goes with the call.
+  if (LITERALS[path]?.includes(name)) return true;
+  // One call and nothing after it (what is read off a call may be a thing that keeps), given no collection.
+  const called = /^([\w$]+)(?:<\s*>)?\(\s*\)$/.exec(top(found.value, true))?.[1];
+  return (
+    called !== undefined &&
+    CONSTRUCTORS.has(called) &&
+    constructorsAlone(found.value) &&
+    !/\bnew\s+(?:Weak)?(?:Map|Set|Ref|Array)\b/.test(statement)
+  );
+};
+const tableRefusals = (path: string, source: string): string[] =>
+  listedRefusals(path, source, (statement) => builtByTheTable(path, statement));
 
 /** The files `entries` of `root` import by value, to the end, beyond themselves, and the packages any of them imports. */
 const beyond = (root: string, entries: readonly string[]) => {
@@ -236,6 +349,50 @@ const beyond = (root: string, entries: readonly string[]) => {
     packages: held.flatMap((each) => each.packages),
   };
 };
+
+test("the field table's files may build constants at module level, and nothing that keeps a text", () => {
+  const table = "src/protocol/table.ts";
+  assert.deepEqual(tableRefusals(table, "const long = text(MANY);\n"), []);
+  for (const line of [
+    "let last = 1;",
+    "const seen = new Map();",
+    "const held: string[] = [];",
+    'const held = { last: "" };',
+    "const held: { last?: string } = {};",
+    "const seen = Object.create(null);",
+    "const held = cache();",
+    'const held = [""];',
+    "const [seen] = [new Map()];",
+    "const held = fields({ seen: new Map() });",
+    "const held = text(1).keep;",
+    'const none = text(1),\n  held = { last: "" };',
+    // A call inside a constructor's runs as the module loads too, and may keep what it is given.
+    "const held = skipped(memo(readImageList));",
+    "const held = fields(Object.fromEntries(NOTIFY_TOGGLES.map((t) => [t, skipped(memo(cache()))])));",
+    "const held = fromReader(memo(readImageList), []);",
+    "const held = fields(Object.create(null));",
+    "const held = skipped(cache());",
+    "const held = checked((() => {\n  let last;\n  return (v) => {\n    last = v;\n    return true;\n  };\n})(), 1);",
+    "const held = checked(function () {\n  return (v) => true;\n}(), 1);",
+  ])
+    assert.deepEqual(
+      tableRefusals(table, `${line}\n`),
+      [`kept at module level: ${line.split("\n")[0]}`],
+      line,
+    );
+  // What the body of an arrow calls runs when the arrow does.
+  for (const line of [
+    'const held = checked((v): v is string => nameFits("device", v), 1);',
+    "const held = checked((v) => {\n  return memo(v);\n}, list(text(1)));",
+    "const held = union(fromReader<WorkGit>(read, { a: 1 }), only(null));",
+  ])
+    assert.deepEqual(tableRefusals(table, `${line}\n`), [], line);
+  // An object literal is one of those the file is known to need, by its name and in its file alone.
+  assert.deepEqual(tableRefusals(table, "const TABLE = { prompt: row() };\n"), []);
+  assert.deepEqual(tableRefusals("src/protocol/shape.ts", "const TABLE = { last: held() };\n"), [
+    "kept at module level: const TABLE = { last: held() };",
+  ]);
+});
 
 test("the rules refuse what they name", () => {
   assert.deepEqual(refusals("a.ts", 'console.log("x");'), ["a.ts: console"]);
@@ -489,9 +646,10 @@ test("the listed files reach the declared files and no package, and keep to thei
   assert.deepEqual(beyond(ROOT, DIRECT), { files: REACHED, packages: [] });
   assert.deepEqual(
     [...DIRECT, ...REACHED].flatMap((path) =>
-      listedRefusals(path, readFileSync(join(ROOT, path), "utf8")).map(
-        (what) => `${path}: ${what}`,
-      ),
+      (TABLE_FILES.includes(path) ? tableRefusals : listedRefusals)(
+        path,
+        readFileSync(join(ROOT, path), "utf8"),
+      ).map((what) => `${path}: ${what}`),
     ),
     [],
   );

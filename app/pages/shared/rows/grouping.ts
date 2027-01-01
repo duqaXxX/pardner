@@ -51,7 +51,7 @@ export function opensThread(message: Message, channel: Channel, open: string | u
 /** Whether something hangs under `message` in the channel: a typed word's answer, or a thread's summary. */
 const drawsBelow = (channel: Channel) => (message: Message) => {
   const thread = channel.threads.get(message.key);
-  return thread !== undefined && (isWord(thread) || showsSummary(thread, message.kind));
+  return thread !== undefined && (isWord(thread) || showsSummary(thread, message));
 };
 
 /** The head that what follows `message`, the channel's last, stands under: none for the open thread's or with something under it. */

@@ -298,9 +298,7 @@ test("the same place is asked once; another one forgets the filter and the folde
   await r.requests(1);
   assert.deepEqual(JSON.parse(r.requestOf(0).content), {
     about: { channel: SHOWN, thread: "ab12" },
-    open: true,
     panel: "files",
-    text: "/files",
   });
   await answer(0);
   model.setFilter("b");

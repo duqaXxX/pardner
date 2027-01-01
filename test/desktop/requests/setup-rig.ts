@@ -5,7 +5,14 @@
  */
 import assert from "node:assert/strict";
 import { setImmediate as settle } from "node:timers/promises";
-import type { DeviceRow, DevicesState, HostApi, Results } from "../../../app/host-interface.ts";
+import type {
+  ArgOf,
+  ChannelsState,
+  DeviceRow,
+  DevicesState,
+  HostApi,
+  Results,
+} from "../../../app/host-interface.ts";
 import { type SetupTarget, setupView } from "../../../app/pages/requests/setup/model.ts";
 import { botSetup } from "../../../app/pages/requests/setup/run.ts";
 import type { Presence } from "../../../app/pages/shared/presence.ts";
@@ -16,6 +23,7 @@ import {
   takeProfile,
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { CHANNEL, filled, hexOf, labelled, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 1;
@@ -72,17 +80,15 @@ export const bound = (
   applied: boolean | undefined = true,
   markdown = "Bound.",
 ) => ({
-  say: "notice",
   markdown,
   bind: { folder, state, ...(applied !== undefined && { applied }) },
 });
 /** The bot's confirmation of a word that sets a value. */
 export const took = (model = "default", effort = "default", mode = "normal") => ({
-  say: "notice",
   markdown: "New threads start with that.",
   defaults: { model, effort, mode },
 });
-export const refusal = (markdown: string) => ({ say: "notice", markdown });
+export const refusal = (markdown: string) => ({ markdown });
 
 export interface WorldOptions {
   /** False for a bot that has told no model. */
@@ -102,7 +108,7 @@ export interface WorldOptions {
   late?: boolean;
 }
 
-type Prompt = Parameters<HostApi["send"]>[0]["message"] & { is: "prompt" };
+type Control = Parameters<HostApi["send"]>[0]["message"] & { is: "control" };
 
 export function rig(options: WorldOptions = {}) {
   let reading = setOwn(
@@ -111,13 +117,13 @@ export function rig(options: WorldOptions = {}) {
     new Set([MINI_ID, PICO_ID, GONE_ID]),
   );
   let list: DevicesState | undefined = devices();
-  let faulted: string[] = [];
+  let channels: ChannelsState = { outboxes: {}, unreadable: [], undelivered: {} };
   let presence: Presence = { light: "connected", present: [MINI_ID] };
   let position = 0;
   let name = 0;
   const listeners = new Set<() => void>();
   let held: ReturnType<typeof world> | undefined;
-  const world = () => ({ reading, devices: list, faulted, presence });
+  const world = () => ({ reading, devices: list, channels, presence });
   const tell = () => {
     held = undefined;
     for (const listener of [...listeners]) listener();
@@ -135,11 +141,13 @@ export function rig(options: WorldOptions = {}) {
     name++;
     return name;
   };
-  /** A word an own device sent and the bot's notice to it. */
-  const exchange = (text: string, answer: object) => {
+  /** A control an own device sent, the bot's start of it and its answer, which names the start. */
+  const exchange = (control: object, answer: object) => {
     const asked = byte();
-    deliver({ kind: 2, sender: ALICE, to: MINI, name: asked, text: { text, control: true } });
-    deliver({ kind: 1, sender: MINI, name: byte(), re: [ALICE, asked], text: answer });
+    const start = byte();
+    deliver({ row: "control", sender: ALICE, to: MINI, name: asked, text: control });
+    deliver({ row: "started", sender: MINI, name: start, re: [ALICE, asked], text: {} });
+    deliver({ row: "control-answer", sender: MINI, name: byte(), re: [MINI, start], text: answer });
   };
   const profile = (bot: number, value: object) => {
     reading = takeProfile(reading, { do: "profile", bot: filled(bot, 32), profile: value });
@@ -159,13 +167,13 @@ export function rig(options: WorldOptions = {}) {
     profile(PICO, { name: "pico", root: "/srv/pico", folders: [] });
     if (options.bound) {
       const [folder, state, applied] = options.bound;
-      exchange(`/bind ${folder}`, bound(folder, state, applied));
+      exchange({ do: "set", folder }, bound(folder, state, applied));
     }
     if (options.defaults)
-      exchange("/model opus", { say: "notice", markdown: "x", defaults: options.defaults });
+      exchange({ do: "set", model: "opus" }, { markdown: "x", defaults: options.defaults });
     if (options.removed !== undefined)
       deliver({
-        kind: 8,
+        row: "channel",
         sender: MINI,
         name: byte(),
         text: {
@@ -178,9 +186,10 @@ export function rig(options: WorldOptions = {}) {
       });
   };
 
-  const sent: Prompt[] = [];
+  const sent: Control[] = [];
   const names: number[] = [];
   const steps: string[] = [];
+  const acknowledged: ArgOf<"channels:acknowledge">[] = [];
   let closed = 0;
   /** What the next sends answer in place of `queued`: an outcome, or a call that throws. */
   let outcome: Results["channels:send"] | Error | undefined;
@@ -188,12 +197,16 @@ export function rig(options: WorldOptions = {}) {
   let during: ((index: number) => void) | undefined;
   /** Called while a step is out, before it resolves. */
   let stepping: ((step: string) => void) | undefined;
-  const host: Pick<HostApi, "send" | "setupStep" | "closeWindow"> = {
+  const host: Pick<HostApi, "send" | "setupStep" | "closeWindow" | "acknowledgeUndelivered"> = {
+    acknowledgeUndelivered: async (refused) => {
+      acknowledged.push(refused);
+      return undefined;
+    },
     send: async ({ message }) => {
       if (outcome instanceof Error) throw outcome;
       if (outcome) return outcome;
-      assert.equal(message.is, "prompt");
-      sent.push(message as Prompt);
+      assert.equal(message.is, "control");
+      sent.push(message as Control);
       names.push(0xe0 + sent.length);
       during?.(sent.length - 1);
       return { is: "queued", name: hexOf(0xe0 + sent.length, 16) };
@@ -232,6 +245,7 @@ export function rig(options: WorldOptions = {}) {
     target,
     sent,
     steps,
+    acknowledged,
     arrive,
     miniProfile,
     deliver,
@@ -249,7 +263,12 @@ export function rig(options: WorldOptions = {}) {
     get reading() {
       return reading;
     },
-    texts: () => sent.map((m) => m.text),
+    /** What each control set, its header apart. */
+    sets: () =>
+      sent.map(({ is: _, channel: _channel, bot: _bot, files: _files, do: act, ...fields }) => {
+        assert.equal(act, "set");
+        return fields;
+      }),
     refuse(next: typeof outcome) {
       outcome = next;
     },
@@ -259,38 +278,60 @@ export function rig(options: WorldOptions = {}) {
     whileStepping(call: typeof stepping) {
       stepping = call;
     },
-    set(change: { devices?: DevicesState | null; faulted?: string[]; presence?: Presence }) {
+    set(change: { devices?: DevicesState | null; presence?: Presence }) {
       if (change.devices !== undefined) list = change.devices ?? undefined;
       // The page's store takes the labels from the same list.
       reading = labelled(reading, list);
-      faulted = change.faulted ?? faulted;
       presence = change.presence ?? presence;
       tell();
     },
     names(channel: string) {
       reading = takeNames(reading, {
         do: "names",
-        names: [{ kind: 14, target: filled(CHANNEL, 32), name: channel }],
+        names: [{ row: "channel-name", target: filled(CHANNEL, 32), name: channel }],
       });
       tell();
     },
-    /** The `index`th word read back, with the start the bot writes for every prompt it acts on and then its answer. */
-    async answer(index: number, answer: object, from = MINI, kind = 1) {
+    /**
+     * The `index`th control read back, with what its bot wrote for it: a start and then the answer, which names the start, or a `not-run`,
+     * which names the control.
+     */
+    async answer(
+      index: number,
+      answer: object,
+      from = MINI,
+      row: "control-answer" | "not-run" = "control-answer",
+    ) {
       const asked = names[index];
-      const word = sent[index];
-      assert.ok(asked !== undefined && word, `word ${index} was sent`);
-      deliver({
-        kind: 2,
-        sender: ALICE,
-        to: MINI,
-        name: asked,
-        text: { text: word.text, control: true },
-      });
-      deliver({ kind: 3, sender: from, name: byte(), re: [ALICE, asked], text: {} });
-      deliver({ kind, sender: from, name: byte(), re: [ALICE, asked], text: answer });
+      const control = sent[index];
+      assert.ok(asked !== undefined && control, `control ${index} was sent`);
+      deliver({ row: "control", sender: ALICE, to: MINI, name: asked, text: { do: "set" } });
+      const re: [number, number] = [ALICE, asked];
+      if (row === "not-run") deliver({ row, sender: from, name: byte(), re, text: answer });
+      else {
+        const start = byte();
+        deliver({ row: "started", sender: from, name: start, re, text: {} });
+        deliver({ row, sender: from, name: byte(), re: [from, start], text: answer });
+      }
       await settle();
     },
-    /** Presses the button, and lets the first word go out. */
+    /** The relay refuses the `index`th control for good. */
+    async undelivered(index: number, code?: number) {
+      const asked = names[index];
+      assert.ok(asked !== undefined, `control ${index} was sent`);
+      const item = {
+        name: hexOf(asked, 16),
+        ...head("control"),
+        content: "",
+        state: "refused" as const,
+        files: [],
+        ...(code !== undefined && { code }),
+      };
+      channels = { ...channels, undelivered: { [CHANNEL_ID]: [item] } };
+      tell();
+      await settle();
+    },
+    /** Presses the button, and lets the control go out. */
     async submit() {
       const flow = setup.submit();
       assert.ok(flow, "the button is on");

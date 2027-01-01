@@ -32,7 +32,7 @@ export interface MainDeps {
   expireMs: number;
   /** The period of the line that counts refused proofs and dropped connections (design 7). */
   tallyMs: number;
-  /** The version of the package the relay runs from and the oldest app it declares, read once at the start (relay version design 4, A3; #705). */
+  /** The version of the package the relay runs from and the oldest app and bot it declares, read once at the start (relay version design 4, A3; #705). */
   release: () => RelayRelease;
   /** The limits' figures: a replay that reconnects often raises them (scripted device design 5.4). */
   figures: typeof FIGURES;
@@ -166,7 +166,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
   let tally: NodeJS.Timeout | undefined;
   let push: Apns | undefined;
   // Once, before the loop that starts the relay: what the code that runs declares, also when the copy on disk is replaced later.
-  const { version, minApp } = deps.release();
+  const { version, minApp, minBot } = deps.release();
   try {
     let said = "";
     for (;;) {
@@ -206,6 +206,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
             log,
             version,
             minApp,
+            minBot,
             serving:
               started.state === "serving"
                 ? {

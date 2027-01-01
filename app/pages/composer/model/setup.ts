@@ -19,38 +19,33 @@ export function isSetUp(reading: ReadingState, channel: Hex, bot: Hex): boolean 
 export const removedFolder = (reading: ReadingState, channel: Hex, bot: Hex): boolean =>
   reading.channels.get(channel)?.bound.get(bot)?.unbound === true;
 
-/** Whether a prompt to the bot waits for its set-up: a bot of this release (its profile carries `root`) not set up here. An older bot is sent to as before. */
+/**
+ * Whether a prompt to the bot waits for its set-up: one whose profile carries `root`, so it has a folder list to choose from, not set up
+ * here. With no `root` (no profile read, or a scan that gave none) it is sent to.
+ */
 export const needsSetup = (reading: ReadingState, channel: Hex, bot: Hex): boolean =>
   reading.profiles.get(bot)?.root !== undefined && !isSetUp(reading, channel, bot);
 
-/**
- * Whether a channel takes a set-up window or a send: the device list is read and the channel is not in `faulted`, which the link refuses every
- * prompt for. `channels` is absent before the link told its state, and nothing is then faulted.
- */
-export const canBind = (
-  devices: DevicesState | undefined,
-  channels: { readonly faulted: readonly string[] } | undefined,
-  channel: Hex,
-): boolean => (devices?.rows.length ?? 0) > 0 && !channels?.faulted.includes(channel);
+/** Whether a channel takes a set-up window or a send: the device list is read. */
+export const canBind = (devices: DevicesState | undefined): boolean =>
+  (devices?.rows.length ?? 0) > 0;
 
 /** What a send of a channel's labelled message does about the set-up and the message window. */
 export type FirstMention =
-  /** The bot is ready (or an older one): the message goes. */
+  /** The bot is ready, or has no folder list to be set up from: the message goes. */
   | { readonly is: "send" }
   /** Nothing goes: the page asks `composer:setup` for the bot's window, and the text stays. */
   | { readonly is: "ask"; readonly bot: Hex }
-  /** Nothing goes and nothing is asked: the channel takes no set-up window (not read, or faulted). The text stays. */
-  | { readonly is: "wait" }
   /** Nothing goes: the bot is set up and the message would open a thread, so the page asks `composer:start` for the message window, and the text stays. */
   | { readonly is: "start"; readonly bot: Hex };
 
 /**
  * What a send of `text` to `bot` from a channel's composer does: it holds for the set-up when the bot's first set-up window is open (`settingUp`),
  * or when it needs one and the text is not a word of the daemon to a bot whose folder was removed (it answers `/status` and `/bind` itself). Only
- * a channel's composer asks; a thread's has no label. While the window is open the answer is `ask` whatever `canBind` says:
- * `settingUp` is checked first: the page gets the notice. Otherwise a page asks only where `canBind` holds.
+ * a channel's composer asks; a thread's has no label. While the window is open the answer is `ask` whatever the reading says:
+ * `settingUp` is checked first, and the page gets the notice.
  * A bot that is set up gets the message window for any message the bot reads as a prompt (`startsThread`): a word or a shell command
- * goes as it did, a message with `files` never is one, and so does a message of a channel that takes no window.
+ * goes as it did, and a message with `files` never is one.
  */
 export function firstMention(world: {
   reading: ReadingState;
@@ -59,7 +54,6 @@ export function firstMention(world: {
   text: string;
   /** Whether the message carries files. */
   files: boolean;
-  canBind: boolean;
   settingUp?: boolean;
 }): FirstMention {
   const { reading, channel, bot, text, files } = world;
@@ -71,9 +65,8 @@ export function firstMention(world: {
       !startsThread(text, files) &&
       removedFolder(reading, channel, bot)
     );
-  if (!holds)
-    return world.canBind && startsThread(text, files) ? { is: "start", bot } : { is: "send" };
-  return world.canBind ? { is: "ask", bot } : { is: "wait" };
+  if (!holds) return startsThread(text, files) ? { is: "start", bot } : { is: "send" };
+  return { is: "ask", bot };
 }
 
 /** The notice under the composer for `window:open`'s answer of a set-up: none when it opened. */

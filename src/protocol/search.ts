@@ -5,20 +5,11 @@
 
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
-import {
-  beginsThread,
-  KIND_ANSWER,
-  KIND_PART,
-  KIND_PROMPT,
-  KIND_REQUEST,
-  KIND_TEXT,
-} from "./kinds.ts";
+import { beginsThread, rowOf, searched } from "./items.ts";
 import type { MessageHeader, Reference } from "./messages.ts";
 import { membersOf, rootKey, type Thread, threadsOf } from "./paging.ts";
 import type { Stub } from "./reading.ts";
-
-// The kinds a search reads (S7): a text, a prompt, the whole answer and a request. A part (4) joins them while no answer closes it.
-const KINDS = new Set([KIND_TEXT, KIND_PROMPT, KIND_ANSWER, KIND_REQUEST]);
+import { type RowName, TABLE } from "./table.ts";
 
 /** The filters of a run: `from` the sender devices that pass (none named, no filter) and `since` the lowest `time` of a header. */
 export interface SearchFilters {
@@ -32,32 +23,35 @@ export interface SearchCandidate {
   channel: MessageHeader["channel"];
   thread?: Reference;
   /**
-   * The position of `thread`'s root: the oldest kind 2 stub with no thread whose key is the thread's, among the stubs held; absent when none is. A position and never
+   * The position of `thread`'s root: the oldest prompt's stub with no thread whose key is the thread's, among the stubs held; absent when none is. A position and never
    * the stub's `to`, which is the relay's word until the root is fetched and checked: the root's signed `to` reaches the page only with the root's `found`.
    */
   root?: number;
   sender: MessageHeader["sender"];
   time: number;
-  kind: number;
+  row: RowName;
   name: MessageHeader["name"];
 }
 
 /**
- * The candidates among the stubs of one conversation channel, or of the thread rooted at `root` (`membersOf`, as a page counts them), ascending: the kinds
- * of S7, a kind 4 part only while no kind 5 stub is the answer its `re` names (a stopped turn leaves its parts and no answer), and the filters. A candidate
+ * The candidates among the stubs of one conversation channel, or of the thread rooted at `root` (`membersOf`, as a page counts them), ascending: the rows
+ * the table has a search open (`searched`) that pass the filters. A candidate
  * of a thread carries the position of the thread's root among all of `heads`, whatever the filters keep, so that a reader can open the root beside it.
  */
 export function candidatesOf(
   heads: readonly Stub[],
   filters: SearchFilters,
   root?: Reference,
+  rows: typeof TABLE = TABLE,
 ): SearchCandidate[] {
-  const closed = new Set(heads.filter((s) => s.h.kind === KIND_ANSWER).map(rootKey));
+  const opened = new Set<RowName | undefined>(
+    (Object.keys(rows) as RowName[]).filter((name) => searched(name, rows)),
+  );
   const from = new Set((filters.from ?? []).map(idKey));
   // Built on the first candidate that has a thread: a channel of loose messages never pays for it.
   let threads: ReadonlyMap<string, Thread> | undefined;
   const roots = new Map<string, number | undefined>();
-  /** The oldest stub that is the kind 2 root of the key `thread` names: `threadsOf` lists by `heads` order, and a kind 1 or 11 stub with a `to` opens a thread there too. */
+  /** The oldest stub that is the prompt's root of the key `thread` names: `threadsOf` lists by `heads` order, and another stub with a `to` opens a thread there too. */
   const rootOf = (thread: Reference): number | undefined => {
     const key = refKey(thread);
     if (!roots.has(key)) {
@@ -72,7 +66,7 @@ export function candidatesOf(
   return (root ? membersOf(heads, root) : heads)
     .filter(
       ({ h }) =>
-        (KINDS.has(h.kind) || (h.kind === KIND_PART && !(h.re && closed.has(refKey(h.re))))) &&
+        opened.has(rowOf(h, rows)) &&
         (!from.size || from.has(idKey(h.sender))) &&
         h.time >= (filters.since ?? 0),
     )
@@ -85,7 +79,7 @@ export function candidatesOf(
         ...(root !== undefined && { root }),
         sender: h.sender,
         time: h.time,
-        kind: h.kind,
+        row: rowOf(h, rows) as RowName,
         name: h.name,
       };
     });

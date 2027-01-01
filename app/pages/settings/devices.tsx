@@ -5,15 +5,17 @@
 
 import { Button } from "../shared/components/button.tsx";
 import type { ReadingState } from "../shared/reading/reading.ts";
+import { useHeld } from "../shared/use-held.ts";
 import { PagedPane } from "./device-pages.tsx";
 import { DeviceInfo, Status } from "./device-parts.tsx";
 import { canRemove, type DevicesPaneState, ready } from "./devices-model.ts";
-import { model } from "./devices-source.ts";
+import { model, renameRefused } from "./devices-source.ts";
 import { apps, titleOf } from "./devices-words.ts";
 import { host } from "./host.ts";
 
 /** Opens the form of this Mac's name over the window, which stays. */
-const rename = (current: string | undefined) =>
+const rename = (current: string | undefined) => {
+  renameRefused.put(undefined);
   void host
     .openWindow({
       content: {
@@ -22,6 +24,12 @@ const rename = (current: string | undefined) =>
       },
     })
     .catch(() => {});
+};
+
+function RenameRefused() {
+  const refused = useHeld(renameRefused);
+  return refused !== undefined && <p className="pd-settings-problem">{refused}</p>;
+}
 
 function AppList(state: DevicesPaneState, known: ReadingState) {
   const { devices } = state;
@@ -58,6 +66,7 @@ function AppList(state: DevicesPaneState, known: ReadingState) {
           ))}
         </div>
       )}
+      <RenameRefused />
     </>
   );
 }

@@ -28,7 +28,6 @@ const ASK = "Ask before sending while another thread is at work in the same fold
 const ALL_DEVICES = "Applies to all your devices.";
 const READING = "Reading your settings…";
 const BEHIND = "Your settings from your other devices are still being read.";
-const LOST = "A change was not applied: another device changed your sections or settings first.";
 const details = () => texts(page, ".pd-settings-detail");
 const notes = () => texts(page, ".pd-settings-note");
 const problemLines = () => texts(page, ".pd-settings-problem");
@@ -139,15 +138,6 @@ test("a press on the question sends the act and stores no setting, and the row s
     { act: { is: "ask-beside", ask: true } },
   ]);
   assert.deepEqual(await asked(page, "setPrefs"), []);
-});
-
-test("a change that lost to another device's says so over the value that stands", async () => {
-  await open(page, "General", { prefs: ON });
-  await tell({ notApplied: true });
-  await says(page, ".pd-settings-note", LOST);
-  assert.deepEqual(await asks(), ["Yes", false]);
-  await tell();
-  await page.until("!document.querySelector('.pd-settings-note')");
 });
 
 test("an act that was not made says why, and the next one takes the line away", async () => {
@@ -354,8 +344,6 @@ test("the shared rows show what the arrangement holds over this Mac's own settin
   await tell({ notify: { on: false } });
   await becomes("Notifications", "No");
   assert.deepEqual(await off(), [false, true, true, true, true]);
-  await tell({ notify: { on: false }, notApplied: true });
-  await says(page, ".pd-settings-note", LOST);
   assert.deepEqual(await asked(page, "setPrefs"), []);
   assert.deepEqual(await problems(page), []);
 });

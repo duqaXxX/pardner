@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { texts } from "../../../src/core/port.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { OWNER_AND_ANOTHER, rig, wait } from "./inbound-rig.ts";
 
 const ABOUT = { channel: "ab".repeat(32) };
@@ -14,14 +15,14 @@ const ABOUT = { channel: "ab".repeat(32) };
 const asked = async (content: object, setup: (r: ReturnType<typeof rig>) => void = () => {}) => {
   const r = rig();
   setup(r);
-  r.prompt({ open: true, panel: "word", about: ABOUT, ...content });
+  r.control({ panel: "word", about: ABOUT, ...content });
   await r.feed();
   await r.echo();
   await wait();
   return r;
 };
 const answers = (r: Awaited<ReturnType<typeof asked>>) =>
-  r.queued.filter((q) => q.draft.kind === 5);
+  r.queued.filter((q) => rowOf(q.draft) === "control-answer");
 const said = (r: Awaited<ReturnType<typeof asked>>) =>
   JSON.parse(answers(r)[0]?.draft.content ?? "{}");
 
@@ -45,7 +46,7 @@ test("the line typed is asked of the core about the place, and the markdown is t
 test("a channel with another person in it is refused before the core", async () => {
   const r = rig();
   r.members.log = [...OWNER_AND_ANOTHER];
-  r.prompt({ text: "/status", open: true, panel: "word", about: ABOUT });
+  r.control({ text: "/status", panel: "word", about: ABOUT });
   await r.feed();
   await r.echo();
   await wait();

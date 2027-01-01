@@ -19,6 +19,28 @@ export interface Choice {
   readonly bypass?: true;
 }
 
+/**
+ * What a thread starts with, kept until its session is stored: a `Choice` whose `bypass` is also
+ * false once the owner said off, so that a folder that starts in bypass is left.
+ */
+export type StartChoice = Omit<Choice, "bypass"> & { readonly bypass?: boolean };
+
+/**
+ * `choice` with the switches in `values` applied, plan and bypass two switches: one left out stays
+ * as it is. Both on is plan with bypass after the approval.
+ */
+export function withModes(
+  choice: StartChoice,
+  values: { readonly plan?: boolean | undefined; readonly bypass?: boolean | undefined },
+): StartChoice {
+  const { mode, bypass: was, ...rest } = choice;
+  const plan = values.plan ?? mode === "plan";
+  const bypass = values.bypass ?? (mode === "bypass" ? true : was);
+  if (plan) return { ...rest, mode: "plan", ...(bypass !== undefined && { bypass }) };
+  if (bypass === true) return { ...rest, mode: "bypass" };
+  return { ...rest, mode: "normal", ...(bypass === false && { bypass }) };
+}
+
 export const DEFAULT_CHOICE: Choice = { model: DEFAULT, effort: DEFAULT, mode: "normal" };
 
 /**

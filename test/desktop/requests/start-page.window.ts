@@ -54,7 +54,7 @@ function replay(channel: Channel): Events["link:reading"][] {
       is: "delivered",
       views: [
         messageView({
-          kind: 8,
+          row: "channel",
           sender: MINI,
           name: 1,
           position: 1,
@@ -94,7 +94,7 @@ async function open(
   );
   await page.until("document.querySelector('.pd-form-actions button')");
   await page.emit("link:devices", devices());
-  await page.emit("link:channels", { outboxes: {}, undelivered: {}, faulted: [], unreadable: [] });
+  await page.emit("link:channels", { outboxes: {}, undelivered: {}, unreadable: [] });
   await page.emit("link:light", "connected");
   await page.emit("link:present", more.present ?? [MINI_ID]);
   for (const event of replay(channel)) await page.emit("link:reading", event);

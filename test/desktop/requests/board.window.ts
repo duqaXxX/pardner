@@ -3,9 +3,11 @@
  * keys: the sidebar's entry, the groups, `Done` and its `Show 20 more`, a row's state, the thread of any channel in the panel, `#channel` and `Go to`, the keys, the empty
  * board, what the history is told while the board is on and after it, the intervals it leaves, and the read marks. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { fromHex, refOfKey } from "../../../app/pages/shared/reading/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { computed } from "../window/components.ts";
@@ -272,7 +274,7 @@ test("a right click on a row offers Status: a pick sends it, and the row moves a
       [ONE_ID]: [
         {
           name: QUEUED,
-          kind: 11,
+          ...head("state"),
           thread: refOfKey(keyOf(root)),
           content: JSON.stringify({ state: "verify" }).padEnd(32),
           state: "waiting",
@@ -280,7 +282,6 @@ test("a right click on a row offers Status: a pick sends it, and the row moves a
         },
       ],
     },
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
@@ -292,7 +293,7 @@ test("a right click on a row offers Status: a pick sends it, and the row moves a
 const movedBy = (root: Ref, state: "waiting" | "refused") => {
   const item = {
     name: QUEUED,
-    kind: 11,
+    ...head("state"),
     thread: refOfKey(keyOf(root)),
     content: JSON.stringify({ state: "verify" }).padEnd(32),
     state,
@@ -300,7 +301,6 @@ const movedBy = (root: Ref, state: "waiting" | "refused") => {
   };
   return {
     outboxes: { [ONE_ID]: [item] },
-    faulted: [],
     unreadable: [],
     undelivered: state === "refused" ? { [ONE_ID]: [item] } : {},
   };

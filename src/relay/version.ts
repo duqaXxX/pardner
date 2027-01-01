@@ -1,15 +1,16 @@
 import { readFileSync } from "node:fs";
-import { readableVersion } from "../protocol/profile.ts";
+import { readableVersion } from "../protocol/profile-rules.ts";
 import { DECLARATION_FIELD, readDeclaration } from "../requires.ts";
 
 /**
  * What a start reads of the release the relay runs: its version (relay version design 4, A3) and the
- * oldest app it says it works with, `requires.relay.app` of its `package.json` (#705). Null where the
- * release holds none that reads.
+ * oldest app and bot it takes, `requires.relay.app` (#705) and `requires.relay.bot` of its
+ * `package.json` (messages design 11). Null where the release holds none that reads.
  */
 export interface RelayRelease {
   readonly version: string | null;
   readonly minApp: string | null;
+  readonly minBot: string | null;
 }
 
 /**
@@ -27,11 +28,11 @@ export function relayRelease(
     if (readableVersion(version)) {
       // A minimum that reads is a version as `readableVersion` reads one, so it fits the frame.
       const declaration = readDeclaration(release[DECLARATION_FIELD], version);
-      const minApp = declaration.kind === "declared" ? declaration.requires.relay?.app : undefined;
-      return { version, minApp: minApp ?? null };
+      const least = declaration.kind === "declared" ? declaration.requires.relay : undefined;
+      return { version, minApp: least?.app ?? null, minBot: least?.bot ?? null };
     }
   } catch {
     // no manifest, or no JSON object in it
   }
-  return { version: null, minApp: null };
+  return { version: null, minApp: null, minBot: null };
 }

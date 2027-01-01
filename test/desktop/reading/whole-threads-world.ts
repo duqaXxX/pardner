@@ -19,6 +19,7 @@ import { toHex } from "../../../src/protocol/bytes.ts";
 import { type FieldValue, fieldDraft } from "../../../src/protocol/fields.ts";
 import { decodeFrame, type Frame } from "../../../src/protocol/frames.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { spaceNonce } from "../../../src/protocol/member-log.ts";
 import {
   decodeMessage,
@@ -28,6 +29,7 @@ import {
   sealMessage,
 } from "../../../src/protocol/messages.ts";
 import type { Bytes, Platform } from "../../../src/protocol/platform.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { rig } from "../../protocol/app-link-rig.ts";
 import { addChannel, lateEpoch, scene } from "../../protocol/reading-world.ts";
 import { platform } from "../../relay/support.ts";
@@ -39,16 +41,6 @@ export type Get = Extract<Frame, { type: "get" }>;
 
 export const idOf = (r: Reference): string => toHex(r.device) + toHex(r.name);
 export const bare = ({ device, name }: Reference): Reference => ({ device, name });
-
-/** The kinds the histories write. */
-export const PROMPT = 2;
-export const START = 3;
-export const PART = 4;
-export const ANSWER = 5;
-export const CUT = 6;
-export const REQUEST = 9;
-export const REPLY = 10;
-export const EDIT = 11;
 
 export function world() {
   const s = scene();
@@ -84,7 +76,7 @@ export function world() {
   const put = (
     c: number,
     by: Keyed,
-    kind: number,
+    row: RowName,
     body: unknown,
     over: Partial<MessageHeader> = {},
   ): Put => {
@@ -107,7 +99,7 @@ export function world() {
       incarnation: s.wire.incarnation,
       counter: n,
       blobs: [],
-      kind,
+      ...head(row),
       name,
       ...over,
     };
@@ -124,12 +116,9 @@ export function world() {
     return { ...ref, position };
   };
   const field = (c: number, by: Keyed, root: Reference, value: FieldValue): Put => {
-    const draft = fieldDraft(platform, by.id, bare(root), value);
+    const draft = fieldDraft(bare(root), value);
     assert.ok(draft.ok);
-    return put(c, by, EDIT, JSON.parse(draft.value.content), {
-      thread: bare(root),
-      re: draft.value.re,
-    });
+    return put(c, by, value.slot, JSON.parse(draft.value.content), { thread: bare(root) });
   };
   const state = (
     c: number,

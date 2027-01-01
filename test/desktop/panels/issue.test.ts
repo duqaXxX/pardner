@@ -147,7 +147,6 @@ test("a reconnection, which forgets the profiles, leaves the plain form on scree
 for (const [what, answer] of [
   ["nothing can be offered", { files: [answerFile(0xb1, "issue-templates.json")] }],
   ["the bot refuses", { content: { markdown: "No repository." } }],
-  ["the bot restarted", { kind: 6, content: {} }],
 ] as const)
   test(`when ${what}, the window is the plain form`, async (t) => {
     const { r, make } = formRig(t);
@@ -297,8 +296,7 @@ test("a late answer of a request given up is never the form's", async (t) => {
 });
 
 for (const [what, reply, sentence] of [
-  ["a restart", { kind: 6, content: {} }, ISSUE_WORDS_RESTARTED()],
-  ["a request not read", { kind: 7, content: {} }, "Mini could not read the request. Try again."],
+  ["a request not read", { row: "not-run" }, "Mini could not read the request. Try again."],
   ["an empty answer", { content: { markdown: "" } }, ISSUE_WORDS.unreadable],
 ] as const)
   test(`${what} leaves its sentence with the text kept`, async (t) => {
@@ -313,10 +311,6 @@ for (const [what, reply, sentence] of [
     assert.equal(form.get().title, "Idea");
     assert.equal(form.get().canCreate, true);
   });
-
-function ISSUE_WORDS_RESTARTED() {
-  return "Mini restarted before it answered. The issue may exist: check the repository before creating it again.";
-}
 
 test("a request the link refuses, or the relay later, says it was not sent", async (t) => {
   const { r, make } = formRig(t);
@@ -390,18 +384,19 @@ function mainRig(t: TestContext) {
 /** An issue request of `sender` in the Panels channel, as the New issue window writes it, and the bot's answer with its file. */
 function issueRequest(r: ExchangeRig, sender: string, name: string, channel = PLACE.channel) {
   const request = { ...JSON.parse(recorded("a blank issue").request), about: { channel } };
-  const prompt = r.view(sender, name, 2, PANELS, JSON.stringify(request), {
+  const prompt = r.view(sender, name, "control", PANELS, JSON.stringify(request), {
     to: fromHex(BOT),
   });
   const re = { device: fromHex(sender), name: fromHex(name) };
+  const start = r.view(BOT, hexOf(0xa0, 16), "started", PANELS, "{}", { re });
   const answer = r.view(
     BOT,
     hexOf(0xa1, 16),
-    5,
+    "control-answer",
     PANELS,
-    JSON.stringify({ markdown: "", panel: "issue" }),
+    JSON.stringify({ markdown: "" }),
     {
-      re,
+      re: { device: fromHex(BOT), name: fromHex(hexOf(0xa0, 16)) },
       files: [answerFile(0xb4, "issue.json")],
     },
   );
@@ -411,7 +406,7 @@ function issueRequest(r: ExchangeRig, sender: string, name: string, channel = PL
     scope: "messages",
     covered: [re, { device: fromHex(BOT), name: fromHex(hexOf(0xa1, 16)) }],
   };
-  return { prompt, answer, deletion };
+  return { prompt, start, answer, deletion };
 }
 
 const githubAsks = (r: ExchangeRig) => r.sent.filter((one) => one.panel === "github").length;
@@ -483,8 +478,8 @@ test("an issue's answer reads its channel's list again after the view has moved,
   await until(() => r.calls("openWindow").length === 1, "the window asked");
   github.follow(ELSEWHERE);
   github.setFilter("closed");
-  const { prompt, answer } = issueRequest(r, MAC, hexOf(0x61, 16));
-  r.deliver(prompt, answer);
+  const { prompt, start, answer } = issueRequest(r, MAC, hexOf(0x61, 16));
+  r.deliver(prompt, start, answer);
   await until(() => githubAsks(r) === 2, "the list asked again");
   assert.equal(github.get().filter, "closed");
 });
@@ -499,8 +494,8 @@ test("an issue's answer reads only the list of the channel it was asked from", a
   opener.open(PLACE, undefined, "Forge");
   opener.open(second, undefined, "Forge");
   await until(() => r.calls("openWindow").length === 2, "the windows asked");
-  const { prompt, answer } = issueRequest(r, MAC, hexOf(0x61, 16), second.channel);
-  r.deliver(prompt, answer);
+  const { prompt, start, answer } = issueRequest(r, MAC, hexOf(0x61, 16), second.channel);
+  r.deliver(prompt, start, answer);
   await until(() => githubAsks(r) > 2, "the list asked again");
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(githubAsks(r), 3, "a channel the issue was not asked from was read again");
@@ -510,17 +505,17 @@ test("the list is read again after an issue's answer, even when its deletion com
   const { r, opener } = mainRig(t);
   opener.open(PLACE, undefined, "Forge");
   await until(() => r.calls("openWindow").length === 1, "the window asked");
-  const { prompt, answer, deletion } = issueRequest(r, MAC, hexOf(0x61, 16));
+  const { prompt, start, answer, deletion } = issueRequest(r, MAC, hexOf(0x61, 16));
   r.deliver(prompt);
   await until(
     () => (r.reading.snapshot().reading.channels.get(PANELS)?.panels.size ?? 0) > 0,
     "the request",
   );
   assert.equal(githubAsks(r), 0, "a request that waits is no answer");
-  r.deliver(answer);
+  r.deliver(start, answer);
   r.deliver(deletion);
   await until(() => githubAsks(r) === 1, "the list asked again");
-  r.deliver(prompt, answer);
+  r.deliver(prompt, start, answer);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(githubAsks(r), 1, "an answer is read for once");
 });
@@ -529,7 +524,7 @@ test("a restart before the answer reads the list again; another device's issue, 
   const { r, opener } = mainRig(t);
   // Answered before any window was opened: left behind by a window of an earlier load.
   const early = issueRequest(r, MAC, hexOf(0x62, 16));
-  r.deliver(early.prompt, early.answer);
+  r.deliver(early.prompt, early.start, early.answer);
   const panels = () => r.reading.snapshot().reading.channels.get(PANELS)?.panels;
   await until(
     () => [...(panels()?.values() ?? [])].some((one) => one.answer.is === "file"),
@@ -538,15 +533,47 @@ test("a restart before the answer reads the list again; another device's issue, 
   opener.open(PLACE, undefined, "Forge");
   await until(() => r.calls("openWindow").length === 1, "the window asked");
   const other = issueRequest(r, hexOf(7, 32), hexOf(0x63, 16));
-  r.deliver(other.prompt, other.answer);
+  r.deliver(other.prompt, other.start, other.answer);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(githubAsks(r), 0);
   const cut = issueRequest(r, MAC, hexOf(0x64, 16));
-  r.deliver(cut.prompt);
+  r.deliver(cut.prompt, cut.start);
+  // What a restarted bot says of a request it left open.
   r.deliver(
-    r.view(BOT, hexOf(0xa5, 16), 6, PANELS, "{}", {
-      re: { device: fromHex(MAC), name: fromHex(hexOf(0x64, 16)) },
-    }),
+    r.view(
+      BOT,
+      hexOf(0xa5, 16),
+      "control-answer",
+      PANELS,
+      JSON.stringify({ markdown: "Not known whether it was done." }),
+      { re: { device: fromHex(BOT), name: fromHex(hexOf(0xa0, 16)) } },
+    ),
   );
   await until(() => githubAsks(r) === 1, "the list asked again");
+});
+
+test("the templates a restart cut are asked again by the window, and the issue's own request is not", async (t) => {
+  const { r, make } = formRig(t);
+  const form = make();
+  await r.requests(1);
+  await r.echo(0);
+  const cut = { content: { markdown: "Not known whether it was done.", unknown: true } };
+  r.reply(0, cut);
+  await r.requests(2);
+  assert.equal(r.sent[1]?.panel, "issue-templates");
+  assert.equal(form.get().step, "loading");
+  r.answers.fetch = [fileBytes(JSON.stringify(recorded("issue-templates").blob))];
+  await r.echo(1);
+  r.reply(1, { files: [answerFile(0xb1, "issue-templates.json")] });
+  await until(() => form.get().step === "choosing", "the templates are read");
+
+  form.chooseBlank();
+  form.setTitle("t");
+  form.create();
+  await r.requests(3);
+  await r.echo(2);
+  r.reply(2, cut);
+  await until(() => form.get().phase.is === "refused", "the cut issue");
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(r.sent.length, 3);
 });

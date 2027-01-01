@@ -16,13 +16,17 @@ import {
 } from "../../src/protocol/device-log.ts";
 import type { LoggedEpoch } from "../../src/protocol/epochs.ts";
 import { recoveryKeyId } from "../../src/protocol/ids.ts";
+import { head } from "../../src/protocol/items.ts";
 import {
   encodeMessage,
   type MessageHeader,
   messageChecker,
+  refusedAsOwn,
+  relayChecker,
   sealMessage,
 } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { type Row, type RowName, TABLE } from "../../src/protocol/table.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
 import { platform } from "../relay/support.ts";
 import { genesisLog, keyed, person } from "../relay/world.ts";
@@ -39,7 +43,7 @@ const base: Omit<MessageHeader, "blobs"> = {
   run: fill(4, 16),
   incarnation: fill(5, 16),
   time: 1_700_000_000_000,
-  kind: 1,
+  ...head("text"),
   name: fill(6, 16),
 };
 const header = (over: Partial<MessageHeader> = {}): MessageHeader => ({
@@ -154,7 +158,7 @@ const verdict = (
 test("5.6 conditions 2 and 3: a message of a recipient with a signature that verifies is accepted", () => {
   const w = world();
   assert.equal(verdict(w, signedBy(w.app)), "ok");
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 8 })), "ok");
+  assert.equal(verdict(w, signedBy(w.bot, head("channel"))), "ok");
 });
 
 // The model's test holds two halves, conditions 2 and 4; the counter half is the reader's state (PR 8).
@@ -202,19 +206,23 @@ test("the bytes that are not a message are refused as decode", () => {
 
 test("a `to` that is not a bot among the recipients is refused, after the signature", () => {
   const w = world();
-  assert.equal(verdict(w, signedBy(w.app, { kind: 2, to: w.bot.id })), "ok");
-  assert.equal(verdict(w, signedBy(w.app, { kind: 2, to: w.app.id })), "to", "an app is no bot");
+  assert.equal(verdict(w, signedBy(w.app, { ...head("prompt"), to: w.bot.id })), "ok");
   assert.equal(
-    verdict(w, signedBy(w.app, { kind: 2, to: w.stranger.id })),
+    verdict(w, signedBy(w.app, { ...head("prompt"), to: w.app.id })),
+    "to",
+    "an app is no bot",
+  );
+  assert.equal(
+    verdict(w, signedBy(w.app, { ...head("prompt"), to: w.stranger.id })),
     "to",
     "not a recipient",
   );
   assert.equal(
-    verdict(w, signedBy(w.app, { kind: 2, to: w.recoveryId })),
+    verdict(w, signedBy(w.app, { ...head("prompt"), to: w.recoveryId })),
     "to",
     "a recovery key is no bot",
   );
-  const unsigned = signedBy(w.app, { kind: 2, to: w.app.id });
+  const unsigned = signedBy(w.app, { ...head("prompt"), to: w.app.id });
   assert.equal(verdict(w, { ...unsigned, signature: fill(1, 3309) }), "signature");
 });
 
@@ -294,48 +302,137 @@ test("C1-1: a member cannot name another member's device, under either kind: the
   }
 });
 
-test("R1-2: an edit and a part name the sender's own message, a reply the message of its `to`", () => {
+const NAMES = Object.keys(TABLE) as RowName[];
+
+/** An item the row `name` allows, from a device of the kind it names (an app for `any`), and its channel's class. */
+function allowed(w: ReturnType<typeof world>, name: RowName, over: Partial<MessageHeader> = {}) {
+  const row: Row = TABLE[name];
+  const sender = row.by === "bot" ? w.bot : w.app;
+  const re = (device: Bytes) => ({ device, name: fill(9, 16) });
+  const named =
+    row.re === "own"
+      ? re(sender.id)
+      : row.re === "to"
+        ? re(w.bot.id)
+        : row.re === "named"
+          ? re(w.app.id)
+          : undefined;
+  return {
+    sender,
+    space: row.place === "space",
+    header: {
+      ...head(name),
+      ...(row.to && { to: w.bot.id }),
+      ...(named && { re: named }),
+      ...(row.thread === "must" && { thread: re(w.app.id) }),
+      ...over,
+    } as Partial<MessageHeader>,
+  };
+}
+
+/** The verdict on the row's allowed item, changed by `over`, from `by` (the row's own writer when not given), in `space` (the row's class). */
+function rowVerdict(
+  w: ReturnType<typeof world>,
+  name: RowName,
+  over: Partial<MessageHeader> = {},
+  { by, space }: { by?: Device; space?: boolean } = {},
+) {
+  const a = allowed(w, name, over);
+  return verdict(w, signedBy(by ?? a.sender, a.header), space ?? a.space);
+}
+
+test("design 8: every row of the table takes its own item, from the writer and in the class it names", () => {
   const w = world();
-  const name = fill(9, 16);
-  const edit = (by: typeof w.app, of: Bytes) =>
-    signedBy(by, { kind: 11, re: { device: of, name } });
-  assert.equal(verdict(w, edit(w.app, w.app.id)), "ok");
-  assert.equal(verdict(w, edit(w.bot, w.app.id)), "re", "a replacement from another device");
-  const part = (of: Bytes) => signedBy(w.bot, { kind: 4, re: { device: of, name } });
-  assert.equal(verdict(w, part(w.bot.id)), "ok");
-  assert.equal(verdict(w, part(w.app.id)), "re");
-  const reply = (of: Bytes) =>
-    signedBy(w.app, { kind: 10, to: w.bot.id, re: { device: of, name } });
-  assert.equal(verdict(w, reply(w.bot.id)), "ok");
-  assert.equal(verdict(w, reply(w.app.id)), "re");
+  for (const name of NAMES) assert.equal(rowVerdict(w, name), "ok", name);
+  assert.equal(rowVerdict(w, "text", {}, { by: w.bot }), "ok", "a bot's text");
 });
 
-test("R1-3: the Sent-by column: an app sends prompts and replies, a bot the rest, text and edits are open", () => {
+test("design 8: a row's writer and class are checked by every reader", () => {
   const w = world();
-  const re = { device: w.app.id, name: fill(9, 16) };
-  const own = { device: w.bot.id, name: fill(9, 16) };
-  const sent: [number, Partial<MessageHeader>][] = [
-    [2, { to: w.bot.id }],
-    [3, { re }],
-    [4, { re: own }],
-    [5, { re }],
-    [6, { re }],
-    [7, { re }],
-    [8, {}],
-    [9, { re }],
-    [10, { to: w.bot.id, re: own }],
-    [12, {}],
-    [13, {}],
-  ];
-  for (const [kind, over] of sent) {
-    const app = kind === 2 || kind === 10;
-    const [right, wrong] = app ? [w.app, w.bot] : [w.bot, w.app];
-    const space = kind === 13; // a profile is checked in the class of its channel
-    assert.equal(verdict(w, signedBy(right, { kind, ...over }), space), "ok", `kind ${kind}`);
-    assert.equal(verdict(w, signedBy(wrong, { kind, ...over }), space), "kind", `kind ${kind}`);
+  for (const name of NAMES) {
+    const row: Row = TABLE[name];
+    assert.equal(rowVerdict(w, name, {}, { space: row.place !== "space" }), "class", name);
+    if (row.by === "any") continue;
+    const other = row.by === "app" ? w.bot : w.app;
+    const own = row.re === "own" ? { re: { device: other.id, name: fill(9, 16) } } : {};
+    assert.equal(rowVerdict(w, name, own, { by: other }), "writer", name);
   }
-  assert.equal(verdict(w, signedBy(w.app, { kind: 1 })), "ok");
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 1 })), "ok");
+});
+
+// The rows of topic 0 read their row from `to` and `closes`, so a change of those gives another row.
+test("design 8: `to`, `closes` and `thread` are checked against the row", () => {
+  const w = world();
+  const ref = { device: w.app.id, name: fill(8, 16) };
+  for (const name of NAMES) {
+    const row: Row = TABLE[name];
+    if (row.topic !== 0 || row.type !== 1) {
+      assert.equal(rowVerdict(w, name, { to: row.to ? undefined : w.bot.id }), "to", name);
+      if (row.closes !== "may")
+        assert.equal(rowVerdict(w, name, { closes: !row.closes }), "closes", name);
+    }
+    if (row.thread === "no") assert.equal(rowVerdict(w, name, { thread: ref }), "thread", name);
+    if (row.thread === "must")
+      assert.equal(rowVerdict(w, name, { thread: undefined }), "thread", name);
+  }
+  assert.equal(rowVerdict(w, "line-change", { closes: true }), "ok", "a line change may close");
+});
+
+test("design 8: what `re` names is checked against the row", () => {
+  const w = world();
+  const of = (device: Bytes) => ({ re: { device, name: fill(9, 16) } });
+  for (const name of NAMES) {
+    const row: Row = TABLE[name];
+    const sender = row.by === "bot" ? w.bot : w.app;
+    const other = row.by === "bot" ? w.app : w.bot;
+    if (row.re === "none") assert.equal(rowVerdict(w, name, of(sender.id)), "re", name);
+    if (row.re === "own") assert.equal(rowVerdict(w, name, of(other.id)), "re", name);
+    if (row.re === "to") assert.equal(rowVerdict(w, name, of(w.app.id)), "re", name);
+    if (row.re === "own" || row.re === "to" || row.re === "named")
+      assert.equal(rowVerdict(w, name, { re: undefined }), "re", name);
+  }
+  assert.equal(rowVerdict(w, "started"), "ok", "a start names none");
+  assert.equal(rowVerdict(w, "started", of(w.app.id)), "ok", "a start names any");
+  // A text's `re` is the turn's start, which only the bot that writes it in a turn has.
+  assert.equal(rowVerdict(w, "text", of(w.bot.id), { by: w.bot }), "ok");
+  assert.equal(rowVerdict(w, "text", of(w.app.id), { by: w.bot }), "re");
+  assert.equal(rowVerdict(w, "text", of(w.app.id)), "re", "an app's text names none");
+});
+
+test("design 11: a type or a topic the table does not hold is taken, from any device and in either class", () => {
+  const w = world();
+  const unknown = [
+    { type: 9, topic: 0, closes: false },
+    { type: 3, topic: 200, closes: true },
+    { type: 1, topic: 7, closes: false },
+  ];
+  const re = { device: w.app.id, name: fill(9, 16) };
+  for (const h of unknown)
+    for (const by of [w.app, w.bot])
+      for (const space of [false, true])
+        assert.equal(verdict(w, signedBy(by, { ...h, re }), space), "ok", `${h.type}.${h.topic}`);
+});
+
+test("design 8: the relay's check reads neither type nor topic, and keeps what it did read", () => {
+  const w = world();
+  const relay = (m: { bytes: Bytes; signature: Bytes }) => {
+    const v = relayChecker(platform, w.epochs, w.logs)(m.bytes, m.signature);
+    return v.ok ? "ok" : v.rule;
+  };
+  assert.equal(relay(signedBy(w.app, head("started"))), "ok", "a row only a bot writes");
+  assert.equal(relay(signedBy(w.bot, { ...head("title") })), "ok", "a title with no thread");
+  assert.equal(relay(signedBy(w.app, head("usage"))), "ok", "the space's row in a conversation");
+  assert.equal(relay(signedBy(w.app, { to: w.app.id })), "to");
+  assert.equal(relay(signedBy(w.stranger)), "sender");
+});
+
+test("SD 4, I3: a refusal by the row is the writer's own", () => {
+  const w = world();
+  const own = (m: { bytes: Bytes; signature: Bytes }, space = false) =>
+    refusedAsOwn(messageChecker(platform, w.epochs, w.logs, space)(m.bytes, m.signature));
+  assert.equal(own(signedBy(w.app, head("started"))), true, "writer");
+  assert.equal(own(signedBy(w.app, head("control"))), true, "to");
+  assert.equal(own(signedBy(w.bot, head("title"))), true, "thread");
+  assert.equal(own(signedBy(w.stranger)), false, "not the writer's own");
 });
 
 test("R1-5: a counter past 100,000 is not sealed and not accepted", () => {
@@ -376,7 +473,7 @@ test("5.6 condition 2: a recovery key that was replaced is not a sender either [
 test("A: an edit whose re names another device's message is refused", () => {
   const app = device("app");
   const bot = device("bot");
-  const forged = signedBy(bot, { kind: 11, re: { device: app.id, name: fill(9, 16) } });
+  const forged = signedBy(bot, { ...head("change"), re: { device: app.id, name: fill(9, 16) } });
   const v = messageChecker(
     platform,
     epochOf([app, bot]),
@@ -386,7 +483,7 @@ test("A: an edit whose re names another device's message is refused", () => {
   assert.equal(v.ok, false);
 });
 
-test("B: an app sends an answer, a bot sends a prompt: the Sent-by column", () => {
+test("B: an app closes a turn, a bot sends a prompt: the writer column", () => {
   const app = device("app");
   const bot = device("bot");
   const bot2 = device("bot");
@@ -396,8 +493,8 @@ test("B: an app sends an answer, a bot sends a prompt: the Sent-by column", () =
     [app.log, bot.log, bot2.log],
     false,
   );
-  const answer = signedBy(app, { kind: 5, re: { device: app.id, name: fill(9, 16) } });
-  const prompt = signedBy(bot2, { kind: 2, to: bot.id });
+  const answer = signedBy(app, { ...head("closing"), re: { device: app.id, name: fill(9, 16) } });
+  const prompt = signedBy(bot2, { ...head("prompt"), to: bot.id });
   assert.deepEqual(
     [check(answer.bytes, answer.signature).ok, check(prompt.bytes, prompt.signature).ok],
     [false, false],
@@ -413,7 +510,7 @@ test("C: an id covers every key: the bot's keys named as an app are another devi
   holders.set(hexOf(signing), bot.sign);
   step(b, { kind: "add", device: asApp }); // B names A's bot's keys as an app
   const epochs = epochOf([a, bot, b]);
-  const prompt = signedBy(a, { kind: 2, to: bot.id });
+  const prompt = signedBy(a, { ...head("prompt"), to: bot.id });
   const verdicts = [
     [a.log, bot.log, b.log],
     [b.log, a.log, bot.log],
@@ -467,21 +564,6 @@ test("CR-4: a checker reads the logs at each call, so a caller keeps one while t
   assert.equal(check(message.bytes, message.signature).ok, true);
 });
 
-test("CR-5: a bot's answer, start, cut, not-read or request never names the bot's own message", () => {
-  const w = world();
-  const name = fill(9, 16);
-  for (const kind of [3, 5, 6, 7, 9]) {
-    assert.equal(verdict(w, signedBy(w.bot, { kind, re: { device: w.app.id, name } })), "ok");
-    assert.equal(
-      verdict(w, signedBy(w.bot, { kind, re: { device: w.bot.id, name } })),
-      "re",
-      `kind ${kind}`,
-    );
-  }
-  // A text may answer its sender's own message (6.4: "none, or the message it answers").
-  assert.equal(verdict(w, signedBy(w.app, { kind: 1, re: { device: w.app.id, name } })), "ok");
-});
-
 test("every `message-check` case of message.json passes", () => {
   const vectors = JSON.parse(
     readFileSync(join(import.meta.dirname, "vectors", "message.json"), "utf8"),
@@ -491,52 +573,8 @@ test("every `message-check` case of message.json passes", () => {
   assert.deepEqual(runVectors(platform, { ...vectors, cases: checks }), []);
 });
 
-test("S5, PD 6.4: a profile is accepted in a space only, and every other kind in a conversation channel only", () => {
-  const w = world();
-  const re = { device: w.app.id, name: fill(9, 16) };
-  const own = { device: w.bot.id, name: fill(9, 16) };
-  const sent: [number, Partial<MessageHeader>][] = [
-    [1, {}],
-    [2, { to: w.bot.id }],
-    [3, { re }],
-    [4, { re: own }],
-    [5, { re }],
-    [6, { re }],
-    [7, { re }],
-    [8, {}],
-    [9, { re }],
-    [10, { to: w.bot.id, re: own }],
-    [11, { re: own }],
-    [12, {}],
-  ];
-  for (const [kind, over] of sent) {
-    const sender = kind === 2 || kind === 10 ? w.app : w.bot;
-    assert.equal(verdict(w, signedBy(sender, { kind, ...over }), false), "ok", `kind ${kind}`);
-    assert.equal(verdict(w, signedBy(sender, { kind, ...over }), true), "class", `kind ${kind}`);
-  }
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 13 }), true), "ok");
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 13 }), false), "class");
-});
-
-test("sections design 2: an arrangement is an app's, accepted in a space only", () => {
-  const w = world();
-  assert.equal(verdict(w, signedBy(w.app, { kind: 17 }), true), "ok");
-  assert.equal(verdict(w, signedBy(w.app, { kind: 17 }), false), "class");
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 17 }), true), "kind");
-});
-
-test("paged-history design 4.8: a usage is a bot's, accepted in a space only; a state is a bot's, in a conversation channel only", () => {
-  const w = world();
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 18 }), true), "ok");
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 18 }), false), "class");
-  assert.equal(verdict(w, signedBy(w.app, { kind: 18 }), true), "kind");
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 8 }), false), "ok");
-  assert.equal(verdict(w, signedBy(w.bot, { kind: 8 }), true), "class");
-  assert.equal(verdict(w, signedBy(w.app, { kind: 8 }), false), "kind");
-});
-
 test("S5: the sender's kind is judged before the class, as the model orders them", () => {
   const w = world();
-  assert.equal(verdict(w, signedBy(w.app, { kind: 13 }), false), "kind");
-  assert.equal(verdict(w, signedBy(w.app, { kind: 13 }), true), "kind");
+  assert.equal(verdict(w, signedBy(w.app, head("profile")), false), "writer");
+  assert.equal(verdict(w, signedBy(w.app, head("profile")), true), "writer");
 });

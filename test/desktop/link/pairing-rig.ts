@@ -251,6 +251,8 @@ export interface RigOptions {
   host?: Partial<LinkHost>;
   /** This machine's name, `mini` by default; `undefined` for none. */
   ownName?: string | undefined;
+  /** The app's version, as `init` gives it. */
+  version?: string;
 }
 
 function alone(env: LinkEnvironment): ReturnType<typeof createLink> {
@@ -287,6 +289,7 @@ export function rig(o: RigOptions = {}) {
     set: "dev",
     device: o.device ?? "Mac",
     ownName: "ownName" in o ? o.ownName : "mini",
+    ...(o.version !== undefined && { version: o.version }),
     hub,
     openStores: () => openStores(data, host),
     connect: (options) => {

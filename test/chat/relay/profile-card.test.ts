@@ -3,6 +3,7 @@
  * bot takes one, a request of the owner's is stored and written in the profile without waiting the
  * minute, and the card is kept across a restart and a lost `card.json`.
  */
+
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { test } from "node:test";
 import { CardFile } from "../../../src/chat/relay/card.ts";
 import { loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { identityOf } from "../../../src/chat/relay/store.ts";
-import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
 import { icon } from "../../support/icon.ts";
@@ -27,7 +28,7 @@ type Rig = Awaited<ReturnType<typeof rig>>;
 async function profiles(r: Rig) {
   const { messages } = await r.held();
   return messages
-    .filter((m) => m.kind === KIND_PROFILE)
+    .filter((m) => rowOf(m) === "profile")
     .map((m) => {
       const { card, icon } = r.body(m) as { card?: unknown; icon?: string };
       return { card, icon };
@@ -38,18 +39,18 @@ async function profiles(r: Rig) {
 async function answers(r: Rig) {
   const { messages } = await r.held();
   return messages
-    .filter((m) => m.kind === 5)
+    .filter((m) => rowOf(m) === "control-answer")
     .map((m) => {
       const { markdown } = r.body(m) as { markdown: string };
       return { markdown, blobs: m.blobs.length };
     });
 }
 
-/** A card request of alice's app, under the relay's incarnation, as a panel request. */
+/** A card request of alice's app, under the relay's incarnation, as a control. */
 const ask = async (r: Rig, fields: object, files: (typeof file)[] = []) =>
   r.send(
-    { to: r.botId, incarnation: await r.incarnation() },
-    { text: "/card", open: true, panel: "card", ...fields },
+    { ...head("control"), to: r.botId, incarnation: await r.incarnation() },
+    { panel: "card", ...fields },
     files,
   );
 

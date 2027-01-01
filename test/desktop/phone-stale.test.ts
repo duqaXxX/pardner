@@ -97,7 +97,7 @@ test("a request closed in the reading takes its notification away; one held open
     named(ONE, kept.root, [BOT, 0x92]),
     "something else",
   ];
-  r.deck.send(11, ONE, BOT, { withdrawn: true }, 20, {
+  r.deck.send("outcome", ONE, BOT, { withdrawn: true }, 20, {
     re: answered.request,
     thread: answered.root,
   });
@@ -113,7 +113,10 @@ test("a change that moves no request asks the system nothing, and each return to
   await r.feed();
   assert.equal(r.centre.reads, reads);
   // It came while the app was away, of a request already closed.
-  r.deck.send(11, ONE, BOT, { withdrawn: true }, 40, { re: kept.request, thread: kept.root });
+  r.deck.send("outcome", ONE, BOT, { withdrawn: true }, 40, {
+    re: kept.request,
+    thread: kept.root,
+  });
   await r.feed();
   r.centre.delivered = [kept.id];
   r.returned();
@@ -145,22 +148,17 @@ test("a request a reply is sent to keeps its notification, which goes once the b
   const r = rig();
   const asked = await r.waiting(0);
   r.centre.delivered = [asked.id];
-  const reply = () =>
-    r.deck.send(10, ONE, ALICE, { answer: { type: "permission", allow: true } }, 20, {
-      re: asked.request,
-      thread: asked.root,
-      to: BOT,
-    });
-  const refused = reply();
+  r.deck.send("decision", ONE, ALICE, { answer: { type: "permission", allow: true } }, 20, {
+    re: asked.request,
+    thread: asked.root,
+    to: BOT,
+  });
   await r.feed();
   assert.deepEqual(r.centre.removed, []);
-  // The bot does not take it: the request waits again, under the notification it has.
-  r.deck.send(6, ONE, BOT, {}, 21, { re: refused, thread: asked.root });
-  await r.feed();
-  assert.deepEqual(r.centre.removed, []);
-  reply();
-  await r.feed();
-  r.deck.send(11, ONE, BOT, { answered: true }, 30, { re: asked.request, thread: asked.root });
+  r.deck.send("outcome", ONE, BOT, { answered: true }, 30, {
+    re: asked.request,
+    thread: asked.root,
+  });
   await r.feed();
   assert.deepEqual(r.centre.removed, [asked.id]);
 });
@@ -173,7 +171,10 @@ test("one judgement is under way at a time, and one more follows it for what cha
   assert.equal(reads, 1);
   // Answered while the first read is on its way, with a notification that read does not list.
   r.centre.delivered = [first.id];
-  r.deck.send(11, ONE, BOT, { withdrawn: true }, 20, { re: first.request, thread: first.root });
+  r.deck.send("outcome", ONE, BOT, { withdrawn: true }, 20, {
+    re: first.request,
+    thread: first.root,
+  });
   await r.feed();
   await r.waiting(30);
   r.returned();

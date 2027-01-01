@@ -240,7 +240,7 @@ test("No channels stands only under a section that holds neither a channel nor a
   assert.equal(await count(page, `[data-empty="${C}"] .pd-side-empty`), 1);
 });
 
-test("the lines under the header say why the sections are not current, or that a change was not applied", async () => {
+test("the lines under the header say why the sections are not current", async () => {
   await show(page, { current: false });
   assert.deepEqual(await texts(page, ".pd-side-line"), ["Reading your sections…"]);
   assert.equal(await page.style(".pd-side-line", "color"), await colour("side-muted"));
@@ -248,17 +248,13 @@ test("the lines under the header say why the sections are not current, or that a
   assert.deepEqual(await texts(page, ".pd-side-line"), [
     "Your sections from your other devices are still being read.",
   ]);
-  await give(page, { current: true, notApplied: true });
-  assert.deepEqual(await texts(page, ".pd-side-line"), [
-    "A change was not applied: another device changed your sections or settings first.",
-  ]);
-  await give(page, { behind: false, notApplied: false });
+  await give(page, { current: true, behind: false });
   assert.deepEqual(await texts(page, ".pd-side-line"), []);
 });
 
 test("Creating… stands above the rows until the channel is read, and a refusal until the next creation", async () => {
   await show(page, FILLED, {
-    channels: { creating: channel(0x09), refusal: { channel: ONE, code: 7 }, faulted: [] },
+    channels: { creating: channel(0x09), refusal: { channel: ONE, code: 7 }, undelivered: {} },
   });
   assert.equal(await page.text(".pd-side-creating"), "Creating…");
   assert.equal(await page.text(".pd-side-refusal"), "The relay refused the new channel (code 7).");

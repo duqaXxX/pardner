@@ -8,7 +8,7 @@ import { NEW_ENTRY, withChoice } from "../../../app/pages/requests/cards/entry.t
 import { cardState } from "../../../app/pages/requests/cards/state.ts";
 import { createAnswers } from "../../../app/pages/requests/cards/store.ts";
 import { hexOf } from "../reading/fixtures.ts";
-import { ALICE_ID, BOT_ID, bash, CHANNEL_ID, item, REQUEST, ROOT, session } from "./rig.ts";
+import { BOT_ID, bash, CHANNEL_ID, item, REQUEST, session } from "./rig.ts";
 
 const ALLOW = { type: "permission", allow: true } as const;
 
@@ -138,11 +138,11 @@ test("the outbox that listed the name ends the flight for good, with no card to 
 test("a held entry whose change makes a listener throw does not keep the other held entries from hearing the outbox", async () => {
   const r = rig();
   r.card.deliver(
-    9,
+    "request",
     2,
-    { thread: ALICE_ID + ROOT.name, request: bash({ command: "ls" }), title: "Allow Bash?" },
+    { at: 0, request: bash({ command: "ls" }), title: "Allow Bash?" },
     6,
-    { re: [1, 1] },
+    { re: [2, 2] },
   );
   const second = r.card.reading.channels
     .get(CHANNEL_ID)

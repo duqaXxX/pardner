@@ -9,8 +9,8 @@ import type { TestContext } from "node:test";
 import type { QuestionRequest } from "../../../../src/agent/seam.ts";
 import { RelayProvider } from "../../../../src/chat/relay/provider.ts";
 import { buildFlows } from "../../../../src/core/flows/flows.ts";
-import { fieldSlot } from "../../../../src/protocol/fields.ts";
-import { botOn, hex, incarnation, rig } from "../../../chat/relay/relay-rig.ts";
+import { head, rowOf } from "../../../../src/protocol/items.ts";
+import { botOn, caughtUp, hex, incarnation, rig } from "../../../chat/relay/relay-rig.ts";
 import { platform } from "../../../relay/support.ts";
 import { fill } from "../../../relay/world.ts";
 import { type JsonObject, sdkJson } from "../../../support/fixtures.ts";
@@ -27,17 +27,22 @@ const threadOfFirst = (r: Awaited<ReturnType<typeof rig>>) => hex(r.alice.first.
 
 /** What alice's device reads from the relay, decoded. */
 export interface Read {
-  /** The bot's texts (kind 1). */
+  /** The bot's texts that are in no turn's answer: its own lines, and what answers no prompt. */
   texts: { name: string; body: JsonObject }[];
-  /** The parts of replies (kind 4), in the relay's order, with the answer each names. */
+  /** The pieces of a turn's texts, in the relay's order, each with the name of the item that closed its turn. */
   parts: { re: string; body: JsonObject }[];
-  /** The bot's answers (kind 5): the name each has and the prompt or reply it answers. */
+  /**
+   * The items that closed a turn a prompt opened: the name each has, the prompt it answers, and its `markdown`, the
+   * turn's texts joined.
+   */
   answers: { name: string; re: string; body: JsonObject }[];
-  /** The prompts the bot said cut (kind 6): the name each names. */
+  /** The prompts whose turn ended before its answer (a restart, the bot's close): the name each names. */
   cuts: string[];
-  /** The requests to alice (kind 9), by name. */
+  /** The lines of the turns (a call, a task), as each was first written. */
+  lines: JsonObject[];
+  /** The requests to alice, by name. */
   requests: { name: string; body: JsonObject }[];
-  /** The edits of requests (kind 11): the request each names. */
+  /** The outcomes of requests: the request each names. */
   edits: { re: string; body: JsonObject }[];
 }
 
@@ -88,7 +93,6 @@ export async function relayWorld(t: TestContext, over: Parameters<typeof botOn>[
   // A test that throws before `attach` registers the ordered stop still stops the relay process.
   let attached = false;
   t.after(() => (attached ? undefined : stop()));
-  const mine = new Set<string>(); // the names of alice's own replies: the answers to them are the bot's about them
   let counter = 0;
   const world = {
     r,
@@ -150,46 +154,53 @@ export async function relayWorld(t: TestContext, over: Parameters<typeof botOn>[
     },
     /** alice answers the request `name` of the bot's. */
     async answer(name: string, answer: object) {
-      const sent = await r.send(
-        { kind: 10, to: r.botId, re: { device: r.botId, name: Buffer.from(name, "hex") } },
+      return r.send(
+        {
+          ...head("decision"),
+          to: r.botId,
+          re: { device: r.botId, name: Buffer.from(name, "hex") },
+        },
         { answer },
       );
-      mine.add(sent.name);
-      return sent;
     },
-    /** Waits until the bot has queued its answer to alice's reply `name`: the relay holds a kind 5 for it. */
-    async replyAnswered(name: string) {
-      await b.until(async () =>
-        (await r.held()).messages.some(
-          (m) => m.kind === 5 && hex(m.re?.name ?? new Uint8Array()) === name,
-        ),
-      );
+    /** Waits until the bot has read all the relay holds, so that what a decision does is done. */
+    async caughtUp() {
+      await caughtUp(r, b);
     },
     /** Waits (in real time, polling the relay) until what alice reads satisfies `done`. */
     async until(done: (read: Read) => boolean) {
       await b.until(async () => done(await world.read()));
     },
-    /** What alice's device reads back now, less the answers to alice's replies. */
+    /** What alice's device reads back now. */
     async read(): Promise<Read> {
       const held = await r.held();
-      const of = (kind: number) => held.messages.filter((m) => m.kind === kind);
+      const bots = held.messages.filter((m) => hex(m.sender) === hex(r.botId));
+      const of = (...rows: string[]) => bots.filter((m) => rows.includes(rowOf(m) as string));
       const name = (m: { name: Uint8Array }) => hex(m.name);
       const re = (m: { re?: { name: Uint8Array } }) => hex(m.re?.name ?? new Uint8Array());
-      const requests = of(9);
+      const body = (m: (typeof bots)[number]) => r.body(m) as JsonObject;
+      // A turn's start names its prompt, and what the turn writes names the start.
+      const prompts = new Map(of("started").map((m) => [name(m), m.re ? re(m) : undefined]));
+      const closing = of("closing", "ended", "control-answer").filter((m) => prompts.get(re(m)));
+      const closedBy = new Map(closing.map((m) => [re(m), name(m)]));
       return {
-        texts: of(1).map((m) => ({ name: name(m), body: r.body(m) as JsonObject })),
-        parts: of(4).map((m) => ({ re: re(m), body: r.body(m) as JsonObject })),
-        answers: of(5)
-          .filter((m) => !mine.has(re(m)))
-          .map((m) => ({ name: name(m), re: re(m), body: r.body(m) as JsonObject })),
-        cuts: of(6).map((m) => re(m)),
-        requests: requests.map((m) => ({ name: name(m), body: r.body(m) as JsonObject })),
-        // A line's edit (a body with a task) names a line's text, and a thread's field message names
-        // a field: neither is the edit of a request.
-        edits: of(11)
-          .filter((m) => fieldSlot(platform, m) === undefined)
-          .filter((m) => (r.body(m) as JsonObject).task === undefined)
-          .map((m) => ({ re: re(m), body: r.body(m) as JsonObject })),
+        texts: of("text").map((m) => ({ name: name(m), body: body(m) })),
+        parts: of("piece").map((m) => ({ re: closedBy.get(re(m)) ?? re(m), body: body(m) })),
+        answers: closing.map((m) => {
+          const content = body(m);
+          const texts = content.texts as string[] | undefined;
+          return {
+            name: name(m),
+            re: prompts.get(re(m)) as string,
+            body: { ...content, markdown: texts?.join("") ?? content.markdown ?? "" },
+          };
+        }),
+        cuts: closing
+          .filter((m) => body(m).ended !== undefined)
+          .map((m) => prompts.get(re(m)) as string),
+        lines: of("line").map(body),
+        requests: of("request").map((m) => ({ name: name(m), body: body(m) })),
+        edits: of("outcome").map((m) => ({ re: re(m), body: body(m) })),
       };
     },
     /** The log lines of the bot's own writer, which the connection and the outbox write to. */
@@ -221,7 +232,6 @@ export function assertConsistent(read: Read, thread: string): void {
       String(answer.body.markdown),
       "the parts of an answer add up to its text",
     );
-    assert.equal(mine.filter((p) => p.body.ending === true).length <= 1, true);
   }
   // A request is withdrawn or rewritten at most once.
   const edited = read.edits.map((e) => e.re);

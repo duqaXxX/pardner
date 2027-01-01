@@ -9,6 +9,7 @@ import type { Place } from "../../../app/pages/composer/model/place.ts";
 import type { Context } from "../../../app/pages/composer/model/send.ts";
 import type { ReadingState } from "../../../app/pages/shared/reading/reading.ts";
 import { emptyReading, setOwn, takeViews } from "../../../app/pages/shared/reading/reading.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 1;
@@ -58,15 +59,15 @@ export const PEOPLE = key(BOB, 4);
 /** The four threads; the message of position `at` is named `at`. */
 export function conversation(): ReadingState {
   let reading = setOwn(emptyReading(), new Set([id(ALICE)]), new Set([id(MINI), id(STUDIO)]));
-  const put = (kind: number, sender: number, text: unknown, at: number, to?: number) => {
+  const put = (row: "prompt" | "text", sender: number, text: unknown, at: number, to?: number) => {
     reading = takeViews(reading, [
-      messageView({ kind, sender, name: at, position: at, text, ...(to !== undefined && { to }) }),
+      messageView({ row, sender, name: at, position: at, text, ...(to !== undefined && { to }) }),
     ]);
   };
-  put(2, ALICE, { text: "one" }, 1, MINI);
-  put(2, ALICE, { text: "two" }, 2, GONE);
-  put(2, BOB, { text: "three" }, 3, BOBS_BOT);
-  put(1, BOB, { markdown: "hello" }, 4);
+  put("prompt", ALICE, { text: "one" }, 1, MINI);
+  put("prompt", ALICE, { text: "two" }, 2, GONE);
+  put("prompt", BOB, { text: "three" }, 3, BOBS_BOT);
+  put("text", BOB, { markdown: "hello" }, 4);
   return reading;
 }
 
@@ -99,5 +100,5 @@ export function item(
   content: string,
   more: Partial<OutboxItem> = {},
 ): OutboxItem {
-  return { name: hexOf(name, 16), kind: 1, content, state, files: [], ...more };
+  return { name: hexOf(name, 16), ...head("text"), content, state, files: [], ...more };
 }

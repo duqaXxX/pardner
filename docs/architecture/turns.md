@@ -131,7 +131,7 @@ The sections of this page:
   a turn-end message, a scheduled run's line, an answer the bot writes with text and no part) with a name, and
   reads every message of the other senders in the thread (a prompt, a text), so a reply is last when
   its newest row has nothing after it. `overtaken` follows the queue order of the replies' rows; the
-  core reads neither it nor the tracker's other state. Edits, titles, next hints and images are no
+  core reads neither it nor the tracker's other state. Changes to a written item, titles, next hints and images are no
   rows, and the closing answer of a reply is drawn inside its own parts.
   `ReportWait.openingTarget` takes the first of the ended tasks' replies, then the reply of the
   task the agent named, that is still tracked, not ended and last. With none, the report renders
@@ -292,20 +292,73 @@ The order of replays, the cases above and what is released when are in the doc c
 ## Bypass
 
 Bypass is a thread's own `ThreadState.bypass` in `state.json` (on, off or never chosen). An idle
-close and a restart of the daemon keep it, and the next Claude Code process of the thread gets it
-back when it starts (`ThreadSession.ensureConnected`), because Claude Code's own `--resume` never
-restores `bypassPermissions` (documented: "Resume and bypass"). An explicit off in a folder whose
-own settings start in bypass is set back to `default`, so the folder's bypass does not return
-silently; never chosen leaves Claude Code's own mode. Bypass and the `/effort` level belong to the
-thread, not to the Claude Code session id, so a session `/resume` opens starts with both unset
-(what the owner sees: [Answers and limits of the words](../setup/using-it.md#answers-and-limits-of-the-words)).
-How each case reaches the agent is in the doc comment of `PermissionModes.bypassChoice`.
+close and a restart of the daemon keep it, and the thread's next Claude Code process is put back in
+it, because Claude Code's own `--resume` never restores `bypassPermissions` (documented: "Resume and
+bypass"). An explicit off in a folder whose own settings start in bypass sets `default`, so the
+folder's bypass does not return; never chosen leaves Claude Code's own mode. Bypass and the
+`/effort` level belong to the thread, not to the Claude Code session id, so a session `/resume` opens
+starts with both unset (what the owner sees:
+[Answers and limits of the words](../setup/using-it.md#answers-and-limits-of-the-words)).
 
-Bypass is never in force while the session plans. Plan entered where bypass was in force, by `/plan on` or by the model's own move into plan (a `mode_changed` to plan with bypass in force), keeps it for after the approval: the session holds it in memory (`PermissionModes.afterPlan`, with the switch's choice, on or never chosen) and the stored switch reads off meanwhile, so a restart and `/status` see no bypass. A `/bypass-permissions` word during plan only sets or drops that memory and sends the agent nothing. The answer to the plan's approval names the mode the session goes on in (`PermissionAnswer.mode`, which the Claude module sends as a session-only `setMode`): bypass when it waited, else the thread's normal mode, and the default mode where the folder's own settings start in plan. The approval stores the choice back and drops the memory before the answer goes; from then until the agent reports the mode, the turn ends or the process goes, `/plan` and `/bypass-permissions` are refused (`PlanJustApproved`). An approval read while a word's mode call is under way carries the mode that call sets (`PermissionModes.modeSetting`), plan never. A report of a mode may be one read late while the agent plans, so it never sends the agent a mode and never stores the switch on. A report of plan makes bypass in force wait for the approval only when the switch gives it, and an approval's answer never names bypass the stored switch does not give: it names the mode the plan leads to. After a report out of plan that pardner did not send (the owner's own allow rule or hook approved the plan, or the agent did not take the mode an answer named), the session runs the mode reported: a bypass that waited is dropped and the switch stays off, so the owner's `/bypass-permissions on` typed during plan is lost, and a bypass the agent goes back to after a `/bypass-permissions off` stays in force. `/bypass-permissions on` is refused while a request to approve a plan is open. Every report of a mode other than plan, and every loss of the process (`takePlanLoss`), drops the memory: a plan lost before its approval tells the thread `PLAN_LOST_BYPASS_OFF` (`PLAN_STAYS_BYPASS_OFF` where the folder's own settings keep plan on), and the crash repair reads a switch stored off under a logged bypass the same way (`flows/plan-lost.ts`).
+### One wish, one function
+
+`PermissionModes` holds what the owner asked of each switch, plan and bypass, beside the mode the
+process runs in. One function, `reconcile`, brings the process to it, under the thread's setup lock:
+before each prompt, after each connect and each move of the agent's own, and for a word or a `set`.
+Nothing else sets a mode, except an approval of a plan, whose answer names one. A mode call has no
+time limit. A `/stop` marks the call that is out as it begins (`markCall`) and may end the process
+of that call alone, which rejects it: at once when the thread has run no turn or the stop undoes its start, and otherwise
+when something asks for the setup lock (`lockSetup`), also while the stop still waits for its
+interrupt. So a call that answers before anything asks keeps its process. A deleted thread's start
+ends the call's process too (`interruptStart`).
+
+A word or a `set` counts its choice and writes what takes (bypass off, plan on) before it waits for
+anything, so an off is on disk the moment it is asked. What gives (bypass on, plan off) is made last:
+only if the sender is still there and the switch was not chosen again meanwhile, and what Claude Code
+already answered is taken back where that check fails. A prompt does not go while the process still
+has something that was asked to be taken. A process that answers a call to leave bypass with an
+error, or with bypass, is ended: the off stays, and the turn and background tasks end with it. Where
+Claude Code refuses to return to auto mode, the default mode is set instead. A bypass it will not
+give stays saved, the prompt goes without it and the next one tries again.
+
+### Plan and its approval
+
+Bypass is never in force while the session plans. A bypass in force when plan is entered, by `/plan`
+or by the model itself, waits for the approval: the session holds the choice in memory and the stored
+switch reads off meanwhile, so a restart and `/status` see no bypass. A `/bypass-permissions` word
+during plan only changes what follows the approval and sends Claude Code nothing. `on` is refused
+while a plan's card is open, since the card would say less than approving does.
+
+The answer to the approval names the mode the session goes on in (`PermissionAnswer.mode`, which the
+Claude module sends as a session-only `setMode`): bypass when it waited, else the thread's normal
+mode, which is the default mode where the folder's own settings start in plan. The choice is read
+when the card is answered, so a `/plan` typed after that keeps plan: the answer names the normal mode
+and the session is put back into plan. The approval holds the setup lock until its answer is
+computed and one turn of the event loop has passed, so no mode call is written ahead of the allow. An
+approval whose process is gone is refused and records nothing.
+
+### Moves of the agent's own
+
+The Claude module tells the core when Claude Code changes mode by itself (the seam's `ModeMoved`), and
+not when a mode call or an allow asked for the change (`src/agent/claude/modes.ts`, with the measured
+order of the records). A move into plan makes bypass wait. A move out of plan ends it. A bypass that
+waited is kept only where the model had entered plan by itself and returns to a bypass you never
+turned off; otherwise it is dropped, and a bypass Claude Code goes back to against your off is
+switched off.
+
+### When the process goes, and restarts
+
+A plan lost before its approval takes the waiting bypass with it: the switch stays off and the thread
+is told `PLAN_LOST_BYPASS_OFF` (`PLAN_STAYS_BYPASS_OFF` where the folder's own settings keep plan
+on), and the crash repair reads a switch stored off under a logged bypass the same way
+(`flows/plan-lost.ts`). A restart that cuts a planning session keeps plan and the waiting bypass in
+the thread's restart mark, which is read back as what was asked until the resume prompt is sent.
+Until a thread's session id is stored, each word about a switch is also written into the start kept
+for the thread, an off as `bypass: false`, so that it outlives a start that is undone.
 
 ## The title on the root
 
-A chat that cannot or need not replace the root gives the thread its title beside it: the relay chat writes the title as a text of its own (`say` `title`) that the app reads as the thread's name and as the thread's [title field](field-messages.md#a-threads-field-messages), which the app reads first. It keeps the last title written per thread in memory so a session object rebuilt after an idle close writes nothing again, and never calls `keep`, so `root_prompt` stays empty and `/status` shows no `Prompt:` line. The rest of this section describes a chat that replaces the root.
+A chat that cannot or need not replace the root gives the thread its title beside it: the relay chat writes it as the thread's [title field](field-messages.md#a-threads-field-messages), which the app reads as the thread's name. It keeps the last title written per thread in memory so a session object rebuilt after an idle close writes nothing again, and never calls `keep`, so `root_prompt` stays empty and `/status` shows no `Prompt:` line. The rest of this section describes a chat that replaces the root.
 
 At the end of every turn (`ThreadSession` calls `title.ThreadTitle.refresh` after the status is
 shown, and does not await it), at the end of each of the agent's own messages until the agent has

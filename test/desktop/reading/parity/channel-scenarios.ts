@@ -16,6 +16,7 @@ import {
 import { fromHex, type Ref } from "../../../../app/pages/shared/reading/ids.ts";
 import { personIcon, personName } from "../../../../app/pages/shared/reading/reading.ts";
 import { entries, type Thread } from "../../../../app/pages/shared/reading/thread.ts";
+import { TYPE } from "../../../../src/protocol/table.ts";
 import { fileView, filled, hexOf } from "../fixtures.ts";
 import {
   ask,
@@ -28,8 +29,8 @@ import {
   prompt,
   replied,
   STRANGER,
-  scenario,
   start,
+  scenario as threadScenario,
   turn,
   update,
 } from "./scenarios.ts";
@@ -37,6 +38,46 @@ import { ALICE, BOT, refOfBytes, type World } from "./world.ts";
 
 const CHANNEL = hexOf(1, 32);
 const OTHER_BOT = BOB;
+
+/** A scenario of the channel: `OTHER_BOT` is a bot's device in it, as are the bots that have a folder each (20 to 22). */
+const scenario = (name: string, from: string[], run: (w: World) => void) =>
+  threadScenario(name, from, (w) => {
+    for (const bot of [OTHER_BOT, 20, 21, 22]) w.bots.add(bot);
+    run(w);
+  });
+
+/** A control of `from`'s to `to`, in the thread of `root` when given: a card of the app, no row anywhere. */
+const control = (
+  w: World,
+  content: Record<string, unknown>,
+  o: { root?: Ref; from?: number; to?: number; at?: number } = {},
+) =>
+  w.deliver({
+    row: "control",
+    from: o.from ?? ALICE,
+    json: o.root ? inThread(o.root, content) : content,
+    to: o.to ?? BOT,
+    ...(o.at !== undefined && { at: o.at }),
+  });
+
+/** The bot's answer to `control`: its start, then the `control-answer` that names the start, which it returns. */
+function answered(
+  w: World,
+  to: Ref,
+  content: Record<string, unknown>,
+  o: { from?: number; files?: ReturnType<typeof fileView>[] } = {},
+): Ref {
+  const from = o.from ?? BOT;
+  const begun = start(w, to, undefined, from);
+  w.deliver({
+    row: "control-answer",
+    from,
+    json: content,
+    re: begun,
+    ...(o.files && { files: o.files }),
+  });
+  return begun;
+}
 
 /** The channel the case folds into. */
 const ch = (w: World): Channel => {
@@ -46,6 +87,8 @@ const ch = (w: World): Channel => {
 };
 const thread = (w: World, root: Ref): Thread | undefined => ch(w).threads.get(key(root));
 const own = (w: World) => w.setOwnDevices([ALICE]);
+/** The bots of the person: what a `control-answer` says of a folder or of the defaults counts from those alone. */
+const mine = (w: World, ...bots: number[]) => w.setOwnBots(bots.length ? bots : [BOT]);
 const refBytes = ({ device, name }: Ref) => ({ device: fromHex(device), name: fromHex(name) });
 
 /** The `dropped` effect of the link: a channel and the references it let go of. */
@@ -70,12 +113,11 @@ scenario(
   (w) => {
     const first = prompt(w, "one");
     const started = start(w, first);
-    const answer = refOfBytes(BOT, 0xaa);
     const part = w.deliver({
-      kind: 4,
+      row: "piece",
       from: BOT,
-      json: { thread: key(first), markdown: "Done." },
-      re: answer,
+      json: inThread(first, { at: 0, markdown: "Done." }),
+      re: w.startOf(first),
     });
     const other = prompt(w, "two");
     assert.equal(ch(w).timeline.length, 2);
@@ -94,11 +136,17 @@ scenario(
   "a-deletion-in-the-same-batch-takes-a-message-that-came-at-a-place-already-passed",
   ["ConversationTests.testADeletionInTheSameBatchTakesAMessageThatCameAtAPlaceAlreadyPassed"],
   (w) => {
-    const early = w.deliver({ kind: 2, from: ALICE, json: { text: "early" }, to: BOT, at: 20 });
-    w.deliver({ kind: 2, from: ALICE, json: { text: "late" }, to: BOT, at: 30 });
+    const early = w.deliver({
+      row: "prompt",
+      from: ALICE,
+      json: { text: "early" },
+      to: BOT,
+      at: 20,
+    });
+    w.deliver({ row: "prompt", from: ALICE, json: { text: "late" }, to: BOT, at: 30 });
     const between = refOfBytes(ALICE, 25);
     w.take(
-      w.view({ kind: 2, from: ALICE, json: { text: "between" }, to: BOT }, 25),
+      w.view({ row: "prompt", from: ALICE, json: { text: "between" }, to: BOT }, 25),
       w.deletion([between, early]),
     );
     assert.deepEqual(
@@ -126,17 +174,18 @@ scenario(
 );
 
 scenario(
-  "a-message-that-does-not-open-stays-where-its-re-names-whatever-its-header-thread",
+  "a-message-that-does-not-open-stands-in-the-thread-its-header-names",
   ["ConversationTests.testAMessageThatDoesNotOpenStaysWhereItsReNamesWhateverItsHeaderThread"],
   (w) => {
     const root = prompt(w, "deploy");
-    w.deliver({ kind: 4, from: BOT, json: null, thread: root, at: 40 });
-    assert.equal(ch(w).timeline.length, 2, "the prompt, and the message that does not open");
-    assert.equal(ch(w).timeline.at(-1), 40);
-    assert.deepEqual(entries(thread(w, root) as Thread), [], "none is drawn in the thread");
-    w.deliver({ kind: 1, from: BOT, json: null, thread: root, re: root, at: 41 });
-    assert.equal(ch(w).timeline.length, 2, "a line's text names its prompt by `re`: the thread's");
+    const begun = start(w, root);
+    w.deliver({ row: "text", from: BOT, json: null, thread: root, at: 40 });
+    assert.equal(ch(w).timeline.length, 1, "the prompt alone is a row of the channel");
     assert.equal(entries(thread(w, root) as Thread)[0]?.is, "unreadable");
+    w.deliver({ row: "line", from: BOT, json: null, thread: root, re: begun, at: 41 });
+    assert.equal(ch(w).timeline.length, 1);
+    const [both] = entries(thread(w, root) as Thread);
+    assert.equal(both?.is === "unreadable" && both.count, 2);
   },
 );
 
@@ -144,8 +193,8 @@ scenario(
   "a-person-cannot-hide-her-own-text-of-the-channels-list-by-withdrawing-it",
   ["ConversationTests.testAPersonCannotHideHerOwnTextOfTheChannelsListByWithdrawingIt"],
   (w) => {
-    const hers = w.deliver({ kind: 1, from: ALICE, json: { markdown: "hers" } });
-    w.deliver({ kind: 11, from: ALICE, json: { withdrawn: true }, re: hers });
+    const hers = w.deliver({ row: "text", from: ALICE, json: { markdown: "hers" } });
+    w.deliver({ row: "change", from: ALICE, json: { withdrawn: true }, re: hers });
     assert.equal(
       ch(w).timeline.length,
       1,
@@ -161,16 +210,16 @@ scenario(
   (w) => {
     prompt(w, "go"); // the bot is one the channel knows by a prompt sent to it
     const notice = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: { say: "notice", markdown: "a channel notice" },
     });
-    const other = w.deliver({ kind: 1, from: ALICE, json: { markdown: "hers" } });
-    w.deliver({ kind: 11, from: ALICE, json: { withdrawn: true }, re: notice });
+    const other = w.deliver({ row: "text", from: ALICE, json: { markdown: "hers" } });
+    w.deliver({ row: "change", from: ALICE, json: { withdrawn: true }, re: notice, forged: true });
     assert.equal(ch(w).timeline.length, 3, "another sender's withdrawal changes nothing");
-    w.deliver({ kind: 11, from: BOT, json: { withdrawn: true }, re: other });
+    w.deliver({ row: "change", from: BOT, json: { withdrawn: true }, re: other, forged: true });
     assert.equal(ch(w).timeline.length, 3, "the bot does not withdraw her message");
-    w.deliver({ kind: 11, from: BOT, json: { withdrawn: true }, re: notice });
+    w.deliver({ row: "change", from: BOT, json: { withdrawn: true }, re: notice });
     assert.deepEqual(ch(w).timeline, [10, 12], "only the notice's position left the timeline");
   },
 );
@@ -181,12 +230,12 @@ scenario(
   (w) => {
     const root = prompt(w, "x");
     const place = w.position;
-    const late = w.deliver({ kind: 1, from: BOT, json: null });
+    const late = w.deliver({ row: "text", from: BOT, json: null });
     assert.deepEqual(ch(w).timeline, [10, place], "unreadable, in its place in the channel");
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
-      json: { thread: key(root), say: "say", markdown: "now read" },
+      json: inThread(root, { say: "say", markdown: "now read" }),
       again: true,
       at: place,
       name: late.name,
@@ -201,12 +250,17 @@ scenario(
   "a-body-of-the-wrong-shape-is-unreadable-never-a-crash",
   ["ConversationTests.testABodyOfTheWrongShapeIsUnreadableNeverACrash"],
   (w) => {
-    w.deliver({ kind: 2, from: ALICE, json: { text: 42 }, to: BOT });
-    w.deliver({ kind: 9, from: BOT, json: { title: "no request" } });
-    w.deliver({ kind: 4, from: BOT, json: { markdown: "a part with no re" } });
+    w.deliver({ row: "prompt", from: ALICE, json: { text: 42 }, to: BOT });
+    w.deliver({ row: "request", from: BOT, json: { at: 0, title: 7 }, re: refOfBytes(BOT, 1) });
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: { at: 0, markdown: "a part with no re" },
+      forged: true,
+    });
     assert.deepEqual(
       ch(w).messages.map((m) => m.body.is),
-      ["unreadable", "unreadable", "part"],
+      ["unreadable", "unreadable", "piece"],
     );
   },
 );
@@ -235,7 +289,7 @@ scenario(
   "a-changed-incarnation-empties-nothing",
   ["ConversationTests.testAChangedIncarnationEmptiesNothing"],
   (w) => {
-    w.deliver({ kind: 1, from: ALICE, json: { markdown: "hello" } });
+    w.deliver({ row: "text", from: ALICE, json: { markdown: "hello" } });
     const before = w.model;
     w.raw({ do: "incarnation", first: false, changed: true, incarnation: new Uint8Array(16) });
     assert.equal(
@@ -243,7 +297,7 @@ scenario(
       before,
       "nothing the model holds changed, and the model is the same object",
     );
-    w.deliver({ kind: 1, from: ALICE, json: { markdown: "again" } });
+    w.deliver({ row: "text", from: ALICE, json: { markdown: "again" } });
     assert.equal(ch(w).messages.length, 2, "what the link tells next joins what is held");
   },
 );
@@ -253,7 +307,7 @@ scenario(
   ["ConversationTests.testADropTakesWhatTheLinkLetGoOfAndTheChannelStays"],
   (w) => {
     const refs = [0, 1, 2, 3, 4].map((i) =>
-      w.deliver({ kind: 1, from: ALICE, json: { markdown: `message ${i}` } }),
+      w.deliver({ row: "text", from: ALICE, json: { markdown: `message ${i}` } }),
     );
     w.event("dropped", dropped(refs.slice(0, 3)));
     assert.deepEqual(
@@ -276,7 +330,7 @@ scenario(
   "a-drop-of-an-unknown-channel-changes-nothing",
   ["ConversationTests.testADropOfAnUnknownChannelChangesNothing"],
   (w) => {
-    w.deliver({ kind: 1, from: ALICE, json: { markdown: "hello" } });
+    w.deliver({ row: "text", from: ALICE, json: { markdown: "hello" } });
     const before = w.model;
     w.event("dropped", { channel: filled(0x77, 32), gone: [] });
     w.event("dropped", { gone: [] });
@@ -289,8 +343,8 @@ scenario(
   ["ConversationTests.testADropKeepsTheStateOfABot"],
   (w) => {
     w.setOwnBots([BOT]);
-    const kept = w.deliver({ kind: 8, from: BOT, json: state() });
-    const said = w.deliver({ kind: 1, from: ALICE, json: { markdown: "hello" } });
+    const kept = w.deliver({ row: "channel", from: BOT, json: state() });
+    const said = w.deliver({ row: "text", from: ALICE, json: { markdown: "hello" } });
     assert.equal(ch(w).bound.get(hexOf(BOT, 32))?.bind.folder, "/srv/code/demo");
     w.event("dropped", dropped([kept, said]));
     assert.equal(
@@ -299,8 +353,8 @@ scenario(
       "the channel's setup stays",
     );
     assert.deepEqual(
-      ch(w).messages.map((m) => m.kind),
-      [8],
+      ch(w).messages.map((m) => m.row),
+      ["channel"],
       "the message is gone, the state is not",
     );
   },
@@ -415,17 +469,12 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     const [a, b] = [w.position, w.position + 1];
-    w.deliver({ kind: 1, from: BOT, json: null });
-    w.deliver({ kind: 1, from: BOT, json: null });
-    w.deliver({ kind: 1, from: ALICE, json: { markdown: "later" } });
+    w.deliver({ row: "text", from: BOT, json: null });
+    w.deliver({ row: "text", from: BOT, json: null });
+    w.deliver({ row: "text", from: ALICE, json: { markdown: "later" } });
     const again = (markdown: string, at: number) =>
       w.view(
-        {
-          kind: 1,
-          from: BOT,
-          json: { thread: key(root), say: "say", markdown },
-          again: true,
-        },
+        { row: "text", from: BOT, json: inThread(root, { say: "say", markdown }), again: true },
         at,
       );
     w.take(again("second", b), again("first", a));
@@ -461,8 +510,11 @@ scenario(
     const s = replied(w);
     // A message delivered at a place already passed rebuilds the channel in position order.
     w.take(
-      w.view({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: s.reply }, 200),
-      w.view({ kind: 1, from: ALICE, json: { markdown: "late" } }, 3),
+      w.view(
+        { row: "outcome", from: BOT, json: inThread(s.root, { answered: true }), re: s.request },
+        200,
+      ),
+      w.view({ row: "text", from: ALICE, json: { markdown: "late" } }, 3),
     );
     assert.equal(thread(w, s.root)?.requests.get(key(s.request))?.is, "answered");
   },
@@ -470,31 +522,18 @@ scenario(
 
 // MARK: control prompts, the bot's line to a top-level prompt, names
 
-/** A stopped turn: a prompt, the bot's work, a `/stop` control and everything the bot writes to it. */
-function stopped(w: World, control = true) {
+/** A prompt, the bot's work, the app's stop and what the bot writes for it. */
+function stopped(w: World) {
   const root = prompt(w, "build it");
-  start(w, root);
+  const turn = start(w, root);
   w.deliver({
-    kind: 1,
+    row: "text",
     from: BOT,
     json: inThread(root, { say: "say", markdown: "working" }),
-    re: root,
+    re: turn,
   });
-  const stop = w.deliver({
-    kind: 2,
-    from: ALICE,
-    json: { text: "/stop", thread: key(root), ...(control && { control: true }) },
-    to: BOT,
-  });
-  start(w, stop);
-  w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "Stop" }), re: stop });
-  w.deliver({
-    kind: 1,
-    from: BOT,
-    json: inThread(root, { say: "tell", markdown: "Stopping" }),
-    re: stop,
-  });
-  w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "Stopped." }), re: stop });
+  const stop = control(w, { do: "stop" }, { root });
+  answered(w, stop, { markdown: "Stopped." });
   return { root, stop };
 }
 
@@ -505,39 +544,20 @@ scenario(
     const root = prompt(w, "build it");
     start(w, root);
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "say", markdown: "working" }),
-      re: root,
+      re: w.startOf(root),
     });
     const before = thread(w, root) as Thread;
-    const stop = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: { text: "/stop", thread: key(root), control: true },
-      to: BOT,
-    });
+    const stop = control(w, { do: "stop" }, { root });
     const late = 1_800_000_000_000;
-    w.deliver({ kind: 3, from: BOT, json: {}, re: stop, time: late });
+    const begun = start(w, stop, late);
     w.deliver({
-      kind: 4,
+      row: "control-answer",
       from: BOT,
-      json: inThread(root, { markdown: "Stop" }),
-      re: stop,
-      time: late,
-    });
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(root, { say: "tell", markdown: "Stopping" }),
-      re: stop,
-      time: late,
-    });
-    w.deliver({
-      kind: 5,
-      from: BOT,
-      json: inThread(root, { markdown: "Stopped." }),
-      re: stop,
+      json: { markdown: "Stopped." },
+      re: begun,
       time: late,
     });
     const after = thread(w, root) as Thread;
@@ -554,66 +574,10 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
-    const mode = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: { text: "/bypass off", thread: key(root), control: true },
-      to: BOT,
-    });
-    const asked = w.deliver({
-      kind: 9,
-      from: BOT,
-      json: inThread(root, { request: { type: "permission" }, title: "Edit?" }),
-      re: mode,
-    });
-    assert.ok(thread(w, root)?.items.some((i) => i.item === "message" && i.key === key(asked)));
-  },
-);
-
-scenario(
-  "the-answer-to-a-mode-word-is-drawn-with-no-prompt-above-it",
-  ["ConversationTests.testTheAnswerToAModeWordIsDrawnWithNoPromptAboveIt"],
-  (w) => {
-    const root = prompt(w, "go");
-    start(w, root);
-    const mode = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: { text: "/bypass on", thread: key(root), control: true },
-      to: BOT,
-    });
+    const mode = control(w, { do: "set", bypass: false }, { root });
     start(w, mode);
-    w.deliver({
-      kind: 5,
-      from: BOT,
-      json: inThread(root, { markdown: "Bypass is not available." }),
-      re: mode,
-    });
-    const items = thread(w, root)?.items ?? [];
-    assert.ok(items.some((i) => i.item === "answer" && i.markdown === "Bypass is not available."));
-    assert.ok(!items.some((i) => i.item === "message" && i.key === key(mode)));
-  },
-);
-
-scenario(
-  "a-line-of-a-stops-turn-is-still-drawn",
-  ["ConversationTests.testALineOfAStopsTurnIsStillDrawn"],
-  (w) => {
-    const root = prompt(w, "go");
-    start(w, root);
-    const stop = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: { text: "/stop", thread: key(root), control: true },
-      to: BOT,
-    });
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(root, { say: "task", task: { title: "Run tests", status: "in_progress" } }),
-      re: stop,
-    });
-    assert.ok(thread(w, root)?.items.some((i) => i.item === "line"));
+    const asked = ask(w, root, "permission", "Edit?", mode);
+    assert.ok(thread(w, root)?.items.some((i) => i.item === "message" && i.key === key(asked)));
   },
 );
 
@@ -622,7 +586,7 @@ scenario(
   ["ConversationTests.testAControlPromptIsHeldInTheMessagesAndDrawnNowhere"],
   (w) => {
     const s = stopped(w);
-    assert.ok(ch(w).messages.some((m) => m.key === key(s.stop) && m.control));
+    assert.ok(ch(w).messages.some((m) => m.key === key(s.stop) && m.row === "control"));
     const items = thread(w, s.root)?.items ?? [];
     assert.ok(!items.some((i) => i.item === "message" && i.key === key(s.stop)));
     assert.ok(!items.some((i) => i.item === "answer"));
@@ -636,23 +600,17 @@ scenario(
     const root = prompt(w, "/bypass on");
     start(w, root);
     assert.equal(thread(w, root)?.settlement, undefined);
-    const line = w.deliver({
-      kind: 1,
-      from: BOT,
-      json: { say: "notice", markdown: "Bypass applies inside a session." },
-      re: root,
-    });
     w.deliver({
-      kind: 5,
+      row: "closing",
       from: BOT,
-      json: inThread(root, { markdown: "", session: false }),
-      re: root,
+      json: inThread(root, { texts: ["Bypass applies inside a session."], session: false }),
+      re: w.startOf(root),
     });
     assert.equal(thread(w, root)?.settlement, "no-session");
     assert.deepEqual(ch(w).timeline, [10], "the line is no message of the channel");
     assert.equal(thread(w, root)?.items.length, 1);
     const [first] = thread(w, root)?.items ?? [];
-    assert.equal(first?.item === "message" && first.key, key(line));
+    assert.equal(first?.item === "answer" && first.markdown, "Bypass applies inside a session.");
     assert.deepEqual(sessions(ch(w)), [], "never in Sessions");
   },
 );
@@ -662,12 +620,18 @@ scenario(
   ["ConversationTests.testABotLineWithReAfterTheSessionSettledIsAnItemOfItsThread"],
   (w) => {
     const root = prompt(w, "fix it");
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "done" }), re: root });
+    start(w, root);
     w.deliver({
-      kind: 1,
+      row: "closing",
       from: BOT,
-      json: { say: "notice", markdown: "A late refusal." },
-      re: root,
+      json: inThread(root, { texts: ["done"] }),
+      re: w.startOf(root),
+    });
+    w.deliver({
+      row: "text",
+      from: BOT,
+      json: inThread(root, { say: "notice", markdown: "A late refusal." }),
+      re: w.startOf(root),
     });
     assert.equal(thread(w, root)?.settlement, "session", "the first sign stands");
     assert.equal(thread(w, root)?.items.length, 2);
@@ -676,34 +640,22 @@ scenario(
 );
 
 scenario(
-  "a-line-with-re-from-another-bot-or-a-person-stays-a-channel-line-in-place",
-  ["ConversationTests.testALineWithReFromAnotherBotOrAPersonStaysAChannelLineInPlace"],
-  (w) => {
-    const root = prompt(w, "hi");
-    w.deliver({ kind: 1, from: 4, json: { say: "notice", markdown: "another bot" }, re: root });
-    w.deliver({ kind: 1, from: ALICE, json: { markdown: "a person" }, re: root });
-    assert.equal(thread(w, root)?.settlement, undefined);
-    assert.equal(thread(w, root)?.items.length, 0);
-    assert.equal(ch(w).timeline.length, 3, "each is a line of the channel");
-  },
-);
-
-scenario(
   "a-long-line-in-several-texts-draws-each-in-order-under-the-prompt",
   ["ConversationTests.testALongLineInSeveralTextsDrawsEachInOrderUnderThePrompt"],
   (w) => {
     const root = prompt(w, "/help");
+    start(w, root);
     const first = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
-      json: { say: "say", markdown: "one" },
-      re: root,
+      json: inThread(root, { say: "say", markdown: "one" }),
+      re: w.startOf(root),
     });
     const second = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
-      json: { say: "say", markdown: "two" },
-      re: root,
+      json: inThread(root, { say: "say", markdown: "two" }),
+      re: w.startOf(root),
     });
     assert.deepEqual(
       thread(w, root)?.items.map((i) => (i as { key: string }).key),
@@ -713,52 +665,40 @@ scenario(
 );
 
 scenario(
-  "an-older-bot-that-writes-no-flag-and-no-re-keeps-the-old-reading",
-  ["ConversationTests.testAnOlderBotThatWritesNoFlagAndNoReKeepsTheOldReading"],
-  (w) => {
-    const root = prompt(w, "/bind demo");
-    start(w, root);
-    w.deliver({ kind: 1, from: BOT, json: { say: "notice", markdown: "Bound" } }); // no `re`: a line of the channel
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "" }), re: root });
-    assert.equal(thread(w, root)?.settlement, "session");
-    assert.equal(sessions(ch(w)).length, 1);
-  },
-);
-
-scenario(
   "the-line-and-the-answer-settle-the-same-whatever-the-batch-order",
   ["ConversationTests.testTheLineAndTheAnswerSettleTheSameWhateverTheBatchOrder"],
   (w) => {
     const root = prompt(w, "/help");
+    start(w, root);
     w.deliver({
-      kind: 5,
+      row: "closing",
       from: BOT,
-      json: inThread(root, { markdown: "", session: false }),
-      re: root,
+      json: inThread(root, { texts: [""], session: false }),
+      re: w.startOf(root),
     });
-    w.deliver({ kind: 1, from: ALICE, json: { markdown: "later" }, at: 13 });
+    w.deliver({ row: "text", from: ALICE, json: { markdown: "later" }, at: 14 });
     // The line arrives at a place already passed: the channel is read again in position order, the line before the answer.
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
-      json: { say: "say", markdown: "late" },
-      re: root,
+      json: inThread(root, { say: "say", markdown: "late" }),
+      re: w.startOf(root),
       again: true,
-      at: 12,
+      at: 13,
     });
     assert.equal(thread(w, root)?.settlement, "no-session");
     assert.equal(thread(w, root)?.items.length, 1);
-    assert.deepEqual(ch(w).timeline, [10, 13]);
+    assert.deepEqual(ch(w).timeline, [10, 14]);
   },
 );
 
 const named = (
-  kind: number,
+  row: "channel-name" | "person" | "device",
   target: Uint8Array,
   name: unknown,
   extra: Record<string, unknown> = {},
 ) => ({
-  kind,
+  row,
   target,
   name,
   ...extra,
@@ -772,12 +712,16 @@ scenario(
     const [channel, person, device] = [filled(1, 32), filled(2, 32), filled(3, 32)];
     w.event(
       "names",
-      told(named(14, channel, "docs"), named(15, person, "Ada"), named(16, device, "Mac one")),
+      told(
+        named("channel-name", channel, "docs"),
+        named("person", person, "Ada"),
+        named("device", device, "Mac one"),
+      ),
     );
     assert.equal(w.model.names.channels.get(hexOf(1, 32)), "docs");
     assert.equal(w.model.names.persons.get(hexOf(2, 32)), "Ada");
     assert.equal(w.model.names.devices.get(hexOf(3, 32)), "Mac one");
-    w.event("names", told(named(14, channel, null)));
+    w.event("names", told(named("channel-name", channel, null)));
     assert.equal(
       w.model.names.channels.get(hexOf(1, 32)),
       undefined,
@@ -796,20 +740,20 @@ scenario(
     w.event(
       "names",
       told(
-        named(15, person, "Ada", { icon: new Uint8Array([1, 2, 3]) }),
-        named(16, device, "Mac one"),
+        named("person", person, "Ada", { icon: new Uint8Array([1, 2, 3]) }),
+        named("device", device, "Mac one"),
       ),
     );
     assert.deepEqual([...(personIcon(w.model.names) ?? [])], [1, 2, 3]);
     assert.equal(personName(w.model.names), "Ada");
-    w.event("names", told(named(15, person, "Ada", { icon: null })));
+    w.event("names", told(named("person", person, "Ada", { icon: null })));
     assert.equal(
       personIcon(w.model.names),
       undefined,
       "a profile with no picture shows the initial",
     );
-    w.event("names", told(named(15, person, "Ada", { icon: new Uint8Array([4]) })));
-    w.event("names", told(named(15, person, null, { icon: null })));
+    w.event("names", told(named("person", person, "Ada", { icon: new Uint8Array([4]) })));
+    w.event("names", told(named("person", person, null, { icon: null })));
     assert.equal(
       personIcon(w.model.names),
       undefined,
@@ -825,7 +769,6 @@ const written = (o: Record<string, unknown> = {}) => ({
   behind: false,
   base: true,
   pending: null,
-  notApplied: false,
   ...o,
 });
 
@@ -834,10 +777,10 @@ scenario(
   ["ConversationTests.testTheProfileWriteStateIsKeptAndThePaneStandsOnThePendingEntryFirst"],
   (w) => {
     w.setOwnDevices([]); // a step before any effect: the profile shown before any is told
-    w.event("names", told(named(15, filled(2, 32), "Ada", { icon: new Uint8Array([9]) })));
+    w.event("names", told(named("person", filled(2, 32), "Ada", { icon: new Uint8Array([9]) })));
     w.event("profile-write", written());
     assert.equal(w.model.profileShown.name, "Ada");
-    w.event("profile-write", written({ pending: { name: "Ada L", icon: null }, notApplied: true }));
+    w.event("profile-write", written({ pending: { name: "Ada L", icon: null } }));
     assert.equal(w.model.profileShown.name, "Ada L");
     assert.equal(
       w.model.profileShown.icon,
@@ -860,7 +803,10 @@ scenario(
   ["ConversationTests.testTheNamesOfThePersonsChannelsLeaveOutADeletedOne"],
   (w) => {
     const other = filled(0x77, 32);
-    w.event("names", told(named(14, filled(1, 32), "demo2"), named(14, other, "docs")));
+    w.event(
+      "names",
+      told(named("channel-name", filled(1, 32), "demo2"), named("channel-name", other, "docs")),
+    );
     prompt(w, "one");
     assert.deepEqual(
       [...channelNames(w.model)],
@@ -879,110 +825,6 @@ scenario(
   },
 );
 
-// MARK: the bind answer
-
-/** A `/bind` prompt and the bot's line under it, which carries the bind field unless `bind` is null. */
-function bindAnswerOf(
-  w: World,
-  o: {
-    text?: string;
-    bind?: Record<string, unknown> | null;
-    from?: number;
-    markdown?: string;
-  } = {},
-): Ref {
-  const root = w.deliver({
-    kind: 2,
-    from: ALICE,
-    json: { text: o.text ?? "/bind /srv/code/demo" },
-    to: BOT,
-  });
-  const bind = o.bind === undefined ? { folder: "/srv/code/demo", state: "usable" } : o.bind;
-  w.deliver({
-    kind: 1,
-    from: o.from ?? BOT,
-    json: {
-      say: "notice",
-      markdown: o.markdown ?? "Bound this channel to `/srv/code/demo`.",
-      ...(bind && { bind }),
-    },
-    re: root,
-  });
-  return root;
-}
-
-scenario(
-  "a-bind-prompt-whose-answer-carries-the-field-is-not-drawn-and-nor-is-its-line",
-  ["ConversationTests.testABindPromptWhoseAnswerCarriesTheFieldIsNotDrawnAndNorIsItsLine"],
-  (w) => {
-    const root = bindAnswerOf(w);
-    assert.deepEqual(ch(w).timeline, [], "the prompt is hidden");
-    assert.equal(thread(w, root)?.items.length, 1, "its line stays under it, undrawn with it");
-    const bound = ch(w).bound.get(hexOf(BOT, 32));
-    assert.deepEqual(bound?.bind, { folder: "/srv/code/demo", state: "usable" });
-    assert.equal(bound?.text, "Bound this channel to `/srv/code/demo`.");
-  },
-);
-
-scenario(
-  "a-bind-prompt-with-no-such-answer-is-drawn-as-today",
-  ["ConversationTests.testABindPromptWithNoSuchAnswerIsDrawnAsToday"],
-  (w) => {
-    bindAnswerOf(w, { bind: null, markdown: "That folder is not allowed." });
-    assert.deepEqual(ch(w).timeline, [10], "an answer with no field: prompt and refusal stay");
-    assert.equal(ch(w).bound.size, 0);
-    const lone = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: { text: "/bind /srv/code/other" },
-      to: BOT,
-    });
-    assert.deepEqual(ch(w).timeline, [10, 12], "no answer yet");
-    assert.notEqual(thread(w, lone), undefined);
-  },
-);
-
-scenario(
-  "the-field-counts-only-from-the-bot-the-prompt-went-to",
-  ["ConversationTests.testTheFieldCountsOnlyFromTheBotThePromptWentTo"],
-  (w) => {
-    bindAnswerOf(w, { from: ALICE });
-    assert.ok(ch(w).timeline.includes(10), "another sender's line is no answer: the prompt stays");
-    assert.equal(ch(w).bound.size, 0);
-  },
-);
-
-scenario(
-  "the-prompts-text-does-not-decide",
-  ["ConversationTests.testThePromptsTextDoesNotDecide"],
-  (w) => {
-    bindAnswerOf(w, { text: " /Bind\n/srv/code/demo" });
-    assert.deepEqual(
-      ch(w).timeline,
-      [],
-      "the bot parses it as a bind, so the field is what counts",
-    );
-    assert.notEqual(ch(w).bound.get(hexOf(BOT, 32)), undefined);
-  },
-);
-
-scenario(
-  "a-newer-field-replaces-the-older",
-  ["ConversationTests.testANewerFieldReplacesTheOlder"],
-  (w) => {
-    bindAnswerOf(w);
-    bindAnswerOf(w, {
-      text: "/bind /srv/code/other",
-      bind: { folder: "/srv/code/other", state: "missing" },
-    });
-    assert.deepEqual(ch(w).bound.get(hexOf(BOT, 32))?.bind, {
-      folder: "/srv/code/other",
-      state: "missing",
-    });
-    assert.deepEqual(ch(w).timeline, []);
-  },
-);
-
 // MARK: lines
 
 scenario(
@@ -991,14 +833,10 @@ scenario(
   (w) => {
     const t = turn(w);
     t.part("One. ");
-    w.deliver({ kind: 4, from: BOT, json: null, re: t.parts }); // a part of another epoch
+    w.deliver({ row: "piece", from: BOT, json: null, re: t.start }); // a part of another epoch
     t.line(update("Read: a.ts", { status: "complete" }));
     t.part("Three.");
-    assert.equal(
-      ch(w).timeline.length,
-      2,
-      "an unreadable part stays in the channel's list, beside the root",
-    );
+    assert.equal(ch(w).timeline.length, 1, "an unreadable part is no row of the channel");
     t.answer("One. Two. Three.");
     assert.deepEqual(
       w.t.items.flatMap((i) => (i.item === "answer" ? [i.markdown] : [])),
@@ -1013,15 +851,15 @@ scenario(
   (w) => {
     const t = turn(w);
     const ref = t.line(update("a"));
-    for (let i = 0; i < 3; i++) w.deliver({ kind: 11, from: BOT, json: null, re: ref }); // edits of an epoch this device cannot open
-    w.deliver({ kind: 1, from: BOT, json: null, re: t.root }); // a line of that epoch
+    for (let i = 0; i < 3; i++) w.deliver({ row: "change", from: BOT, json: null, re: ref }); // edits of an epoch this device cannot open
+    w.deliver({ row: "text", from: BOT, json: null, re: t.start }); // a line of that epoch
     assert.equal(ch(w).timeline.length, 1, "none of them is a row of the channel");
     const rows = entries(w.t);
     assert.equal(rows.length, 2);
     assert.equal(rows[0]?.is, "item");
     assert.equal(rows[1]?.is === "unreadable" && rows[1].count, 4);
     t.line(update("b"));
-    w.deliver({ kind: 11, from: BOT, json: null, re: ref });
+    w.deliver({ row: "change", from: BOT, json: null, re: ref });
     const last = entries(w.t).at(-1);
     assert.equal(
       last?.is === "unreadable" && last.count,
@@ -1035,8 +873,8 @@ scenario(
   "a-message-that-does-not-open-and-names-no-thread-stays-in-the-channel",
   ["LinesTests.testAMessageThatDoesNotOpenAndNamesNoThreadStaysInTheChannel"],
   (w) => {
-    w.deliver({ kind: 1, from: BOT, json: null });
-    w.deliver({ kind: 4, from: BOT, json: null, re: refOfBytes(BOT, 1) });
+    w.deliver({ row: "text", from: BOT, json: null });
+    w.deliver({ row: "piece", from: BOT, json: null, re: refOfBytes(BOT, 1) });
     assert.equal(ch(w).timeline.length, 2);
   },
 );
@@ -1078,7 +916,7 @@ scenario(
     const ref = t.line(update("a"));
     t.edit(ref, update("a", { status: "complete" }));
     // A message delivered at a place already passed rebuilds the channel, edits included.
-    w.deliver({ kind: 1, from: ALICE, json: { markdown: "earlier" }, at: 9 });
+    w.deliver({ row: "text", from: ALICE, json: { markdown: "earlier" }, at: 9 });
     const line = w.t.items.find((i) => i.item === "line");
     assert.equal(line?.item === "line" && line.fields.status, "complete");
   },
@@ -1099,25 +937,29 @@ scenario(
 );
 
 scenario(
-  "an-unreadable-edit-of-a-top-level-message-gives-it-no-thread",
+  "an-unreadable-edit-of-a-top-level-message-stands-in-its-thread",
   ["LinesTests.testAnUnreadableEditOfATopLevelMessageGivesItNoThread"],
   (w) => {
-    const notice = w.deliver({ kind: 1, from: BOT, json: { markdown: "Heads up." } });
-    w.deliver({ kind: 11, from: BOT, json: null, re: notice }); // a rewrite of the notice, in an epoch this device cannot open
-    assert.equal(ch(w).timeline.length, 2, "the edit stays in the channel's list");
-    assert.equal(thread(w, notice)?.items.length, 0, "no reply under the notice");
+    const notice = w.deliver({ row: "text", from: BOT, json: { markdown: "Heads up." } });
+    w.deliver({ row: "change", from: BOT, json: null, re: notice }); // a rewrite of the notice, in an epoch this device cannot open
+    assert.equal(ch(w).timeline.length, 1, "the edit is no row of the channel");
+    assert.equal(thread(w, notice)?.items.length, 1, "it stands under the notice it names");
   },
 );
 
 scenario(
-  "only-a-lines-text-and-its-edit-are-routed-by-re",
+  "an-item-that-does-not-open-follows-its-re-and-a-start-that-does-not-read-is-no-row",
   ["LinesTests.testOnlyALinesTextAndItsEditAreRoutedByRe"],
   (w) => {
     const t = turn(w);
-    w.deliver({ kind: 5, from: BOT, json: null, re: t.root }); // an answer that does not open
-    w.deliver({ kind: 3, from: BOT, json: null, re: t.root });
-    assert.equal(ch(w).timeline.length, 3, "the prompt and the two stay in the channel's list");
-    assert.equal(w.t.items.length, 0);
+    w.deliver({ row: "closing", from: BOT, json: null, re: t.start }); // an answer that does not open: its `re` is the turn's start
+    w.deliver({ row: "started", from: BOT, json: null, re: t.root });
+    assert.equal(ch(w).timeline.length, 1, "the prompt alone: a start is no row, read or not");
+    assert.deepEqual(
+      w.t.items.map((i) => i.item === "message" && i.row),
+      ["closing"],
+      "the answer that does not open is under its prompt",
+    );
   },
 );
 
@@ -1149,13 +991,8 @@ function fileScene(w: World) {
     session,
     task,
     file,
-    click: (from = ALICE, flag: unknown = true) =>
-      w.deliver({
-        kind: 2,
-        from,
-        json: { thread: key(session), text: "/open /work/notes.md", open: flag },
-        to: BOT,
-      }),
+    click: (from = ALICE) =>
+      control(w, { do: "open", path: "/work/notes.md" }, { root: session, from }),
   };
 }
 
@@ -1165,16 +1002,17 @@ scenario(
   (w) => {
     const s = fileScene(w);
     const line = w.deliver({
-      kind: 1,
+      row: "line",
       from: BOT,
-      json: inThread(s.session, { say: "task", task: s.task("in_progress", "/work/notes.md") }),
-      re: s.session,
+      json: inThread(s.session, { at: 0, ...s.task("in_progress", "/work/notes.md") }),
+      re: w.startOf(s.session),
     });
     const edit = (time: number) =>
       w.deliver({
-        kind: 11,
+        row: "line-change",
+        closes: true,
         from: BOT,
-        json: inThread(s.session, { task: s.task("complete", "/work/notes.md") }),
+        json: inThread(s.session, s.task("complete", "/work/notes.md")),
         re: line,
         time,
       });
@@ -1192,10 +1030,10 @@ scenario(
   (w) => {
     const s = fileScene(w);
     w.deliver({
-      kind: 1,
+      row: "line",
       from: BOT,
-      json: inThread(s.session, { say: "task", task: s.task("complete", "/work/notes.md") }),
-      re: s.session,
+      json: inThread(s.session, { at: 0, ...s.task("complete", "/work/notes.md") }),
+      re: w.startOf(s.session),
       time: 1_700_000_300_000,
     });
     assert.equal(
@@ -1221,49 +1059,22 @@ scenario(
 );
 
 scenario(
-  "another-members-prompt-with-the-field-is-drawn-as-a-prompt",
-  ["FileContentTests.testAnotherMembersPromptWithTheFieldIsDrawnAsAPrompt"],
-  (w) => {
-    const s = fileScene(w);
-    own(w);
-    const other = s.click(9);
-    assert.equal(
-      ch(w).opens.get(key(other)),
-      undefined,
-      "not hidden: the owner sees what was sent to the bot",
-    );
-    assert.equal(w.t.prompts.get(key(other)), "sent");
-  },
-);
-
-scenario(
-  "only-a-json-boolean-marks-a-click",
-  ["FileContentTests.testOnlyAJsonBooleanMarksAClick"],
-  (w) => {
-    const s = fileScene(w);
-    own(w);
-    const one = s.click(ALICE, 1);
-    assert.equal(ch(w).opens.get(key(one)), undefined, "1 is not true");
-    assert.equal(w.t.prompts.get(key(one)), "sent");
-  },
-);
-
-scenario(
   "the-answer-is-matched-by-re-and-only-from-the-bot-the-click-went-to",
   ["FileContentTests.testTheAnswerIsMatchedByReAndOnlyFromTheBotTheClickWentTo"],
   (w) => {
     const s = fileScene(w);
     own(w);
     const [first, second] = [s.click(), s.click()];
-    w.deliver({ kind: 3, from: 8, json: {}, re: first });
+    w.bots.add(8);
+    start(w, first, undefined, 8);
     assert.equal(ch(w).opens.get(key(first))?.answer.is, "sent", "another bot's start is nothing");
-    w.deliver({ kind: 3, from: BOT, json: {}, re: first });
+    start(w, first);
     assert.equal(ch(w).opens.get(key(first))?.answer.is, "started");
     w.deliver({
-      kind: 5,
+      row: "control-answer",
       from: BOT,
-      json: inThread(s.session, { markdown: "", modified: 1_700_000_900_000 }),
-      re: second,
+      json: { markdown: "", modified: 1_700_000_900_000 },
+      re: start(w, second),
       files: [s.file()],
     });
     assert.equal(
@@ -1285,58 +1096,28 @@ scenario(
     const s = fileScene(w);
     own(w);
     const [refused, cut] = [s.click(), s.click()];
-    w.deliver({
-      kind: 5,
-      from: BOT,
-      json: inThread(s.session, { markdown: "That file is too large." }),
-      re: refused,
-    });
+    answered(w, refused, { markdown: "That file is too large." });
     assert.deepEqual(ch(w).opens.get(key(refused))?.answer, {
       is: "refused",
       text: "That file is too large.",
     });
-    w.deliver({ kind: 3, from: BOT, json: {}, re: refused });
+    start(w, refused);
     assert.equal(
       ch(w).opens.get(key(refused))?.answer.is,
       "refused",
       "a start does not undo an answer",
     );
-    w.deliver({ kind: 6, from: BOT, json: {}, re: cut });
-    assert.equal(ch(w).opens.get(key(cut))?.answer.is, "cut");
+    answered(w, cut, { markdown: NOT_KNOWN });
+    assert.deepEqual(ch(w).opens.get(key(cut))?.answer, { is: "refused", text: NOT_KNOWN });
   },
 );
 
 // MARK: the words the app sends and the bot's answers
 
 const OPUS_PLAN = { model: "opus", effort: "high", mode: "plan" };
-
-/** The bot's notice to a word: a confirmation when it carries `defaults`, a refusal when it does not. */
-function notice(
-  w: World,
-  re: Ref,
-  o: { from?: number; markdown?: string; defaults?: Record<string, string> | null } = {},
-) {
-  const defaults = o.defaults === undefined ? OPUS_PLAN : o.defaults;
-  w.deliver({
-    kind: 1,
-    from: o.from ?? BOT,
-    json: {
-      say: "notice",
-      markdown: o.markdown ?? "New threads here start with Opus 5.5 · effort high · plan.",
-      ...(defaults && { defaults }),
-    },
-    re,
-  });
-}
-
-/** A word of the app's controls, at the top of the channel or in a thread. */
-const control = (w: World, text: string, o: { root?: Ref; to?: number; from?: number } = {}) =>
-  w.deliver({
-    kind: 2,
-    from: o.from ?? ALICE,
-    json: { text, control: true, ...(o.root && { thread: key(o.root) }) },
-    to: o.to ?? BOT,
-  });
+const CHANGED = "New threads here start with Opus 5.5 · effort high · plan.";
+/** What the bot says of a control it left open when it restarted. */
+const NOT_KNOWN = "Not known whether it was done.";
 
 const defaultsOf = (w: World, bot = BOT) => ch(w).defaults.get(hexOf(bot, 32));
 
@@ -1347,33 +1128,19 @@ scenario(
   ],
   (w) => {
     own(w);
-    const word = control(w, "/model opus");
-    start(w, word);
-    notice(w, word);
+    mine(w);
+    answered(w, control(w, { do: "set", model: "opus" }), {
+      markdown: CHANGED,
+      defaults: OPUS_PLAN,
+    });
     assert.deepEqual(defaultsOf(w), OPUS_PLAN);
-    assert.deepEqual(ch(w).timeline, [], "neither the word nor its confirmation is a row");
+    assert.deepEqual(ch(w).timeline, [], "neither the control nor its answer is a row");
     assert.equal(ch(w).threads.size, 0);
-    const next = control(w, "/plan off");
-    notice(w, next, { defaults: { model: "opus", effort: "high", mode: "normal" } });
+    answered(w, control(w, { do: "set", plan: false }), {
+      markdown: CHANGED,
+      defaults: { model: "opus", effort: "high", mode: "normal" },
+    });
     assert.equal(defaultsOf(w)?.mode, "normal", "the newest answer of the bot wins");
-  },
-);
-
-scenario(
-  "a-bare-model-in-a-thread-is-no-control",
-  ["SessionSettingsTests.testABareModelInAThreadIsNoControl"],
-  (w) => {
-    own(w);
-    const root = prompt(w, "go");
-    start(w, root);
-    const before = thread(w, root)?.items.length ?? 0;
-    control(w, "/model", { root });
-    assert.equal(
-      thread(w, root)?.items.length,
-      before + 1,
-      "the agent's own word: a prompt like any other",
-    );
-    assert.equal(ch(w).defaultsAnswered.size, 0);
   },
 );
 
@@ -1382,12 +1149,12 @@ scenario(
   ["SessionSettingsTests.testARefusalAnswersTheWordToo"],
   (w) => {
     own(w);
-    const word = control(w, "/model opsu");
-    notice(w, word, {
-      markdown: "`opsu` is not one of the models listed here: default, opus.",
-      defaults: null,
-    });
-    assert.deepEqual([...ch(w).defaultsAnswered], [word.name], "answered, whatever it says");
+    mine(w);
+    const word = control(w, { do: "set", model: "opsu" });
+    answered(w, word, { markdown: "`opsu` is not one of the models listed here: default, opus." });
+    assert.deepEqual([...ch(w).answers.keys()], [word.name], "answered, whatever it says");
+    assert.equal(ch(w).defaults.size + ch(w).bound.size, 0, "and changes nothing");
+    assert.deepEqual(ch(w).timeline, []);
   },
 );
 
@@ -1396,9 +1163,10 @@ scenario(
   ["SessionSettingsTests.testAnotherBotsAnswerDoesNotAnswerTheWord"],
   (w) => {
     own(w);
-    const word = control(w, "/model opus");
-    notice(w, word, { from: OTHER_BOT });
-    assert.equal(ch(w).defaultsAnswered.size, 0);
+    mine(w, BOT, OTHER_BOT);
+    const word = control(w, { do: "set", model: "opus" });
+    answered(w, word, { markdown: CHANGED, defaults: OPUS_PLAN }, { from: OTHER_BOT });
+    assert.equal(ch(w).answers.size + ch(w).defaults.size, 0);
   },
 );
 
@@ -1407,61 +1175,25 @@ scenario(
   ["SessionSettingsTests.testAWordTheBotDidNotReadOrWhoseRunWasCutIsAnsweredAndChangesNothing"],
   (w) => {
     own(w);
-    const unread = control(w, "/model opus");
-    const cut = control(w, "/effort low");
-    w.deliver({ kind: 7, from: BOT, json: {}, re: unread });
+    mine(w);
+    const unread = control(w, { do: "set", model: "opus" });
+    const cut = control(w, { do: "set", effort: "low" });
+    w.deliver({ row: "not-run", from: BOT, json: {}, re: unread });
     assert.deepEqual(
-      [...ch(w).defaultsAnswered],
+      [...ch(w).answers.keys()],
       [unread.name],
-      "a word the bot will never act on is answered",
+      "a control the bot will never act on is answered",
     );
-    w.deliver({ kind: 3, from: BOT, json: {}, re: cut });
-    assert.deepEqual([...ch(w).defaultsAnswered], [unread.name], "its start answers nothing");
-    w.deliver({ kind: 6, from: BOT, json: {}, re: cut });
+    const begun = start(w, cut);
+    assert.deepEqual([...ch(w).answers.keys()], [unread.name], "its start answers nothing");
+    // What the bot writes at a restart for a control it left open (messages design 5).
+    w.deliver({ row: "control-answer", from: BOT, json: { markdown: NOT_KNOWN }, re: begun });
     assert.deepEqual(
-      [...ch(w).defaultsAnswered].sort(),
+      [...ch(w).answers.keys()].sort(),
       [unread.name, cut.name].sort(),
-      "a cut word is answered",
+      "a cut control is answered",
     );
     assert.equal(ch(w).defaults.size, 0, "neither carries defaults");
-  },
-);
-
-scenario(
-  "a-refusal-of-a-word-at-the-top-is-drawn-and-changes-nothing",
-  ["SessionSettingsTests.testARefusalOfAWordAtTheTopIsDrawnAndChangesNothing"],
-  (w) => {
-    own(w);
-    const word = control(w, "/model opsu");
-    notice(w, word, {
-      markdown: "`opsu` is not one of the models listed here: default, opus.",
-      defaults: null,
-    });
-    assert.equal(ch(w).defaults.size, 0);
-    assert.equal(ch(w).timeline.length, 1, "the refusal stands in the channel");
-  },
-);
-
-scenario(
-  "only-the-bot-the-word-went-to-is-read-and-the-other-bots-answer-is-a-drawn-notice",
-  ["SessionSettingsTests.testOnlyTheBotTheWordWentToIsReadAndTheOtherBotsAnswerIsADrawnNotice"],
-  (w) => {
-    own(w);
-    const word = control(w, "/model opus");
-    notice(w, word, { from: OTHER_BOT });
-    assert.equal(ch(w).defaults.size, 0);
-    assert.equal(ch(w).timeline.length, 1);
-  },
-);
-
-scenario(
-  "a-word-at-the-top-from-another-sender-is-a-prompt-and-its-answer-is-drawn-with-it",
-  ["SessionSettingsTests.testAWordAtTheTopFromAnotherSenderIsAPromptAndItsAnswerIsDrawnWithIt"],
-  (w) => {
-    const word = control(w, "/model opus", { from: STRANGER });
-    notice(w, word, { defaults: null });
-    assert.deepEqual(ch(w).timeline, [10], "a control counts only from the person's own devices");
-    assert.equal(thread(w, word)?.items.length, 1);
   },
 );
 
@@ -1469,7 +1201,7 @@ scenario(
   "the-defaults-are-empty-until-an-answer",
   ["SessionSettingsTests.testTheDefaultsAreNilUntilAnAnswerAndTheSecondChannelHasItsOwn"],
   (w) => {
-    w.deliver({ kind: 1, from: ALICE, json: { markdown: "hello" } });
+    w.deliver({ row: "text", from: ALICE, json: { markdown: "hello" } });
     assert.equal(ch(w).defaults.size, 0, "until an answer");
   },
 );
@@ -1479,37 +1211,28 @@ scenario(
   ["SessionSettingsTests.testTwoBotsOfAChannelKeepTheirOwnDefaults"],
   (w) => {
     own(w);
-    const first = control(w, "/model opus");
-    notice(w, first);
-    const second = control(w, "/model haiku", { to: OTHER_BOT });
-    notice(w, second, {
-      from: OTHER_BOT,
-      defaults: { model: "haiku", effort: "default", mode: "normal" },
+    mine(w, BOT, OTHER_BOT);
+    answered(w, control(w, { do: "set", model: "opus" }), {
+      markdown: CHANGED,
+      defaults: OPUS_PLAN,
     });
+    const haiku = { model: "haiku", effort: "default", mode: "normal" };
+    answered(
+      w,
+      control(w, { do: "set", model: "haiku" }, { to: OTHER_BOT }),
+      { markdown: CHANGED, defaults: haiku },
+      { from: OTHER_BOT },
+    );
     assert.deepEqual(defaultsOf(w), OPUS_PLAN, "the other bot's answer left this one");
     assert.equal(defaultsOf(w, OTHER_BOT)?.model, "haiku");
-    const typed = w.deliver({ kind: 2, from: ALICE, json: { text: "/effort low" }, to: OTHER_BOT });
-    notice(w, typed, {
-      from: OTHER_BOT,
-      defaults: { model: "haiku", effort: "low", mode: "normal" },
-    });
-    assert.equal(
-      defaultsOf(w, OTHER_BOT)?.effort,
-      "low",
-      "a word typed by hand moves the defaults of the bot it went to",
+    answered(
+      w,
+      control(w, { do: "set", effort: "low" }, { to: OTHER_BOT }),
+      { markdown: CHANGED, defaults: { ...haiku, effort: "low" } },
+      { from: OTHER_BOT },
     );
+    assert.equal(defaultsOf(w, OTHER_BOT)?.effort, "low");
     assert.equal(defaultsOf(w)?.effort, "high");
-  },
-);
-
-scenario(
-  "a-word-typed-by-hand-to-a-bot-moves-the-defaults-too",
-  ["SessionSettingsTests.testAWordTypedByHandToABotMovesTheDefaultsToo"],
-  (w) => {
-    const typed = w.deliver({ kind: 2, from: ALICE, json: { text: "/effort high" }, to: BOT });
-    notice(w, typed);
-    assert.equal(defaultsOf(w)?.effort, "high");
-    assert.deepEqual(ch(w).timeline, [10], "a typed word stays a message, as today");
   },
 );
 
@@ -1520,139 +1243,29 @@ function session(w: World): Ref {
   return root;
 }
 
-/** The bot's line to a word in a thread: `tell`, with the settings it reports and the message it answers. */
-function tell(
-  w: World,
-  root: Ref,
-  markdown: string,
-  o: { settings?: Record<string, unknown>; answers?: Ref } = {},
-) {
-  w.deliver({
-    kind: 1,
-    from: BOT,
-    json: inThread(root, {
-      say: "tell",
-      markdown,
-      ...(o.settings && { settings: o.settings }),
-      ...(o.answers && { answers: key(o.answers) }),
-    }),
-  });
-}
-
 const OPUS = { model: "opus", effort: "high", mode: "normal", bypass: false };
 const RUNS = "This thread runs Opus 5.5 · effort high · normal.";
 
 scenario(
-  "the-confirmation-of-a-word-the-app-sent-in-a-thread-is-read-and-not-drawn-and-a-refusal-is",
+  "a-control-in-a-thread-and-its-answer-or-refusal-are-read-and-not-drawn",
   [
     "SessionSettingsTests.testTheConfirmationOfAWordTheAppSentInAThreadIsReadAndNotDrawnAndARefusalIs",
   ],
   (w) => {
     const root = session(w);
     const before = thread(w, root)?.items ?? [];
-    const model = control(w, "/model opus", { root });
-    tell(w, root, RUNS, { settings: OPUS, answers: model });
+    const model = control(w, { do: "set", model: "opus" }, { root });
+    answered(w, model, { markdown: RUNS, settings: OPUS });
     assert.deepEqual(thread(w, root)?.settings?.choice, {
       model: "opus",
       effort: "high",
       mode: "normal",
     });
-    assert.deepEqual(thread(w, root)?.items, before, "the confirmation is no row");
-    const effort = control(w, "/effort max", { root });
-    tell(w, root, "`max` is not a level of Opus 5.5.", { answers: effort });
-    assert.equal(thread(w, root)?.items.length, before.length + 1, "a refusal is drawn");
-    assert.equal(thread(w, root)?.settings?.choice.effort, "high", "and changes nothing");
-  },
-);
-
-scenario(
-  "a-line-with-no-answers-field-is-drawn-and-consumes-nothing-while-a-word-waits",
-  ["SessionSettingsTests.testALineWithNoAnswersFieldIsDrawnAndConsumesNothingWhileAWordWaits"],
-  (w) => {
-    own(w);
-    const root = session(w);
-    const before = thread(w, root)?.items.length ?? 0;
-    const sent = control(w, "/model opus", { root });
-    tell(w, root, "A stop's own line.");
-    assert.equal(thread(w, root)?.items.length, before + 1, "a line that names no word is drawn");
-    tell(w, root, RUNS, { settings: OPUS, answers: sent });
-    assert.equal(
-      thread(w, root)?.items.length,
-      before + 1,
-      "the confirmation that names the word is still hidden",
-    );
-    tell(w, root, RUNS, { settings: OPUS });
-    assert.equal(thread(w, root)?.items.length, before + 2, "an older bot's confirmation is drawn");
-    assert.equal(thread(w, root)?.settings?.choice.model, "opus");
-  },
-);
-
-scenario(
-  "a-word-never-answered-does-not-hide-a-later-line-that-answers-another-message",
-  ["SessionSettingsTests.testAWordNeverAnsweredDoesNotHideALaterLineThatAnswersAnotherMessage"],
-  (w) => {
-    own(w);
-    const root = session(w);
-    const before = thread(w, root)?.items.length ?? 0;
-    control(w, "/effort low", { root });
-    const second = control(w, "/model opus", { root });
-    tell(w, root, RUNS, { settings: OPUS, answers: second });
-    assert.equal(thread(w, root)?.items.length, before, "the second word's confirmation is hidden");
-    const typed = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: { text: "/effort high", thread: key(root) },
-      to: BOT,
-    });
-    tell(w, root, RUNS, { settings: OPUS, answers: typed });
-    assert.equal(
-      thread(w, root)?.items.length,
-      before + 2,
-      "a typed word is a prompt of the thread, and its answer is drawn",
-    );
-  },
-);
-
-scenario(
-  "a-line-that-answers-a-word-but-does-not-confirm-it-is-drawn",
-  ["SessionSettingsTests.testALineThatAnswersAWordButDoesNotConfirmItIsDrawn"],
-  (w) => {
-    own(w);
-    const root = session(w);
-    const before = thread(w, root)?.items.length ?? 0;
-    const bypass = control(w, "/bypass on", { root });
-    tell(w, root, "The bypass choice is stored, but the session is in standard.", {
-      settings: OPUS,
-      answers: bypass,
-    });
-    assert.equal(
-      thread(w, root)?.items.length,
-      before + 1,
-      "the session is in normal: the word did not take effect",
-    );
-    const effort = control(w, "/effort low", { root });
-    tell(w, root, RUNS, { settings: OPUS, answers: effort });
-    assert.equal(
-      thread(w, root)?.items.length,
-      before + 2,
-      "a line that reports another level than the word's is drawn",
-    );
-  },
-);
-
-scenario(
-  "an-answer-to-a-word-typed-by-hand-is-read-and-drawn",
-  ["SessionSettingsTests.testAnAnswerToAWordTypedByHandIsReadAndDrawn"],
-  (w) => {
-    const root = session(w);
-    const before = thread(w, root)?.items.length ?? 0;
-    tell(w, root, RUNS, { settings: OPUS });
-    assert.equal(thread(w, root)?.items.length, before + 1);
-    assert.equal(
-      thread(w, root)?.settings?.choice.model,
-      "opus",
-      "the popover follows a typed word",
-    );
+    assert.deepEqual(thread(w, root)?.items, before, "neither the control nor its answer is a row");
+    const effort = control(w, { do: "set", effort: "max" }, { root });
+    answered(w, effort, { markdown: "`max` is not a level of Opus 5.5." });
+    assert.deepEqual(thread(w, root)?.items, before, "nor is a refusal");
+    assert.equal(thread(w, root)?.settings?.choice.effort, "high", "which changes nothing");
   },
 );
 
@@ -1663,28 +1276,19 @@ scenario(
   ],
   (w) => {
     const root = session(w);
-    tell(w, root, "x", { settings: OPUS });
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "turn-end", markdown: "12s" }) });
+    const settings = (value: Record<string, unknown>, from = BOT) =>
+      w.deliver({ row: "settings", from, json: inThread(root, { settings: value }) });
+    settings(OPUS);
+    w.deliver({ row: "work-done", from: BOT, json: inThread(root, { duration: "12s" }) });
     assert.equal(thread(w, root)?.settings?.choice.model, "opus");
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(root, {
-        say: "turn-end",
-        markdown: "9s",
-        settings: { model: "default", effort: "low", mode: "bypass", bypass: true },
-      }),
-    });
+    settings({ model: "default", effort: "low", mode: "bypass", bypass: true });
     assert.equal(thread(w, root)?.settings?.choice.model, "default");
-    w.deliver({
-      kind: 1,
-      from: 9,
-      json: inThread(root, { say: "tell", markdown: "x", settings: OPUS }),
-    });
+    w.bots.add(9);
+    settings(OPUS, 9);
     assert.equal(
       thread(w, root)?.settings?.choice.model,
       "default",
-      "a line of another sender is no word of the session's bot",
+      "another bot's settings are no word of the session's bot",
     );
   },
 );
@@ -1693,27 +1297,20 @@ scenario(
 
 const bound = (w: World, bot = BOT) => ch(w).bound.get(hexOf(bot, 32));
 
-/** A bot's answer to a word of the defaults, from a prompt the owner's device sent. */
-function defaultsAnswer(w: World, choice: Record<string, string>, word = "/model b") {
+/** A bot's answer to a change of the defaults the owner's device asked. */
+function defaultsAnswer(w: World, choice: Record<string, string>) {
   own(w);
-  const asked = control(w, word);
-  w.deliver({
-    kind: 1,
-    from: BOT,
-    json: { say: "notice", markdown: "Changed.", defaults: choice },
-    re: asked,
-  });
+  mine(w);
+  answered(w, control(w, { do: "set", model: "b" }), { markdown: CHANGED, defaults: choice });
 }
 
-/** A bot's answer to a `/bind` the owner's device sent. */
+/** A bot's answer to a change of the folder the owner's device asked. */
 function bindControl(w: World, folder: string, stateWord = "usable") {
   own(w);
-  const asked = control(w, `/bind ${folder}`);
-  w.deliver({
-    kind: 1,
-    from: BOT,
-    json: { say: "notice", markdown: "Bound.", bind: { folder, state: stateWord, applied: true } },
-    re: asked,
+  mine(w);
+  answered(w, control(w, { do: "set", folder }), {
+    markdown: "Bound.",
+    bind: { folder, state: stateWord, applied: true },
   });
 }
 
@@ -1722,11 +1319,12 @@ scenario(
   ["BotStateTests.testOnlyAKindEightHoldsAState"],
   (w) => {
     w.setOwnBots([BOT]);
-    for (const kind of [1, 13]) w.deliver({ kind, from: BOT, json: { ...state(), markdown: "x" } });
+    for (const row of ["text", "work-done"] as const)
+      w.deliver({ row, from: BOT, json: { ...state(), markdown: "x" } });
     assert.equal(bound(w), undefined, "a state read from another kind sets nothing");
-    w.deliver({ kind: 8, from: BOT, json: null });
+    w.deliver({ row: "channel", from: BOT, json: null });
     assert.equal(bound(w), undefined, "a body that did not open says nothing");
-    w.deliver({ kind: 8, from: BOT, json: state() });
+    w.deliver({ row: "channel", from: BOT, json: state() });
     assert.equal(bound(w)?.bind.folder, "/srv/code/demo");
   },
 );
@@ -1736,12 +1334,16 @@ scenario(
   ["BotStateTests.testEveryKindEightDrawsNothingWhateverItsBodyIs"],
   (w) => {
     w.setOwnBots([BOT]);
-    w.deliver({ kind: 8, from: BOT, json: null });
-    w.deliver({ kind: 8, from: BOT, json: { folder: "/srv/code/demo" } });
-    w.deliver({ kind: 8, from: BOT, json: state({ working: [{ sender: "ab", name: "cd" }] }) });
-    w.deliver({ kind: 8, from: OTHER_BOT, json: state() });
+    w.deliver({ row: "channel", from: BOT, json: null });
+    w.deliver({ row: "channel", from: BOT, json: { folder: "/srv/code/demo" } });
+    w.deliver({
+      row: "channel",
+      from: BOT,
+      json: state({ working: [{ sender: "ab", name: "cd" }] }),
+    });
+    w.deliver({ row: "channel", from: OTHER_BOT, json: state() });
     w.raw({
-      ...w.view({ kind: 8, from: BOT, json: null }, 90),
+      ...w.view({ row: "channel", from: BOT, json: null }, 90),
       text: "[1]",
     });
     assert.equal(ch(w).messages.length, 5, "each is read, so a rebuild holds it");
@@ -1757,7 +1359,7 @@ scenario(
   (w) => {
     w.setOwnBots([BOT]);
     w.deliver({
-      kind: 8,
+      row: "channel",
       from: OTHER_BOT,
       json: state({ folder: "/srv/code/theirs", defaults: DEFAULTS_B }),
     });
@@ -1773,7 +1375,7 @@ scenario(
     "BotStateTests.testTheOwnBotsTheDeviceLogNamesDecideWhoseStateIsReadEvenWhenTheLogIsReadAfterIt",
   ],
   (w) => {
-    w.deliver({ kind: 8, from: BOT, json: state({ defaults: DEFAULTS_B }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ defaults: DEFAULTS_B }) });
     assert.equal(bound(w), undefined, "the log is not read yet: nothing is taken");
     w.setOwnBots([BOT]);
     assert.equal(
@@ -1794,7 +1396,7 @@ scenario(
   ["BotStateTests.testAStateAloneSetsTheSetupAndTheDefaultsAndDrawsNothing"],
   (w) => {
     w.setOwnBots([BOT]);
-    w.deliver({ kind: 8, from: BOT, json: state({ defaults: DEFAULTS_B }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ defaults: DEFAULTS_B }) });
     assert.deepEqual(bound(w)?.bind, { folder: "/srv/code/demo", state: "usable" });
     assert.deepEqual(defaultsOf(w), DEFAULTS_B);
     assert.deepEqual(ch(w).timeline, []);
@@ -1814,11 +1416,11 @@ scenario(
     // A state with a flag that is no boolean does not read: it sets nothing, whichever flag it is.
     for (const flag of ["unbound", "github"])
       for (const refused of [1, 0, "true", null, {}, [true]])
-        w.deliver({ kind: 8, from: BOT, json: state({ [flag]: refused }) });
+        w.deliver({ row: "channel", from: BOT, json: state({ [flag]: refused }) });
     assert.equal(bound(w), undefined);
-    w.deliver({ kind: 8, from: BOT, json: state({ unbound: true, github: true }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ unbound: true, github: true }) });
     assert.equal(bound(w)?.unbound, true);
-    w.deliver({ kind: 8, from: BOT, json: state({ unbound: false, github: false }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ unbound: false, github: false }) });
     assert.equal(bound(w)?.unbound, false);
     assert.equal(ch(w).github.get(hexOf(BOT, 32)), false);
   },
@@ -1831,18 +1433,18 @@ scenario(
     w.setOwnBots([BOT]);
     bindControl(w, "/srv/code/demo");
     assert.equal(ch(w).github.get(hexOf(BOT, 32)), undefined, "an answer says none");
-    w.deliver({ kind: 8, from: BOT, json: state({ github: true }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ github: true }) });
     assert.equal(ch(w).github.get(hexOf(BOT, 32)), true);
     bindControl(w, "/srv/code/demo");
     assert.equal(ch(w).github.get(hexOf(BOT, 32)), true, "and leaves the flag as it was");
-    w.deliver({ kind: 8, from: BOT, json: state() });
+    w.deliver({ row: "channel", from: BOT, json: state() });
     assert.equal(
       ch(w).github.get(hexOf(BOT, 32)),
       false,
       "a state with no flag says there is none",
     );
-    w.deliver({ kind: 8, from: BOT, json: state({ github: true }) });
-    w.deliver({ kind: 8, from: BOT, json: state({ github: true, unbound: true }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ github: true }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ github: true, unbound: true }) });
     assert.equal(ch(w).github.get(hexOf(BOT, 32)), true, "kept as the state says it");
   },
 );
@@ -1852,7 +1454,7 @@ scenario(
   ["BotStateTests.testAStateOfAnotherPersonsBotSetsNoFlag"],
   (w) => {
     w.setOwnBots([BOT]);
-    w.deliver({ kind: 8, from: OTHER_BOT, json: state({ github: true }) });
+    w.deliver({ row: "channel", from: OTHER_BOT, json: state({ github: true }) });
     assert.equal(ch(w).github.size, 0);
   },
 );
@@ -1864,7 +1466,11 @@ scenario(
   ],
   (w) => {
     w.setOwnBots([BOT]);
-    w.deliver({ kind: 8, from: BOT, json: state({ folder: "/srv/code/last", unbound: true }) });
+    w.deliver({
+      row: "channel",
+      from: BOT,
+      json: state({ folder: "/srv/code/last", unbound: true }),
+    });
     assert.equal(
       bound(w)?.bind.folder,
       "/srv/code/last",
@@ -1874,9 +1480,9 @@ scenario(
     assert.equal(defaultsOf(w)?.model, "a", "the defaults are the state's as ever");
     bindControl(w, "/srv/code/last");
     assert.equal(bound(w)?.unbound, false, "a bind answer placed after it binds again");
-    w.deliver({ kind: 8, from: BOT, json: state({ unbound: true }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ unbound: true }) });
     assert.equal(bound(w)?.unbound, true);
-    w.deliver({ kind: 8, from: BOT, json: state() });
+    w.deliver({ row: "channel", from: BOT, json: state() });
     assert.equal(bound(w)?.unbound, false, "a state with no flag binds again");
   },
 );
@@ -1886,7 +1492,7 @@ scenario(
   ["BotStateTests.testAStateThatIsNotUsableIsTheSetupToo"],
   (w) => {
     w.setOwnBots([BOT]);
-    w.deliver({ kind: 8, from: BOT, json: state({ state: "untrusted" }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ state: "untrusted" }) });
     assert.equal(bound(w)?.bind.state, "untrusted");
   },
 );
@@ -1899,7 +1505,7 @@ scenario(
     bindControl(w, "/srv/code/answered");
     assert.equal(defaultsOf(w), undefined, "an answer alone says one word");
     w.deliver({
-      kind: 8,
+      row: "channel",
       from: BOT,
       json: state({ folder: "/srv/code/stated", defaults: DEFAULTS_A }),
     });
@@ -1915,7 +1521,7 @@ scenario(
     assert.equal(defaultsOf(w)?.model, "b");
     assert.equal(bound(w)?.bind.folder, "/srv/code/bound-again");
     w.deliver({
-      kind: 8,
+      row: "channel",
       from: BOT,
       json: state({ folder: "/srv/code/newer", defaults: DEFAULTS_A }),
     });
@@ -1933,24 +1539,18 @@ scenario(
   ["BotStateTests.testAnAnswerPlacedBeforeAStateNeverShowsAfterItEvenWhenItIsReadLater"],
   (w) => {
     w.setOwnBots([BOT]);
-    w.deliver({ kind: 8, from: BOT, json: state({ folder: "/srv/code/stated" }), at: 20 });
+    w.deliver({ row: "channel", from: BOT, json: state({ folder: "/srv/code/stated" }), at: 20 });
     own(w);
-    const asked = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: { text: "/bind /srv/code/old", control: true },
-      to: BOT,
-      at: 14,
-    });
+    const asked = control(w, { do: "set", folder: "/srv/code/old" }, { at: 13 });
+    const begun = w.deliver({ row: "started", from: BOT, json: {}, re: asked, at: 14 });
     w.deliver({
-      kind: 1,
+      row: "control-answer",
       from: BOT,
       json: {
-        say: "notice",
         markdown: "Bound.",
         bind: { folder: "/srv/code/old", state: "usable", applied: true },
       },
-      re: asked,
+      re: begun,
       at: 15,
     });
     assert.equal(
@@ -1958,7 +1558,7 @@ scenario(
       "/srv/code/stated",
       "a pass that reads the answer after the state puts it back in its place",
     );
-    w.deliver({ kind: 8, from: BOT, json: state({ folder: "/srv/code/between" }), at: 16 });
+    w.deliver({ row: "channel", from: BOT, json: state({ folder: "/srv/code/between" }), at: 16 });
     assert.equal(
       bound(w)?.bind.folder,
       "/srv/code/stated",
@@ -1972,13 +1572,13 @@ scenario(
   ["BotStateTests.testAStateThatDoesNotReadChangesNothingAndTheNewestThatReadsStands"],
   (w) => {
     w.setOwnBots([BOT]);
-    w.deliver({ kind: 8, from: BOT, json: state({ folder: "/srv/code/first" }) });
+    w.deliver({ row: "channel", from: BOT, json: state({ folder: "/srv/code/first" }) });
     w.deliver({
-      kind: 8,
+      row: "channel",
       from: BOT,
       json: state({ folder: "/srv/code/second", working: [{ sender: "ab", name: "cd" }] }),
     });
-    w.deliver({ kind: 8, from: BOT, json: { folder: "/srv/code/third" } });
+    w.deliver({ row: "channel", from: BOT, json: { folder: "/srv/code/third" } });
     assert.equal(bound(w)?.bind.folder, "/srv/code/first");
   },
 );
@@ -1989,12 +1589,12 @@ scenario(
   (w) => {
     w.setOwnBots([BOT, OTHER_BOT]);
     w.deliver({
-      kind: 8,
+      row: "channel",
       from: BOT,
       json: state({ folder: "/srv/code/mine", defaults: DEFAULTS_A }),
     });
     w.deliver({
-      kind: 8,
+      row: "channel",
       from: OTHER_BOT,
       json: state({ folder: "/srv/code/theirs", state: "missing", defaults: DEFAULTS_B }),
     });
@@ -2012,7 +1612,7 @@ scenario(
     w.setOwnBots([BOT]);
     bindControl(w, "/srv/code/here");
     w.raw({
-      ...w.view({ kind: 8, from: BOT, json: state({ folder: "/srv/code/elsewhere" }) }, 40),
+      ...w.view({ row: "channel", from: BOT, json: state({ folder: "/srv/code/elsewhere" }) }, 40),
       channel: filled(7, 32),
     });
     assert.equal(bound(w)?.bind.folder, "/srv/code/here");
@@ -2030,7 +1630,7 @@ scenario(
     w.setOwnBots([BOT]);
     const first = prompt(w, "one");
     w.deliver({
-      kind: 8,
+      row: "channel",
       from: BOT,
       json: state({ folder: "/srv/code/stated", defaults: DEFAULTS_B }),
     });
@@ -2110,11 +1710,10 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const turnEnd = w.deliver({
-      kind: 1,
+      row: "work-done",
       from: BOT,
       json: inThread(root, {
-        say: "turn-end",
-        markdown: "1s",
+        duration: "1s",
         usage: { at: 9_000, session: { percent: 99, resetsAt: null }, week: null, cost: 3 },
       }),
     });
@@ -2141,10 +1740,10 @@ scenario(
 
 // MARK: a bind answer per bot and the hidden control `/bind`
 
-const bindWord = (w: World, text = "/bind /srv/code/demo", to = BOT) =>
-  w.deliver({ kind: 2, from: ALICE, json: { text, control: true }, to });
+const bindWord = (w: World, folder = "/srv/code/demo", to = BOT) =>
+  control(w, { do: "set", folder }, { to });
 
-/** The bot's answer to a `/bind`: a notice that carries the bind field, `applied` unless it is `null`. */
+/** The bot's answer to a change of folder: it carries the bind field, `applied` unless it is `null`. */
 function bindAnswerTo(
   w: World,
   to: Ref,
@@ -2157,11 +1756,10 @@ function bindAnswerTo(
   } = {},
 ) {
   const applied = o.applied === undefined ? true : o.applied;
-  w.deliver({
-    kind: 1,
-    from: o.from ?? BOT,
-    json: {
-      say: "notice",
+  answered(
+    w,
+    to,
+    {
       markdown: o.markdown ?? "Bound this channel to `/srv/code/demo`.",
       bind: {
         folder: o.folder ?? "/srv/code/demo",
@@ -2169,8 +1767,8 @@ function bindAnswerTo(
         ...(applied !== null && { applied }),
       },
     },
-    re: to,
-  });
+    { ...(o.from !== undefined && { from: o.from }) },
+  );
 }
 
 scenario(
@@ -2178,8 +1776,9 @@ scenario(
   ["BindControlTests.testEachBotOfAChannelKeepsItsOwnBindAnswer"],
   (w) => {
     own(w);
+    mine(w, BOT, OTHER_BOT);
     bindAnswerTo(w, bindWord(w));
-    bindAnswerTo(w, bindWord(w, "/bind /srv/code/other", OTHER_BOT), {
+    bindAnswerTo(w, bindWord(w, "/srv/code/other", OTHER_BOT), {
       from: OTHER_BOT,
       folder: "/srv/code/other",
       state: "missing",
@@ -2195,33 +1794,17 @@ scenario(
 );
 
 scenario(
-  "a-visible-prompts-answer-is-kept-under-the-bot-that-wrote-it",
-  ["BindControlTests.testAVisiblePromptsAnswerIsKeptUnderTheBotThatWroteIt"],
-  (w) => {
-    const root = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: { text: "/bind /srv/code/demo" },
-      to: BOT,
-    });
-    bindAnswerTo(w, root);
-    assert.equal(bound(w)?.bind.folder, "/srv/code/demo");
-    assert.equal(ch(w).bound.size, 1);
-    assert.deepEqual(ch(w).timeline, [], "hidden as before");
-  },
-);
-
-scenario(
   "a-newer-answer-of-the-same-bot-replaces-its-older-one-and-leaves-the-others",
   ["BindControlTests.testANewerAnswerOfTheSameBotReplacesItsOlderOneAndLeavesTheOthers"],
   (w) => {
     own(w);
+    mine(w, BOT, OTHER_BOT);
     bindAnswerTo(w, bindWord(w));
-    bindAnswerTo(w, bindWord(w, "/bind /srv/code/b", OTHER_BOT), {
+    bindAnswerTo(w, bindWord(w, "/srv/code/b", OTHER_BOT), {
       from: OTHER_BOT,
       folder: "/srv/code/b",
     });
-    bindAnswerTo(w, bindWord(w, "/bind /srv/code/c"), { folder: "/srv/code/c" });
+    bindAnswerTo(w, bindWord(w, "/srv/code/c"), { folder: "/srv/code/c" });
     assert.equal(bound(w)?.bind.folder, "/srv/code/c");
     assert.equal(bound(w, OTHER_BOT)?.bind.folder, "/srv/code/b");
   },
@@ -2232,6 +1815,7 @@ scenario(
   ["BindControlTests.testTheAnswerToAControlBindIsReadAndNotDrawnAndNorIsThePrompt"],
   (w) => {
     own(w);
+    mine(w);
     bindAnswerTo(w, bindWord(w));
     assert.equal(bound(w)?.text, "Bound this channel to `/srv/code/demo`.");
     assert.deepEqual(ch(w).timeline, [], "neither the word nor its answer is a row");
@@ -2240,63 +1824,49 @@ scenario(
 );
 
 scenario(
-  "an-answer-with-no-bind-field-is-drawn-as-a-refused-word-and-changes-nothing",
-  ["BindControlTests.testAnAnswerWithNoBindFieldIsDrawnAsARefusedWordAndChangesNothing"],
-  (w) => {
-    own(w);
-    const word = bindWord(w);
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: { say: "notice", markdown: "That folder is not under the allowed root." },
-      re: word,
-    });
-    assert.equal(ch(w).bound.size, 0);
-    assert.equal(ch(w).timeline.length, 1, "the refusal stands in the channel");
-  },
-);
-
-scenario(
-  "a-refusal-carrying-the-folder-is-drawn-and-still-bound",
+  "a-refusal-carrying-the-folder-is-still-bound",
   ["BindControlTests.testARefusalCarryingTheFolderIsDrawnAndStillBound"],
   (w) => {
     own(w);
+    mine(w);
     bindAnswerTo(w, bindWord(w), {
       folder: "/srv/code/old",
       applied: false,
       markdown: "That folder is not under the allowed root.",
     });
     assert.deepEqual(bound(w)?.bind, { folder: "/srv/code/old", state: "usable", applied: false });
-    assert.equal(ch(w).timeline.length, 1, "applied false is a refused word: drawn");
+    assert.deepEqual(ch(w).timeline, [], "an answer is no row, a refusal neither");
   },
 );
 
 scenario(
-  "an-answer-with-no-applied-from-an-older-bot-is-drawn-and-still-bound",
+  "an-answer-with-no-applied-is-still-bound",
   ["BindControlTests.testAnAnswerWithNoAppliedFromAnOlderBotIsDrawnAndStillBound"],
   (w) => {
     own(w);
+    mine(w);
     bindAnswerTo(w, bindWord(w), { applied: null });
     assert.equal(bound(w)?.bind.folder, "/srv/code/demo");
-    assert.equal(ch(w).timeline.length, 1, "no applied is no confirmation");
+    assert.deepEqual(ch(w).timeline, []);
   },
 );
 
 scenario(
-  "an-applied-answer-of-a-folder-that-is-not-usable-is-drawn-and-still-bound",
+  "an-applied-answer-of-a-folder-that-is-not-usable-is-still-bound",
   ["BindControlTests.testAnAppliedAnswerOfAFolderThatIsNotUsableIsDrawnAndStillBound"],
   (w) => {
     own(w);
+    mine(w, 20, 21, 22);
     // Three bots, one answer each, so that one case holds every state of the folder.
     ["untrusted", "missing", "unreadable"].forEach((folderState, i) => {
       const bot = 20 + i;
-      bindAnswerTo(w, bindWord(w, "/bind /srv/code/demo", bot), {
+      bindAnswerTo(w, bindWord(w, "/srv/code/demo", bot), {
         from: bot,
         state: folderState,
         applied: true,
       });
       assert.equal(bound(w, bot)?.bind.state, folderState);
-      assert.equal(ch(w).timeline.length, i + 1, `${folderState}: drawn`);
+      assert.deepEqual(ch(w).timeline, [], `${folderState}: no row`);
     });
   },
 );
@@ -2306,49 +1876,9 @@ scenario(
   ["BindControlTests.testAnAppliedUsableAnswerHasNoRowAtAll"],
   (w) => {
     own(w);
+    mine(w);
     bindAnswerTo(w, bindWord(w), { applied: true });
     assert.deepEqual(ch(w).timeline, []);
-  },
-);
-
-scenario(
-  "the-later-pieces-of-a-hidden-answer-are-hidden-with-it",
-  ["BindControlTests.testTheLaterPiecesOfAHiddenAnswerAreHiddenWithIt"],
-  (w) => {
-    own(w);
-    const word = bindWord(w);
-    bindAnswerTo(w, word);
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: { say: "notice", markdown: "more of the same text" },
-      re: word,
-    });
-    assert.deepEqual(ch(w).timeline, []);
-    w.deliver({
-      kind: 1,
-      from: OTHER_BOT,
-      json: { say: "notice", markdown: "another bot's line" },
-      re: word,
-    });
-    assert.equal(ch(w).timeline.length, 1, "only the bot the word went to has its pieces hidden");
-  },
-);
-
-scenario(
-  "the-later-pieces-of-a-drawn-answer-are-drawn",
-  ["BindControlTests.testTheLaterPiecesOfADrawnAnswerAreDrawn"],
-  (w) => {
-    own(w);
-    const word = bindWord(w);
-    bindAnswerTo(w, word, { applied: false });
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: { say: "notice", markdown: "more of the same text" },
-      re: word,
-    });
-    assert.equal(ch(w).timeline.length, 2);
   },
 );
 
@@ -2357,9 +1887,10 @@ scenario(
   ["BindControlTests.testOnlyTheBotTheControlWentToAnswersIt"],
   (w) => {
     own(w);
+    mine(w, BOT, OTHER_BOT);
     bindAnswerTo(w, bindWord(w), { from: OTHER_BOT });
     assert.equal(ch(w).bound.size, 0, "another bot's field answers no one's word");
-    assert.equal(ch(w).timeline.length, 1, "it is drawn as any notice");
+    assert.deepEqual(ch(w).timeline, []);
   },
 );
 
@@ -2368,10 +1899,11 @@ scenario(
   ["BindControlTests.testABindIsNoWordOfTheDefaults"],
   (w) => {
     own(w);
+    mine(w);
     const bind = bindWord(w);
-    w.deliver({ kind: 2, from: ALICE, json: { text: "/model opus", control: true }, to: BOT });
+    control(w, { do: "set", model: "opus" });
     bindAnswerTo(w, bind);
-    assert.equal(ch(w).defaultsAnswered.size, 0, "and its answer answers no word of the defaults");
+    assert.deepEqual([...ch(w).answers.keys()], [bind.name], "it answers its own control alone");
     assert.equal(defaultsOf(w), undefined);
   },
 );
@@ -2381,6 +1913,7 @@ scenario(
   ["BindControlTests.testABindAnswerCarriesAppliedFromTheBot"],
   (w) => {
     own(w);
+    mine(w);
     bindAnswerTo(w, bindWord(w), { applied: false });
     assert.equal(bound(w)?.bind.applied, false);
     bindAnswerTo(w, bindWord(w), { applied: null });
@@ -2392,13 +1925,18 @@ scenario(
   "every-name-kind-opens-as-a-naming-body-and-is-never-a-row",
   ["BindControlTests.testEveryNameKindOpensAsANamingBodyAndIsNeverARow"],
   (w) => {
-    for (const kind of [14, 15, 16, 17])
-      w.deliver({ kind, from: ALICE, json: kind === 17 ? { sections: [] } : { name: "docs" } });
+    for (const [row, json] of [
+      ["channel-name", { name: "docs" }],
+      ["person", { name: "docs", icon: null }],
+      ["device", { name: "docs" }],
+      ["sidebar", { sections: [] }],
+    ] as const)
+      w.deliver({ row, from: ALICE, json });
     assert.deepEqual(
       ch(w).messages.map((m) => m.body.is),
-      ["naming", "naming", "naming", "naming"],
+      ["other", "other", "other", "other"],
     );
-    assert.deepEqual(ch(w).timeline, [], "no kind is a row of the channel");
+    assert.deepEqual(ch(w).timeline, [], "no name is a row of the channel");
     assert.equal(ch(w).threads.size, 0);
   },
 );
@@ -2407,10 +1945,12 @@ scenario(
   "a-name-kind-that-did-not-open-is-still-unreadable",
   ["BindControlTests.testANameKindThatDidNotOpenIsStillUnreadable"],
   (w) => {
-    w.deliver({ kind: 14, from: ALICE, json: null });
+    w.deliver({ row: "channel-name", from: ALICE, json: null });
     assert.equal(ch(w).messages.at(-1)?.body.is, "unreadable");
-    w.deliver({ kind: 18, from: ALICE, json: { name: "x" } });
-    assert.equal(ch(w).messages.at(-1)?.body.is, "unreadable", "a kind past 17 is not a name");
+    // A message of a topic this version does not know is not a name: it needs a newer app (messages design 11).
+    const view = w.view({ row: "channel-name", from: ALICE, json: { name: "x" } });
+    w.raw({ ...view, type: TYPE.message, topic: 99 });
+    assert.equal(ch(w).messages.at(-1)?.body.is, "unreadable");
   },
 );
 
@@ -2421,23 +1961,18 @@ const ABOUT = { channel: "ab".repeat(32) };
 /** The reader's own devices are alice's, as the screens hand them to the model. */
 const owned = (w: World) => w.setOwnDevices([ALICE]);
 
-const panelRequest = (
-  w: World,
-  o: { from?: number; panel?: unknown; open?: unknown; extra?: Record<string, unknown> } = {},
-) =>
-  w.deliver({
-    kind: 2,
-    from: o.from ?? ALICE,
-    json: {
-      text: "/files",
-      open: o.open === undefined ? true : o.open,
-      panel: o.panel === undefined ? "files" : o.panel,
-      about: ABOUT,
-      ...o.extra,
-    },
-    to: BOT,
-  });
+const panelRequest = (w: World, o: { from?: number; panel?: unknown; root?: Ref } = {}) =>
+  control(
+    w,
+    { panel: o.panel === undefined ? "files" : o.panel, about: ABOUT },
+    { ...(o.from !== undefined && { from: o.from }), ...(o.root && { root: o.root }) },
+  );
 
+/** The panel a request asks, as its control says it. */
+const panelName = (w: World, ref: Ref) => {
+  const body = panelOf(w, ref)?.control.body;
+  return body?.is === "control" ? body.panel : undefined;
+};
 const panelOf = (w: World, ref: Ref) => ch(w).panels.get(key(ref));
 
 scenario(
@@ -2449,8 +1984,8 @@ scenario(
     assert.equal(ch(w).threads.size, 0, "no thread of its own");
     assert.deepEqual(ch(w).timeline, [], "nothing drawn");
     assert.equal(panelOf(w, ref)?.answer.is, "sent");
-    assert.equal(panelOf(w, ref)?.prompt.panel, "files");
-    assert.equal(ch(w).opens.get(key(ref)), undefined, "though it carries `open`, it is no click");
+    assert.equal(panelName(w, ref), "files");
+    assert.equal(ch(w).opens.get(key(ref)), undefined, "it is no click");
   },
 );
 
@@ -2468,31 +2003,13 @@ scenario(
 );
 
 scenario(
-  "a-request-with-no-open-flag-is-hidden-as-well",
-  ["PanelReadingTests.testARequestWithNoOpenFlagIsHiddenAsWell"],
-  (w) => {
-    owned(w);
-    const ref = panelRequest(w, { open: false });
-    assert.deepEqual(ch(w).timeline, []);
-    assert.notEqual(panelOf(w, ref), undefined);
-  },
-);
-
-scenario("only-a-string-names-a-panel", ["PanelReadingTests.testOnlyAStringNamesAPanel"], (w) => {
-  owned(w);
-  for (const panel of [1, true, ["files"]]) panelRequest(w, { panel, open: false });
-  assert.equal(ch(w).timeline.length, 3, "each is a prompt of the channel");
-  assert.equal(ch(w).panels.size, 0);
-});
-
-scenario(
   "an-unknown-panel-name-is-hidden-too",
   ["PanelReadingTests.testAnUnknownPanelNameIsHiddenToo"],
   (w) => {
     owned(w);
     const ref = panelRequest(w, { panel: "later" });
     assert.deepEqual(ch(w).timeline, [], "a newer app's panel is not drawn by this one");
-    assert.equal(panelOf(w, ref)?.prompt.panel, "later");
+    assert.equal(panelOf(w, ref), undefined, "a word this app does not know is skipped");
   },
 );
 
@@ -2502,13 +2019,13 @@ scenario(
   (w) => {
     owned(w);
     const ref = panelRequest(w);
-    w.deliver({ kind: 3, from: BOT, json: {}, re: ref });
+    const begun = start(w, ref);
     assert.equal(panelOf(w, ref)?.answer.is, "started");
     w.deliver({
-      kind: 5,
+      row: "control-answer",
       from: BOT,
       json: { markdown: "", panel: "files" },
-      re: ref,
+      re: begun,
       files: [fileView(7, "files.json", "application/json", 12)],
     });
     const answer = panelOf(w, ref)?.answer;
@@ -2524,14 +2041,15 @@ scenario(
   (w) => {
     owned(w);
     const ref = panelRequest(w);
-    const started = w.deliver({ kind: 3, from: BOT, json: {}, re: ref });
+    const started = start(w, ref);
     const answered = w.deliver({
-      kind: 5,
+      row: "control-answer",
       from: BOT,
       json: { markdown: "This channel has no folder." },
-      re: ref,
+      re: started,
     });
-    w.deliver({ kind: 5, from: 8, json: { markdown: "x" }, re: ref });
+    w.bots.add(8);
+    w.deliver({ row: "not-run", from: 8, json: {}, re: ref });
     assert.deepEqual(panelOf(w, ref)?.replies, [started, answered]);
   },
 );
@@ -2542,7 +2060,7 @@ scenario(
   (w) => {
     owned(w);
     const ref = panelRequest(w);
-    w.deliver({ kind: 5, from: BOT, json: { markdown: "This channel has no folder." }, re: ref });
+    answered(w, ref, { markdown: "This channel has no folder." });
     assert.deepEqual(panelOf(w, ref)?.answer, {
       is: "refused",
       text: "This channel has no folder.",
@@ -2552,20 +2070,21 @@ scenario(
 );
 
 scenario(
-  "every-kind-from-three-to-seven-is-hidden-and-another-bot-fills-nothing",
+  "another-bots-answers-to-a-request-are-hidden-and-fill-nothing",
   ["PanelReadingTests.testEveryKindFromThreeToSevenIsHiddenAndAnotherBotFillsNothing"],
   (w) => {
     owned(w);
     const ref = panelRequest(w);
-    for (const kind of [3, 4, 5, 6, 7])
-      w.deliver({ kind, from: 8, json: { markdown: "x" }, re: ref });
+    w.bots.add(8);
+    answered(w, ref, { markdown: "x" }, { from: 8 });
+    w.deliver({ row: "not-run", from: 8, json: {}, re: ref });
     assert.equal(
       panelOf(w, ref)?.answer.is,
       "sent",
       "another bot of the channel cannot fill the owner's panel",
     );
     assert.ok(ch(w).timeline.length === 0 && ch(w).threads.size === 0, "and none of them is drawn");
-    w.deliver({ kind: 3, from: BOT, json: {}, re: ref });
+    start(w, ref);
     assert.equal(panelOf(w, ref)?.answer.is, "started");
   },
 );
@@ -2577,12 +2096,13 @@ scenario(
     owned(w);
     const name = hexOf(5, 16);
     const ref = { device: hexOf(ALICE, 32), name };
-    // Paged history: the newer page is read first, the prompt comes later from an older page and a lower position.
+    // Paged history: the newer page is read first, the request comes later from an older page and a lower position.
+    const begun = w.deliver({ row: "started", from: BOT, json: {}, re: ref, at: 19 });
     w.deliver({
-      kind: 5,
+      row: "control-answer",
       from: BOT,
       json: { markdown: "This channel has no folder." },
-      re: ref,
+      re: begun,
       at: 20,
     });
     assert.ok(
@@ -2590,9 +2110,9 @@ scenario(
       "the answer alone draws nothing",
     );
     w.deliver({
-      kind: 2,
+      row: "control",
       from: ALICE,
-      json: { text: "/files", open: true, panel: "files", about: ABOUT },
+      json: { panel: "files", about: ABOUT },
       to: BOT,
       at: 5,
       name,
@@ -2606,14 +2126,16 @@ scenario(
 );
 
 scenario(
-  "every-kind-from-three-to-seven-carrying-a-thread-is-hidden-too",
+  "the-answers-to-a-request-that-carry-a-thread-are-hidden-too",
   ["PanelReadingTests.testEveryKindFromThreeToSevenCarryingAThreadIsHiddenToo"],
   (w) => {
     owned(w);
     const ref = panelRequest(w);
-    // A message with a `thread` field opens that thread when it is read (kind 4, a part, is the one the rule once left out).
-    for (const kind of [3, 4, 5, 6, 7])
-      w.deliver({ kind, from: BOT, json: { markdown: "x", thread: "cd".repeat(48) }, re: ref });
+    // A thread the header names opens nothing: an answer to a control is a value of the control alone.
+    const thread = { device: "cd".repeat(32), name: "cd".repeat(16) };
+    const begun = w.deliver({ row: "started", from: BOT, json: {}, re: ref, thread });
+    w.deliver({ row: "control-answer", from: BOT, json: { markdown: "x" }, re: begun, thread });
+    w.deliver({ row: "not-run", from: BOT, json: {}, re: ref, thread });
     assert.equal(ch(w).threads.size, 0, "none of them opens or fills a thread");
     assert.deepEqual(ch(w).timeline, []);
   },
@@ -2624,16 +2146,11 @@ scenario(
   ["PanelReadingTests.testARequestOfAMemberWhoseThreadPromptTheBotStartedFillsNoPanel"],
   (w) => {
     owned(w);
-    const root = w.deliver({ kind: 2, from: 9, json: { text: "hello" }, to: BOT });
+    const root = w.deliver({ row: "prompt", from: 9, json: { text: "hello" }, to: BOT });
     start(w, root);
-    const ref = w.deliver({
-      kind: 2,
-      from: 9,
-      json: { text: "/files", open: true, panel: "files", about: ABOUT, thread: key(root) },
-      to: BOT,
-    });
+    const ref = panelRequest(w, { from: 9, root });
     assert.equal(panelOf(w, ref), undefined, "a thread owner is no own device");
-    w.deliver({ kind: 5, from: BOT, json: { markdown: "x" }, re: ref });
+    answered(w, ref, { markdown: "x" });
     assert.equal(panelOf(w, ref), undefined);
     assert.equal(
       ch(w).timeline.length,
@@ -2649,7 +2166,7 @@ scenario(
   (w) => {
     owned(w);
     const ref = panelRequest(w, { from: 9 });
-    w.deliver({ kind: 5, from: BOT, json: { markdown: "This channel has no folder." }, re: ref });
+    answered(w, ref, { markdown: "This channel has no folder." });
     assert.ok(ch(w).timeline.length === 0 && ch(w).threads.size === 0);
     assert.equal(panelOf(w, ref), undefined);
   },
@@ -2663,7 +2180,7 @@ scenario(
     const root = prompt(w, "read it");
     start(w, root);
     const ref = panelRequest(w);
-    w.deliver({ kind: 5, from: BOT, json: { markdown: "x" }, re: ref });
+    answered(w, ref, { markdown: "x" });
     assert.equal(ch(w).threads.size, 1);
     assert.equal(ch(w).timeline.length, 1, "the conversation holds its own prompt alone");
   },
@@ -2681,7 +2198,7 @@ scenario(
   (w) => {
     w.setOwnBots([BOT]);
     w.deliver({
-      kind: 8,
+      row: "channel",
       from: OTHER_BOT,
       json: state({ folder: "/srv/code/theirs", github: true }),
     });
@@ -2690,9 +2207,18 @@ scenario(
       0,
       "a bot of another person",
     );
-    w.deliver({ kind: 8, from: ALICE, json: state({ folder: "/srv/code/alice" }) });
+    w.deliver({
+      row: "channel",
+      from: ALICE,
+      json: state({ folder: "/srv/code/alice" }),
+      forged: true,
+    });
     assert.equal(ch(w).bound.size, 0, "a device that is no bot, even the owner's");
-    w.deliver({ kind: 8, from: BOT, json: state({ folder: "/srv/code/mine", github: true }) });
+    w.deliver({
+      row: "channel",
+      from: BOT,
+      json: state({ folder: "/srv/code/mine", github: true }),
+    });
     assert.equal(bound(w)?.bind.folder, "/srv/code/mine");
     w.setOwnBots([OTHER_BOT]);
     assert.deepEqual(
@@ -2713,47 +2239,24 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
-    const word = (from: number, text: string) =>
-      w.deliver({ kind: 2, from, json: { text, control: true, thread: key(root) }, to: BOT });
-    const strangers = word(STRANGER, "/model opus");
-    assert.ok(
-      thread(w, root)?.items.some((i) => i.item === "message" && i.key === key(strangers)),
-      "a stranger's word is a prompt of the thread",
-    );
     const member = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: MEMBER,
       json: { text: "hello", thread: key(root) },
       to: BOT,
     });
     start(w, member); // the bot started the member's prompt: the member is an owner of this thread
-    const owners = word(MEMBER, "/effort low");
-    assert.ok(
-      !thread(w, root)?.items.some((i) => i.item === "message" && i.key === key(owners)),
-      "a prompt's owner's word is a control",
-    );
     own(w);
-    const own1 = word(ALICE, "/plan on");
-    assert.ok(
-      !thread(w, root)?.items.some((i) => i.item === "message" && i.key === key(own1)),
-      "an own device's word is a control",
-    );
-    assert.deepEqual(
-      [...(thread(w, root)?.sentWords.keys() ?? [])].sort(),
-      [key(owners), key(own1)].sort(),
-    );
-    // A click from the prompt's owner counts as a click; one from a stranger is a prompt.
-    const click = (from: number) =>
-      w.deliver({
-        kind: 2,
-        from,
-        json: { thread: key(root), text: "/open /a", open: true },
-        to: BOT,
-      });
+    const items = thread(w, root)?.items;
+    // A click from the prompt's owner or an own device counts as a click; one from a stranger does not.
+    const click = (from: number) => control(w, { do: "open", path: "/a" }, { root, from });
     const clicked = click(MEMBER);
+    const mine = click(ALICE);
     const refused = click(STRANGER);
     assert.notEqual(ch(w).opens.get(key(clicked)), undefined);
+    assert.notEqual(ch(w).opens.get(key(mine)), undefined);
     assert.equal(ch(w).opens.get(key(refused)), undefined);
+    assert.deepEqual(thread(w, root)?.items, items, "and no control is a row, whoever sends it");
   },
 );
 
@@ -2765,20 +2268,15 @@ scenario(
   (w) => {
     owned(w);
     const ref = panelRequest(w);
-    w.deliver({ kind: 5, from: OTHER_BOT, json: { markdown: "from another bot" }, re: ref });
+    answered(w, ref, { markdown: "from another bot" }, { from: OTHER_BOT });
     assert.equal(panelOf(w, ref)?.answer.is, "sent");
     assert.equal(panelOf(w, ref)?.replies.length, 0, "and the message is no reply of the request");
-    w.deliver({ kind: 5, from: BOT, json: { markdown: "from the bot" }, re: ref });
+    answered(w, ref, { markdown: "from the bot" });
     assert.deepEqual(panelOf(w, ref)?.answer, { is: "refused", text: "from the bot" });
     // A click's answers follow the same rule.
     const s = fileScene(w);
     const click = s.click();
-    w.deliver({
-      kind: 5,
-      from: OTHER_BOT,
-      json: inThread(s.session, { markdown: "no" }),
-      re: click,
-    });
+    answered(w, click, { markdown: "no" }, { from: OTHER_BOT });
     assert.equal(ch(w).opens.get(key(click))?.answer.is, "sent");
   },
 );
@@ -2793,29 +2291,22 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const request = ask(w, root, "permission");
-    const reply = (from: number, to: number) =>
+    const reply = (from: number, to: number, forged = false) =>
       w.deliver({
-        kind: 10,
+        row: "decision",
         from,
         json: { answer: { type: "permission", allow: true } },
         to,
         re: request,
+        ...(forged && { forged }),
       });
-    const stranger = reply(STRANGER, BOT);
+    reply(STRANGER, BOT);
     assert.equal(ch(w).replies.size, 0, "a stranger's reply is no reply");
-    const wrongBot = reply(ALICE, OTHER_BOT);
+    reply(ALICE, OTHER_BOT, true);
     assert.equal(ch(w).replies.size, 0, "a reply to another bot is none either");
     const mine = reply(ALICE, BOT);
     assert.deepEqual([...ch(w).replies.keys()], [key(mine)]);
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "" }), re: stranger });
-    assert.equal(
-      thread(w, root)?.requests.get(key(request))?.is,
-      "replied",
-      "the bot's verdict on a reply that counted for nothing changes nothing",
-    );
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "" }), re: wrongBot });
-    assert.equal(thread(w, root)?.requests.get(key(request))?.is, "replied");
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "" }), re: mine });
+    w.deliver({ row: "outcome", from: BOT, json: inThread(root, { answered: true }), re: request });
     assert.equal(thread(w, root)?.requests.get(key(request))?.is, "answered");
   },
 );
@@ -2830,7 +2321,7 @@ scenario(
     start(w, root);
     const request = ask(w, root, "permission");
     w.deliver({
-      kind: 10,
+      row: "decision",
       from: 6,
       json: { answer: { type: "permission", allow: true } },
       to: BOT,
@@ -2865,25 +2356,25 @@ scenario(
     const first = prompt(w, "first");
     const second = prompt(w, "second");
     start(w, first);
-    w.deliver({
-      kind: 4,
-      from: BOT,
-      json: inThread(first, { markdown: "A. " }),
-      re: refOfBytes(BOT, 0xa1),
-    });
-    w.deliver({
-      kind: 4,
-      from: BOT,
-      json: inThread(second, { markdown: "B. " }),
-      re: refOfBytes(BOT, 0xb2),
-    });
-    w.deliver({
-      kind: 4,
-      from: BOT,
-      json: inThread(first, { markdown: "C." }),
-      re: refOfBytes(BOT, 0xa1),
-    });
     start(w, second);
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(first, { at: 0, markdown: "A. " }),
+      re: w.startOf(first),
+    });
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(second, { at: 0, markdown: "B. " }),
+      re: w.startOf(second),
+    });
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(first, { at: 0, markdown: "C." }),
+      re: w.startOf(first),
+    });
     assert.equal(ch(w).threads.size, 2);
     assert.deepEqual(
       [...ch(w).threads.values()].map((t) => t.items.length),
@@ -2891,7 +2382,7 @@ scenario(
     );
     // A message of another channel moves nothing here.
     w.raw({
-      ...w.view({ kind: 2, from: ALICE, json: { text: "elsewhere" }, to: BOT }, 60),
+      ...w.view({ row: "prompt", from: ALICE, json: { text: "elsewhere" }, to: BOT }, 60),
       channel: filled(7, 32),
     });
     assert.equal(w.model.channels.size, 2);
@@ -2910,7 +2401,7 @@ scenario(
     assert.equal(ch(w).messages.length, 1);
     assert.deepEqual([...w.model.erased], [CHANNEL]);
     w.take(
-      w.view({ kind: 2, from: ALICE, json: { text: "waits for a rebuild" }, to: BOT }, 5),
+      w.view({ row: "prompt", from: ALICE, json: { text: "waits for a rebuild" }, to: BOT }, 5),
       w.deletion([], "channel"),
     );
     assert.equal(
@@ -2946,9 +2437,9 @@ scenario(
       names: [
         null,
         3,
-        { kind: "14" },
-        { kind: 14 },
-        { kind: 99, target: filled(1, 32), name: "x" },
+        { row: 14 },
+        { row: "channel-name" },
+        { row: "later", target: filled(1, 32), name: "x" },
       ],
     });
     w.event("arrangement", null);
@@ -2978,7 +2469,6 @@ scenario(
       panels: hexOf(9, 32),
       current: true,
       behind: 1,
-      notApplied: true,
     });
     assert.deepEqual(
       w.model.arrangement.sections?.map((s) => [s.id, s.channels.length, s.parent]),
@@ -2995,7 +2485,6 @@ scenario(
       panels: "xyz",
       current: false,
       behind: true,
-      notApplied: false,
     });
     assert.equal(w.model.arrangement.sections, undefined);
     assert.equal(
@@ -3004,14 +2493,13 @@ scenario(
       "a Panels channel that is no hex is skipped",
     );
     // The Panels channel is no channel of the person's, whatever its name.
-    w.event("names", told(named(14, filled(9, 32), "hidden panels")));
+    w.event("names", told(named("channel-name", filled(9, 32), "hidden panels")));
     w.event("arrangement", {
       do: "arrangement",
       sections: [],
       panels: hexOf(9, 32),
       current: true,
       behind: false,
-      notApplied: false,
     });
     assert.equal(channelNames(w.model).has(hexOf(9, 32)), false);
   },
@@ -3019,17 +2507,19 @@ scenario(
 
 scenario(
   "the-names-effect-skips-an-entry-that-does-not-read-and-keeps-the-others",
-  ["Conversation.swift 802-815: names of kinds 14, 15 (with icon), 16, others skipped"],
+  [
+    "Conversation.swift 802-815: the channel, person (with icon) and device names, other rows skipped",
+  ],
   (w) => {
     w.event("names", {
       do: "names",
       names: [
-        named(14, filled(1, 32), "docs"),
-        { kind: 14, target: "no", name: "bad target" },
-        { target: filled(2, 32), name: "no kind" },
-        named(17, filled(3, 32), "another kind"),
-        named(14, filled(4, 32), 7),
-        named(16, filled(5, 32), ""),
+        named("channel-name", filled(1, 32), "docs"),
+        { row: "channel-name", target: "no", name: "bad target" },
+        { target: filled(2, 32), name: "no row" },
+        { row: "sidebar", target: filled(3, 32), name: "another row" },
+        named("channel-name", filled(4, 32), 7),
+        named("device", filled(5, 32), ""),
       ],
     });
     assert.deepEqual([...w.model.names.channels], [[hexOf(1, 32), "docs"]]);
@@ -3058,8 +2548,11 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
-    const late = w.deliver({ kind: 1, from: ALICE, json: { markdown: "late" }, at: 40 });
-    w.take(w.view({ kind: 1, from: ALICE, json: { markdown: "older" } }, 15), w.deletion([late]));
+    const late = w.deliver({ row: "text", from: ALICE, json: { markdown: "late" }, at: 40 });
+    w.take(
+      w.view({ row: "text", from: ALICE, json: { markdown: "older" } }, 15),
+      w.deletion([late]),
+    );
     assert.deepEqual(
       ch(w).messages.map((m) => m.position),
       [10, 11, 15],
@@ -3067,31 +2560,6 @@ scenario(
     );
     assert.equal(messageAt(ch(w), 15)?.position, 15);
     assert.equal(messageAt(ch(w), 16), undefined);
-  },
-);
-
-scenario(
-  "a-bot-line-answering-a-top-level-prompt-with-a-bind-field-takes-the-prompt-out-of-the-timeline",
-  ["Conversation.swift 449-460: takeLine, answers(line:), and the bind field of the line"],
-  (w) => {
-    const root = prompt(w, "anything");
-    const other = prompt(w, "other");
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: {
-        say: "notice",
-        markdown: "Bound.",
-        bind: { folder: "/srv/code/x", state: "usable" },
-        defaults: DEFAULTS_B,
-      },
-      re: root,
-    });
-    assert.deepEqual(ch(w).timeline, [11], "the prompt it answers is hidden, the other stays");
-    assert.equal(bound(w)?.bind.folder, "/srv/code/x");
-    assert.equal(defaultsOf(w)?.model, "b");
-    assert.equal(thread(w, root)?.settlement, "no-session");
-    assert.equal(thread(w, other)?.settlement, undefined);
   },
 );
 
@@ -3104,18 +2572,21 @@ scenario(
     const s = fileScene(w);
     own(w);
     const [cut, unread, texted] = [s.click(), s.click(), s.click()];
-    for (const click of [cut, unread, texted])
-      w.deliver({ kind: 3, from: BOT, json: {}, re: click });
-    w.deliver({ kind: 6, from: BOT, json: {}, re: cut });
-    w.deliver({ kind: 7, from: BOT, json: {}, re: unread });
+    const [cutTurn, , textedTurn] = [cut, unread, texted].map((click) => start(w, click)) as [
+      Ref,
+      Ref,
+      Ref,
+    ];
+    w.deliver({ row: "control-answer", from: BOT, json: { markdown: NOT_KNOWN }, re: cutTurn });
+    w.deliver({ row: "not-run", from: BOT, json: {}, re: unread });
     w.deliver({
-      kind: 5,
+      row: "control-answer",
       from: BOT,
-      json: inThread(s.session, { markdown: "Not found." }),
-      re: texted,
+      json: { markdown: "Not found." },
+      re: textedTurn,
       files: [s.file()],
     });
-    assert.equal(ch(w).opens.get(key(cut))?.answer.is, "cut", "a started click can be cut");
+    assert.equal(ch(w).opens.get(key(cut))?.answer.is, "refused", "a started click can be cut");
     assert.equal(ch(w).opens.get(key(unread))?.answer.is, "not-read");
     assert.equal(
       ch(w).opens.get(key(texted))?.answer.is,
@@ -3132,55 +2603,26 @@ scenario(
     const s = fileScene(w);
     own(w);
     const click = s.click();
-    w.deliver({ kind: 1, from: BOT, json: { markdown: "Just a text." }, re: click });
-    assert.equal(ch(w).opens.get(key(click))?.answer.is, "sent");
+    w.deliver({
+      row: "text",
+      from: BOT,
+      json: { markdown: "Just a text." },
+      re: start(w, click),
+    });
+    assert.equal(ch(w).opens.get(key(click))?.answer.is, "started");
     const request = panelRequest(w);
-    w.deliver({ kind: 1, from: BOT, json: { markdown: "Another text." }, re: request });
-    assert.equal(panelOf(w, request)?.answer.is, "sent");
+    w.deliver({
+      row: "text",
+      from: BOT,
+      json: { markdown: "Another text." },
+      re: start(w, request),
+    });
+    assert.equal(panelOf(w, request)?.answer.is, "started");
     assert.equal(
       ch(w).timeline.length,
-      3,
-      "the session's prompt, and each text a message of the channel",
+      2,
+      "the session's prompt and the request's text; the click's text is in the click's thread",
     );
-  },
-);
-
-scenario(
-  "a-bind-word-sent-in-a-thread-is-no-bind-control-of-the-channel",
-  ["Conversation.swift 388-401: only a top-level `/bind` names the bot its answer is read from"],
-  (w) => {
-    own(w);
-    const root = session(w);
-    const word = control(w, "/bind /srv/code/demo", { root });
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: {
-        say: "notice",
-        markdown: "Bound.",
-        bind: { folder: "/srv/code/demo", state: "usable", applied: true },
-      },
-      re: word,
-    });
-    assert.equal(ch(w).bindControls.size, 0);
-    assert.equal(ch(w).bound.size, 0);
-  },
-);
-
-scenario(
-  "an-answer-that-names-a-thread-does-not-answer-a-word-at-the-top",
-  ["Conversation.swift 402-412: the answer to a top-level word is a message of no thread"],
-  (w) => {
-    own(w);
-    const word = control(w, "/model opus");
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(word, { say: "notice", markdown: "Changed.", defaults: OPUS_PLAN }),
-      re: word,
-    });
-    assert.equal(ch(w).defaultsAnswered.size, 0);
-    assert.equal(defaultsOf(w), undefined);
   },
 );
 
@@ -3192,14 +2634,19 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const request = ask(w, root, "permission");
-    const answer = w.deliver({
-      kind: 10,
+    w.deliver({
+      row: "decision",
       from: ALICE,
       json: { answer: PERMISSION },
       to: BOT,
       re: request,
     });
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { markdown: "x" }), re: answer });
+    w.deliver({
+      row: "text",
+      from: BOT,
+      json: inThread(root, { markdown: "x" }),
+      re: w.startOf(root),
+    });
     assert.equal(thread(w, root)?.requests.get(key(request))?.is, "replied");
   },
 );
@@ -3207,23 +2654,38 @@ scenario(
 scenario(
   "a-part-of-the-bot-is-no-answer-to-a-click-and-no-verdict-on-a-reply",
   [
-    "Conversation.swift 493-499: only the bot's kinds 3, 5, 6 and 7 answer a click or give the verdict on a reply",
+    "Conversation.swift 493-499: only the bot's started, control-answer and not-run answer a click, and an outcome a decision",
   ],
   (w) => {
     own(w);
     const s = fileScene(w);
     const click = s.click();
-    w.deliver({ kind: 4, from: BOT, json: inThread(s.session, { markdown: "a part" }), re: click });
-    assert.equal(ch(w).opens.get(key(click))?.answer.is, "sent", "a part is no answer to a click");
+    const begun = start(w, click);
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(s.session, { at: 0, markdown: "a part" }),
+      re: begun,
+    });
+    assert.equal(
+      ch(w).opens.get(key(click))?.answer.is,
+      "started",
+      "a part is no answer to a click",
+    );
     const request = ask(w, s.session, "permission");
-    const reply = w.deliver({
-      kind: 10,
+    w.deliver({
+      row: "decision",
       from: ALICE,
       json: { answer: PERMISSION },
       to: BOT,
       re: request,
     });
-    w.deliver({ kind: 4, from: BOT, json: inThread(s.session, { markdown: "x" }), re: reply });
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(s.session, { at: 0, markdown: "x" }),
+      re: w.startOf(s.session),
+    });
     assert.equal(thread(w, s.session)?.requests.get(key(request))?.is, "replied");
   },
 );
@@ -3236,13 +2698,13 @@ scenario(
   (w) => {
     // A line names a thread whose opening prompt is not read yet (it is the message at position 12): the thread exists, with no bot.
     const root = refOfBytes(ALICE, 12);
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { markdown: "early" }) });
+    w.deliver({ row: "text", from: BOT, json: inThread(root, { markdown: "early" }) });
     assert.equal(thread(w, root)?.bot, undefined);
     // One batch: the opening prompt to the bot, a notice of the bot (position 13), and its withdrawal.
     w.take(
-      w.view({ kind: 2, from: ALICE, json: { text: "go" }, to: BOT }, 12),
-      w.view({ kind: 1, from: BOT, json: { say: "notice", markdown: "a notice" } }, 13),
-      w.view({ kind: 11, from: BOT, json: { withdrawn: true }, re: refOfBytes(BOT, 13) }, 14),
+      w.view({ row: "prompt", from: ALICE, json: { text: "go" }, to: BOT }, 12),
+      w.view({ row: "text", from: BOT, json: { say: "notice", markdown: "a notice" } }, 13),
+      w.view({ row: "change", from: BOT, json: { withdrawn: true }, re: refOfBytes(BOT, 13) }, 14),
     );
     assert.equal(thread(w, root)?.bot, bytes(BOT), "the opening prompt gave the thread its bot");
     assert.deepEqual(ch(w).timeline, [12], "the notice left the timeline");
@@ -3255,22 +2717,23 @@ scenario(
   (w) => {
     prompt(w, "go"); // a bot the channel knows
     const notice = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: { say: "notice", markdown: "A notice." },
     });
-    w.deliver({ kind: 11, from: BOT, json: { markdown: "A notice, rewritten." }, re: notice });
+    w.deliver({ row: "change", from: BOT, json: { markdown: "A notice, rewritten." }, re: notice });
     assert.ok(ch(w).timeline.includes(11), "a rewrite is no withdrawal");
-    const turnEnd = w.deliver({ kind: 1, from: BOT, json: { say: "turn-end", markdown: "3s" } });
-    w.deliver({ kind: 11, from: BOT, json: { withdrawn: true }, re: turnEnd });
+    const turnEnd = w.deliver({ row: "work-done", from: BOT, json: { duration: "3s" } });
+    w.deliver({ row: "change", from: BOT, json: { withdrawn: true }, re: turnEnd });
     const theirs = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: BOT,
       json: { text: "a prompt of the bot" },
       to: OTHER_BOT,
+      forged: true,
     });
-    w.deliver({ kind: 11, from: BOT, json: { withdrawn: true }, re: theirs });
-    w.deliver({ kind: 11, from: BOT, json: { withdrawn: true }, re: notice });
+    w.deliver({ row: "change", from: BOT, json: { withdrawn: true }, re: theirs });
+    w.deliver({ row: "change", from: BOT, json: { withdrawn: true }, re: notice });
     assert.ok(!ch(w).timeline.includes(11), "the notice itself leaves");
   },
 );
@@ -3281,8 +2744,12 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
-    w.deliver({ kind: 1, from: BOT, json: { say: "file", title: "notes.md" } });
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "file", title: "other.md" }) });
+    w.deliver({ row: "text", from: BOT, json: { markdown: "", title: "notes.md" } });
+    w.deliver({
+      row: "text",
+      from: BOT,
+      json: inThread(root, { markdown: "", title: "other.md" }),
+    });
     assert.equal(ch(w).timeline.length, 2, "the root and the file with no thread");
     assert.equal(ch(w).messages.length, 4);
   },
@@ -3295,9 +2762,9 @@ scenario(
   ],
   (w) => {
     w.take(
-      w.view({ kind: 1, from: ALICE, json: { markdown: "a" } }, 10),
-      w.view({ kind: 1, from: ALICE, json: { markdown: "c" } }, 13),
-      w.view({ kind: 1, from: ALICE, json: { markdown: "b" } }, 12),
+      w.view({ row: "text", from: ALICE, json: { markdown: "a" } }, 10),
+      w.view({ row: "text", from: ALICE, json: { markdown: "c" } }, 13),
+      w.view({ row: "text", from: ALICE, json: { markdown: "b" } }, 12),
     );
     assert.deepEqual(
       ch(w).messages.map((m) => m.position),
@@ -3307,29 +2774,32 @@ scenario(
 );
 
 scenario(
-  "a-line-that-is-no-text-carries-no-defaults-and-no-bind-answer",
+  "a-text-or-a-line-carries-no-defaults-and-no-bind-answer",
   [
     "Conversation.swift 402-428: the defaults and the bind of an answer are read from its text alone",
   ],
   (w) => {
     own(w);
-    const word = control(w, "/model opus");
+    mine(w);
+    const word = control(w, { do: "set", model: "opus" });
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
-      json: { say: "file", title: "notes.md", defaults: OPUS_PLAN },
-      re: word,
+      json: { markdown: "", title: "notes.md", defaults: OPUS_PLAN },
+      re: start(w, word),
     });
     const bind = bindWord(w);
     w.deliver({
-      kind: 1,
+      row: "line",
       from: BOT,
       json: {
-        say: "image",
-        line: hexOf(5, 16),
+        at: 0,
+        title: "",
+        status: "complete",
+        of: hexOf(5, 16),
         bind: { folder: "/srv/code/demo", state: "usable", applied: true },
       },
-      re: bind,
+      re: start(w, bind),
     });
     assert.equal(defaultsOf(w), undefined);
     assert.equal(ch(w).bound.size, 0);
@@ -3344,14 +2814,14 @@ scenario(
     "Conversation.swift 929-966: the views of one batch are taken in order, a deletion after the message it covers",
   ],
   (w) => {
-    const first = w.view({ kind: 1, from: ALICE, json: { markdown: "kept" } }, 10);
-    const second = w.view({ kind: 1, from: ALICE, json: { markdown: "gone" } }, 11);
+    const first = w.view({ row: "text", from: ALICE, json: { markdown: "kept" } }, 10);
+    const second = w.view({ row: "text", from: ALICE, json: { markdown: "gone" } }, 11);
     w.take(first, second, w.deletion([{ device: hexOf(ALICE, 32), name: hexOf(11, 16) }]));
     assert.deepEqual(
       ch(w).messages.map((m) => m.position),
       [10],
     );
-    const third = w.view({ kind: 1, from: ALICE, json: { markdown: "after" } }, 12);
+    const third = w.view({ row: "text", from: ALICE, json: { markdown: "after" } }, 12);
     w.take(third, w.deletion([{ device: hexOf(ALICE, 32), name: hexOf(10, 16) }]));
     assert.deepEqual(
       ch(w).messages.map((m) => m.position),
@@ -3365,7 +2835,7 @@ scenario(
   ["Conversation.swift 956-959: a channel deleted in the batch that made it is gone and erased"],
   (w) => {
     w.take(
-      w.view({ kind: 1, from: ALICE, json: { markdown: "x" } }, 10),
+      w.view({ row: "text", from: ALICE, json: { markdown: "x" } }, 10),
       w.deletion([], "channel"),
     );
     assert.equal(w.model.channels.size, 0);
@@ -3377,11 +2847,8 @@ scenario(
   "the-profile-write-flags-and-a-pending-entry-without-a-name",
   ["Conversation.swift 819-835: each flag of the profile-write state, and an entry that is none"],
   (w) => {
-    w.event("names", told(named(15, filled(2, 32), "Ada")));
-    w.event(
-      "profile-write",
-      written({ current: true, behind: true, base: false, notApplied: true }),
-    );
+    w.event("names", told(named("person", filled(2, 32), "Ada")));
+    w.event("profile-write", written({ current: true, behind: true, base: false }));
     assert.equal(w.model.profileShown.current, true);
     w.event(
       "profile-write",
@@ -3389,53 +2856,48 @@ scenario(
         current: false,
         behind: false,
         base: true,
-        notApplied: false,
         pending: { name: 5 },
       }),
     );
     assert.equal(w.model.profileShown.name, "Ada", "an entry with no name is none");
     w.event(
       "profile-write",
-      written({ current: false, behind: false, base: false, notApplied: true, pending: null }),
+      written({ current: false, behind: false, base: false, pending: null }),
     );
-    assert.equal(w.model.profileShown.notApplied, true);
+    assert.equal(w.model.profileShown.current, false);
   },
 );
 
 scenario(
   "a-name-kind-with-a-fraction-and-the-arrangement-flags-one-by-one",
   [
-    "Conversation.swift 802-815, 841-859: a kind is taken as the number it is, a flag only as a JSON true",
+    "Conversation.swift 802-815, 841-859: a row that is no name is skipped, a flag counts only as a JSON true",
   ],
   (w) => {
-    w.event("names", told(named(14.5, filled(1, 32), "half")));
+    w.event("names", told({ row: 14.5, target: filled(1, 32), name: "half" }));
     w.event("arrangement", {
       do: "arrangement",
       sections: [],
       current: true,
       behind: false,
-      notApplied: false,
     });
     w.event("arrangement", {
       do: "arrangement",
       sections: [],
       current: false,
       behind: true,
-      notApplied: false,
     });
     w.event("arrangement", {
       do: "arrangement",
       sections: [],
       current: false,
       behind: false,
-      notApplied: true,
     });
     w.event("arrangement", {
       do: "arrangement",
       sections: [],
       current: 1,
       behind: "true",
-      notApplied: {},
     });
   },
 );
@@ -3463,7 +2925,7 @@ scenario(
   "a-pending-profile-entry-with-a-picture-is-the-profile-shown",
   ["Conversation.swift 819-835: the entry this device is writing, its picture included"],
   (w) => {
-    w.event("names", told(named(15, filled(2, 32), "Ada", { icon: new Uint8Array([9]) })));
+    w.event("names", told(named("person", filled(2, 32), "Ada", { icon: new Uint8Array([9]) })));
     w.event("profile-write", written({ pending: { name: "Ada L", icon: new Uint8Array([4, 5]) } }));
     assert.equal(w.model.profileShown.name, "Ada L");
     assert.deepEqual([...(w.model.profileShown.icon ?? [])], [4, 5]);

@@ -4,18 +4,11 @@
  * same object when the event changes nothing, and shares every part it did not change (plan 4); nothing it is given is written. A value of an
  * unexpected shape is skipped, never thrown at (plan 2.1).
  */
-import {
-  KIND_CHANNEL_NAME,
-  KIND_DEVICE_NAME,
-  KIND_PERSON_NAME,
-  KIND_PROMPT,
-  KIND_STATE,
-} from "../../../../src/protocol/kinds.ts";
 import { notifyToggles } from "../../../../src/protocol/notify-toggles.ts";
 import type { ProfileCard } from "../../../../src/protocol/profile.ts";
 import type { PendingCard } from "../../../host-interface.ts";
 import { type Channel, ChannelDraft, newChannel, readChannel } from "./channel.ts";
-import { type Hex, isRecord, jsonNumber, type Ref, readHex, refKey, toHex } from "./ids.ts";
+import { type Hex, isRecord, type Ref, readHex, refKey, toHex } from "./ids.ts";
 import { type Message, readMessage } from "./message.ts";
 import { type ProfileModel, readProfileModel } from "./session-settings.ts";
 import { readSessionUsage, type SessionUsage } from "./session-text.ts";
@@ -56,7 +49,6 @@ export interface ShownProfileWrite {
   readonly current: boolean;
   readonly behind: boolean;
   readonly base: boolean;
-  readonly notApplied: boolean;
   /** An entry's profile: `icon` absent is the removal of the picture. */
   readonly pending?: { readonly name: string; readonly icon?: Uint8Array };
 }
@@ -68,7 +60,6 @@ export interface ShownProfile {
   readonly current: boolean;
   readonly behind: boolean;
   readonly base: boolean;
-  readonly notApplied: boolean;
 }
 
 /** Everything the screens draw of what the link delivered: a value, never written, whose unchanged parts keep their objects from one state to the next. */
@@ -99,6 +90,8 @@ export interface ReadingState {
   readonly ownBots: ReadonlySet<Hex>;
   /** The person's own bots the device log names as removed: each is in `ownBots` too. */
   readonly goneBots: ReadonlySet<Hex>;
+  /** The person's own apps the device log names as removed: none is in `ownApps`. */
+  readonly goneApps: ReadonlySet<Hex>;
 }
 
 const NO_MAP: ReadonlyMap<unknown, unknown> = new Map();
@@ -109,16 +102,15 @@ const NO_WRITE: ShownProfileWrite = {
   current: false,
   behind: false,
   base: false,
-  notApplied: false,
 };
 
 /** The model before the link's first delivery. */
 export const emptyReading = (): ReadingState => ({
   generation: 0,
   names: { channels: noMap(), persons: noMap(), personIcons: noMap(), devices: noMap() },
-  arrangement: { askBeside: true, current: false, behind: false, notApplied: false },
+  arrangement: { askBeside: true, current: false, behind: false },
   profileWrite: NO_WRITE,
-  profileShown: { current: false, behind: false, base: false, notApplied: false },
+  profileShown: { current: false, behind: false, base: false },
   channels: noMap(),
   profiles: noMap(),
   usages: noMap(),
@@ -130,6 +122,7 @@ export const emptyReading = (): ReadingState => ({
   ownApps: noSet(),
   ownBots: noSet(),
   goneBots: noSet(),
+  goneApps: noSet(),
 });
 
 // MARK: the door
@@ -166,7 +159,12 @@ class Fold {
 
   constructor(state: ReadingState) {
     this.#d = new Draft(state);
-    this.#ctx = { own: state.ownApps, ownBots: state.ownBots, goneBots: state.goneBots };
+    this.#ctx = {
+      own: state.ownApps,
+      ownBots: state.ownBots,
+      goneBots: state.goneBots,
+      goneApps: state.goneApps,
+    };
   }
 
   /** The channel as the fold holds it now, which a whole read of the channel starts from. */
@@ -212,9 +210,9 @@ class Fold {
     folding.fold(m, this.#ctx);
   }
 
-  /** The channel read again without `gone`; untouched when it holds none of them. A drop keeps the states of the bots (kind 8). */
+  /** The channel read again without `gone`; untouched when it holds none of them. A drop keeps the states of the bots. */
   remove(gone: ReadonlySet<string>, id: Hex, keepingStates = false): void {
-    const goes = (m: Message) => gone.has(m.key) && !(keepingStates && m.kind === KIND_STATE);
+    const goes = (m: Message) => gone.has(m.key) && !(keepingStates && m.row === "channel");
     const old = this.#channel(id);
     if (old?.messages.some(goes))
       this.#read(
@@ -238,6 +236,13 @@ class Fold {
     this.remove(gone, id);
   }
 
+  /** A channel whose deletion was refused is there again: no longer erased, and held, with no message until one comes, where messages are. */
+  restore(id: Hex, holds: boolean): void {
+    if (this.#d.now.erased.has(id)) (this.#d.own("erased") as Set<Hex>).delete(id);
+    if (holds && !this.#live.has(id) && !this.#d.now.channels.has(id))
+      this.#put(id, newChannel(id));
+  }
+
   /** The channels with a message at a place already passed, read again in position order, the newer message winning. */
   rebuild(pending: Pending): void {
     for (const id of this.#live.keys()) this.flush(id);
@@ -254,11 +259,17 @@ class Fold {
   }
 
   /** Every channel read again with the sets of the moment. */
-  readAgain(own: ReadonlySet<Hex>, bots: ReadonlySet<Hex>, gone: ReadonlySet<Hex>): void {
+  readAgain(
+    own: ReadonlySet<Hex>,
+    bots: ReadonlySet<Hex>,
+    gone: ReadonlySet<Hex>,
+    goneApps: ReadonlySet<Hex>,
+  ): void {
     this.#d.set("ownApps", own);
     this.#d.set("ownBots", bots);
     this.#d.set("goneBots", gone);
-    const ctx = { own, ownBots: bots, goneBots: gone };
+    this.#d.set("goneApps", goneApps);
+    const ctx = { own, ownBots: bots, goneBots: gone, goneApps };
     for (const [id, channel] of this.#d.now.channels)
       this.#put(id, reuse(channel, readChannel(id, channel.messages, ctx)));
   }
@@ -270,32 +281,34 @@ class Fold {
 
 /**
  * The views of one batch (one `delivered`), in order. A message delivered again, or at a place already passed (a page of older history), reads
- * its channel again in position order, once per batch. `answerNames` holds the name of the answer to each prompt, by the prompt's key: the
- * store computes them with Web Crypto before it folds (plan 2.2).
+ * its channel again in position order, once per batch. `holds` is false for a window that draws no message and so holds no channel.
  */
 export function takeViews(
   state: ReadingState,
   views: readonly unknown[],
-  answerNames: ReadonlyMap<string, Hex> = noMap(),
+  holds = true,
 ): ReadingState {
   const fold = new Fold(state);
   const pending: Pending = new Map();
   for (const view of views) {
-    const channel = isRecord(view) && view.do === "deletion" ? hexOf(view.channel) : undefined;
+    const act = isRecord(view) ? view.do : undefined;
+    const channel =
+      isRecord(view) && (act === "deletion" || act === "channel-back")
+        ? hexOf(view.channel)
+        : undefined;
     if (isRecord(view) && channel !== undefined) {
-      fold.erase(view, channel, pending);
+      if (act === "deletion") fold.erase(view, channel, pending);
+      else fold.restore(channel, holds);
       continue;
     }
     const read = readMessage(view);
-    if (!read) continue;
-    const name = read.kind === KIND_PROMPT ? answerNames.get(read.key) : undefined;
-    fold.place(name === undefined ? read : { ...read, answerName: name }, pending);
+    if (read) fold.place(read, pending);
   }
   fold.rebuild(pending);
   return fold.result();
 }
 
-/** What the link let go of: the `channel` and `gone` of a `dropped` event. The channel stays, with what is left of it; a state of a bot (kind 8) stays too. */
+/** What the link let go of: the `channel` and `gone` of a `dropped` event. The channel stays, with what is left of it; a state of a bot stays too. */
 export function takeDropped(state: ReadingState, event: unknown): ReadingState {
   const channel = isRecord(event) ? hexOf(event.channel) : undefined;
   if (channel === undefined || !isRecord(event)) return state;
@@ -307,21 +320,23 @@ export function takeDropped(state: ReadingState, event: unknown): ReadingState {
 const sameSet = (a: ReadonlySet<Hex>, b: ReadonlySet<Hex>) =>
   a.size === b.size && [...a].every((id) => b.has(id));
 
-/** The person's own devices and bots, and which of the bots are removed, from one device list: the channels are read again once, and not at all when none changed. */
+/** The person's own devices and bots, and which of each are removed, from one device list: the channels are read again once, and not at all when none changed. */
 export function setOwn(
   state: ReadingState,
   devices: ReadonlySet<Hex>,
   bots: ReadonlySet<Hex>,
   gone: ReadonlySet<Hex> = noSet(),
+  goneApps: ReadonlySet<Hex> = noSet(),
 ): ReadingState {
   if (
     sameSet(devices, state.ownApps) &&
     sameSet(bots, state.ownBots) &&
-    sameSet(gone, state.goneBots)
+    sameSet(gone, state.goneBots) &&
+    sameSet(goneApps, state.goneApps)
   )
     return state;
   const fold = new Fold(state);
-  fold.readAgain(new Set(devices), new Set(bots), new Set(gone));
+  fold.readAgain(new Set(devices), new Set(bots), new Set(gone), new Set(goneApps));
   return fold.result();
 }
 
@@ -340,7 +355,6 @@ function withShown(state: ReadingState, change: Partial<ReadingState>): ReadingS
     current: write.current,
     behind: write.behind,
     base: write.base,
-    notApplied: write.notApplied,
   };
   return { ...next, profileShown: reuse(state.profileShown, shown) };
 }
@@ -360,18 +374,17 @@ export function takeNames(state: ReadingState, effect: unknown): ReadingState {
       ? d.drop(field, target as never)
       : d.put(field, target as never, value as never);
   for (const entry of isRecord(effect) ? listOf(effect.names) : []) {
-    const kind = isRecord(entry) ? jsonNumber(entry.kind) : undefined;
     const target = isRecord(entry) ? hexOf(entry.target) : undefined;
-    if (!isRecord(entry) || kind === undefined || target === undefined) continue;
-    switch (Math.trunc(kind)) {
-      case KIND_CHANNEL_NAME:
+    if (!isRecord(entry) || target === undefined) continue;
+    switch (entry.row) {
+      case "channel-name":
         set("channels", target, text(entry.name));
         break;
-      case KIND_PERSON_NAME:
+      case "person":
         set("persons", target, text(entry.name));
         set("personIcons", target, bytesOf(entry.icon));
         break;
-      case KIND_DEVICE_NAME:
+      case "device":
         set("devices", target, text(entry.name));
         break;
     }
@@ -392,7 +405,7 @@ function readSection(entry: unknown): Section | undefined {
   };
 }
 
-/** One `arrangement` effect: the sections, the Panels channel, `askBeside`, the notification toggles and the three flags. */
+/** One `arrangement` effect: the sections, the Panels channel, `askBeside`, the notification toggles and the two flags. */
 export function takeArrangement(state: ReadingState, effect: unknown): ReadingState {
   const e = isRecord(effect) ? effect : {};
   const panels = readHex(e.panels);
@@ -404,7 +417,6 @@ export function takeArrangement(state: ReadingState, effect: unknown): ReadingSt
     ...(Object.keys(notify).length > 0 && { notify }),
     current: e.current === true,
     behind: e.behind === true,
-    notApplied: e.notApplied === true,
   };
   const arrangement = reuse(state.arrangement, fresh);
   return arrangement === state.arrangement ? state : { ...state, arrangement };
@@ -419,7 +431,6 @@ export function takeProfileWrite(state: ReadingState, effect: unknown): ReadingS
     current: e.current === true,
     behind: e.behind === true,
     base: e.base === true,
-    notApplied: e.notApplied === true,
     ...(pending && { pending: { name: pending.name as string, ...(icon && { icon }) } }),
   };
   const profileWrite = reuse(state.profileWrite, fresh);

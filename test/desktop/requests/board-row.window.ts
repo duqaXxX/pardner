@@ -145,12 +145,12 @@ test("Allow answers once and opens nothing; Stop sends one /stop and opens nothi
   assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).disabled`), false);
   assert.equal(await page.eval(`document.querySelector(${literal(STOP)}).title`), "Stop");
   await page.click(STOP);
-  const words = ((await calls(page, "send")) as { message: { text?: string; control?: boolean } }[])
+  const controls = ((await calls(page, "send")) as { message: { is: string; do?: string } }[])
     .map((call) => call.message)
-    .filter((message) => message.control);
+    .filter((message) => message.is === "control");
   assert.deepEqual(
-    words.map((message) => message.text),
-    ["/stop"],
+    controls.map((message) => message.do),
+    ["stop"],
   );
   assert.deepEqual(await opened(), [], "Stop opens no thread");
 });
@@ -409,7 +409,7 @@ test("the popover closes when the row's request changes, and does not come back"
   await page.until(`document.querySelector(${literal(POPOVER)})?.matches(":popover-open")`);
   const before = deck.views.length;
   // The owner's answer to the first closes it: the row now asks the second.
-  deck.send(10, ONE, ALICE, { answer: { type: "permission", allow: true } }, 7, {
+  deck.send("decision", ONE, ALICE, { answer: { type: "permission", allow: true } }, 7, {
     re: first,
     to: BOT,
     thread: root,
@@ -601,7 +601,10 @@ function titled(request: object, title: string): Deck {
   const deck = new Deck();
   const root = deck.prompt("fix the build", ONE, 0);
   deck.start(root, ONE, 1);
-  deck.send(9, ONE, BOT, { request, title }, 5, { re: root, thread: root });
+  deck.send("request", ONE, BOT, { at: 0, request, title }, 5, {
+    re: deck.turn(root),
+    thread: root,
+  });
   return deck;
 }
 
@@ -752,7 +755,7 @@ test("a press on the row that moved up answers nothing until the pause ends, nor
   await page.until(`document.querySelector(${literal(ALLOW)}).disabled`);
   assert.equal(await sends(), 1);
   const answer = { type: "permission", allow: true };
-  deck.send(10, ONE, ALICE, { answer }, 20, { re: asked, thread: first, to: BOT });
+  deck.send("decision", ONE, ALICE, { answer }, 20, { re: asked, thread: first, to: BOT });
   await tell(page, { is: "delivered", views: deck.views as never }, names([[ONE_ID, "#alpha"]]));
   // The first row left the waiting ones: the second one's `Allow` is where the first one's was.
   await page.until(`document.querySelector(${literal(ALLOW)}).matches("[data-held]")`);

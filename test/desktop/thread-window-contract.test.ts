@@ -15,7 +15,7 @@ import {
   WINDOWS,
 } from "../../app/host-interface.ts";
 import { KINDS } from "./fake-host.ts";
-import { FILE_OPEN, GOOD, ID, NOTE, OTHER, PANEL_FIELDS, REF } from "./good-arguments.ts";
+import { FILE_OPEN, GOOD, ID, NOTE, OTHER, PANEL_FIELDS } from "./good-arguments.ts";
 
 const KEY = `${"cd".repeat(32)}${"ef".repeat(16)}`;
 const THREAD: Content = { kind: "thread", channel: ID, thread: KEY };
@@ -113,7 +113,7 @@ test("a thread's window opens a file's window, as the main window does", () => {
 
 test("a thread's window sends a panel's fields, by which a file's path is read", () => {
   for (const [field, value] of Object.entries(PANEL_FIELDS)) {
-    const message = { is: "prompt", channel: ID, bot: ID, text: "t", files: [], [field]: value };
+    const message = { is: "control", channel: ID, bot: ID, files: [], [field]: value };
     assert.equal(may("channels:send", { message }), true, field);
   }
 });

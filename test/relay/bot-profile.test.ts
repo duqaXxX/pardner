@@ -15,8 +15,8 @@ test("the bot's profile carries the version it runs and no build", DARWIN, async
   const d = daemon(r, w, []);
   const device = owner(r);
   try {
-    await until(async () => (await device.bodies(13)).length > 0, `a profile: ${d.err()}`);
-    const [profile] = await device.opened(13);
+    await until(async () => (await device.bodies("profile")).length > 0, `a profile: ${d.err()}`);
+    const [profile] = await device.opened("profile");
     assert.equal(profile?.body.version, installedVersion());
     assert.equal("build" in (profile?.body ?? {}), false);
   } finally {

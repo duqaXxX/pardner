@@ -1,10 +1,13 @@
 /**
- * What a send does (composer design 2): which of the five cases a draft is in and the kind each gives, the checks
- * in their order, and the message the page hands to `composer:send` (without its files: the main process adds them).
+ * What a send does (composer design 2): which of the five cases a draft is in and the message each gives, the checks
+ * in their order, and the message the page hands to `composer:send` (without its files: the main process adds them). A typed
+ * setting is a control instead, which the page sends itself (messages design 9).
  */
-import { KIND_PROMPT, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
+
+import { bareArgument, type Command, parseCommand, WORD } from "../../../../src/typed-command.ts";
 import { blank, composedWith, isCommand, type Outgoing } from "../../../composer-rules.ts";
-import { isAnswerWord } from "../../../word-rules.ts";
+import { type ControlFields, controlContent } from "../../../message-content.ts";
+import { isAnswerWord, typedWord } from "../../../word-rules.ts";
 import { isActiveBot } from "../../shared/presence.ts";
 import { refOfKey } from "../../shared/reading/ids.ts";
 import { REMOVED_BOT } from "../../shared/sentences.ts";
@@ -34,6 +37,7 @@ export type SendCase =
   | { readonly is: "none" };
 
 type Written = Extract<Outgoing, { is: "text" | "prompt" }>;
+type Control = Extract<Outgoing, { is: "control" }>;
 type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 
 export type Plan =
@@ -49,10 +53,10 @@ export type Plan =
       readonly about: { readonly channel: string; readonly thread?: string };
       readonly line: string;
     }
+  /** A typed setting: `message` is sent, and its answer is drawn in the card under `line`. Nothing enters the conversation. */
+  | { readonly is: "set"; readonly message: Control; readonly line: string }
   | {
       readonly is: "send";
-      /** The wire's kind: a text or a prompt. */
-      readonly kind: typeof KIND_TEXT | typeof KIND_PROMPT;
       readonly message: Without<Written, "files">;
       /** The text as sent: what a row shows and a failure gives back. */
       readonly text: string;
@@ -69,14 +73,99 @@ const REFUSED_NOTICES = {
   panelBotGone: "The bot of this list is not one of your active bots.",
   commandWithItems: "A command takes no ticked items. Untick them to send it.",
   bindInThread: "/bind works in the channel, not inside a thread.",
+  unbindInThread: "/unbind works in the channel, not inside a thread.",
+  resumeInThread: "/resume works in the channel, not inside a thread.",
+  terminalInChannel: "/terminal works inside a session's thread, not in the channel.",
+  contextInChannel: "/context works inside a session's thread, not in the channel.",
+  openInChannel: "/open works inside a session's thread, not in the channel.",
+  openNeedsPath: "/open takes the path of a file: /open <path>.",
+  pardnerInThread: "/pardner update and /pardner restart work in the channel, not inside a thread.",
+  pardnerAction: "Say update or restart after /pardner, or nothing.",
+  unbindTakesNothing: "/unbind takes nothing after it.",
+  planTakesNoText:
+    "/plan takes no text: send /plan on its own, then your request as a separate message.",
+  bypassOnOrOff: "Say on or off after /bypass-permissions.",
+  bindPath: "/bind takes a folder's path, on one line.",
+  modelValue: "/model takes one value: /model <value>, or /model default.",
+  effortValue: "/effort takes one value: /effort <value>, or /effort default.",
   bindFromSidebar: "Open Channel Settings from the sidebar to choose a folder.",
   answerInConversation:
     "Close this window and send it from the conversation: the answer shows there.",
 } as const;
 
-// The bot reads the word in any case, after blanks, and the argument as empty when only blanks or empty code marks follow it.
-const BIND = /^\p{White_Space}*\/bind(?=\p{White_Space}|$)/iu;
-const BARE_BIND = /^\p{White_Space}*\/bind(?:\p{White_Space}[\p{White_Space}`]*)?$/iu;
+type Setting = { fields: ControlFields } | { notice: string };
+
+/** Whether the bot's reader takes a `set` of `fields`. */
+function reads(fields: ControlFields): boolean {
+  try {
+    controlContent(fields);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The one value of `/model` or `/effort`, or none for the word alone, which asks what is in force. */
+function oneValue(key: "model" | "effort", value: string, notice: string): Setting {
+  if (value === "") return { fields: { do: "set" } };
+  const fields: ControlFields = { do: "set", [key]: value };
+  return /\s/.test(value) || !reads(fields) ? { notice } : { fields };
+}
+
+/** What the typed word sets, as the bot reads the line (`command`, whose first word is `typed`); none for a word that sets nothing. */
+function settingOf(command: Command, typed: string, value: string): Setting | undefined {
+  switch (command.kind) {
+    case "bind": {
+      const fields: ControlFields = { do: "set", folder: command.path };
+      return reads(fields) ? { fields } : { notice: REFUSED_NOTICES.bindPath };
+    }
+    case "unbind":
+      return { fields: { do: "set", folder: null } };
+    case "plan":
+      return command.on === null
+        ? { notice: REFUSED_NOTICES.planTakesNoText }
+        : { fields: { do: "set", plan: command.on } };
+    case "bypass":
+      return { fields: { do: "set", bypass: command.on } };
+    case "invalid":
+      if (command.word === WORD.unbind) return { notice: REFUSED_NOTICES.unbindTakesNothing };
+      return command.word === WORD.bypass ? { notice: REFUSED_NOTICES.bypassOnOrOff } : undefined;
+    // The agent's words for its settings, which the bot takes with one value.
+    case "passthrough":
+      if (typed === "model") return oneValue("model", value, REFUSED_NOTICES.modelValue);
+      return typed === "effort"
+        ? oneValue("effort", value, REFUSED_NOTICES.effortValue)
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The notice of a bot's word typed where it does not work (the channel's words in a thread, a session's in the channel) or with
+ * what it does not take.
+ */
+function misplaced(
+  command: Command,
+  { word, rest }: { word: string; rest: string },
+  inThread: boolean,
+): string | undefined {
+  if (command.kind === "invalid" && command.word === WORD.pardner)
+    return REFUSED_NOTICES.pardnerAction;
+  if (inThread) {
+    if (word === WORD.unbind) return REFUSED_NOTICES.unbindInThread;
+    if (command.kind === "resume") return REFUSED_NOTICES.resumeInThread;
+    if (command.kind === "pardner" && command.action !== "show")
+      return REFUSED_NOTICES.pardnerInThread;
+    return command.kind === "open" && command.target === ""
+      ? REFUSED_NOTICES.openNeedsPath
+      : undefined;
+  }
+  if (command.kind === "terminal") return REFUSED_NOTICES.terminalInChannel;
+  if (command.kind === "open") return REFUSED_NOTICES.openInChannel;
+  // With text after it the word is the agent's, not the bot's.
+  return word === "context" && rest === "" ? REFUSED_NOTICES.contextInChannel : undefined;
+}
 
 /** The five cases: a channel's label sends a prompt, with none a text; a thread of an own active bot a prompt to it, of a removed one nothing, any other a text. */
 export function sendCase(context: Context, draft: Pick<Draft, "label">): SendCase {
@@ -119,24 +208,48 @@ export function plan(context: Context, draft: Draft): Plan {
   const items = draft.refs ?? [];
   // The command would reach the bot with the items' lines in it.
   if (items.length > 0 && isCommand(draft.text)) return refuse(REFUSED_NOTICES.commandWithItems);
+  const typed = where.is === "prompt" ? typedWord(draft.text) : undefined;
+  // What follows the word as the bot reads it, its inline code marks removed.
+  const bare = draft.text.replaceAll("`", "");
+  const value = typed ? (bareArgument(bare, typed.word) ?? typed.rest) : "";
   // `/bind` is the channel's: a thread says so, and a channel's bare one is answered with the settings window, where the folders are listed.
-  if (where.is === "prompt" && BIND.test(draft.text)) {
+  if (typed?.word === "bind") {
     if (place.thread !== undefined) return refuse(REFUSED_NOTICES.bindInThread);
-    if (BARE_BIND.test(draft.text))
+    if (value === "")
       return context.opensSettings
         ? { is: "settings", channel: place.channel }
         : refuse(REFUSED_NOTICES.bindFromSidebar);
   }
   // A message with files is a prompt: the bot reads no word in it.
-  if (where.is === "prompt" && draft.pieces.length === 0 && isAnswerWord(draft.text)) {
-    if (!context.showsAnswers) return refuse(REFUSED_NOTICES.answerInConversation);
-    const { channel, thread } = place;
-    return {
-      is: "answer",
-      bot: where.bot,
-      about: { channel, ...(thread !== undefined && { thread }) },
-      line: draft.text,
-    };
+  if (where.is === "prompt" && draft.pieces.length === 0) {
+    const command = typed && parseCommand(draft.text, bare);
+    const notice = command && misplaced(command, typed, place.thread !== undefined);
+    if (notice) return refuse(notice);
+    const set = command ? settingOf(command, typed.word, value) : undefined;
+    const answered = isAnswerWord(draft.text);
+    if (set && "notice" in set) return refuse(set.notice);
+    if ((set || answered) && !context.showsAnswers)
+      return refuse(REFUSED_NOTICES.answerInConversation);
+    const { channel } = place;
+    const thread = place.thread === undefined ? undefined : refOfKey(place.thread);
+    if (set) {
+      const message: Control = {
+        is: "control",
+        channel,
+        bot: where.bot,
+        ...(thread && { thread: { ...thread } }),
+        ...set.fields,
+        files: [],
+      };
+      return { is: "set", message, line: draft.text };
+    }
+    if (answered)
+      return {
+        is: "answer",
+        bot: where.bot,
+        about: { channel, ...(place.thread !== undefined && { thread: place.thread }) },
+        line: draft.text,
+      };
   }
   const text = composedWith(draft.text, items);
   const made = assemble(text, draft.pieces, where.is === "prompt");
@@ -161,7 +274,6 @@ export function plan(context: Context, draft: Draft): Plan {
       : { is: "text" as const, ...base, ...images };
   return {
     is: "send",
-    kind: where.is === "prompt" ? KIND_PROMPT : KIND_TEXT,
     message,
     text: made.text,
     pieces: made.files,

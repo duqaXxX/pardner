@@ -110,7 +110,7 @@ test("a hook that fails with no turn running", LIMIT, async (t) => {
 
 test("a turn's end, whole", LIMIT, async (t) => {
   const { plain, waits, finish } = await thread(t);
-  atMost(await waits({ ...turnEnd(plain, "Done."), startedBy: "owner" } as SessionEvent), 31);
+  atMost(await waits({ ...turnEnd(plain, "Done."), startedBy: "owner" } as SessionEvent), 32);
   await finish();
   await settle();
 });

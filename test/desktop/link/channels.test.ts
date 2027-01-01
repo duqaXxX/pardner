@@ -13,12 +13,13 @@ import { Hub } from "../../../app/link/hub.ts";
 import type { LinkHooks, PairingCore } from "../../../app/link/pairing.ts";
 import type { ToMain } from "../../../app/link-wire.ts";
 import type { AppEffect, AppOutbox } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { filled, hexOf } from "../reading/fixtures.ts";
 import { connection, scripted, stopAll, TurnedClock } from "./driver-rig.ts";
 
 afterEach(stopAll);
 
-const emptyOutbox: AppOutbox = { pending: null, channels: [], faults: [] };
+const emptyOutbox: AppOutbox = { pending: null, channels: [] };
 const write: AppEffect = { do: "write", outbox: emptyOutbox };
 const channel = hexOf(1, 32);
 const bot = hexOf(2, 32);
@@ -156,10 +157,10 @@ test("a message is the writers' draft, with each file's bytes, type and name", a
   assert.deepEqual(given("send")?.slice(0, 2), [
     filled(1, 32),
     {
-      kind: 2,
+      ...head("prompt"),
       to: filled(2, 32),
       thread: refBytes,
-      content: `{"images":[{"name":"image-1.png","sha256":"${sha256}"}],"text":"look"}`,
+      content: `{"text":"look","images":[{"sha256":"${sha256}","name":"image-1.png"}]}`,
       files,
     },
   ]);
@@ -176,7 +177,7 @@ test("a prompt carries beside while the person does not ask to be asked (#682), 
   await ask("channels:send", { message: prompt });
   asks = false;
   await ask("channels:send", { message: prompt });
-  await ask("channels:send", { message: { ...prompt, thread: ref, panel: "files" } });
+  await ask("channels:send", { message: { ...prompt, thread: ref } });
   await ask("channels:send", { message: { is: "text", channel, text: "hi", files: [] } });
   await ask("channels:send", {
     message: { is: "reply", channel, request: ref, answer: { type: "hold", send: true } },
@@ -185,10 +186,10 @@ test("a prompt carries beside while the person does not ask to be asked (#682), 
   await ask("channels:send", { message: prompt });
   assert.deepEqual(contents(), [
     '{"text":"go"}',
-    '{"beside":true,"text":"go"}',
-    '{"beside":true,"panel":"files","text":"go"}',
+    '{"text":"go","beside":true}',
+    '{"text":"go","beside":true}',
     '{"markdown":"hi"}',
-    '{"answer":{"send":true,"type":"hold"}}',
+    '{"answer":{"type":"hold","send":true}}',
     '{"text":"go"}',
   ]);
 });
@@ -209,7 +210,7 @@ test("a message the writers refuse reaches no link", async () => {
   assert.equal(given("send"), undefined);
 });
 
-test("a name is a channel's (14) or this device's (16, with no target)", async () => {
+test("a name is a channel's or this device's (with no target)", async () => {
   const { ask, link } = linked({ setName: queued });
   await ask("channels:set-name", { what: "channel", target: channel, text: "docs" });
   await ask("channels:set-name", { what: "device", text: "Ada" });
@@ -217,8 +218,8 @@ test("a name is a channel's (14) or this device's (16, with no target)", async (
   assert.deepEqual(
     calls.map((call) => call.args.slice(0, 3)),
     [
-      [14, filled(1, 32), "docs"],
-      [16, undefined, "Ada"],
+      ["channel-name", filled(1, 32), "docs"],
+      ["device", undefined, "Ada"],
     ],
   );
 });
@@ -380,7 +381,7 @@ test("an effect held for a connection that stopped is dropped", async () => {
 });
 
 test("an acknowledged refusal leaves link:channels, with or without a connection", async () => {
-  const item = { name: filled(2, 16), kind: 1, content: "{}", state: "refused", files: [] };
+  const item = { name: filled(2, 16), content: "{}", state: "refused", files: [] };
   const { ask, states, none } = linked({
     send: () => ({ name, effects: [{ do: "outbox", channel: filled(1, 32), items: [item] }] }),
   });
@@ -464,7 +465,7 @@ const candidate = (i: number) => ({
   ...(i % 5 === 0 && { thread: refBytes }),
   sender: filled(2, 32),
   time: 1_700_000_000_000 + i,
-  kind: 1,
+  row: "text" as const,
   name: filled(i % 250, 16),
 });
 
@@ -479,7 +480,7 @@ test("a search's scope and filters reach the link, and its candidates come in he
     { channel: filled(1, 32), root: refBytes },
     { from: [filled(2, 32)], since: 1_700_000_000_500 },
   ]);
-  const said = { channel, sender: bot, kind: 1 };
+  const said = { channel, sender: bot, row: "text" };
   assert.deepEqual(answer, {
     is: "candidates",
     list: [

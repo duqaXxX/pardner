@@ -246,7 +246,6 @@ async function startWorld() {
       channel,
       bot: botId,
       text: `/bind ${folder}`,
-      control: true,
       files: [],
     };
     assert.equal((await mac.table["channels:send"]({ message }, 1)).is, "queued");

@@ -39,7 +39,6 @@ const write = (more: Record<string, Json> = {}) =>
       current: true,
       behind: false,
       base: true,
-      notApplied: false,
       ...more,
     },
   });
@@ -48,7 +47,7 @@ const named = (name: string) =>
     is: "names",
     value: {
       do: "names",
-      names: [{ kind: 15, target: new Uint8Array(32).fill(1), name }],
+      names: [{ row: "person", target: new Uint8Array(32).fill(1), name }],
     } as unknown as Json,
   });
 
@@ -119,11 +118,6 @@ test("before the profile is read the field and the picture are off, with the lin
   ]);
   await write();
   await says(".pd-settings-hint", "The name your other devices show for you.");
-  await write({ notApplied: true });
-  await says(
-    ".pd-settings-note",
-    "Your last change to your profile was not applied. Make it again if you still want it.",
-  );
   assert.deepEqual(await problems(page), []);
 });
 

@@ -9,16 +9,17 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import type { RelayConnection } from "../../../app/link/connection.ts";
 import type { AppEffect, AppOutbox } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { connection, fill, scripted, stopAll, TurnedClock } from "./driver-rig.ts";
 
 afterEach(stopAll);
 
-const emptyOutbox: AppOutbox = { pending: null, channels: [], faults: [] };
+const emptyOutbox: AppOutbox = { pending: null, channels: [] };
 const write: AppEffect = { do: "write", outbox: emptyOutbox };
 const channel = fill(1);
 const name = fill(2, 16);
 const root = { device: fill(2), name: fill(3, 16) };
-const draft = { kind: 1, content: '{"text":"hi"}' };
+const draft = { ...head("text"), content: '{"markdown":"hi"}' };
 const pairing = {
   device: { kind: "app" as const, signing: fill(4, 65), receiving: fill(5, 65) },
   proof: fill(6, 64),
@@ -38,7 +39,12 @@ function running(script: Parameters<typeof scripted>[0]) {
 
 const OUTBOX: [string, string, (c: RelayConnection) => Promise<unknown>, unknown[]][] = [
   ["send", "send", (c) => c.send(channel, draft), [channel, draft]],
-  ["setName", "setName", (c) => c.setName(14, channel, "general"), [14, channel, "general"]],
+  [
+    "setName",
+    "setName",
+    (c) => c.setName("channel-name", channel, "general"),
+    ["channel-name", channel, "general"],
+  ],
   ["setProfile", "setProfile", (c) => c.setProfile({ name: "Alice" }), [{ name: "Alice" }]],
   [
     "arrange",

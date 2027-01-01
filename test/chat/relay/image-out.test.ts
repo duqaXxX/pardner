@@ -11,11 +11,14 @@ import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { FileSent, Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
+import { TurnTexts } from "../../../src/chat/relay/turn-texts.ts";
 import type { Reply, TaskUpdate } from "../../../src/chat/seam.ts";
 import { setWriter } from "../../../src/log.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { platform as nodePlatform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
+import { looseTurns } from "./loose-turns.ts";
 
 const self = new Uint8Array(32).fill(7);
 const prompt = "ab".repeat(32) + "cd".repeat(16);
@@ -83,9 +86,10 @@ function setup(file: (draft: Draft) => Promise<FileSent> | FileSent = () => "que
     release() {},
   } as unknown as Outbox;
   const inbound = {
+    ...looseTurns(self, platform, outbox),
     closed: () => false,
     mine: new Set<string>(),
-    replyOf: () => ({ name: new Uint8Array(16), text: "" }),
+    turnOf: () => ({ start: { device: self, name: new Uint8Array(16) }, texts: new TurnTexts() }),
     expect() {},
     waiting: new Map(),
     promptOf: () => ({ device: new Uint8Array(32), name: new Uint8Array(16) }),
@@ -112,22 +116,27 @@ test("the relay declares lineImages and its reply has image", () => {
   }
 });
 
-test("a call's images are one text of the bot under its line: kind 1, no re, say image, the line's name, the images as files", async () => {
+test("a call's images are one line with no words that names the call's line, the images as files", async () => {
   const w = setup();
   try {
     await w.reply.task(line("c1"));
     const [first] = w.queued;
-    assert.equal(first?.kind, 1);
+    assert.equal(rowOf(first as Draft), "line");
     const jpeg = { mediaType: "image/jpeg", data: Uint8Array.of(255, 216) };
     await image(w.reply, "c1", [PNG, jpeg]);
     assert.equal(w.files.length, 1);
     const [draft] = w.files;
-    assert.equal(draft?.kind, 1);
-    assert.equal(draft?.re, undefined);
-    assert.deepEqual(JSON.parse(draft?.content ?? "null"), vector("tool image under its line"));
+    assert.equal(rowOf(draft as Draft), "line");
+    assert.deepEqual(draft?.re, first?.re, "of the same turn");
     assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
+    assert.deepEqual(JSON.parse(draft?.content ?? "null"), {
+      at: 0,
+      title: "",
+      status: "complete",
+      of: vector("tool image under its line").line,
+    });
     assert.equal(
-      JSON.parse(draft?.content ?? "{}").line,
+      vector("tool image under its line").line,
       Buffer.from(first?.name ?? []).toString("hex"),
       "the line's message name",
     );
@@ -168,11 +177,13 @@ test("an image after the line's end update goes out, one for a line the reply wr
     await w.reply.task(line("c1", { status: "in_progress" }));
     await w.reply.task(line("c1"));
     await image(w.reply, "c1");
+    await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(
-      w.queued.map((d) => d.kind),
-      [1, 11],
-      "the line's text, then its end",
+      w.queued.map((d) => rowOf(d)),
+      ["line", "line-change", "line-change"],
+      "the line, its end, then the end of the images' line",
     );
+    assert.equal(w.queued.at(-1)?.closes, true);
     assert.equal(w.files.length, 1);
   } finally {
     w.restore();
@@ -278,8 +289,8 @@ test("a put that never answers holds no later task, settle or request", async ()
     assert.equal(await timeout(settled, 300), "done", "settle does not wait on the relay");
     assert.equal(await timeout(asked, 300), "done", "an approval card is written");
     assert.deepEqual(
-      w.queued.map((d) => d.kind),
-      [1, 1, 9],
+      w.queued.map((d) => rowOf(d)),
+      ["line", "line-change", "line", "line-change", "request"],
     );
   } finally {
     w.restore();

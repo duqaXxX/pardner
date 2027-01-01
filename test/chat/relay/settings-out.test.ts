@@ -1,84 +1,62 @@
 /**
- * The thread's `settings` on the bot's own lines (session settings design 3.5): written beside the
- * text of a line that answers a word and of a turn-end message, in the first piece only, and left out
- * when the core gives none. The content shape is the shared vector file the app's tests read too.
+ * The thread's `settings` of the bot's own lines and turn ends (messages design 14): the text says nothing of
+ * them, they are the thread's `settings` field, written when they change. A line that answers a word names the
+ * word's turn by `re`.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { turnEndContent } from "../../../src/chat/relay/turn-end.ts";
 import type { InboundMessage, ThreadSettings, TurnEndFields } from "../../../src/chat/seam.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, incarnation, provider, rig } from "./relay-rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 
-interface Case {
-  name: string;
-  content: { say: string; markdown: string; settings?: ThreadSettings };
-  settings: ThreadSettings | null;
-}
-const vectors = JSON.parse(
-  readFileSync(
-    new URL("../../protocol/content-vectors/thread-settings-content.json", import.meta.url),
-    "utf8",
-  ),
-) as { cases: Case[] };
-const written = (say: string) =>
-  vectors.cases.filter((c) => c.settings !== null && c.content.say === say);
+const of = async (r: Rig, ...rows: RowName[]) =>
+  (await r.held()).messages.filter((m) => rows.includes(rowOf(m) as RowName));
 
-const kind = async (r: Rig, k: number) => (await r.held()).messages.filter((m) => m.kind === k);
+/** A bot with one prompt taken: its thread's chat and the message the core got. */
+async function prompted(r: Rig, b: ReturnType<typeof botOn>) {
+  b.connection.start();
+  await b.rested();
+  await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "go" });
+  await b.until(() => b.messages.length === 1);
+  const message = b.messages[0] as InboundMessage;
+  return { message, chat: provider(r, b).thread(message.ref) };
+}
 
 test(
-  "a tell writes the settings of the core beside its text, in the first piece only, and none when the core gives none",
+  "a tell writes its text alone, and the settings of the core as the thread's field, when they change",
   DARWIN,
   async () => {
     const r = await rig();
     const b = botOn(r);
     try {
-      b.connection.start();
-      await b.rested();
-      await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "go" });
-      await b.until(() => b.messages.length === 1);
-      const { ref } = b.messages[0] as InboundMessage;
-      const chat = provider(r, b).thread(ref);
-      const lines = written("tell");
-      assert.ok(lines.length >= 2);
-      for (const { content } of lines)
-        await chat.tell(content.markdown, { settings: content.settings });
-      const long = "a".repeat(65_537);
+      const { message, chat } = await prompted(r, b);
+      const thread = message.ref.thread;
       const settings: ThreadSettings = {
         model: "opus",
         effort: "high",
         mode: "plan",
         bypass: true,
       };
+      const long = "a".repeat(65_537);
       await chat.tell(long, { settings });
+      await chat.tell("The same.", { settings });
       await chat.tell("No settings.");
-      await chat.tell("Kept.", { stays: true });
-      await b.until(async () => (await kind(r, 1)).length === lines.length + 4);
-      const sent = (await kind(r, 1)).map((m) => r.body(m as never));
+      await b.until(async () => (await of(r, "text")).length === 4);
       assert.deepEqual(
-        sent.slice(0, lines.length),
-        lines.map((c) => ({ thread: ref.thread, ...c.content })),
+        (await of(r, "text")).map((m) => r.body(m as never)),
+        ["a".repeat(65_536), "a", "The same.", "No settings."].map((markdown) => ({
+          thread,
+          say: "tell",
+          markdown,
+        })),
       );
-      assert.deepEqual(sent[lines.length], {
-        thread: ref.thread,
-        say: "tell",
-        markdown: "a".repeat(65_536),
-        settings,
-      });
-      assert.deepEqual(sent[lines.length + 1], { thread: ref.thread, say: "tell", markdown: "a" });
-      assert.deepEqual(sent[lines.length + 2], {
-        thread: ref.thread,
-        say: "tell",
-        markdown: "No settings.",
-      });
-      assert.deepEqual(sent[lines.length + 3], {
-        thread: ref.thread,
-        say: "tell",
-        markdown: "Kept.",
-      });
+      await b.until(async () => (await of(r, "settings")).length === 1);
+      assert.deepEqual(r.body((await of(r, "settings"))[0] as never), { thread, settings });
     } finally {
       await b.stop();
       await r.stop();
@@ -86,91 +64,49 @@ test(
   },
 );
 
-interface AnswerCase {
-  name: string;
-  content: { say: string; markdown: string; settings?: ThreadSettings; answers?: unknown };
-  answers: string | null;
-}
-const answerVectors = JSON.parse(
-  readFileSync(
-    new URL("../../protocol/content-vectors/thread-answers-content.json", import.meta.url),
-    "utf8",
-  ),
-) as { cases: AnswerCase[] };
-
-test(
-  "a tell names the message of the word it answers in its first piece only, as the shared vectors read",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "go" });
-      await b.until(() => b.messages.length === 1);
-      const { ref } = b.messages[0] as InboundMessage;
-      const chat = provider(r, b).thread(ref);
-      const lines = answerVectors.cases.filter(
-        (c) => c.answers !== null && typeof c.content.answers === "string",
-      );
-      assert.ok(lines.length >= 3);
-      for (const { content } of lines)
-        await chat.tell(content.markdown, {
-          settings: content.settings,
-          answers: content.answers as string,
-        });
-      const word = answerVectors.cases[0]?.answers as string;
-      await chat.tell("a".repeat(65_537), { answers: word });
-      await chat.tell("No word.");
-      await b.until(async () => (await kind(r, 1)).length === lines.length + 3);
-      const sent = (await kind(r, 1)).map((m) => r.body(m as never));
-      assert.deepEqual(
-        sent.slice(0, lines.length),
-        lines.map((c) => ({ thread: ref.thread, ...c.content })),
-      );
-      assert.deepEqual(sent[lines.length], {
-        thread: ref.thread,
-        say: "tell",
-        markdown: "a".repeat(65_536),
-        answers: word,
-      });
-      assert.deepEqual(sent[lines.length + 1], { thread: ref.thread, say: "tell", markdown: "a" });
-      assert.deepEqual(sent[lines.length + 2], {
-        thread: ref.thread,
-        say: "tell",
-        markdown: "No word.",
-      });
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
-
-test("a say carries no settings, whatever its second argument holds", DARWIN, async () => {
+test("a tell that answers a word names the word's turn in every piece", DARWIN, async () => {
   const r = await rig();
   const b = botOn(r);
   try {
-    b.connection.start();
-    await b.rested();
-    await r.send({ to: r.botId, incarnation: incarnation(b) }, { text: "go" });
-    await b.until(() => b.messages.length === 1);
-    const { ref } = b.messages[0] as InboundMessage;
-    await provider(r, b).thread(ref).say("A reference.", { ownerOnly: true });
-    await b.until(async () => (await kind(r, 1)).length === 1);
-    assert.deepEqual(r.body((await kind(r, 1))[0] as never), {
-      thread: ref.thread,
-      say: "say",
-      markdown: "A reference.",
-    });
+    const { message, chat } = await prompted(r, b);
+    await chat.tell("a".repeat(65_537), { answers: message.id });
+    await chat.tell("No word.");
+    await b.until(async () => (await of(r, "text")).length === 3);
+    const [start] = await of(r, "started");
+    assert.deepEqual(
+      (await of(r, "text")).map((m) => m.re),
+      [{ device: r.botId, name: start?.name }, { device: r.botId, name: start?.name }, undefined],
+    );
   } finally {
     await b.stop();
     await r.stop();
   }
 });
 
-const fields = (settings?: ThreadSettings): TurnEndFields => ({
+test(
+  "a say writes its text and no settings, whatever its second argument holds",
+  DARWIN,
+  async () => {
+    const r = await rig();
+    const b = botOn(r);
+    try {
+      const { message } = await prompted(r, b);
+      await provider(r, b).thread(message.ref).say("A reference.", { ownerOnly: true });
+      await b.until(async () => (await of(r, "text")).length === 1);
+      assert.deepEqual(r.body((await of(r, "text"))[0] as never), {
+        thread: message.ref.thread,
+        say: "say",
+        markdown: "A reference.",
+      });
+      assert.deepEqual(await of(r, "settings"), []);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);
+
+const fields = (settings: ThreadSettings): TurnEndFields => ({
   bypass: false,
   planning: false,
   model: null,
@@ -188,16 +124,35 @@ const fields = (settings?: ThreadSettings): TurnEndFields => ({
   accountPlan: null,
   sessionCost: null,
   work: { durationMs: 12_000, doneAt: 1_763_999_820_000 },
-  ...(settings ? { settings } : {}),
+  settings,
 });
 
-test("a turn-end message carries the settings of its fields, as the shared vectors say", () => {
-  // The cases a bot writes: with settings, or with none at all (not those a reader skips).
-  const turnEnds = vectors.cases.filter(
-    (c) => c.content.say === "turn-end" && (c.settings !== null || !("settings" in c.content)),
-  );
-  assert.ok(turnEnds.length >= 2);
-  for (const c of turnEnds) {
-    assert.deepEqual(turnEndContent(fields(c.settings ?? undefined), 0, false), c.content, c.name);
-  }
-});
+test(
+  "a turn's end writes its settings as the thread's field and none in the work-done",
+  DARWIN,
+  async () => {
+    const settings: ThreadSettings = {
+      model: "opus",
+      effort: "high",
+      mode: "normal",
+      bypass: false,
+    };
+    assert.equal("settings" in turnEndContent(fields(settings), 0, false), false);
+    const r = await rig();
+    const b = botOn(r);
+    try {
+      const { chat, message } = await prompted(r, b);
+      assert.equal(await chat.openReply(() => {}, message.id).showTurnEnd(fields(settings)), true);
+      await b.until(async () => (await of(r, "settings")).length === 1);
+      assert.deepEqual(r.body((await of(r, "settings"))[0] as never), {
+        thread: message.ref.thread,
+        settings,
+      });
+      const [done] = await of(r, "work-done");
+      assert.equal("settings" in r.body(done as never), false);
+    } finally {
+      await b.stop();
+      await r.stop();
+    }
+  },
+);

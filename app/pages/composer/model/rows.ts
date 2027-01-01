@@ -4,12 +4,13 @@
  * The join of a call with its outbox item is by name and by content, so that the same inputs always
  * give the same rows and a restart rebuilds them from the outbox alone. What a panel's composer queued is drawn by that composer alone.
  */
-import { KIND_PROMPT, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
-import { acknowledging, type Entry } from "../../../composer-rules.ts";
-import type { ArgOf, OutboxItem } from "../../../host-interface.ts";
+import { rowOf } from "../../../../src/protocol/items.ts";
+import type { Entry } from "../../../composer-rules.ts";
+import type { Device, OutboxItem } from "../../../host-interface.ts";
 import { parseObject, refKey } from "../../shared/reading/ids.ts";
-import { holdsControl } from "../../shared/reading/message.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
+import { refusalReason } from "../../shared/sentences.ts";
+import { commandLine } from "./control.ts";
 import type { Place } from "./place.ts";
 
 export type RowStatus =
@@ -19,8 +20,8 @@ export type RowStatus =
   | { readonly is: "sent" }
   /** The call did not queue it; the line says why. */
   | { readonly is: "not-sent"; readonly line: string }
-  /** The relay refused it. */
-  | { readonly is: "not-delivered" };
+  /** The relay refused it, and why where it said. A refused setting is one that was not saved. */
+  | { readonly is: "not-delivered" | "not-saved"; readonly reason?: string };
 
 export interface Row {
   readonly id: string;
@@ -59,6 +60,8 @@ export interface RowsWorld {
   readonly dismissed: ReadonlySet<string>;
   /** What the channel's panels queued, for a place that is no panel's. */
   readonly claims?: Claims;
+  /** The device a refusal's reason names; the Mac where none. */
+  readonly device?: Device | undefined;
 }
 
 /** The names of the messages the reading holds in `channel`. */
@@ -84,21 +87,11 @@ export function statusWords(status: RowStatus): string | undefined {
     case "not-sent":
       return "Not sent.";
     case "not-delivered":
-      return "Not delivered.";
+    case "not-saved": {
+      const said = status.is === "not-saved" ? "Not saved." : "Not delivered.";
+      return status.reason === undefined ? said : `${said} ${status.reason}`;
+    }
   }
-}
-
-/**
- * The `channels:acknowledge` that closes a refused row, for a text or a prompt only: a refused kind 10 item is a card's own
- * `Not delivered.` (P6), which the card acknowledges, never this row.
- */
-export function acknowledgement(
-  channel: string,
-  item: { kind: number; name?: string },
-): ArgOf<"channels:acknowledge"> | undefined {
-  return item.name !== undefined && (item.kind === KIND_TEXT || item.kind === KIND_PROMPT)
-    ? acknowledging(channel, item.name)
-    : undefined;
 }
 
 const shownText = (fields: Record<string, unknown> | undefined) =>
@@ -108,14 +101,19 @@ const shownText = (fields: Record<string, unknown> | undefined) =>
       ? fields.markdown
       : "";
 
-/** The kind of the message an entry sent: a prompt to its bot, or a text. */
-const kindOf = (entry: Entry) => (entry.label === undefined ? KIND_TEXT : KIND_PROMPT);
+/** The row of the field table of the message an entry sent: a prompt to its bot, or a text. */
+const rowOfEntry = (entry: Entry) => (entry.label === undefined ? "text" : "prompt");
 
-/** Whether an outbox item is this place's to draw: a text or a prompt with its thread's key, never a reply, a click on a path or another place's. */
-function drawn(place: Place, item: OutboxItem, fields: Record<string, unknown> | undefined) {
+/**
+ * Whether an outbox item is this place's to draw: a text or a prompt with its thread's key, or a `set` or a `stop` of the thread's
+ * the relay refused; never a reply, a panel's request, a click on a path or another place's.
+ */
+function drawn(place: Place, item: OutboxItem, text: string, refused: boolean) {
   if (place.panel) return false; // the panel's composer draws only what its own calls queued
-  if (item.re !== undefined || (item.kind !== KIND_TEXT && item.kind !== KIND_PROMPT)) return false;
-  if (item.kind === KIND_PROMPT && fields?.open === true) return false;
+  const row = rowOf(item);
+  if (row === "control") {
+    if (!refused || text === "") return false;
+  } else if (item.re !== undefined || (row !== "text" && row !== "prompt")) return false;
   return (item.thread && refKey(item.thread)) === place.thread;
 }
 
@@ -143,17 +141,20 @@ export function pendingRows(world: RowsWorld): Row[] {
   const byName = new Map(items.map((item) => [item.name, item]));
   const claimed = new Set(entries.flatMap((entry) => (entry.name ? [entry.name] : [])));
   const calling = entries.filter((entry) => entry.phase === "calling");
-  const dismissFor = (kind: number, name: string | undefined) =>
-    acknowledgement("", { kind, ...(name && { name }) }) && name ? { acknowledge: name } : {};
   const rows: Row[] = [];
+  const notDeliveredAs = (item: OutboxItem | undefined): RowStatus => {
+    const reason = refusalReason(item?.code, world.device);
+    const set = item && rowOf(item) === "control" && parseObject(item.content)?.do === "set";
+    return { is: set ? "not-saved" : "not-delivered", ...(reason !== undefined && { reason }) };
+  };
   for (const item of items) {
+    if (claimed.has(item.name) || world.dismissed.has(item.name)) continue;
     const fields = parseObject(item.content);
-    if (claimed.has(item.name) || world.dismissed.has(item.name) || !drawn(place, item, fields))
-      continue;
-    const text = shownText(fields);
+    const text = rowOf(item) === "control" ? commandLine(fields ?? {}) : shownText(fields);
+    if (!drawn(place, item, text, isRefused(item))) continue;
     // Whether a call still to answer made this item.
     const same = (entry: Entry) =>
-      kindOf(entry) === item.kind && entry.label === item.to && entry.text === text;
+      rowOfEntry(entry) === rowOf(item) && entry.label === item.to && entry.text === text;
     const thread = item.thread && refKey(item.thread);
     if (
       world.claims?.names.has(item.name) ||
@@ -169,14 +170,10 @@ export function pendingRows(world: RowsWorld): Row[] {
     if (isRefused(item)) {
       // A refusal told inside the call that queues it comes before the answer names it: it waits for the answer.
       if (calling.length === 0)
-        rows.push({
-          ...row,
-          status: { is: "not-delivered" },
-          dismiss: dismissFor(item.kind, item.name),
-        });
+        rows.push({ ...row, status: notDeliveredAs(item), dismiss: { acknowledge: item.name } });
       continue;
     }
-    if (holdsControl(fields) || held.has(item.name)) continue;
+    if (held.has(item.name)) continue;
     // The call that queued it is still to answer: its row stands for it.
     if (calling.some(same)) continue;
     rows.push({ ...row, status: waiting(item) });
@@ -193,8 +190,8 @@ export function pendingRows(world: RowsWorld): Row[] {
     };
     const notDelivered = (): Row => ({
       ...base,
-      status: { is: "not-delivered" },
-      dismiss: { entry: entry.id, ...dismissFor(kindOf(entry), entry.name) },
+      status: notDeliveredAs(item),
+      dismiss: { entry: entry.id, ...(entry.name && { acknowledge: entry.name }) },
     });
     if (entry.phase === "failed") {
       rows.push({

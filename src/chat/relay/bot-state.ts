@@ -1,7 +1,7 @@
 /**
- * The bot's usage and each channel's state (paged-history design 4.8): the usage, kind 18,
+ * The bot's usage and each channel's state (paged-history design 4.8): the `usage` item,
  * written into its person's space, and for each channel it is bound in (or whose folder it removed)
- * a kind 8, written into the channel. Both are written only when what they would say differs from
+ * a `channel` item, written into the channel. Both are written only when what they would say differs from
  * the newest item of the kind there and from the newest of its own run, one at a time per channel.
  * The usage also keeps the profile's minute (`profile.ts`): none while the run wrote one there in
  * the last minute, and a write the minute holds back is made when it ends, with the state of that
@@ -14,17 +14,13 @@
 import {
   type ChannelState,
   defaultsOf,
-  encodeState,
-  encodeUsage,
-  readState,
-  readUsage,
   type StateDefaults,
   type Usage,
   wireDefaults,
 } from "../../protocol/bot-state.ts";
 import { bytesEqual } from "../../protocol/bytes.ts";
 import { idKey } from "../../protocol/device-log.ts";
-import { KIND_STATE, KIND_USAGE } from "../../protocol/kinds.ts";
+import { head, readItem, rowOf, writeItem } from "../../protocol/items.ts";
 import { openMessage } from "../../protocol/messages.ts";
 import type { Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
@@ -54,7 +50,7 @@ export interface BotStateOptions {
 
 /** What one kind needs of the rule: which messages are its own, what makes two of them the same, and where a writer's refusals are kept. */
 interface Rule {
-  kind: number;
+  row: "usage" | "channel";
   /** Whether a run writes at most one of the kind a minute into one epoch. */
   interval: boolean;
   /** The item's content as it is compared, `undefined` when it does not read. */
@@ -104,7 +100,7 @@ class KindWriter {
       this.#own.clear();
       return;
     }
-    if (out.do !== "message" || out.message.header.kind !== this.#rule.kind) return;
+    if (out.do !== "message" || rowOf(out.message.header) !== this.#rule.row) return;
     const { message, place, position } = out;
     const h = message.header;
     if (!bytesEqual(h.sender, this.#o.self) || h.blobs.length > 0 || !this.#rule.here(h.channel))
@@ -134,7 +130,7 @@ class KindWriter {
     const epoch = reading.channel(channel)?.epochs.at(-1);
     if (this.#stopped || !reading.channel(channel)?.key || !epoch || this.#queuing.has(key)) return;
     if (this.#rule.dropped(outbox, key) || this.#unqueued.has(key)) return;
-    if ((store.saved.outboxes.get(key) ?? []).some((i) => i.kind === this.#rule.kind)) return;
+    if ((store.saved.outboxes.get(key) ?? []).some((i) => rowOf(i) === this.#rule.row)) return;
     const want = this.#rule.said(content);
     if (want === undefined) return;
     const mine = this.#own.of(channel, epoch.id);
@@ -155,7 +151,7 @@ class KindWriter {
     }
     this.#queuing.add(key);
     try {
-      const draft = { kind: this.#rule.kind, name: platform.random(16), content };
+      const draft = { ...head(this.#rule.row), name: platform.random(16), content };
       if (await outbox.queue(channel, draft)) this.#wrote.set(slot, clock.now());
       else this.#unqueued.add(key);
       this.#rejected.delete(key);
@@ -200,7 +196,7 @@ export class BotStateWriters implements BotStateSink {
     this.#o = options;
     const space = () => options.reading.space();
     this.#usage = new KindWriter(options, {
-      kind: KIND_USAGE,
+      row: "usage",
       interval: true,
       // Only the space's own: a spare is of the same class and is accepted as a message.
       here: (channel) => {
@@ -209,8 +205,8 @@ export class BotStateWriters implements BotStateSink {
       },
       // The date alone is no difference: what is compared is what the limits say.
       said: (content) => {
-        const read = readUsage(content);
-        return read.ok
+        const read = readItem("usage", content, "bot");
+        return read.is === "read"
           ? JSON.stringify([read.value.session, read.value.week, read.value.cost])
           : undefined;
       },
@@ -218,12 +214,13 @@ export class BotStateWriters implements BotStateSink {
       words: "the bot's usage",
     });
     this.#state = new KindWriter(options, {
-      kind: KIND_STATE,
+      row: "channel",
       interval: false,
-      here: () => true, // a class check keeps a kind 8 out of the space and the spares
+      here: () => true, // a class check keeps a channel's state out of the space and the spares
       said: (content) => {
-        const read = readState(content);
-        return read.ok ? encodeState(read.value) : undefined;
+        const read = readItem("channel", content, "bot");
+        // A state that does not read, a word of a later version included, compares with nothing this run would write.
+        return read.is === "read" ? writeItem("channel", read.value) : undefined;
       },
       dropped: (outbox, channel) => outbox.stateDropped.has(channel),
       words: "a channel's state",
@@ -339,15 +336,18 @@ function fits<T>(encode: (value: T) => string, base: T, part: Partial<T>): boole
   }
 }
 
+const writeUsage = (usage: Usage): string => writeItem("usage", usage);
+const writeState = (state: ChannelState): string => writeItem("channel", state);
+
 /** The usage's content with each field cut to what the codec reads: a limit or a cost that does not read is left out; `undefined` when the date does not. */
 export function usageContent(usage: BotUsage): string | undefined {
   const base: Usage = { at: usage.at, session: null, week: null };
-  if (!fits(encodeUsage, base, {})) return undefined;
-  return encodeUsage({
+  if (!fits(writeUsage, base, {})) return undefined;
+  return writeUsage({
     ...base,
-    session: fits(encodeUsage, base, { session: usage.session }) ? usage.session : null,
-    week: fits(encodeUsage, base, { week: usage.week }) ? usage.week : null,
-    ...(usage.cost !== undefined && fits(encodeUsage, base, { cost: usage.cost })
+    session: fits(writeUsage, base, { session: usage.session }) ? usage.session : null,
+    week: fits(writeUsage, base, { week: usage.week }) ? usage.week : null,
+    ...(usage.cost !== undefined && fits(writeUsage, base, { cost: usage.cost })
       ? { cost: usage.cost }
       : {}),
   });
@@ -374,8 +374,8 @@ export function readableDefaults(defaults: StateDefaults): StateDefaults {
 function stateContent(state: BotChannelState): string | undefined {
   const defaults = readableDefaults(wireDefaults(state.defaults));
   const base: ChannelState = { folder: "/", state: state.state, defaults, working: [] };
-  if (!fits(encodeState, base, { folder: state.folder })) return undefined;
-  return encodeState({
+  if (!fits(writeState, base, { folder: state.folder })) return undefined;
+  return writeState({
     folder: state.folder,
     state: state.state,
     defaults,

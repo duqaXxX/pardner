@@ -162,6 +162,27 @@ no check covers them here.
   (`code.claude.com/docs/en/agent-sdk/troubleshooting`, read 2026-10-11), which says to match on
   the message. A release that words one differently gives the name `Error` again, and no check
   here says so.
+- The copy of a thread's session that `/context` reads (`ClaudeSession.#options` with `fork`) must
+  run nothing of that session. It is given, in `Options.env` over the owner's variables,
+  `CLAUDE_CODE_DISABLE_CRON=1`, `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=0` and
+  `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME=1`, and the same in `Options.settings.env`, which wins
+  over the `env` of a settings file. The environment variables page names the three (read
+  2027-01-01); the last needs Claude Code 2.1.328 and is ignored in a settings `env` block. On the
+  real CLI 2.1.356 against a local stand-in for the API (2027-01-01), a copy without them ran a
+  session's scheduled job, continued a cut turn (with the owner's
+  `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1`) and ran a deferred `Bash` call; with
+  `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1` in the user's `settings.json`, the process's own `0` did
+  not stop the cut turn, and the one in `Options.settings.env` did. No check here sees a release
+  that stops reading one.
+- The copy also passes `enableFileCheckpointing: false`, and sets
+  `CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING=1` beside the three variables above (environment variables
+  page, read 2027-01-01), so that an owner's variable cannot turn checkpoints on again: with them on, each read left under
+  `file-history/<new session id>/` a copy of the files the session had edited (`sdk.d.ts` 0.3.356,
+  measured 2027-01-01 on CLI 2.1.356).
+- `usage-probe.ts: commandResult` takes the turn whose result names the uuid its command was sent
+  under (`user_message_uuids`, read into `turn_ended.answers`). The result of `/context` and of
+  `/usage` names it (measured 2027-01-01, CLI 2.1.356). A release that drops it leaves both reports
+  and the text of `/usage` with no answer.
 - The rows under `SDKPartialAssistantMessage.event` are events of the Claude API, typed by
   `BetaRawMessageStreamEvent` of `@anthropic-ai/sdk` 0.133.0, which `sdk.d.ts` imports and does not
   declare. The same holds for the rows under `SDKAssistantMessage.message` and

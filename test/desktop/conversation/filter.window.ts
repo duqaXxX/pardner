@@ -2,10 +2,12 @@
  * The channel's filter on its threads' states in the app's own window (thread state design 7): the filter button of the header, the threads it
  * hides and dims, its dot, and a thread opened from the board or by `#channel` that ticks its state. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Reading } from "../../../app/host-interface.ts";
 import { fromHex } from "../../../app/pages/shared/reading/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { Deck, keyOf, ONE, ONE_ID, type Ref, TWO, TWO_ID } from "../requests/deck.ts";
 import { bash, has, QUEUED, READ } from "../requests/page.ts";
@@ -63,7 +65,7 @@ function world() {
   const open = deck.ended("still open", ONE, 10, 20);
   const closed = deck.ended("closed", ONE, 30, 40);
   deck.state(closed, ONE, "done", 41);
-  const text = deck.send(1, ONE, 2, { text: "lunch?" }, 50);
+  const text = deck.send("text", ONE, 2, { markdown: "lunch?" }, 50);
   const ready = deck.ended("ready to publish", ONE, 60, 70);
   deck.state(ready, ONE, "publish", 71);
   return { deck, open, closed, text, ready };
@@ -144,7 +146,7 @@ test("a thread marked Done from its summary leaves the channel", async () => {
       [ONE_ID]: [
         {
           name: QUEUED,
-          kind: 11,
+          ...head("state"),
           thread: { device: keyOf(open).slice(0, 64), name: keyOf(open).slice(64) },
           content: JSON.stringify({ state: "done" }).padEnd(32),
           state: "waiting",
@@ -152,7 +154,6 @@ test("a thread marked Done from its summary leaves the channel", async () => {
         },
       ],
     },
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
@@ -166,7 +167,7 @@ test("a Done pick the relay refuses brings the thread back, which says Not saved
   await waitFor("the state is sent", async () => (await calls(page, "send")).length === 1);
   const item = (state: "waiting" | "refused") => ({
     name: QUEUED,
-    kind: 11,
+    ...head("state"),
     thread: { device: keyOf(open).slice(0, 64), name: keyOf(open).slice(64) },
     content: JSON.stringify({ state: "done" }).padEnd(32),
     state,
@@ -174,7 +175,6 @@ test("a Done pick the relay refuses brings the thread back, which says Not saved
   });
   const channels = (state: "waiting" | "refused") => ({
     outboxes: { [ONE_ID]: [item(state)] },
-    faulted: [],
     unreadable: [],
     undelivered: state === "refused" ? { [ONE_ID]: [item(state)] } : {},
   });
@@ -311,7 +311,7 @@ test("a channel come back to draws its rows in the first frame, with no spinner 
     const root = deck.ended(`task ${n}`, ONE, n * 10, n * 10 + 5);
     if (n % 2 !== 0) deck.state(root, ONE, "done", n * 10 + 6);
   }
-  deck.send(1, TWO, 2, { text: "elsewhere" }, 800);
+  deck.send("text", TWO, 2, { markdown: "elsewhere" }, 800);
   await open(page, { ...openedOn(ONE_ID), prefs: READ });
   await paired(page);
   await page.emit("link:light", "connected"); // on line: a first go that waits shows its spinner

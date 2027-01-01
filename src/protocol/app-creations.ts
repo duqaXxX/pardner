@@ -10,7 +10,7 @@ import type { Outbox } from "./app-outbox.ts";
 import { bytesEqual } from "./bytes.ts";
 import { foldLog, idKey } from "./device-log.ts";
 import { signedId } from "./ids.ts";
-import { ITEM, KIND_CHANNEL_NAME } from "./kinds.ts";
+import { ITEM } from "./kinds.ts";
 import type { Effect } from "./link.ts";
 import { buildEntryZero, spaceNonce } from "./member-log.ts";
 import type { Bytes, Platform } from "./platform.ts";
@@ -23,10 +23,7 @@ interface CreationsLink extends Pick<PartHost, "note" | "onAnswer" | "submit"> {
   person: Bytes;
   self: Bytes;
   reading: Pick<Reading, "channel" | "devices" | "isSpare" | "space">;
-  outbox: Pick<
-    Outbox,
-    "boxes" | "discard" | "drop" | "dropNames" | "failed" | "setEntry" | "unfault"
-  >;
+  outbox: Pick<Outbox, "boxes" | "discard" | "drop" | "dropNames" | "failed" | "setEntry">;
   names: Pick<AppNames, "hold">;
   keeper: Pick<Keeper, "owe">;
 }
@@ -77,9 +74,9 @@ export class Creations {
   /** The name stored with the entry 0 of `channel`, the one being created, or `undefined`. */
   pendingName(channel: Bytes): string | undefined {
     const stored = this.#outbox.boxes.names.find(
-      (n) => n.kind === KIND_CHANNEL_NAME && n.channel && bytesEqual(n.channel, channel),
+      (n) => n.row === "channel-name" && n.channel && bytesEqual(n.channel, channel),
     );
-    const read = stored && readName(KIND_CHANNEL_NAME, stored.content);
+    const read = stored && readName("channel-name", stored.content);
     return read?.ok ? read.value : undefined;
   }
 
@@ -97,7 +94,7 @@ export class Creations {
     if (this.#outbox.boxes.pending) return "busy";
     let content: string;
     try {
-      content = encodeName(KIND_CHANNEL_NAME, name);
+      content = encodeName("channel-name", name);
     } catch {
       return "bad-input";
     }
@@ -105,7 +102,7 @@ export class Creations {
     if (!built.ok) return built.error;
     const channel = signedId(this.#platform, built.value.signed);
     // The name goes in the one write that keeps entry 0, so a stop leaves the same channel and its name to send (names design 4.1).
-    this.#names.hold({ kind: KIND_CHANNEL_NAME, channel, content });
+    this.#names.hold({ row: "channel-name", channel, content });
     this.#outbox.setEntry("pending", built.value);
     this.#note({ do: "creating", channel });
     return channel;
@@ -144,8 +141,7 @@ export class Creations {
   }
 
   /**
-   * What the space needs at a rest (personal space design 2.3, 2.6): a stored fault on it or on a spare is dropped
-   * (it could not be before the reading named the space) and told once; the items of a spare are dropped as
+   * What the space needs at a rest (personal space design 2.3): the items of a spare are dropped as
    * not delivered; with no space read, this device makes it as a channel is made, with the space's own nonce and no prompt.
    */
   #spaceAtRest(): void {
@@ -160,11 +156,8 @@ export class Creations {
       this.#outbox.setEntry("space", null);
       this.#entries.space.state = undefined;
     }
-    // Nothing is dropped or told once a write failed: the store still holds it, and the next start tells it again.
+    // Nothing is dropped once a write failed: the store still holds it.
     if (this.#outbox.failed) return;
-    for (const channel of this.#outbox.boxes.snapshot().faults)
-      if (r.channel(channel)?.space && this.#outbox.unfault(channel))
-        this.#note({ do: "channel-fault-dropped", channel });
     // A spare's items go without a word: no screen shows a spare, so none would clear a refused row.
     for (const channel of this.#outbox.boxes.channels())
       if (r.isSpare(channel)) this.#outbox.discard(channel);

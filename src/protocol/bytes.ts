@@ -316,6 +316,10 @@ export const toHex = (bytes: Uint8Array): string => bytes.toHex();
 export const isCount = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 0;
 
+/** A JSON number: finite, and no boolean. */
+export const jsonNumber = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
 /** Whether `value` is a JSON object: not null, not a list. The package imports its own files alone, so `src/values.ts` holds the same for the rest. */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

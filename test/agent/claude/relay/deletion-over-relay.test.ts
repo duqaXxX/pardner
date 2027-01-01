@@ -104,9 +104,9 @@ test(
     assert.ok(!all.includes("second"), "no part, answer or text holds the deleted prompt");
     assert.ok(!all.includes("deleted"), "and none says why the reply ended");
     assert.deepEqual(
-      read.answers.filter((a) => a.re === FIRST),
-      [],
-      "the earlier prompt is cut, not answered",
+      read.answers.filter((a) => a.re === FIRST).map((a) => [a.body.ended, a.body.markdown]),
+      [["stopped", "first reply"]],
+      "the earlier prompt is cut, with the text its turn had written (messages design 5)",
     );
   },
 );

@@ -32,7 +32,7 @@ import type { RestartNotice } from "../state.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
 import { npmReason, type Outside, repairOf, type Updates, updateNeeded } from "../updates.ts";
-import type { PardnerFlow, UpdateDecision, UpdateRefusal } from "./contract.ts";
+import type { PardnerFlow, UpdateDecision } from "./contract.ts";
 import type { RestartQuestion } from "./restart-question.ts";
 import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
 
@@ -66,11 +66,10 @@ type Decided =
     };
 
 const refused = (
-  why: UpdateRefusal,
   text: string,
   on: "offer" | "aside",
 ): Extract<Decided, { outcome: { kind: "refused" } }> => ({
-  outcome: { kind: "refused", why, text },
+  outcome: { kind: "refused", text },
   on,
 });
 
@@ -216,15 +215,19 @@ export function updating(
    * sentence of a failure); the lock and the block on starts are taken here and let go by the
    * install, or here when the decision is a refusal or throws.
    */
-  async function decide(version: string, restart: RestartChoice = "wait"): Promise<Decided> {
+  async function decide(
+    version: string,
+    restart: RestartChoice = "wait",
+    signal?: AbortSignal,
+  ): Promise<Decided> {
     const underWay = updates.underWay;
     if (underWay !== null) {
-      return refused("under-way", fill(texts.UPDATE_UNDER_WAY, { version: underWay }), "aside");
+      return refused(fill(texts.UPDATE_UNDER_WAY, { version: underWay }), "aside");
     }
-    if (sessions.draining) return refused("draining", texts.UPDATE_DRAINING, "aside");
+    if (sessions.draining) return refused(texts.UPDATE_DRAINING, "aside");
     // (sync) Claimed with the checks above, before the first await: a second call finds it. A
     // stop that already cancelled the install refuses the claim.
-    if (!updates.begin(version)) return refused("draining", texts.UPDATE_DRAINING, "aside");
+    if (!updates.begin(version)) return refused(texts.UPDATE_DRAINING, "aside");
     let settled = false;
     let lock: UpdateLockHeld | null = null;
     let unblock: (() => void) | null = null;
@@ -236,53 +239,50 @@ export function updating(
       await lock?.release();
     };
     /** Ends the update with nothing installed: the claim goes, the phase keeps `text` if `failed`. */
-    const stopped = (
-      why: UpdateRefusal,
-      text: string,
-      on: "offer" | "aside",
-      failed: boolean,
-    ): Decided => {
+    const stopped = (text: string, on: "offer" | "aside", failed: boolean): Decided => {
       settled = true;
       if (failed) updates.fail(version, text);
       else updates.abandon();
-      return refused(why, text, on);
+      return refused(text, on);
     };
     let handedOn = false;
     try {
       lock = await host.lock();
-      if (lock === null) return stopped("elsewhere", texts.UPDATE_ELSEWHERE, "aside", false);
-      if (sessions.draining) return stopped("draining", texts.UPDATE_DRAINING, "aside", false);
+      if (lock === null) return stopped(texts.UPDATE_ELSEWHERE, "aside", false);
+      if (sessions.draining) return stopped(texts.UPDATE_DRAINING, "aside", false);
       const installed = updates.installed;
       if (!updateNeeded(version, installed)) {
         const text = fill(texts.UPDATE_ALREADY_RUNS, { latest: installed });
-        return stopped("already-runs", text, "offer", false);
+        return stopped(text, "offer", false);
       }
       const found = await updates.validate();
       // A stop came while npm was asked (a drain, or one with none that cancelled the install):
       // nothing is installed, and no sentence about npm is made of its answer to the stop.
       if (found === null || updates.installing.aborted) {
-        return stopped("draining", texts.UPDATE_DRAINING, "aside", false);
+        return stopped(texts.UPDATE_DRAINING, "aside", false);
       }
       if ("swapping" in found) {
         // Another process (a terminal's `npm install -g`) is replacing the copy this very moment.
-        return stopped("elsewhere", texts.UPDATE_ELSEWHERE, "aside", false);
+        return stopped(texts.UPDATE_ELSEWHERE, "aside", false);
       }
       if ("refusal" in found) {
         const { text, failed } = unproven(found.refusal);
-        return stopped(failed ? "unknown" : "outside", text, "offer", failed);
+        return stopped(text, "offer", failed);
       }
-      if (!host.supervised()) return stopped("not-a-service", notAService(), "offer", true);
+      if (!host.supervised()) return stopped(notAService(), "offer", true);
       // Read from the machine, never from the listing the pages keep: a service loaded since
       // their last read would be installed over.
       const hand = byHand(host.jobs(true));
-      if (hand !== null) return stopped(hand.kind, hand.text, "offer", false);
+      if (hand !== null) return stopped(hand.text, "offer", false);
       // The copy may hold this version or a newer one, installed since the offer: the sentence
       // names what a restart starts. A version that cannot be read is needed (`updateNeeded`).
       const held = host.copyVersion(found.copy);
       if (!updateNeeded(version, held)) {
         const text = fill(texts.UPDATE_COPY_HOLDS, { latest: held as string, installed });
-        return stopped("copy-holds", text, "offer", true);
+        return stopped(text, "offer", true);
       }
+      // The request's device was removed, or it was deleted, while this was decided: nothing is installed.
+      if (signal?.aborted) return stopped(texts.UPDATE_DRAINING, "aside", false);
       unblock = sessions.blockStarts();
       const newer = updates.newer;
       const text =
@@ -391,11 +391,15 @@ export function updating(
   };
 
   /** The update to `version` with no offer to write on: the decision as soon as it is made, the install after it, tracked as a click is. */
-  const start = (version: string, restart?: RestartChoice): Promise<UpdateDecision> =>
+  const start = (
+    version: string,
+    restart?: RestartChoice,
+    signal?: AbortSignal,
+  ): Promise<UpdateDecision> =>
     new Promise((resolve, reject) => {
       void updates
         .track(async () => {
-          const decided = await decide(version, restart);
+          const decided = await decide(version, restart, signal);
           resolve(decided.outcome);
           if ("install" in decided) await decided.install(null);
         })
@@ -600,7 +604,7 @@ export function updating(
       return { ...panelState(), ...(work !== undefined && { work }) };
     },
 
-    async panelUpdate(expect, restart) {
+    async panelUpdate(expect, restart, signal) {
       // As the read: a press that waited while the bot was down is judged by what the first check finds.
       await updates.firstCheck();
       // Only the newer version this bot knows, and only the one the owner was shown: a prompt that
@@ -610,11 +614,11 @@ export function updating(
       if (expect === null || newer === null || expect !== newer) {
         return { ...panelState(), outcome: { kind: "stale" } };
       }
-      const decision = await start(newer, restart);
+      const decision = await start(newer, restart, signal);
       const outcome =
         decision.kind === "started"
           ? ({ kind: "started" } as const)
-          : ({ kind: "refused", why: decision.why, text: decision.text } as const);
+          : ({ kind: "refused", text: decision.text } as const);
       return { ...panelState(), outcome };
     },
 

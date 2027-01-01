@@ -6,8 +6,7 @@
  * connection takes the calls in the order they were asked.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
-import { KIND_CHANNEL_NAME, KIND_DEVICE_NAME } from "../../src/protocol/kinds.ts";
-import { checkPersonName } from "../../src/protocol/profile.ts";
+import { checkPersonName } from "../../src/protocol/profile-rules.ts";
 import type { Results, Sent } from "../host-interface.ts";
 import { ChannelsBoard, type ChannelsEffect } from "./channels-state.ts";
 import type { Queued, RelayConnection } from "./connection.ts";
@@ -71,9 +70,10 @@ export function createChannels(core: PairingCore): Channels {
           else take(event);
           break;
         case "outbox":
-        case "channel-fault":
-        case "channel-fault-dropped":
           take(event);
+          break;
+        case "delivered":
+          if (board.delivered(event.views)) publish();
           break;
         case "channels-unreadable": {
           const before = board.state.unreadable;
@@ -125,7 +125,7 @@ export function createChannels(core: PairingCore): Channels {
       "channels:set-name": ({ what, target, text }) =>
         post((c) =>
           c.setName(
-            what === "channel" ? KIND_CHANNEL_NAME : KIND_DEVICE_NAME,
+            what === "channel" ? "channel-name" : "device",
             target ? bytesOf(target) : undefined,
             text,
           ),
@@ -136,9 +136,9 @@ export function createChannels(core: PairingCore): Channels {
           // The bot asks before a prompt is written beside a thread at work, unless the person's arrangement says not to (#682).
           const written =
             message.is === "note"
-              ? writeNote(core.platform(), c.self, message)
+              ? writeNote(message)
               : message.is === "state"
-                ? writeState(core.platform(), c.self, message)
+                ? writeState(message)
                 : writeDraft(core.platform(), message, !c.askBeside);
           return written.is === "draft" ? c.send(written.channel, written.draft) : written;
         }),

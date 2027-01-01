@@ -23,6 +23,8 @@ import {
 import type { Message } from "../../../app/pages/shared/reading/message.ts";
 import { emptyReading, setOwn, takeViews } from "../../../app/pages/shared/reading/reading.ts";
 import type { ToolSubject } from "../../../src/notification/subject.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { CHANNEL, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 1;
@@ -83,7 +85,7 @@ export const devices = (botActive = true): DevicesState => ({
 
 export const item = (name: number, state: OutboxItem["state"] = "waiting"): OutboxItem => ({
   name: hexOf(name, 16),
-  kind: 10,
+  ...head("decision"),
   to: BOT_ID,
   re: REQUEST,
   thread: ROOT,
@@ -96,14 +98,14 @@ export function session(request: unknown, title = "Allow Edit?") {
   let reading = setOwn(emptyReading(), new Set([ALICE_ID]), new Set([BOT_ID]));
   /** Delivers one message at position `at`, named by it, in the root's thread; answers `[sender, name]`. */
   const deliver = (
-    kind: number,
+    row: RowName,
     sender: number,
     text: unknown,
     at: number,
     more: { re?: [number, number]; to?: number } = {},
   ): [number, number] => {
     const view = messageView({
-      kind,
+      row,
       sender,
       name: at,
       position: at,
@@ -114,9 +116,9 @@ export function session(request: unknown, title = "Allow Edit?") {
     reading = takeViews(reading, [view]);
     return [sender, at];
   };
-  deliver(2, ALICE, { text: "go" }, 1, { to: BOT });
-  deliver(3, BOT, {}, 2, { re: [ALICE, 1] });
-  deliver(9, BOT, { thread: ALICE_ID + ROOT.name, request, title }, 3, { re: [ALICE, 1] });
+  deliver("prompt", ALICE, { text: "go" }, 1, { to: BOT });
+  deliver("started", BOT, {}, 2, { re: [ALICE, 1] });
+  deliver("request", BOT, { at: 0, request, title }, 3, { re: [BOT, 2] });
 
   const card = {
     entry: NEW_ENTRY as AnswerEntry,
@@ -155,7 +157,6 @@ export function session(request: unknown, title = "Allow Edit?") {
       card.channels = {
         outboxes: { [CHANNEL_ID]: items },
         undelivered: { [CHANNEL_ID]: undelivered },
-        faulted: [],
         unreadable: [],
       };
     },
@@ -172,11 +173,11 @@ export function session(request: unknown, title = "Allow Edit?") {
     },
     /** alice's reply read back at position 4, named 4. */
     reply(answer: unknown = { type: "permission", allow: true }, at = 4) {
-      return deliver(10, ALICE, { answer }, at, { re: [BOT, 3], to: BOT });
+      return deliver("decision", ALICE, { answer }, at, { re: [BOT, 3], to: BOT });
     },
-    /** The bot's verdict on a reply: its words, or none for a reply it took. */
-    verdict(reply: [number, number], markdown: string, at = 5) {
-      deliver(5, BOT, { thread: "", markdown }, at, { re: reply });
+    /** What became of the request, as its bot writes it at position `at`; an answer it took unless told otherwise. */
+    outcome(body: object = { answered: true }, at = 5) {
+      deliver("outcome", BOT, body, at, { re: [BOT, 3] });
     },
   };
   return card;

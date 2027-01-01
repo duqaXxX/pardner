@@ -5,18 +5,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idKey } from "../../src/protocol/device-log.ts";
-import type { LoggedEpoch } from "../../src/protocol/epochs.ts";
 import { signedId } from "../../src/protocol/ids.ts";
-import {
-  checkMemberEntry,
-  encodeMemberEntry,
-  type LoggedMember,
-  spaceNonce,
-} from "../../src/protocol/member-log.ts";
+import { head, rowOf } from "../../src/protocol/items.ts";
+import { spaceNonce } from "../../src/protocol/member-log.ts";
 import { Reading } from "../../src/protocol/reading.ts";
-import type { Sequence } from "../../src/relay/sequence.ts";
 import { platform } from "../relay/support.ts";
-import { epochEntry, fill, memberEntry, message, signedBy } from "../relay/world.ts";
+import { fill, message } from "../relay/world.ts";
 import { addChannel, kinds, play, type Scene, scene } from "./reading-world.ts";
 
 const read = (s: Scene) => {
@@ -73,14 +67,20 @@ test("S5: the reading accepts a profile in the space and not in a conversation c
   const home = space.epoch();
   const put = (channel: Uint8Array, epoch: { id: Uint8Array; key: Uint8Array }, over = {}) =>
     s.wire.put(4, message(s.bot, channel, epoch, { ...over }));
-  put(s.channel, talk, { kind: 13, counter: 1 });
-  put(space.id, home, { kind: 13, counter: 1 });
-  s.wire.put(4, message(s.alice.first, s.channel, talk, { kind: 2, to: s.bot.id, counter: 1 }));
-  s.wire.put(4, message(s.alice.first, space.id, home, { kind: 2, to: s.bot.id, counter: 2 }));
+  put(s.channel, talk, { ...head("profile"), counter: 1 });
+  put(space.id, home, { ...head("profile"), counter: 1 });
+  s.wire.put(
+    4,
+    message(s.alice.first, s.channel, talk, { ...head("prompt"), to: s.bot.id, counter: 1 }),
+  );
+  s.wire.put(
+    4,
+    message(s.alice.first, space.id, home, { ...head("prompt"), to: s.bot.id, counter: 2 }),
+  );
   const given = read(s).outs.filter((o) => o.do === "message");
   assert.deepEqual(
-    given.map((o) => [o.do === "message" ? o.message.header.kind : 0]),
-    [[13], [2]],
+    given.map((o) => (o.do === "message" ? rowOf(o.message.header) : undefined)),
+    ["profile", "prompt"],
   );
   assert.deepEqual(
     given.map((o) => (o.do === "message" ? idKey(o.message.header.channel) : "")),

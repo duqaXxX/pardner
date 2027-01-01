@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { readJoinValues, readRelay } from "../../../app/link/relay-address.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { relayAddress } from "../../../src/relay-address.ts";
 import { fill } from "./driver-rig.ts";
 import { launched, RELAY_KEY, type Rig, refused, rig, stored } from "./pairing-rig.ts";
@@ -202,9 +203,11 @@ test("what waits to be sent is the new connection's: the link store is the keys'
   const outbox = {
     pending: null,
     channels: [
-      { channel: fill(5), items: [{ name: fill(2, 16), kind: 1, content: "hello", files: [] }] },
+      {
+        channel: fill(5),
+        items: [{ name: fill(2, 16), ...head("text"), content: "hello", files: [] }],
+      },
     ],
-    faults: [],
   };
   r.link().options.store.writeOutbox(outbox);
   await change(r, "relay2.example:9443");

@@ -14,7 +14,7 @@ import type { Bytes } from "../../src/protocol/platform.ts";
 import { checkProof } from "../../src/protocol/proofs.ts";
 import { newKept } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
-import { fill } from "../relay/world.ts";
+import { fill, signedBy } from "../relay/world.ts";
 import { copyKept, idList, idRecords, itemList } from "../support/records.ts";
 import { prompt, receivingOf, type Scene, scene, Wire } from "./reading-world.ts";
 
@@ -2610,4 +2610,76 @@ test("entry 4: an app's link sends invite at once at rest or with its first watc
   a.link.invite(undefined);
   a.link.closed(2, 3000);
   assert.deepEqual(invites(restAgain(a, 3, 6000)), []);
+});
+
+test("messages rule 7: at an entry of a newer form the link says so once, stores no fault, and dials again only after ASK", () => {
+  const a = rig();
+  a.toRest(0);
+  const from = a.s.wire.items.length;
+  const removal = a.s.alice.remove(a.s.log, a.s.bot);
+  a.s.wire.put(1, signedBy(a.s.alice.first, new Uint8Array([...removal.signed, 0])));
+  const fx = a.give(1, a.s.wire.push(from), 100);
+  assert.deepEqual(
+    fx.flatMap((e) => (e.do === "deliver" ? [e.out.do] : [])),
+    ["update-needed"],
+  );
+  assert.deepEqual(
+    fx.filter((e) => e.do === "persist"),
+    [],
+  );
+  assert.ok(dos(fx).includes("close"));
+  assert.equal(a.link.state, "waiting");
+  assert.deepEqual(dials(a.link.networkUp(200)), [], "a network change cuts no such wait");
+  assert.deepEqual(dials(a.link.tick(600_099)), []);
+  assert.equal(dials(a.link.tick(600_100)).length, 1);
+});
+
+test("messages rule 6: a link given its version says it just before its proof, after an enrolment, on every connection", () => {
+  const item = scene().alice.genesis;
+  const enrol = { secret: fill(5), signed: item.signed, sig: item.sig };
+  const a = rig({ version: "0.23.0", enrol });
+  a.link.start(0);
+  const first = sends(a.hello(0));
+  assert.deepEqual(
+    first.map((f) => f.type),
+    ["enrol", "my-version", "prove-active"],
+  );
+  assert.deepEqual(first[1], { type: "my-version", version: "0.23.0" });
+  a.link.closed(1, 1);
+  a.link.tick(1001);
+  assert.deepEqual(
+    sends(a.hello(1001, 2)).map((f) => f.type),
+    ["enrol", "my-version", "prove-active"],
+  );
+});
+
+test("messages rule 6: a link given no version, or one no frame can carry, says none", () => {
+  for (const version of [undefined, "1.2.3+build", ""]) {
+    const a = rig(version === undefined ? {} : { version });
+    a.link.start(0);
+    assert.deepEqual(
+      sends(a.hello(0)).map((f) => f.type),
+      ["prove-active"],
+      String(version),
+    );
+  }
+});
+
+test("messages rule 6: refused for its version, the link says so, stores nothing, and asks again after ASK", () => {
+  const a = rig({ version: "0.22.0" });
+  a.link.start(0);
+  a.hello(0);
+  const fx = a.give(1, [{ type: "refused", reason: 7 }], 10);
+  assert.deepEqual(
+    fx.flatMap((e) => (e.do === "deliver" ? [e.out] : [])),
+    [{ do: "refused", reason: 7 }],
+  );
+  assert.deepEqual(
+    fx.filter((e) => e.do === "persist"),
+    [],
+  );
+  assert.equal(a.link.state, "waiting");
+  assert.deepEqual(dials(a.link.networkUp(20)), []);
+  assert.deepEqual(dials(a.link.tick(600_009)), []);
+  assert.equal(dials(a.link.tick(600_010)).length, 1);
 });

@@ -1,32 +1,35 @@
 /**
- * Where a card stands, in the order of the plan: ended, sending, not sent, not delivered, refused by the bot, asking, or waiting with no
+ * Where a card stands, in the order of the plan: ended, sending, not sent, not delivered, asking, or waiting with no
  * button. And what a press and the call's end do to its entry. All pure: the answer store holds the entries and calls `host.send`.
  */
 
 import { commandLine, shown, shownInProse } from "../../../../src/notification/marks.ts";
 import type { OwnerRequest } from "../../../../src/notification/owner-request.ts";
 import { oneLine, toolSubject } from "../../../../src/notification/request-detail.ts";
-import { KIND_REPLY, threadBot } from "../../../../src/protocol/kinds.ts";
+import { rowOf, threadBot } from "../../../../src/protocol/items.ts";
 import type { ArgOf, ChannelsState, Device, DevicesState, Sent } from "../../../host-interface.ts";
 import { isActiveBot, thisDevice } from "../../shared/presence.ts";
 import { boundFolder } from "../../shared/reading/channel.ts";
 import { answersOf, ownerRequest } from "../../shared/reading/derived.ts";
 import { parseObject, refOfKey } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
-import { requestWords } from "../../shared/reading/naming.ts";
+import { requestWords, unreadableWords } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
-import { reasonOf, type Thread } from "../../shared/reading/thread.ts";
+import type { Thread } from "../../shared/reading/thread.ts";
+import { refusalReason } from "../../shared/sentences.ts";
 import { type Answer, type Controls, cardControls } from "./card.ts";
 import type { AnswerEntry } from "./entry.ts";
 import { notSentWords, SEND_FAILED } from "./not-sent.ts";
 
-/** What a card is drawn from: the reading, the request's message (kind 9), the two states of the link, and the card's entry. */
+/** What a card is drawn from: the reading, the request's message, the two states of the link, and the card's entry. */
 export interface CardWorld {
   readonly reading: ReadingState;
   readonly request: Message;
   readonly devices: DevicesState | undefined;
   readonly channels: ChannelsState | undefined;
   readonly entry: AnswerEntry;
+  /** The device a refusal's line names; the Mac where none. */
+  readonly device?: Device;
 }
 
 export type CardState =
@@ -71,7 +74,7 @@ function repliesOf({ request, channels }: CardWorld) {
   const mine = (items: ChannelsState["outboxes"][string] | undefined) =>
     (items ?? []).filter(
       (item) =>
-        item.kind === KIND_REPLY &&
+        rowOf(item) === "decision" &&
         item.re?.device === request.sender &&
         item.re.name === request.name,
     );
@@ -191,12 +194,15 @@ export function cardState(world: CardWorld): CardState {
   );
   if (inFlight || waits) return { is: "sending", ...(controls && { controls }), line: "Sending…" };
   if (send?.is === "failed") return asking(["Not sent.", send.line]);
-  if (refused.some((item) => !aside.has(item.name))) return asking(["Not delivered."]);
-  const reason = thread && device && reasonOf(thread, replyRef(request), device);
-  return asking(reason ? [shownInProse(reason)] : []);
+  const undelivered = refused.find((item) => !aside.has(item.name));
+  if (undelivered) {
+    const reason = refusalReason(undelivered.code, world.device);
+    return asking(["Not delivered.", ...(reason === undefined ? [] : [reason])]);
+  }
+  // A request of a type this version does not know reads with its title alone (messages design 11, rule 2).
+  const newer = request.body.is === "request" && request.body.type === undefined;
+  return asking(newer ? [unreadableWords(1, true)] : []);
 }
-
-const replyRef = (request: Message) => ({ device: request.sender, name: request.name });
 
 /**
  * The entry as a press leaves it, marked in flight before `host.send` is called: the earlier failure is gone and the names of earlier attempts

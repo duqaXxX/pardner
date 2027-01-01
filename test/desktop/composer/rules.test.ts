@@ -19,6 +19,7 @@ import {
   uniqueNames,
 } from "../../../app/composer-rules.ts";
 import { MAX_FILE } from "../../../app/host-interface.ts";
+import { isAnswerWord } from "../../../app/word-rules.ts";
 import { parseCommand, SHELL_PREFIX, WORD } from "../../../src/core/commands.ts";
 import { SEAL_OVERHEAD } from "../../../src/protocol/files.ts";
 import { hexOf } from "../reading/fixtures.ts";
@@ -285,4 +286,12 @@ test("a mention opens a thread unless the bot answers it as its own word", () =>
   const words = ["/status", " /Model opus", "/plan on", "/bind demo", "/status ", "!", " ! "];
   for (const text of words) assert.equal(opensThread(text, false), false, JSON.stringify(text));
   for (const text of words) assert.equal(opensThread(text, true), true, "a file makes it a prompt");
+});
+
+test("/cost and /stats are answered in a card as /usage is, and only alone", () => {
+  for (const word of ["usage", "cost", "stats"]) {
+    for (const text of [`/${word}`, ` /${word.toUpperCase()}  `])
+      assert.equal(isAnswerWord(text), true, JSON.stringify(text));
+    assert.equal(isAnswerWord(`/${word} now`), false, word);
+  }
 });

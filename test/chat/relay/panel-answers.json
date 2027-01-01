@@ -2,7 +2,7 @@
   "cases": [
     {
       "name": "files",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"files\",\"text\":\"/files\"}",
+      "request": "{\"panel\":\"files\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}",
       "answer": {
         "markdown": "",
         "panel": "files",
@@ -39,7 +39,7 @@
     },
     {
       "name": "open",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"open\",\"text\":\"/open /work/src/notes.md\"}",
+      "request": "{\"do\":\"open\",\"path\":\"/work/src/notes.md\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}",
       "answer": {
         "markdown": "",
         "panel": "open",
@@ -54,7 +54,7 @@
     },
     {
       "name": "a refusal of the core",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"files\",\"text\":\"/files\"}",
+      "request": "{\"panel\":\"files\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}",
       "answer": {
         "markdown": "This channel has no folder.",
         "session": false
@@ -62,7 +62,7 @@
     },
     {
       "name": "a list the relay does not take",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"files\",\"text\":\"/files\"}",
+      "request": "{\"panel\":\"files\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}",
       "answer": {
         "markdown": "The list of files could not be shared: it is too large for the relay.",
         "session": false
@@ -70,7 +70,7 @@
     },
     {
       "name": "github",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"github\",\"text\":\"/github\"}",
+      "request": "{\"panel\":\"github\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}",
       "answer": {
         "markdown": "",
         "panel": "github",
@@ -160,7 +160,7 @@
     },
     {
       "name": "github with a cut body and a page that failed",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"github\",\"text\":\"/github\"}",
+      "request": "{\"panel\":\"github\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}",
       "answer": {
         "markdown": "",
         "panel": "github",
@@ -255,7 +255,7 @@
     },
     {
       "name": "commit",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"commit\",\"sha\":\"e34dd3d3f96066fcf27a9ce9d9ab2a2327bcd683\",\"text\":\"/commit\"}",
+      "request": "{\"panel\":\"commit\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"sha\":\"e34dd3d3f96066fcf27a9ce9d9ab2a2327bcd683\"}",
       "answer": {
         "markdown": "",
         "panel": "commit",
@@ -292,7 +292,7 @@
     },
     {
       "name": "github-item issue",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"issue\",\"number\":7,\"open\":true,\"panel\":\"github-item\",\"text\":\"/github-item\"}",
+      "request": "{\"panel\":\"github-item\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"issue\",\"number\":7}",
       "answer": {
         "markdown": "",
         "panel": "github-item",
@@ -348,7 +348,7 @@
     },
     {
       "name": "github-item pull",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"pull\",\"number\":9,\"open\":true,\"panel\":\"github-item\",\"text\":\"/github-item\"}",
+      "request": "{\"panel\":\"github-item\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"pull\",\"number\":9}",
       "answer": {
         "markdown": "",
         "panel": "github-item",
@@ -422,7 +422,7 @@
     },
     {
       "name": "github-item with a thread too large to show",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"issue\",\"number\":7,\"open\":true,\"panel\":\"github-item\",\"text\":\"/github-item\"}",
+      "request": "{\"panel\":\"github-item\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"item\":\"issue\",\"number\":7}",
       "answer": {
         "markdown": "",
         "panel": "github-item",
@@ -470,7 +470,7 @@
     },
     {
       "name": "issue-templates",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"issue-templates\",\"text\":\"/issue-templates\"}",
+      "request": "{\"panel\":\"issue-templates\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}",
       "answer": {
         "markdown": "",
         "panel": "issue-templates",
@@ -511,7 +511,6 @@
               {
                 "index": 1,
                 "type": "input",
-                "id": "version",
                 "label": "Version or commit",
                 "description": "The output of `tool --version`, or the commit you installed from.",
                 "required": true,
@@ -520,7 +519,6 @@
               {
                 "index": 2,
                 "type": "input",
-                "id": "platform",
                 "label": "Platform",
                 "description": "",
                 "required": false,
@@ -529,7 +527,6 @@
               {
                 "index": 3,
                 "type": "textarea",
-                "id": "steps",
                 "label": "What you did",
                 "description": "",
                 "required": true,
@@ -538,16 +535,13 @@
               {
                 "index": 4,
                 "type": "textarea",
-                "id": "actual",
                 "label": "What happened",
                 "description": "The reply, and any line from the log.",
-                "required": false,
-                "render": "text"
+                "required": false
               },
               {
                 "index": 5,
                 "type": "textarea",
-                "id": "notes",
                 "label": "Notes",
                 "description": "",
                 "required": false
@@ -582,7 +576,7 @@
     },
     {
       "name": "issue-templates with a field the window cannot draw",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"open\":true,\"panel\":\"issue-templates\",\"text\":\"/issue-templates\"}",
+      "request": "{\"panel\":\"issue-templates\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}",
       "answer": {
         "markdown": "",
         "panel": "issue-templates",
@@ -634,7 +628,7 @@
     },
     {
       "name": "issue from a form",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"answers\":{\"1\":\"1.2.3\",\"3\":\"It broke.\",\"6\":[true]},\"body\":\"\",\"by\":\"Ana\",\"open\":true,\"panel\":\"issue\",\"template\":{\"file\":\"bug.yml\",\"oid\":\"43aae771f664ed09c0da0224af864380addec2ba\"},\"text\":\"/issue\",\"title\":\"Crash on start\"}",
+      "request": "{\"panel\":\"issue\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"title\":\"Crash on start\",\"body\":\"\",\"by\":\"Ana\",\"template\":{\"file\":\"bug.yml\",\"oid\":\"43aae771f664ed09c0da0224af864380addec2ba\"},\"answers\":{\"1\":\"1.2.3\",\"3\":\"It broke.\",\"6\":[true]}}",
       "answer": {
         "markdown": "",
         "panel": "issue",
@@ -651,7 +645,7 @@
     },
     {
       "name": "a blank issue",
-      "request": "{\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"body\":\"Text.\",\"open\":true,\"panel\":\"issue\",\"text\":\"/issue\",\"title\":\"Idea\"}",
+      "request": "{\"panel\":\"issue\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"title\":\"Idea\",\"body\":\"Text.\"}",
       "answer": {
         "markdown": "",
         "panel": "issue",

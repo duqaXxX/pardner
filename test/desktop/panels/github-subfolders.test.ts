@@ -113,16 +113,14 @@ for (const word of ["github", "commit", "github-item", "issue-templates", "issue
   });
 }
 
-test("the contract takes a prompt's about with a subfolder's name of 1 to 255 characters, and no other", () => {
+test("the contract takes a control's about with a subfolder's name of 1 to 255 characters, and no other", () => {
   const takes = (repository: unknown) =>
     REQUESTS["channels:send"].arg.is({
       message: {
-        is: "prompt",
+        is: "control",
         channel: PANELS,
         bot: BOT,
-        text: "/github",
         files: [],
-        open: true,
         panel: "github",
         about: { channel: PLACE.channel, repository },
       },
@@ -413,19 +411,15 @@ test("the list is read again once an issue of the repository it shows is answere
     r.view(
       MAC,
       name,
-      2,
+      "control",
       PANELS,
       // As the New issue window writes it: the channel it was asked from, which the answer is read back into.
-      JSON.stringify({
-        text: "/issue",
-        panel: "issue",
-        open: true,
-        about: { channel: PLACE.channel },
-      }),
+      JSON.stringify({ panel: "issue", about: { channel: PLACE.channel } }),
       { to: fromHex(BOT) },
     ),
-    r.view(BOT, hexOf(0xa1, 16), 5, PANELS, JSON.stringify({ markdown: "", panel: "issue" }), {
-      re,
+    r.view(BOT, hexOf(0xa0, 16), "started", PANELS, "{}", { re }),
+    r.view(BOT, hexOf(0xa1, 16), "control-answer", PANELS, JSON.stringify({ markdown: "" }), {
+      re: { device: fromHex(BOT), name: fromHex(hexOf(0xa0, 16)) },
       files: [answerFile(0xb4, "issue.json")],
     }),
   );
@@ -473,16 +467,8 @@ test("the form's requests name the repository, and Create measures the text with
   };
   const name = "n".repeat(200);
   assert.equal(room(PLACE) - room(on(name)), `,"repository":"${name}"`.length);
-  // What the link writes for it, with the `beside` it may add.
-  const around = {
-    about: { channel: PLACE.channel },
-    beside: true,
-    body: "",
-    open: true,
-    panel: "issue",
-    text: "/issue",
-    title: "Idea",
-  };
+  // What the link writes for it.
+  const around = { panel: "issue", about: { channel: PLACE.channel }, title: "Idea", body: "" };
   assert.equal(room(PLACE), MAX_CONTENT - JSON.stringify(around).length);
 });
 

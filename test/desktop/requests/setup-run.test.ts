@@ -1,10 +1,11 @@
 /**
- * The run of a bot's set-up (the flow's cases): `/bind`, then each value that differs, one after the
- * answer of the one before; what a refusal, a failed call or a closed window does; and the steps told to the composing windows, which hold the
- * message of a first set-up (`started` where it is taken, `done` where it is sent, `failed` where it is put back).
+ * The run of a bot's set-up (the flow's cases): one `set` control with the folder and each value that differs; what an answer, a
+ * refusal, a failed call or a closed window does; and the steps told to the composing windows, which hold the message of a first set-up
+ * (`started` where it is taken, `done` where it is sent, `failed` where it is put back).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { hexOf } from "../reading/fixtures.ts";
 import {
   bound,
   CHANNEL_ID,
@@ -27,18 +28,25 @@ function ready(options: Parameters<typeof rig>[0] = {}) {
   return w;
 }
 
-test("the bind and then each value go one at a time, each after the answer of the one before", async () => {
+/** Every value, as a first set-up of a bot that has said none sends them. */
+const ALL = { model: "default", effort: "default", plan: false, bypass: false };
+
+/** The answer that takes a first set-up's folder and values. */
+const all = (folder = API) => ({ ...took(), ...bound(folder) });
+
+test("one set carries the folder and every value, and its answer ends the run", async () => {
   const w = ready();
   assert.equal(w.view.canSubmit, true);
   const { flow } = await w.submit();
   assert.deepEqual(w.sent, [
     {
-      is: "prompt",
+      is: "control",
       channel: CHANNEL_ID,
       bot: MINI_ID,
-      text: `/bind ${API}`,
+      do: "set",
+      folder: API,
+      ...ALL,
       files: [],
-      control: true,
     },
   ]);
   assert.deepEqual(w.steps, ["started"], "the composer takes the message before anything goes");
@@ -46,28 +54,17 @@ test("the bind and then each value go one at a time, each after the answer of th
   assert.equal(w.view.waiting, "Waiting for mini\u2026");
   assert.equal(w.view.canSubmit, false, "one run at a time");
   assert.equal(w.setup.submit(), undefined);
-  await w.settle();
-  assert.equal(w.sent.length, 1, "nothing goes before the answer");
-  await w.answer(0, bound());
-  assert.equal(w.texts()[1], "/model default", "the bot's defaults are not known: all three go");
-  await w.answer(1, took());
-  assert.equal(w.texts()[2], "/effort default");
-  await w.answer(2, took());
-  assert.equal(w.texts()[3], "/bypass off");
-  await w.answer(3, took());
-  assert.equal(w.texts()[4], "/plan off");
-  assert.deepEqual(w.steps, ["started"]);
   assert.equal(w.closed, 0);
-  await w.answer(4, took());
+  await w.answer(0, all());
   await flow;
-  assert.equal(w.sent.length, 5);
+  assert.equal(w.sent.length, 1);
   assert.deepEqual(w.steps, ["started", "done"]);
   assert.equal(w.closed, 1, "the window closes when the run ends");
   assert.equal(w.view.canSubmit, false, "and takes no other press");
   assert.equal(w.listening, 0, "no wait is left listening");
 });
 
-test("only the values that differ from the bot's defaults go, in the order the bot checks them", async () => {
+test("only the values that differ from the bot's defaults go, the two switches together", async () => {
   const w = rig({ bound: [API, "untrusted", true], defaults: KNOWN });
   assert.equal(w.view.folder, API, "a folder the bot stored is the field's start");
   assert.deepEqual(w.view.choice, KNOWN);
@@ -75,72 +72,46 @@ test("only the values that differ from the bot's defaults go, in the order the b
   assert.equal(w.view.choice.effort, "default", "haiku takes no level: the effort goes back");
   w.setup.flip({ plan: true });
   const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), [`/bind ${API}`], "a first set-up binds even the folder it holds");
-  await w.answer(0, bound());
-  assert.equal(w.texts()[1], "/model haiku");
-  await w.answer(1, took("haiku", "high"));
-  assert.equal(w.texts()[2], "/effort default");
-  await w.answer(2, took("haiku"));
-  assert.equal(w.texts()[3], "/plan on");
-  await w.answer(3, took("haiku", "default", "plan"));
+  assert.deepEqual(
+    w.sets(),
+    [{ folder: API, model: "haiku", effort: "default", plan: true, bypass: false }],
+    "a first set-up binds even the folder it holds",
+  );
+  w.setup.stop();
   await flow;
-  assert.equal(w.sent.length, 4);
 });
 
-/** The bot's confirmation that new threads plan first and run in bypass after the approval. */
-const tookBoth = {
-  ...took(),
-  defaults: { model: "default", effort: "default", mode: "bypass", plan: true },
-};
-
-test("Plan with On sends /plan on before /bypass on, and ends when the bot's answer holds both", async () => {
-  const w = ready({ defaults: { ...KNOWN, model: "default", effort: "default" } });
-  w.setup.flip({ plan: true });
+test("a switch that changes takes the other with it, so the pair shown is what comes into force", async () => {
+  const w = rig({
+    bound: [API, "usable", true],
+    defaults: { ...KNOWN, mode: "plan" },
+    mode: "change",
+  });
   w.setup.flip({ bypass: true });
   const { flow } = await w.submit();
-  await w.answer(0, bound());
-  assert.equal(w.texts()[1], "/plan on");
-  await w.answer(1, took("default", "default", "plan"));
-  assert.equal(w.texts()[2], "/bypass on");
-  await w.answer(2, tookBoth);
+  assert.deepEqual(w.sets(), [{ plan: true, bypass: true }]);
+  w.setup.stop();
   await flow;
-  assert.equal(w.sent.length, 3);
-  assert.equal(w.view.problem, undefined);
-  assert.deepEqual(w.steps, ["started", "done"]);
-  assert.equal(w.closed, 1);
 });
 
-test("Plan with On from Bypass sends the plan word alone", async () => {
-  const w = ready({ defaults: { ...KNOWN, model: "default", effort: "default", mode: "bypass" } });
-  w.setup.flip({ plan: true });
-  const { flow } = await w.submit();
-  await w.answer(0, bound());
-  assert.equal(w.texts()[1], "/plan on");
-  await w.answer(1, took("default", "default", "plan"));
-  await flow;
-  assert.equal(w.view.problem, undefined);
-  assert.equal(w.sent.length, 2);
-});
-
-test("nothing chosen with the defaults known sends the bind alone", async () => {
+test("nothing chosen with the defaults known sends the folder alone", async () => {
   const w = ready({ defaults: { ...KNOWN, mode: "plan" } });
   const { flow } = await w.submit();
+  assert.deepEqual(w.sets(), [{ folder: API }]);
   await w.answer(0, bound());
   await flow;
-  assert.equal(w.sent.length, 1);
   assert.deepEqual(w.steps, ["started", "done"]);
 });
 
 test("another bot's answer, and the bot's own start, do not end the wait", async () => {
   const w = ready();
   const { flow } = await w.submit();
-  await w.answer(0, bound(), PICO);
-  assert.equal(w.sent.length, 1, "pico's answer is not mini's");
-  assert.equal(w.view.editing, false);
-  await w.answer(0, bound(), MINI);
-  assert.equal(w.sent.length, 2);
-  w.setup.stop();
+  await w.answer(0, all(), PICO);
+  assert.equal(w.view.editing, false, "pico's answer is not mini's");
+  assert.equal(w.closed, 0);
+  await w.answer(0, all(), MINI);
   await flow;
+  assert.equal(w.closed, 1);
 });
 
 test("an answer read before send resolves is found", async () => {
@@ -156,7 +127,7 @@ test("an answer read before send resolves is found", async () => {
   assert.equal(w.closed, 1);
 });
 
-test("a refused bind shows the bot's words, stops the run and gives the message back", async () => {
+test("a refused set shows the bot's words and gives the message back; the next press sends a new one", async () => {
   const w = rig();
   w.setup.type("/elsewhere");
   const { flow } = await w.submit();
@@ -164,76 +135,74 @@ test("a refused bind shows the bot's words, stops the run and gives the message 
   await flow;
   assert.equal(w.view.problem, "That folder is not under the allowed root.");
   assert.equal(w.view.editing, true);
-  assert.equal(w.sent.length, 1, "no value is sent after a refusal");
   assert.deepEqual(w.steps, ["started", "failed"]);
   assert.equal(w.closed, 0, "the window stays");
   assert.equal(w.view.canSubmit, true, "and can try again");
   w.setup.type("/work/other");
   assert.equal(w.view.problem, undefined, "typing takes the answer back");
   const again = await w.submit();
-  assert.equal(w.texts()[1], "/bind /work/other");
+  assert.equal(w.sets()[1]?.folder, "/work/other");
   assert.deepEqual(w.steps, ["started", "failed", "started"], "the message is taken again");
   w.setup.stop();
   await again.flow;
 });
 
-test("a word the bot did not read, cut, or answered with no text says the bot did not accept it", async () => {
-  for (const [kind, body] of [
-    [7, {}],
-    [6, {}],
-    [1, refusal("")],
+test("a set the bot did not run says so, and one answered with no text that it did not accept it", async () => {
+  for (const [row, body, line] of [
+    ["not-run", {}, "mini did not read the request."],
+    ["control-answer", {}, "mini did not accept it."],
   ] as const) {
     const w = ready();
     const { flow } = await w.submit();
-    await w.answer(0, body, MINI, kind);
+    await w.answer(0, body, MINI, row);
     await flow;
-    assert.equal(w.view.problem, "mini did not accept it.");
-    assert.equal(w.sent.length, 1);
+    assert.equal(w.view.problem, line);
     assert.deepEqual(w.steps, ["started", "failed"]);
   }
 });
 
-test("a bind answer that carries the old folder but was not applied is a refusal", async () => {
-  const w = ready();
-  const { flow } = await w.submit();
-  await w.answer(0, bound(API, "usable", false, "A thread is working: try again when it ends."));
-  await flow;
-  assert.equal(w.view.problem, "A thread is working: try again when it ends.");
-  assert.equal(w.sent.length, 1);
-});
-
-test("a bind answer with no applied did not take effect, and the bot's words show", async () => {
-  const w = ready();
-  const { flow } = await w.submit();
-  // `bound` takes a default for an `applied` of undefined, so the answer is written out.
-  await w.answer(0, { say: "notice", markdown: "Bound.", bind: { folder: API, state: "usable" } });
-  await flow;
-  assert.equal(w.view.problem, "Bound.");
-  assert.equal(w.sent.length, 1);
-  assert.deepEqual(w.steps, ["started", "failed"]);
-});
-
-test("an applied bind of a folder that is not usable shows the bot's words and stops", async () => {
-  for (const state of ["untrusted", "missing", "unreadable"]) {
+test("a set the relay refuses for good says it was not saved, with the reason", async () => {
+  for (const [code, line] of [
+    [1, "Not saved. The relay refused it."],
+    [8, "Not saved. It is too large."],
+    [undefined, "Not saved."],
+  ] as const) {
     const w = ready();
     const { flow } = await w.submit();
-    await w.answer(0, bound(API, state, true, "Open that folder in Claude Code once."));
+    await w.undelivered(0, code);
     await flow;
-    assert.equal(w.view.problem, "Open that folder in Claude Code once.", state);
-    assert.equal(w.sent.length, 1, state);
+    assert.equal(w.view.problem, line);
+    assert.equal(w.view.editing, true);
+    assert.deepEqual(w.steps, ["started", "failed"]);
+    assert.equal(w.listening, 0);
+    // The window says it: no row above the composer says it again (messages design 10).
+    assert.deepEqual(w.acknowledged, [{ channel: CHANNEL_ID, names: [hexOf(0xe1, 16)] }]);
   }
 });
 
-test("a refused value is shown, the bind stays and the next word is not sent", async () => {
+test("an answer whose folder was not applied, or is not usable, is a refusal in the bot's words", async () => {
+  const notApplied = bound(API, "usable", false, "A thread is working: try again when it ends.");
+  // `bound` takes a default for an `applied` of undefined, so the answer is written out.
+  const noApplied = { markdown: "Bound.", bind: { folder: API, state: "usable" } };
+  const unusable = ["untrusted", "missing", "unreadable"].map((state) =>
+    bound(API, state, true, "Open that folder in Claude Code once."),
+  );
+  for (const answer of [notApplied, noApplied, ...unusable]) {
+    const w = ready();
+    const { flow } = await w.submit();
+    await w.answer(0, { ...took(), ...answer });
+    await flow;
+    assert.equal(w.view.problem, answer.markdown, JSON.stringify(answer));
+    assert.deepEqual(w.steps, ["started", "failed"]);
+  }
+});
+
+test("an answer that holds no defaults for the values asked is a refusal", async () => {
   const w = ready();
   const { flow } = await w.submit();
-  await w.answer(0, bound());
-  await w.answer(1, refusal("`default` is not a model of this bot."));
+  await w.answer(0, bound(API, "usable", true, "`default` is not a model of this bot."));
   await flow;
   assert.equal(w.view.problem, "`default` is not a model of this bot.");
-  assert.equal(w.sent.length, 2, "the next word is not sent");
-  assert.equal(w.reading.channels.get(CHANNEL_ID)?.bound.get(MINI_ID)?.bind.folder, API);
-  assert.equal(w.view.editing, true);
   assert.deepEqual(w.steps, ["started", "failed"]);
 });
 
@@ -247,7 +216,7 @@ test("the bot's words are drawn as prose: a hidden code point shows its number",
 
 test("a call that queued nothing stops the run with its words, and one that threw too", async () => {
   const cases = [
-    [{ is: "refused", why: "fault" }, "Pardner stopped sending in this channel."],
+    [{ is: "refused", why: "not-member" }, "This Mac is not a member of this channel."],
     [{ is: "ended" }, "Pardner is not connected. Try again in a moment."],
     [{ is: "not-saved" }, "Pardner could not save the message. Try again."],
     [
@@ -266,24 +235,13 @@ test("a call that queued nothing stops the run with its words, and one that thre
   }
 });
 
-test("a later word that is not queued stops there, the bind in force", async () => {
-  const w = ready();
-  const { flow } = await w.submit();
-  w.refuse({ is: "ended" });
-  await w.answer(0, bound());
-  await flow;
-  assert.equal(w.view.problem, "Pardner is not connected. Try again in a moment.");
-  assert.equal(w.sent.length, 1);
-  assert.deepEqual(w.steps, ["started", "failed"]);
-});
-
-test("a window closed while it waits sends nothing more and says no step", async () => {
+test("a window closed while it waits says no step", async () => {
   const w = ready();
   const { flow } = await w.submit();
   w.setup.stop();
   await flow; // the run wakes and ends: it does not wait for a change that may never come
-  await w.answer(0, bound());
-  assert.equal(w.sent.length, 1, "what was sent stays in force, nothing more goes");
+  await w.answer(0, all());
+  assert.equal(w.sent.length, 1);
   assert.deepEqual(w.steps, ["started"], "the main process says `closed`");
   assert.equal(w.closed, 0);
   assert.equal(w.listening, 0);
@@ -303,7 +261,7 @@ test("a window closed while a call is out says nothing of how it ended", async (
   }
 });
 
-test("the bot has not answered yet after the patience, and the next word starts it again", async (t) => {
+test("the bot has not answered yet after the patience", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const w = ready({ patience: 20 });
   const { flow } = await w.submit();
@@ -315,11 +273,7 @@ test("the bot has not answered yet after the patience, and the next word starts 
     "mini has not answered yet. It may be offline. Close this window to keep your message in the composer.",
   );
   assert.equal(w.view.canSubmit, false, "no timeout: the run goes on waiting");
-  await w.answer(0, bound());
-  assert.equal(w.view.waiting, "Waiting for mini\u2026");
-  t.mock.timers.tick(19);
-  assert.equal(w.view.waiting, "Waiting for mini\u2026", "the whole patience again");
-  await w.answer(1, refusal("No."));
+  await w.answer(0, refusal("No."));
   await flow;
   assert.equal(w.view.waiting, undefined);
   t.mock.timers.tick(60);
@@ -378,25 +332,25 @@ test("a change promises no message: not offline, not silent", async (t) => {
   await flow;
 });
 
-test("with no models only the bind goes", async () => {
+test("with no models only the folder goes", async () => {
   const w = ready({ models: false });
   w.setup.flip({ plan: true });
   w.setup.choose({ model: "opus" });
   assert.deepEqual(w.view.choice, { model: "default", effort: "default", mode: "normal" });
   const { flow } = await w.submit();
+  assert.deepEqual(w.sets(), [{ folder: API }]);
   await w.answer(0, bound());
   await flow;
-  assert.equal(w.sent.length, 1);
 });
 
-test("Save sends only the changed values: no bind for the same folder, and no step", async () => {
+test("Save sends only the changed values: no folder for the same folder, and no step", async () => {
   const w = rig({ bound: [API, "usable", true], defaults: KNOWN, mode: "change" });
   assert.equal(w.view.folder, API);
   assert.equal(w.view.button, "Save");
   assert.equal(w.view.canSubmit, false, "nothing changed");
   w.setup.flip({ plan: true });
   const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), ["/plan on"]);
+  assert.deepEqual(w.sets(), [{ plan: true, bypass: false }]);
   await w.answer(0, took("opus", "high", "plan"));
   await flow;
   assert.equal(w.closed, 1);
@@ -412,21 +366,19 @@ test("Save on a bot whose folder was removed binds the last folder again", async
     "the folder is the one it opened with, and the bot has none",
   );
   const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), [`/bind ${API}`]);
+  assert.deepEqual(w.sets(), [{ folder: API }], "the values were the bot's own");
   await w.answer(0, bound());
   await flow;
-  assert.equal(w.sent.length, 1, "the values were the bot's own: no word");
   assert.equal(w.closed, 1);
 });
 
-test("Save with a new folder binds first and sends no value nobody changed", async () => {
+test("Save with a new folder sends it and no value nobody changed", async () => {
   const w = rig({ bound: [API, "usable", true], defaults: KNOWN, mode: "change" });
   w.setup.pick(under("work/zeta"));
   const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), [`/bind ${under("work/zeta")}`]);
+  assert.deepEqual(w.sets(), [{ folder: under("work/zeta") }]);
   await w.answer(0, bound(under("work/zeta")));
   await flow;
-  assert.equal(w.sent.length, 1);
   assert.equal(w.closed, 1);
 });
 
@@ -441,7 +393,7 @@ test("a change that is refused stays open with the bot's words, and says no step
   assert.deepEqual(w.steps, []);
 });
 
-test("a change with the defaults unknown still changes the folder, with the bind alone", async () => {
+test("a change with the defaults unknown still changes the folder, with the folder alone", async () => {
   const w = rig({ bound: [API, "usable", true], mode: "change" });
   w.setup.choose({ model: "haiku" });
   w.setup.choose({ effort: "high" });
@@ -449,18 +401,17 @@ test("a change with the defaults unknown still changes the folder, with the bind
   assert.deepEqual(w.view.choice, { model: "default", effort: "default", mode: "normal" });
   w.setup.pick(under("work/zeta"));
   const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), [`/bind ${under("work/zeta")}`]);
-  await w.answer(0, bound(under("work/zeta")));
+  assert.deepEqual(w.sets(), [{ folder: under("work/zeta") }]);
+  w.setup.stop();
   await flow;
-  assert.equal(w.sent.length, 1);
 });
 
-test("a padded folder equal to the one the window opened with sends no bind", async () => {
+test("a padded folder equal to the one the window opened with sends no folder", async () => {
   const w = rig({ bound: [API, "usable", true], defaults: KNOWN, mode: "change" });
   w.setup.type(`  ${API} \u3000`);
   w.setup.flip({ plan: true });
   const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), ["/plan on"], "a stray space is not a new folder");
+  assert.deepEqual(w.sets(), [{ plan: true, bypass: false }], "a stray space is not a new folder");
   w.setup.stop();
   await flow;
 });
@@ -474,13 +425,13 @@ test("a typed folder is sent trimmed, a listed one in the form /bind takes", asy
     const { flow } = await w.submit();
     await w.answer(before, refusal("No."));
     await flow;
-    return w.texts()[before];
+    return w.sets()[before]?.folder;
   };
-  assert.equal(await asked("  nothing/api \u200b"), "/bind nothing/api");
-  assert.equal(await asked("~/work"), "/bind ~/work", "a typed path is the owner's own words");
-  assert.equal(await asked(under("a b "), true), `/bind ${under("a b ")}/`);
-  assert.equal(await asked(under("plain"), true), `/bind ${under("plain")}`);
-  assert.equal(await asked(under(" lead"), true), `/bind ${under(" lead")}`);
+  assert.equal(await asked("  nothing/api \u200b"), "nothing/api");
+  assert.equal(await asked("~/work"), "~/work", "a typed path is the owner's own words");
+  assert.equal(await asked(under("a b "), true), `${under("a b ")}/`);
+  assert.equal(await asked(under("plain"), true), under("plain"));
+  assert.equal(await asked(under(" lead"), true), under(" lead"));
 });
 
 test("a listed folder with hidden code points is sent as it is", async () => {
@@ -488,12 +439,12 @@ test("a listed folder with hidden code points is sent as it is", async () => {
   const w = rig({ folders: [folder] });
   w.setup.pick(under(folder));
   const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), [`/bind ${under(folder)}`]);
+  assert.equal(w.sets()[0]?.folder, under(folder));
   w.setup.stop();
   await flow;
 });
 
-test("the button sends nothing for a bot that is not active, a faulted channel, an unread log or no folder", () => {
+test("the button sends nothing for a bot that is not active, an unread log or no folder", () => {
   const w = rig();
   assert.equal(w.view.canSubmit, false, "a first set-up needs a folder");
   w.setup.type("   ");
@@ -504,13 +455,9 @@ test("the button sends nothing for a bot that is not active, a faulted channel, 
   gone.setup.type(API);
   assert.equal(gone.view.canSubmit, false);
   assert.equal(gone.setup.submit(), undefined);
-  w.set({ faulted: [CHANNEL_ID] });
-  assert.equal(w.view.canSubmit, false);
-  assert.equal(w.setup.submit(), undefined);
-  w.set({ faulted: ["0f".repeat(32)] });
-  assert.equal(w.view.canSubmit, true, "another channel's fault");
   w.set({ devices: null });
   assert.equal(w.view.canSubmit, false, "the log is not read");
+  assert.equal(w.setup.submit(), undefined);
 });
 
 test("a set-up opened from Channel Settings tells no step, as no message waits for it", async () => {
@@ -518,31 +465,10 @@ test("a set-up opened from Channel Settings tells no step, as no message waits f
   w.setup.type(API);
   const flow = w.setup.submit();
   await w.settle();
-  await w.answer(0, bound());
-  await w.answer(1, took());
-  await w.answer(2, took());
-  await w.answer(3, took());
-  await w.answer(4, took());
+  await w.answer(0, all());
   await flow;
   assert.deepEqual(w.steps, [], "the composer's flow is the first mention's alone");
   assert.equal(w.closed, 1, "the window closes when the run ends");
-});
-
-test("bypass added after a plan goes as /plan on, then /bypass on once the bot answered", async () => {
-  const w = rig({
-    bound: [API, "usable", true],
-    defaults: { ...KNOWN, mode: "plan" },
-    mode: "change",
-  });
-  w.setup.flip({ bypass: true });
-  const { flow } = await w.submit();
-  assert.deepEqual(w.texts(), ["/plan on"]);
-  await w.answer(0, took("opus", "high", "plan"));
-  assert.deepEqual(w.texts(), ["/plan on", "/bypass on"]);
-  await w.answer(1, tookBoth);
-  await flow;
-  assert.equal(w.sent.length, 2);
-  assert.equal(w.closed, 1);
 });
 
 test("a set-up left while its last step is told closes nothing: on the phone another screen may be there", async () => {

@@ -109,7 +109,7 @@ function long(lines = 40): Talk {
 
 /** The bot's state of the channel, with or without a GitHub remote. */
 const state = (talk: Talk, github: boolean) =>
-  talk.put(8, BOT, {
+  talk.put("channel", BOT, {
     folder: "/srv/demo",
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
@@ -147,7 +147,7 @@ async function openThread(ref: Ref) {
 
 test("the Files button shows its panel and closes it, and goes back to the thread when one is open", async () => {
   const talk = new Talk();
-  talk.say("title", "Fix the turn-end message");
+  talk.title("Fix the turn-end message");
   await open(talk);
   assert.deepEqual(await buttons(), [FILTER, FILES_LABEL, "Channel actions"]);
   assert.equal(await page.style(FILES, "app-region"), "no-drag");
@@ -201,7 +201,7 @@ const named = (...labels: string[]) => labels.map((label) => [label, label]);
 
 test("Files opens and closes from the head's icon, by pointer and keyboard, marked while shown, and no selector is left", async () => {
   const talk = new Talk();
-  talk.say("title", "Fix the turn-end message");
+  talk.title("Fix the turn-end message");
   await open(talk);
   await openThread(talk.prompt);
   assert.equal(await count(page, `${PANEL} .pd-selector`), 0);
@@ -628,7 +628,7 @@ const headBoxes = () =>
 
 test("the head stands whole under the channel's header, its icons in the same place in the thread and in a panel, also at the least width", async () => {
   const talk = new Talk();
-  talk.say("title", "Retry a failed payment, and say so to the customer who waits for it");
+  talk.title("Retry a failed payment, and say so to the customer who waits for it");
   talk.run();
   state(talk, true);
   await open(talk);
@@ -660,16 +660,11 @@ test("the head stands whole under the channel's header, its icons in the same pl
 
 test("the head is one in the thread and over a panel: the title's row, then the session's data", async () => {
   const talk = new Talk();
-  talk.say("title", "Fix the turn-end message");
-  talk.put(
-    1,
-    BOT,
-    { say: "turn-end", markdown: "4s", session: "Opus · ctx 7%" },
-    { inThread: true },
-  );
+  talk.title("Fix the turn-end message");
+  talk.put("work-done", BOT, { duration: "4s", session: "Opus · ctx 7%" }, { inThread: true });
   // `Active` has no tag: a thread to verify has one.
   talk.put(
-    11,
+    "state",
     BOB,
     { state: "verify" },
     { inThread: true, re: [BOB, 0xf1], field: { slot: "state", senderKind: "app" } },
@@ -771,11 +766,11 @@ const LONG_TITLE = "Fix the turn-end message of the payment retry";
 
 test("where row 1 has no room the status tag takes a line under it, and the title is still read (#618)", async () => {
   const talk = new Talk();
-  talk.say("title", LONG_TITLE);
+  talk.title(LONG_TITLE);
   talk.run();
   state(talk, true);
   talk.put(
-    11,
+    "state",
     BOB,
     { state: "publish" },
     { inThread: true, re: [BOB, 0xf1], field: { slot: "state", senderKind: "app" } },
@@ -792,7 +787,7 @@ test("with no title the status tag stands before the icons, not at the row's sta
   const talk = new Talk();
   talk.run();
   talk.put(
-    11,
+    "state",
     BOB,
     { state: "verify" },
     { inThread: true, re: [BOB, 0xf1], field: { slot: "state", senderKind: "app" } },
@@ -817,11 +812,14 @@ async function openOnBoard(
   const deck = new Deck();
   const root = deck.ended("write the notes", ONE, 10, 20);
   if (title !== undefined)
-    deck.send(1, ONE, DECK_BOT, { say: "title", markdown: title }, 21, { thread: root });
+    deck.send("title", ONE, DECK_BOT, { title: title }, 21, {
+      thread: root,
+      field: { slot: "title", senderKind: "bot" },
+    });
   more(deck, root);
   deck.state(root, ONE, "publish", 25);
   deck.send(
-    8,
+    "channel",
     ONE,
     DECK_BOT,
     {
@@ -893,7 +891,7 @@ test("with no title and a shown agent's title hidden under Files, `Go to` and th
       agentType: "implementer",
       run: "session/agent",
     });
-    launch = deck.send(1, ONE, DECK_BOT, { say: "task", task: line }, 22, { thread: root });
+    launch = deck.send("line", ONE, DECK_BOT, { at: 0, ...line }, 22, { thread: root });
   });
   await page.click(`${PANEL} [data-line="${keyOf(launch)}"] button`);
   await page.until(has(`${HEAD} .pd-agent-title`));

@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -22,10 +21,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -35,12 +31,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -56,9 +46,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -73,9 +60,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -109,12 +93,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -127,34 +105,35 @@
                     "markdown" : "message 0"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 1,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000010000
+                  "time" : 1700000010000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
@@ -163,6 +142,9 @@
             "timeline" : [
               10
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -192,8 +174,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -211,8 +192,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -225,10 +205,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -238,12 +215,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -263,9 +234,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -281,9 +249,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -317,12 +282,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -335,42 +294,40 @@
                     "markdown" : "message 0"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 1,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000010000
+                  "time" : 1700000010000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -404,12 +361,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -422,34 +373,35 @@
                     "markdown" : "message 1"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
-                  "kind" : 1,
                   "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 11,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000011000
+                  "time" : 1700000011000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
@@ -459,6 +411,9 @@
               10,
               11
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -488,8 +443,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -507,8 +461,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -521,10 +474,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -534,12 +484,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -563,9 +507,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -582,9 +523,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -618,12 +556,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -636,42 +568,40 @@
                     "markdown" : "message 0"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 1,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000010000
+                  "time" : 1700000010000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -705,12 +635,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -723,42 +647,40 @@
                     "markdown" : "message 1"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
-                  "kind" : 1,
                   "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 11,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000011000
+                  "time" : 1700000011000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -792,12 +714,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -810,34 +726,35 @@
                     "markdown" : "message 2"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                  "kind" : 1,
                   "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 12,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000012000
+                  "time" : 1700000012000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
@@ -848,6 +765,9 @@
               11,
               12
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -877,8 +797,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -896,8 +815,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -910,10 +828,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -923,12 +838,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -956,9 +865,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -976,9 +882,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1012,12 +915,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1030,42 +927,40 @@
                     "markdown" : "message 0"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 1,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000010000
+                  "time" : 1700000010000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1099,12 +994,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1117,42 +1006,40 @@
                     "markdown" : "message 1"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
-                  "kind" : 1,
                   "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 11,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000011000
+                  "time" : 1700000011000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1186,12 +1073,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1204,42 +1085,40 @@
                     "markdown" : "message 2"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                  "kind" : 1,
                   "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 12,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000012000
+                  "time" : 1700000012000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1273,12 +1152,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1291,34 +1164,35 @@
                     "markdown" : "message 3"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
-                  "kind" : 1,
                   "name" : "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 13,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000013000
+                  "time" : 1700000013000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
@@ -1330,6 +1204,9 @@
               12,
               13
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1359,8 +1236,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1378,8 +1254,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1392,10 +1267,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1405,12 +1277,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -1442,9 +1308,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -1463,9 +1326,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1499,12 +1359,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1517,42 +1371,40 @@
                     "markdown" : "message 0"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
-                  "kind" : 1,
                   "name" : "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 10,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000010000
+                  "time" : 1700000010000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1586,12 +1438,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1604,42 +1450,40 @@
                     "markdown" : "message 1"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
-                  "kind" : 1,
                   "name" : "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 11,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000011000
+                  "time" : 1700000011000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1673,12 +1517,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1691,42 +1529,40 @@
                     "markdown" : "message 2"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
-                  "kind" : 1,
                   "name" : "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 12,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000012000
+                  "time" : 1700000012000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1760,12 +1596,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1778,42 +1608,40 @@
                     "markdown" : "message 3"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
-                  "kind" : 1,
                   "name" : "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 13,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000013000
+                  "time" : 1700000013000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -1847,12 +1675,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -1865,34 +1687,35 @@
                     "markdown" : "message 4"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
-                  "kind" : 1,
                   "name" : "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 14,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000014000
+                  "time" : 1700000014000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
@@ -1905,6 +1728,9 @@
               13,
               14
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -1934,8 +1760,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -1953,8 +1778,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -1967,10 +1791,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -1980,12 +1801,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -2005,9 +1820,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -2023,9 +1835,6 @@
             },
             "threads" : {
               "02020202020202020202020202020202020202020202020202020202020202020d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -2059,12 +1868,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -2077,42 +1880,40 @@
                     "markdown" : "message 3"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
-                  "kind" : 1,
                   "name" : "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 13,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000013000
+                  "time" : 1700000013000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
               },
               "02020202020202020202020202020202020202020202020202020202020202020e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" : {
-                "answered" : {
-
-                },
                 "answers" : {
 
                 },
@@ -2146,12 +1947,6 @@
                 "queued" : [
 
                 ],
-                "reasonOf" : {
-
-                },
-                "reasons" : {
-
-                },
                 "replied" : {
 
                 },
@@ -2164,34 +1959,35 @@
                     "markdown" : "message 4"
                   },
                   "channel" : "0101010101010101010101010101010101010101010101010101010101010101",
-                  "control" : false,
+                  "closes" : false,
                   "files" : [
 
                   ],
                   "key" : "02020202020202020202020202020202020202020202020202020202020202020e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
-                  "kind" : 1,
                   "name" : "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
                   "noSession" : false,
-                  "open" : false,
                   "opened" : true,
                   "position" : 14,
+                  "row" : "text",
                   "sender" : "0202020202020202020202020202020202020202020202020202020202020202",
-                  "time" : 1700000014000
+                  "time" : 1700000014000,
+                  "topic" : 0,
+                  "type" : 1
                 },
                 "segments" : {
 
                 },
-                "sentWords" : {
-
-                },
                 "showsSummary" : {
-                  "1" : false,
-                  "2" : true
+                  "prompt" : true,
+                  "text" : false
                 },
                 "started" : {
 
                 },
                 "state" : "idle",
+                "turns" : {
+
+                },
                 "unsettledNote" : {
 
                 }
@@ -2201,6 +1997,9 @@
               13,
               14
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -2230,8 +2029,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -2249,8 +2047,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -2263,10 +2060,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -2276,12 +2070,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -2294,9 +2082,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -2315,6 +2100,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -2344,8 +2132,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -2363,8 +2150,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -2377,10 +2163,7 @@
         },
         "channels" : {
           "0101010101010101010101010101010101010101010101010101010101010101" : {
-            "bindConfirmed" : [
-
-            ],
-            "bindControls" : {
+            "answers" : {
 
             },
             "bound" : {
@@ -2390,12 +2173,6 @@
 
             },
             "defaults" : {
-
-            },
-            "defaultsAnswered" : [
-
-            ],
-            "defaultsControls" : {
 
             },
             "github" : {
@@ -2408,9 +2185,6 @@
             "opens" : {
 
             },
-            "panelPrompts" : [
-
-            ],
             "panels" : {
 
             },
@@ -2429,6 +2203,9 @@
             "timeline" : [
 
             ],
+            "turns" : {
+
+            },
             "waiting" : 0
           }
         },
@@ -2458,8 +2235,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 

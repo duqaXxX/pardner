@@ -182,13 +182,10 @@ function rig({ way = "send", versions = true }: Options = {}) {
     folders: ["demo"],
   });
   const readings = { send: conversation(), setup: known, start: withBound(known, MINI) };
+  // Where `way` is `send` the tests type a command of the agent: the one labelled text of a channel that goes straight to the send.
   const world = () => ({
     reading: readings[way],
     devices: devices(),
-    // A faulted channel takes no message window and no set-up: a labelled message goes as a plain send.
-    ...(way === "send" && {
-      channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] },
-    }),
   });
 
   /** A window of `kind` with its own page: its requests go through the router, which checks its rights. */
@@ -296,12 +293,12 @@ test("a plain send in a thread says the words once, and closed they are gone for
   const r = rig();
   const own = r.window("thread");
   const thread = await own.at(THREAD_PLACE);
-  await own.send(thread, "and the tests");
+  await own.send(thread, "/and the tests");
   assert.equal(drawn(thread), WORDS);
   thread.closeUpdate();
   await settle();
   assert.equal(drawn(thread), undefined);
-  await own.send(thread, "once more");
+  await own.send(thread, "/once more");
   assert.equal(r.sends(), 2);
   assert.equal(drawn(thread), undefined, "once for each bot in a launch");
   const later = await r.window("main").at(THREAD_PLACE);
@@ -314,7 +311,7 @@ test("the composer's own window closes at the send: the composer of the place th
   const channel = await main.at();
   const own = r.window("composer");
   const written = await own.at();
-  await own.send(written, "fix it");
+  await own.send(written, "/fix it");
   own.close();
   await settle();
   assert.equal(r.sends(), 1);
@@ -324,7 +321,7 @@ test("the composer's own window closes at the send: the composer of the place th
 test("a composer loaded later reads the words with the draft", async () => {
   const r = rig();
   const main = r.window("main");
-  await main.send(await main.at(), "fix it");
+  await main.send(await main.at(), "/fix it");
   assert.equal(drawn(await r.window("composer").at()), WORDS);
 });
 
@@ -333,11 +330,11 @@ test("a send that failed shows no words and keeps the bot's notice for the next 
   const main = r.window("main");
   const channel = await main.at();
   r.linkAnswers(undefined);
-  await main.send(channel, "fix it");
+  await main.send(channel, "/fix it");
   assert.equal(r.sends(), 1);
   assert.equal(drawn(channel), undefined);
   r.linkAnswers({ is: "queued", name: "cd".repeat(16) });
-  await main.send(channel, "again");
+  await main.send(channel, "/again");
   assert.equal(drawn(channel), WORDS);
 });
 
@@ -345,7 +342,7 @@ test("with no versions, as on the phone, a message goes and no words are kept", 
   const r = rig({ versions: false });
   const main = r.window("main");
   const channel = await main.at();
-  await main.send(channel, "fix it");
+  await main.send(channel, "/fix it");
   assert.equal(r.sends(), 1);
   assert.equal(drawn(channel), undefined);
 });
@@ -354,8 +351,8 @@ test("a key takes no words away, and the composer's own window shows the same on
   const r = rig();
   const main = r.window("main");
   const channel = await main.at();
-  await main.send(channel, "fix it");
-  await main.type(channel, "a");
+  await main.send(channel, "/fix it");
+  await main.type(channel, "/a");
   assert.equal(drawn(channel), WORDS);
   const own = await r.window("composer").at();
   assert.deepEqual([drawn(channel), drawn(own)], [WORDS, WORDS]);
@@ -368,7 +365,7 @@ test("a refusal covers the words, and closing it tells main nothing: they are th
   const r = rig();
   const main = r.window("main");
   const channel = await main.at();
-  await main.send(channel, "fix it");
+  await main.send(channel, "/fix it");
   channel.notify("This file is too big.");
   assert.equal(drawn(channel), "This file is too big.");
   r.asked.length = 0;
@@ -383,9 +380,9 @@ test("the next message from the place takes the words away", async () => {
   const r = rig();
   const main = r.window("main");
   const channel = await main.at();
-  await main.send(channel, "fix it");
+  await main.send(channel, "/fix it");
   assert.equal(drawn(channel), WORDS);
-  await main.send(channel, "and the tests");
+  await main.send(channel, "/and the tests");
   assert.equal(r.sends(), 2);
   assert.equal(drawn(channel), undefined);
 });
@@ -394,7 +391,7 @@ test("a place dropped before the link answers uses no notice up", async () => {
   const r = rig();
   const main = r.window("main");
   const channel = await main.at();
-  await main.type(channel, "fix it");
+  await main.type(channel, "/fix it");
   const sending = channel.send();
   // The draft left for the link; the channel is removed before the answer.
   while (r.sends() === 0) await new Promise<void>((done) => setImmediate(done));
@@ -409,8 +406,8 @@ test("a pairing that ends takes the words with the place, and none is written to
   const r = rig();
   const main = r.window("main");
   const channel = await main.at();
-  await main.send(channel, "fix it");
-  await main.type(channel, "next");
+  await main.send(channel, "/fix it");
+  await main.type(channel, "/next");
   assert.doesNotMatch(JSON.stringify(r.half.drafts.saved()), /pardner/);
   r.half.drafts.phase({ is: "unpaired" } as never);
   await settle();
@@ -427,7 +424,7 @@ async function shownTwice() {
   const r = rig();
   const main = r.window("main");
   const channel = await main.at();
-  await main.send(channel, "fix it");
+  await main.send(channel, "/fix it");
   const own = await r.window("composer").at();
   assert.deepEqual([drawn(channel), drawn(own)], [WORDS, WORDS]);
   const both = () => [drawn(channel), drawn(own)];
@@ -439,7 +436,7 @@ test("once the bot was updated the words go in every window, and the bot is not 
   await r.tell(bare("0.18.0"));
   assert.deepEqual(both(), [undefined, undefined]);
   await r.tell(entry({ version: "0.18.0", newer: "0.19.0" }));
-  await main.send(channel, "and the tests");
+  await main.send(channel, "/and the tests");
   assert.deepEqual(both(), [undefined, undefined]);
 });
 
@@ -486,7 +483,7 @@ test("a main window gone, and one opened again before the bot answered it, take 
     const main = r.window("main");
     const own = r.window("thread");
     const thread = await own.at(THREAD_PLACE);
-    await own.send(thread, "and the tests");
+    await own.send(thread, "/and the tests");
     main.close();
     await settle();
     assert.equal(drawn(thread), WORDS);
@@ -509,7 +506,7 @@ test("words said with no main window open are kept by the next one until it hear
   const own = r.window("thread");
   const thread = await own.at(THREAD_PLACE);
   main.close();
-  await own.send(thread, "and the tests");
+  await own.send(thread, "/and the tests");
   assert.equal(drawn(thread), WORDS);
   r.window("main");
   await r.tell();
@@ -521,7 +518,7 @@ test("a main window opened again that reads another version of the bot takes the
   const main = r.window("main");
   const own = r.window("thread");
   const thread = await own.at(THREAD_PLACE);
-  await own.send(thread, "and the tests");
+  await own.send(thread, "/and the tests");
   main.close();
   r.window("main");
   await r.tell(bare("0.18.0"));

@@ -240,14 +240,14 @@ function rig(list: DevicesState = devices) {
       moved();
       await tick();
     },
-    /** The answer of the bot to a request that stands: withdrawn, answered or a reply's verdict. */
-    async say(kind: number, body: object, at: { re: Ref; root: Ref }, seconds = 700) {
-      deck.send(kind, ONE, BOT, body, seconds, { re: at.re, thread: at.root });
+    /** What became of a request, as the bot says it: withdrawn or answered. */
+    async say(body: object, at: { re: Ref; root: Ref }, seconds = 700) {
+      deck.send("outcome", ONE, BOT, body, seconds, { re: at.re, thread: at.root });
       await feed();
     },
     /** alice's reply to a request, from this Mac or another. */
     async reply(found: { request: Ref; root: Ref }, seconds = 700): Promise<Ref> {
-      const ref = deck.send(10, ONE, ALICE, { answer: permission }, seconds, {
+      const ref = deck.send("decision", ONE, ALICE, { answer: permission }, seconds, {
         to: BOT,
         re: found.request,
         thread: found.root,
@@ -377,20 +377,6 @@ test("after a reset the next start set adopts again and absence is gone", async 
   assert.deepEqual(r.added, []);
 });
 
-test("a request refused after a reset waits again with a notification", async () => {
-  const r = await open();
-  const found = await r.waiting();
-  const reply = await r.reply(found);
-  assert.ok(r.notifier.settling.has(keyOf(found.request)));
-  r.deck.send(5, ONE, BOT, { markdown: "Not here." }, 710, { re: reply, thread: found.root });
-  await r.reset();
-  await r.again(r.deck.views);
-  await r.load();
-  assert.deepEqual(r.ids(), [found.id, found.id]);
-  assert.deepEqual([...r.notifier.raised], [keyOf(found.request)]);
-  assert.equal(r.notifier.settling.has(keyOf(found.request)), false);
-});
-
 // MARK: leaving the paired screen
 
 test("leaving the paired screen removes the request notifications and forgets them", async () => {
@@ -449,9 +435,12 @@ test("a pairing that ends and starts again before the delivered list answers kee
 test("a request that waits again with Waiting for you off is not raised when it comes back", async () => {
   const r = await open();
   const found = await r.waiting();
-  const reply = await r.reply(found);
+  const asked = [...r.deck.views];
+  await r.reply(found);
   r.prefs.notifyWaiting = false;
-  await r.say(5, { markdown: "Not here." }, { re: reply, root: found.root }, 710);
+  await r.reset();
+  await r.again(asked);
+  await r.load();
   assert.equal(r.notifier.settling.has(keyOf(found.request)), false);
   r.prefs.notifyWaiting = true;
   const last = await r.waiting(bash("ls"), 900, LAST);
@@ -461,7 +450,7 @@ test("a request that waits again with Waiting for you off is not raised when it 
 /** Sends the bot's mark that a work of the thread `root` has ended. */
 function endWork(r: Rig, root: Ref, seconds: number, durationMs?: number) {
   const done = durationMs === undefined ? {} : { durationMs };
-  r.deck.send(1, ONE, BOT, { say: "turn-end", markdown: "", done }, seconds, { thread: root });
+  r.deck.send("work-done", ONE, BOT, done, seconds, { thread: root });
 }
 
 test("the settings are read at each raise", async () => {
@@ -579,7 +568,7 @@ test("a show the main process refuses leaves nothing raised", async () => {
   r.centre.refuses = true;
   const found = await r.waiting();
   assert.equal(r.notifier.raised.size, 0);
-  await r.say(11, { withdrawn: true }, { re: found.request, root: found.root });
+  await r.say({ withdrawn: true }, { re: found.request, root: found.root });
   assert.deepEqual(r.removed, []);
 });
 
@@ -623,7 +612,7 @@ test("a permission's notification says what it does not show before a command, a
     const r = await open();
     const root = r.deck.prompt("deploy", ONE, 600);
     r.deck.start(root, ONE, 601);
-    r.deck.send(9, ONE, BOT, { request, title }, 602, { re: root, thread: root });
+    r.deck.send("request", ONE, BOT, { at: 0, request, title }, 602, { re: root, thread: root });
     await r.feed();
     assert.deepEqual(
       r.added.map((note) => note.body),
@@ -656,7 +645,10 @@ test("a permission's notification shows the input the bot named, a notebook's fi
     const r = await open();
     const root = r.deck.prompt("deploy", ONE, 600);
     r.deck.start(root, ONE, 601);
-    r.deck.send(9, ONE, BOT, { request, title: "Ask" }, 602, { re: root, thread: root });
+    r.deck.send("request", ONE, BOT, { at: 0, request, title: "Ask" }, 602, {
+      re: root,
+      thread: root,
+    });
     await r.feed();
     assert.deepEqual(
       r.added.map((note) => note.body),
@@ -772,7 +764,7 @@ test("adoption keeps an open request's notification, removes an answered one and
   const r = rig();
   const kept = await r.waiting(bash("ls"), 0);
   const answered = await r.waiting(bash("ls"), 10);
-  await r.say(11, { withdrawn: true }, { re: answered.request, root: answered.root }, 20);
+  await r.say({ withdrawn: true }, { re: answered.request, root: answered.root }, 20);
   // One of another pairing, whose channel the reading does not hold.
   const foreign = `${hexOf(0x99, 32)}/${keyOf(kept.root)}/${keyOf(kept.request)}`;
   assert.ok(REQUESTS["notify:remove"].arg?.is({ ids: [doneId] }), "a real work done's name");
@@ -781,7 +773,7 @@ test("adoption keeps an open request's notification, removes an answered one and
   assert.deepEqual(r.removed, [answered.id, foreign]);
   assert.deepEqual([...r.notifier.raised], [keyOf(kept.request)]);
   // A later `gone` covers the adopted one.
-  await r.say(11, { withdrawn: true }, { re: kept.request, root: kept.root }, 30);
+  await r.say({ withdrawn: true }, { re: kept.request, root: kept.root }, 30);
   assert.ok(r.removed.includes(kept.id));
   assert.equal(r.notifier.raised.size, 0);
 });
@@ -805,7 +797,7 @@ test("a request withdrawn during its show has its removal asked after it", async
   const r = await open();
   r.centre.holds = true;
   const found = await r.waiting();
-  await r.say(11, { withdrawn: true }, { re: found.request, root: found.root });
+  await r.say({ withdrawn: true }, { re: found.request, root: found.root });
   assert.deepEqual(r.ids(), [found.id]);
   assert.deepEqual(r.removed, [found.id]);
   assert.equal(r.notifier.raised.size, 0);
@@ -814,7 +806,7 @@ test("a request withdrawn during its show has its removal asked after it", async
 test("a request answered on another device is removed", async () => {
   const r = await open();
   const found = await r.waiting();
-  await r.say(11, { answered: true }, { re: found.request, root: found.root });
+  await r.say({ answered: true }, { re: found.request, root: found.root });
   assert.deepEqual(r.removed, [found.id]);
   assert.equal(r.notifier.raised.size, 0);
   assert.equal(r.notifier.settling.size, 0);
@@ -822,13 +814,16 @@ test("a request answered on another device is removed", async () => {
 
 // MARK: settling
 
-test("a reply the bot refused raises the request again", async () => {
+test("a reply that a new reading no longer holds raises the request again", async () => {
   const r = await open();
   const found = await r.waiting();
-  const reply = await r.reply(found);
+  const asked = [...r.deck.views];
+  await r.reply(found);
   assert.deepEqual(r.removed, [found.id]);
   assert.ok(r.notifier.settling.has(keyOf(found.request)));
-  await r.say(5, { markdown: "Not here." }, { re: reply, root: found.root }, 710);
+  await r.reset();
+  await r.again(asked);
+  await r.load();
   assert.deepEqual(r.ids(), [found.id, found.id]);
   assert.equal(r.notifier.settling.has(keyOf(found.request)), false);
   assert.deepEqual([...r.notifier.raised], [keyOf(found.request)]);
@@ -837,8 +832,8 @@ test("a reply the bot refused raises the request again", async () => {
 test("a reply the bot took leaves settling", async () => {
   const r = await open();
   const found = await r.waiting();
-  const reply = await r.reply(found);
-  await r.say(5, { markdown: "" }, { re: reply, root: found.root }, 710);
+  await r.reply(found);
+  await r.say({ answered: true }, { re: found.request, root: found.root }, 710);
   assert.equal(r.notifier.settling.size, 0);
   assert.equal(r.added.length, 1);
 });

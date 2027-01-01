@@ -173,8 +173,8 @@ test("the visible area of a long conversation holds rows after a message is adde
         ? `## Step ${n}\n\n- one\n- two\n\n\`\`\`\nrun ${n}\n\`\`\``
         : `question ${n}: please explain more about the thing`,
     );
-    talk.put(3, BOT, {}, { re: prompt });
-    talk.put(5, BOT, { markdown: "Done." }, { re: prompt, thread: prompt });
+    talk.put("started", BOT, {}, { re: prompt });
+    talk.put("closing", BOT, { texts: ["Done."] }, { re: talk.turnOf(prompt), thread: prompt });
     return prompt;
   };
   for (let n = 0; n < 80; n++) asked(n);
@@ -326,7 +326,7 @@ test("thumbnails that make their row taller after it is drawn keep the newest in
   await column(talk, {}, { fetchFile: { is: "file", bytes: png(640, 160) } });
   const start = talk.views.length;
   const photo = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "look" },
     { files: [1, 2, 3, 4, 5].map((n) => fileView(n, `a${n}.png`)) },
@@ -344,7 +344,7 @@ test("a bot's image folded away and shown again keeps the newest in view", async
   fill(talk, 20);
   await column(talk, {}, { fetchFile: { is: "file", bytes: png(400, 300) } });
   const start = talk.views.length;
-  talk.put(1, BOT, { say: "file", title: "a.png" }, { files: [fileView(7, "a.png")] });
+  talk.put("text", BOT, { markdown: "", title: "a.png" }, { files: [fileView(7, "a.png")] });
   await tell(delivered(talk, start));
   const SHOWN = `document.querySelector(".pd-file-picture")?.getBoundingClientRect().height > 150`;
   await page.until(SHOWN);
@@ -402,7 +402,7 @@ test("a click on a message that opens its thread leaves the list at its end when
   const talk = from(100);
   fill(talk, 30);
   const last = talk.said("alpha the one with a thread", ALICE);
-  talk.put(1, ALICE, { markdown: "Yes." }, { thread: last });
+  talk.put("text", ALICE, { markdown: "Yes." }, { thread: last });
   await column(talk);
   await press(page, await at(page, body(last), "alpha"));
   await page.until("globalThis.__chosen.length >= 1");

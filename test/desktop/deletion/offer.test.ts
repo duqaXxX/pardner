@@ -151,32 +151,28 @@ test("a thread at work, or waiting for the person, says that deleting stops it, 
 
   const w = new Fixture();
   const asks = w.prompt("fix it");
-  const request = {
-    thread: asks.device + asks.name,
-    title: "Allow?",
-    request: { type: "permission" },
-  };
-  w.put({ kind: 9, sender: BOT, re: asks, thread: asks, content: request });
+  const turn = w.start(asks);
+  const request = { at: 0, title: "Allow?", request: { type: "permission" } };
+  w.put({ row: "request", sender: BOT, re: turn, thread: asks, content: request });
   assert.equal(works(ofMessage(w, asks)), true, "a request waits");
   assert.equal(channelAsk(w.channel).working, true);
 });
 
-test("an answer being written in a thread at work is at work; one whose turn was cut, or that is whole, is not", () => {
+test("a reply being written in a thread at work is at work; one whose turn was cut, or that is whole, is not", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
-  const answer = f.part("Run", root, root);
+  const turn = f.start(root);
+  f.piece("Run", turn, root);
   const writing = asked(offerForAnswer(f.thread(root), f.group(root), BOT_ONLY));
-  assert.deepEqual(writing.targets, [answer], "the answer's own name, which its parts name");
-  assert.equal(writing.subject, "message");
+  assert.deepEqual(writing.targets, [turn], "the turn's start, which its pieces name");
+  assert.equal(writing.subject, "reply");
   assert.ok(writing.text.endsWith(WORKING));
-  f.put({ kind: 6, sender: BOT, re: root, content: {} });
+  f.put({ row: "ended", sender: BOT, re: turn, thread: root, content: { ended: "failed" } });
   assert.equal(works(offerForAnswer(f.thread(root), f.group(root), BOT_ONLY)), false, "cut");
 
   const g = new Fixture();
   const first = g.prompt("fix it");
-  g.start(first);
-  g.answer(first, first);
+  g.answer(g.start(first), first);
   g.start(g.prompt("and more", first), first);
   assert.equal(works(offerForAnswer(g.thread(first), g.group(first), BOT_ONLY)), false, "whole");
 });
@@ -192,9 +188,9 @@ test("a thread's deletion lists its root alone", () => {
 test("a piece of a reply to the opening prompt deletes the thread", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
-  f.line("Edit(a.swift)", root, root);
-  f.answer(root, root);
+  const turn = f.start(root);
+  f.line("Edit(a.swift)", root, turn);
+  f.answer(turn, root);
   const thread = f.thread(root);
   const line = thread.items.find((item) => item.item === "line");
   assert.ok(line?.item === "line");
@@ -212,8 +208,7 @@ test("a piece of a reply to the opening prompt deletes the thread", () => {
 test("a piece of a reply to a later prompt deletes that prompt and what follows from it", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
-  f.answer(root, root);
+  f.answer(f.start(root), root);
   const again = f.prompt("and more", root);
   f.start(again, root);
   const later = asked(offerForReply(f.thread(root), again, ALL));
@@ -225,22 +220,21 @@ test("a piece of a reply to a later prompt deletes that prompt and what follows 
   assert.deepEqual(opening.targets, [root]);
 });
 
-test("an answer being written is tied to its prompt by its name", () => {
+test("a reply being written is tied to its prompt by its turn", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
-  f.part("Run", root, root);
+  f.piece("Run", f.start(root), root);
   assert.equal(f.group(root).done, false);
   const offer = asked(offerForAnswer(f.thread(root), f.group(root), ALL));
   assert.equal(offer.title, "Delete this thread?");
   assert.ok(offer.text.endsWith(WORKING));
 });
 
-test("with one prompt at work and one queued, the first's answer offers the first's exchange", () => {
+test("with one prompt at work and one queued, the first's reply offers the first's exchange", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
-  const first = f.part("Run", root, root);
+  const first = f.start(root);
+  f.piece("Run", first, root);
   const again = f.prompt("and more", root);
   // The bot starts every prompt it reads: this one runs in the app's reading, and is queued in the bot.
   f.start(again, root);
@@ -258,14 +252,12 @@ test("with one prompt at work and one queued, the first's answer offers the firs
   assert.ok(exchange.text.endsWith(WORKING));
 });
 
-test("an answer being written to a later prompt takes that prompt, not the one queued after it", () => {
+test("a reply being written to a later prompt takes that prompt, not the one queued after it", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
-  f.answer(root, root);
+  f.answer(f.start(root), root);
   const second = f.prompt("and more", root);
-  f.start(second, root);
-  f.part("Run", second, root);
+  f.piece("Run", f.start(second, root), root);
   f.start(f.prompt("and again", root), root);
   const offer = asked(offerForAnswer(f.thread(root), f.group(root), ALL));
   assert.equal(offer.title, "Delete this exchange?");
@@ -273,15 +265,14 @@ test("an answer being written to a later prompt takes that prompt, not the one q
   assert.ok(offer.text.endsWith(WORKING));
 });
 
-test("a cut answer is tied to its own prompt while a later one is at work", () => {
+test("a cut reply is tied to its own prompt while a later one is at work", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
-  f.answer(root, root);
+  f.answer(f.start(root), root);
   const second = f.prompt("and more", root);
-  f.start(second, root);
-  f.part("Run", second, root);
-  f.put({ kind: 6, sender: BOT, re: second, thread: root, content: {} });
+  const turn = f.start(second, root);
+  f.piece("Run", turn, root);
+  f.put({ row: "ended", sender: BOT, re: turn, thread: root, content: { ended: "stopped" } });
   const third = f.prompt("and again", root);
   f.start(third, root);
   const thread = f.thread(root);
@@ -289,44 +280,44 @@ test("a cut answer is tied to its own prompt while a later one is at work", () =
   assert.equal(thread.prompts.get(third.device + third.name), "running");
   const offer = asked(offerForAnswer(thread, f.group(root), ALL));
   assert.equal(offer.title, "Delete this exchange?");
-  assert.deepEqual(offer.targets, [second], "by its name, not by the prompt that runs");
+  assert.deepEqual(offer.targets, [second], "by its turn, not by the prompt that runs");
   assert.equal(offer.text.endsWith(WORKING), false, "a cut prompt is no work");
 });
 
-test("an answer whose name no prompt of the thread gives is deleted alone", () => {
+test("a reply no prompt of the thread opened is deleted by its turn's start", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
   f.start(root);
-  const named = { device: device(BOT), name: "aa".repeat(16) };
-  f.put({ kind: 4, sender: BOT, re: named, thread: root, content: { markdown: "Run" } });
+  const turn = { device: device(BOT), name: "aa".repeat(16) };
+  f.piece("Run", turn, root);
   const offer = asked(offerForAnswer(f.thread(root), f.group(root), ALL));
-  assert.equal(offer.title, "Delete this message?");
-  assert.deepEqual(offer.targets, [named]);
+  assert.equal(offer.title, "Delete this reply?");
+  assert.deepEqual(offer.targets, [turn]);
   assert.equal(
     offerForAnswer(f.thread(root), f.group(root), new Set([device(ALICE)])),
     undefined,
-    "an answer of a bot the log does not name",
+    "a reply of a bot the log does not name",
   );
 });
 
 test("a bot's piece whose prompt is not the person's keeps its own deletion, and a person's text has no exchange", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
+  const turn = f.start(root);
   const notice = f.put({
     sender: BOT,
-    re: root,
+    re: turn,
     thread: root,
     content: { markdown: "Stopped.", say: "notice" },
   });
-  const parts = f.part("Run", root, root);
+  f.piece("Run", turn, root);
   const aside = f.put({ re: root, thread: root, content: { markdown: "a thought" } });
   const alone = asked(ofMessage(f, notice, BOT_ONLY));
   assert.equal(alone.title, "Delete this message?", "the prompt is Alice's, not the person's here");
   assert.deepEqual(alone.targets, [notice]);
   const answer = asked(offerForAnswer(f.thread(root), f.group(root), BOT_ONLY));
-  assert.equal(answer.title, "Delete this message?");
-  assert.deepEqual(answer.targets, [parts]);
+  assert.equal(answer.title, "Delete this reply?");
+  assert.deepEqual(answer.targets, [turn]);
   const own = asked(ofMessage(f, aside));
   assert.equal(own.title, "Delete this message?", "a person's own text is no piece of the reply");
   assert.deepEqual(own.targets, [aside]);
@@ -348,9 +339,9 @@ test("a closed fold of finished calls takes the exchange of its lines' prompt", 
   const root = f.prompt("fix it");
   f.start(root);
   const again = f.prompt("and more", root);
-  f.start(again, root);
-  f.line("Bash: ls 0", root, again);
-  f.line("Bash: ls 1", root, again);
+  const turn = f.start(again, root);
+  f.line("Bash: ls 0", root, turn);
+  f.line("Bash: ls 1", root, turn);
   const lines = f.thread(root).items.filter((item) => item.item === "line");
   assert.equal(lines.length, 2);
   const offer = asked(offerForReply(f.thread(root), lines[0]?.prompt, ALL));
@@ -361,8 +352,7 @@ test("a closed fold of finished calls takes the exchange of its lines' prompt", 
 test("a bot's message that names its prompt offers the exchange, and one that names none itself", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
-  f.start(root);
-  const line = f.line("Edit(a.swift)", root, root);
+  const line = f.line("Edit(a.swift)", root, f.start(root));
   const notice = f.put({
     sender: BOT,
     thread: root,
@@ -378,12 +368,12 @@ test("after the exchange is deleted no thread is left running", () => {
   const f = new Fixture();
   const root = f.prompt("fix it");
   const start = f.start(root);
-  const line = f.line("Edit(a.swift)", root, root);
-  const answer = f.part("Run", root, root);
-  const part = { device: device(BOT), name: "04".repeat(16) };
+  const line = f.line("Edit(a.swift)", root, start);
+  f.piece("Run", start, root);
+  const piece = { device: device(BOT), name: "04".repeat(16) };
   const offer = asked(offerForReply(f.thread(root), root, ALL));
   assert.deepEqual(offer.targets, [root], "the root alone: the link tells what the closure covers");
-  const covered = [root, start, line, part, answer].map((r) => ({
+  const covered = [root, start, line, piece].map((r) => ({
     device: Buffer.from(r.device, "hex"),
     name: Buffer.from(r.name, "hex"),
   }));
@@ -408,9 +398,9 @@ test("a thread whose root is not held has no piece of a bot and offers nothing f
   const f = new Fixture();
   const root = ref(99);
   const prompt = f.prompt("more", root);
-  f.start(prompt, root);
-  f.part("Run", prompt, root);
-  f.line("Edit(a.swift)", root, prompt);
+  const turn = f.start(prompt, root);
+  f.piece("Run", turn, root);
+  f.line("Edit(a.swift)", root, turn);
   const thread = f.thread(root);
   assert.equal(thread.root, undefined);
   assert.equal(thread.bot, undefined);

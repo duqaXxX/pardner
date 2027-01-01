@@ -362,14 +362,14 @@ test("a request whose input is longer than the limit has no controls", () => {
 
 test("a message exposes its request", () => {
   const body = {
-    thread: "t",
+    at: 0,
     title: "Run?",
     request: { type: "shell", command: "ls", folder: "." },
   };
-  const message = readMessage(messageView({ kind: 9, text: body, re: [5, 6] }));
+  const message = readMessage(messageView({ row: "request", text: body, re: [5, 6] }));
   assert.ok(message);
   assert.deepEqual(ownerRequest(message), { is: "shell", command: "ls", folder: "." });
-  const prompt = readMessage(messageView({ kind: 2, text: { text: "go" } }));
+  const prompt = readMessage(messageView({ row: "prompt", to: 3, text: { text: "go" } }));
   assert.ok(prompt);
   assert.equal(ownerRequest(prompt), undefined);
   const hold = readOwnerRequest(

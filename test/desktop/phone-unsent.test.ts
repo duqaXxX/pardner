@@ -99,7 +99,6 @@ const outbox = (phone: Phone, ...items: { name: string; state: string }[]) =>
     event: "link:channels",
     payload: {
       outboxes: items.length > 0 ? { [ID]: items } : {},
-      faulted: [],
       unreadable: [],
       undelivered: {},
     },
@@ -125,7 +124,6 @@ const refusal = (phone: Phone) =>
     event: "link:channels",
     payload: {
       outboxes: {},
-      faulted: [],
       unreadable: [],
       undelivered: { [ID]: [{ name: NAME, state: "refused" }] },
     },

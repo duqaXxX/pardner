@@ -329,7 +329,7 @@
    "name": "an account with login of another word",
    "op": "profile-read",
    "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"expired\"}}",
-   "fails": "bad-input"
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"}}"
   },
   {
    "name": "an account with login null",
@@ -347,7 +347,7 @@
    "name": "an account with login in capitals",
    "op": "profile-read",
    "text": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\",\"login\":\"Signed-out\"}}",
-   "fails": "bad-input"
+   "output": "{\"name\":\"mini\",\"account\":{\"name\":\"owner@example.com\",\"plan\":\"Claude Max\"}}"
   },
   {
    "name": "an account with loginEndsAt",
@@ -956,10 +956,10 @@
    "fails": "bad-input"
   },
   {
-   "name": "default that is false is no default: it is not written back",
+   "name": "a default that is false reads as false",
    "op": "profile-read",
    "text": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"default\":false}]}",
-   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\"}]}"
+   "output": "{\"name\":\"mini\",\"models\":[{\"value\":\"opus\",\"name\":\"Opus\",\"default\":false}]}"
   },
   {
    "name": "default that is a string",
@@ -2824,7 +2824,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
@@ -2839,7 +2839,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
@@ -2854,14 +2854,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
     },
     {
      "position": 7,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"mini-dev\"}"
@@ -2876,14 +2876,14 @@
    "values": [
     {
      "position": 7,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"new\"}"
     },
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"old\"}"
@@ -2898,21 +2898,21 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"old\"}"
     },
     {
      "position": 7,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"new\"}"
     },
     {
      "position": 9,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"old\"}"
@@ -2927,21 +2927,21 @@
    "values": [
     {
      "position": 9,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"old\"}"
     },
     {
      "position": 7,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"new\"}"
     },
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"old\"}"
@@ -2956,14 +2956,14 @@
    "values": [
     {
      "position": 9,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"old\"}"
     },
     {
      "position": 7,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"new\"}"
@@ -2978,7 +2978,7 @@
    "values": [
     {
      "position": 4,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"in-x\"}",
@@ -2986,7 +2986,7 @@
     },
     {
      "position": 5,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"in-y\"}",
@@ -3002,14 +3002,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
     },
     {
      "position": 7,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"a@b\"}"
@@ -3024,14 +3024,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
     },
     {
      "position": 9,
-     "kind": 11,
+     "row": "change",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"edited\"}"
@@ -3046,14 +3046,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
     },
     {
      "position": 9,
-     "kind": 1,
+     "row": "text",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"text\"}"
@@ -3068,14 +3068,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": ""
     },
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
@@ -3090,14 +3090,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
     },
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": ""
@@ -3112,7 +3112,7 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"x\"}",
@@ -3120,7 +3120,7 @@
     },
     {
      "position": 9,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"nine\"}"
@@ -3135,14 +3135,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
     },
     {
      "position": 9,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"filed\"}",
@@ -3158,21 +3158,21 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"a@b\"}"
     },
     {
      "position": 5,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "02020202020202020202020202020202",
      "content": "{\"name\":\"middle\"}"
     },
     {
      "position": 9,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"later-copy\"}"
@@ -3187,14 +3187,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"a@b\"}"
     },
     {
      "position": 9,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"later-copy\"}"
@@ -3209,14 +3209,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
     },
     {
      "position": 5,
-     "kind": 13,
+     "row": "profile",
      "sender": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"studio\"}"
@@ -3231,14 +3231,14 @@
    "values": [
     {
      "position": 3,
-     "kind": 13,
+     "row": "profile",
      "sender": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"mini\"}"
     },
     {
      "position": 5,
-     "kind": 13,
+     "row": "profile",
      "sender": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
      "name": "01010101010101010101010101010101",
      "content": "{\"name\":\"studio\"}"

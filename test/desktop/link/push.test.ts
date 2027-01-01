@@ -678,14 +678,14 @@ test("no file of the link's folder holds the note key, as a registration is set,
   const options = { noteKey: () => key };
   const r = protocolRig(s, options, s.alice.first);
   // A name and the registration set before the first connection: the registration is the first message built.
-  const named = r.link.setName(16, undefined, "Phone", 1);
+  const named = r.link.setName("device", undefined, "Phone", 1);
   assert.ok(typeof named === "object", String(named));
   r.settle(named.effects, 1);
   const made = r.link.setPush({ ...WANTED, key }, 2);
   assert.ok(typeof made === "object", String(made));
   r.settle(made.effects, 2);
   r.connect();
-  const renamed = r.link.setName(16, undefined, "Renamed", 11);
+  const renamed = r.link.setName("device", undefined, "Renamed", 11);
   assert.ok(typeof renamed === "object", String(renamed));
   r.settle(renamed.effects, 11);
   const outboxes = [...r.outWrites];

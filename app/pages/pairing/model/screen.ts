@@ -4,6 +4,7 @@
  */
 import type { Device, Phase, RecoveryStep } from "../../../host-interface.ts";
 import { ADDRESS_FORM, ADDRESS_RULE, NAME_RULE_NO_AT } from "../../shared/sentences.ts";
+import { UPDATE_WORDS } from "../../updates/together.ts";
 import type { FieldName, Refused } from "./fields.ts";
 import { type PairingState, settingUp } from "./pairing.ts";
 import {
@@ -267,6 +268,7 @@ function making(joins: boolean, device: Device): Screen {
 
 /** The body of the wait while no dial has reached the relay, naming the stored relay; else the usual one. */
 function waitText({ reachable, relay, light }: PairingState["link"], device: Device): string {
+  if (relay?.update) return UPDATE_WORDS[relay.update];
   if (reachable || !relay)
     return `Connecting to your relay. This ${device} sends your first entry on every connection until the relay places it.`;
   return light === "other-key"
@@ -329,7 +331,11 @@ function enrolling(state: PairingState, asksSecret: boolean, device: Device): Sc
 }
 
 /** The new device's screens (entry design 7). `reading` comes before the question and `closed`. */
-function entering(phase: Extract<Phase, { is: "entering" }>, device: Device): Screen {
+function entering(
+  { link }: PairingState,
+  phase: Extract<Phase, { is: "entering" }>,
+  device: Device,
+): Screen {
   const { address, name, code, asking, reading, closed, unanswered, unlisted } = phase;
   const cancel: Button = { act: "cancel", text: "Cancel", label: "Cancel joining" };
   const again: Button = { act: "start-again", text: "Start again" };
@@ -351,6 +357,9 @@ function entering(phase: Extract<Phase, { is: "entering" }>, device: Device): Sc
       "Your relay does not answer",
       `Pardner is trying ${address}. Check that the relay is running and that this ${device} can reach it.`,
     );
+  // Only the connection that reads the log can be asked for a newer Pardner.
+  const update = link.relay?.update;
+  if (reading && update) return wait("Joining", UPDATE_WORDS[update]);
   if (reading) return unanswered ? silent() : wait("Joining", "Reading your devices…");
   if (asking)
     return screen("entering", `Does your other device say “${name}” is added?`, [
@@ -725,7 +734,7 @@ function draw(state: PairingState, device: Device): Screen {
     case "starting":
       return screen("starting", "Pardner", [text("Starting…")]);
     case "entering":
-      return entering(phase, device);
+      return entering(state, phase, device);
     case "unpaired":
       if (page === "name") return nameForm(state);
       return page === "recover" ? recoverForm(state) : first(state, phase.note, device);

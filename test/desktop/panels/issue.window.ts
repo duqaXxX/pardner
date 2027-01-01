@@ -77,7 +77,7 @@ const texts = (selector: string) =>
 const says = (words: string) =>
   page.until(`document.querySelector(".pd-issue").textContent.includes(${literal(words)})`, 10_000);
 
-type Sent = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
+type Sent = Extract<ArgOf<"channels:send">["message"], { is: "control" }>;
 const sends = async () =>
   ((await calls(page, "send")) as ArgOf<"channels:send">[]).map(({ message }) => message as Sent);
 const requests = (n: number) =>
@@ -121,9 +121,9 @@ async function answer(name: number, reply: { markdown: string; panel?: string })
     ...messageView(options),
     channel: filled(0x50, 32),
   });
-  position += 2;
+  position += 3;
   const echo = view({
-    kind: 2,
+    row: "control",
     text: made.is === "draft" ? made.draft.content : "",
     sender: 2,
     name,
@@ -131,16 +131,25 @@ async function answer(name: number, reply: { markdown: string; panel?: string })
     position,
   });
   const file = reply.markdown === "";
+  // The bot's start of the control, which its answer names.
+  const start = view({
+    row: "started",
+    text: {},
+    sender: BOT,
+    name: name ^ 0x40,
+    re: [2, name],
+    position: position + 1,
+  });
   const said = view({
-    kind: 5,
+    row: "control-answer",
     text: reply,
     sender: BOT,
     name: name ^ 0xff,
-    re: [2, name],
-    position: position + 1,
+    re: [BOT, name ^ 0x40],
+    position: position + 2,
     ...(file && { files: [fileView(name, `${reply.panel}.json`, "application/octet-stream")] }),
   });
-  await tell(page, { is: "delivered", views: [echo, said] as unknown as Json[] });
+  await tell(page, { is: "delivered", views: [echo, start, said] as unknown as Json[] });
 }
 
 /** The chooser, its templates answered. */
@@ -268,8 +277,8 @@ test("Return in the title creates the issue once; the answer is a link that asks
   await requests(2);
   const [, issue] = await sends();
   assert.deepEqual(
-    [issue?.text, issue?.panel, issue?.title, issue?.body, issue?.by, issue?.channel],
-    ["/issue", "issue", "Idea", "\n", "Ana", PANELS],
+    [issue?.is, issue?.panel, issue?.title, issue?.body, issue?.by, issue?.channel],
+    ["control", "issue", "Idea", "\n", "Ana", PANELS],
   );
   await answer(0x41, { markdown: "", panel: "issue" });
   await page.until(has(".pd-issue-opened"));

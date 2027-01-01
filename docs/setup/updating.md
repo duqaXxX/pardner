@@ -13,6 +13,20 @@ pardner can be updated from the chat or from a terminal. Both install a version 
 with `npm install -g pardner@<version>`, and neither updates anything by itself: an update
 happens when you ask for it.
 
+### Updating from 0.23.0 or earlier
+
+The releases after 0.23.0 change the keys and the form of every message (issues #772 and #729), and neither
+is read beside the old one. Update the relay, every bot and every app at once, and start the relay empty. Your
+Claude Code sessions stay on each bot's machine; the channels and messages of the old relay do not come back.
+
+1. Update pardner on the relay's Mac and on each bot's machine, and update the apps.
+2. Make the relay again, as [A relay on this Mac](relay.md#a-relay-on-this-mac) says for one that is recreated:
+   it prints the text for your first Mac.
+3. On that Mac choose `Pair again` and paste the text. Add your other devices with `Add a device`.
+4. On each bot's machine run `pardner service uninstall`, move the instance's directory
+   (`~/.config/pardner`) away, and run `pardner setup` with the text of `Add a bot`. Copy your own settings
+   from the old `.env`, run `pardner service restart`, then give each channel its folder again with `/bind`.
+
 ### From the chat
 
 pardner asks your npm (`npm view`, so your registry, proxy and credentials apply) for the latest
@@ -82,9 +96,9 @@ answers `updates.json` and asks npm for nothing (with work running, it reads the
 | `phase` | `idle`, `installing` (with `version`), `restarting` (with `version` and `note`, the sentence of an instance that did not restart, or `null`) or `failed` (with `version` and `text`) |
 | `blocked` | `{kind, text}`: `outside` when the copy updates outside the chat, `not-a-service` when no service runs this daemon, `by-hand` when a relay runs from the copy, `by-hand-unlisted` when the relay services could not be listed (sentences below); `null` otherwise |
 | `build` | The commit at HEAD of a pack made from a git checkout (`npm pack` in a clone), uncommitted edits not shown; `null` for a release |
-| `relays` | The relay services whose entry file is in the same copy as this bot's, running or not, each `{name, version}`; `[]` when none is, and absent from the answer of a bot that predates it |
-| `work` | The work running now: `rows`, one per thread of every channel that a restart would wait for, each `{channel, thread, title, hold, call?}`, and `unsent`, the messages not sent yet; absent with none, once a stop is under way, and from the answer of a bot that predates it |
-| `declaration` | What `newer` declares it needs of the other parts, with the `version` it was read for: `{version, kind: "declared", requires}`, `{version, kind: "none"}` (the release declares nothing) or `{version, kind: "unknown"}` (it could not be read); absent when no version is newer or none was read yet, and from the answer of a bot that predates it (see [What a release declares](#what-a-release-declares)) |
+| `relays` | The relay services whose entry file is in the same copy as this bot's, running or not, each `{name, version}`; `[]` when none is |
+| `work` | The work running now: `rows`, one per thread of every channel that a restart would wait for, each `{channel, thread, title, hold, call?}`, and `unsent`, the messages not sent yet; absent with none and once a stop is under way |
+| `declaration` | What `newer` declares it needs of the other parts, with the `version` it was read for: `{version, kind: "declared", requires}`, `{version, kind: "none"}` (the release declares nothing) or `{version, kind: "unknown"}` (it could not be read); absent when no version is newer or none was read yet (see [What a release declares](#what-a-release-declares)) |
 
 A read or an `update` that comes while the first check after a start is still running is answered when that check
 ends. The check has npm's own time limits, so with a registry that does not answer, the answer takes minutes. `checkedAt` is `null`
@@ -121,8 +135,7 @@ installs nothing and answers the state with `outcome` `stale`. No field of the r
 request that waited while the bot was down cannot install a version the owner did not see. Otherwise it makes
 the checks a click on the offer makes (an update under way, a stop under way, the machine's update lock, the
 copy, a service, a relay on the copy, a copy that already holds the version or a newer one) and answers with the state and an `outcome`: `started`,
-or `refused` with a `why` (`under-way`, `draining`, `elsewhere`, `already-runs`, `outside`, `unknown`,
-`not-a-service`, `by-hand`, `by-hand-unlisted`, `copy-holds`) and the sentence of that refusal as `/pardner update` words it. After `started` the install goes on
+or `refused` with the sentence of that refusal as `/pardner update` words it. After `started` the install goes on
 as steps 1 to 3 above describe, with no offer to rewrite and no restart notice recorded, so the app is left to
 read the state again: the link may drop before the bot's own restart.
 
@@ -138,8 +151,8 @@ what holds it and the call that runs, ``A command cut in the middle may run twic
 the number of messages not sent yet when there are some, and the buttons `Restart now`, `Wait` and `Cancel`, in the
 place of `Update`. `Restart now` and `Wait` send `update` with `restart` as `now` or `wait`; `Cancel` sends nothing.
 The work may have changed by the time of the answer: `Restart now` cuts what runs then. The app shows 256 rows and
-counts the rest. A bot older than `work` sends none, and the press goes to `update` with no question; a bot that reads
-no `restart` from an older app waits.
+counts the rest. With no `work` in the answer, the press goes to `update` with no question. A bot that reads no
+`restart` in it waits for the work.
 `update` carries the `newer` the app showed as `expect`. A bot that is not connected keeps its last answer in the
 app, marked as old, with no `Update`. An ask that was never queued (the Panels channel or this Mac's device were not read
 yet) is made again as the reading changes; one that was queued and ended (the bot's refusal, an answer that does not
@@ -184,8 +197,7 @@ The sentences, where `<N>` is the version the update would install:
 The app reads the relay's version from the relay itself (it asks just before the first read of each connection): a release that asks
 something of a relay below that version is blocked, and one that asks something of a relay that has not reported or reports none gets the
 warning, never a block. A release that asks nothing of the relay gets no line. The relay has no button, so its sentence only tells how to update it.
-The block is the app's own, not the bot's: a bot of an older release, and `pardner update` in a terminal, are not stopped by it.
-The `declaration` is a field a bot adds to its answer and an older app skips, so no protocol changes.
+The block is the app's own, not the bot's: `pardner update` in a terminal is not stopped by it.
 
 The app also judges itself against the relay it is connected to. Its own declaration is the field of the `package.json` it is built
 from, which is also where its version comes from. That field can say that the relay is too old, never that the app is: a minimum above
@@ -199,13 +211,44 @@ They show with the [connection light](../features/desktop-sidebar.md#the-electro
 [Relay](../features/desktop-settings.md#the-electron-apps-relay-pane-shows-the-relay-changes-its-address-and-offers-to-pair-again) and
 [About](../features/desktop-settings.md#the-electron-apps-about-pane-shows-the-versions-of-the-app-the-bots-and-the-relays-and-updates-a-bot)
 panes and on the [iPhone's first screen](../features/iphone-app.md#the-iphone-app-lists-your-channels-and-sessions), and a connected
-dot turns amber. Nothing is blocked. Nothing is said while the relay's version is not known, and a minimum above that
+dot turns amber. These lines block nothing. Nothing is said while the relay's version is not known, and a minimum above that
 version counts for nothing.
 
 Release checklist: when a release changes what the app, a bot or the relay send each other, or what one reads of another, set the
-minimum in `pardner.requires` of that release before tagging it, in the pull request that sets its version: a minimum above the
-version makes the whole declaration unreadable. Nothing checks that a minimum is there: a release that changes an exchange and
-declares nothing is not blocked and not warned about.
+minimum in the `app` or `bot` part of `pardner.requires` before tagging it, in the pull request that sets its version. A minimum
+above the version makes the whole declaration unreadable. A minimum in the `relay` part makes the relay refuse connections, so
+raise it for security alone. Nothing checks that a minimum is there: a release that changes an exchange and declares nothing is
+not blocked and not warned about.
+
+#### The relay refuses a bot or an app below its minimum
+
+A bot and an app say their version on each connection, before they prove themselves. An app build that no release made says
+none; a bot run from a checkout says the version in the checkout's root `package.json`.
+A relay whose release declares a `bot` or an `app` minimum for `relay` refuses an older one once its proof holds, and it asks
+again every 10 minutes until it runs a newer version. This release declares no minimum for `relay`.
+
+A refused bot logs `relay: refused: update Pardner: the relay no longer takes this version; run pardner update on this machine`.
+The app cannot reach it, so update it on its machine. `pardner setup` on such a bot fails with
+`pardner setup: update Pardner: the relay no longer takes this version; run pardner update on this machine, then run setup again.`
+When this comes after you answered `Yes`, setup has kept the bot's keys, so running it again after the update finds the bot the
+app lists and says `This is still <name>: nothing to add in the app.`
+
+A refused app says `Update Pardner.` with its
+[connection light](../features/desktop-sidebar.md#the-electron-apps-top-bar-shows-the-connection-light), in Settings' Relay and
+About panes, on the iPhone's first screen and on the screen that waits to be added. A device that says no version is served; a
+recovery and the giving back of a head say none.
+
+#### A log entry a version cannot read
+
+The relay keeps who is in, which devices and which keys as log entries. When one has a form that a bot's or an app's version
+does not know, that device stops reading there, stores no fault, dials again every 10 minutes and goes on by itself once updated.
+The bot logs
+`relay: update Pardner to go on: the relay holds an entry this version cannot read; run pardner update on this machine`, and
+`pardner setup` fails with the same words, and keeps the keys after `Yes` in the same way. The app's
+[connection light](../features/desktop-sidebar.md#the-electron-apps-top-bar-shows-the-connection-light) turns red and says
+`Update Pardner to go on.` in the same places as `Update Pardner.`, and what was loading stops.
+
+A recovery is the exception: on an entry it cannot read, it stops as it does on a log that does not hold.
 
 ### Which copy updates
 
@@ -374,21 +417,12 @@ Going back to an older version of the app is not supported. An older app may not
 ask to pair again, or put its settings back to their defaults. Do not press `Pair again` there: install the newer
 version again. Settings the older app saved over do not come back with it.
 
-The bot's store changed after 0.23.0: `store.json` in the instance's directory is of version 2, with three files beside it
-([Reference](reference.md#the-config-directory-and-statejson)). A newer bot does not read a store of 0.23.0 either: its
-start stops with `<path>/store.json does not parse: ...`, so remove `store.json` before it starts. That loses what the next
-paragraph lists for going back to an older bot.
+An app, a bot or a relay whose message headers hold one kind number cannot exchange messages with one whose
+headers hold a type and a topic (issue #729).
 
-A bot of 0.23.0 or older does not read the new store. Its start stops with
-`<path>/store.json does not parse: remove it, or move the instance's .env away, then run setup again`. To go back, stop the
-service, remove `store.json` and start the older bot. It reads the relay's messages again from the first one. It has lost
-the answers that were not sent yet and the channels it had stopped writing to. It works out again from the relay's
-messages which prompts it had handled, except one whose start never reached the relay. For each of them it writes on the
-relay that the run was cut, also when it had answered. The answers stay, but the apps can then show such a prompt as
-"Interrupted": under the answer to a word, and on its session in the sessions board. That start is also slow when there are
-many prompts: more than a minute with 2,500, measured on 2026-12-25 on the newer bot, which does the same without its store
-(issue #739). If the bot had stopped because of a fault of the relay, or because the relay had been put back from a copy, it has lost that too and
-connects again. When you update again, remove `store.json` first: the newer bot has its own decisions back from `store-decided`.
+The bot's store changed after 0.23.0: `store.json` in the instance's directory is of version 2, with three files beside it
+([Reference](reference.md#the-config-directory-and-statejson)). A newer bot does not read a store of 0.23.0: its start stops
+with `<path>/store.json does not parse: ...`, so remove `store.json` before it starts.
 
 A start that logs `holds <n> records of the <m> stored in it` found one of the three files shorter than it was, for example
 after a copy that did not finish. The bot goes on with what is there. It reads the missing ids from the relay again, and

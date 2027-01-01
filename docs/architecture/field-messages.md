@@ -10,50 +10,50 @@ The sections of this page:
 
 ## A thread's field messages
 
-The relay chat keeps five values of a thread as messages of their own, called field messages: the
-title, the settings, the work line with the cost, the note and the state. The app loads a window of a thread,
+The relay chat keeps six values of a thread as messages of their own, called field messages: the
+title, the settings, the work line with the cost, the guess at the next prompt, the note and the state. The app loads a window of a thread,
 and a field message comes with the thread's root whatever that window holds.
 
-A field message is a kind 11 (the kind of an edit) whose header's `thread` is the root and whose
-`re` names the sender itself and `fieldName(root, slot)`: the first 16 bytes of a SHA-256 over a
-label, the root's sender and name and the slot's number (`src/protocol/fields.ts`). No message has
-that name. The content is encrypted as any message's and holds the slot's whole value, so the
-newest field message of a slot is its value and no write depends on an earlier one. A reader skips
-a key it does not know, and refuses the whole value when a known key does not read, except the
-settings' `planStays`: anything but `true` there reads as absent. The bot and the app read a field
-with the same `readField`. The vectors are `test/protocol/vectors/field.json` and
+A field message is an `info` item of its slot's topic whose header's `thread` is the root, with no
+`re` (`src/protocol/fields.ts`). The content is encrypted as any message's and holds the slot's whole
+value, so the newest field message of a slot is its value and no write depends on an earlier one. Each
+content is a row of the field table (`src/protocol/table.ts`), which the bot and the app read with the
+same `readItem`. A reader skips a key it does not know, and refuses the whole value when a known key
+does not read, except the settings' `planStays`: anything but `true` there reads as absent. A state
+word from a later version is skipped, and the app shows the thread's state as unknown. The vectors are
 `test/protocol/content-vectors/thread-field-content.json`.
 
 | Slot | Writer | Content | Written |
 |---|---|---|---|
-| `title` | The thread's bot | `{"title": "…"}` | With the `say` `title` text (`titleThread`) |
-| `settings` | The thread's bot | `{"settings": {…}}`, the object a turn-end message carries, with `runs`, the agent's name for the mode in force, where it has one | Beside each message that carries `settings`, and alone after each mode the agent reports (`ThreadChat.settingsChanged`), when they differ from the last this process queued for the thread, the first time after a start, and [again after a `work` field](#a-threads-field-messages) |
+| `title` | The thread's bot | `{"title": "…"}` | When the agent gives the thread a title (`titleThread`) |
+| `settings` | The thread's bot | `{"settings": {…}}`: `model`, `effort`, `mode`, `bypass`, and `runs`, the agent's name for the mode in force, where it has one | At a work's end, with a word's answer, and after each change of the mode (`ThreadChat.settingsChanged`), when they differ from the last this process queued for the thread, the first time after a start, and [again after a `work` field](#a-threads-field-messages) |
 | `work` | The thread's bot | `{"session": "…", "usage": {"at", "cost"}, "git": {…}}`, each key optional; [`git`](#what-a-thread-did) is what the thread did on git | Beside a work's end that has a session line or a cost, and when `git` changes; a forced end writes none |
+| `next` | The thread's bot | `{"next": "…"}`, the guess at the thread's next prompt, cut at 2,000 code points | When the agent guesses one after a turn and no prompt is owed ([the suggested next prompt](files-and-history.md#the-suggested-next-prompt)) |
 | `note` | An app device of any person in the channel | `{"note": "…"}`, up to 500 code points, empty for no note | When the person leaves the changed field, or at `Cmd+Enter` or `Keep mine`, through `channels:send` (`writeNote`, `app/link/writers.ts`) |
 | `state` | An app device of any person in the channel | `{"state": "active"}`, `"verify"`, `"publish"` or `"done"`, padded with spaces to 32 bytes so the four seal to one length | When the person picks a value from `Status`, in the right click menu of the thread's block, of its row of the sessions board or of its opening message, or in the thread's `…` menu, through `channels:send` (`writeState`, `app/link/writers.ts`) |
 
-The bot goes on writing the `title` text and the fields inside the turn-end message, which is what
-an app without field messages reads. A field message that cannot be queued is logged by its slot.
+A field message that cannot be queued is logged by its slot.
 
-A text and a turn-end message write their `settings` field once they are stored, and a mode can
-change during that wait. The relay chat orders settings by the call that handed them over, and
-writes no field with settings older than the last it queued for the thread. A `say` `tell` line built
-after newer settings were queued carries those newest settings, and a turn-end message built after them
-carries no `settings`. The app takes a `work`
-field newer than the `settings` field, one that changed the session line or the cost, to mean that
-the settings are behind, so when newer settings were queued before a turn-end message's `work` field,
+The settings of a work's end and of a word's answer are written once their item is stored, and a
+mode can change during that wait. The relay chat orders settings by the call that handed them over,
+and writes no field with settings older than the last it queued for the thread. The app takes a
+`work` field newer than the `settings` field, one that changed the session line or the cost, to mean
+that the settings are behind, so when newer settings were queued before a work end's `work` field,
 the relay chat queues the newest again after it.
 
 The app's link (`AppLink`, with the rules of `src/protocol/paging.ts`) tells a field message by its
 header, opened or not. A field message is a message of its thread: whatever asks or keeps the thread
-asks or keeps it, and it takes none of a page's 100 places. A channel's state (kind 8) takes none either: the
+asks or keeps it, and it takes none of a page's 100 places. A channel's state (the `channel` item) takes none either: the
 start set brings each bot's newest.
 
 The link tags each field message it hands to the page with its slot and the kind of its sender's
-device. The page's reading (`ThreadDraft.takeField`) takes the three bot slots from the thread's
+device. The page's reading (`ThreadDraft.takeField`) takes the bot's slots from the thread's
 bot, and the note and the state from an app device. A field message draws no row and counts as no reply. A bot
-slot with a readable field message wins over the thread's ordinary messages, and a slot with none
-is read from them. When the newest note does not open or does not read, the note is locked and the
+slot with a readable field message wins over the thread's ordinary messages. The settings also come
+from the bot's answer to a `set` (`control-answer`), the newer of the two by position
+(`ThreadDraft.takeSettings`). With no `work` field, the session line and the cost come from the bot's
+newest `work-done` that holds them. The title, the guess and what the thread did on git come from
+their fields alone. When the newest note does not open or does not read, the note is locked and the
 app offers no way to write over it. A thread with no state field is `Active`. When the newest state
 from an app device does not open or does not read, the thread is shown as `Active` and its control is
 off. No message changes a state, and the bot neither writes nor reads it.
@@ -68,9 +68,9 @@ soon as `git` holds something, before its first turn ends.
 
 The bot reads its own settings field messages back for one thing, the plan mode of an earlier run.
 At the run's first rest the inbound tells the core each thread whose newest settings field says
-plan mode without `planStays` (`ChatInbound.planLost`). A newer text of the bot's own that says
-plan wins over a field that says otherwise, and a thread with no settings field is read from the
-newest `settings` of the bot's texts.
+plan mode without `planStays` (`ChatInbound.planLost`). A newer `control-answer` of the bot's own
+that says plan wins over a field that says otherwise, and a thread with no settings field is read
+from the newest `settings` of those answers.
 
 ## What a thread did
 

@@ -2,13 +2,14 @@
  * The types of the app's link (`AppLink`, `index.ts`), with the platform's names for the device's two keys and the window of the `get`s. It holds no
  * state. `index.ts` exports each public one again, so what the app calls imports from there.
  */
-import type { AppOutbox, OutboxView } from "./app-outbox.ts";
+import type { AppOutbox, OutboxView, PendingRow } from "./app-outbox.ts";
 import type { Usage } from "./bot-state.ts";
 import type { Fed } from "./deleted.ts";
 import type { Deletion } from "./deletion.ts";
 import type { SignedEntry } from "./device-builders.ts";
 import type { LoggedEntry } from "./device-log.ts";
 import type { FieldSlot } from "./fields.ts";
+import type { ItemHead } from "./items.ts";
 import type { Effect, Link, LinkOptions } from "./link.ts";
 import type { RecoveryOutcome } from "./link-types.ts";
 import type { Reference } from "./messages.ts";
@@ -80,7 +81,7 @@ export interface FileView {
  * with its own epoch's key, the files and the text. `again` marks a message delivered unopened
  * before, now opened.
  */
-export interface MessageView {
+export interface MessageView extends ItemHead {
   do: "message";
   position: number;
   channel: Bytes;
@@ -88,7 +89,6 @@ export interface MessageView {
   name: Bytes;
   epoch: Bytes;
   time: number;
-  kind: number;
   to?: Bytes | undefined;
   re?: Reference | undefined;
   thread?: Reference | undefined;
@@ -112,7 +112,14 @@ export interface DeletionView {
   covered: Reference[];
 }
 
-export type View = MessageView | DeletionView | Exclude<Out, { do: "message" | "deletion" }>;
+/** A channel's deletion the relay refused (messages design 10): the channel is there again, and a screen that let it go holds it, with no message or with those told after. */
+export interface ChannelBackView {
+  do: "channel-back";
+  channel: Bytes;
+}
+
+export type View =
+  MessageView | DeletionView | ChannelBackView | Exclude<Out, { do: "message" | "deletion" }>;
 
 /**
  * A device the log names (device pairing design 3.9): `addedBy` is the signer of the entry that named it, `null` for entry 0's
@@ -150,8 +157,8 @@ export type DeviceAct = { ok: true; value: SignedEntry } | { ok: false; error: D
 
 /** Why `createChannel` made nothing: the device does not read its own log active, a creation is pending, the name is none or one `readName` refuses, or the platform's own refusal. */
 export type CreateError = "not-ready" | "busy" | PlatformError;
-/** Why `send` queued nothing: the draft is refused (6.4's table, files, a length), the channel is not one the reading holds or is being created (a spare of the space is none), it is faulted, or the store failed. */
-export type SendError = "bad-input" | "not-member" | "fault" | "not-ready";
+/** Why `send` queued nothing: the draft is refused (6.4's table, files, a length), the channel is not one the reading holds or is being created (a spare of the space is none), or the store failed. */
+export type SendError = "bad-input" | "not-member" | "not-ready";
 
 /** What `arrange` answers: `not-ready` while the device is not current (sections design 3.1), `bad-input` for an act it refuses, `too-many` when the result passes a limit (64 sections, 1,024 channels), `nothing` when an act that fills only what is absent finds nothing to fill, `queued` with the entry's message name and the effects of storing it. */
 export type ArrangeAnswer =
@@ -169,7 +176,7 @@ export interface SectionShown {
   parent: string | null;
 }
 
-/** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `askBeside` (#682, true until one is read), `notify` (push design 6, absent while it holds no toggle), `current` (3.1), `behind` (3.1's condition 2 failing) and `notApplied` (the line of 3.2). */
+/** What the arrangement effect tells (sections design 4.1): the tree shown, the Panels channel it names (files panel design 4, `null` for none), `askBeside` (#682, true until one is read), `notify` (push design 6, absent while it holds no toggle), `current` (3.1) and `behind` (3.1's condition 2 failing). */
 export interface ArrangementShown {
   sections: SectionShown[] | null;
   panels: string | null;
@@ -177,12 +184,11 @@ export interface ArrangementShown {
   notify?: NotifyToggles;
   current: boolean;
   behind: boolean;
-  notApplied: boolean;
 }
 
-/** The name a device now shows for a channel (kind 14), the person (15, `target` the person) or a device (16), or `null` when it shows none. For kind 15 `icon` is the profile's picture, `null` for none (person profile design 4.1). */
+/** The name a device now shows for a channel, the person (`target` the person) or a device, by the row of its name, or `null` when it shows none. For a person `icon` is the profile's picture, `null` for none (person profile design 4.1). */
 export interface NameShown {
-  kind: number;
+  row: Exclude<PendingRow, "sidebar">;
   target: Bytes;
   name: string | null;
   icon?: Bytes | null;
@@ -192,19 +198,18 @@ export interface NameShown {
 export type ProfileAnswer =
   "not-ready" | "bad-input" | { answer: "queued"; name: Bytes; effects: AppEffect[] };
 
-/** What the `profile-write` effect tells (person profile design 4.1): `current` and `behind` (3.1), whether there is a profile `base` to build over, this device's `pending` entry (a setup one only while no profile stands) and `notApplied` (the line of 3.2). */
+/** What the `profile-write` effect tells (person profile design 4.1): `current` and `behind` (3.1), whether there is a profile to change (`base`) and this device's `pending` entry (a setup one only while no profile stands). */
 export interface ProfileWrite {
   current: boolean;
   behind: boolean;
   base: boolean;
   pending: { name: string; icon: Bytes | null } | null;
-  notApplied: boolean;
 }
 
 /**
  * `Link`'s effects with `deliver` reduced to a `View` and `persist` to what the store writes, the shown profile of a bot when it changes (design 5), and `names` the names a device shows when one changes (names design 3).
  * Of the app's own outbox (new channel design 3): `write` ends its list as `persist` does, never in one with it, and the driver answers it with
- * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channel-fault` a channel stopped on a relay answer no check explains; `channel-fault-dropped` a stored fault on the person's space or a spare, dropped at the first rest (personal space design 2.6), or on a channel a deletion read took; `channels-unreadable` the channels whose analysis threw (unreadable-channel design); `creating` the channel being created (at `start` for a stored one, which carries its stored `name`, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
+ * `written`; `store-failed` after a failed write; `outbox` the items of a channel that changed; `channel-refused` a new channel the relay refused; `channels-unreadable` the channels whose analysis threw (unreadable-channel design); `creating` the channel being created (at `start` for a stored one, which carries its stored `name`, and at `createChannel`), or `channel: null` once none is pending (read back or refused).
  */
 export type AppEffect =
   | Exclude<Effect, { do: "deliver" | "persist" | "recovery" }>
@@ -226,8 +231,6 @@ export type AppEffect =
   | FoundEffect
   | { do: "outbox"; channel: Bytes; items: OutboxView[] }
   | { do: "channel-refused"; channel: Bytes; code: number }
-  | { do: "channel-fault"; channel: Bytes }
-  | { do: "channel-fault-dropped"; channel: Bytes }
   /** The relay's answer to a name message of this device, or that none will come: what `push:leave` waits on (iPhone push design 11.1). */
   | { do: "device-name-answered"; name: Bytes; code: number | "unanswered" }
   /** The channels whose stubs this link could not analyse (a header that makes the analysis throw): the whole list, told when it differs from the last one, and empty once a start finds none. Memory only; a send there is not refused. */
@@ -268,6 +271,8 @@ export interface AppLinkOptions {
   receiving: Bytes;
   stored?: Stored;
   constants?: LinkOptions["constants"];
+  /** The app's version, said before each proof (messages design 11): see `LinkOptions.version`. */
+  version?: LinkOptions["version"];
   /** The first device's entry 0 and the relay's enrolment secret (device pairing design 3.5): see `LinkOptions.enrol`; a value that cannot be framed throws a `RangeError`. */
   enrol?: LinkOptions["enrol"];
   /** The app outbox as the last confirmed write left it (new channel design 4). */
@@ -292,7 +297,7 @@ export interface Unopened {
 /**
  * What a search tells the screens of its run (search design 3.2): a message opened (`text` is its body as the sender wrote it), one that could not be
  * (`no-key`: this device holds no key of its epoch; `unopened`: the body does not open under the key held), the end of the batch (`unsearched`: the
- * positions a refusal left unheard), or the run stopped by a changed incarnation. Told as heard, in the order of the `deliver` effects. The found of a kind 2 message
+ * positions a refusal left unheard), or the run stopped by a changed incarnation. Told as heard, in the order of the `deliver` effects. The found of a prompt
  * with no thread and a `to` carries that `to` as `bot`, read from the signed header the reading checked: the one source of a thread's bot for a page that
  * has not read the thread.
  */

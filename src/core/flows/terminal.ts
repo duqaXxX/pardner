@@ -8,7 +8,7 @@
  * before the reply.
  */
 import type { ForeignTurn, SessionHolder } from "../../agent/seam.ts";
-import type { TerminalRequest, ThreadRef } from "../../chat/seam.ts";
+import type { MessageId, TerminalRequest, ThreadRef } from "../../chat/seam.ts";
 import { systemClock } from "../../clock.ts";
 import { shellQuote } from "../../text.ts";
 import { quoted } from "../reply/words.ts";
@@ -79,6 +79,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
     session: ThreadSession,
     signal?: AbortSignal,
     resumption?: Resumption,
+    prompt?: MessageId,
   ): Promise<boolean> {
     let holdId: string | null = null;
     // Ends the looking as soon as the wait is over, whichever way: no look outlives it.
@@ -120,6 +121,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
         ends: { sent: texts.TERMINAL_TURN_ENDED, cancelled: texts.NOT_SENT },
         signal,
         resumption,
+        prompt,
       });
       return answer !== null;
     } finally {
@@ -136,7 +138,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
     });
   }
 
-  async function move(ref: ThreadRef, session: ThreadSession): Promise<void> {
+  async function move(ref: ThreadRef, session: ThreadSession, prompt?: MessageId): Promise<void> {
     if (terminal === null) {
       await talk.tell(ref, named(texts.TERMINAL_UNAVAILABLE, deps.names));
       return;
@@ -163,6 +165,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
       const answer = await askOwner(deps, talk, ref, session, {
         kind: "terminal",
         title: texts.TERMINAL_MOVE_TITLE,
+        prompt,
         request: (requestId) => ({
           type: "terminal",
           requestId,
@@ -211,13 +214,14 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
     session: ThreadSession,
     signal?: AbortSignal,
     resumption?: Resumption,
+    prompt?: MessageId,
   ): Promise<boolean> {
     for (;;) {
       if (talk.stopped) return false;
       const found = await terminals(session);
       if (found === null || found.length === 0 || terminal === null) break;
       if (found.some((holder) => holder.busy)) {
-        if (!(await waitForTurn(ref, session, signal, resumption))) return false;
+        if (!(await waitForTurn(ref, session, signal, resumption, prompt))) return false;
         continue;
       }
       if (found.every((holder) => session.terminalAllowed(holder.id))) break;
@@ -229,6 +233,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
         ends: { sent: texts.TERMINAL_SENT, cancelled: texts.NOT_SENT },
         signal,
         resumption,
+        prompt,
       });
       if (answer === null) return false;
       signal?.throwIfAborted();
@@ -256,6 +261,7 @@ export function terminalFlow(deps: FlowDeps, talk: Talk): TerminalFlow {
         ends: { sent: texts.TERMINAL_SENT, cancelled: texts.NOT_SENT },
         signal,
         resumption,
+        prompt,
       });
       if (answer === null) return false;
       signal?.throwIfAborted();

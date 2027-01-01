@@ -45,7 +45,7 @@ export const noPush = (r: Pick<Rig, "dir" | "s">) =>
     origins: { sandbox: "http://127.0.0.1:1", production: "http://127.0.0.1:1" },
   });
 
-/** The relay of `r` as `serve` builds it, without a socket; `version` and `minApp` are what its start read (null: nothing readable, or none declared). */
+/** The relay of `r` as `serve` builds it, without a socket; `version`, `minApp` and `minBot` are what its start read (null: nothing readable, or none declared). */
 export async function relayOver<R extends Rig>(
   r: R,
   figures: Partial<typeof FIGURES> = {},
@@ -53,6 +53,7 @@ export async function relayOver<R extends Rig>(
   version: string | null = "0.17.0",
   minApp: string | null = null,
   push: Pick<Apns, "send"> = noPush(r),
+  minBot: string | null = null,
 ) {
   const files = await filesOf(r, given);
   const { blobs } = files;
@@ -64,6 +65,7 @@ export async function relayOver<R extends Rig>(
     log: r.s.log,
     version,
     minApp,
+    minBot,
     push,
     serving: { ...files, seam: r.s.seam, incarnation: fill(7, 16) },
   });

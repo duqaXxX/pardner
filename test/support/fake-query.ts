@@ -19,6 +19,7 @@ import { appendFileSync } from "node:fs";
 import type {
   CanUseTool,
   EffortLevel,
+  McpServerStatus,
   Options,
   PermissionMode,
   PermissionResult,
@@ -102,6 +103,7 @@ export type ControlCall =
       readonly effortLevel?: EffortLevel | null;
     }
   | { readonly method: "getContextUsage" }
+  | { readonly method: "mcpServerStatus" }
   | { readonly method: "usage"; readonly skipBehaviors: boolean }
   | { readonly method: "close" };
 
@@ -124,6 +126,8 @@ export interface FakeScript {
   /** `applyFlagSettings` rejects with this. */
   readonly flagSettingsError?: Error;
   readonly contextUsage?: unknown;
+  /** The answer of each `mcpServerStatus` call, in order, the last one repeating; none by default. */
+  readonly mcpServers?: readonly (readonly McpServerStatus[])[];
   /**
    * The answer to the structured usage call, whose method the query has only when one of the
    * three fields is set (a release that dropped it has none).
@@ -241,13 +245,17 @@ export class FakeQuery implements QueryHandle {
   }
 
   /**
-   * A command's recorded turn carries its own replay, and names the command's uuid in its
-   * lifecycle records: both are the uuid the command was sent under, as Claude Code writes them.
+   * A command's recorded turn carries its own replay, names the command's uuid in its lifecycle
+   * records and answers it in its result: all are the uuid the command was sent under, as Claude
+   * Code writes them (a local command's result names it: measured 2027-01-01, CLI 2.1.356).
    */
   #commanded(batch: Batch, id: string): Batch {
     return batch.map((item) => {
       if ("command_uuid" in item) return { ...item, command_uuid: id };
       if ("isReplay" in item && item.type === "user") return { ...item, uuid: id };
+      if ("type" in item && item.type === "result") {
+        return { ...item, user_message_uuid: id, user_message_uuids: [id] };
+      }
       return item;
     });
   }
@@ -365,6 +373,13 @@ export class FakeQuery implements QueryHandle {
       return new Promise((_, reject) => this.#pendingUsage.push(reject));
     }
     return Promise.resolve(this.#script.usage);
+  }
+
+  async mcpServerStatus(): Promise<McpServerStatus[]> {
+    const asked = this.calls.filter((call) => call.method === "mcpServerStatus").length;
+    this.#record({ method: "mcpServerStatus" });
+    const answers = this.#script.mcpServers ?? [[]];
+    return [...(answers[asked] ?? answers.at(-1) ?? [])];
   }
 
   async getContextUsage(): Promise<unknown> {

@@ -15,7 +15,6 @@ import {
   lineState,
   openLines,
   queued,
-  reasonOf,
   shownOf,
   showsSummary,
   type Thread,
@@ -26,7 +25,24 @@ import {
 } from "../../../../app/pages/shared/reading/thread.ts";
 import { fileView, hexOf } from "../fixtures.ts";
 import { ReadingFold } from "./reading-fold.ts";
-import { ALICE, BOT, type Case, refOfBytes, World } from "./world.ts";
+import {
+  ALICE,
+  ask,
+  BOT,
+  type Case,
+  card,
+  inThread,
+  key,
+  MAC,
+  OTHER,
+  PERMISSION,
+  prompt,
+  refOfBytes,
+  start,
+  World,
+} from "./world.ts";
+
+export { ask, inThread, key, PERMISSION, prompt, start };
 
 export interface Scenario {
   /** The case's file name, without `.json`. */
@@ -36,31 +52,10 @@ export interface Scenario {
   run: (w: World) => void;
 }
 
-export const OTHER = 4;
 export const BOB = 5;
-export const MAC = 6;
 export const STRANGER = 7;
 
-export const key = (ref: Ref): string => ref.device + ref.name;
 export const bytes = (id: number) => hexOf(id, 32);
-
-/** A prompt of alice's to the bot, which opens a thread. */
-export const prompt = (
-  w: World,
-  s: string,
-  extra: Record<string, unknown> = {},
-  time?: number,
-): Ref =>
-  w.deliver({ kind: 2, from: ALICE, json: { text: s, ...extra }, to: BOT, ...(time && { time }) });
-
-/** What a message in thread `root` writes in its content. */
-export const inThread = (root: Ref, fields: Record<string, unknown> = {}) => ({
-  thread: key(root),
-  ...fields,
-});
-
-export const start = (w: World, re: Ref, time?: number, from = BOT) =>
-  w.deliver({ kind: 3, from, json: {}, re, ...(time && { time }) });
 
 const messages = (t: Thread): Message[] =>
   t.items.filter((i): i is Message => i.item === "message");
@@ -72,18 +67,7 @@ const request = (t: Thread, ref: Ref) => t.requests.get(key(ref));
 const hasMessage = (t: Thread, ref: Ref) => messages(t).some((m) => m.key === key(ref));
 const hasAnswer = (t: Thread, markdown: string) => answers(t).some((a) => a.markdown === markdown);
 
-/** A kind 9 request of the bot in thread `root`. */
-export const ask = (w: World, root: Ref, type: string, title = "Allow?", re = root): Ref =>
-  w.deliver({
-    kind: 9,
-    from: BOT,
-    json: inThread(root, { title, request: { type } }),
-    re,
-  });
-
-export const PERMISSION = { type: "permission", allow: true };
-
-/** A session with a request and the owner's reply to it; the reply carries no `thread`, as the app's does not. */
+/** A session with a request and the owner's reply to it. */
 export function replied(
   w: World,
   type = "permission",
@@ -92,14 +76,9 @@ export function replied(
   const root = prompt(w, "go");
   start(w, root);
   const req = ask(w, root, type);
-  const reply = w.deliver({ kind: 10, from: ALICE, json: { answer }, to: BOT, re: req });
+  const reply = w.deliver({ row: "decision", from: ALICE, json: { answer }, to: BOT, re: req });
   return { root, request: req, reply };
 }
-
-const SETUP = {
-  type: "setup",
-  selection: { model: "default", effort: "default", bypass: false },
-};
 
 /** The body of a line's text or edit: a `TaskUpdate` as the bot writes it. */
 export const update = (title: string, o: Record<string, unknown> = {}) => ({
@@ -127,29 +106,41 @@ export const diffPreview = (body = "+🟩 1 new\n-🟥 1 old") => ({
 /** A running session of alice's bot with one prompt, and what it needs to write lines under it. */
 export function turn(w: World) {
   const root = prompt(w, "fix the tests");
-  start(w, root);
-  const parts = refOfBytes(BOT, 0xaa);
+  const begun = start(w, root);
   return {
     root,
-    parts,
-    line: (u: Record<string, unknown>, o: { from?: number; re?: Ref | null } = {}) =>
+    /** The bot's start, which names the turn. */
+    start: begun,
+    line: (u: Record<string, unknown>, o: { from?: number; re?: Ref; forged?: boolean } = {}) =>
       w.deliver({
-        kind: 1,
+        row: "line",
         from: o.from ?? BOT,
-        json: inThread(root, { say: "task", task: u }),
-        ...(o.re !== null && { re: o.re ?? root }),
+        json: inThread(root, { at: 0, ...u }),
+        re: o.re ?? begun,
+        ...(o.forged && { forged: true }),
       }),
-    edit: (line: Ref, u: Record<string, unknown>, from = BOT) =>
-      w.deliver({ kind: 11, from, json: inThread(root, { task: u }), re: line }),
+    edit: (line: Ref, u: Record<string, unknown>, o: { from?: number; forged?: boolean } = {}) =>
+      w.deliver({
+        row: "line-change",
+        closes: u.status === "complete" || u.status === "error",
+        from: o.from ?? BOT,
+        json: inThread(root, u),
+        re: line,
+        ...(o.forged && { forged: true }),
+      }),
     part: (markdown: string) =>
-      w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown }), re: parts }),
+      w.deliver({
+        row: "piece",
+        from: BOT,
+        json: inThread(root, { at: 0, markdown }),
+        re: begun,
+      }),
     answer: (markdown: string) =>
       w.deliver({
-        kind: 5,
+        row: "closing",
         from: BOT,
-        json: inThread(root, { markdown }),
-        re: root,
-        name: parts.name,
+        json: inThread(root, { texts: [markdown] }),
+        re: begun,
       }),
   };
 }
@@ -169,17 +160,25 @@ scenario(
     assert.equal(threadState(w.t), "idle");
     start(w, root);
     assert.equal(threadState(w.t), "running");
-    const parts = refOfBytes(BOT, 0xaa);
-    w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "Running " }), re: parts });
-    w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "the tests." }), re: parts });
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(root, { at: 0, markdown: "Running " }),
+      re: w.startOf(root),
+    });
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(root, { at: 0, markdown: "the tests." }),
+      re: w.startOf(root),
+    });
     assert.equal(answers(w.t).at(-1)?.markdown, "Running the tests.", "drawn as it is written");
     assert.equal(answers(w.t).at(-1)?.done, false);
     w.deliver({
-      kind: 5,
+      row: "closing",
       from: BOT,
-      json: inThread(root, { markdown: "Running the tests. All pass." }),
-      re: root,
-      name: parts.name,
+      json: inThread(root, { texts: ["Running the tests. All pass."] }),
+      re: w.startOf(root),
     });
     assert.equal(answers(w.t).at(-1)?.markdown, "Running the tests. All pass.");
     assert.equal(answers(w.t).at(-1)?.done, true);
@@ -195,17 +194,21 @@ scenario(
   (w) => {
     const root = prompt(w, "fix the tests", {}, 1_700_000_000_000);
     start(w, root, 1_700_000_001_000);
-    const parts = refOfBytes(BOT, 0xaa);
     const part = (markdown: string, time: number) =>
-      w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown }), re: parts, time });
+      w.deliver({
+        row: "piece",
+        from: BOT,
+        json: inThread(root, { at: 0, markdown }),
+        re: w.startOf(root),
+        time,
+      });
     part("Running ", 1_700_000_002_000);
     part("the tests.", 1_700_090_000_000);
     w.deliver({
-      kind: 5,
+      row: "closing",
       from: BOT,
-      json: inThread(root, { markdown: "Running the tests." }),
-      re: root,
-      name: parts.name,
+      json: inThread(root, { texts: ["Running the tests."] }),
+      re: w.startOf(root),
       time: 1_700_090_001_000,
     });
     assert.equal(answers(w.t).at(-1)?.time, 1_700_000_002_000, "the first part's time");
@@ -218,17 +221,18 @@ scenario(
   (w) => {
     const root = prompt(w, "deploy");
     const next = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "and the docs" }),
       to: BOT,
     });
     assert.equal(status(w.t, next), "sent");
+    start(w, root);
     start(w, next); // the bot started alice's prompt: her reply counts
     const req = ask(w, root, "permission", "Allow Bash?");
     assert.equal(threadState(w.t), "waiting");
     w.deliver({
-      kind: 10,
+      row: "decision",
       from: ALICE,
       json: inThread(root, { answer: PERMISSION }),
       to: BOT,
@@ -244,13 +248,14 @@ scenario(
   ["ConversationTests.testAnEditWithdrawsOrRewritesARequest"],
   (w) => {
     const root = prompt(w, "go");
+    start(w, root);
     const a = ask(w, root, "setup", "Setup");
     const b = ask(w, root, "hold", "Hold");
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { withdrawn: true }), re: a });
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { markdown: "Sent." }), re: b });
+    w.deliver({ row: "outcome", from: BOT, json: inThread(root, { withdrawn: true }), re: a });
+    w.deliver({ row: "outcome", from: BOT, json: inThread(root, { markdown: "Sent." }), re: b });
     assert.equal(request(w.t, a)?.is, "withdrawn");
     assert.deepEqual(request(w.t, b), { is: "rewritten", markdown: "Sent." });
-    assert.equal(threadState(w.t), "idle");
+    assert.equal(threadState(w.t), "running", "no request waits, and the turn goes on");
   },
 );
 
@@ -263,18 +268,18 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const notice = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "notice", markdown: "restart waits" }),
     });
     const after = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "say", markdown: "after" }),
     });
     const refs = () => messages(w.t).map((m) => m.key);
     assert.deepEqual(refs(), [key(notice), key(after)]);
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { withdrawn: true }), re: notice });
+    w.deliver({ row: "change", from: BOT, json: inThread(root, { withdrawn: true }), re: notice });
     assert.deepEqual(refs(), [key(after)], "the notice's row is gone, the others stay");
   },
 );
@@ -286,18 +291,28 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const hers = w.deliver({
-      kind: 1,
+      row: "text",
       from: ALICE,
       json: inThread(root, { markdown: "a word of hers" }),
     });
-    const answer = refOfBytes(BOT, 0xaa);
-    w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "the answer" }), re: answer });
+    const answer = w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(root, { at: 0, markdown: "the answer" }),
+      re: w.startOf(root),
+    });
     const before = w.t.items.length;
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { withdrawn: true }), re: hers });
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { withdrawn: true }), re: answer });
+    w.deliver({
+      row: "change",
+      from: BOT,
+      json: inThread(root, { withdrawn: true }),
+      re: hers,
+      forged: true,
+    });
+    w.deliver({ row: "change", from: BOT, json: inThread(root, { withdrawn: true }), re: answer });
     assert.equal(w.t.items.length, before, "another sender's message and an answer stay");
     // Her own withdrawal of her own message is no bot's: nothing either.
-    w.deliver({ kind: 11, from: ALICE, json: inThread(root, { withdrawn: true }), re: hers });
+    w.deliver({ row: "change", from: ALICE, json: inThread(root, { withdrawn: true }), re: hers });
     assert.equal(w.t.items.length, before);
   },
 );
@@ -311,14 +326,14 @@ scenario(
     const first = prompt(w, "first");
     start(w, first);
     const notice = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(first, { say: "notice", markdown: "restart waits" }),
     });
     const lastReply = w.t.lastReply;
     // The restart withdraws every session's notice at once, later than any reply: it makes no session newer.
     w.deliver({
-      kind: 11,
+      row: "change",
       from: BOT,
       json: inThread(first, { withdrawn: true }),
       re: notice,
@@ -334,16 +349,17 @@ scenario(
   ["ConversationTests.testAWithdrawnRequestStillReadsWithdrawnBesideATextThatIsWithdrawnToo"],
   (w) => {
     const root = prompt(w, "go");
+    start(w, root);
     const req = ask(w, root, "hold", "Hold");
     const notice = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "notice", markdown: "restart waits" }),
     });
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { withdrawn: true }), re: req });
+    w.deliver({ row: "outcome", from: BOT, json: inThread(root, { withdrawn: true }), re: req });
     assert.equal(request(w.t, req)?.is, "withdrawn");
     assert.equal(w.t.items.length, 2, "the withdrawn request's card and the notice stay");
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { withdrawn: true }), re: notice });
+    w.deliver({ row: "change", from: BOT, json: inThread(root, { withdrawn: true }), re: notice });
     assert.equal(
       request(w.t, req)?.is,
       "withdrawn",
@@ -359,14 +375,14 @@ scenario(
   (w) => {
     const root = prompt(w, "one");
     start(w, root);
-    w.deliver({ kind: 6, from: BOT, json: {}, re: root });
+    w.deliver({ row: "ended", from: BOT, json: { ended: "stopped" }, re: w.startOf(root) });
     const other = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "two" }),
       to: BOT,
     });
-    w.deliver({ kind: 7, from: BOT, json: {}, re: other });
+    w.deliver({ row: "not-run", from: BOT, json: {}, re: other });
     assert.equal(status(w.t, root), "cut");
     assert.equal(status(w.t, other), "not-read");
     assert.equal(threadState(w.t), "idle");
@@ -385,7 +401,13 @@ scenario(
       1_700_000_005_000,
       "the bot's start, not the prompt's send",
     );
-    w.deliver({ kind: 6, from: BOT, json: {}, re: root, time: 1_700_000_009_000 });
+    w.deliver({
+      row: "ended",
+      from: BOT,
+      json: { ended: "stopped" },
+      re: w.startOf(root),
+      time: 1_700_000_009_000,
+    });
     assert.equal(status(w.t, root), "cut");
     assert.equal(w.t.started.get(key(root)), 1_700_000_005_000, "a cut keeps it");
   },
@@ -396,22 +418,23 @@ scenario(
   ["ConversationTests.testEachPromptKeepsItsOwnStartAndAStartOfAnotherBotIsNoStart"],
   (w) => {
     const root = prompt(w, "one", {}, 1_700_000_000_000);
+    w.bots.add(STRANGER); // a third bot
     start(w, root, 1_700_000_001_000);
     w.deliver({
-      kind: 5,
+      row: "closing",
       from: BOT,
-      json: inThread(root, { markdown: "Done." }),
-      re: root,
+      json: inThread(root, { texts: ["Done."] }),
+      re: w.startOf(root),
       time: 1_700_000_002_000,
     });
     const second = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "two" }),
       to: BOT,
       time: 1_700_000_010_000,
     });
-    start(w, second, 1_700_000_011_000, 7);
+    start(w, second, 1_700_000_011_000, STRANGER);
     assert.deepEqual(
       [...w.t.started.keys()],
       [key(root)],
@@ -429,9 +452,14 @@ scenario(
   (w) => {
     const root = prompt(w, "one");
     start(w, root);
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "Done." }), re: root });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: ["Done."] }),
+      re: w.startOf(root),
+    });
     const next = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "two" }),
       to: BOT,
@@ -454,10 +482,10 @@ scenario(
     const root = prompt(w, "long");
     start(w, root);
     w.deliver({
-      kind: 4,
+      row: "piece",
       from: BOT,
-      json: inThread(root, { markdown: "part one" }),
-      re: refOfBytes(BOT, 0xbb),
+      json: inThread(root, { at: 0, markdown: "part one" }),
+      re: w.startOf(root),
     });
     assert.equal(answers(w.t).at(-1)?.markdown, "part one");
     assert.equal(threadState(w.t), "running");
@@ -468,9 +496,9 @@ scenario(
   "a-thread-between-people-is-no-session",
   ["ConversationTests.testMessagesBetweenPeopleAndTheBotsTexts (the thread between people)"],
   (w) => {
-    const hello = w.deliver({ kind: 1, from: ALICE, json: { markdown: "hello" } });
+    const hello = w.deliver({ row: "text", from: ALICE, json: { markdown: "hello" } });
     w.deliver({
-      kind: 1,
+      row: "text",
       from: ALICE,
       json: inThread(hello, { markdown: "a reply in its thread" }),
     });
@@ -485,7 +513,7 @@ scenario(
   (w) => {
     const root = prompt(w, "x");
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "notice", markdown: "Bound to ~/code" }),
     });
@@ -500,11 +528,11 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
-    w.deliver({ kind: 6, from: OTHER, json: {}, re: root }); // another bot of the channel
+    w.deliver({ row: "not-run", from: OTHER, json: {}, re: root }); // another bot of the channel
     assert.equal(status(w.t, root), "running", "another bot cuts nothing here");
     const req = ask(w, root, "permission");
     w.deliver({
-      kind: 10,
+      row: "decision",
       from: BOB,
       json: inThread(root, { answer: PERMISSION }),
       to: BOT,
@@ -513,7 +541,7 @@ scenario(
     assert.equal(request(w.t, req)?.is, "open", "the bot takes its owner's reply alone");
     assert.equal(threadState(w.t), "waiting");
     w.deliver({
-      kind: 10,
+      row: "decision",
       from: ALICE,
       json: inThread(root, { answer: PERMISSION }),
       to: BOT,
@@ -528,14 +556,18 @@ scenario(
   ["ConversationTests.testAnEmptyAnswerKeepsWhatItsPartsShowed"],
   (w) => {
     const root = prompt(w, "go");
-    const parts = refOfBytes(BOT, 0xcc);
-    w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "shown" }), re: parts });
+    start(w, root);
     w.deliver({
-      kind: 5,
+      row: "piece",
       from: BOT,
-      json: inThread(root, { markdown: "" }),
-      re: root,
-      name: parts.name,
+      json: inThread(root, { at: 0, markdown: "shown" }),
+      re: w.startOf(root),
+    });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: [""] }),
+      re: w.startOf(root),
     });
     assert.equal(answers(w.t).at(-1)?.markdown, "shown");
     assert.equal(answers(w.t).at(-1)?.done, true);
@@ -547,11 +579,12 @@ scenario(
   ["ConversationTests.testAnUnreadableBodyWhoseThreadReadsStaysInItsThread"],
   (w) => {
     const root = prompt(w, "go");
+    start(w, root);
     w.deliver({
-      kind: 9,
+      row: "request",
       from: BOT,
-      json: inThread(root, { title: "bad", request: "not an object" }),
-      re: root,
+      json: inThread(root, { at: 0, title: 5, request: "not an object" }),
+      re: w.startOf(root),
     });
     assert.equal(messages(w.t).at(-1)?.body.is, "unreadable");
   },
@@ -563,7 +596,7 @@ scenario(
   (w) => {
     const root = prompt(w, "one");
     const second = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "two" }),
       to: BOT,
@@ -573,7 +606,12 @@ scenario(
     start(w, root);
     assert.equal(awaitsBot(w.t, root), false, "the bot started it");
     assert.equal(awaitsBot(w.t, second), true, "behind the one that runs, not started");
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "done" }), re: root });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: ["done"] }),
+      re: w.startOf(root),
+    });
     start(w, second);
     assert.equal(awaitsBot(w.t, second), false);
     assert.equal(awaitsBot(w.t, refOfBytes(ALICE, 0xee)), false, "no prompt of the thread");
@@ -586,23 +624,28 @@ scenario(
   (w) => {
     const root = prompt(w, "one");
     start(w, root);
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "done" }), re: root });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: ["done"] }),
+      re: w.startOf(root),
+    });
     const word = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "@bot /model opus" }),
       to: BOT,
     });
     assert.equal(awaitsBot(w.t, word), true, "no sign of the bot after it yet");
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "tell", markdown: "Model set to opus." }),
     });
     assert.equal(status(w.t, word), "sent", "no start names it here");
     assert.equal(awaitsBot(w.t, word), true, "a text of the bot is no sign that it read a prompt");
     const next = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "two" }),
       to: BOT,
@@ -622,14 +665,19 @@ scenario(
   (w) => {
     const root = prompt(w, "one");
     start(w, root);
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "done" }), re: root });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: ["done"] }),
+      re: w.startOf(root),
+    });
     const next = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "two" }),
       to: BOT,
     });
-    w.deliver({ kind: 1, from: ALICE, json: inThread(root, { markdown: "a note of mine" }) });
+    w.deliver({ row: "text", from: ALICE, json: inThread(root, { markdown: "a note of mine" }) });
     assert.equal(awaitsBot(w.t, next), true);
   },
 );
@@ -642,16 +690,16 @@ scenario(
   (w) => {
     const root = prompt(w, "old");
     w.deliver({
-      kind: 4,
+      row: "piece",
       from: BOT,
-      json: inThread(root, { markdown: "a later part" }),
+      json: inThread(root, { at: 0, markdown: "a later part" }),
       re: refOfBytes(BOT, 0xaa),
     });
     assert.equal(status(w.t, root), "sent", "nothing on this page started or answered the root");
     assert.notEqual(w.t.settlement, undefined);
     assert.equal(awaitsBot(w.t, root), true, "its status alone: the screens hold a thread whole");
     const follow = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "new" }),
       to: BOT,
@@ -671,13 +719,13 @@ scenario(
     const root = prompt(w, "one");
     start(w, root);
     const second = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "two" }),
       to: BOT,
     });
     const third = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "three" }),
       to: BOT,
@@ -689,10 +737,15 @@ scenario(
     start(w, second); // the bot starts every prompt it reads, a queued one too
     assert.equal(status(w.t, second), "running");
     assert.equal(queuedNow().has(key(second)), true, "running by its start, still behind the root");
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "done one" }), re: root });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: ["done one"] }),
+      re: w.startOf(root),
+    });
     assert.equal(queuedNow().has(key(second)), false, "the earlier prompt ended on its answer");
     assert.equal(queuedNow().has(key(third)), true, "now behind the second, which runs");
-    w.deliver({ kind: 7, from: BOT, json: {}, re: second });
+    w.deliver({ row: "not-run", from: BOT, json: {}, re: second });
     assert.equal(queuedNow().has(key(third)), false, "nothing before it runs any more");
   },
 );
@@ -700,50 +753,19 @@ scenario(
 // MARK: what the bot says to the owner's reply
 
 scenario(
-  "a-reason-on-a-reply-is-drawn-on-its-request-and-makes-no-thread-item",
-  ["ConversationTests.testAReasonOnAReplyIsDrawnOnItsRequestAndMakesNoThreadItem"],
-  (w) => {
-    const s = replied(w);
-    assert.equal(request(w.t, s.request)?.is, "replied");
-    const count = w.t.items.length;
-    // A refusal can carry `thread: ""`: only `re` finds its place.
-    w.deliver({
-      kind: 5,
-      from: BOT,
-      json: { thread: "", markdown: "The bot is no longer waiting for this answer." },
-      re: s.reply,
-    });
-    assert.equal(w.t.items.length, count, "a verdict is no thread item");
-    assert.equal(request(w.t, s.request)?.is, "open", "the request still waits");
-    assert.equal(threadState(w.t), "waiting");
-    assert.equal(
-      reasonOf(w.t, s.request, bytes(ALICE)),
-      "The bot is no longer waiting for this answer.",
-    );
-    assert.equal(
-      reasonOf(w.t, s.request, bytes(7)),
-      undefined,
-      "the card shows this device's reply's reason",
-    );
-    assert.equal(status(w.t, s.root), "running", "no prompt moved");
-  },
-);
-
-scenario(
   "another-bots-verdict-on-a-reply-is-ignored",
   ["ConversationTests.testAnotherBotsVerdictOnAReplyIsIgnored"],
   (w) => {
     const s = replied(w);
-    w.deliver({ kind: 5, from: OTHER, json: { thread: key(s.root), markdown: "" }, re: s.reply });
     w.deliver({
-      kind: 5,
+      row: "outcome",
       from: OTHER,
-      json: { thread: key(s.root), markdown: "not me" },
-      re: s.reply,
+      json: inThread(s.root, { answered: true }),
+      re: s.request,
+      forged: true,
     });
-    w.deliver({ kind: 7, from: OTHER, json: {}, re: s.reply });
+    w.deliver({ row: "not-run", from: OTHER, json: {}, re: s.reply });
     assert.equal(request(w.t, s.request)?.is, "replied");
-    assert.equal(reasonOf(w.t, s.request, bytes(ALICE)), undefined);
     assert.equal(answers(w.t).length, 0);
   },
 );
@@ -753,46 +775,20 @@ scenario(
   ["ConversationTests.testTheBotsEmptyVerdictAnswersARequestWhateverCameBefore"],
   (w) => {
     const s = replied(w);
-    // The bot's real order: the core withdraws the accepted request, then the module writes the empty kind 5.
-    w.deliver({ kind: 11, from: BOT, json: inThread(s.root, { withdrawn: true }), re: s.request });
-    assert.equal(request(w.t, s.request)?.is, "withdrawn");
-    w.deliver({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: s.reply });
+    w.deliver({
+      row: "outcome",
+      from: BOT,
+      json: inThread(s.root, { answered: true }),
+      re: s.request,
+    });
     assert.equal(request(w.t, s.request)?.is, "answered");
-    w.deliver({ kind: 11, from: BOT, json: inThread(s.root, { withdrawn: true }), re: s.request });
+    w.deliver({
+      row: "outcome",
+      from: BOT,
+      json: inThread(s.root, { withdrawn: true }),
+      re: s.request,
+    });
     assert.equal(request(w.t, s.request)?.is, "answered", "a withdrawal never takes it back");
-  },
-);
-
-scenario(
-  "a-rewritten-request-keeps-its-text-over-the-verdict-written-after-it",
-  ["ConversationTests.testARewrittenRequestKeepsItsTextOverTheVerdict (the verdict first)"],
-  (w) => {
-    const s = replied(w, "setup", SETUP);
-    w.deliver({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: s.reply });
-    assert.equal(request(w.t, s.request)?.is, "answered");
-    w.deliver({
-      kind: 11,
-      from: BOT,
-      json: inThread(s.root, { markdown: "Set: default" }),
-      re: s.request,
-    });
-    assert.deepEqual(request(w.t, s.request), { is: "rewritten", markdown: "Set: default" });
-  },
-);
-
-scenario(
-  "a-rewritten-request-keeps-its-text-over-the-verdict-written-before-it",
-  ["ConversationTests.testARewrittenRequestKeepsItsTextOverTheVerdict (the rewrite first)"],
-  (w) => {
-    const s = replied(w, "setup", SETUP);
-    w.deliver({
-      kind: 11,
-      from: BOT,
-      json: inThread(s.root, { markdown: "Set: default" }),
-      re: s.request,
-    });
-    w.deliver({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: s.reply });
-    assert.deepEqual(request(w.t, s.request), { is: "rewritten", markdown: "Set: default" });
   },
 );
 
@@ -802,18 +798,12 @@ scenario(
   (w) => {
     const s = replied(w);
     w.deliver({
-      kind: 5,
+      row: "outcome",
       from: BOT,
-      json: { thread: "", markdown: "could not read" },
-      re: s.reply,
+      json: inThread(s.root, { withdrawn: true }),
+      re: s.request,
     });
-    w.deliver({ kind: 11, from: BOT, json: inThread(s.root, { withdrawn: true }), re: s.request });
     assert.equal(request(w.t, s.request)?.is, "withdrawn");
-    assert.equal(
-      reasonOf(w.t, s.request, bytes(ALICE)),
-      undefined,
-      "a status other than open wins over a reason",
-    );
   },
 );
 
@@ -824,14 +814,11 @@ scenario(
     const s = replied(w);
     start(w, s.reply);
     assert.equal(request(w.t, s.request)?.is, "replied", "a start is no verdict");
-    assert.equal(reasonOf(w.t, s.request, bytes(ALICE)), undefined);
-    w.deliver({ kind: 6, from: BOT, json: {}, re: s.reply });
+    w.deliver({ row: "ended", from: BOT, json: { ended: "stopped" }, re: w.startOf(s.reply) });
     assert.equal(status(w.t, s.root), "running");
-    assert.equal(request(w.t, s.request)?.is, "open");
-    assert.equal(reasonOf(w.t, s.request, bytes(ALICE)), "The bot did not take this answer.");
-    w.deliver({ kind: 7, from: BOT, json: {}, re: s.reply });
+    w.deliver({ row: "not-run", from: BOT, json: {}, re: s.reply });
     assert.equal(status(w.t, s.root), "running");
-    assert.equal(reasonOf(w.t, s.request, bytes(ALICE)), "The bot could not read this answer.");
+    assert.equal(request(w.t, s.request)?.is, "replied");
   },
 );
 
@@ -840,7 +827,12 @@ scenario(
   ["ConversationTests.testAnAnswerToAPromptIsStillItsAnswer"],
   (w) => {
     const s = replied(w);
-    w.deliver({ kind: 5, from: BOT, json: inThread(s.root, { markdown: "done" }), re: s.root });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(s.root, { texts: ["done"] }),
+      re: w.startOf(s.root),
+    });
     assert.equal(status(w.t, s.root), "answered");
     assert.equal(answers(w.t).length, 1);
   },
@@ -853,15 +845,14 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const req = ask(w, root, "permission");
-    const reply = w.deliver({
-      kind: 10,
+    w.deliver({
+      row: "decision",
       from: 8,
       json: { answer: PERMISSION },
       to: BOT,
       re: req,
     });
-    w.deliver({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: reply });
-    assert.equal(request(w.t, req)?.is, "open", "neither replied nor answered");
+    assert.equal(request(w.t, req)?.is, "open", "not replied");
   },
 );
 
@@ -870,14 +861,14 @@ scenario(
   ["ConversationTests.testAReplyToAnotherBotGetsNoVerdict"],
   (w) => {
     const s = replied(w);
-    const reply = w.deliver({
-      kind: 10,
+    w.deliver({
+      row: "decision",
       from: ALICE,
       json: { answer: PERMISSION },
       to: OTHER,
       re: s.request,
+      forged: true,
     });
-    w.deliver({ kind: 5, from: OTHER, json: { thread: "", markdown: "" }, re: reply });
     assert.equal(
       request(w.t, s.request)?.is,
       "replied",
@@ -894,15 +885,20 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const req = ask(w, root, "permission");
-    const reply = w.deliver({
-      kind: 10,
+    w.deliver({
+      row: "decision",
       from: MAC,
       json: { answer: PERMISSION },
       to: BOT,
       re: req,
     });
     assert.equal(request(w.t, req)?.is, "replied", "a second Mac cannot reply twice");
-    w.deliver({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: reply });
+    w.deliver({
+      row: "outcome",
+      from: BOT,
+      json: inThread(root, { answered: true }),
+      re: req,
+    });
     assert.equal(request(w.t, req)?.is, "answered");
   },
 );
@@ -916,7 +912,7 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const req = ask(w, root, "permission");
-    w.deliver({ kind: 10, from: MAC, json: { answer: PERMISSION }, to: BOT, re: req });
+    w.deliver({ row: "decision", from: MAC, json: { answer: PERMISSION }, to: BOT, re: req });
     assert.equal(request(w.t, req)?.is, "open");
     w.setOwnDevices([MAC]);
     assert.equal(request(w.t, req)?.is, "replied");
@@ -929,7 +925,7 @@ scenario(
   (w) => {
     replied(w);
     assert.equal(
-      messages(w.t).some((m) => m.kind === 10),
+      messages(w.t).some((m) => m.row === "decision"),
       false,
     );
   },
@@ -942,10 +938,10 @@ scenario(
     const s = replied(w);
     const before = w.t.lastReply ?? 0;
     w.deliver({
-      kind: 5,
+      row: "outcome",
       from: BOT,
-      json: { thread: "", markdown: "" },
-      re: s.reply,
+      json: inThread(s.root, { answered: true }),
+      re: s.request,
       time: 1_800_000_000_000,
     });
     assert.ok((w.t.lastReply ?? 0) > before);
@@ -955,71 +951,42 @@ scenario(
 // MARK: the owner's own words and what settles a prompt
 
 scenario(
-  "a-flag-that-is-not-a-boolean-is-no-control",
-  ["ConversationTests.testAFlagThatIsNotABooleanIsNoControl"],
-  (w) => {
-    const root = prompt(w, "go");
-    start(w, root);
-    for (const flag of [1, "true", 0]) {
-      const p = w.deliver({
-        kind: 2,
-        from: ALICE,
-        json: inThread(root, { text: "/stop", control: flag }),
-        to: BOT,
-      });
-      const held = messages(w.t).find((m) => m.key === key(p));
-      assert.equal(held?.control, false, `${flag}`);
-    }
-  },
-);
-
-scenario(
-  "a-prompt-with-the-flag-and-text-that-is-no-word-is-drawn-with-its-whole-turn",
-  [
-    "ConversationTests.testAPromptWithTheFlagFromAnotherSenderOrWithOtherTextIsDrawnWithItsWholeTurn (the owner's device with other text)",
-  ],
-  (w) => {
-    const root = prompt(w, "go");
-    start(w, root);
-    const odd = w.deliver({
-      kind: 2,
-      from: ALICE,
-      json: inThread(root, { text: "rm everything", control: true }),
-      to: BOT,
-    });
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "done" }), re: odd });
-    assert.equal(hasMessage(w.t, odd), true);
-    assert.equal(hasAnswer(w.t, "done"), true);
-  },
-);
-
-scenario(
   "a-stop-typed-by-the-owner-is-still-drawn-with-its-answer",
   ["ConversationTests.testAStopTypedByTheOwnerIsStillDrawnWithItsAnswer"],
   (w) => {
     const root = prompt(w, "build it");
     start(w, root);
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "say", markdown: "working" }),
-      re: root,
+      re: w.startOf(root),
     });
     const stop = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: ALICE,
       json: inThread(root, { text: "/stop" }),
       to: BOT,
     });
     start(w, stop);
-    w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "Stop" }), re: stop });
     w.deliver({
-      kind: 1,
+      row: "piece",
+      from: BOT,
+      json: inThread(root, { at: 0, markdown: "Stop" }),
+      re: w.startOf(stop),
+    });
+    w.deliver({
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "tell", markdown: "Stopping" }),
-      re: stop,
+      re: w.startOf(stop),
     });
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "Stopped." }), re: stop });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: ["Stopped."] }),
+      re: w.startOf(stop),
+    });
     assert.equal(
       messages(w.t).some((m) => m.body.is === "prompt" && m.body.text === "/stop"),
       true,
@@ -1035,10 +1002,10 @@ scenario(
     const root = prompt(w, "/stop");
     start(w, root);
     w.deliver({
-      kind: 5,
+      row: "closing",
       from: BOT,
-      json: inThread(root, { markdown: "", session: false }),
-      re: root,
+      json: inThread(root, { texts: [""], session: false }),
+      re: w.startOf(root),
     });
     assert.equal(w.t.settlement, "no-session");
     assert.equal(w.t.items.length, 0);
@@ -1053,7 +1020,13 @@ scenario(
   ],
   (w) => {
     const resumed = prompt(w, "/resume old");
-    w.deliver({ kind: 5, from: BOT, json: inThread(resumed, { markdown: "" }), re: resumed });
+    start(w, resumed);
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(resumed, { texts: [""] }),
+      re: w.startOf(resumed),
+    });
     assert.equal(w.t.settlement, "session");
   },
 );
@@ -1065,6 +1038,7 @@ scenario(
   ],
   (w) => {
     const asked = prompt(w, "go");
+    start(w, asked);
     ask(w, asked, "setup", "Setup", asked);
     assert.equal(w.t.settlement, "session");
   },
@@ -1075,11 +1049,12 @@ scenario(
   ["ConversationTests.testAnAnswerWithoutTheFlagAndASetupRequestAndAPartSettleASession (the part)"],
   (w) => {
     const streamed = prompt(w, "go on");
+    start(w, streamed);
     w.deliver({
-      kind: 4,
+      row: "piece",
       from: BOT,
-      json: inThread(streamed, { markdown: "Working" }),
-      re: refOfBytes(BOT, 0xcc),
+      json: inThread(streamed, { at: 0, markdown: "Working" }),
+      re: w.startOf(streamed),
     });
     assert.equal(w.t.settlement, "session");
   },
@@ -1091,7 +1066,7 @@ scenario(
   (w) => {
     const root = prompt(w, "x");
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "notice", markdown: "Set: model default" }),
     });
@@ -1106,12 +1081,13 @@ scenario(
   ],
   (w) => {
     const cancelled = prompt(w, "go");
+    start(w, cancelled);
     ask(w, cancelled, "setup", "Setup", cancelled);
     w.deliver({
-      kind: 5,
+      row: "closing",
       from: BOT,
-      json: inThread(cancelled, { markdown: "", session: false }),
-      re: cancelled,
+      json: inThread(cancelled, { texts: [""], session: false }),
+      re: w.startOf(cancelled),
     });
     assert.equal(w.t.settlement, "session");
   },
@@ -1125,7 +1101,7 @@ scenario(
   (w) => {
     const died = prompt(w, "one");
     start(w, died);
-    w.deliver({ kind: 6, from: BOT, json: {}, re: died });
+    w.deliver({ row: "ended", from: BOT, json: { ended: "stopped" }, re: w.startOf(died) });
     assert.equal(
       w.t.settlement,
       undefined,
@@ -1133,12 +1109,12 @@ scenario(
     );
     assert.equal(status(w.t, died), "cut");
     assert.equal(unsettledNote(w.t, died), "Interrupted");
-    assert.equal(showsSummary(w.t, 2), true, "its thread can be opened");
+    assert.equal(showsSummary(w.t, w.t.root as Message), true, "its thread can be opened");
     w.deliver({
-      kind: 4,
+      row: "piece",
       from: BOT,
-      json: inThread(died, { markdown: "late" }),
-      re: refOfBytes(BOT, 0xbb),
+      json: inThread(died, { at: 0, markdown: "late" }),
+      re: w.startOf(died),
     });
     assert.equal(w.t.settlement, "session", "a later sign decides");
   },
@@ -1149,10 +1125,10 @@ scenario(
   ["ConversationTests.testACutSettlesNothingAndANotReadBeforeAnySignIsNotRun (the not-read)"],
   (w) => {
     const unread = prompt(w, "two");
-    w.deliver({ kind: 7, from: BOT, json: {}, re: unread });
+    w.deliver({ row: "not-run", from: BOT, json: {}, re: unread });
     assert.equal(w.t.settlement, "not-run");
     assert.equal(isWord(w.t), true);
-    assert.equal(showsSummary(w.t, 2), false);
+    assert.equal(showsSummary(w.t, w.t.root as Message), false);
   },
 );
 
@@ -1163,13 +1139,23 @@ scenario(
   ],
   (w) => {
     const run = prompt(w, "fix it");
-    w.deliver({ kind: 1, from: BOT, json: inThread(run, { say: "tell", markdown: "A refusal." }) });
+    start(w, run);
+    w.deliver({
+      row: "text",
+      from: BOT,
+      json: inThread(run, { say: "tell", markdown: "A refusal." }),
+    });
     assert.equal(
       w.t.settlement,
       undefined,
       "the bot's answer to a Stop typed in the thread is no sign",
     );
-    w.deliver({ kind: 5, from: BOT, json: inThread(run, { markdown: "done" }), re: run });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(run, { texts: ["done"] }),
+      re: w.startOf(run),
+    });
     assert.equal(w.t.settlement, "session");
   },
 );
@@ -1187,21 +1173,24 @@ scenario(
     assert.equal(lines(w.t)[0]?.fields.status, "in_progress");
     assert.deepEqual(lines(w.t)[0]?.prompt, t.root);
     assert.equal(lines(w.t)[0]?.fields.startedAt, 1_700_000_100_000);
-    t.edit(ref, update("Run: make test", { status: "error", startedAt: 1_700_000_100_000 }));
-    assert.equal(lines(w.t)[0]?.fields.status, "error");
-    assert.equal(lines(w.t)[0]?.fields.output, undefined);
+    t.edit(ref, update("Run: make test", { output: "running", startedAt: 1_700_000_100_000 }));
+    assert.equal(lines(w.t)[0]?.fields.output, "running");
+    assert.equal(lines(w.t)[0]?.fields.status, "in_progress", "a change with no end leaves it");
     t.edit(
       ref,
-      update("Run: make test", {
+      update("Edit: notes.txt", {
         status: "error",
         output: "1 test failed",
+        preview: diffPreview(),
         startedAt: 1_700_000_100_000,
       }),
     );
+    assert.equal(lines(w.t)[0]?.fields.status, "error");
     assert.equal(lines(w.t)[0]?.fields.output, "1 test failed");
-    t.edit(ref, update("Edit: notes.txt", { status: "complete", preview: diffPreview() }));
     assert.equal(lines(w.t)[0]?.fields.preview?.summary, "Added 1 line, removed 1 line");
     assert.equal(lines(w.t)[0]?.fields.preview?.language, "diff");
+    t.edit(ref, update("Run: make test", { status: "complete" }));
+    assert.equal(lines(w.t)[0]?.fields.status, "error", "the first end of a line counts");
     assert.equal(lines(w.t).length, 1, "an edit is no new entry");
     assert.equal(w.t.items.length, 1);
     assert.equal(w.t.settlement, "session", "a line is a sign of a session");
@@ -1293,8 +1282,8 @@ scenario(
   ["LinesTests.testALineWithNoPromptReadsAsOneOfAnAnsweredPrompt"],
   (w) => {
     const t = turn(w);
-    t.line(update("a", { startedAt: 1_700_000_100_000 }), { re: null });
-    t.line(update("b", { status: "pending" }), { re: null });
+    t.line(update("a", { startedAt: 1_700_000_100_000 }), { re: refOfBytes(BOT, 0xdd) });
+    t.line(update("b", { status: "pending" }), { re: refOfBytes(BOT, 0xdd) });
     assert.equal(lines(w.t)[0]?.prompt, undefined);
     assert.deepEqual(lineState(w.t, lines(w.t)[0] as WorkLine), {
       is: "running",
@@ -1342,17 +1331,6 @@ scenario(
 );
 
 scenario(
-  "an-interrupted-line-is-not-open",
-  ["LinesTests.testAThreadIsIdleOnceItsLinesAreClosedAndAWaitingRequestStillWins (cut)"],
-  (w) => {
-    const t = turn(w);
-    t.line(update("a", { task: true }));
-    w.deliver({ kind: 6, from: BOT, json: {}, re: t.root });
-    assert.equal(threadState(w.t), "idle", "an interrupted line is not open");
-  },
-);
-
-scenario(
   "a-waiting-request-still-wins-over-an-open-line",
   ["LinesTests.testAThreadIsIdleOnceItsLinesAreClosedAndAWaitingRequestStillWins (asking)"],
   (w) => {
@@ -1365,45 +1343,21 @@ scenario(
 );
 
 scenario(
-  "a-line-of-a-cut-prompt-is-interrupted",
+  "a-line-of-a-cut-prompt-stays-open-until-its-change",
   ["LinesTests.testALineOfACutOrUnreadPromptIsInterrupted (cut)"],
   (w) => {
     const t = turn(w);
-    t.line(update("a"));
-    t.line(update("b", { status: "pending" }));
+    const a = t.line(update("a"));
+    const b = t.line(update("b", { status: "pending" }));
     t.line(update("c", { status: "error" }));
-    w.deliver({ kind: 6, from: BOT, json: {}, re: t.root });
-    const states = lines(w.t).map((l) => lineState(w.t, l).is);
-    assert.deepEqual(
-      states,
-      ["interrupted", "interrupted", "written"],
-      "a closed line stays as written",
-    );
-  },
-);
-
-scenario(
-  "a-line-of-an-unread-prompt-is-interrupted",
-  ["LinesTests.testALineOfACutOrUnreadPromptIsInterrupted (unread)"],
-  (w) => {
-    const t = turn(w);
-    t.line(update("a"));
-    w.deliver({ kind: 7, from: BOT, json: {}, re: t.root });
-    assert.equal(lineState(w.t, lines(w.t)[0] as WorkLine).is, "interrupted");
-  },
-);
-
-scenario(
-  "a-line-of-a-prompt-that-is-not-in-this-thread-is-interrupted",
-  ["LinesTests.testALineOfACutOrUnreadPromptIsInterrupted (elsewhere)"],
-  (w) => {
-    const t = turn(w);
-    t.line(update("a"), { re: refOfBytes(BOT, 0x77) });
-    assert.equal(
-      lineState(w.t, lines(w.t)[0] as WorkLine).is,
-      "interrupted",
-      "its prompt is not one of this thread",
-    );
+    w.deliver({ row: "ended", from: BOT, json: { ended: "stopped" }, re: t.start });
+    const states = () => lines(w.t).map((l) => lineState(w.t, l).is);
+    assert.deepEqual(states(), ["running", "waiting", "written"], "the turn's end closes no line");
+    assert.equal(threadState(w.t), "running");
+    t.edit(a, update("a", { status: "error" }));
+    t.edit(b, update("b", { status: "error" }));
+    assert.deepEqual(states(), ["written", "written", "written"]);
+    assert.equal(threadState(w.t), "idle", "a stopped line is not open");
   },
 );
 
@@ -1412,13 +1366,16 @@ scenario(
   ["LinesTests.testOnlyTheSessionsBotWritesLinesAndEdits"],
   (w) => {
     const t = turn(w);
-    t.line(update("not mine"), { from: STRANGER });
+    t.line(update("not mine"), { from: STRANGER, forged: true });
     assert.equal(lines(w.t).length, 0);
     const ref = t.line(update("mine"));
-    t.edit(ref, update("hijacked", { status: "complete" }), STRANGER);
+    t.edit(ref, update("hijacked", { status: "complete" }), { from: STRANGER, forged: true });
     assert.equal(lines(w.t)[0]?.fields.title, "mine");
     assert.equal(lines(w.t)[0]?.fields.status, "in_progress");
-    t.edit(ref, update("mine", { status: "complete", output: "ok" }), ALICE);
+    t.edit(ref, update("mine", { status: "complete", output: "ok" }), {
+      from: ALICE,
+      forged: true,
+    });
     assert.equal(
       lines(w.t)[0]?.fields.status,
       "in_progress",
@@ -1639,19 +1596,18 @@ export function scene(w: World) {
     file,
     line: (title = "Read(shot.png)") =>
       w.deliver({
-        kind: 1,
+        row: "line",
         from: BOT,
-        json: inThread(session, {
-          say: "task",
-          task: update(title, { status: "complete" }),
-        }),
-        re: session,
+        json: inThread(session, { at: 0, ...update(title, { status: "complete" }) }),
+        re: w.startOf(session),
       }),
     image: (line: Ref, o: { from?: number; files?: ReturnType<typeof fileView>[] } = {}) =>
       w.deliver({
-        kind: 1,
+        row: "line",
         from: o.from ?? BOT,
-        json: inThread(session, { say: "image", line: line.name }),
+        json: inThread(session, { at: 0, title: "", status: "complete", of: line.name }),
+        re: w.startOf(session),
+        ...(o.from !== undefined && { forged: true }),
         files: o.files ?? [fileView(7, "image-1.png", "image/png", 113)],
       }),
   };
@@ -1690,10 +1646,10 @@ scenario(
     const first = s.line("Read(a.png)");
     s.line("Bash(ls)");
     w.deliver({
-      kind: 5,
+      row: "closing",
       from: BOT,
-      json: inThread(s.session, { markdown: "Done." }),
-      re: s.session,
+      json: inThread(s.session, { texts: ["Done."] }),
+      re: w.startOf(s.session),
     });
     s.image(first);
     assert.notEqual(w.t.images.get(key(first)), undefined);
@@ -1707,11 +1663,7 @@ scenario(
   (w) => {
     const s = scene(w);
     const line = s.line();
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(s.session, { say: "next", next: "run the tests" }),
-    });
+    w.deliver({ row: "next", from: BOT, json: inThread(s.session, { next: "run the tests" }) });
     assert.equal(w.t.hint, "run the tests");
     const last = w.t.lastReply;
     s.image(line);
@@ -1728,9 +1680,10 @@ scenario(
     const line = s.line();
     const ghost = refOfBytes(BOT, 0xee);
     w.deliver({
-      kind: 1,
+      row: "line",
       from: BOT,
-      json: inThread(s.session, { say: "image", line: ghost.name }),
+      json: inThread(s.session, { at: 0, title: "", status: "complete", of: ghost.name }),
+      re: w.startOf(s.session),
       files: [s.file()],
     });
     assert.equal(w.t.images.get(key(line)), undefined, "the line it was not for has none");
@@ -1761,9 +1714,10 @@ scenario(
     assert.equal(w.t.images.get(key(line)), undefined, "no file");
     for (const bad of ["zz", "11", 5])
       w.deliver({
-        kind: 1,
+        row: "line",
         from: BOT,
-        json: inThread(s.session, { say: "image", line: bad }),
+        json: inThread(s.session, { at: 0, title: "", status: "complete", of: bad }),
+        re: w.startOf(s.session),
         files: [s.file()],
       });
     assert.equal(w.t.images.size, 0);
@@ -1789,42 +1743,40 @@ scenario(
 
 /** One message of each kind that counts only from the session's bot, written by `from`. */
 const everyKindOfTheBot = (w: World, root: Ref, from: number) => {
-  const parts = refOfBytes(BOT, 0xaa);
-  start(w, root, undefined, from);
+  const begun = start(w, root, undefined, from);
   w.deliver({
-    kind: 4,
+    row: "piece",
     from,
-    json: inThread(root, { markdown: "part" }),
-    re: refOfBytes(from, 0xaa),
+    json: inThread(root, { at: 0, markdown: "part" }),
+    re: begun,
   });
   w.deliver({
-    kind: 5,
+    row: "closing",
     from,
-    json: inThread(root, { markdown: "answer" }),
-    re: root,
-    name: parts.name,
+    json: inThread(root, { texts: ["answer"] }),
+    re: begun,
   });
   w.deliver({
-    kind: 9,
+    row: "request",
     from,
-    json: inThread(root, { title: "Allow?", request: { type: "permission" } }),
-    re: root,
+    json: inThread(root, { at: 0, title: "Allow?", request: card("permission") }),
+    re: begun,
   });
   w.deliver({
-    kind: 1,
+    row: "line",
     from,
-    json: inThread(root, { say: "task", task: update("call") }),
-    re: root,
+    json: inThread(root, { at: 0, ...update("call") }),
+    re: begun,
   });
-  w.deliver({ kind: 1, from, json: inThread(root, { say: "title", markdown: "A title" }) });
+  w.deliver({ row: "title", from, json: inThread(root, { title: "A title" }) });
   w.deliver({
-    kind: 1,
+    row: "work-done",
     from,
-    json: inThread(root, { say: "turn-end", markdown: "1m", session: "a line" }),
+    json: inThread(root, { duration: "1m", session: "a line" }),
   });
-  w.deliver({ kind: 1, from, json: inThread(root, { say: "next", next: "a guess" }) });
-  w.deliver({ kind: 6, from, json: {}, re: root });
-  w.deliver({ kind: 7, from, json: {}, re: root });
+  w.deliver({ row: "next", from, json: inThread(root, { next: "a guess" }) });
+  w.deliver({ row: "ended", from, json: { ended: "stopped" }, re: begun });
+  w.deliver({ row: "not-run", from, json: {}, re: root });
 };
 
 scenario(
@@ -1860,7 +1812,7 @@ scenario(
     assert.notEqual(w.t.lastReply, undefined);
     assert.equal(w.t.sessionTitle, "A title");
     assert.equal(w.t.session, "a line");
-    assert.equal(status(w.t, root), "not-read");
+    assert.equal(status(w.t, root), "answered", "the first end counts");
     assert.equal(w.t.requests.size, 1);
   },
 );
@@ -1873,17 +1825,17 @@ scenario(
   (w) => {
     const root = prompt(w, "go"); // alice's prompt
     const bobs = w.deliver({
-      kind: 2,
+      row: "prompt",
       from: BOB,
       json: inThread(root, { text: "me too" }),
       to: BOT,
     });
     start(w, root); // the bot started alice's prompt, not bob's
     const req = ask(w, root, "permission");
-    w.deliver({ kind: 10, from: BOB, json: { answer: PERMISSION }, to: BOT, re: req });
+    w.deliver({ row: "decision", from: BOB, json: { answer: PERMISSION }, to: BOT, re: req });
     assert.equal(request(w.t, req)?.is, "open", "bob's prompt was sent, not started");
     start(w, bobs);
-    w.deliver({ kind: 10, from: BOB, json: { answer: PERMISSION }, to: BOT, re: req });
+    w.deliver({ row: "decision", from: BOB, json: { answer: PERMISSION }, to: BOT, re: req });
     assert.equal(
       request(w.t, req)?.is,
       "replied",
@@ -1903,7 +1855,7 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const req = ask(w, root, "permission");
-    w.deliver({ kind: 10, from: MAC, json: { answer: PERMISSION }, to: BOT, re: req });
+    w.deliver({ row: "decision", from: MAC, json: { answer: PERMISSION }, to: BOT, re: req });
     assert.equal(request(w.t, req)?.is, "replied");
     w.setOwnDevices([]); // the device leaves the person's log: the thread is read again, its reply stops counting
     assert.equal(request(w.t, req)?.is, "open");
@@ -1920,34 +1872,17 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const req = ask(w, root, "permission");
-    const strangers = w.deliver({
-      kind: 10,
-      from: STRANGER,
-      json: { answer: PERMISSION },
-      to: BOT,
-      re: req,
-    });
-    const toOther = w.deliver({
-      kind: 10,
+    w.deliver({ row: "decision", from: STRANGER, json: { answer: PERMISSION }, to: BOT, re: req });
+    w.deliver({
+      row: "decision",
       from: ALICE,
       json: { answer: PERMISSION },
       to: OTHER,
       re: req,
+      forged: true,
     });
-    // The verdicts that would answer them find no reply on record.
-    w.deliver({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: strangers });
-    assert.equal(
-      request(w.t, req)?.is,
-      "replied",
-      "only alice's reply, to the session's bot, counted",
-    );
-    w.deliver({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: toOther });
-    assert.equal(
-      request(w.t, req)?.is,
-      "replied",
-      "the verdict to a reply sent to another bot is no verdict",
-    );
-    assert.equal(w.t.replied.get(key(req))?.taken, false);
+    assert.equal(request(w.t, req)?.is, "open", "neither reply counts");
+    assert.equal(w.t.replied.size, 0);
   },
 );
 
@@ -1957,10 +1892,10 @@ scenario(
   (w) => {
     const t = turn(w);
     const mine = t.line(update("mine"));
-    t.line(update("a person's"), { from: ALICE });
-    t.line(update("another bot's"), { from: OTHER });
-    t.edit(mine, update("mine", { status: "complete" }), ALICE);
-    t.edit(mine, update("mine", { status: "error" }), OTHER);
+    t.line(update("a person's"), { from: ALICE, forged: true });
+    t.line(update("another bot's"), { from: OTHER, re: refOfBytes(OTHER, 0xaa) });
+    t.edit(mine, update("mine", { status: "complete" }), { from: ALICE, forged: true });
+    t.edit(mine, update("mine", { status: "error" }), { from: OTHER, forged: true });
     assert.deepEqual(
       lines(w.t).map((l) => l.fields.title),
       ["mine"],
@@ -1978,16 +1913,23 @@ scenario(
     const s = scene(w);
     const line = s.line();
     const notice = w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(s.session, { say: "notice", markdown: "a notice" }),
     });
-    s.image(line, { from: OTHER });
     w.deliver({
-      kind: 11,
+      row: "line",
+      from: OTHER,
+      json: inThread(s.session, { at: 0, title: "", status: "complete", of: line.name }),
+      re: refOfBytes(OTHER, 0xaa),
+      files: [s.file()],
+    });
+    w.deliver({
+      row: "change",
       from: OTHER,
       json: inThread(s.session, { withdrawn: true }),
       re: notice,
+      forged: true,
     });
     assert.equal(hasMessage(w.t, notice), true, "another sender's withdrawal takes nothing");
     assert.equal(w.t.images.size, 0, "another sender's image is nothing");
@@ -2001,7 +1943,7 @@ scenario(
   ],
   (w) => {
     w.setOwnDevices([ALICE]);
-    const hello = w.deliver({ kind: 1, from: ALICE, json: { markdown: "hello" } });
+    const hello = w.deliver({ row: "text", from: ALICE, json: { markdown: "hello" } });
     start(w, hello); // a start of nobody's: the thread has no bot, so no prompt to start
     assert.equal(w.t.bot, undefined);
     assert.equal(w.t.started.size, 0);
@@ -2023,23 +1965,34 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const guess = (next: string) =>
-      w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next }) });
-    w.deliver({ kind: 5, from: BOT, json: inThread(root, { markdown: "Done." }), re: root });
+      w.deliver({ row: "next", from: BOT, json: inThread(root, { next }) });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: ["Done."] }),
+      re: w.startOf(root),
+    });
     guess("run the tests");
     assert.equal(w.t.hint, "run the tests", "the guess follows the bot's answer");
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "turn-end", markdown: "2m" }) });
+    w.deliver({ row: "work-done", from: BOT, json: inThread(root, { duration: "2m" }) });
     assert.equal(w.t.hint, "run the tests", "a work's end lets it stand");
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "title", markdown: "A title" }) });
+    w.deliver({ row: "title", from: BOT, json: inThread(root, { title: "A title" }) });
     assert.equal(w.t.hint, "run the tests", "a title too");
     // The bot's run line carries its words (`src/chat/relay/provider.ts`, `scheduledRun`).
     w.deliver({
-      kind: 1,
+      row: "line",
       from: BOT,
-      json: inThread(root, { say: "run", at: 1_700_000_000_000, markdown: RUN_WORDS }),
+      json: inThread(root, {
+        at: 0,
+        title: RUN_WORDS,
+        status: "complete",
+        scheduledAt: 1_700_000_000_000,
+      }),
+      re: w.startOf(root),
     });
     assert.equal(w.t.hint, undefined, "a run line is an item of its own: the guess goes");
     guess("again");
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "say", markdown: "more" }) });
+    w.deliver({ row: "text", from: BOT, json: inThread(root, { say: "say", markdown: "more" }) });
     assert.equal(w.t.hint, undefined, "a text of the bot after it");
   },
 );
@@ -2047,22 +2000,22 @@ scenario(
 scenario("a-guess-made-before-a-prompt-already-in-the-thread-is-stale", [NOT_TESTED], (w) => {
   const root = prompt(w, "go");
   start(w, root);
-  w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "a guess" }) });
+  w.deliver({ row: "next", from: BOT, json: inThread(root, { next: "a guess" }) });
   assert.equal(w.t.hint, "a guess", "the root is no item: nothing stands before the guess");
   const second = w.deliver({
-    kind: 2,
+    row: "prompt",
     from: ALICE,
     json: inThread(root, { text: "two" }),
     to: BOT,
   });
-  w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "a stale guess" }) });
+  w.deliver({ row: "next", from: BOT, json: inThread(root, { next: "a stale guess" }) });
   assert.equal(w.t.hint, undefined, "the person's prompt is the newest item");
-  w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "turn-end", markdown: "1m" }) });
-  w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "still stale" }) });
+  w.deliver({ row: "work-done", from: BOT, json: inThread(root, { duration: "1m" }) });
+  w.deliver({ row: "next", from: BOT, json: inThread(root, { next: "still stale" }) });
   assert.equal(w.t.hint, undefined, "a work's end after the prompt is passed over");
   start(w, second);
-  w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "notice", markdown: "words" }) });
-  w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "a fresh guess" }) });
+  w.deliver({ row: "text", from: BOT, json: inThread(root, { say: "notice", markdown: "words" }) });
+  w.deliver({ row: "next", from: BOT, json: inThread(root, { next: "a fresh guess" }) });
   assert.equal(w.t.hint, "a fresh guess", "a text of the bot came after the prompt");
 });
 
@@ -2070,20 +2023,20 @@ scenario("a-title-is-no-reply", [NOT_TESTED], (w) => {
   const root = prompt(w, "go");
   start(w, root, 1_700_000_005_000);
   w.deliver({
-    kind: 1,
+    row: "title",
     from: BOT,
-    json: inThread(root, { say: "title", markdown: "A title" }),
+    json: inThread(root, { title: "A title" }),
     time: 1_700_000_900_000,
   });
   assert.equal(w.t.sessionTitle, "A title");
   assert.equal(w.t.lastReply, 1_700_000_005_000, "a title is no reply");
   w.deliver({
-    kind: 1,
+    row: "title",
     from: BOT,
-    json: inThread(root, { say: "title", markdown: "" }),
+    json: inThread(root, { title: "" }),
     time: 1_700_000_950_000,
   });
-  assert.equal(w.t.sessionTitle, "A title", "an empty title leaves it");
+  assert.equal(w.t.sessionTitle, undefined, "an empty title is none");
   assert.equal(w.t.lastReply, 1_700_000_005_000);
 });
 
@@ -2092,11 +2045,10 @@ scenario("the-thread-keeps-the-newest-usage-that-carries-a-cost", [NOT_TESTED], 
   start(w, root);
   const turnEnd = (at: number, cost?: number, session?: string) =>
     w.deliver({
-      kind: 1,
+      row: "work-done",
       from: BOT,
       json: inThread(root, {
-        say: "turn-end",
-        markdown: "1m",
+        duration: "1m",
         usage: { at, ...(cost !== undefined && { cost }), session: { percent: 5, resetsAt: null } },
         ...(session && { session }),
       }),
@@ -2119,23 +2071,17 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const settings = (model: string) => ({ model, effort: "high", mode: "normal", bypass: false });
-    w.deliver({
-      kind: 1,
-      from: OTHER,
-      json: inThread(root, { say: "notice", markdown: "x", settings: settings("not-mine") }),
-    });
+    // The bot writes a line's settings as the thread's settings slot, beside the line.
+    const line = (from: number, markdown: string, model?: string) => {
+      w.deliver({ row: "text", from, json: inThread(root, { say: "notice", markdown }) });
+      if (model)
+        w.deliver({ row: "settings", from, json: inThread(root, { settings: settings(model) }) });
+    };
+    line(OTHER, "x", "not-mine");
     assert.equal(w.t.settings === undefined, true);
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(root, { say: "notice", markdown: "x", settings: settings("opus") }),
-    });
+    line(BOT, "x", "opus");
     assert.equal(w.t.settings?.choice.model, "opus");
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(root, { say: "notice", markdown: "no settings" }),
-    });
+    line(BOT, "no settings");
     assert.equal(w.t.settings?.choice.model, "opus", "a line with none leaves it");
   },
 );
@@ -2147,24 +2093,30 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const req = ask(w, root, "permission");
-    w.deliver({ kind: 11, from: OTHER, json: inThread(root, { withdrawn: true }), re: req });
-    w.deliver({ kind: 11, from: ALICE, json: inThread(root, { answered: true }), re: req });
-    w.deliver({ kind: 11, from: OTHER, json: inThread(root, { markdown: "rewritten" }), re: req });
+    w.deliver({
+      row: "outcome",
+      from: OTHER,
+      json: inThread(root, { withdrawn: true }),
+      re: req,
+      forged: true,
+    });
+    w.deliver({
+      row: "outcome",
+      from: ALICE,
+      json: inThread(root, { answered: true }),
+      re: req,
+      forged: true,
+    });
+    w.deliver({
+      row: "outcome",
+      from: OTHER,
+      json: inThread(root, { markdown: "rewritten" }),
+      re: req,
+      forged: true,
+    });
     assert.equal(request(w.t, req)?.is, "open");
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { answered: true }), re: req });
+    w.deliver({ row: "outcome", from: BOT, json: inThread(root, { answered: true }), re: req });
     assert.equal(request(w.t, req)?.is, "answered");
-  },
-);
-
-scenario(
-  "a-request-answered-elsewhere-drops-a-reply-the-bot-has-not-taken",
-  ["Conversation.swift 613-614: no test of ConversationTests; the request's card reads it"],
-  (w) => {
-    const s = replied(w);
-    assert.equal(w.t.replied.get(key(s.request))?.taken, false);
-    w.deliver({ kind: 11, from: BOT, json: inThread(s.root, { answered: true }), re: s.request });
-    assert.equal(request(w.t, s.request)?.is, "answered");
-    assert.equal(w.t.replied.size, 0, "a reply the bot has not taken does not stand for it");
   },
 );
 
@@ -2173,8 +2125,12 @@ scenario(
   ["Conversation.swift 613-614: no test of ConversationTests; the request's card reads it"],
   (w) => {
     const s = replied(w);
-    w.deliver({ kind: 5, from: BOT, json: { thread: "", markdown: "" }, re: s.reply });
-    w.deliver({ kind: 11, from: BOT, json: inThread(s.root, { answered: true }), re: s.request });
+    w.deliver({
+      row: "outcome",
+      from: BOT,
+      json: inThread(s.root, { answered: true }),
+      re: s.request,
+    });
     assert.equal(w.t.replied.get(key(s.request))?.taken, true);
   },
 );
@@ -2188,35 +2144,49 @@ scenario(
     const root = prompt(w, "go");
     start(w, root, 1_700_000_001_000);
     const before = w.t.items.length;
-    w.deliver({ kind: 3, from: BOT, json: {}, time: 1_700_000_100_000 }); // a start that names nothing
-    w.deliver({ kind: 6, from: BOT, json: {}, time: 1_700_000_200_000 });
-    w.deliver({ kind: 7, from: BOT, json: {}, time: 1_700_000_300_000 });
+    w.deliver({ row: "started", from: BOT, json: {}, time: 1_700_000_100_000 }); // a start that names nothing
     w.deliver({
-      kind: 5,
+      row: "ended",
       from: BOT,
-      json: inThread(root, { markdown: "" }),
+      json: { ended: "stopped" },
+      time: 1_700_000_200_000,
+      forged: true,
+    });
+    w.deliver({ row: "not-run", from: BOT, json: {}, time: 1_700_000_300_000, forged: true });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: [""] }),
       time: 1_700_000_400_000,
+      forged: true,
     });
     w.deliver({
-      kind: 11,
+      row: "change",
       from: BOT,
       json: inThread(root, { withdrawn: true }),
       time: 1_700_000_500_000,
+      forged: true,
     });
     // A part that names an answer of another device is no part of the session's bot.
     w.deliver({
-      kind: 4,
+      row: "piece",
       from: BOT,
-      json: inThread(root, { markdown: "x" }),
+      json: inThread(root, { at: 0, markdown: "x" }),
       re: refOfBytes(OTHER, 0xaa),
+      forged: true,
     });
-    w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "y" }) });
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(root, { at: 0, markdown: "y" }),
+      forged: true,
+    });
     assert.equal(w.t.items.length, before);
     assert.equal(status(w.t, root), "running");
     assert.equal(
       w.t.lastReply,
-      1_700_000_400_000,
-      "an answer that names nothing is still a reply of the bot; an edit that names no request is none",
+      1_700_000_001_000,
+      "what names nothing is no item of the turn: the start stands as the last reply",
     );
   },
 );
@@ -2230,14 +2200,14 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     const req = ask(w, root, "permission");
-    w.deliver({ kind: 11, from: BOT, json: inThread(root, { withdrawn: true }), re: req });
+    w.deliver({ row: "outcome", from: BOT, json: inThread(root, { withdrawn: true }), re: req });
     assert.equal(request(w.t, req)?.is, "withdrawn");
     // The same name again, at a later position (a relay that gave it twice): the status opens again, and the card is drawn twice.
     w.deliver({
-      kind: 9,
+      row: "request",
       from: BOT,
-      json: inThread(root, { title: "Allow?", request: { type: "permission" } }),
-      re: root,
+      json: inThread(root, { at: 0, title: "Allow?", request: card("permission") }),
+      re: w.startOf(root),
       name: req.name,
     });
     assert.equal(request(w.t, req)?.is, "open");
@@ -2258,20 +2228,19 @@ scenario(
     const root = prompt(w, "read it");
     start(w, root);
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
-      json: inThread(root, { say: "file", title: "notes.md" }),
+      json: inThread(root, { markdown: "", title: "notes.md" }),
       files: [fileView(7, "notes.md", "application/octet-stream", 12)],
     });
     const row = messages(w.t).at(-1);
     assert.deepEqual(row?.body, { is: "file", title: "notes.md" });
     assert.equal(row?.files[0]?.size, 12);
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, {
         say: "tell",
-        title: "notes.md",
         markdown: "notes.md could not be sent.",
       }),
     });
@@ -2292,22 +2261,19 @@ scenario(
     start(w, root);
     const run = (at: number) =>
       w.deliver({
-        kind: 1,
+        row: "line",
         from: BOT,
-        json: inThread(root, { say: "run", at, markdown: RUN_WORDS }),
+        json: inThread(root, { at: 0, title: RUN_WORDS, status: "complete", scheduledAt: at }),
+        re: w.startOf(root),
       });
     run(1_700_000_000_000);
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(root, { say: "next", next: "after the run line" }),
-    });
-    w.deliver({ kind: 2, from: ALICE, json: inThread(root, { text: "two" }), to: BOT });
+    w.deliver({ row: "next", from: BOT, json: inThread(root, { next: "after the run line" }) });
+    w.deliver({ row: "prompt", from: ALICE, json: inThread(root, { text: "two" }), to: BOT });
     run(1_700_000_001_000);
     w.deliver({
-      kind: 1,
+      row: "next",
       from: BOT,
-      json: inThread(root, { say: "next", next: "guess after prompt and run line" }),
+      json: inThread(root, { next: "guess after prompt and run line" }),
     });
   },
 );
@@ -2318,12 +2284,8 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
-    w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(root, { say: "turn-end", markdown: "", session: "Claude Max" }),
-    });
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "turn-end", markdown: "3m" }) });
+    w.deliver({ row: "work-done", from: BOT, json: inThread(root, { session: "Claude Max" }) });
+    w.deliver({ row: "work-done", from: BOT, json: inThread(root, { duration: "3m" }) });
   },
 );
 
@@ -2332,9 +2294,13 @@ scenario(
   unreached("a file row from a sender that is not the bot, before and after the bot's"),
   (w) => {
     const root = prompt(w, "go");
-    w.deliver({ kind: 1, from: OTHER, json: inThread(root, { say: "file", title: "other.txt" }) });
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "file", title: "a.txt" }) });
-    w.deliver({ kind: 1, from: ALICE, json: inThread(root, { say: "file", title: "b.txt" }) });
+    w.deliver({
+      row: "text",
+      from: OTHER,
+      json: inThread(root, { markdown: "", title: "other.txt" }),
+    });
+    w.deliver({ row: "text", from: BOT, json: inThread(root, { markdown: "", title: "a.txt" }) });
+    w.deliver({ row: "text", from: ALICE, json: inThread(root, { markdown: "", title: "b.txt" }) });
   },
 );
 
@@ -2345,24 +2311,11 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     w.deliver({
-      kind: 4,
+      row: "piece",
       from: BOT,
-      json: inThread(root, { markdown: "\n\r\n" }),
-      re: refOfBytes(BOT, 0xaa),
+      json: inThread(root, { at: 0, markdown: "\n\r\n" }),
+      re: w.startOf(root),
     });
-  },
-);
-
-scenario(
-  "a-turn-end-message-or-title-of-a-non-bot-clears-the-guess",
-  unreached("a turn-end message and a title from a sender that is not the bot, after a guess"),
-  (w) => {
-    const root = prompt(w, "go");
-    start(w, root);
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "a guess" }) });
-    w.deliver({ kind: 1, from: OTHER, json: inThread(root, { say: "turn-end", markdown: "1m" }) });
-    w.deliver({ kind: 1, from: BOT, json: inThread(root, { say: "next", next: "a guess 2" }) });
-    w.deliver({ kind: 1, from: ALICE, json: inThread(root, { say: "title", markdown: "t" }) });
   },
 );
 
@@ -2372,15 +2325,21 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
-    const parts = refOfBytes(BOT, 0xaa);
-    w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "hel" }), re: parts });
+    w.deliver({
+      row: "piece",
+      from: BOT,
+      json: inThread(root, { at: 0, markdown: "hel" }),
+      re: w.startOf(root),
+    });
+    // One message, delivered again: its name is the same each time.
+    const { name } = refOfBytes(BOT, 0xaa);
     const done = (markdown: string) =>
       w.deliver({
-        kind: 5,
+        row: "closing",
         from: BOT,
-        json: inThread(root, { markdown }),
-        re: root,
-        name: parts.name,
+        json: inThread(root, { texts: [markdown] }),
+        re: w.startOf(root),
+        name,
       });
     done("hello");
     done("hello");
@@ -2394,14 +2353,17 @@ scenario(
   (w) => {
     const root = prompt(w, "go");
     start(w, root);
-    const parts = refOfBytes(BOT, 0xaa);
-    w.deliver({ kind: 4, from: BOT, json: inThread(root, { markdown: "cafe\u0301" }), re: parts });
     w.deliver({
-      kind: 5,
+      row: "piece",
       from: BOT,
-      json: inThread(root, { markdown: "caf\u00e9" }),
-      re: root,
-      name: parts.name,
+      json: inThread(root, { at: 0, markdown: "cafe\u0301" }),
+      re: w.startOf(root),
+    });
+    w.deliver({
+      row: "closing",
+      from: BOT,
+      json: inThread(root, { texts: ["caf\u00e9"] }),
+      re: w.startOf(root),
     });
   },
 );
@@ -2419,38 +2381,25 @@ scenario(
       bypass: false,
     });
     w.deliver({
-      kind: 1,
+      row: "text",
       from: OTHER,
-      json: inThread(root, { say: "notice", markdown: "x", settings: settings("evil") }),
+      json: inThread(root, { say: "notice", markdown: "x" }),
     });
     w.deliver({
-      kind: 1,
-      from: BOT,
-      json: inThread(root, { say: "notice", markdown: "y", settings: settings("opus") }),
+      row: "settings",
+      from: OTHER,
+      json: inThread(root, { settings: settings("evil") }),
     });
-  },
-);
-
-scenario(
-  "a-late-verdict-of-an-older-reply-leaves-the-standing-one",
-  unreached("the verdict of a reply that a newer reply of the same request replaced"),
-  (w) => {
-    const root = prompt(w, "go");
-    start(w, root);
-    const req = ask(w, root, "permission");
-    const answer = (allow: boolean) =>
-      w.deliver({
-        kind: 10,
-        from: ALICE,
-        json: { answer: { type: "permission", allow } },
-        to: BOT,
-        re: req,
-      });
-    const first = answer(true);
-    w.deliver({ kind: 6, from: BOT, json: {}, re: first });
-    const second = answer(false);
-    w.deliver({ kind: 7, from: BOT, json: {}, re: first });
-    w.deliver({ kind: 5, from: BOT, json: { markdown: "" }, re: second });
+    w.deliver({
+      row: "text",
+      from: BOT,
+      json: inThread(root, { say: "notice", markdown: "y" }),
+    });
+    w.deliver({
+      row: "settings",
+      from: BOT,
+      json: inThread(root, { settings: settings("opus") }),
+    });
   },
 );
 
@@ -2461,13 +2410,13 @@ scenario(
     const root = prompt(w, "go");
     start(w, root);
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "notice", markdown: "late" }),
       time: 1_800_000_000_000,
     });
     w.deliver({
-      kind: 1,
+      row: "text",
       from: BOT,
       json: inThread(root, { say: "notice", markdown: "early" }),
       time: 1_700_000_000_000,

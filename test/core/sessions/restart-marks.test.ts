@@ -242,8 +242,8 @@ test("a session in plan is marked with the bypass that waits for its approval", 
   ] as const) {
     const agent = new ModeAgent({ plan: true });
     const { world, mark, held, session } = await started(t, agent);
-    if (bypass) await session.switchBypass(true);
-    await session.switchPlan(true);
+    if (bypass) await session.ask({ bypass: true });
+    await session.ask({ plan: true });
     await held("plan it", "msg-2");
     world.sessions.markCut();
     assert.deepEqual(mark()?.plan, { bypass: waits });
@@ -354,7 +354,7 @@ test("a marked turn that ends before the chat stops leaves the next one, begun m
 test("the chat's stop keeps the senders and the plan of a mark this stop wrote", async (t) => {
   const agent = new ModeAgent({ plan: true });
   const { world, mark, held, session } = await started(t, agent);
-  await session.switchPlan(true);
+  await session.ask({ plan: true });
   await held("plan it", "msg-2");
   world.sessions.markCut();
   const first = mark();
@@ -369,7 +369,7 @@ test("a session in plan whose turn begins after the marks is marked with the pla
   const agent = new ModeAgent({ plan: true });
   const gate = gated(t);
   const { world, mark, session } = await started(t, agent);
-  await session.switchPlan(true);
+  await session.ask({ plan: true });
   const [plain] = agent.sessions;
   assert.ok(plain);
   plain.playGate = gate.wait();
@@ -462,6 +462,7 @@ function marksOf(stored: RestartMark | null) {
         return true;
       },
       knownSettings: () => undefined,
+      markGivenUp: () => {},
     },
     held,
   );
@@ -514,11 +515,25 @@ test("the store is written before the chat is told, for a mark dropped and for o
   const back = marksOf(MARK);
   back.held.handled = (answer) => back.written.push(`handled ${answer}`);
   const turn = resumePrompt();
-  await back.marks.markSent(turn);
+  back.marks.markSent(turn);
   assert.ok(turn.restart);
   turn.restart.loggedOut = true;
   turn.end();
   assert.deepEqual(back.written, ["no mark", "a mark", "handled false"]);
+});
+
+test("work that waits after a failed login is closed when its mark is given up, not at the next start", async () => {
+  const { marks, held } = marksOf(MARK);
+  const told: [boolean, boolean | undefined][] = [];
+  held.handled = (answer, later) => void told.push([answer, later]);
+  const turn = resumePrompt();
+  marks.markSent(turn);
+  assert.ok(turn.restart);
+  turn.restart.loggedOut = true;
+  turn.end();
+  assert.deepEqual(told, [[false, true]], "it waits");
+  await marks.dropMark(); // an owner message, or `/stop`
+  assert.deepEqual(told.slice(1), [[false, undefined]]);
 });
 
 test("a dropped mark with no kept line says bypass is off only where it went and plan stays", async () => {
@@ -540,12 +555,23 @@ test("a mode the owner sets takes plan out of the mark, of the drain's and of th
   session.plan = { bypass: null };
   marks.notePlan();
   held.planLost = async () => {};
-  marks.unmarkPlan();
+  marks.markChosen({ plan: false });
   assert.equal(kept.mark?.plan, null);
   assert.equal(held.planLost, undefined);
   kept.mark = null;
   session.now = MARK;
   assert.equal(marks.cutMark()?.plan, null);
+});
+
+test("a bypass the owner sets rewrites what waits in the mark and in the drain's", () => {
+  const { marks, kept, session } = marksOf(PLANNED);
+  session.plan = { bypass: "owner" };
+  marks.notePlan();
+  marks.markChosen({ bypass: false });
+  assert.deepEqual(kept.mark?.plan, { bypass: null });
+  kept.mark = null;
+  session.now = MARK;
+  assert.deepEqual(marks.cutMark()?.plan, { bypass: null });
 });
 
 test("a resume prompt whose turn ended before the send resolved is answered, once", async () => {
@@ -554,7 +580,7 @@ test("a resume prompt whose turn ended before the send resolved is answered, onc
   held.handled = (answer) => answered.push(answer);
   const turn = resumePrompt();
   turn.done.set();
-  await marks.markSent(turn);
+  marks.markSent(turn);
   assert.equal(kept.mark, null);
   assert.deepEqual(answered, [true]);
   turn.end();
@@ -585,7 +611,7 @@ test("a plan whose mark goes as a turn ends is told then", async () => {
   assert.equal(session.planLosses, 1);
 });
 
-test("a prompt the agent never got leaves the mark", async (t) => {
+test("a prompt that is not the mark's own gives the mark up before it is sent", async (t) => {
   const agent = new Background();
   const { world, ref, session, mark } = await started(t, agent);
   world.state.setRestartMarks([[ref.channel, ref.thread, MARK]]);
@@ -593,7 +619,7 @@ test("a prompt the agent never got leaves the mark", async (t) => {
   assert.ok(plain);
   plain.send = () => Promise.reject(new Error("no pipe"));
   await (await session.submit("again", null, undefined, "msg-2")).done.wait();
-  assert.deepEqual(mark(), MARK);
+  assert.equal(mark(), null);
 });
 
 test("a resume prompt whose mark went is not sent, and leaves the worker's hands", async (t) => {

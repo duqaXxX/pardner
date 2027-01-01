@@ -14,6 +14,10 @@ import { DARWIN } from "./process-support.ts";
 type Rig = Awaited<ReturnType<typeof rig>>;
 const named = (h: { re?: { name: Uint8Array } }) => hex(h.re?.name ?? new Uint8Array());
 
+/** How the turns of the prompt `name` ended, as the items that closed them say. */
+const ends = async (device: ReturnType<typeof owner>, name: string) =>
+  (await device.closed()).filter((c) => c.prompt === name).map((c) => c.body.ended);
+
 /** A bound channel, a prompt, and the first child holding its turn; `first` is ended by `stop`. */
 async function held(r: Rig, onBound?: () => void) {
   const w = world(r);
@@ -23,7 +27,7 @@ async function held(r: Rig, onBound?: () => void) {
   try {
     await device.says(`/bind ${w.folder("work")}`);
     await until(
-      async () => (await device.bodies(1)).length > 0,
+      async () => (await device.closed()).length > 0,
       `the bind to be said: ${first.err()}`,
     );
     onBound?.();
@@ -45,12 +49,14 @@ test(
     const run = await held(r);
     let second: ReturnType<typeof daemon> | undefined;
     try {
-      const starts = (await run.device.bodies(3)).filter((m) => named(m) === run.prompt.name);
+      const starts = (await run.device.bodies("started")).filter(
+        (m) => named(m) === run.prompt.name,
+      );
       assert.equal(starts.length, 1, "the start is written and read back before the turn runs");
       await run.first.kill("SIGKILL");
       second = daemon(r, run.w, ["again"]);
       await until(
-        async () => (await run.device.bodies(6)).some((m) => named(m) === run.prompt.name),
+        async () => (await ends(run.device, run.prompt.name)).length > 0,
         `a cut for the prompt: ${second.err()}`,
       );
       await pause(1_500);
@@ -60,10 +66,7 @@ test(
         0,
         "the agent is not given the prompt again",
       );
-      assert.equal(
-        (await run.device.bodies(5)).filter((m) => named(m) === run.prompt.name).length,
-        0,
-      );
+      assert.deepEqual(await ends(run.device, run.prompt.name), ["restart"], "cut, not answered");
     } finally {
       await second?.kill("SIGINT");
       await r.stop();
@@ -84,7 +87,7 @@ test(
       copyFileSync(copy, join(r.dir, "store.json"));
       second = daemon(r, run.w, ["again"]);
       await until(
-        async () => (await run.device.bodies(6)).some((m) => named(m) === run.prompt.name),
+        async () => (await ends(run.device, run.prompt.name)).length > 0,
         `a cut for the prompt: ${second.err()}`,
       );
       await pause(2_500);
@@ -93,10 +96,7 @@ test(
         0,
         `the prompt ran again: ${second.err()}`,
       );
-      assert.equal(
-        (await run.device.bodies(5)).filter((m) => named(m) === run.prompt.name).length,
-        0,
-      );
+      assert.deepEqual(await ends(run.device, run.prompt.name), ["restart"], "cut, not answered");
     } finally {
       await second?.kill("SIGINT");
       await r.stop();

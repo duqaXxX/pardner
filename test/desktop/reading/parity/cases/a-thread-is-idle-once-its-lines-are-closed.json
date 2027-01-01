@@ -14,7 +14,9 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 2,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
@@ -33,7 +35,9 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 3,
+          "type": 3,
+          "topic": 7,
+          "closes": false,
           "blobs": [],
           "again": false,
           "re": {
@@ -55,19 +59,21 @@
           "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000012000,
-          "kind": 1,
+          "type": 1,
+          "topic": 2,
+          "closes": false,
           "blobs": [],
           "again": false,
           "re": {
-            "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
-            "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
+            "device": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+            "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" }
           },
           "thread": {
             "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"task\",\"task\":{\"title\":\"Run: make\",\"status\":\"in_progress\",\"details\":null,\"output\":null,\"task\":true,\"message\":false,\"calls\":0,\"preview\":null,\"startedAt\":null}}"
+          "text": "{\"at\":0,\"title\":\"Run: make\",\"status\":\"in_progress\",\"details\":null,\"output\":null,\"task\":true,\"message\":false,\"calls\":0,\"preview\":null,\"startedAt\":null}"
         }
       ]
     },
@@ -78,22 +84,24 @@
           "position": 13,
           "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
           "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
-          "name": { "$hex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+          "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000013000,
-          "kind": 5,
+          "type": 1,
+          "topic": 0,
+          "closes": true,
           "blobs": [],
           "again": false,
           "re": {
-            "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
-            "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
+            "device": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+            "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" }
           },
           "thread": {
             "device": { "$hex": "0202020202020202020202020202020202020202020202020202020202020202" },
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"markdown\":\"Done.\"}"
+          "text": "{\"texts\":[\"Done.\"]}"
         }
       ]
     },
@@ -107,7 +115,9 @@
           "name": { "$hex": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000014000,
-          "kind": 11,
+          "type": 1,
+          "topic": 3,
+          "closes": true,
           "blobs": [],
           "again": false,
           "re": {
@@ -119,7 +129,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"task\":{\"title\":\"Run: make\",\"status\":\"complete\",\"details\":null,\"output\":null,\"task\":true,\"message\":false,\"calls\":0,\"preview\":null,\"startedAt\":null}}"
+          "text": "{\"title\":\"Run: make\",\"status\":\"complete\",\"details\":null,\"output\":null,\"task\":true,\"message\":false,\"calls\":0,\"preview\":null,\"startedAt\":null}"
         }
       ]
     }

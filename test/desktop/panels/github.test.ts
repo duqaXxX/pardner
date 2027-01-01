@@ -462,10 +462,6 @@ test("the header's, the issues' end and the failures' words", () => {
   assert.equal(showingWords(250, 1412), "Showing the 250 newest of 1412 open issues.");
   const words = listWords(() => "GitHub");
   assert.equal(words.notSent, "The request could not be sent. Refresh to try again.");
-  assert.equal(
-    words.restarted("mini"),
-    "mini restarted before sending the GitHub lists. Refresh to ask again.",
-  );
   assert.equal(words.notRead("mini"), "mini could not read the request. Refresh to ask again.");
 });
 
@@ -551,12 +547,11 @@ async function read(
   await until(() => model.all.of(PLACE.channel).snapshot().step === "done", `the answer ${n}`);
 }
 
-test("the request is a top level github prompt of the Panels channel, about the channel alone", async (t) => {
+test("the request is a top level github control of the Panels channel, about the channel alone", async (t) => {
   const rig = modelRig(t);
   rig.model.follow(PLACE, { reload: true });
   await rig.r.requests(1);
   const [request] = rig.r.sent;
-  assert.equal(request?.text, "/github");
   assert.equal(request?.panel, "github");
   assert.deepEqual(request?.about, { channel: SHOWN });
   assert.equal(request?.thread, undefined);
@@ -676,10 +671,6 @@ test("the lists' failures name the repository's host, and none where no host is 
   ] as const) {
     const words = listWords(() => name);
     assert.equal(words.unreadable, `T${lists.slice(1)} could not be read.`);
-    assert.equal(
-      words.restarted("mini"),
-      `mini restarted before sending ${lists}. Refresh to ask again.`,
-    );
   }
   assert.equal(listWords(() => "GitHub").unreadable, "The GitHub lists could not be read.");
 });

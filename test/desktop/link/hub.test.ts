@@ -21,12 +21,12 @@ function hubbed() {
 }
 
 const channel = filled(1, 32);
-const message = messageView({ kind: 1, sender: 3, name: 1, position: 1, text: { markdown: "a" } });
+const message = messageView({ sender: 3, name: 1, position: 1, text: { markdown: "a" } });
 const effects = {
   delivered: { do: "delivered", views: [message] },
   profile: { do: "profile", bot: filled(8, 32), profile: { name: "mini" } },
   usage: { do: "usage", bot: filled(8, 32), usage: null },
-  names: { do: "names", names: [{ kind: 14, target: channel, name: "general" }] },
+  names: { do: "names", names: [{ row: "channel-name", target: channel, name: "general" }] },
   arrangement: { do: "arrangement", sections: null, panels: null },
   "profile-write": { do: "profile-write", current: true },
   page: { do: "page", page: 1, channel, done: true },
@@ -104,8 +104,6 @@ test("the events that are the controller's or the connection's own are told to n
     "outbox",
     "creating",
     "channel-refused",
-    "channel-fault",
-    "channel-fault-dropped",
     "channels-unreadable",
     "store-failed",
     "recovery",
@@ -123,7 +121,7 @@ test("a start says an empty channels state and a reset, so that nothing of a lin
     {
       is: "event",
       event: "link:channels",
-      payload: { outboxes: {}, faulted: [], unreadable: [], undelivered: {} },
+      payload: { outboxes: {}, unreadable: [], undelivered: {} },
     },
     { is: "event", event: "link:reading", payload: { is: "reset" } },
   ]);
@@ -133,8 +131,7 @@ test("a sync says the channels, then a reset and the log, to the asking window a
   const { hub, posted } = hubbed();
   const channels: ChannelsState = {
     outboxes: {},
-    faulted: ["ab".repeat(32)],
-    unreadable: [],
+    unreadable: ["ab".repeat(32)],
     undelivered: {},
   };
   hub.start();
@@ -180,7 +177,7 @@ test("a reset empties what a later window is told, and a state of another event 
   assert.deepEqual(
     posted.slice(before).map((m) => [m.event, m.payload]),
     [
-      ["link:channels", { outboxes: {}, faulted: [], unreadable: [], undelivered: {} }],
+      ["link:channels", { outboxes: {}, unreadable: [], undelivered: {} }],
       ["link:reading", { is: "reset" }],
     ],
   );

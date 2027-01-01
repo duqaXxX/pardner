@@ -20,7 +20,7 @@ and the turn-end message, `ThreadSession.sessionEnded`: nobody to answer, no unl
 `ThreadSession.quiet`, so a condition added to it reaches both. An error does not hold the turn-end message
 back as it holds the checkmark. The turn-end message goes under the reply the session's latest work wrote
 into (`ThreadSession.turnEndOwedTo`: a turn that started, a report, a standalone update), through
-`Reply.showTurnEnd`, and stays owed until the chat says it landed there. The relay chat draws it as a text of its own below the reply (`say` `turn-end`): the work's length, then the session's line (the fields below in the turn-end message's order, each left out when not known, `effort high` or `effort auto (medium)`, `⏸ plan mode on` in place of `⚡ bypass permissions on`, the folder's last two names), written by `turn-end.turnEndFields` and `turn-end.valueWithDetail` as `/status` writes them, and, in a channel of the owner's alone, `TurnEndFields.sessionCost` (never the 5-hour and weekly limits, which the app reads from the bot's usage, kind 18): the latest non-null `turn_ended.cost` of the session, null for an account the agent reported with a plan when it connected (the plan the bot's profile carries, never the limits' account, which a reading kept from before a login switch can still name), kept in memory and reset with the tokens at a new client. The cost is money and stays out of `turnEndFields`, so neither the session's line nor `/status` carries it. The account's email and plan are not written: the app reads the plan from the bot's profile. Work that starts while the turn-end message
+`Reply.showTurnEnd`, and stays owed until the chat says it landed there. The relay chat writes it as a `work-done` item below the reply: the work's length and the session's line (the fields below in the turn-end message's order, each left out when not known, `effort high` or `effort auto (medium)`, `⏸ plan mode on` in place of `⚡ bypass permissions on`, the folder's last two names), written by `turn-end.turnEndFields` and `turn-end.valueWithDetail` as `/status` writes them, and, in a channel of the owner's alone, `TurnEndFields.sessionCost` (never the 5-hour and weekly limits, which the app reads from the bot's `usage` item): the latest non-null `turn_ended.cost` of the session, null for an account the agent reported with a plan when it connected (the plan the bot's profile carries, never the limits' account, which a reading kept from before a login switch can still name), kept in memory and reset with the tokens at a new client. The cost is money and stays out of `turnEndFields`, so neither the session's line nor `/status` carries it. The account's email and plan are not written: the app reads the plan from the bot's profile. Work that starts while the turn-end message
 is read owes its own, on its own reply, and the read is dropped. It goes on a reply and never on a
 line of the daemon's own: after `/stop` it stays on the reply the stop ended, with the line that
 says the stop below it. A prompt that could not start wrote no work and is never named, so it
@@ -126,7 +126,7 @@ as read once any read has given limits since that one started. An asked read tha
 start the five minutes, so the next turn's start reads again, on a new login if the owner made one. The turn-end message
 waits for no read and takes what the cache holds; `/status` waits for a read on its way, up to `constants.USAGE_WAIT`
 (10 seconds). The cache dates the limits
-(`readAt`), which the bot's usage (kind 18) carries as `at`, and an
+(`readAt`), which the bot's usage carries as `at`, and an
 `invalidate` during a read leaves the cache stale. A probe with no answer
 within `usage.USAGE_TIMEOUT` gives up and closes its session. The limit fields exist only with a
 claude.ai subscription. A field that cannot be read is left out.
@@ -194,7 +194,7 @@ question, the terminal's, a `!command` confirmation) is told nothing, also when 
 them, since `state.json` does not record running tasks.
 
 The chat is told one turn of the event loop after the turn's end (`ThreadSession.endWork`), so each
-prompt's `handled` comes first: the relay chat's answer is queued before the mark, which an app that reads
-no mark takes for a turn-end message. The relay chat writes it as a `turn-end` with no line
+prompt's `handled` comes first: the relay chat's closing item is queued before the mark. The relay chat
+writes the mark as a `work-done` holding `durationMs`, or nothing when the length is not known
 ([the relay chat](../relay-provider.md)) and rings the owner's phones for it
 ([pushes](../relay-provider.md#pushes-to-the-owners-phones)).

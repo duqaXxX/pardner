@@ -370,7 +370,7 @@ test("a detail read in one place is not drawn for the same key of another", asyn
   const r = exchangeRig(t);
   const reader = createCardReader<GithubCommitDetail>(r.exchange, {
     word: "commit",
-    words: { unreadable: "u", notSent: "n", restarted: () => "r", notRead: () => "x" },
+    words: { unreadable: "u", notSent: "n", notRead: () => "x" },
     read: readCommit,
     fields: (sha) => ({ sha }),
     keyOf: (value) => value.sha,
@@ -390,15 +390,14 @@ test("a detail read in one place is not drawn for the same key of another", asyn
   await r.requests(2);
 });
 
-test("the request is a panel's prompt with the hash, about the channel alone", async (t) => {
+test("the request is a panel's control with the hash, about the channel alone", async (t) => {
   const made = opened(t, 3, 1);
   const { r, card } = made;
   assert.deepEqual(note(made), { is: "waiting" });
   await asked(made, 0, 1);
   const [request] = r.sent;
-  assert.equal(request?.text, "/commit");
+  assert.equal(request?.is, "control");
   assert.equal(request?.panel, "commit");
-  assert.equal(request?.open, true);
   assert.equal(request?.bot, BOT);
   assert.deepEqual(request?.about, { channel: SHOWN });
   assert.equal(card.get()?.entry.subject, "Commit 1");
@@ -539,7 +538,7 @@ test("a bot without commit is asked nothing and the card says to update it", (t)
   assert.equal(note(made), undefined);
 });
 
-test("a refusal is the bot's words with no Read again; a restart offers it", async (t) => {
+test("a refusal is the bot's words with no Read again; a request not read offers it", async (t) => {
   const made = opened(t);
   const { r, card } = made;
   await asked(made, 0, 0);
@@ -554,24 +553,16 @@ test("a refusal is the bot's words with no Read again; a restart offers it", asy
   card.move(1);
   await asked(made, 1, 1);
   await r.echo(1);
-  r.reply(1, { kind: 6, content: { reason: "restart" } });
-  await until(() => card.note()?.is === "sentence", "cut");
-  assert.deepEqual(note(made), {
-    is: "sentence",
-    words: "Mini restarted before it answered. Read again.",
-    again: true,
-  });
-  card.readAgain();
-  await asked(made, 2, 1);
-  assert.deepEqual(note(made), { is: "waiting" });
-  await r.echo(2);
-  r.reply(2, { kind: 7, content: {} });
+  r.reply(1, { row: "not-run" });
   await until(() => card.note()?.is === "sentence", "not read");
   assert.deepEqual(note(made), {
     is: "sentence",
     words: "Mini could not read the request. Read again.",
     again: true,
   });
+  card.readAgain();
+  await asked(made, 2, 1);
+  assert.deepEqual(note(made), { is: "waiting" });
 });
 
 test("a blob of another shape is a commit that could not be read", async (t) => {

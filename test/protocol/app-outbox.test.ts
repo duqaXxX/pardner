@@ -5,17 +5,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type AppOutbox, Boxes, Outbox } from "../../src/protocol/app-outbox.ts";
-import { KIND_DELETION } from "../../src/protocol/outbox.ts";
+import { head } from "../../src/protocol/items.ts";
+import { DELETION_TYPE } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { fill, keyed, message, signedDeletion } from "../relay/world.ts";
 
 const channel = fill(9);
-const item = { name: fill(1, 16), kind: 2, to: fill(2), content: "{}", files: [] };
-const load = (stored: unknown, c: Bytes = channel) => new Boxes(stored as AppOutbox).items(c);
+const item = { name: fill(1, 16), ...head("prompt"), to: fill(2), content: "{}", files: [] };
+/** This device, an app: what the loader judges a stored item's writer by. */
+const self = fill(3);
+const load = (stored: unknown, c: Bytes = channel) => new Boxes(stored as AppOutbox, self).items(c);
 const holding = (items: unknown[]) => ({
   pending: null,
   channels: [{ channel, items }],
-  faults: [],
 });
 
 test("a stored outbox of any shape loads without a throw, and keeps only what is sound", () => {
@@ -23,16 +25,11 @@ test("a stored outbox of any shape loads without a throw, and keeps only what is
     ["null item", holding([null, item]), 1],
     ["re null", holding([{ ...item, re: null }]), 1],
     ["built null", holding([{ ...item, built: null }]), 1],
-    ["to null", holding([{ ...item, kind: 3, to: null }]), 0],
-    [
-      "a null channel entry",
-      { pending: null, channels: [null, { channel, items: [item] }], faults: [] },
-      1,
-    ],
-    ["channels not an array", { pending: null, channels: { channel }, faults: [] }, 0],
-    ["items not an array", { pending: null, channels: [{ channel, items: 5 }], faults: [] }, 0],
-    ["faults not an array", { pending: null, channels: [], faults: 5 }, 0],
-    ["pending a string", { pending: "x", channels: [], faults: [] }, 0],
+    ["to null", holding([{ ...item, ...head("piece"), to: null }]), 0],
+    ["a null channel entry", { pending: null, channels: [null, { channel, items: [item] }] }, 1],
+    ["channels not an array", { pending: null, channels: { channel } }, 0],
+    ["items not an array", { pending: null, channels: [{ channel, items: 5 }] }, 0],
+    ["pending a string", { pending: "x", channels: [] }, 0],
     ["re a number", holding([{ ...item, re: 5 }]), 0],
     ["built a number", holding([{ ...item, built: 5 }]), 1],
     ["no stored value", undefined, 0],
@@ -42,7 +39,7 @@ test("a stored outbox of any shape loads without a throw, and keeps only what is
 
 test("a null optional field is an absent one: the item is kept, without it", () => {
   const [kept] = load(
-    holding([{ ...item, to: null, kind: 1, incarnation: null, re: null, built: null }]),
+    holding([{ ...item, to: null, ...head("text"), incarnation: null, re: null, built: null }]),
   );
   assert.ok(kept);
   assert.equal(kept.to, undefined);
@@ -55,9 +52,9 @@ test("a null optional field is an absent one: the item is kept, without it", () 
 
 test("damaged built bytes leave the item unbuilt, and bytes that are its own are kept", () => {
   const sender = keyed();
-  const mine = { name: fill(1, 16), kind: 1, content: "{}", files: [] };
+  const mine = { name: fill(1, 16), ...head("text"), content: "{}", files: [] };
   const made = (name: Bytes) =>
-    message(sender, channel, { id: fill(3), key: fill(4) }, { name, kind: 1 });
+    message(sender, channel, { id: fill(3), key: fill(4) }, { name, ...head("text") });
   const ok = made(mine.name);
   const other = made(fill(7, 16));
   const built = (b: { signed: Bytes; sig: Bytes }, sig = b.sig) => ({
@@ -86,10 +83,19 @@ test("damaged built bytes leave the item unbuilt, and bytes that are its own are
   }
 });
 
-test("sections 3: a kind 17 entry is kept when its content reads and it has no channel and is no setup name, and dropped otherwise", () => {
+test("a stored item its device may not write is dropped at load: a bot's row, an app's text that names something (messages design 8)", () => {
+  const own = { device: self, name: fill(5, 16) };
+  const text = { name: fill(1, 16), ...head("text"), content: "{}", files: [] };
+  assert.equal(load(holding([text])).length, 1, "control");
+  assert.equal(load(holding([{ ...text, re: own }])).length, 0);
+  assert.equal(load(holding([{ ...text, ...head("piece"), re: own }])).length, 0);
+  assert.equal(load(holding([{ ...text, type: 1, topic: 99 }])).length, 0, "a row no table holds");
+});
+
+test("sections 3: a `sidebar` item entry is kept when its content reads and it has no channel and is no setup name, and dropped otherwise", () => {
   const section = { id: "a1".repeat(16), name: "Work", channels: [] };
   const entry = (content: string, over = {}) => ({
-    kind: 17,
+    row: "sidebar",
     name: fill(5, 16),
     content,
     setup: false,
@@ -97,39 +103,43 @@ test("sections 3: a kind 17 entry is kept when its content reads and it has no c
   });
   const reads = JSON.stringify({ base: null, sections: [section] });
   const kept = (e: unknown) =>
-    new Boxes({ pending: null, channels: [], faults: [], names: [e] } as AppOutbox).names;
+    new Boxes({ pending: null, channels: [], names: [e] } as AppOutbox, self).names;
   assert.deepEqual(
-    kept(entry(reads)).map((n) => n.kind),
-    [17],
+    kept(entry(reads)).map((n) => n.row),
+    ["sidebar"],
   );
   assert.deepEqual(
-    kept(entry(reads, { channel: null })).map((n) => n.kind),
-    [17],
+    kept(entry(reads, { channel: null })).map((n) => n.row),
+    ["sidebar"],
   );
-  assert.deepEqual(kept(entry(reads, { channel: fill(9) })), [], "a kind 17 has no channel field");
+  assert.deepEqual(
+    kept(entry(reads, { channel: fill(9) })),
+    [],
+    "a `sidebar` item has no channel field",
+  );
   assert.deepEqual(kept(entry(JSON.stringify({ base: null }))), [], "a content that does not read");
   assert.deepEqual(kept(entry(reads, { setup: undefined })), [], "no setup flag");
   assert.deepEqual(kept(entry(reads, { setup: true })), [], "never a setup name");
 });
 
-test("person profile 2.3: a kind 15 entry is kept when its content is a profile, setup name or not, and the old name-only content is dropped", () => {
+test("person profile 2.3: a `person` item entry is kept when its content is a profile, setup name or not, and the old name-only content is dropped", () => {
   const entry = (content: string, over = {}) => ({
-    kind: 15,
+    row: "person",
     name: fill(5, 16),
     content,
     setup: false,
     ...over,
   });
   const kept = (e: unknown) =>
-    new Boxes({ pending: null, channels: [], faults: [], names: [e] } as AppOutbox).names;
+    new Boxes({ pending: null, channels: [], names: [e] } as AppOutbox, self).names;
   const profile = JSON.stringify({ base: null, name: "Ada", icon: null });
   assert.deepEqual(
-    kept(entry(profile)).map((n) => [n.kind, n.setup]),
-    [[15, false]],
+    kept(entry(profile)).map((n) => [n.row, n.setup]),
+    [["person", false]],
   );
   assert.deepEqual(
-    kept(entry(profile, { setup: true })).map((n) => [n.kind, n.setup]),
-    [[15, true]],
+    kept(entry(profile, { setup: true })).map((n) => [n.row, n.setup]),
+    [["person", true]],
     "a setup name is a profile over no base",
   );
   assert.deepEqual(kept(entry(JSON.stringify({ name: "Ada" }))), [], "a name-only content");
@@ -137,7 +147,7 @@ test("person profile 2.3: a kind 15 entry is kept when its content is a profile,
   assert.deepEqual(
     kept(entry(profile, { channel: fill(9) })),
     [],
-    "a kind 15 has no channel field",
+    "a `person` item has no channel field",
   );
 });
 
@@ -152,7 +162,7 @@ test("deletion 3.1: an item of a deletion is kept with its built bytes, which de
       targets: [{ device: sender.id, name: fill(3, 16) }],
     });
   const ok = made(name);
-  const item = { name, kind: KIND_DELETION, content: "", files: [] };
+  const item = { name, type: DELETION_TYPE, topic: 0, closes: false, content: "", files: [] };
   const built = (b: { signed: Bytes; sig: Bytes }, sig = b.sig) => ({
     signed: b.signed,
     signature: sig,
@@ -190,7 +200,7 @@ test("deletion 3.1: an item of a deletion is kept with its built bytes, which de
     assert.equal(loaded !== undefined, kept, label);
     assert.equal(more.length, 0);
     if (loaded) {
-      assert.equal(loaded.kind, KIND_DELETION, label);
+      assert.equal(loaded.type, DELETION_TYPE, label);
       assert.equal(loaded.content, "", label);
       assert.equal(loaded.to, undefined, label);
       assert.equal(loaded.re, undefined, label);
@@ -199,8 +209,12 @@ test("deletion 3.1: an item of a deletion is kept with its built bytes, which de
 });
 
 test("Outbox.write asks what blocks it only when a change waits, so that nothing is gone over at each call", () => {
-  const boxes = new Boxes();
-  const outbox = new Outbox({ self: fill(2), reading: { deleted: { release: () => {} } }, boxes });
+  const boxes = new Boxes(undefined, self);
+  const outbox = new Outbox({
+    self: fill(2),
+    reading: { deleted: { covers: () => false, release: () => {} } },
+    boxes,
+  });
   const unasked = () => assert.fail("asked with nothing to write");
   assert.deepEqual(outbox.write(unasked), [], "nothing changed");
   outbox.setEntry("pending", null);
@@ -218,12 +232,16 @@ test("Outbox.write asks what blocks it only when a change waits, so that nothing
 
 /** An `Outbox` over an empty store, with nothing waiting for a write. */
 const empty = () =>
-  new Outbox({ self: fill(2), reading: { deleted: { release: () => {} } }, boxes: new Boxes() });
+  new Outbox({
+    self: fill(2),
+    reading: { deleted: { covers: () => false, release: () => {} } },
+    boxes: new Boxes(undefined, self),
+  });
 
 test("a channel's pending names are dropped and stored, and no write follows when it has none", () => {
   const outbox = empty();
   const name = (n: number, of?: Bytes) => ({
-    kind: of ? 13 : 14,
+    row: "channel-name" as const,
     channel: of,
     name: fill(n, 16),
     content: "{}",
@@ -241,23 +259,4 @@ test("a channel's pending names are dropped and stored, and no write follows whe
   outbox.dropNames(channel);
   assert.deepEqual(outbox.boxes.names, [name(2, fill(8)), name(3)]);
   assert.equal(outbox.write(() => false)[0]?.do, "write");
-});
-
-test("a fault is lifted once, stored and said, and not after a failed write", () => {
-  const outbox = empty();
-  outbox.fault(channel);
-  outbox.write(() => false);
-  outbox.written(true);
-  assert.equal(outbox.unfault(fill(7)), false, "a channel that was not stopped");
-  assert.deepEqual(
-    outbox.write(() => false),
-    [],
-  );
-  assert.equal(outbox.unfault(channel), true);
-  assert.equal(outbox.boxes.faulted(channel), false);
-  assert.equal(outbox.write(() => false)[0]?.do, "write");
-  outbox.fault(channel);
-  outbox.written(false);
-  assert.equal(outbox.unfault(channel), false, "the store still holds it");
-  assert.equal(outbox.boxes.faulted(channel), true);
 });

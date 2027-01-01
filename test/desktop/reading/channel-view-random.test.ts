@@ -36,15 +36,15 @@ async function begin(seed: number) {
       const root = text(w, c);
       of(c).texts.push(root);
       for (let i = Math.floor(r() * 8); i > 0; i--)
-        w.put(c, w.app, 1, { say: "tell", markdown: "reply" }, { thread: bare(root) });
+        w.put(c, w.app, "text", { say: "tell", markdown: "reply" }, { thread: bare(root) });
       return;
     }
     const runs = r() < 0.05;
     const state = r() < 0.7 ? "done" : "active";
     let p: Put;
     if (runs) {
-      p = w.put(c, w.app, 2, { text: "do" }, { to: w.bot.id });
-      w.put(c, w.bot, 3, {}, { re: bare(p), thread: bare(p) });
+      p = w.put(c, w.app, "prompt", { text: "do" }, { to: w.bot.id });
+      w.put(c, w.bot, "started", {}, { re: bare(p), thread: bare(p) });
       if (state === "done") w.state(c, bare(p), "done");
     } else p = session(w, c, Math.floor(r() * 6), state === "done" ? "done" : undefined);
     of(c).threads.push({ p, state, ...(runs && { runs }) });
@@ -163,9 +163,9 @@ async function inTurn(seed: number): Promise<void> {
     if (!t) return;
     a.x.live(() => {
       const thread = bare(t.p);
-      const asked = w.put(c, w.app, 2, { text: "more" }, { to: w.bot.id, thread });
-      w.put(c, w.bot, 3, {}, { re: bare(asked), thread });
-      w.put(c, w.bot, 5, { markdown: "done" }, { re: bare(asked), thread });
+      const asked = w.put(c, w.app, "prompt", { text: "more" }, { to: w.bot.id, thread });
+      const turn = bare(w.put(c, w.bot, "started", {}, { re: bare(asked), thread }));
+      w.put(c, w.bot, "closing", { texts: ["done"] }, { re: turn, thread });
     }, at.now);
   };
   const erase = () => {

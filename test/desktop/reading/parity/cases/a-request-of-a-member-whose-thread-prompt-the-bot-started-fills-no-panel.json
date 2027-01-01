@@ -20,7 +20,9 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 2,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
@@ -39,7 +41,9 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 3,
+          "type": 3,
+          "topic": 7,
+          "closes": false,
           "blobs": [],
           "again": false,
           "re": {
@@ -61,7 +65,9 @@
           "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000012000,
-          "kind": 2,
+          "type": 3,
+          "topic": 10,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
@@ -70,7 +76,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"text\":\"/files\",\"open\":true,\"panel\":\"files\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"},\"thread\":\"09090909090909090909090909090909090909090909090909090909090909090a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\"}"
+          "text": "{\"panel\":\"files\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}"
         }
       ]
     },
@@ -84,12 +90,46 @@
           "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000013000,
-          "kind": 5,
+          "type": 3,
+          "topic": 7,
+          "closes": false,
           "blobs": [],
           "again": false,
           "re": {
             "device": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
             "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" }
+          },
+          "thread": {
+            "device": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+            "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
+          },
+          "files": [],
+          "text": "{}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 14,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000014000,
+          "type": 3,
+          "topic": 11,
+          "closes": true,
+          "blobs": [],
+          "again": false,
+          "re": {
+            "device": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+            "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" }
+          },
+          "thread": {
+            "device": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+            "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
           "text": "{\"markdown\":\"x\"}"

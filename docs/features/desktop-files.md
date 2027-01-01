@@ -29,7 +29,8 @@ The functions of this page:
   data stay; the second press goes back to the conversation, and `Close the thread` and Esc close the panel and the
   thread. With no thread the head is `Files`, the icons and `Close the panel`. A thread's own window has no panel.
 - The panel asks the open thread's bot, else the channel's first, and never on a timer: the first time it shows a
-  place, when the channel, thread or bot changes, and at `Refresh`.
+  place, when the channel, thread or bot changes, and at `Refresh`. A list that a restart of the bot cut before it
+  came is asked again when the panel is shown again.
 - Under the column's head the panel names the repository, else the folder, the bot's machine and the branch, and how
   old the list is, with `Refresh` at the right.
 - Folders come first and start closed. `Filter files` keeps the files whose path holds what is typed, in any case,

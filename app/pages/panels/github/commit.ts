@@ -4,7 +4,7 @@
  * No DOM. Names, paths, messages and diffs are git's text, as another device gives it.
  */
 import { shown } from "../../../../src/notification/marks.ts";
-import { flag, list as listOf, type Of } from "../../../shape.ts";
+import { flag, list as listOf, type Of } from "../../../../src/protocol/shape.ts";
 import { type DiffLine, gitLine } from "../../shared/rows/diff.ts";
 import { listenerSet } from "../../shared/store.ts";
 import type { Exchange, PanelPlace } from "../exchange/exchange.ts";

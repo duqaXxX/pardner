@@ -92,6 +92,7 @@ export function transcriptOf(
       items.push({
         item: "answer",
         ref: { device: bot, name: `text ${run} ${position}` },
+        at: 0,
         position,
         time,
         markdown: entry.text,
@@ -102,6 +103,7 @@ export function transcriptOf(
       items.push({
         item: "line",
         ref: { device: bot, name: entry.id },
+        at: 0,
         position,
         time,
         fields: entry.line,

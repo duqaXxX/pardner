@@ -1,7 +1,7 @@
 /**
  * What the parity oracle cannot see of `thread.ts` (R2 trial plan, 1): that a fold copies only what it writes, so an unchanged thread, item or
- * map keeps its object; that a thread holds no copy of the person's devices; and the paths a thread takes from the channel (`takeLine`, the words
- * the app sent) whose routing waits for R2b. What a thread says after a fold is the oracle's (`parity/parity.test.ts`).
+ * map keeps its object; that a thread holds no copy of the person's devices; and the bot's line under the opening prompt. What a thread says
+ * after a fold is the oracle's (`parity/parity.test.ts`).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -21,17 +21,21 @@ import {
 } from "../../../app/pages/shared/reading/thread.ts";
 import { linear } from "../../support/linear-time.ts";
 import { hexOf, messageView, type ViewOptions } from "./fixtures.ts";
-import { answerNameOf } from "./parity/reading-fold.ts";
 
 const ALICE = 2;
 const BOT = 3;
-const NONE: FoldContext = { own: new Set(), ownBots: new Set(), goneBots: new Set() };
+const NONE: FoldContext = {
+  own: new Set(),
+  ownBots: new Set(),
+  goneBots: new Set(),
+  goneApps: new Set(),
+};
 const ROOT: [number, number] = [ALICE, 10];
 
 const message = (options: ViewOptions): Message => {
   const read = readMessage(messageView(options));
   assert.ok(read, "the view reads");
-  return read.kind === 2 ? { ...read, answerName: answerNameOf(refOf(read)) } : read;
+  return read;
 };
 
 const inRoot = { thread: ROOT } as const;
@@ -39,7 +43,7 @@ const inRoot = { thread: ROOT } as const;
 /** A thread with alice's prompt to the bot as its root, which the bot started. */
 function started(): Thread {
   const root = message({
-    kind: 2,
+    row: "prompt",
     text: { text: "go" },
     sender: ALICE,
     name: 10,
@@ -49,49 +53,86 @@ function started(): Thread {
   const draft = new ThreadDraft(newThread(root.key));
   draft.setRoot(root, NONE);
   draft.take(root, NONE);
-  draft.take(message({ kind: 3, text: {}, sender: BOT, name: 11, re: ROOT, position: 2 }), NONE);
+  draft.take(
+    message({ row: "started", text: {}, sender: BOT, name: 11, re: ROOT, position: 2 }),
+    NONE,
+  );
   return draft.thread();
 }
 
-const part = (markdown: string, position: number, from = BOT): Message =>
+/** The start of `started`'s turn. */
+const TURN: [number, number] = [BOT, 11];
+
+/** A message of the thread's bot about `re`, at `position`. */
+const says = (
+  row: NonNullable<ViewOptions["row"]>,
+  text: object,
+  position: number,
+  re: [number, number] = TURN,
+): Message => message({ row, text, sender: BOT, name: position + 20, re, position, ...inRoot });
+
+const part = (markdown: string, position: number, from = BOT, turn = 0xaa): Message =>
   message({
-    kind: 4,
-    text: { markdown },
+    row: "piece",
+    text: { at: 0, markdown },
     sender: from,
     name: position,
-    re: [from, 0xaa],
+    re: [from, turn],
     position,
     ...inRoot,
   });
+
+test("messages design 6: a start this version cannot read still starts its turn, which its closing message answers", () => {
+  for (const text of [{ needed: ["later"] }, undefined]) {
+    const root = message({
+      row: "prompt",
+      text: { text: "go" },
+      sender: ALICE,
+      name: 10,
+      to: BOT,
+      position: 1,
+    });
+    const draft = new ThreadDraft(newThread(root.key));
+    draft.setRoot(root, NONE);
+    draft.take(root, NONE);
+    draft.take(
+      message({ row: "started", text, sender: BOT, name: 11, re: ROOT, position: 2 }),
+      NONE,
+    );
+    draft.take(says("closing", { texts: ["done"] }, 3), NONE);
+    const thread = draft.thread();
+    assert.equal(thread.prompts.get(root.key), "answered", JSON.stringify(text));
+    assert.equal(thread.items.length, 1, "the start is no row: the reply alone is drawn");
+  }
+});
 
 test("a draft that nothing changed gives back the thread it started from", () => {
   const thread = started();
   const draft = new ThreadDraft(thread);
   assert.equal(draft.thread(), thread);
-  // A start of another bot, a part that names another device's answer and an edit that names no request change nothing.
-  draft.take(message({ kind: 3, text: {}, sender: 4, name: 20, re: ROOT, position: 3 }), NONE);
+  // A start of another bot, its piece and an end of its own change nothing.
+  draft.take(
+    message({ row: "started", text: {}, sender: 4, name: 20, re: ROOT, position: 3 }),
+    NONE,
+  );
   draft.take(part("x", 4, 4), NONE);
   assert.equal(draft.thread(), thread, "the thread is the same object");
 });
 
-test("a cut ends the reply to its own prompt alone, and the answer that comes later still counts", () => {
+test("a turn's end ends its own reply alone, and the closing message that comes later counts for nothing", () => {
   const draft = new ThreadDraft(started());
-  const answer = {
-    device: hexOf(BOT, 32),
-    name: answerNameOf({ device: hexOf(ALICE, 32), name: hexOf(10, 16) }),
-  };
-  draft.take({ ...part("cut here", 3), re: answer }, NONE);
+  draft.take(part("cut here", 3, BOT, 11), NONE);
   draft.take(part("another reply", 4), NONE);
   const done = () =>
     draft.thread().items.flatMap((item) => (item.item === "answer" ? [item.done] : []));
   assert.deepEqual(done(), [false, false]);
-  const says = (kind: number, text: object, position: number) =>
-    message({ kind, text, sender: BOT, name: position + 20, re: ROOT, position, ...inRoot });
-  draft.take(says(6, {}, 5), NONE);
+  draft.take(says("ended", { ended: "stopped" }, 5), NONE);
   assert.deepEqual(done(), [true, false], "the other reply is still written");
-  const closing = { ...says(5, { markdown: "" }, 6), name: answer.name };
-  draft.take({ ...closing, key: refKey(answer) }, NONE);
-  assert.equal(draft.thread().prompts.get(refKey(refOf(started().root as Message))), "answered");
+  const prompt = refKey(refOf(started().root as Message));
+  assert.equal(draft.thread().prompts.get(prompt), "cut");
+  // The first end counts (messages design 6).
+  draft.take(says("closing", { texts: ["late"] }, 6), NONE);
+  assert.equal(draft.thread().prompts.get(prompt), "cut");
   assert.deepEqual(done(), [true, false]);
 });
 
@@ -100,7 +141,7 @@ test("a fold copies what it writes and leaves the rest as it was", () => {
   const draft = new ThreadDraft(first);
   draft.take(
     message({
-      kind: 1,
+      row: "text",
       text: { say: "notice", markdown: "n" },
       sender: BOT,
       name: 30,
@@ -156,11 +197,11 @@ test("a batch of messages copies each collection once", () => {
 test("a thread keeps no copy of the person's devices: the sets are read when a fold runs", () => {
   const thread = started();
   const req = message({
-    kind: 9,
-    text: { title: "Allow?", request: { type: "permission" } },
+    row: "request",
+    text: { at: 0, title: "Allow?", request: { type: "permission" } },
     sender: BOT,
     name: 40,
-    re: ROOT,
+    re: TURN,
     position: 3,
     ...inRoot,
   });
@@ -168,8 +209,9 @@ test("a thread keeps no copy of the person's devices: the sets are read when a f
   draft.take(req, NONE);
   const asked = draft.thread();
   const reply = message({
-    kind: 10,
-    text: { answer: { type: "permission" } },
+    row: "decision",
+    text: { answer: { type: "permission", allow: true } },
+    to: BOT,
     sender: 6,
     name: 41,
     re: [BOT, 40],
@@ -188,101 +230,50 @@ test("a thread keeps no copy of the person's devices: the sets are read when a f
   );
 });
 
-test("the bot's line that answers the opening prompt is an item, the first sign unless one came before, and takes the hint away", () => {
+test("the bot's line that names the opening prompt and no thread is an item, the first sign unless one came before, and takes the hint away", () => {
   const thread = started();
   const hinted = new ThreadDraft(thread);
-  hinted.take(
-    message({
-      kind: 1,
-      text: { say: "next", next: "a guess" },
-      sender: BOT,
-      name: 50,
-      position: 3,
-      ...inRoot,
-    }),
-    NONE,
-  );
+  const guess = message({
+    row: "next",
+    text: { next: "a guess" },
+    sender: BOT,
+    name: 50,
+    position: 3,
+    field: { slot: "next", senderKind: "bot" },
+    ...inRoot,
+  });
+  hinted.takeField(guess);
   assert.equal(hinted.thread().hint, "a guess");
   const line = message({
-    kind: 1,
+    row: "text",
     text: { say: "notice", markdown: "word" },
     sender: BOT,
     name: 51,
     re: ROOT,
     position: 4,
   });
-  hinted.takeLine(line);
+  const bare = new ThreadDraft(newThread(refKey(refOf(thread.root as Message))));
+  bare.setRoot(thread.root as Message, NONE);
+  bare.take(line, NONE);
+  assert.equal(bare.thread().settlement, "no-session");
+  hinted.take(line, NONE);
   const after = hinted.thread();
-  assert.equal(after.settlement, "no-session");
   assert.equal(after.hint, undefined);
   assert.equal(after.items.at(-1), line);
   assert.equal(after.lastReply, line.time);
   // A sign that came first stays the first.
   const signed = new ThreadDraft(thread);
   signed.take(part("p", 3), NONE);
-  signed.takeLine(line);
+  signed.take(line, NONE);
   assert.equal(signed.thread().settlement, "session");
 });
 
-test("a word the app sent is read and not drawn when the bot's line confirms it, and drawn when it refuses or says another value", () => {
-  const word = message({
-    kind: 2,
-    text: { text: "/model opus" },
-    sender: ALICE,
-    name: 60,
-    to: BOT,
-    position: 3,
-    ...inRoot,
-  });
-  const line = (name: number, settings: object | undefined, answers: string | undefined) =>
-    message({
-      kind: 1,
-      text: {
-        say: "tell",
-        markdown: "Model set.",
-        ...(settings && { settings }),
-        ...(answers && { answers }),
-      },
-      sender: BOT,
-      name,
-      position: name,
-      ...inRoot,
-    });
-  const settings = (model: string) => ({ model, effort: "default", mode: "normal", bypass: false });
-  const answers = hexOf(ALICE, 32) + hexOf(60, 16);
-  const run = (given: Message[]) => {
-    const draft = new ThreadDraft(started());
-    draft.sentWord(refOf(word), "/model opus");
-    for (const m of given) draft.take(m, NONE);
-    return draft.thread();
-  };
-  const drawn = (t: Thread) => t.items.length;
-  assert.equal(drawn(run([line(70, settings("opus"), answers)])), 0, "confirmed: read, not drawn");
-  assert.equal(
-    run([line(70, settings("opus"), answers)]).settings?.choice.model,
-    "opus",
-    "and what it reports is kept",
-  );
-  assert.equal(drawn(run([line(70, settings("sonnet"), answers)])), 1, "another value: drawn");
-  assert.equal(drawn(run([line(70, undefined, answers)])), 1, "no settings (a refusal): drawn");
-  assert.equal(
-    drawn(run([line(70, settings("opus"), undefined)])),
-    1,
-    "no `answers` (an older bot): drawn",
-  );
-  assert.equal(
-    drawn(run([line(70, settings("opus"), hexOf(ALICE, 32) + hexOf(61, 16))])),
-    1,
-    "a word the app did not send: drawn",
-  );
-});
-
-test("a turn-end message and a scheduled run's line of the session's bot are named as such, and of nobody else", () => {
+test("a work's end and a scheduled run's line of the session's bot are named as such, and of nobody else", () => {
   const thread = started();
-  const turnEnd = (from: number, say = "turn-end") =>
+  const turnEnd = (from: number) =>
     message({
-      kind: 1,
-      text: { say, markdown: "1m" },
+      row: "work-done",
+      text: { duration: "1m" },
       sender: from,
       name: 80,
       position: 3,
@@ -290,16 +281,14 @@ test("a turn-end message and a scheduled run's line of the session's bot are nam
     });
   const run = (from: number) =>
     message({
-      kind: 1,
-      text: { say: "run", at: 1_700_000_000_000 },
+      row: "line",
+      text: { at: 0, title: "Running", status: "complete", scheduledAt: 1_700_000_000_000 },
       sender: from,
       name: 81,
       position: 4,
       ...inRoot,
     });
   assert.equal(isTurnEnd(thread, turnEnd(BOT)), true);
-  assert.equal(isTurnEnd(thread, turnEnd(BOT, "turn-end")), true, "the word a later bot writes");
-  assert.equal(isTurnEnd(thread, turnEnd(4, "turn-end")), false);
   assert.equal(isTurnEnd(thread, turnEnd(4)), false);
   assert.equal(isTurnEnd(thread, run(BOT)), false);
   assert.equal(isRunLine(thread, run(BOT)), true);
@@ -310,7 +299,7 @@ test("a turn-end message and a scheduled run's line of the session's bot are nam
 
 test("a text between people has no bot, and its thread is idle", () => {
   const hello = message({
-    kind: 1,
+    row: "text",
     text: { markdown: "hello" },
     sender: ALICE,
     name: 90,
@@ -325,89 +314,51 @@ test("a text between people has no bot, and its thread is idle", () => {
 });
 
 test("a message that changes nothing gives back the thread it started from", () => {
-  const answer = message({
-    kind: 5,
-    text: { markdown: "hello" },
-    sender: BOT,
-    name: 0xaa,
-    re: ROOT,
-    position: 4,
-    ...inRoot,
-  });
+  const answer = says("closing", { texts: ["hello"] }, 4);
   const first = new ThreadDraft(started());
-  first.take(part("hel", 3), NONE);
+  first.take(part("hel", 3, BOT, 11), NONE);
   first.take(answer, NONE);
   const answered = first.thread();
   assert.equal(
     answered.prompts.get(refKey({ device: hexOf(ALICE, 32), name: hexOf(10, 16) })),
     "answered",
   );
-  // The same answer delivered a second time: its segments are done with that prompt, and the prompt is `answered`.
+  // The same closing message delivered a second time: its turn has ended.
   const again = new ThreadDraft(answered);
   again.take(answer, NONE);
   assert.equal(again.thread(), answered, "a redelivered answer is the same thread");
 });
 
-test("a verdict taken twice and a word sent twice change nothing the second time", () => {
-  const request = message({
-    kind: 9,
-    text: { title: "Allow?", request: { type: "permission" } },
-    sender: BOT,
-    name: 40,
-    re: ROOT,
-    position: 3,
-    ...inRoot,
-  });
-  const handed = message({
-    kind: 5,
-    text: { markdown: "" },
-    sender: BOT,
-    name: 42,
-    re: [ALICE, 41],
-    position: 5,
-    ...inRoot,
-  });
-  const edit = (text: object, name: number) =>
-    message({ kind: 11, text, sender: BOT, name, re: [BOT, 40], position: name, ...inRoot });
-  const reply = { request: refOf(request), json: "{}" };
+test("an outcome taken twice changes nothing the second time", () => {
+  const request = says("request", { at: 0, title: "Allow?", request: { type: "permission" } }, 3);
+  const outcome = (position: number) =>
+    says("outcome", { markdown: "rewritten" }, position, [BOT, 23]);
   const first = new ThreadDraft(started());
   first.take(request, NONE);
-  first.takeVerdict(handed, refOf(handed), reply);
-  first.sentWord(refOf(request), "/model opus");
-  const once = first.thread();
-  assert.equal(once.requests.get(refKey(refOf(request)))?.is, "answered");
-  const rewritten = new ThreadDraft(started());
-  rewritten.take(request, NONE);
-  rewritten.take(edit({ markdown: "rewritten" }, 43), NONE);
-  const rewrote = rewritten.thread();
+  first.take(outcome(5), NONE);
+  const rewrote = first.thread();
   assert.equal(rewrote.requests.get(refKey(refOf(request)))?.is, "rewritten");
   const same = new ThreadDraft(rewrote);
-  same.take(edit({ markdown: "rewritten" }, 44), NONE);
-  assert.equal(same.thread(), rewrote, "the same rewrite is the same thread");
-  const again = new ThreadDraft(once);
-  again.takeVerdict(handed, refOf(handed), reply);
-  again.sentWord(refOf(request), "/model opus");
-  assert.equal(again.thread(), once, "the same verdict and the same word are the same thread");
+  same.take(outcome(6), NONE);
+  assert.equal(same.thread(), rewrote, "the first outcome counts");
 });
 
-test("a prompt delivered again, with the name of its answer, changes nothing", () => {
+test("a prompt delivered again changes nothing", () => {
   const root = message({
-    kind: 2,
+    row: "prompt",
     text: { text: "go" },
     sender: ALICE,
     name: 10,
     to: BOT,
     position: 1,
   });
-  assert.ok(root.answerName, "the prompt carries the name of its answer");
   const first = new ThreadDraft(newThread(root.key));
   first.setRoot(root, NONE);
   first.take(root, NONE);
   const once = first.thread();
-  assert.deepEqual(once.answered.get(root.answerName), refOf(root));
   const again = new ThreadDraft(once);
   again.take(root, NONE);
-  assert.equal(again.thread(), once, "the name is already held for this prompt: the same thread");
+  assert.equal(again.thread(), once);
 });
 
 // A streamed segment is read again at each of its parts, however long it has grown.
@@ -425,44 +376,23 @@ test("a segment's text is cut at its two edges, without reading it Character by 
 test("the mark of a work's end draws nothing, counts nothing and moves no time", () => {
   const draft = new ThreadDraft(started());
   draft.take(part("words", 3), NONE);
-  draft.take(
-    message({
-      kind: 1,
-      text: { say: "next", next: "a guess" },
-      sender: BOT,
-      name: 50,
-      position: 4,
-      ...inRoot,
-    }),
-    NONE,
-  );
   const before = draft.thread();
   const after = new ThreadDraft(before);
-  after.take(
+  const mark = (from: number, name: number) =>
     message({
-      kind: 1,
-      text: { say: "turn-end", markdown: "", done: { durationMs: 4000 } },
-      sender: BOT,
-      name: 51,
-      position: 5,
+      row: "work-done",
+      text: { durationMs: 4000 },
+      sender: from,
+      name,
+      position: name,
       time: 1_800_000_000_000,
       ...inRoot,
-    }),
-    NONE,
-  );
+    });
+  after.take(mark(BOT, 51), NONE);
   assert.equal(after.thread(), before, "the thread is the same object");
   // Another sender's, a second bot's in the thread among them, draws nothing either.
   const other = new ThreadDraft(before);
-  other.take(
-    message({
-      kind: 1,
-      text: { say: "turn-end", markdown: "", done: {} },
-      sender: ALICE,
-      name: 52,
-      position: 6,
-      ...inRoot,
-    }),
-    NONE,
-  );
+  other.take(mark(ALICE, 52), NONE);
+
   assert.deepEqual(other.thread().items, before.items);
 });

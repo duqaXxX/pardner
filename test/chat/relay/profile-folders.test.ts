@@ -3,10 +3,11 @@
  * of a run waits for the scan, a list that changes is one write a minute, a scan that fails leaves
  * the carried list, and a list that does not fit is cut at the end of the sorted list.
  */
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { profileFolders } from "../../../src/chat/relay/profile.ts";
-import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { encodeProfile, readProfile } from "../../../src/protocol/profile.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
@@ -28,7 +29,7 @@ const PANELS = [
 async function profiles(r: Awaited<ReturnType<typeof rig>>) {
   const held = await r.held();
   return held.messages
-    .filter((m) => m.kind === KIND_PROFILE)
+    .filter((m) => rowOf(m) === "profile")
     .map((m) => r.body(m) as unknown as { name: string; folders?: string[]; root?: string });
 }
 
@@ -89,7 +90,7 @@ test(
       assert.deepEqual((await profiles(r))[1]?.folders, [...FOLDERS, "z"]);
       b.profile?.folders([...FOLDERS, "z"], ROOT); // a rescan with the same tree
       time.advance(INTERVAL);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "an unchanged list is no write");
       b.profile?.folders([], ROOT); // the last folder gone: an empty list is a list
@@ -141,7 +142,7 @@ test(
       assert.deepEqual((await profiles(r))[1]?.folders, FOLDERS);
       b.profile?.folders(null, ROOT); // the root is unreadable now: the list in force stays
       time.advance(INTERVAL);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await profiles(r)).length, 2);
       await b.stop();

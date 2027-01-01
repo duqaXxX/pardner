@@ -8,7 +8,7 @@ import type { ListedSession, ModelInfo, SavedMessage } from "../../agent/seam.ts
 import type { ThreadChat, ThreadRef } from "../../chat/seam.ts";
 import { errorName } from "../../values.ts";
 import { bindableFolders } from "../folders.ts";
-import type { Choice } from "../setup.ts";
+import type { StartChoice } from "../setup.ts";
 import * as texts from "../texts.ts";
 import { ThreadMarks } from "../work/marks.ts";
 import { WorkRecorder } from "../work/recorder.ts";
@@ -47,7 +47,7 @@ export class SessionManager {
   // The start choice of a thread whose session object closed before its first prompt was queued,
   // handed to the object built next as the goal is: a hold's Cancel or a stop keeps the choice,
   // and so must the idle close that follows.
-  private readonly startChoices = new Map<string, Choice>();
+  private readonly startChoices = new Map<string, StartChoice>();
   /** The threads being deleted (`holdDeleted`, `holdGone`): none is given or builds a session. */
   private readonly heldThreads = new Set<string>();
   /** The held threads whose first message is gone (`holdGone`). */
@@ -585,6 +585,15 @@ export class SessionManager {
    */
   async refusesStarts(): Promise<boolean> {
     return this.startsBlocked || ((await this.deps.updating?.()) ?? false);
+  }
+
+  /**
+   * Waits for `refusesStarts`, and returns what still sees a block raised after it: ask it with no
+   * await before the process is started.
+   */
+  async startGate(): Promise<() => boolean> {
+    const held = await this.refusesStarts();
+    return () => held || this.startsBlocked;
   }
 
   /**

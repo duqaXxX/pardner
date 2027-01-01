@@ -14,12 +14,19 @@ import {
 } from "../../../app/pages/shared/reading/reading.ts";
 import { threadState } from "../../../app/pages/shared/reading/thread.ts";
 import { searchable } from "../../../app/pages/shell/search/entry.ts";
-import { readField } from "../../../src/protocol/fields.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
+import { readItem } from "../../../src/protocol/items.ts";
 import { ALICE, BOB, BOT, keyOf, type Ref, Session } from "../rows/session.ts";
 import { CHANNEL, fixture, hexOf, messageView } from "./fixtures.ts";
 
 type Slot = NonNullable<MessageView["field"]>["slot"];
+/** A slot's content as an app reads it: the value of the field table's row beside its slot, or not. */
+const readField = (slot: Slot, content: string) => {
+  const read = readItem(slot, content, "app");
+  return read.is === "read"
+    ? ({ ok: true, value: { slot, ...read.value } } as const)
+    : ({ ok: false } as const);
+};
 /** The kind the link tags the sender with; `none` for a sender whose kind it could not tell. */
 type Kind = "app" | "bot" | "none";
 
@@ -35,7 +42,7 @@ function field(
   kind: Kind = from === BOT ? "bot" : "app",
   re: Ref = [from, FIELD_NAME],
 ): Ref {
-  return talk.put(11, from, content, {
+  return talk.put(slot, from, content, {
     inThread: true,
     re,
     field: { slot, ...(kind !== "none" && { senderKind: kind }) },
@@ -55,9 +62,18 @@ const threadNow = (talk: Session) => talk.thread;
 const noteOf = (talk: Session) => threadNow(talk).note;
 const stateOf = (talk: Session) => threadNow(talk).state;
 
-/** A turn-end of the bot's, as it writes one today. */
+/** A work's end of the bot's. */
 function turnEnd(talk: Session, session: string, extra: object = {}): void {
-  talk.put(1, BOT, { say: "turn-end", markdown: "4s", session, ...extra }, { inThread: true });
+  const body = { duration: "4s", session, ...extra };
+  talk.put("work-done", BOT, body, { re: talk.turn, inThread: true });
+}
+
+/** A control of alice's in the session's thread and the bot's answer, which says what the session runs with. */
+function answered(talk: Session, settings: object): void {
+  const control = talk.put("control", ALICE, { do: "set" }, { to: BOT, inThread: true });
+  const turn = talk.put("started", BOT, {}, { re: control, inThread: true });
+  const answer = { markdown: "ok", settings };
+  talk.put("control-answer", BOT, answer, { re: turn, inThread: true });
 }
 
 // MARK: the tag
@@ -65,7 +81,7 @@ function turnEnd(talk: Session, session: string, extra: object = {}): void {
 test("a view's field tag is read with its slot, its sender's kind and, for a content that opened and reads, its value", () => {
   const read = (text: unknown, tag: unknown) =>
     readMessage({
-      ...messageView({ kind: 11, text, thread: [ALICE, 1], re: [BOT, FIELD_NAME] }),
+      ...messageView({ row: "title", text, thread: [ALICE, 1], re: [BOT, FIELD_NAME] }),
       field: tag,
     } as MessageView)?.field;
   assert.deepEqual(read({ title: "Fix it" }, { slot: "title", senderKind: "bot" }), {
@@ -125,12 +141,9 @@ test("each content of thread-field-content.json reads in the page's reading as i
 
 // MARK: the bot's three slots
 
-test("the title slot wins over the bot's title messages, before and after it, and the newest title slot is the title", () => {
+test("the newest title slot is the title, and an empty one is none", () => {
   const talk = new Session();
-  talk.say("title", "From the text");
   field(talk, "title", { title: "From the field" });
-  assert.equal(threadTitle(talk.thread), "From the field");
-  talk.say("title", "A newer text");
   assert.equal(threadTitle(talk.thread), "From the field");
   field(talk, "title", { title: "A newer field" });
   assert.equal(threadTitle(talk.thread), "A newer field");
@@ -139,27 +152,15 @@ test("the title slot wins over the bot's title messages, before and after it, an
   assert.equal(threadTitle(talk.thread), "go", "the opening message's first line");
 });
 
-test("the settings slot wins over the settings of the bot's lines and turn-ends, and reads as theirs", () => {
+test("the settings slot wins over the settings of the bot's answers to controls, and reads as theirs", () => {
   const talk = new Session();
-  talk.put(
-    1,
-    BOT,
-    { say: "tell", markdown: "ok", settings: settingsOf("haiku") },
-    { inThread: true },
-  );
+  answered(talk, settingsOf("haiku"));
+  assert.equal(talk.thread.settings?.choice.model, "haiku");
   field(talk, "settings", { settings: { ...SETTINGS, advisor: "sonnet", planStays: true } });
   const want = {
     choice: { model: "opus", effort: "high", mode: "bypass" }, // an older bot's advisor is ignored
     bypass: true,
   };
-  assert.deepEqual(talk.thread.settings, want);
-  turnEnd(talk, "Haiku", { settings: settingsOf("haiku") });
-  talk.put(
-    1,
-    BOT,
-    { say: "tell", markdown: "ok", settings: settingsOf("haiku", "plan") },
-    { inThread: true },
-  );
   assert.deepEqual(talk.thread.settings, want);
   field(talk, "settings", { settings: settingsOf("sonnet", "plan") });
   assert.deepEqual(talk.thread.settings, {
@@ -203,35 +204,33 @@ test("the work slot is the session line and the cost, whole: what it lacks is no
   assert.ok(Object.is(threadNow(talk).costUsage?.cost, 0), "-0 reads as 0, never $-0.00");
 });
 
-test("a slot with no readable field message keeps today's derivation; one with an older readable one keeps that one", () => {
+test("a slot with no readable field message keeps what the other messages say; one with an older readable one keeps that one", () => {
   const talk = new Session();
-  talk.say("title", "From the text");
-  turnEnd(talk, "Line one", { settings: settingsOf("haiku"), usage: { at: 1, cost: 1 } });
+  answered(talk, settingsOf("haiku"));
+  turnEnd(talk, "Line one", { usage: { at: 1, cost: 1 } });
   field(talk, "title", undefined);
   field(talk, "title", { title: 7 });
   field(talk, "settings", undefined);
   field(talk, "settings", { settings: { model: "opus" } });
   field(talk, "work", undefined);
   field(talk, "work", { session: 3 });
-  assert.equal(threadTitle(talk.thread), "From the text");
+  assert.equal(threadTitle(talk.thread), "go");
   assert.equal(talk.thread.settings?.choice.model, "haiku");
   assert.equal(talk.thread.session, "Line one");
   assert.deepEqual(talk.thread.costUsage, { at: 1, cost: 1 });
   field(talk, "title", { title: "Readable" });
   field(talk, "title", undefined);
   field(talk, "title", { title: [] });
-  talk.say("title", "A newer text");
   assert.equal(threadTitle(talk.thread), "Readable");
 });
 
 test("the bot's slots count from the thread's bot alone, the note from an app device alone", () => {
   const talk = new Session();
-  talk.say("title", "From the text");
   field(talk, "title", { title: "Alice's" }, ALICE);
   field(talk, "title", { title: "Another bot's" }, BOB, "bot");
   field(talk, "settings", { settings: SETTINGS }, BOB, "bot");
   field(talk, "work", { session: "Bob's line" }, ALICE);
-  assert.equal(threadTitle(talk.thread), "From the text");
+  assert.equal(threadTitle(talk.thread), "go");
   assert.equal(talk.thread.settings, undefined);
   assert.equal(talk.thread.session, undefined);
   field(talk, "note", { note: "The bot's" }, BOT, "bot");
@@ -281,6 +280,17 @@ test("a newest note that opened and does not read is unread as one that did not 
   }
 });
 
+test("messages rule 4: a note or a state with a needed entry this version does not know is unread, so neither is written over", () => {
+  const talk = new Session();
+  field(talk, "note", { note: "Readable" }, ALICE);
+  field(talk, "state", { state: "verify" }, ALICE);
+  field(talk, "note", { note: "Of a later form", needed: ["later"] }, BOB);
+  field(talk, "state", { state: "done", needed: ["later"] }, BOB);
+  assert.equal(talk.thread.noteUnreadable, true, "the note's editor is locked");
+  assert.equal(talk.thread.note?.text, "Readable");
+  assert.equal(stateOf(talk), "unknown", "the state's control is locked");
+});
+
 // MARK: the state (thread state design 1 to 3)
 
 test("the state is what the newest state field of an app device says, by position, whichever device wrote it; with no field it is not set", () => {
@@ -312,10 +322,10 @@ test("no message changes the state: a prompt, a typed word, a reply, a work's en
   field(talk, "state", { state: "done" }, ALICE);
   talk.answer();
   turnEnd(talk, "Opus");
-  talk.put(2, ALICE, { text: "one more thing" }, { to: BOT, inThread: true });
-  talk.put(2, ALICE, { text: "/status" }, { to: BOT, inThread: true });
-  talk.put(2, ALICE, { text: "!ls" }, { to: BOT, inThread: true });
-  talk.put(1, BOT, { say: "run", at: 1, markdown: "Checked the deploy" }, { inThread: true });
+  talk.typed("one more thing");
+  talk.typed("/status");
+  talk.typed("!ls");
+  talk.run(1);
   talk.answer();
   assert.equal(stateOf(talk), "done");
 });
@@ -339,7 +349,7 @@ test("a newest state that does not read is not known, whatever an older one says
 
 test("a state field moves nothing else: no note, no mode mark, no field place", () => {
   const talk = new Session();
-  turnEnd(talk, "Opus", { settings: settingsOf("opus", "plan") });
+  answered(talk, settingsOf("opus", "plan"));
   turnEnd(talk, "⚡ bypass permissions on · Opus");
   field(talk, "note", { note: "Why" }, ALICE);
   const before = talk.thread;
@@ -363,32 +373,29 @@ test("with a settings or a work slot, the settings are behind exactly when the n
   );
   field(talk, "work", { session: "⚡ bypass permissions on · Opus" });
   assert.equal(talk.thread.settingsBehind, true);
-  talk.put(
-    1,
-    BOT,
-    { say: "tell", markdown: "ok", settings: settingsOf("opus") },
-    { inThread: true },
-  );
-  assert.equal(talk.thread.settingsBehind, true, "the ordinary settings do not decide it");
+  answered(talk, settingsOf("opus"));
+  assert.equal(talk.thread.settingsBehind, undefined, "a newer answer says what is in force");
+  field(talk, "work", { session: "Opus, again" });
+  assert.equal(talk.thread.settingsBehind, true);
   field(talk, "settings", { settings: settingsOf("opus") });
   assert.equal(talk.thread.settingsBehind, undefined);
 });
 
 test("a work slot with no settings slot puts the settings of the ordinary messages behind it", () => {
   const talk = new Session();
-  turnEnd(talk, "Opus", { settings: settingsOf("opus", "plan") });
+  answered(talk, settingsOf("opus", "plan"));
   assert.equal(talk.thread.settingsBehind, undefined);
   field(talk, "work", { session: "Opus" });
   assert.equal(talk.thread.settingsBehind, true);
-  turnEnd(talk, "Opus", { settings: settingsOf("opus") });
+  turnEnd(talk, "Opus");
   assert.equal(talk.thread.settingsBehind, true);
 });
 
 test("a title slot leaves the mode mark of the ordinary messages as it is", () => {
   const talk = new Session();
-  turnEnd(talk, "Opus", { settings: settingsOf("opus", "plan") });
+  answered(talk, settingsOf("opus", "plan"));
   turnEnd(talk, "⚡ bypass permissions on · Opus");
-  assert.equal(talk.thread.settingsBehind, true, "a work's end with no settings came after them");
+  assert.equal(talk.thread.settingsBehind, true, "a work's end came after them");
   field(talk, "title", { title: "Fix the login" });
   assert.equal(talk.thread.settingsBehind, true, "no work or settings slot: today's derivation");
   field(talk, "note", { note: "Why" }, ALICE);
@@ -425,12 +432,12 @@ test("the work slot says what the thread did, and a slot that changes that alone
 
 test("a work slot with neither line nor cost says what the thread did and leaves the line to the ordinary messages", () => {
   const talk = new Session();
-  turnEnd(talk, "Opus", { settings: settingsOf("opus", "plan"), usage: { at: 5, cost: 1 } });
+  answered(talk, settingsOf("opus", "plan"));
+  turnEnd(talk, "Opus", { usage: { at: 5, cost: 1 } });
   field(talk, "work", { git: did(1) });
   assert.deepEqual(talk.thread.git, did(1));
   assert.equal(talk.thread.session, "Opus");
   assert.deepEqual(talk.thread.costUsage, { at: 5, cost: 1 });
-  assert.equal(talk.thread.settingsBehind, undefined);
   turnEnd(talk, "Sonnet");
   assert.equal(talk.thread.session, "Sonnet");
 });
@@ -455,7 +462,7 @@ test("what a thread did is its own bot's to say", () => {
 test("a field message, opened or not, of any slot and sender, is no row, no reply, no last activity and moves no state", () => {
   const talk = new Session();
   talk.answer();
-  talk.put(1, BOT, { say: "next", next: "run the tests" }, { inThread: true });
+  field(talk, "next", { next: "run the tests" });
   const before = talk.thread;
   const timeline = talk.channel.timeline;
   for (const slot of ["title", "settings", "work", "note", "state"] as const)
@@ -476,19 +483,23 @@ test("a field message, opened or not, of any slot and sender, is no row, no repl
       talk.channel.threadOf.has(keyOf([view.sender[0] as number, view.name[0] as number])),
       false,
     );
-  assert.equal(talk.channel.messages.filter((m) => m.field).length, 30, "each is read");
+  assert.equal(
+    talk.channel.messages.filter((m) => m.field).length,
+    31,
+    "each is read, the guess too",
+  );
 });
 
 test("a field message edits no message, whatever its `re` names and its content says", () => {
   const talk = new Session();
   const request = talk.put(
-    9,
+    "request",
     BOT,
-    { title: "Allow?", request: { type: "permission" } },
-    { re: talk.prompt, inThread: true },
+    { at: 0, title: "Allow?", request: { type: "permission" } },
+    { re: talk.turn, inThread: true },
   );
   const line = talk.line("Bash: ls", { status: "in_progress" });
-  const text = talk.put(1, BOT, { markdown: "Restarting." }, { inThread: true });
+  const text = talk.put("text", BOT, { markdown: "Restarting." }, { inThread: true });
   const before = talk.thread;
   field(talk, "title", { withdrawn: true }, BOT, "bot", request);
   field(talk, "title", { answered: true }, BOT, "bot", request);
@@ -506,7 +517,7 @@ test("a field message whose root is not held makes no thread and stands nowhere"
   const threads = talk.channel.threads;
   const timeline = talk.channel.timeline;
   for (const content of [{ title: "Elsewhere" }, undefined])
-    talk.put(11, BOT, content, {
+    talk.put("title", BOT, content, {
       thread: [ALICE, 0xee],
       re: [BOT, FIELD_NAME],
       field: { slot: "title", senderKind: "bot" },
@@ -518,7 +529,7 @@ test("a field message whose root is not held makes no thread and stands nowhere"
 test("a thread another message made without its root takes no field, in either order; the root from an older page brings them in", () => {
   const ROOT: Ref = [ALICE, 10];
   const root = messageView({
-    kind: 2,
+    row: "prompt",
     sender: ALICE,
     name: 10,
     position: 10,
@@ -526,7 +537,7 @@ test("a thread another message made without its root takes no field, in either o
     text: { text: "go" },
   });
   const reply = messageView({
-    kind: 2,
+    row: "prompt",
     sender: ALICE,
     name: 20,
     position: 20,
@@ -535,7 +546,7 @@ test("a thread another message made without its root takes no field, in either o
     thread: ROOT,
   });
   const note = messageView({
-    kind: 11,
+    row: "note",
     sender: BOB,
     name: 30,
     position: 30,
@@ -545,7 +556,7 @@ test("a thread another message made without its root takes no field, in either o
     field: { slot: "note", senderKind: "app" },
   });
   const title = messageView({
-    kind: 11,
+    row: "title",
     sender: BOT,
     name: 31,
     position: 31,
@@ -577,7 +588,7 @@ test("the newest field message is the newest by position, whatever order the pag
   const talk = new Session();
   const view = (position: number, title: string) =>
     messageView({
-      kind: 11,
+      row: "title",
       sender: BOT,
       name: position,
       position,
@@ -593,11 +604,13 @@ test("the newest field message is the newest by position, whatever order the pag
 
 test("a field message is never a search result", () => {
   const view = messageView({
-    kind: 11,
+    row: "note",
     text: { note: "find me" },
     thread: [ALICE, 1],
     re: [ALICE, FIELD_NAME],
     field: { slot: "note", senderKind: "app" },
   });
-  assert.equal(searchable(readMessage(view)), undefined);
+  const message = readMessage(view);
+  assert.ok(message);
+  assert.equal(searchable(message, JSON.stringify({ note: "find me" })), undefined);
 });

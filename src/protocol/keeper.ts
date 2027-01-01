@@ -3,6 +3,7 @@
  * has read them to their end, the same function for the bot and the app. An epoch is owed where
  * `whyStart` says (security design 5.4, 5.7). Pure and holding no secret.
  */
+import { Code } from "./codes.ts";
 import { type StartReason, whyStart } from "./epochs.ts";
 import type { Bytes } from "./platform.ts";
 import type { Reading } from "./reading.ts";
@@ -36,3 +37,11 @@ export function starts(
     return why ? [{ channel, why }] : [];
   });
 }
+
+/**
+ * Whether the relay's answer `code` to an epoch entry refuses the new key (messages design 10). One taken does not, nor one
+ * another device was first to or whose heads moved, which the next read says, nor one of a deleted channel, whose deletion
+ * takes what waits.
+ */
+export const refusesKey = (code: number): boolean =>
+  code !== Code.accepted && code !== Code.position && code !== Code.deleted;

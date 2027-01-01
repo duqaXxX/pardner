@@ -1876,12 +1876,12 @@
       }
     },
     {
-      "name": "a state a later version adds, which this reader does not know",
+      "name": "a state a later version adds is skipped: the content reads with no state",
       "slot": "state",
       "content": {
         "state": "blocked"
       },
-      "read": null
+      "read": {}
     },
     {
       "name": "a state that is no text",
@@ -1905,6 +1905,24 @@
       "content": [
         "done"
       ],
+      "read": null
+    },
+    {
+      "name": "a guess at the next prompt",
+      "slot": "next",
+      "content": {
+        "next": "run the tests"
+      },
+      "read": {
+        "next": "run the tests"
+      }
+    },
+    {
+      "name": "an empty guess",
+      "slot": "next",
+      "content": {
+        "next": ""
+      },
       "read": null
     }
   ]

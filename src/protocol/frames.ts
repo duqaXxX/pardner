@@ -1,8 +1,9 @@
 import { ascii, concat, decode, isBytes, type Reader, refuse, Writer } from "./bytes.ts";
+import { Code } from "./codes.ts";
 import { readTombstone, type Tombstone, writeTombstone } from "./deletion.ts";
 import { ITEM } from "./kinds.ts";
 import type { Bytes } from "./platform.ts";
-import { readableVersion } from "./profile.ts";
+import { readableVersion } from "./profile-rules.ts";
 import {
   type Proof,
   type ProofKind,
@@ -32,8 +33,8 @@ export type KnockState = (typeof KNOCK_STATES)[number];
 const ALLOWED = {
   kind: [ITEM.device, ITEM.member, ITEM.epoch, ITEM.message, ITEM.deletion],
   itemKind: Object.values(ITEM), // and a tombstone: the relay's alone, so only an `item` holds it
-  reason: [1, 2, 3, 5, 6],
-  code: [0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12, RING_CODE.dead, RING_CODE.failed, RING_CODE.off],
+  reason: [1, 2, 3, 5, 6, 7],
+  code: [...Object.values(Code), ...Object.values(RING_CODE)],
 } as const;
 const codesOf = (type: string): readonly number[] | undefined =>
   Object.hasOwn(ALLOWED, type) ? (ALLOWED as Record<string, readonly number[]>)[type] : undefined;
@@ -69,6 +70,8 @@ const SPEC = {
   // 0x09 was `upload-items`: retired, never reused.
   "upload-done": [0x0c, "request:u32 head:head mark:b32"],
   enrol: [0x0d, "secret:b32 signed:var sig:sig"],
+  // The device's own version, before its proof (messages design 11): a relay whose release asks a newer one answers `refused` 7.
+  "my-version": [0x15, "version:version"],
   watch: [0x10, ""],
   present: [0x4c, "bots:ids"],
   about: [0x11, ""],
@@ -235,6 +238,7 @@ const HANDSHAKE = [
   "prove-recovery",
   "prove-upload",
   "enrol",
+  "my-version",
   "knock",
   "knock-is",
 ];
@@ -280,7 +284,11 @@ function takeAll(r: Reader, fields: readonly Field[]): Row {
     else if (type.startsWith("proof-")) row[name] = readProof(r, type.slice(6) as ProofKind);
     else {
       row[name] = (r as unknown as Record<Atom, () => unknown>)[atomOf(type)]();
-      if (codesOf(type) && !codesOf(type)?.includes(row[name] as number)) refuse();
+      if (codesOf(type) && !codesOf(type)?.includes(row[name] as number)) {
+        // Messages design 11, rule 8: a device takes an answer code it does not know, a newer relay's, for refused for good.
+        if (type !== "code") refuse();
+        row[name] = Code.refused;
+      }
     }
   }
   return row;

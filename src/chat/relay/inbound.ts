@@ -1,46 +1,34 @@
 /**
  * What reaches the core from the relay (design 3.7): each message of the reading goes through the
  * bot's `BotReader`, which holds security design 5.8; a prompt becomes `ChatInbound.message`, and a
- * reply of the owner's to a request becomes `ChatInbound.answer`. The reader's notices (start, cut,
- * not read) are queued in the outbox, and its decisions are stored before anything is handed on.
+ * decision of the owner's on a request `ChatInbound.answer`. What the reader owes at the end of a reading
+ * (starts, `not-run`, the end of a turn nothing closed) is queued in the outbox, and what it decided is
+ * stored before anything is handed on.
  */
 
 import type { ImageLimits, PromptContent } from "../../agent/seam.ts";
 import { texts } from "../../core/port.ts";
-import { BotReader, type Notice, type Prompt } from "../../protocol/bot-reader.ts";
-import { defaultsOf, startOf } from "../../protocol/bot-state.ts";
+import { BotReader, type Notice, type Prompt, type Running } from "../../protocol/bot-reader.ts";
+import { defaultsOf, startOf, wireDefaults } from "../../protocol/bot-state.ts";
 import { ascii, bytesEqual, jsonObject } from "../../protocol/bytes.ts";
 import { activeDevices, idKey, type LoggedEntry } from "../../protocol/device-log.ts";
 import { refKey } from "../../protocol/device-reader.ts";
-import {
-  type FieldSlot,
-  fieldSlot,
-  readField,
-  settingsOf,
-  type WorkField,
-} from "../../protocol/fields.ts";
+import { type FieldSlot, fieldSlot, type WorkField } from "../../protocol/fields.ts";
 import { SEAL_OVERHEAD } from "../../protocol/files.ts";
 import { readImageList } from "../../protocol/image-list.ts";
+import { head, readItem, rowOf, writeItem } from "../../protocol/items.ts";
 import {
-  KIND_ANSWER,
-  KIND_EDIT,
-  KIND_PROMPT,
-  KIND_REPLY,
-  KIND_REQUEST,
-  KIND_START,
-  KIND_TEXT,
-} from "../../protocol/kinds.ts";
-import {
-  answerName,
   type Message,
   type MessageFile,
   openMessage,
   type Reference,
 } from "../../protocol/messages.ts";
-import type { Draft, Run } from "../../protocol/outbox.ts";
+import type { Draft, OutboxItem, Run } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { ProfileCard } from "../../protocol/profile.ts";
 import type { Out } from "../../protocol/reading.ts";
+import type { Content } from "../../protocol/table.ts";
+import { REPOSITORY_LIMIT } from "../../protocol/words.ts";
 import { serial } from "../../serial.ts";
 import { isPositiveInteger, isRecord } from "../../values.ts";
 import type {
@@ -57,6 +45,8 @@ import type {
   OwnerAnswer,
   PanelAbout,
   RemovalStop,
+  SetAnswer,
+  SetValues,
   TakenUp,
   ThreadRef,
   ThreadSettings,
@@ -64,14 +54,16 @@ import type {
   UpdatesPanel,
 } from "../seam.ts";
 import { attach } from "./attachments.ts";
-import { usageContent } from "./bot-state.ts";
+import { readableDefaults, usageContent } from "./bot-state.ts";
 import { type CardRequest, readCardRequest } from "./card.ts";
 import { fromHex, idOf, referenceOf, toHex } from "./hex.ts";
-import { fitLine, type Line, REQUEST_ROOM } from "./line.ts";
+import { fitEnd, turnEndDraft } from "./line.ts";
 import type { Order } from "./order.ts";
 import { COMMITS_BLOB, type FileSent, isListPanel, type Outbox, refusedText } from "./outbox.ts";
+import { Reports } from "./reports.ts";
 import type { Appending, Store } from "./store.ts";
 import { type Owner, ownerAlone } from "./turn-end.ts";
+import { TurnTexts } from "./turn-texts.ts";
 
 /** A request the bot wrote and waits on: the core's id for it, its thread and the type its answer must have. */
 export type Waiting = {
@@ -125,9 +117,12 @@ interface Turn {
   thread: string;
   ref: Reference;
   root: Reference | undefined;
-  /** It went to `target.message`: a panel or `/open` request, which has no session, did not. */
+  /** It went to `target.message`: a control, which opens no turn of the agent's, did not. */
   core?: true;
-  /** A panel request that waits for something to say (`#held`): aborted when it is dropped. */
+  /**
+   * A control's: aborted when its device is removed or it is deleted, and the core then stores,
+   * applies and says nothing more for it.
+   */
   held?: AbortController;
 }
 
@@ -137,8 +132,33 @@ interface Wait {
   held: Map<string, Bytes | "gone">;
 }
 
-/** What the app writes before the path in the text of a click (design G 3.3). */
-const OPEN_WORD = "/open ";
+/** How a turn is closed (`Inbound.#finish`). */
+interface Closing {
+  session?: boolean;
+  file?: Blob | undefined;
+  panel?: string;
+  state?: Content<"control-answer"> | undefined;
+}
+
+/** The values a `set` control names: an empty text names none. */
+function setValues({ folder, model, effort, plan, bypass }: Content<"control">): SetValues {
+  return {
+    ...(folder !== undefined && folder !== "" && { folder }),
+    ...(model && { model }),
+    ...(effort && { effort }),
+    ...(plan !== undefined && { plan }),
+    ...(bypass !== undefined && { bypass }),
+  };
+}
+
+/** What a `control-answer` holds of what is now in force, as the table writes it. */
+function stateOf({ bind, defaults, settings }: SetAnswer): Content<"control-answer"> {
+  return {
+    ...(bind && { bind }),
+    ...(defaults && { defaults: readableDefaults(wireDefaults(defaults)) }),
+    ...(settings && { settings }),
+  };
+}
 
 /** What a panel's answer holds: a file's name and bytes, and its change time when it is a file the owner opens. */
 interface Blob {
@@ -151,17 +171,37 @@ interface Blob {
 /** A channel id as a panel request writes it: hex, in whole bytes. */
 const ASKED = /^(?:[0-9a-f]{2})+$/;
 
-/** The longest `about.repository` a panel request may name: a folder's name. */
-const REPOSITORY_LIMIT = 255;
-
-/** What the app reads on a line the bot closed after its own restart. */
-const STOPPED = "Stopped: the bot restarted";
-
 /** What the app reads for a prompt the bot could not hand on. */
 const NOT_RUN = "The bot did not run this prompt.";
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   isRecord(value) ? value : undefined;
+
+/**
+ * What a panel request's `about` names; `undefined` when it names no channel, or a thread or a repository that does not
+ * read, which a panel of a channel refuses.
+ */
+export function panelAbout(about: unknown): PanelAbout | undefined {
+  const named = record(about);
+  if (typeof named?.channel !== "string" || !ASKED.test(named.channel)) return undefined;
+  const { channel, thread, repository } = named;
+  if (thread !== undefined && !(typeof thread === "string" && referenceOf(thread)))
+    return undefined;
+  if (
+    repository !== undefined &&
+    !(
+      typeof repository === "string" &&
+      repository.length > 0 &&
+      repository.length <= REPOSITORY_LIMIT
+    )
+  )
+    return undefined;
+  return {
+    channel,
+    ...(thread !== undefined && { thread }),
+    ...(repository !== undefined && { repository }),
+  };
+}
 
 /** The `template` of an `issue` request: a file name and an object id, both text. */
 const templateOf = (value: unknown): { file: string; oid: string } | undefined => {
@@ -196,7 +236,7 @@ function relaysOf({ jobs, ...rest }: UpdatesPanel | UpdateAnswer) {
  * The `issue` request's fields as the core takes them, or undefined when one has another shape: a
  * `template` or `answers` that is malformed is never dropped, which would make a blank issue.
  */
-function issueOf(fields: Record<string, unknown>) {
+export function issueOf(fields: Record<string, unknown>) {
   const { title, body, by, template, answers } = fields;
   if (typeof title !== "string" || typeof body !== "string") return undefined;
   if (by !== undefined && typeof by !== "string") return undefined;
@@ -218,7 +258,7 @@ function issueOf(fields: Record<string, unknown>) {
 }
 
 /** The `github-item` request's kind and number, or undefined for another kind or a number that is no safe positive integer. */
-function itemOf(
+export function itemOf(
   fields: Record<string, unknown>,
 ): { kind: "issue" | "pull"; number: number } | undefined {
   const { item, number } = fields;
@@ -226,23 +266,11 @@ function itemOf(
   return isPositiveInteger(number) ? { kind: item, number } : undefined;
 }
 
-/** Every type of an answer: a record, so that a type added to the seam's union stops the build here. */
-const TYPES: Record<OwnerAnswer["type"], true> = {
-  permission: true,
-  question: true,
-  hold: true,
-  shell: true,
-  terminal: true,
-};
-
-const strings = (value: unknown) =>
-  record(value) !== undefined && Object.values(value as object).every((v) => typeof v === "string");
-
 /**
  * The owner's answer, field by field as the seam's union has it, or `undefined`: the core reads these
  * fields without checking their types, so a wrong one is never passed on.
  */
-function answerOf(value: unknown, request: Waiting): OwnerAnswer | undefined {
+export function answerOf(value: unknown, request: Waiting): OwnerAnswer | undefined {
   const a = record(value);
   const type = request.type;
   if (a?.type !== type) return undefined;
@@ -257,28 +285,26 @@ function answerOf(value: unknown, request: Waiting): OwnerAnswer | undefined {
     Object.values(answers).every(
       (v) => typeof v === "string" || (Array.isArray(v) && v.every((x) => typeof x === "string")),
     );
-  if (answers === undefined || (answers !== null && !each) || !strings(a.notes)) return undefined;
+  if (answers === undefined || (answers !== null && !each)) return undefined;
   // The agent matches answers to questions by their text: a key that names none is the app's, never passed on.
-  // A skip answers none, so it has no note; a note is for an answered question (seam). An answer names one at least.
+  // An answer names one at least; a skip answers none.
   if (request.type !== "question") return undefined;
   const texts = request.questions;
   const keys = answers ? Object.keys(answers) : [];
   if (answers && keys.length === 0) return undefined;
   if (!keys.every((k) => texts.includes(k))) return undefined;
-  if (!Object.keys(a.notes as object).every((k) => keys.includes(k))) return undefined;
-  return { type: "question", answers: answers as never, notes: a.notes as Record<string, string> };
+  // The app has no field for a note (seam `notes`): none is ever read.
+  return { type: "question", answers: answers as never, notes: {} };
 }
 
 export class Inbound {
-  /**
-   * The requests waiting for an answer, by the request's `refKey`: those asked in this run, and after a
-   * restart those rebuilt from the bot's own kind 9 read back (`#ownRequest`).
-   */
+  /** The requests waiting for an answer, by the request's `refKey`: those asked in this run alone (messages design 5). */
   readonly waiting = new Map<string, Waiting>();
-  /** The text name (hex) of every line this process wrote, added before its text is queued, never dropped: the bot closes no line of these. */
+  /** The name (hex) of every line and request this process wrote, added before it is queued, never dropped: the bot ends none of these at a restart's rest. */
   readonly mine = new Set<string>();
-  /** The requests this process saw withdrawn, rewritten or answered: a read-back never brings one back. */
-  readonly #ended = new Set<string>();
+  // The requests with a decision on its way to the core, the first one wins: true once the core took the request back meanwhile.
+  readonly #answering = new Map<string, boolean>();
+  readonly #decided = new Set<string>(); // the requests a decision ended as answered, which take no second end
   #o: InboundOptions;
   #reader: BotReader;
   #target: ChatInbound | undefined;
@@ -288,23 +314,23 @@ export class Inbound {
   #released: (() => void)[] = []; // what `settled` left to be woken by the next Out taken
   readonly #taking = new Map<string, Promise<unknown>>(); // by the request answered: its replies from their start read back to the end of `#answer`; none rejects
   #latest = new Map<string, Reference>(); // the latest prompt handed on in each channel's thread, for a request to name
-  #channels = new Map<string, Bytes>(); // the channel of each prompt or reply read, for the notices of `caughtUp`
-  #replies = new Map<string, { name: Bytes; text: string }>(); // by prompt: its answer's name and the text of its replies
+  #replies = new Map<string, TurnTexts>(); // by prompt: the texts of its turn
+  #resumed = new Map<string, Reference>(); // `channel/thread` -> the turn taken up again, which a reply with no prompt goes on
   #answered = new Set<string>(); // the prompts of this process that have their answer queued
   #turns = new Map<string, Turn>(); // the prompts handed on and not answered: the turns a deletion may touch, with the thread each is in
   #closing = new Map<string, Promise<void>>(); // `channel/thread` -> the core's close for a deletion or a removal's stop, which a prompt or reply into the thread waits for
+  #cuts = new Map<string, number>(); // by `channel/thread` and by channel: the closes counted by `cuts`
   #caughtUp = false; // the core was told that what was written while the bot was away is read
+  #atRest = false; // nothing of the sequence was taken since the last rest: the reading is at the relay's end
+  #writing = new Set<string>(); // the prompts whose closing item is being queued
+  #left = new Set<string>(); // the prompts the core left for the next start, whose turns stay open
+  #takenUp = false; // ... and has taken up what a restart cut: from here each rest says what the bot owes
   #readBack = false; // a first rest since the start or the last changed incarnation: the bot's own messages are read back whole
   /** Told at each first rest; `retold` when the core is told of this one too (`caughtUp`), which it is once in a run. */
   onReadBack: (retold: boolean) => void = () => {};
   #stopped: ((ref: ThreadRef) => Promise<void>) | undefined; // the provider's line for a thread a removal stopped
-  // The bot's own lines read back that are still open, by the text's name: its channel and the newest body read.
-  #lines = new Map<
-    string,
-    { channel: Bytes; name: Bytes; thread: Reference | undefined; body: Record<string, unknown> }
-  >();
   /**
-   * The newest `settings` of the bot's own texts read back, and of its settings fields (thread fields design 5), by
+   * The newest `settings` of the bot's own control answers read back, and of its settings fields (thread fields design 5), by
    * thread, until the run's first rest tells the core of those left in plan mode. Null from then on, a new
    * incarnation included: what is read later is this run's.
    */
@@ -314,14 +340,26 @@ export class Inbound {
   /** `#works` as the last whole read-back left it, while a changed incarnation is read again; empty otherwise. */
   #worksBefore = new Map<string, { value: WorkField; position: number }>();
 
+  /** The turns no prompt opened that are at work, which the provider writes. */
+  readonly reports: Reports;
+
   constructor(options: InboundOptions) {
     this.#o = options;
+    this.reports = new Reports(
+      options.self,
+      (length) => options.platform.random(length),
+      (channel, draft) => this.#put(channel, draft),
+    );
     this.#reader = new BotReader(
       options.platform,
       options.self,
       options.store.saved.incarnation ?? new Uint8Array(16),
       options.run,
       options.store.lists.decided,
+      (control) =>
+        control.do === undefined && control.panel === "issue"
+          ? texts.ISSUE_ASKED_UNKNOWN
+          : undefined,
     );
   }
 
@@ -354,6 +392,7 @@ export class Inbound {
 
   /** Records a request the bot wrote, so that the owner's reply to it reaches `answer`. */
   expect(name: Bytes, request: Waiting): void {
+    this.mine.add(toHex(name)); // before the request is queued, which can be read back at once
     this.waiting.set(refKey({ device: this.#o.self, name }), request);
   }
 
@@ -368,21 +407,69 @@ export class Inbound {
   }
 
   /**
-   * What the replies written for `prompt` add up to: the name of its answer, which each part names,
-   * derived from the prompt so that the relay and every device tie a part to it before the answer is
-   * placed (deletion design 3.2), and their whole text, which the answer holds (3.8).
+   * How many times a deletion or a removal has closed the session of `ref`'s thread in this
+   * process: a reply opened before one writes nothing more, since what it holds is of the work
+   * that was taken.
    */
-  replyOf(prompt: Reference): { name: Bytes; text: string } {
-    const key = refKey(prompt);
-    let reply = this.#replies.get(key);
-    if (!reply) {
-      reply = { name: answerName(this.#o.platform, prompt), text: "" };
-      this.#replies.set(key, reply);
-    }
-    return reply;
+  cuts(ref: ThreadRef): number {
+    const of = (key: string) => this.#cuts.get(key) ?? 0;
+    return of(`${ref.channel}/${ref.thread}`) + of(ref.channel);
   }
 
-  /** Whether `prompt` has its answer queued or being queued: a reply's text after it is a text of the thread's, not a part. */
+  /** Counts a close of the sessions of `keys`: a thread's, or a whole channel's. */
+  #cutOff(keys: readonly string[]): void {
+    for (const key of keys) this.#cuts.set(key, (this.#cuts.get(key) ?? 0) + 1);
+  }
+
+  /** The start of the turn of `prompt`, once read back, and the thread its items take. */
+  startOf(prompt: Reference): { start: Reference; thread: Reference } | undefined {
+    const turn = this.#reader.turn(prompt);
+    return turn && { start: turn.start, thread: turn.thread ?? prompt };
+  }
+
+  /** The turn of `prompt` as it is written: its start and its texts; `undefined` until the start is read back. */
+  turnOf(prompt: Reference): { start: Reference; texts: TurnTexts } | undefined {
+    const turn = this.startOf(prompt);
+    if (!turn) return undefined;
+    const key = refKey(prompt);
+    const texts = this.#replies.get(key) ?? new TurnTexts();
+    this.#replies.set(key, texts);
+    return { start: turn.start, texts };
+  }
+
+  /** The turn a restart cut that `ref`'s thread has taken up again and not ended (messages design 6). */
+  resumedTurn(ref: ThreadRef): { start: Reference; texts: TurnTexts } | undefined {
+    const prompt = this.#resumed.get(`${ref.channel}/${ref.thread}`);
+    return prompt && !this.closed(prompt) ? this.turnOf(prompt) : undefined;
+  }
+
+  /**
+   * The turn of the prompt the core works on in `ref`'s thread, where no reply has written yet: the one taken up
+   * again, else the oldest it holds. None between turns.
+   */
+  turnAtWork(ref: ThreadRef): { start: Reference; texts: TurnTexts } | undefined {
+    const resumed = this.resumedTurn(ref);
+    if (resumed) return resumed;
+    for (const t of this.#turns.values())
+      if (t.core && toHex(t.channel) === ref.channel && t.thread === ref.thread)
+        return this.turnOf(t.ref);
+    return undefined;
+  }
+
+  /**
+   * Whether the end the core now writes for the request `name` is not its to write: a decision ended it, or the core
+   * is being handed one, whose result says which end is written. `sentence`: the end is words that take the
+   * request's place (a terminal's question), which a decision on its way does not write.
+   */
+  decides(name: Bytes, sentence: boolean): boolean {
+    const key = refKey({ device: this.#o.self, name });
+    if (this.#decided.has(key)) return true;
+    if (sentence || !this.#answering.has(key)) return false;
+    this.#answering.set(key, true);
+    return true;
+  }
+
+  /** Whether `prompt` has its closing item queued or being queued: a reply's text after it is a text of the thread's, not a piece. */
   closed(prompt: Reference): boolean {
     return this.#answered.has(refKey(prompt));
   }
@@ -423,9 +510,7 @@ export class Inbound {
 
   /** The request `name` waits on no more: it is withdrawn, rewritten or answered. */
   end(name: Bytes): void {
-    const key = refKey({ device: this.#o.self, name });
-    this.waiting.delete(key);
-    this.#ended.add(key);
+    this.waiting.delete(refKey({ device: this.#o.self, name }));
   }
 
   /**
@@ -453,9 +538,11 @@ export class Inbound {
   }
 
   #take(out: Out): void {
+    // A redial under the same incarnation brings nothing of the sequence.
+    if (out.do !== "incarnation" || out.changed) this.#atRest = out.do === "rest";
     if (out.do === "incarnation") {
       // A redial under the same incarnation reads on from the cursor: what is in flight stays (reading.ts, #serve).
-      if (out.first || out.changed) this.#reader.newIncarnation(out.incarnation);
+      if (out.first || out.changed) this.#reader.newIncarnation(out.incarnation, this.#running);
       if (out.changed) {
         this.#plans?.clear();
         if (this.#readBack) this.#worksBefore = new Map(this.#works);
@@ -472,34 +559,55 @@ export class Inbound {
       );
     } else if (out.do === "removed") {
       this.#removed(out);
+    } else if (out.do === "tombstone") {
+      this.#reader.tombstone(out.header);
     } else if (out.do === "rest") {
       if (out.first) {
-        this.#queue(undefined, this.#reader.caughtUp());
         this.#tellPlans();
         const retold = this.#tellCaughtUp();
         this.#readBack = true;
         this.#worksBefore.clear();
         this.onReadBack(retold);
       }
-      this.#channels.clear();
-      this.#closeLines();
+      if (this.#takenUp) this.#settle();
     } else if (out.do === "message") {
       const { message, place, position } = out;
       const h = message.header;
-      // A field message of the bot's own is no request's end and no line: its settings and its work are read.
-      const slot =
-        bytesEqual(h.sender, this.#o.self) && h.kind === KIND_EDIT
-          ? fieldSlot(this.#o.platform, h)
-          : undefined;
-      if (slot !== undefined) this.#ownField(message, slot, place.key, position);
-      else {
-        if (bytesEqual(h.sender, this.#o.self) && (h.kind === KIND_REQUEST || h.kind === KIND_EDIT))
-          this.#ownRequest(message, place.key);
-        if (bytesEqual(h.sender, this.#o.self) && (h.kind === KIND_TEXT || h.kind === KIND_EDIT))
-          this.#ownLine(message, place.key, position);
+      if (bytesEqual(h.sender, this.#o.self)) {
+        // A field message of the bot's own is no turn's item: its settings and its work are read.
+        const slot = fieldSlot(h);
+        if (slot !== undefined) this.#ownField(message, slot, place.key, position);
+        else this.#own(message, place.key, position);
       }
       this.#read(out, new Map());
     }
+  }
+
+  /**
+   * The end of a reading (messages design 5 and 6): what the bot owes and nothing in the sequence or in the outbox
+   * answers is queued, and each decision read goes to the request it answers. Only at the relay's end: called in the
+   * middle of a reading it does nothing, and the coming rest does it.
+   */
+  #settle(): void {
+    if (!this.#atRest || this.#wait || this.#behind.length > 0) return;
+    const { notices, decisions } = this.#reader.caughtUp(this.#queued(), this.#running);
+    this.#queue(notices);
+    for (const run of decisions) this.#hand(run);
+  }
+
+  /** What this process holds open, which the end of a reading leaves as it is. */
+  readonly #running: Running = {
+    prompt: (prompt) => {
+      const key = refKey(prompt);
+      return this.#turns.has(key) || this.#writing.has(key) || this.#left.has(key);
+    },
+    report: (start) => this.reports.has(start),
+    item: (name) => this.mine.has(toHex(name)),
+  };
+
+  /** What the outbox holds, every channel's: what the bot wrote and has not read back. */
+  #queued(): OutboxItem[] {
+    return [...this.#o.store.saved.outboxes.values()].flat();
   }
 
   /**
@@ -508,7 +616,6 @@ export class Inbound {
    */
   #read(out: MessageOut, held: Wait["held"]): void {
     const { message, place } = out;
-    const h = message.header;
     const lacks: MessageFile[] = [];
     const step = this.#reader.read(message, place, (file) => {
       const have = held.get(toHex(file.blob));
@@ -521,17 +628,17 @@ export class Inbound {
       this.#fetch({ out, held }, lacking);
       return;
     }
-    if (h.kind === KIND_PROMPT || h.kind === KIND_REPLY)
-      this.#channels.set(refKey({ device: h.sender, name: h.name }), h.channel);
-    this.#queue(h.channel, step.notices);
-    if (!step.run) return;
-    const run = step.run;
+    if (step.run) this.#hand(step.run);
+  }
+
+  /** Puts the hand-on of `run`, a prompt or a decision, on the queue. */
+  #hand(run: Prompt): void {
     // Stored before it is handed on: a crash after the hand-on is then read as a cut, never run again (5.8, condition 5).
     // A write that fails hands nothing on: the prompt is said cut after a restart (SD 5.8).
-    let answered: Promise<void> | undefined; // what a reply still does beside the queue
+    let answered: Promise<void> | undefined; // what a decision still does beside the queue
     const handed = this.#inOrder(() =>
       this.#persist().then(() => {
-        answered = this.#handOn(run, h.channel);
+        answered = this.#handOn(run, run.channel);
       }, this.#stored),
     ).catch(() => this.#o.log("relay: a hand-on failed"));
     if (run.answers)
@@ -570,69 +677,19 @@ export class Inbound {
     if (this.#wait) return;
     this.#o.outbox.holdStarts = false;
     this.#o.outbox.pump();
+    if (this.#takenUp) this.#settle(); // for a rest taken with a redial behind it
     this.#wake();
   }
 
-  /**
-   * The bot's own request read back: after a restart it is what a reply to it needs to reach the core,
-   * which answers false for it. An edit of one (a withdrawal or a rewrite) ends the wait. The requestId
-   * is the message's name, which no live request has.
-   */
-  #ownRequest(message: Message, key: Bytes | undefined): void {
+  /** The bot's own item read back: a control's answer says the settings then in force. Nothing is stored (turn work C2, 3.4). */
+  #own(message: Message, key: Bytes | undefined, position: number): void {
     const h = message.header;
-    if (h.kind === KIND_EDIT) {
-      if (!h.re) return;
-      // A line's edit names a line's text, never a request: it keeps no key in `#ended` (turn work design, T2).
-      const edit = key ? openMessage(this.#o.platform, key, message) : undefined;
-      if (edit?.ok && jsonObject(edit.value.content)?.task !== undefined) return;
-      this.end(h.re.name);
-      return;
-    }
-    const at = refKey({ device: this.#o.self, name: h.name });
-    if (this.waiting.has(at) || this.#ended.has(at)) return;
-    const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
-    const body = opened?.ok ? jsonObject(opened.value.content) : undefined;
-    const type = record(body?.request)?.type;
-    if (!body || !h.thread || typeof type !== "string" || !Object.hasOwn(TYPES, type)) return;
-    const base = {
-      requestId: toHex(h.name),
-      ref: { channel: toHex(h.channel), thread: idOf(h.thread) },
-    };
-    if (type === "question") {
-      const questions = questionsOf(body.request);
-      // A question request whose texts cannot be read waits for nothing: no answer could be checked.
-      if (questions) this.waiting.set(at, { ...base, type, questions });
-      return;
-    }
-    this.waiting.set(at, { ...base, type: type as Exclude<OwnerAnswer["type"], "question"> });
-  }
-
-  /**
-   * The bot's own line read back (a text with `say` task, or an edit with a `task`): the newest body is kept by the
-   * text's name unless this process wrote it, and a line read closed leaves. Nothing is stored (turn work C2, 3.4).
-   */
-  #ownLine(message: Message, key: Bytes | undefined, position: number): void {
-    const h = message.header;
-    const name = h.kind === KIND_EDIT ? h.re?.name : h.name;
-    if (!name || this.mine.has(toHex(name))) return;
-    const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
-    const body = opened?.ok ? jsonObject(opened.value.content) : undefined;
-    if (h.kind === KIND_TEXT) this.#ownSettings(h, body, position);
-    const line = record(body?.task);
-    if (!body || !line || (h.kind === KIND_TEXT ? body.say !== "task" : false)) return;
-    if (line.status === "pending" || line.status === "in_progress")
-      this.#lines.set(toHex(name), { channel: h.channel, name, thread: h.thread, body });
-    else this.#lines.delete(toHex(name));
-  }
-
-  /** A text of the bot's own read back: the settings it carries are its thread's newest so far (#514). */
-  #ownSettings(
-    h: Message["header"],
-    body: Record<string, unknown> | undefined,
-    position: number,
-  ): void {
-    const settings = settingsOf(body?.settings);
-    if (settings) this.#plan(h, { text: { settings, position } });
+    const row = rowOf(h);
+    if (row !== "control-answer" || !key) return;
+    const opened = openMessage(this.#o.platform, key, message);
+    const read = opened.ok ? readItem(row, opened.value.content, "bot") : undefined;
+    const settings = read?.is === "read" ? read.value.settings : undefined;
+    if (settings) this.#plan(h, { text: { settings: settings as ThreadSettings, position } });
   }
 
   /**
@@ -642,16 +699,17 @@ export class Inbound {
   #ownField(message: Message, slot: FieldSlot, key: Bytes | undefined, position: number): void {
     if (slot !== "work" && (slot !== "settings" || !this.#plans)) return;
     const opened = key ? openMessage(this.#o.platform, key, message) : undefined;
-    const read = opened?.ok ? readField(slot, opened.value.content) : undefined;
+    const read = opened?.ok ? readItem(slot, opened.value.content, "bot") : undefined;
     const h = message.header;
-    if (!read?.ok || !h.thread) return;
-    if (read.value.slot === "settings") {
-      this.#plan(h, { field: { settings: read.value.settings as ThreadSettings, position } });
-    } else if (read.value.slot === "work") {
+    if (read?.is !== "read" || !h.thread) return;
+    if (slot === "settings") {
+      const { settings } = read.value as Content<"settings">;
+      this.#plan(h, { field: { settings: settings as ThreadSettings, position } });
+    } else {
       const at = `${toHex(h.channel)}/${idOf(h.thread)}`;
       const held = this.#works.get(at);
       if (held === undefined || position > held.position) {
-        this.#works.set(at, { value: read.value, position });
+        this.#works.set(at, { value: { slot, ...(read.value as Content<"work">) }, position });
       }
     }
   }
@@ -697,9 +755,23 @@ export class Inbound {
   #tellCaughtUp(): boolean {
     if (this.#caughtUp) return false;
     this.#caughtUp = true;
-    this.#inOrder(async () => this.#target?.caughtUp?.()).catch(() =>
-      this.#o.log("relay: the core did not take up what a restart cut"),
-    );
+    // The bot writes nothing until the core has said which turns it takes up again: they stay open.
+    this.#inOrder(async () => {
+      const target = this.#target;
+      // Stopped before the core was asked: which turns it takes up is not known, so all stay open.
+      if (!target) return;
+      try {
+        for (const id of (await target?.caughtUp?.()) ?? []) {
+          const prompt = referenceOf(id);
+          if (prompt) this.#left.add(refKey(prompt));
+        }
+      } finally {
+        this.#takenUp = true;
+        // A stop that came meanwhile leaves the turns to the next start, which takes them up.
+        if (this.#target === target) this.#settle();
+        this.#wake(); // the decisions `settled` waits for are on the queue
+      }
+    }).catch(() => this.#o.log("relay: the core did not take up what a restart cut"));
     return true;
   }
 
@@ -711,67 +783,52 @@ export class Inbound {
    */
   resume(ref: ThreadRef, prompts: readonly string[], origins: readonly string[]): TakenUp {
     const channel = fromHex(ref.channel);
-    const runs = prompts.flatMap((id) => {
+    const asked = prompts.flatMap((id) => {
       const reference = referenceOf(id);
       if (!reference) return [];
       const thread = id === ref.thread ? undefined : referenceOf(ref.thread);
       return [{ channel, ref: reference, thread }];
     });
-    if (runs.some((run) => this.#covers(run, channel))) return { refused: "deleted" };
+    if (asked.some((run) => this.#covers(run, channel))) return { refused: "deleted" };
+    const queued = this.#queued();
+    // A turn already closed is never run again: an old mark of it is left, and one of nothing else goes in silence.
+    const runs = asked.filter((run) => !this.#reader.done(run.ref, queued));
+    if (asked.length > 0 && runs.length === 0) return { refused: "deleted" };
     if (origins.length === 0 || !this.#o.devices) return { refused: "no-device" };
     const active = activeDevices(this.#o.platform, this.#o.devices());
     if (!origins.every((device) => active.has(idKey(fromHex(device)))))
       return { refused: "removed-device" };
     const where = `${ref.channel}/${ref.thread}`;
     for (const run of runs) {
-      this.#turns.set(refKey(run.ref), {
+      const key = refKey(run.ref);
+      this.#turns.set(key, {
         channel,
         thread: ref.thread,
         ref: run.ref,
         root: run.thread,
         core: true,
       });
+      // The texts written before the restart, which the closing message holds with those that follow.
+      const written = this.#reader.turn(run.ref, queued);
+      this.#replies.set(key, new TurnTexts(written?.texts, written?.partial));
       this.#latest.set(where, run.ref);
+      this.#resumed.set(where, run.ref);
     }
     return {
-      handled: (answer) => {
+      handled: (answer, later) => {
         if (!this.#target) return;
+        this.#resumed.delete(where);
+        // Work that waits for the next start keeps its turns open (messages design 6), until it is given up.
+        if (later) return;
         for (const run of runs) {
           this.#turns.delete(refKey(run.ref));
-          // The empty answer that closes a prompt: it wins over the cut the app was told, and has the name
-          // the parts written before the restart carry, which is how the app knows the reply it closes.
           if (answer) {
-            const prompt = { ref: run.ref, body: { content: "{}" } };
-            const { name, text } = this.replyOf(run.ref);
-            this.#replies.delete(refKey(run.ref));
-            void this.#finish(prompt, channel, ref.thread, text, name);
-          }
+            void this.#finish({ ref: run.ref }, channel, ref.thread, "");
+          } else this.#replies.delete(refKey(run.ref));
         }
+        if (!answer && this.#takenUp) this.#settle(); // given up: its turns are closed now
       },
     };
-  }
-
-  /**
-   * At each rest of the reading every line a dead process left open is closed, as last read: its end, if it
-   * came, was read before the rest. The line leaves the map once queued; one that does not fit the room a line
-   * write keeps, or that the outbox refuses, stays for the next rest.
-   */
-  #closeLines(): void {
-    for (const [at, held] of this.#lines) {
-      const { channel, name, thread, body } = held;
-      const task = { ...record(body.task), status: "error", output: STOPPED, details: null };
-      const content = fitLine({}, task as Line, REQUEST_ROOM);
-      if (content === undefined) continue;
-      this.#lines.delete(at); // not queued twice by a rest that comes before the write is answered
-      void this.#put(channel, {
-        kind: KIND_EDIT,
-        re: { device: this.#o.self, name },
-        thread,
-        content,
-      }).then((queued) => {
-        if (!queued && !this.#lines.has(at)) this.#lines.set(at, held);
-      });
-    }
   }
 
   #stored = (e: Error) => this.#o.log(`relay: the store did not write: ${e.message}`);
@@ -780,20 +837,14 @@ export class Inbound {
     return this.#o.store.change((_, lists) => lists.decide(this.#reader.changes));
   }
 
-  #queue(channel: Bytes | undefined, notices: Notice[]): void {
-    for (const n of notices) {
-      const to = channel ?? this.#channels.get(refKey(n.re));
-      if (to)
-        this.#put(to, {
-          kind: n.kind,
-          re: n.re,
-          thread: n.thread,
-          name: n.name,
-          content: n.why ? JSON.stringify({ why: n.why }) : "{}",
-        });
-      else this.#o.log("relay: a notice had no channel");
+  #queue(notices: Notice[]): void {
+    for (const { channel, ...draft } of notices) {
+      // A closing message built from pieces may be over the size of one: cut, and said.
+      void this.#put(channel, fitEnd(draft)).then((queued) => {
+        if (!queued) this.#reader.unwritten(draft.re);
+      });
     }
-    if (notices.some((n) => n.kind !== KIND_START)) this.#persist().catch(this.#stored); // a start is stored when it is read back
+    if (notices.some((n) => rowOf(n) !== "started")) this.#persist().catch(this.#stored); // a start is stored when it is read back
   }
 
   /**
@@ -802,8 +853,9 @@ export class Inbound {
    * and forgets what it keeps. The queue keeps this step behind the hand-ons already queued; it holds only the part
    * that must be in order (what the deletion touches, what the bot forgets), and the close runs beside it, so that
    * no prompt of another thread waits on a session that is slow to close. A prompt of a thread that stays and whose
-   * turn the close cuts is said cut, as a restart's would be, and never answered: its answer would quote what the
-   * close dropped. A prompt or reply into a thread whose close runs waits for it (`#handOn`).
+   * turn the close cuts is said cut, as a restart's would be, with the text it had written before and none made
+   * after: that would quote what the close dropped. A prompt or reply into a thread whose close runs waits for it
+   * (`#handOn`).
    */
   #deleted({ channel, deletion }: Extract<Out, { do: "deletion" }>): void {
     const target = this.#target;
@@ -818,22 +870,37 @@ export class Inbound {
     const ended = new Set([...stop, ...threads].map((r) => r.thread));
     const over = (c: Bytes | string, thread: string) =>
       (typeof c === "string" ? c : toHex(c)) === at && (whole || ended.has(thread));
-    const cut: { ref: Reference; root: Reference | undefined }[] = [];
+    const cut: Reference[] = [];
     for (const [key, t] of this.#turns) {
       if (!over(t.channel, t.thread)) continue;
       t.held?.abort();
       this.#turns.delete(key);
       const held = { sender: t.ref.device, name: t.ref.name };
-      if (!this.#o.outbox.covers(channel, held, referenceOf(t.thread))) cut.push(t);
+      if (!this.#o.outbox.covers(channel, held, referenceOf(t.thread))) cut.push(t.ref);
+      else {
+        // A deletion takes a whole turn, which then needs no end (messages design 8).
+        const start = this.#reader.turn(t.ref)?.start;
+        if (start) this.#reader.tombstone({ sender: this.#o.self, re: start });
+      }
     }
-    for (const { ref, root } of cut) {
+    for (const ref of cut) {
       this.#answered.add(refKey(ref)); // the core's `handled` writes no answer
       this.#replies.delete(refKey(ref));
-      this.#queue(channel, this.#reader.cutNow(ref, root));
+      this.#queue(this.#reader.cutNow(ref, "stopped", this.#queued()));
     }
     for (const [key, w] of [...this.waiting])
       if (over(w.ref.channel, w.ref.thread)) this.end(this.#nameOf(key));
+    for (const report of this.reports.list()) {
+      const { channel: of, thread } = report.ref;
+      if (of !== at) continue;
+      const start = { sender: this.#o.self, name: report.start.name };
+      if (this.#o.outbox.covers(channel, start, referenceOf(thread))) {
+        this.reports.cut(report);
+        this.#reader.tombstone({ sender: this.#o.self, re: report.start });
+      } else if (over(of, thread)) void this.reports.end(report, { ended: "stopped" });
+    }
     const keys = [...ended].map((thread) => `${at}/${thread}`);
+    this.#cutOff(whole ? [at] : keys);
     const close: Promise<void> = (async () => {
       try {
         await target.deleted?.({ stop, threads, channels: whole ? [at] : [] });
@@ -857,8 +924,7 @@ export class Inbound {
    * device it already holds.
    */
   #removed(out: Extract<Out, { do: "removed" }>): void {
-    const { devices, refused } = this.#reader.removed(out.devices);
-    for (const { channel, notices } of refused) this.#queue(channel, notices);
+    const devices = this.#reader.removed(out.devices);
     const gone = (device: Bytes) => devices.some((d) => bytesEqual(d, device));
     for (const [key, turn] of this.#turns) {
       if (!(turn.core || turn.held) || !gone(turn.ref.device)) continue;
@@ -866,7 +932,7 @@ export class Inbound {
       this.#turns.delete(key);
       this.#answered.add(key); // the core's `handled` writes no answer
       this.#replies.delete(key);
-      this.#queue(turn.channel, this.#reader.cutNow(turn.ref, turn.root, "removed"));
+      this.#queue(this.#reader.cutNow(turn.ref, "removed", this.#queued()));
     }
     // The core says at once which threads it reached, so that `#closing` holds those that close
     // before another device's prompt is handed on.
@@ -890,7 +956,12 @@ export class Inbound {
       })().finally(() => {
         if (this.#closing.get(key) === stop) this.#closing.delete(key);
       });
-      if (closes) this.#closing.set(key, stop);
+      if (!closes) continue;
+      this.#closing.set(key, stop);
+      this.#cutOff([key]);
+      // The session goes whole, and with it the turns no prompt opened.
+      for (const report of this.reports.list(ref))
+        void this.reports.end(report, { ended: "removed" });
     }
   }
 
@@ -902,24 +973,25 @@ export class Inbound {
   /** The threads of `channel` whose session works on what a deletion covers: a prompt handed on and not answered or its answer, or a request waiting for the owner. */
   #touched(channel: Bytes): ThreadRef[] {
     const at = toHex(channel);
-    const answer = (t: { ref: Reference }) => ({
-      sender: this.#o.self,
-      name: answerName(this.#o.platform, t.ref),
-    });
+    // A turn is touched by its prompt or by its start, which what it writes names.
     const turns = [...this.#turns.values()]
       .filter((t) => toHex(t.channel) === at)
-      .flatMap((t) => {
-        const ref = { channel: at, thread: t.thread };
-        return [
-          { ref, held: { sender: t.ref.device, name: t.ref.name } }, // its prompt
-          { ref, held: answer(t) }, // its answer, being written
-        ];
+      .map((t) => {
+        const start = this.#reader.turn(t.ref)?.start;
+        const held = [{ sender: t.ref.device, name: t.ref.name }];
+        if (start) held.push({ sender: start.device, name: start.name });
+        return { ref: { channel: at, thread: t.thread }, held };
       });
     const requests = [...this.waiting]
       .filter(([, w]) => w.ref.channel === at)
-      .map(([key, w]) => ({ ref: w.ref, held: { sender: this.#o.self, name: this.#nameOf(key) } }));
+      .map(([key, w]) => ({
+        ref: w.ref,
+        held: [{ sender: this.#o.self, name: this.#nameOf(key) }],
+      }));
     return [...turns, ...requests]
-      .filter(({ ref, held }) => this.#o.outbox.covers(channel, held, referenceOf(ref.thread)))
+      .filter(({ ref, held }) =>
+        held.some((h) => this.#o.outbox.covers(channel, h, referenceOf(ref.thread))),
+      )
       .map(({ ref }) => ref);
   }
 
@@ -946,10 +1018,10 @@ export class Inbound {
   #handOn(run: Prompt, channel: Bytes): Promise<void> | undefined {
     // The sender's removal was read since the hand-on was queued, or while it waited for a close: judged again at the last
     // moment before the agent gets it (SD 5.8 condition 3). Said not read, never run.
-    const refused = this.#reader.refuse(run);
+    const refused = this.#reader.refuse(run, this.#queued());
     if (refused) {
       run.files.splice(0);
-      this.#queue(channel, refused);
+      this.#queue(refused);
       return;
     }
     const body = jsonObject(run.body.content);
@@ -963,7 +1035,7 @@ export class Inbound {
       thread === undefined ? undefined : this.#closing.get(`${toHex(channel)}/${thread}`);
     if (closing) return closing.then(() => this.#handOn(run, channel));
     const held = run.files.splice(0); // `run` outlives its turn: the bytes go to the prompt, or are saved, and leave memory (D2)
-    if (run.answers) return this.#answer(run, run.answers, body, channel);
+    if (run.answers) return this.#answer(run.answers, channel, body);
     const turn: Turn = {
       channel,
       thread: thread ?? id,
@@ -971,34 +1043,26 @@ export class Inbound {
       root: run.thread,
     };
     this.#turns.set(refKey(run.ref), turn);
+    if (run.control) {
+      this.#control(run, channel, thread, turn, held);
+      return;
+    }
     const target = this.#target;
     if (!target || typeof body?.text !== "string") {
       this.#o.log("relay: a prompt was not handed on");
-      void this.#finish(run, channel, thread ?? id, NOT_RUN, undefined, !!thread);
+      void this.#finish(run, channel, thread ?? id, NOT_RUN, { session: !!thread });
       return;
     }
     const text = body.text;
-    // Before `open`: a panel request carries it too, and `#openFile` would not know the word.
-    if (body.panel !== undefined) {
-      void this.#panel(run, channel, thread ?? id, body.panel, text, body.about, body, held);
-      return;
-    }
-    if (body.open === true) {
-      // Beside the queue and never awaited in it: a 30 MB read and put holds no later prompt or `/stop` (G 3.3).
-      void this.#openFile(run, channel, text, thread);
-      return;
-    }
-    // The thread's start chosen with the message that opens it: one that is there and does not read is never run with other settings.
+    // The thread's start chosen with the message that opens it: one that is there and does not read is never run
+    // with other settings. The reader of a prompt refuses one by the table, which counts its texts in code points.
     const wire =
       thread === undefined && body.start !== undefined ? defaultsOf(body.start) : undefined;
-    // `beside` (#575) is `true` or absent, in a thread too: anything else stops the prompt, as such a start does.
-    const badBeside = body.beside !== undefined && body.beside !== true;
-    if (badBeside || (thread === undefined && body.start !== undefined && !wire)) {
+    if (thread === undefined && body.start !== undefined && !wire) {
       this.#o.log("relay: a prompt was not handed on");
-      void this.#finish(run, channel, thread ?? id, NOT_RUN, undefined, !!thread);
+      void this.#finish(run, channel, thread ?? id, NOT_RUN, { session: !!thread });
       return;
     }
-    // Past the panel and `/open` branches: what reaches the core's `message` is what a removal cuts (`core`).
     const where = `${toHex(channel)}/${thread ?? id}`;
     this.#latest.set(where, run.ref);
     turn.core = true;
@@ -1018,10 +1082,7 @@ export class Inbound {
       // The core is done with the prompt: its replies are written, and the answer closes it. Not once
       // stopped: a prompt the core never finished stays unanswered, and is read as cut after a restart.
       handled: (session) => {
-        if (!this.#target) return;
-        const reply = this.#replies.get(refKey(run.ref));
-        this.#replies.delete(refKey(run.ref));
-        void this.#finish(run, channel, thread ?? id, reply?.text ?? "", reply?.name, session);
+        if (this.#target) void this.#finish(run, channel, thread ?? id, "", { session });
       },
     };
     // The core calls `handled` itself after any throw of its own, and says then whether it opened a
@@ -1056,26 +1117,89 @@ export class Inbound {
     );
     if (typeof got !== "object" || !("refusal" in got)) return got;
     const id = toHex(run.ref.device) + toHex(run.ref.name);
-    await this.#finish(run, channel, thread ?? id, got.refusal, undefined, thread !== undefined);
+    await this.#finish(run, channel, thread ?? id, got.refusal, { session: thread !== undefined });
     return null;
   }
 
   /**
-   * A click on a call's line (design G 3.3): a prompt with `open`, answered with the file, or with the sentence
-   * that says why not. It sets no `#latest` and reaches no session or turn: the core reads the file from its state.
+   * A control of the app's (messages design 6, 9), handed on in its place among the prompts and never awaited in the
+   * queue, and closed by one `control-answer`. `set` and `stop` reach the core's sessions; a panel and an `open` are
+   * served beside them.
    */
-  async #openFile(run: Prompt, channel: Bytes, text: string, thread: string | undefined) {
+  #control(run: Prompt, channel: Bytes, thread: string | undefined, turn: Turn, files: Bytes[]) {
+    const id = toHex(run.ref.device) + toHex(run.ref.name);
+    const read = readItem("control", run.body.content, "bot");
+    const value: Content<"control"> = read.is === "read" ? read.value : {};
+    const fields = jsonObject(run.body.content) ?? {};
+    const held = new AbortController();
+    turn.held = held;
+    const { panel } = value;
+    if (panel !== undefined) {
+      void this.#panel(run, channel, thread ?? id, panel, fields, files, held.signal);
+      return;
+    }
+    if (value.do === "open") {
+      // From the Files panel it names the place it is about; from a call's line it is in the thread.
+      if (fields.about !== undefined)
+        void this.#panel(run, channel, thread ?? id, "open", fields, files, held.signal);
+      else void this.#openFile(run, channel, value.path, thread);
+      return;
+    }
+    const target = this.#target;
+    const place = { channel: toHex(channel), ...(thread !== undefined && { thread }) };
+    let done: Promise<SetAnswer | undefined> = Promise.resolve(undefined);
+    if (value.do === "stop" && target && thread !== undefined) {
+      done = target.stop({ channel: place.channel, thread }).then(() => ({ markdown: "" }));
+    } else if (value.do === "set" && target?.set) {
+      done = target.set(place, setValues(value), held.signal);
+    }
+    void this.#answerControl(run, channel, thread, done);
+  }
+
+  /** The `control-answer` of a `set` or a `stop`, once the core is done: what is in force, or why not. */
+  async #answerControl(
+    run: Prompt,
+    channel: Bytes,
+    thread: string | undefined,
+    done: Promise<SetAnswer | undefined>,
+  ) {
+    let answer: SetAnswer | undefined;
+    try {
+      answer = await done;
+    } catch {
+      this.#o.log("relay: the core did not take a control");
+    }
+    // Stopped: left open, and said not known after the next start.
+    if (!this.#target) return;
+    const id = toHex(run.ref.device) + toHex(run.ref.name);
+    await this.#finish(run, channel, thread ?? id, answer?.markdown ?? NOT_RUN, {
+      session: !!thread,
+      state: answer && stateOf(answer),
+    });
+  }
+
+  /**
+   * A click on a call's line (design G 3.3): a `control` with `do: "open"` and no `about`, answered with the file, or
+   * with the sentence that says why not. It sets no `#latest` and reaches no session or turn: the core reads the file
+   * from its state. Beside the queue: a 30 MB read and put holds no later prompt or `/stop`.
+   */
+  async #openFile(
+    run: Prompt,
+    channel: Bytes,
+    path: string | undefined,
+    thread: string | undefined,
+  ) {
     const id = toHex(run.ref.device) + toHex(run.ref.name);
     if (thread === undefined) {
-      await this.#finish(run, channel, id, texts.OPEN_TOP_LEVEL, undefined, false);
+      await this.#finish(run, channel, id, texts.OPEN_TOP_LEVEL, { session: false });
       return;
     }
     const target = this.#target;
     let opened: Awaited<ReturnType<NonNullable<ChatInbound["openFile"]>>> | undefined;
-    if (target?.openFile && text.startsWith(OPEN_WORD)) {
+    if (target?.openFile && path !== undefined) {
       try {
         const ref = { channel: toHex(channel), thread };
-        opened = await target.openFile(ref, text.slice(OPEN_WORD.length));
+        opened = await target.openFile(ref, path);
       } catch {
         this.#o.log("relay: the core did not open a file");
       }
@@ -1085,7 +1209,7 @@ export class Inbound {
     } else if ("refusal" in opened) {
       await this.#finish(run, channel, thread, opened.refusal);
     } else {
-      await this.#finish(run, channel, thread, "", undefined, true, opened);
+      await this.#finish(run, channel, thread, "", { file: opened });
     }
   }
 
@@ -1093,41 +1217,27 @@ export class Inbound {
    * A panel request (design 4): the files of a folder, or one file to open, of the channel and thread
    * `about` names, which the core serves from its own record of them, never from the channel the request
    * came in. `card` is the module's own (bot card design), with the request's file. The answer is the
-   * request's kind 5 with the result as one blob, or a sentence and no blob. It reaches no session or
+   * request's `control-answer` with the result as one blob, or a sentence and no blob. It reaches no session or
    * turn, and a panel the bot does not serve is a refusal.
    */
   async #panel(
     run: Prompt,
     channel: Bytes,
     thread: string,
-    panel: unknown,
-    text: string,
-    about: unknown,
+    panel: string,
     fields: Record<string, unknown>,
     files: Bytes[],
+    signal: AbortSignal,
   ) {
     const target = this.#target;
-    const named = record(about);
     // A second line of defence beside the app's own check of the Panels channel (design 4, R3-6): the
     // list and the files are read in a channel of the owner's alone, whatever the app asked.
     if (!ownerAlone(this.#o.owner, channel)) {
-      await this.#finish(run, channel, thread, texts.PANEL_NOT_ALONE, undefined, false);
+      await this.#finish(run, channel, thread, texts.PANEL_NOT_ALONE, { session: false });
       return;
     }
-    const asked =
-      typeof named?.channel === "string" && ASKED.test(named.channel)
-        ? {
-            channel: named.channel,
-            ...(typeof named.thread === "string" && referenceOf(named.thread)
-              ? { thread: named.thread }
-              : {}),
-            ...(typeof named.repository === "string" &&
-            named.repository.length > 0 &&
-            named.repository.length <= REPOSITORY_LIMIT
-              ? { repository: named.repository }
-              : {}),
-          }
-        : undefined;
+    const asked = panelAbout(fields.about);
+    const { text, path } = fields;
     const issue = panel === "issue" ? issueOf(fields) : undefined;
     const item = panel === "github-item" ? itemOf(fields) : undefined;
     let answer:
@@ -1148,7 +1258,7 @@ export class Inbound {
         // The bot's own state, not a channel's: it takes no `about`, so it is served before that test.
         if (target?.panelUpdates) answer = await target.panelUpdates();
       } else if (panel === "usage") {
-        // The bot's own too. The blob is the content of a kind 18, encoded as its writer encodes it.
+        // The bot's own too. The blob is the content of a `usage` item, encoded as its writer encodes it.
         if (target?.panelUsage) {
           const usage = await target.panelUsage();
           if ("refusal" in usage) answer = usage;
@@ -1174,32 +1284,29 @@ export class Inbound {
             typeof fields.expect === "string" ? fields.expect : null,
             // An app from before the question sends no `restart`, and waits (#632).
             fields.restart === "now" ? "now" : "wait",
+            signal,
           );
         }
-      } else if (
-        !asked ||
-        (named?.thread !== undefined && asked.thread === undefined) ||
-        (named?.repository !== undefined && asked.repository === undefined)
-      ) {
+      } else if (!asked) {
         answer = { refusal: texts.PANEL_NO_FOLDER };
-      } else if (panel === "word" && target?.panelWord) {
+      } else if (panel === "word" && target?.panelWord && typeof text === "string") {
         // The core takes the words that only answer with a text, and no other line (`/bypass on`).
-        const got = await target.panelWord(asked, text);
+        const got = await target.panelWord(asked, text, signal);
         answer = got && { name: "word.md", title: "word", content: Buffer.from(got.markdown) };
       } else if (panel === "files" && target?.panelFiles) {
         answer = await target.panelFiles(asked);
-      } else if (panel === "open" && target?.panelOpen && text.startsWith(OPEN_WORD)) {
-        answer = await target.panelOpen(asked, text.slice(OPEN_WORD.length));
+      } else if (panel === "open" && target?.panelOpen && typeof path === "string") {
+        answer = await target.panelOpen(asked, path);
       } else if (panel === "github" && target?.panelGithub) {
         answer = await target.panelGithub(asked);
       } else if (panel === "issue-templates" && target?.panelIssueTemplates) {
         answer = await target.panelIssueTemplates(asked);
       } else if (panel === "issue" && target?.panelIssue && issue) {
-        answer = await target.panelIssue(asked, issue);
+        answer = await target.panelIssue(asked, issue, signal);
       } else if (panel === "commit" && target?.panelCommit && typeof fields.sha === "string") {
         answer = await target.panelCommit(asked, fields.sha);
       } else if (panel === "agent" && target?.panelAgent && typeof fields.run === "string") {
-        const got = await this.#held(run, channel, target, asked, fields.run, fields.have);
+        const got = await this.#held(run, channel, target, asked, fields, signal);
         if (got === undefined) return;
         answer = got;
       } else if (panel === "github-item" && target?.panelGithubItem && item) {
@@ -1209,18 +1316,17 @@ export class Inbound {
       this.#o.log("relay: the core did not serve a panel");
     }
     if (answer === undefined) {
-      await this.#finish(run, channel, thread, NOT_RUN, undefined, false);
+      await this.#finish(run, channel, thread, NOT_RUN, { session: false });
     } else if ("refusal" in answer) {
-      await this.#finish(run, channel, thread, answer.refusal, undefined, false);
+      await this.#finish(run, channel, thread, answer.refusal, { session: false });
     } else {
       const blob: Blob =
         "content" in answer
           ? answer
           : {
               // Of a repository on no known code host, the lists are its commits alone.
-              name:
-                "host" in answer && answer.host === null ? COMMITS_BLOB : `${String(panel)}.json`,
-              title: String(panel),
+              name: "host" in answer && answer.host === null ? COMMITS_BLOB : `${panel}.json`,
+              title: panel,
               content: Buffer.from(
                 JSON.stringify(
                   (panel === "updates" || panel === "update") && "jobs" in answer
@@ -1230,12 +1336,12 @@ export class Inbound {
               ),
             };
       // The Panels channel holds no session, whatever the answer: the app draws a message.
-      await this.#finish(run, channel, thread, "", undefined, false, blob, String(panel));
+      await this.#finish(run, channel, thread, "", { session: false, file: blob, panel });
     }
   }
 
   /**
-   * A subagent's transcript, which the core holds until it has something new to say. Undefined
+   * The subagent's transcript `fields` name, which the core holds until it has something new to say. Undefined
    * when there is no one to answer: the request was deleted, its device removed, or the bot stops
    * (the next start then says it cut, and the app asks again). The channel's members are judged
    * again, the request having waited as long as the transcript stayed the same.
@@ -1245,94 +1351,93 @@ export class Inbound {
     channel: Bytes,
     target: ChatInbound,
     about: PanelAbout,
-    followed: string,
-    have: unknown,
+    fields: Record<string, unknown>,
+    signal: AbortSignal,
   ) {
-    const held = new AbortController();
-    const turn = this.#turns.get(refKey(run.ref));
-    if (turn) turn.held = held;
     const request = {
-      run: followed,
-      have: typeof have === "string" ? have : null,
+      run: fields.run as string,
+      have: typeof fields.have === "string" ? fields.have : null,
       asker: toHex(run.ref.device),
     };
-    const answer = await target.panelAgent?.(about, request, held.signal);
-    if (held.signal.aborted || !this.#target) return undefined;
+    const answer = await target.panelAgent?.(about, request, signal);
+    if (signal.aborted || !this.#target) return undefined;
     if (answer === undefined || ownerAlone(this.#o.owner, channel)) return answer;
     return { refusal: texts.PANEL_NOT_ALONE };
   }
 
   /**
-   * The answer of a message the bot handed on (kind 5, `re` it): once queued, the message is done.
-   * `session`: false writes `"session": false`, for a top-level prompt whose thread holds no session
-   * (a word, a refusal, a prompt the bot did not run), which the app draws as a message.
-   * `file`: the click's answer carries it as its one blob and its `modified`, and a relay that refuses it
-   * answers with `SHARE_REFUSED` instead (design G 3.3). It names no answer, so no name is in the outbox twice.
+   * The item that closes the turn of a prompt the bot handed on (messages design 5): once queued, the prompt
+   * is done. A turn that wrote a text ends with a `closing` message, of its texts and then `markdown` (what the
+   * bot itself says of a prompt it did not run), one that wrote none with `ended`; a control with a
+   * `control-answer` of `markdown` and `state`. `session`: false writes `"session": false`, for a top-level prompt
+   * whose thread holds no session (a word, a refusal, a prompt the bot did not run), which the app draws as a message.
+   * `file`: the answer carries it as its one blob and its `modified`, and a relay that refuses it answers with
+   * `SHARE_REFUSED` instead (design G 3.3).
    */
   async #finish(
-    run: Pick<Prompt, "ref" | "answers"> & { body: Pick<Prompt["body"], "content"> },
+    run: Pick<Prompt, "ref" | "control">,
     channel: Bytes,
     thread: string,
     markdown: string,
-    name?: Bytes,
-    session = true,
-    file?: Blob,
-    panel?: string,
+    { session = true, file, panel, state }: Closing = {},
   ): Promise<void> {
-    // One answer per prompt (3.8): the first of the core's done, a refusal and a failure wins.
+    // One closing item per prompt: the first of the core's done, a refusal and a failure wins.
     const key = refKey(run.ref);
     if (this.#answered.has(key)) return;
     this.#answered.add(key);
+    this.#writing.add(key);
     this.#turns.delete(key);
-    // An answer with text and no part is drawn as a row of the thread (the click's and a request reply's are not): it is named, so the tracker finds it read back.
-    const request = jsonObject(run.body.content);
+    const start = this.#reader.turn(run.ref)?.start;
+    if (!start) {
+      // Its start is not in the sequence: there is no turn to close.
+      this.#reader.answered(run.ref);
+      this.#writing.delete(key);
+      await this.#persist().catch(this.#stored);
+      return;
+    }
+    const control = run.control === true;
+    const written = this.#replies.get(key);
+    const said = [...(written?.whole ?? []), markdown].filter((text) => text !== "");
+    // A closing message with no piece of this run before it is drawn as a row of the thread (the click's is not): it is named, so the tracker finds it read back.
     const row =
-      !file &&
-      !name &&
-      markdown !== "" &&
-      !run.answers &&
-      request?.open !== true &&
-      request?.panel === undefined
+      !file && !control && !written?.added && said.length > 0
         ? this.#o.platform.random(16)
         : undefined;
     const at = { channel: toHex(channel), thread };
-    // The answer and the decision are one write: a crash between them would leave an answered prompt undecided.
+    // The closing item and the decision are one write: a crash between them would leave an answered prompt undecided.
     const also = (lists: Appending) => {
       this.#reader.answered(run.ref);
       lists.decide(this.#reader.changes);
       if (row) this.#o.order.queued(at, row);
     };
-    const answer = (
-      text: string,
-      extra: object = {},
-      files?: Draft["files"],
-      withSession = session,
-    ): Draft => ({
-      kind: KIND_ANSWER,
-      re: run.ref,
-      name: name ?? row,
+    const item = (end: Pick<Draft, "type" | "topic" | "closes" | "content">): Draft => ({
+      ...end,
+      re: start,
+      name: row,
       thread: referenceOf(thread),
-      content: JSON.stringify({
-        markdown: text,
-        ...extra,
-        ...(withSession ? {} : { session: false }),
-      }),
-      files,
     });
+    const answer = (text: string, extra: Content<"control-answer"> = {}, withSession = session) =>
+      item({
+        ...head("control-answer"),
+        content: writeItem("control-answer", {
+          markdown: text,
+          ...extra,
+          ...(withSession ? {} : { session: false }),
+        }),
+      });
     const failed = (e: Error) => {
       this.#stored(e);
       return false;
     };
     let sent: FileSent = "not-queued";
     if (file) {
-      const draft = answer(
-        "",
-        {
+      const draft = {
+        ...answer("", {
           ...(panel === undefined ? {} : { panel }),
           ...(file.modified === undefined ? {} : { modified: file.modified }),
-        },
-        [{ bytes: file.content, type: "application/octet-stream", name: file.name }],
-      );
+        }),
+        files: [{ bytes: file.content, type: "application/octet-stream", name: file.name }],
+      };
       sent = await this.#o.outbox
         .queueFile(channel, draft, also)
         .catch((e: Error) => (failed(e), "not-queued" as const));
@@ -1343,59 +1448,74 @@ export class Inbound {
           : refusedText(file.title, code);
         // A panel's refusal holds no session, as the others do; a click's holds the thread's.
         sent = (await this.#o.outbox
-          .queue(channel, answer(text, {}, undefined, session && panel === undefined), also)
+          .queue(channel, answer(text, {}, session && panel === undefined), also)
           .catch(failed))
           ? "queued"
           : "not-queued";
       }
     } else {
-      sent = (await this.#o.outbox.queue(channel, answer(markdown), also).catch(failed))
+      const draft = control
+        ? answer(markdown, state)
+        : item(turnEndDraft(said, session ? {} : { session: false }));
+      sent = (await this.#o.outbox.queue(channel, draft, also).catch(failed))
         ? "queued"
         : "not-queued";
     }
     const queued = sent === "queued";
+    this.#writing.delete(key);
+    if (queued) written?.release();
     if (!queued) {
       if (row) this.#o.order.refused(at, row);
-      this.#answered.delete(key); // nothing is claimed of an answer that was not queued
+      this.#answered.delete(key); // nothing is claimed of an item that was not queued
       this.#o.log("relay: a message was not queued");
     }
   }
 
   /**
-   * A reply: a well-formed answer of the waiting request's type goes to the core, which says false for
-   * a request no longer waiting (seam). Every reply is answered (kind 5), saying why when it was not
-   * handed on; a malformed one leaves the request waiting, and a throw of the core keeps it too, so that
-   * a correct retry can still arrive.
+   * A decision (messages design 5): a well-formed answer of the waiting request's type goes to the core,
+   * which says false for a request no longer waiting and tells the owner itself (seam). Any other does
+   * nothing and says nothing; a malformed one leaves the request waiting, and a throw of the core keeps it
+   * too, so that a correct retry can still arrive.
+   *
+   * A decision the core takes ends the request as answered, which the app reads as what was decided, whatever the
+   * core then does with its message (messages design 5). A terminal's question ends as the sentence the core puts
+   * in its place.
    */
   async #answer(
-    run: Prompt,
     answers: Reference,
-    body: Record<string, unknown> | undefined,
     channel: Bytes,
+    body: Record<string, unknown> | undefined,
   ): Promise<void> {
     const key = refKey(answers);
     const request = this.waiting.get(key);
-    const thread = run.thread ? idOf(run.thread) : ""; // the reply's own, as the owner's app wrote it
+    // A decision answers its request where the request is.
+    if (request?.ref.channel !== toHex(channel) || this.#answering.has(key)) return;
+    const answer = answerOf(body?.answer, request);
     const target = this.#target;
-    const answer = request && answerOf(body?.answer, request);
-    let said = "";
-    if (!request) said = "The bot is no longer waiting for this answer.";
-    else if (!answer) said = "The bot could not read this answer.";
-    else if (!target) said = "The bot could not take this answer.";
-    else {
-      const taken = async () => {
-        try {
-          // False: the core no longer waits on it, and it tells the owner itself (seam).
-          if (!(await target.answer(request.ref, request.requestId, answer, null)))
-            said = "The bot is no longer waiting for this answer.";
-          this.end(answers.name);
-        } catch {
-          said = "The bot could not take this answer.";
-        }
-      };
-      await taken();
+    if (!answer || !target) {
+      this.#o.log("relay: a reply was not handed on");
+      return;
     }
-    if (said) this.#o.log("relay: a reply was not handed on");
-    await this.#finish(run, channel, thread, said);
+    this.#answering.set(key, false);
+    let taken = false;
+    try {
+      taken = await target.answer(request.ref, request.requestId, answer, null);
+      this.end(answers.name);
+    } catch {
+      this.#o.log("relay: a reply was not handed on");
+    } finally {
+      const answered = taken && request.type !== "terminal";
+      // Not taken, a request the core took back meanwhile is withdrawn, as it would have been.
+      if (answered || this.#answering.get(key)) {
+        const queued = await this.#put(fromHex(request.ref.channel), {
+          ...head("outcome"),
+          re: { device: this.#o.self, name: answers.name },
+          thread: referenceOf(request.ref.thread),
+          content: writeItem("outcome", answered ? { answered: true } : { withdrawn: true }),
+        });
+        if (queued && answered) this.#decided.add(key);
+      }
+      this.#answering.delete(key);
+    }
   }
 }

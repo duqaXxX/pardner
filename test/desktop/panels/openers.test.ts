@@ -45,7 +45,7 @@ const line = (talk: Talk, ref: Ref): WorkLine => {
 test("a message's file opens as sent, with the message's sender and time and its thread", () => {
   const talk = new Talk();
   const ref = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "look" },
     { inThread: true, files: [fileView(0x21, "a.txt", "text/plain")] },
@@ -75,7 +75,7 @@ test("a message's file opens as sent, with the message's sender and time and its
 test("a sender that is no active device of the account shows no first lines; with no opener nothing is clickable", () => {
   const talk = new Talk();
   const ref = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "look" },
     { inThread: true, files: [fileView(0x21, "a.txt")] },
@@ -93,7 +93,7 @@ test("a sender that is no active device of the account shows no first lines; wit
 test("the arrows find the targets that a message's file and a call's image open", () => {
   const talk = new Talk();
   const sent = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "look" },
     { inThread: true, files: [fileView(0x21, "one.png")] },
@@ -101,9 +101,9 @@ test("the arrows find the targets that a message's file and a call's image open"
   const call = talk.line("Read: /work/shot.png", { path: "/work/shot.png" });
   talk.image(call);
   const after = talk.put(
-    1,
+    "text",
     BOT,
-    { say: "file", title: "r" },
+    { markdown: "", say: "tell", title: "r" },
     { inThread: true, files: [fileView(0x23, "r.txt")] },
   );
   const { opens, opened } = openers();
@@ -188,7 +188,7 @@ test("an agent's step of an active bot shows its agent; another bot's, or with n
 test("openers with no viewer open an agent's step alone: no file, path or picture, and no text file's preview", () => {
   const talk = new Talk();
   const sent = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "look" },
     { inThread: true, files: [fileView(0x21, "a.txt", "text/plain")] },

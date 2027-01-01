@@ -15,11 +15,13 @@ import { Pushes, type PushOptions } from "../../../src/chat/relay/push.ts";
 import { identityOf, Store } from "../../../src/chat/relay/store.ts";
 import type { ChatInbound, Gone, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
+import { Code } from "../../../src/protocol/codes.ts";
 import { checkDeviceEntry, idKey, type LoggedEntry } from "../../../src/protocol/device-log.ts";
 import type { LoggedEpoch } from "../../../src/protocol/epochs.ts";
 import { decodeEpochEntry, openEpochSeal } from "../../../src/protocol/epochs.ts";
 import { sealBlob } from "../../../src/protocol/files.ts";
 import { deviceId, signedId } from "../../../src/protocol/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import {
   checkMemberEntry,
   type LoggedMember,
@@ -37,7 +39,6 @@ import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { Profile } from "../../../src/protocol/profile.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import type { Sequence } from "../../../src/relay/sequence.ts";
-import { Code } from "../../../src/relay/sequence.ts";
 import { platform } from "../../relay/support.ts";
 import {
   epochEntry,
@@ -214,7 +215,8 @@ export async function rig(options: { space?: boolean; bare?: boolean } = {}) {
           run: fill(4, 16),
           incarnation: fill(5, 16),
           time: 1_700_000_000_000,
-          kind: 2,
+          // A message to a bot is a prompt, any other a text, unless the caller names another row.
+          ...head(header.to ? "prompt" : "text"),
           name: fill(100 + sent, 16),
           ...header,
         },
@@ -360,6 +362,8 @@ export function botOn(
     owner?: boolean;
     /** What the fake core does when told of a deletion, after it is recorded. */
     deleted?: (gone: Gone) => Promise<void>;
+    /** What the fake core does once what was written while the bot was away is read: where it takes a cut turn up. */
+    caughtUp?: () => void;
   } = {},
 ) {
   const dir = over.dir ?? r.dir;
@@ -465,6 +469,7 @@ export function botOn(
   const gone: Gone[] = [];
   const answers: [string, OwnerAnswer][] = [];
   const target = {
+    caughtUp: async () => over.caughtUp?.(),
     message: async (m: InboundMessage) => {
       messages.push(m);
       if (over.rejects) throw new Error("cancelled");

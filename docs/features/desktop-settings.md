@@ -69,9 +69,8 @@ included. `Applies to all your devices.` stands under it, and the Mac app is the
 is off while this Mac is not connected or has not read your settings on the connection: it then says
 `Reading your settings…`, or `Your settings from your other devices are still being read.` while some of what another
 device wrote cannot be read yet. It shows `Yes` until a choice is read. A change the app did not make says why under
-the row. A change that lost to one made at the same time on another device leaves the value that stands, with
-`A change was not applied: another device changed your sections or settings first.`, until your next change to the
-sections or to this row.
+the row. The sections and the shared settings travel together: when two devices change them, the change the relay
+receives last replaces the other, and the app says nothing about the one replaced.
 
 ## The Electron app's Notifications pane holds your choices for all your devices
 
@@ -95,15 +94,15 @@ Like the [question before a send](#the-electron-apps-general-pane-sets-how-the-a
 are kept with your sidebar's sections, which the relay carries to your devices, and the Mac app is the one place that
 changes them. They take no press while this Mac is not paired, not connected or has not read your settings on the
 connection, and the pane says `Reading your settings…`, or
-`Your settings from your other devices are still being read.` under its rows. A change that lost to one made at the
-same time on another device says so there, as on General.
+`Your settings from your other devices are still being read.` under its rows. When two devices change them, the change
+the relay receives last stands, as on General.
 
 This Mac keeps its own copy of each choice too. It goes by the shared choice it last read, and by its own copy where
 none was ever made or while a newer one from another device cannot be read yet. A choice you had turned off before the
 choices were shared stays off: once it has read your settings, a Mac writes `No` for each one it holds off and nobody
-has chosen for all devices yet. It never writes a `Yes` you did not choose. That write is not a change of yours, so it
-neither shows nor clears the line about a change that was not applied. If you turned a choice on from one Mac, the
-others follow it. A Mac with an older app keeps what a newer one wrote and goes by its own settings alone.
+has chosen for all devices yet. It never writes a `Yes` you did not choose. That write is a change like any other: it
+replaces what another device saved just before the relay receives it. If you turned a choice on from one Mac, the
+others follow it.
 
 When macOS refused the last notification, a line under `Notifications` says
 `macOS does not allow notifications from Pardner: System Settings, Notifications.`; the pane reads this when it shows
@@ -160,9 +159,10 @@ and when its window takes the focus again, so no line shows before a first notif
   pixels or more. Its centre square is kept at 256 pixels and 65,536 bytes at most: a PNG, else a JPEG; a
   transparent one a PNG at a smaller side, else a JPEG on white. Your location and the file's other metadata are
   not carried.
-- Under the pane: `Reading your profile…`, `Your profile from your other devices is still being read.` or
-  `Your last change to your profile was not applied. Make it again if you still want it.` A save or a picture
-  that fails says why.
+- Under the pane: `Reading your profile…` or `Your profile from your other devices is still being read.` A save or
+  a picture that fails says why. When two devices change the profile, the change the relay receives last stands.
+- A name or a picture the relay refuses for good says `Not saved.` with the reason. The field shows the one in force, and
+  the same value can be saved again. The main window does not repeat a setting refused while Settings is open.
 
 ## The Electron app's Edit bot form sets a bot's picture, name and description, which the bot stores
 
@@ -179,13 +179,11 @@ and when its window takes the focus again, so no line shows before a first notif
   left empty, the bot's handle shows. The description is one line of up to 120 characters. A field that breaks its
   rule says so in place of its hint, and neither field is written until it is right.
 - The picture is chosen or dropped as the profile's is, saved when it is made, and fits your profile picture's
-  limit (256 pixels and 65,536 bytes at most) with a bot that stores it; with an older one it is a PNG of 256 pixels at most. `Remove picture` goes back to the bot's icon, else its initial.
+  limit (256 pixels and 65,536 bytes at most). `Remove picture` goes back to the bot's icon, else its initial.
 - The bot stores all three on its machine and writes them in its profile, so your other Macs show
   them too, and your iPhone shows the name, the picture and, on [the bot's card](desktop-conversation.md#the-electron-app-opens-a-card-with-a-bots-description-from-its-name-or-picture), the description. The fields you changed go to the bot through the hidden channel the panels use, encrypted like any
   message; with the bot off, the request waits and this Mac shows your edit at once. What you had set on this Mac
   before the bot could store it is sent to the bot, and the first request the bot reads wins.
-- With a bot older than this, the three stay on this Mac, and the picture's hint starts with
-  `Shown on this Mac only.`
 - Under the fields, `Details` holds what the card leaves out: `Version <installed>` (with `(dev <commit>)` for a
   development pack, and none until the app has read the bot's versions), the bot's short form, who added it with its
   position, and when this Mac read it. The short form tells two bots with one description apart.

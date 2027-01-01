@@ -56,8 +56,8 @@ The functions of this page:
 - `Answer` is enabled once every question has an answer. In a single choice a pick clears `Other`, and text typed
   in `Other` replaces the pick; in a multiple choice it is one more answer.
 - A request this device cannot read, and one whose bot was removed, say `Waiting for you` and have no button. A
-  request of a type the app does not know is one it cannot read: its card shows the request's title. A bot older than
-  v0.18.0 asks such a request when a thread starts, and that bot needs an update.
+  request of a type the app does not know is one it cannot read: its card shows the request's title.
+- A removed bot takes no answer, so its open request does not put its thread or its session in `Waiting for you`.
 
 ## A card of the Electron app shows where its answer stands
 
@@ -207,8 +207,7 @@ The functions of this page:
   the plan turns bypass on. With no command and no file, the tool's name comes first and what is left out after it. A field's name
   writes every character beyond printable ASCII as `[U+XXXX]`, a line feed as `↵`, and is cut at 40. The `description` and
   `timeout` of Claude Code's `Bash`, and the `offset` and `limit` of its file tools, are not counted; on any other tool,
-  an MCP server's among them, they are. The row of a bot that is not updated leaves out,
-  on any tool, the `description` and `timeout` beside a `command`, and the `offset` and `limit` beside a `file_path`. `Allow` stays on the row, and the card that the detail opens has the whole
+  an MCP server's among them, they are. `Allow` stays on the row, and the card that the detail opens has the whole
   request.
 - When the rows in `Waiting for you` change (one leaves, one arrives, or a row's request becomes another), `Allow` and
   `Deny` on every row are off for half a second, and the second press of a double click answers nothing, so that a
@@ -222,6 +221,7 @@ The functions of this page:
 - An ended row whose newest prompt a bot stopped or refused because the device that sent it was removed keeps the pill
   `Interrupted` or `Not run`, and its detail says why in place of the last reply: `Stopped: the device that started it
   was removed.` or `Not run: the device that sent it was removed.`
+- A row whose newest prompt went to a bot you removed from your devices reads `Ended`.
 - With the panel open the pill of a row with no answer to give goes where the row is narrow,
   before the detail does, which keeps about eight characters, and `Stop` is its square alone.
 - A press on one of the row's buttons, or on a button of the card in its popover, that is dragged away answers

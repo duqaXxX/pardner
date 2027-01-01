@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { idOf, toHex } from "../../../src/chat/relay/hex.ts";
 import type { ThreadRef, ThreadSettings } from "../../../src/chat/seam.ts";
-import { fieldName } from "../../../src/protocol/fields.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { channel, fill } from "../../protocol/sequence.ts";
 import { E1, inc, rig, wait } from "./inbound-rig.ts";
 
@@ -28,19 +28,19 @@ const settings = (over: object = {}) => ({
   ...over,
 });
 
-/** A text of the bot's own carrying `value` as its settings, read back from the journal. */
-async function wrote(r: Rig, value: unknown, at = root, say = "tell") {
+/** An answer of the bot's own carrying `value` as its settings, read back from the journal. */
+async function wrote(r: Rig, value: unknown, at = root) {
   r.bot.say({
-    kind: 1,
+    ...head("control-answer"),
+    re: { device: r.bot.id, name: fill(61, 16) },
     thread: at,
     content: JSON.stringify({
-      say,
       markdown: "x",
       ...(value === undefined ? {} : { settings: value }),
     }),
   });
   r.bot.flush(r.seq, E1, inc);
-  await r.feed();
+  await r.feed(r.bot.place, false);
 }
 
 /** Records what the core is told of lost plan modes. */
@@ -82,14 +82,6 @@ test("the core takes up what a restart cut only after it was told the lost plan 
   await wrote(r, settings());
   await rest(r);
   assert.deepEqual(calls, ["planLost", "caughtUp"]);
-});
-
-test("a work's end that says plan counts as a line does", async () => {
-  const r = rig();
-  const told = listening(r);
-  await wrote(r, settings(), root, "turn-end");
-  await rest(r);
-  assert.deepEqual(told, [[ref(), settings()]]);
 });
 
 test("the logged bypass comes with the settings", async () => {
@@ -142,9 +134,11 @@ test("every case of the shared thread settings vectors is read back as it says",
   for (const c of cases) {
     const r = rig();
     const told = listening(r);
-    r.bot.say({ kind: 1, thread: root, content: JSON.stringify(c.content) });
+    const content = { markdown: "x", ...c.content };
+    const re = { device: r.bot.id, name: fill(61, 16) };
+    r.bot.say({ ...head("control-answer"), re, thread: root, content: JSON.stringify(content) });
     r.bot.flush(r.seq, E1, inc);
-    await r.feed();
+    await r.feed(r.bot.place, false);
     await rest(r);
     const read = c.settings;
     const lost = read?.mode === "plan" && read.planStays !== true;
@@ -222,10 +216,10 @@ test("a prompt that waited for the bot is handed on after the line of its thread
   r.prompt({ text: "change the file" });
   await r.feed();
   await rest(r);
-  await r.echo(); // the prompt's start read back: it may run
-  assert.deepEqual(order, ["told"], "the hand-on waits on the same chain");
+  assert.deepEqual([order, r.queued], [["told"], []], "the start waits on the same chain");
   open();
   await wait();
+  await r.echo(); // the prompt's start read back: it may run
   assert.deepEqual(order, ["told", "posted", "prompt"]);
 });
 
@@ -247,13 +241,12 @@ test("a core that fails on one thread is still told of the next", async () => {
 /** The bot's own settings field (thread fields design 5) carrying `value`, read back from the journal. */
 async function field(r: Rig, value: unknown, at = root) {
   r.bot.say({
-    kind: 11,
+    ...head("settings"),
     thread: at,
-    re: { device: r.bot.id, name: fieldName(r.bot.platform, at, "settings") },
     content: JSON.stringify({ settings: value }),
   });
   r.bot.flush(r.seq, E1, inc);
-  await r.feed();
+  await r.feed(r.bot.place, false);
 }
 
 test("a thread's newest settings field decides over an older text's plan and a newer text's normal", async () => {
@@ -291,9 +284,8 @@ test("a settings field of another device's is not read", async () => {
   const told = listening(r);
   await wrote(r, settings());
   r.app.say({
-    kind: 11,
+    ...head("settings"),
     thread: root,
-    re: { device: r.app.id, name: fieldName(r.bot.platform, root, "settings") },
     content: JSON.stringify({ settings: settings({ mode: "normal" }) }),
   });
   r.app.flush(r.seq, E1, inc);

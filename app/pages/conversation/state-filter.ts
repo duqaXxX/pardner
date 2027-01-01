@@ -2,8 +2,7 @@
  * The channel's filter on its threads' statuses (thread state design 7): which ones are shown, which threads it hides and the words of
  * its button. A thread that runs or waits for the owner is never hidden, so that no request is, and neither is what is no session.
  */
-import type { WorkState } from "../../../src/protocol/fields.ts";
-import { WORK_STATES } from "../../../src/protocol/fields.ts";
+import { WORK_STATES, type WorkState } from "../../../src/protocol/words.ts";
 import type { OutboxItem, Prefs } from "../../host-interface.ts";
 import { shownSession } from "../requests/board/board.ts";
 import { isAtRest } from "../requests/board/rows.ts";

@@ -12,6 +12,7 @@ import { refOfKey } from "../../app/pages/shared/reading/ids.ts";
 import { setOwn } from "../../app/pages/shared/reading/reading.ts";
 import { markOf, statusOf, workingOf } from "../../app/pages/thread-window/mark.ts";
 import { markedTitle } from "../../desktop/main/tab-groups.ts";
+import { head } from "../../src/protocol/items.ts";
 import { hexOf } from "./reading/fixtures.ts";
 import { ALICE, BOT, BOT_ID, bash, Deck, keyOf, ONE, ONE_ID, type Ref } from "./requests/deck.ts";
 
@@ -90,9 +91,8 @@ test("the unread test is put to the thread's own channel and thread", () => {
 /** This device's pick of `value` in the thread of `root`, not read back yet. */
 const pick = (root: Ref, value: string): OutboxItem => ({
   name: hexOf(0x77, 16),
-  kind: 11,
+  ...head("state"),
   thread: refOfKey(keyOf(root)),
-  re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
   content: JSON.stringify({ state: value }).padEnd(32),
   state: "waiting",
   files: [],
@@ -169,9 +169,8 @@ test("a tab says each status but `active`, the pick on its way before the one re
 test("a status this device cannot read, and a thread that is no session, say none", () => {
   const deck = new Deck();
   const root = deck.ended("alpha", ONE, 0, 5);
-  deck.send(11, ONE, ALICE, undefined, 6, {
+  deck.send("state", ONE, ALICE, undefined, 6, {
     thread: root,
-    re: [ALICE, 0xf0],
     field: { slot: "state", senderKind: "app" },
   });
   assert.equal(deck.thread(root, ONE).state, "unknown");

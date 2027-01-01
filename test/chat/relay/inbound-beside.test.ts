@@ -4,19 +4,22 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { rig } from "./inbound-rig.ts";
 
-const REFUSED = "The bot did not run this prompt.";
 type R = ReturnType<typeof rig>;
 
-const said = (r: R) =>
-  r.queued.filter((q) => q.draft.kind === 5).map((q) => JSON.parse(q.draft.content).markdown);
+/** Why each prompt the bot does not run is said so. */
+const unread = (r: R) =>
+  r.queued.filter((q) => rowOf(q.draft) === "not-run").map((q) => JSON.parse(q.draft.content).why);
 
-/** The prompt of `content`, fed, started and echoed back as the connection would. */
+/** The prompt of `content`, fed, started and echoed back as the connection would; returns why it was said not run. */
 async function sent(r: R, content: object) {
   r.prompt(content);
   await r.feed();
+  const why = unread(r); // said at the end of the reading, before the outbox is sent
   await r.echo();
+  return why;
 }
 
 test("a prompt's beside is handed on, at the top of a channel and in a thread, and absent without it", async () => {
@@ -34,20 +37,20 @@ test("a prompt's beside is handed on, at the top of a channel and in a thread, a
       ["plain", undefined, false],
     ],
   );
-  assert.deepEqual(said(r), []);
+  assert.deepEqual(unread(r), []);
 });
 
 test("a beside that is not true stops the prompt, at the top of a channel and in a thread", async () => {
   for (const beside of ["yes", false, 1, null, {}]) {
     const top = rig();
-    await sent(top, { text: "go", beside });
+    const why = await sent(top, { text: "go", beside });
     assert.equal(top.messages.length, 0, JSON.stringify(beside));
-    assert.deepEqual(said(top), [REFUSED], JSON.stringify(beside));
+    assert.deepEqual(why, ["unreadable"], JSON.stringify(beside));
   }
   const r = rig();
   await sent(r, { text: "first" });
   const thread = r.messages[0]?.ref.thread;
-  await sent(r, { text: "go", thread, beside: "yes" });
+  const why = await sent(r, { text: "go", thread, beside: "yes" });
   assert.equal(r.messages.length, 1, "the thread's prompt reaches no session");
-  assert.deepEqual(said(r), [REFUSED]);
+  assert.deepEqual(why, ["unreadable"]);
 });

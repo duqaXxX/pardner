@@ -8,31 +8,26 @@
 import { join } from "node:path";
 import { fill, texts } from "../../core/port.ts";
 import { bytesEqual, jsonObject, noBytes } from "../../protocol/bytes.ts";
+import { Code } from "../../protocol/codes.ts";
 import { buildDeletion, type Held } from "../../protocol/deletion.ts";
-import { refKey } from "../../protocol/device-reader.ts";
 import { buildEpoch } from "../../protocol/epochs.ts";
 import { deviceId, signedId } from "../../protocol/ids.ts";
-import { startOf } from "../../protocol/keeper.ts";
-import {
-  ITEM,
-  KIND_PROFILE,
-  KIND_START,
-  KIND_STATE,
-  KIND_USAGE,
-  type SubmitKind,
-} from "../../protocol/kinds.ts";
+import { type Author, head, rowOf, writeItem } from "../../protocol/items.ts";
+import { refusesKey, startOf } from "../../protocol/keeper.ts";
+import { ITEM, type SubmitKind } from "../../protocol/kinds.ts";
 import { buildEntryZero, spaceNonce } from "../../protocol/member-log.ts";
-import { messageChecker, type Reference, refusedAsOwn } from "../../protocol/messages.ts";
+import type { Reference } from "../../protocol/messages.ts";
 import {
   append,
   build,
   chainedTo,
+  DELETION_TYPE,
   type Draft,
   deletionItem,
   dropCovered,
   dropStarts,
-  KIND_DELETION,
   type OutboxItem,
+  promptStart,
   putAccepted,
   putAgain,
   queue,
@@ -40,20 +35,21 @@ import {
   readBack,
   rebuild,
   stillOwed,
+  sweptKey,
   toPut,
 } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
 import type { Out, Reading } from "../../protocol/reading.ts";
+import type { RowName } from "../../protocol/table.ts";
+import { PANELS, type Panel } from "../../protocol/words.ts";
 import { BlobFiles } from "./blob-files.ts";
 import { toHex } from "./hex.ts";
 import { codeSpan } from "./markup.ts";
 import { MESSAGE, type Pairing, SIGN } from "./pairing.ts";
 import type { Appending, Store } from "./store.ts";
 
-const DELETED = 12; // the relay's result for a message or a deletion a deletion covers
 const BUILT = "relay: a message could not be built, nothing is sent until the next read";
 const NO_READING_KEY = "no reading key";
-const MISSING = 7; // the relay's result for a message that names a blob it lacks
 
 /** What `queueFile` says: the message is in the outbox, or why the file did not get there (design G 3.5). */
 export type FileSent = "queued" | "too-large" | "refused" | "not-queued";
@@ -68,19 +64,8 @@ const reasonOf = (code: number | undefined) =>
   code === 8 ? TOO_LARGE_FOR_RELAY : code === undefined ? NOT_SENT : NOT_TAKEN_BY_RELAY;
 export const refusedText = (name: string, code: number | undefined) =>
   fill(texts.SHARE_REFUSED, { path: codeSpan(name), error: reasonOf(code) });
-/** The panels whose answer is a list or a result, not a file the owner knows by name. */
-type ListPanel =
-  | "files"
-  | "agent"
-  | "github"
-  | "issue-templates"
-  | "issue"
-  | "commit"
-  | "github-item"
-  | "updates"
-  | "update"
-  | "usage"
-  | "word";
+/** The panels whose answer is a list or a result, not a file the owner knows by name: all but the bot's card. */
+type ListPanel = Exclude<Panel, "card">;
 const LIST_REFUSED = {
   files: texts.PANEL_LIST_REFUSED,
   agent: texts.AGENT_ANSWER_REFUSED,
@@ -115,17 +100,7 @@ const LIST_LOST = {
 export const COMMITS_BLOB = "commits.json";
 /** Whether `panel` (the `panel` of an answer's body) is one whose answer is a list or a result, with its own refusal texts. */
 export const isListPanel = (panel: unknown): panel is ListPanel =>
-  panel === "files" ||
-  panel === "agent" ||
-  panel === "github" ||
-  panel === "issue-templates" ||
-  panel === "issue" ||
-  panel === "commit" ||
-  panel === "github-item" ||
-  panel === "updates" ||
-  panel === "update" ||
-  panel === "usage" ||
-  panel === "word";
+  panel !== "card" && (PANELS as readonly unknown[]).includes(panel);
 /**
  * `refusedText` for a panel's answer in the blob `file`, which has no file name the owner knows; `hosts` names the code hosts.
  */
@@ -147,16 +122,16 @@ type Without =
 
 /**
  * `item` as the owner gets it when its file cannot be sent (design G 3.5): the same message under its
- * name, with no file and `text` in `markdown`; a file row (`say: "file"`) is said as a `tell`. An image
- * text (`say: "image"`, step E2 3.1) is nothing without its images: it becomes nothing. A panel's answer
+ * name, with no file and `text` in `markdown`; a file row (a text with a `title`) is said as a `tell`. A line
+ * of images (it names a line in `of`, step E2 3.1) is nothing without them: it becomes nothing. A panel's answer
  * becomes a refusal of a panel: no `panel`, and `session: false`, as `#finish` writes it. The text says
  * why (`why`); for a panel's list or result it speaks of that, as `#finish` does, never of `files.json`.
  */
 function withoutFile(item: OutboxItem, why: Without, hosts: string): OutboxItem | undefined {
   // A body that is no JSON object is replaced by the text alone.
   const body = jsonObject(item.content) ?? {};
-  if (body.say === "image") return undefined;
-  const { panel, ...rest } = body;
+  if (body.of !== undefined) return undefined;
+  const { panel, title, ...rest } = body;
   const text =
     "lost" in why
       ? isListPanel(panel)
@@ -169,20 +144,20 @@ function withoutFile(item: OutboxItem, why: Without, hosts: string): OutboxItem 
         : refusedText(why.refused.name, why.refused.code);
   const content = JSON.stringify({
     ...rest,
-    ...(body.say === "file" ? { say: "tell" } : {}),
+    ...(title === undefined ? {} : { say: "tell" }),
     markdown: text,
     ...(panel === undefined ? {} : { session: false }),
   });
   return { ...item, files: [], content, built: undefined };
 }
 
-/** The kinds the bot's writers make (the profile, a channel's state, the usage), and what the log calls each. */
-const WRITTEN = [KIND_PROFILE, KIND_STATE, KIND_USAGE];
-const WRITTEN_WORDS: Record<number, string> = {
-  [KIND_PROFILE]: "the bot's profile",
-  [KIND_STATE]: "a channel's state",
-  [KIND_USAGE]: "the bot's usage",
+/** The rows the bot's writers make (the profile, a channel's state, the usage), and what the log calls each. */
+const WRITTEN_WORDS: Partial<Record<RowName, string>> = {
+  profile: "the bot's profile",
+  channel: "a channel's state",
+  usage: "the bot's usage",
 };
+const byWriters = (i: OutboxItem) => WRITTEN_WORDS[rowOf(i) as RowName] !== undefined;
 
 export interface OutboxOptions {
   platform: Platform;
@@ -217,8 +192,8 @@ export class Outbox {
   /** The channels (hex) where a state of the bot's left the outbox in this run without landing: none more there, the other channels' go on. */
   readonly stateDropped = new Set<string>();
   /**
-   * Set by `Inbound` while a message waits for a blob: no start (kind 3) goes meanwhile, since it would be read back
-   * behind the waiting message, which the model's bot reads first (design 3.3, rule 1). Every other item goes.
+   * Set by `Inbound` while a message waits for a blob: no start of a prompt goes meanwhile, since it would be read
+   * back behind the waiting message, which the model's bot reads first (design 3.3, rule 1). Every other item goes.
    */
   holdStarts = false;
   #o: OutboxOptions;
@@ -229,9 +204,10 @@ export class Outbox {
   #dirty = new Set<string>();
   #durable = new Map<string, string>(); // by item name: the id of its built bytes a write of the store is known to hold (crypto.md 4: ids, never signatures)
   #unbuildable = new Set<string>(); // channels whose epoch build failed, logged once
-  #said = new Set<string>(); // what was logged once: a space epoch entry's refusal by channel and epoch count, and `NO_READING_KEY`
+  #said = new Set<string>(); // what was logged once: `NO_READING_KEY`
   #spaceAsked = false; // the person's space was asked for in this run, and the relay answered
   #released = false;
+  #keyRefused = new Set<string>(); // channels whose new key the relay refused on this connection (messages design 10)
   #reput = new Set<string>(); // names put again after a missing since the last rest: a second one waits for the next
   #dropped = new Set<string>(); // names that left the outbox without being read back: refused, too large, unwanted or covered by a deletion
   #asked = new Set<string>(); // the messages a deletion of this run was written for
@@ -244,7 +220,7 @@ export class Outbox {
     this.#blobs = options.blobs ?? new BlobFiles(join(options.store.directory, "blobs"));
     const { platform, pairing } = options;
     this.#self = deviceId(platform, pairing.device);
-    this.#dropStarts(); // a start belongs to the run that wrote it (SD 5.8)
+    this.#dropStarts(); // a prompt's start belongs to the run that wrote it (SD 5.8)
     this.#dropProfiles();
     this.#reconcileBlobs();
   }
@@ -260,7 +236,12 @@ export class Outbox {
   async queue(channel: Bytes, draft: Draft, also?: (lists: Appending) => void): Promise<boolean> {
     const key = toHex(channel);
     if (draft.files?.length) return (await this.queueFile(channel, draft, also)) === "queued";
-    const next = queue(this.#o.platform, this.#o.store.saved.outboxes.get(key) ?? [], draft);
+    const next = queue(
+      this.#o.platform,
+      this.#o.store.saved.outboxes.get(key) ?? [],
+      draft,
+      this.#author(channel),
+    );
     if (!next.ok) return false;
     if (this.#gone(channel, next.value.at(-1) as OutboxItem)) return true;
     try {
@@ -282,6 +263,15 @@ export class Outbox {
     return true;
   }
 
+  // The bot as it writes into `channel`, for the table's rules.
+  #author(channel: Bytes): Author {
+    return {
+      sender: this.#self,
+      by: "bot",
+      space: this.#o.reading.channel(channel)?.space === true,
+    };
+  }
+
   /**
    * Sends a message with files (design G 3.5): sealed once, its blob files kept, its blobs put, and
    * only then appended to the channel's outbox as it stands, in one write with `also`. The upload
@@ -294,7 +284,8 @@ export class Outbox {
   ): Promise<FileSent> {
     const { store, put } = this.#o;
     const key = toHex(channel);
-    const made = queue(this.#o.platform, store.saved.outboxes.get(key) ?? [], draft);
+    const waiting = store.saved.outboxes.get(key) ?? [];
+    const made = queue(this.#o.platform, waiting, draft, this.#author(channel));
     if (!made.ok) return "not-queued";
     const item = made.value.at(-1) as OutboxItem; // the message `queue` made, kept aside
     if (this.#gone(channel, item)) return "queued";
@@ -427,6 +418,7 @@ export class Outbox {
   /** Told of each `Out` of the connection: a message of the bot's own read back, a new incarnation, a rest. */
   take(out: Out): void {
     if (out.do === "incarnation") {
+      this.#keyRefused.clear(); // a new connection: a key refused on the one before is asked again
       if (out.changed) {
         this.#dropStarts();
         this.#spaceAsked = false; // a relay gone back may lack the space it placed
@@ -478,9 +470,8 @@ export class Outbox {
    * no other device need be online. A message already in a deletion of the outbox is not asked again, nor
    * one this run asked and the relay refused.
    * Where the app's sweep differs: a deletion whose write failed stays in the outbox in memory, and a later
-   * write stores it before it is sent (the app writes nothing after a failed one); one that could not be built
-   * is signed again at the next rest, where the app waits for the set to change; and a stopped channel is not
-   * passed over: `#step` sends nothing in it, so the deletion waits in the outbox.
+   * write stores it before it is sent (the app writes nothing after a failed one); and one that could not be
+   * built is signed again at the next rest, where the app waits for the set to change.
    */
   async #sweep(): Promise<void> {
     const { reading } = this.#o;
@@ -488,8 +479,9 @@ export class Outbox {
       const items = this.#o.store.saved.outboxes.get(toHex(channel)) ?? [];
       const owed = stillOwed(reading.deleted, channel, items, this.#asked);
       if (owed.length === 0) continue;
-      for (const m of owed) this.#asked.add(refKey(m)); // before the write: a rest that comes meanwhile asks again
-      if (!(await this.#delete(channel, owed))) for (const m of owed) this.#asked.delete(refKey(m));
+      const keys = owed.map((m) => sweptKey(channel, m));
+      for (const k of keys) this.#asked.add(k); // before the write: a rest that comes meanwhile asks again
+      if (!(await this.#delete(channel, owed))) for (const k of keys) this.#asked.delete(k);
     }
   }
 
@@ -618,21 +610,12 @@ export class Outbox {
   }
 
   /**
-   * At a rest (personal space design 3): a fault stored on the space is dropped, since only now is its
-   * id known (2.6), and a person with no space gets one. Entry 0 is a function of the person and this
-   * device, so asking again after a lost answer places the same bytes; a relay that answers 2 has
-   * another device's space, which the next read brings.
+   * At a rest (personal space design 3): a person with no space gets one. Entry 0 is a function of the person and this
+   * device, so asking again after a lost answer places the same bytes; a relay that answers 2 has another device's
+   * space, which the next read brings.
    */
   #spaceAtRest(): void {
-    const { reading, store, pairing, platform, submit, log } = this.#o;
-    // Every fault stored on a channel of the space class: the space's and a spare's, which is never stepped (2.6).
-    const stale = [...store.saved.faults].filter(
-      (k) => reading.channel(Uint8Array.from(Buffer.from(k, "hex")))?.space,
-    );
-    if (stale.length > 0)
-      void this.#save((s) => {
-        for (const k of stale) s.faults.delete(k);
-      });
+    const { reading, pairing, platform, submit, log } = this.#o;
     if (reading.space() || this.#spaceAsked) return;
     const built = buildEntryZero(platform, SIGN, {
       nonce: spaceNonce(platform, pairing.person),
@@ -654,7 +637,7 @@ export class Outbox {
    * at rest; a built one carries its own run and stays.
    */
   #dropProfiles(): void {
-    const stale = (i: OutboxItem) => WRITTEN.includes(i.kind) && !i.built;
+    const stale = (i: OutboxItem) => byWriters(i) && !i.built;
     if (![...this.#o.store.saved.outboxes.values()].some((l) => l.some(stale))) return;
     this.#save((s) => {
       for (const [key, list] of s.outboxes)
@@ -684,11 +667,14 @@ export class Outbox {
     );
   }
 
-  /** `item` replaced by `next` in its channel's outbox, or removed when `next` is `undefined`; rejects when the write fails. */
-  #put(key: string, item: OutboxItem, next?: OutboxItem): Promise<void> {
+  /**
+   * `item` replaced by `next` in its channel's outbox, or removed when `next` is `undefined`; rejects when the write fails.
+   * A removal stops the item's writer (`#noMore`) unless it is for want of a key (`noKey`).
+   */
+  #put(key: string, item: OutboxItem, next?: OutboxItem, noKey = false): Promise<void> {
     if (!next) {
       this.#dropped.add(toHex(item.name));
-      this.#noMore(key, item);
+      if (!noKey) this.#noMore(key, item);
     }
     return this.#o.store
       .change((s) =>
@@ -709,9 +695,10 @@ export class Outbox {
 
   /** An item the bot's writers made left the outbox without landing: its writer writes no more of its kind (there, for a state). */
   #noMore(key: string, item: OutboxItem): void {
-    if (item.kind === KIND_PROFILE) this.profileDropped = true;
-    else if (item.kind === KIND_USAGE) this.usageDropped = true;
-    else if (item.kind === KIND_STATE) this.stateDropped.add(key);
+    const row = rowOf(item);
+    if (row === "profile") this.profileDropped = true;
+    else if (row === "usage") this.usageDropped = true;
+    else if (row === "channel") this.stateDropped.add(key);
   }
 
   /** The `items` of one channel's outbox removed in one write, with their files; rejects when the write fails. */
@@ -775,14 +762,16 @@ export class Outbox {
     const { platform, store, reading, submit, log } = this.#o;
     const view = reading.channel(channel);
     const incarnation = store.saved.incarnation;
-    if (!view || !incarnation || !reading.sendable || store.saved.faults.has(key)) return false;
+    if (!view || !incarnation || !reading.sendable) return false;
     const why = startOf(reading, channel);
-    if (why) return this.#start(channel, key, why);
+    // A refused key is not asked again on this connection, and what needs none of it still goes.
+    if (why && !this.#keyRefused.has(key)) return this.#start(channel, key, why);
     const sent = this.#sent.get(key) ?? new Set<string>();
     const item = (store.saved.outboxes.get(key) ?? []).find(
-      (i) => !sent.has(toHex(i.name)) && !(this.holdStarts && i.kind === KIND_START),
+      (i) => !sent.has(toHex(i.name)) && !(this.holdStarts && promptStart(i)),
     );
     if (!item) return false;
+    if (why && item.type !== DELETION_TYPE) return this.#noKey(key, item);
     // An item loaded at a start, or answered missing, puts its blobs before it is submitted (design G 3.5).
     const unput = toPut(item)[0];
     if (unput) return this.#putFile(key, item, unput);
@@ -800,7 +789,10 @@ export class Outbox {
       return false;
     }
     const ready = made.value;
-    if (ready === "rollover") return this.#start(channel, key, "rollover");
+    if (ready === "rollover")
+      return this.#keyRefused.has(key)
+        ? this.#noKey(key, item)
+        : this.#start(channel, key, "rollover");
     const built = ready.built as NonNullable<OutboxItem["built"]>; // `build` always returns an item built
     const name = toHex(item.name);
     const written = toHex(signedId(this.#o.platform, built.signed));
@@ -819,20 +811,20 @@ export class Outbox {
     let code: number | undefined;
     try {
       code = await submit(
-        item.kind === KIND_DELETION ? ITEM.deletion : ITEM.message,
+        item.type === DELETION_TYPE ? ITEM.deletion : ITEM.message,
         built.signed,
         built.signature,
       );
     } catch {
       code = 8; // a frame the protocol cannot encode: it is too large, whatever the relay would say
     }
-    if (code === MISSING && ready.files.length > 0) {
+    if (code === Code.missing && ready.files.length > 0) {
       if (this.#reput.has(name)) return false; // a relay that says it again waits for the next rest
       this.#reput.add(name);
       await this.#put(key, item, putAgain(ready)); // the relay dropped an unnamed blob: put again, then submit
       return true;
     }
-    if (item.kind === KIND_DELETION && code === 1) {
+    if (item.type === DELETION_TYPE && code === 1) {
       // Built against the logs as read, so a refusal is a race (a target erased and forgotten): not delivered, not a fault.
       log("relay: a deletion was refused, not delivered");
       await this.#put(key, item);
@@ -842,8 +834,8 @@ export class Outbox {
       case undefined:
         return false;
       case 0:
-      case DELETED:
-        if (code === DELETED) {
+      case Code.deleted:
+        if (code === Code.deleted) {
           const holds = () =>
             (store.saved.outboxes.get(key) ?? []).some((i) => bytesEqual(i.name, item.name));
           // Dropped by a deletion read while the submit waited: nothing is left to act on.
@@ -889,33 +881,13 @@ export class Outbox {
         // A newer epoch already read: build in it at once, not at the next rest.
         return !bytesEqual(reading.channel(channel)?.epochs.at(-1)?.id ?? at.epoch, at.epoch);
       case 1: {
-        const verdict = messageChecker(
-          platform,
-          view.epochs,
-          [reading.devices],
-          view.space,
-        )(built.signed, built.signature);
-        // A relay of an earlier version does not know the kind: not a fault (design 3.2, S2). What the bot's writers make is never a fault.
-        if (WRITTEN.includes(item.kind)) {
-          log(`relay: the relay refused ${WRITTEN_WORDS[item.kind]}`);
-          await this.#put(key, item);
-          return true;
-        }
-        // Kind, class, `to` and `re` depend on the draft and its channel alone: a refusal by them is the bot's own, not the relay's.
-        if (refusedAsOwn(verdict)) {
-          log(
-            "relay: a message was refused for its kind, its class or its recipient, not delivered",
-          );
-          await this.#put(key, item);
-          return true;
-        }
-        if (view.space) {
-          // The space is never a fault target (design 2.6): the item is dropped, the channel stays open.
-          log("relay: a message was refused in the person's space, not delivered");
-          await this.#put(key, item);
-          return true;
-        }
-        return this.#fault(key, "a message");
+        // A refused item leaves the outbox and the channel goes on (messages design 10).
+        const what = WRITTEN_WORDS[rowOf(item) as RowName];
+        log(
+          what ? `relay: the relay refused ${what}` : "relay: a message was refused, not delivered",
+        );
+        await this.#put(key, item, this.#endedFailed(item));
+        return true;
       }
       case 8:
         log("relay: a message was too large, not delivered");
@@ -931,8 +903,38 @@ export class Outbox {
     }
   }
 
+  /** An item that needs the key the relay refused is not delivered, and is never sent by itself (messages design 10). */
+  async #noKey(key: string, item: OutboxItem): Promise<true> {
+    this.#o.log("relay: a message was not delivered, the relay refused its channel's new key");
+    await this.#put(key, item, this.#endedFailed(item), true);
+    return true;
+  }
+
+  /**
+   * The short `ended: failed` that takes the place of a refused item that ends a turn (messages design 10), so that
+   * the turn does not stay open; `undefined` for any other item, and for one the relay refused already.
+   */
+  #endedFailed(item: OutboxItem): OutboxItem | undefined {
+    const row = rowOf(item);
+    if (row !== "closing" && row !== "ended") return undefined;
+    const refused = jsonObject(item.content);
+    if (refused?.ended === "failed") return undefined;
+    this.#dropped.add(toHex(item.name)); // the reply that wrote it did not land
+    return {
+      ...head("ended"),
+      name: this.#o.platform.random(16),
+      re: item.re,
+      thread: item.thread,
+      content: writeItem("ended", {
+        ended: "failed",
+        session: refused?.session === false ? false : undefined,
+      }),
+      files: [],
+    };
+  }
+
   /** The next epoch of a channel, built at the heads the bot read; its result is read back, not acted on. */
-  async #start(channel: Bytes, key: string, why: string): Promise<false> {
+  async #start(channel: Bytes, key: string, why: string): Promise<boolean> {
     const { platform, pairing, reading, submit, log } = this.#o;
     const view = reading.channel(channel);
     if (!view || this.#waiting.get(key) === view.epochs.length) return false;
@@ -963,22 +965,13 @@ export class Outbox {
     if (code === 0) {
       this.#waiting.set(key, view.epochs.length);
       log(`relay: an epoch was started (${why})`);
-    } else if (code === 1 && view.space) {
-      // Owed again at the next rest (2.6); said once for each epoch count.
-      const said = `${key} ${view.epochs.length}`;
-      if (!this.#said.has(said))
-        log("relay: an epoch entry was refused in the space, nothing is stopped");
-      this.#said.add(said);
-    } else if (code === 1) await this.#fault(key, "an epoch entry");
-    else if (code !== undefined && code !== 2)
-      log(`relay: an epoch entry was answered with ${code}`); // 2: the heads moved, the push that follows is read
-    return false;
-  }
-
-  /** The relay refused what the bot built at the heads it read: the channel stops, across restarts (row N2). */
-  async #fault(key: string, what: string): Promise<false> {
-    await this.#save((s) => s.faults.add(key));
-    this.#o.log(`relay: ${what} was refused, the relay is at fault, this channel sends no more`);
+    } else if (code === undefined || !refusesKey(code)) {
+      // No answer; the heads moved, and the push that follows is read; or the channel's deletion takes what waits.
+    } else {
+      this.#keyRefused.add(key);
+      log(`relay: an epoch entry was refused (${code}), what waits for its key is not delivered`);
+      return true;
+    }
     return false;
   }
 }

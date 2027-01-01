@@ -15,7 +15,7 @@ import {
 } from "../sessions/errors.ts";
 import * as texts from "../texts.ts";
 import { fill, named } from "../texts.ts";
-import type { BindFlow } from "./contract.ts";
+import type { BindFlow, Tell } from "./contract.ts";
 import { type FlowDeps, isCancelled, logger, type Talk } from "./talk.ts";
 
 /**
@@ -68,10 +68,15 @@ export function stateOf(unavailable: DirectoryUnavailable | null): ChannelBind["
 export function binding(deps: FlowDeps, talk: Talk): Binding {
   const { agent, chat, sessions, state, names, allowedRoot } = deps;
   const code = (text: string): string => chat.code(text, "notice");
+  /** A typed word's answer: a notice of the channel, drawn under the prompt it answers. */
+  const inChannel =
+    (channel: string, answers?: MessageId): Tell =>
+    (text, bind) =>
+      talk.inChannel(channel, text, answers, bind);
 
   /**
    * An answer to a bind, with the channel's folder as stored and its state, when it has one. The
-   * stored folder is read last and `inChannel` follows with no await between (a notice takes its
+   * stored folder is read last and `tell` follows with no await between (a notice takes its
    * place among the channel's lines at the call, `ChannelChat.notice`), so of two binds in flight
    * the last reply names the folder the store ends with. A check awaits, so a folder changed
    * meanwhile is read again. A refusal always reaches the owner: a check that fails sends the text alone.
@@ -81,20 +86,18 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
   const reply = async (
     channel: string,
     text: string,
-    answers?: MessageId,
+    tell: Tell,
     known?: { directory: string; unavailable: DirectoryUnavailable | null },
     appliedOn: string | null = null,
   ): Promise<void> => {
     let checked = known;
     for (;;) {
       const folder = state.channel(channel)?.directory ?? null;
-      if (folder === null) return talk.inChannel(channel, text, answers);
+      if (folder === null) return tell(text);
       if (checked?.directory === folder) {
         const bindState = stateOf(checked.unavailable);
-        return talk.inChannel(
-          channel,
+        return tell(
           text,
-          answers,
           bindState === null
             ? undefined
             : { folder, state: bindState, applied: folder === appliedOn },
@@ -105,21 +108,17 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
       } catch (error) {
         if (isCancelled(error)) throw error;
         logger.warning(`could not check the bound folder for a bind reply: ${errorName(error)}`);
-        return talk.inChannel(channel, text, answers);
+        return tell(text);
       }
     }
   };
 
   /** The folder a typed path or a pick names, inside the allowed root; null, told, otherwise. */
-  const folderNamed = async (
-    channel: string,
-    path: string,
-    answers?: MessageId,
-  ): Promise<string | null> => {
+  const folderNamed = async (channel: string, path: string, tell: Tell): Promise<string | null> => {
     const resolved = resolveDirectory(path, allowedRoot);
     if ("directory" in resolved) return resolved.directory;
     const refusal = REFUSALS[resolved.refused];
-    await reply(channel, fill(refusal, { path: code(path), root: allowedRoot }), answers);
+    await reply(channel, fill(refusal, { path: code(path), root: allowedRoot }), tell);
     return null;
   };
 
@@ -136,11 +135,7 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
 
   // Thread entries keep their own folder either side of the bind (`StateStore.bind`), so the
   // old folders can be read now: those of the channel's threads that differ from the new one.
-  const announce = async (
-    channel: string,
-    directory: string,
-    answers?: MessageId,
-  ): Promise<void> => {
+  const announce = async (channel: string, directory: string, tell: Tell): Promise<void> => {
     const unavailable = await sessions.unavailable(directory);
     const record = state.channel(channel);
     const threads = record === null ? [] : [...record.threads.values()];
@@ -152,21 +147,41 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
     await reply(
       channel,
       [boundText(directory, unavailable, oldFolders, code), ...below].join("\n"),
-      answers,
+      tell,
       { directory, unavailable },
       directory,
     );
   };
 
+  const take = async (
+    channel: string,
+    directory: string,
+    tell: Tell,
+    bound?: () => void,
+  ): Promise<boolean> => {
+    if (!(await sessions.bind(channel, directory))) {
+      await reply(channel, texts.BIND_BUSY, tell);
+      return false;
+    }
+    bound?.();
+    await announce(channel, directory, tell);
+    return true;
+  };
+
+  const remove = async (channel: string, tell: Tell): Promise<void> => {
+    const removed = sessions.unbind(channel);
+    await tell(removed ? texts.UNBIND_OK : texts.UNBIND_NONE);
+  };
+
   return {
+    resolve: folderNamed,
+    take,
+    remove,
+
     async to(channel, path, answers) {
-      const directory = await folderNamed(channel, path, answers);
-      if (directory === null) return;
-      if (!(await sessions.bind(channel, directory))) {
-        await reply(channel, texts.BIND_BUSY, answers);
-        return;
-      }
-      await announce(channel, directory, answers);
+      const tell = inChannel(channel, answers);
+      const directory = await folderNamed(channel, path, tell);
+      if (directory !== null) await take(channel, directory, tell);
     },
 
     async list(channel, answers) {
@@ -196,33 +211,27 @@ export function binding(deps: FlowDeps, talk: Talk): Binding {
       );
     },
 
-    async unbind(channel, answers) {
-      const removed = sessions.unbind(channel);
-      await talk.inChannel(channel, removed ? texts.UNBIND_OK : texts.UNBIND_NONE, answers);
-    },
+    unbind: (channel, answers) => remove(channel, inChannel(channel, answers)),
 
     async picked(pick) {
       const { channel } = pick;
       // The pick is not trusted: its folder goes through the same check as a typed `/bind`.
-      const directory = await folderNamed(channel, pick.path);
+      const tell = inChannel(channel);
+      const directory = await folderNamed(channel, pick.path, tell);
       if (directory === null) return;
       const record = state.channel(channel);
       if (record !== null && record.directory === directory) {
         await reply(
           channel,
           fill(texts.BIND_ALREADY, { directory: code(directory) }),
-          undefined,
+          tell,
           undefined,
           directory,
         );
         return;
       }
       // A list can be old: unlike a typed `/bind`, a pick never ends work in flight either.
-      if (!(await sessions.bind(channel, directory))) {
-        await reply(channel, texts.BIND_BUSY);
-        return;
-      }
-      await announce(channel, directory);
+      if (!(await take(channel, directory, tell))) return;
       // The list is a message of the channel, not a thread's request: withdrawn through the
       // channel, as `/resume` does.
       if (!talk.stopped) await chat.channel(channel).withdraw(pick.list);

@@ -140,19 +140,19 @@ a place of its own.
   started with. The foot below says only `Mention another bot in the channel to add it.`
 - The same sentence ends the bot's `Change…` window beside its `Save` button, in the same size and colour; the other notes there stay in small grey.
 - `Change…` opens the bot's set-up window in this window's place. It is off for a bot removed from your devices, whose
-  card stays, in a channel the link stopped sending in, and until the device list is read.
+  card stays, and until the device list is read.
 - A row under `Not set up here` for each of your active bots of this release that has no folder in the channel, in the
   order of their names, with `Set up…`. It opens that bot's set-up window in this window's place, with `Set up` as its
   button and no message to send; a bot sends its set-up from there as it does after a first mention, and the window
-  closes when it is done. It is off in a channel the link stopped sending in and until the device list is read. A bot
-  of an older release has no folder list to choose from and is not offered.
+  closes when it is done. It is off until the device list is read. A bot
+  that has sent no folder list is not offered.
 - The set-up window's pickers under `New threads start with` are `Model`, `Effort`, `Mode` and `Bypass permissions`.
 - `Mode` (`Default` or `Plan`) and `Bypass permissions` (`Off` or `On`) are picked separately. `Plan` with `On` starts new threads in
   plan mode, and a thread runs in bypass once you approve its plan. A line under the two says what the pair does, and
-  while `Plan` is picked a second one says what can still run during the plan. For `Plan` with `On` the button sends
-  `/plan on` before `/bypass on`, so a set-up that stops between the two leaves no default of bypass without plan. For the
-  other choices it sends the `/bypass` word before the `/plan` word, and only the words of the switches that change. While
-  the bot has reported no defaults it sends both words.
+  while `Plan` is picked a second one says what can still run during the plan.
+- The button sends the folder and the choices that change to the bot in one request, which the bot takes whole or not at
+  all, so a set-up cannot keep the model and lose the mode. While the bot has reported no defaults, both switches are sent.
+  A request the relay refuses says `Not saved.` with the reason.
 - `Bots in this channel` heads the cards and is not drawn when there is none.
 - With no card and no row the window says `No bot is set up here. Mention one in the channel to set it up.`; with a row
   and no card, `No bot is set up here yet. Set one up from the list, or mention it in the channel.`
@@ -233,10 +233,10 @@ checkboxes). A disabled control keeps the arrow and a text field the text cursor
   until the next click: the bot's refusal (`pardner is updating. Try again in a moment.`,
   `The usage could not be read. Try again in a few seconds.`, `The bot is stopping.`),
   `The bot did not answer. Try again.`, `The request could not be sent.`, `The answer of the bot could not be read.`,
-  `<bot> restarted before it answered.` or `<bot> did not read the request.` With no bot to ask the icon is dim and a
+  or `<bot> did not read the request.` With no bot to ask the icon is dim and a
   click does nothing: `The bot is offline` (also while the app is not connected to the relay), or
   `Update the bot to refresh usage` when no bot of the box is new enough. The answered numbers are kept in memory
   until the bot's usage message is as new, and an unpairing drops them.
 - A bot with no plan that wrote a cost has a box of its own that says `API`, with no refresh button.
-- A box whose account has a bot with no valid login says `Not signed in` in the sidebar's amber, one short line however many bots it covers; the line's tooltip names them: ``Claude Code is not signed in on <bots>. Run `claude` and `/login` on the bot's machine.`` The windows of the account stay while another bot of the account is signed in, and are left out when every bot of it is signed out (they were the last ones read). The same box shows in the menu bar panel, and Settings, Bots shows `Not signed in` on a line of its own below the bot's four lines. A login that expired, a `/logout` and a bot never signed in read alike, so the line claims no cause. The bot learns it at a session start or when a turn's request fails to authenticate, and after the owner signs in again the line goes at the bot's next usage read on the working login: at the start of the next turn that reads, at a turn's end while the 5-hour window has no reset to come, or at a click on the box's refresh button (or when the bot restarts on a working login); a login that expires with no turn after it shows no warning until one. A bot of an older version writes no mark, and its box goes as before.
+- A box whose account has a bot with no valid login says `Not signed in` in the sidebar's amber, one short line however many bots it covers; the line's tooltip names them: ``Claude Code is not signed in on <bots>. Run `claude` and `/login` on the bot's machine.`` The windows of the account stay while another bot of the account is signed in, and are left out when every bot of it is signed out (they were the last ones read). The same box shows in the menu bar panel, and Settings, Bots shows `Not signed in` on a line of its own below the bot's four lines. A login that expired, a `/logout` and a bot never signed in read alike, so the line claims no cause. The bot learns it at a session start or when a turn's request fails to authenticate, and after the owner signs in again the line goes at the bot's next usage read on the working login: at the start of the next turn that reads, at a turn's end while the 5-hour window has no reset to come, or at a click on the box's refresh button (or when the bot restarts on a working login); a login that expires with no turn after it shows no warning until one.
 - A box whose account has a login that ends in 5 days or less says `Login ends in about N days` (`1 day` for one), in the same amber, and the menu bar panel shows it too; the tooltip of the line reads ``Claude Code login ends in about N days on <bot>. Run `claude` and `/login` on the bot's machine.`` Settings, Bots shows `Login ends in about N days` on a line of its own below the bot's four lines. A date that has passed reads `Login may have ended` in the box and in Settings, Bots, and its tooltip ``Claude Code login may have ended on <bot>. Run `claude` and `/login` on the bot's machine.``: an idle bot sets no signed-out mark, and the SDK calls a past date "probably ended". The date is the end of the login's refresh chain, so the real end can come up to 3 days earlier. The box names the bot whose login ends first among those that are signed in; a signed-out bot shows the signed-out line only. The bot reads the date when it reads the usage (at a turn's start, for `/status`, at some turns' ends while the 5-hour window has no reset to come, and at a click on the box's refresh button), so after `/login` on the bot's machine the line stays until the bot's next usage read, at the latest the one of the next prompt to that bot that reads, and longer when the `/usage` run that carries the date fails on that read: the bot's log then says `usage: login end date not read (timeout)` or `(error)`, and the old date stays. An API-key login has no date and no line.

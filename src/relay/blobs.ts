@@ -18,11 +18,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { bytesEqual, toHex } from "../protocol/bytes.ts";
+import { Code } from "../protocol/codes.ts";
 import { idKey } from "../protocol/device-log.ts";
 import { MAX_BLOB } from "../protocol/files.ts";
 import type { Bytes, Platform } from "../protocol/platform.ts";
 import type { Rounds, Seam } from "./round.ts";
-import { Code, type Conn, type Sequence } from "./sequence.ts";
+import type { Conn, Sequence } from "./sequence.ts";
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -108,8 +109,8 @@ export class Blobs {
 
   /**
    * The start (design 3.11): a `tmp-` file whose hash a message names is renamed to its id, since its
-   * bytes were synced before the message could be placed; any other goes. A blob its sequence no
-   * longer wants goes. What stays counts as put by no device.
+   * bytes were synced before the message could be placed; any other goes. What stays counts as put by
+   * no device; the erase that follows a start removes what a deletion left unwanted.
    */
   start(seq: Sequence): void {
     this.#seq = seq;
@@ -126,9 +127,7 @@ export class Blobs {
           renamed = true;
         } else unlink(path);
       } else if (/^[0-9a-f]{64}$/.test(name)) {
-        const id = Buffer.from(name, "hex");
-        if (seq.wanted(id) === false) unlink(path);
-        else this.#remember(id, statSync(path).size, []);
+        this.#remember(Buffer.from(name, "hex"), statSync(path).size, []);
       }
     }
     if (renamed) this.#rounds.touch("blobs", this.#dirFd);
@@ -159,7 +158,7 @@ export class Blobs {
     } else {
       s.ignore = undefined;
       if (offset !== 0) return answer(Code.refused);
-      // Gone before held, as the model: a replaced build's blob is not taken again (SD 5.12, point 8).
+      // Gone before held, as the model: a blob a deletion made unwanted is not taken again (SD 5.12, point 8).
       if (this.#seq.wanted(blob) === false) return answer(Code.gone);
       const held = this.#held.get(key);
       if (held) {
@@ -225,24 +224,13 @@ export class Blobs {
     return { code: 0, size: held.size, offset, chunk };
   }
 
-  /**
-   * What a completed round does: removes the blobs a build placed made unwanted, once that build is
-   * on disk (M4), and those a message placed names that are unwanted as it is (a later copy of an older
-   * build). A key leaves the list once its blob is removed or wanted.
-   */
+  /** What follows an erase, the deletion on disk: removes the blobs that no message left wants (M4). */
   sweep(): void {
     for (const key of this.#seq.toCheck) {
       const held = this.#held.get(key);
-      if (!held || this.#seq.wanted(held.id) === true) this.#seq.toCheck.delete(key);
-      // Unwanted as of the disk, and by a message placed since: a message on disk next round needs it.
-      else if (
-        this.#seq.wanted(held.id, "durable") === false &&
-        this.#seq.wanted(held.id) === false
-      ) {
-        this.#remove(key);
-        this.#seq.toCheck.delete(key);
-      }
+      if (held && this.#seq.wanted(held.id) === false) this.#remove(key);
     }
+    this.#seq.toCheck.clear();
   }
 
   /** A removed device's unnamed blobs go, unless another device put them too (I3). */

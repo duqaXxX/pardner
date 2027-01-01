@@ -4,7 +4,7 @@
  * only reads it.
  */
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { bytes, list, object, only, type Shape, text } from "../shape.ts";
+import { bytes, list, object, only, type Shape, text } from "../../src/protocol/shape.ts";
 
 export interface PushEntry {
   version: 1;

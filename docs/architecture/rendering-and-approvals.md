@@ -254,10 +254,10 @@ The picked labels,
 with the text typed under Other as the answer itself, go back as the tool's answers, a
 multi-select's as a list (measured: "Multi-select answer as a list"). In a single select Other
 is one option among the others, so an option and a text never stand together; a multi-select
-adds the text to the labels when Other is ticked. Notes travel to the agent as that question's `notes`, in the tool's `annotations` beside
-the answers (`requests.questionResult`); with a single-select option that has a preview, the
-annotation carries the preview too, as the terminal does. The record of the answers does not
-show notes, as the terminal's does not. Each request has a random id that only its buttons carry
+adds the text to the labels when Other is ticked. With a single-select option that has a preview, the tool's `annotations`
+beside the answers carry the preview, as the terminal does (`requests.questionResult`). The card has
+no Notes field, so the relay chat hands the core an empty `notes`, and the record of the answers
+shows none, as the terminal's does not. Each request has a random id that only its buttons carry
 (`Approvals.open`). The listener reads a click or a form into an `OwnerAnswer` and, after the
 identity and channel guards, gives it to `ChatInbound.answer`; the answers flow
 (`answers.answersFlow`) resolves the request once, only from the channel and thread it was posted

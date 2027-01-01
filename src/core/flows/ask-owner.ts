@@ -36,6 +36,8 @@ export interface Question {
   readonly ends?: { readonly sent: string; readonly cancelled: string };
   /** The request in one line. */
   readonly title: string;
+  /** The owner's message the question holds, whose turn it is of. */
+  readonly prompt?: MessageId | undefined;
   /**
    * The prompt's ticket: aborted before the hold opens, the question is not asked and `Not sent.`
    * is told here. An abort after that reaches the hold through `session.stop()`.
@@ -79,7 +81,9 @@ export async function askOwner(
   const [holdId, pending] = holds.open(ref.channel, ref.thread, question.kind);
   let shownAt: MessageId;
   try {
-    shownAt = await talk.thread(ref).ask(holdId, question.request(holdId), question.title);
+    shownAt = await talk
+      .thread(ref)
+      .ask(holdId, question.request(holdId), question.title, question.prompt);
   } catch (error) {
     if (isCancelled(error)) throw error;
     if (error instanceof ChatError && error.failure === "gone") {

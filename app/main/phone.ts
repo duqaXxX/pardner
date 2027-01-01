@@ -248,6 +248,7 @@ function phoneHalf(
           data: folder,
           set,
           ...(deviceName !== "" && { ownName: deviceName.slice(0, 256) }),
+          ...(version !== "" && { version }),
           ...(pushFolder !== undefined && { pushFolder }),
         },
         startingKeeps: true,

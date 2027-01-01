@@ -173,7 +173,7 @@ export function refusal(file: string, specifier: string): string | null {
 // the bot and runs on any JavaScript host, and `src/values.ts`, `src/serial.ts` and
 // `src/relay-address.ts`, which import nothing and which any layer may use.
 const LINK_MAY =
-  /^(app\/link\/|app\/(codec|host-interface|link-wire|message-content|push\/(entry|open)|recovery-text|same-value|shape|shown-names|utf8)\.ts$|src\/(notification|protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
+  /^(app\/link\/|app\/(codec|host-interface|link-wire|message-content|push\/(entry|open)|recovery-text|same-value|shown-names|utf8)\.ts$|src\/(notification|protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
 
 /** `file`, a path under `app/link/` from the repository's root, may import `specifier`: null, or why not. */
 export function linkRefusal(file: string, specifier: string): string | null {
@@ -487,7 +487,7 @@ test("the app's link imports its own files, the contract, the pure helpers, the 
     "../push/entry.ts",
     "../push/open.ts",
     "../../src/notification/note-id.ts",
-    "../shape.ts",
+    "../../src/protocol/shape.ts",
     "../../src/protocol/index.ts",
     "../../src/platform-js/key-store.ts",
     "../../src/values.ts",
@@ -611,7 +611,7 @@ test("app/ imports neither app's own folder, electron nor Node, and desktop/ and
   assert.ok(appRefusal("ios/build.ts", "../desktop/build/pack.ts"));
   assert.equal(appRefusal("desktop/main/app.ts", "electron"), null);
   assert.equal(appRefusal("desktop/main/app.ts", "../../app/main/router.ts"), null);
-  assert.equal(appRefusal("ios/build.ts", "../app/shape.ts"), null);
+  assert.equal(appRefusal("ios/build.ts", "../app/utf8.ts"), null);
 });
 
 test("every file of app/, desktop/ and ios/ keeps the rule between them", () => {

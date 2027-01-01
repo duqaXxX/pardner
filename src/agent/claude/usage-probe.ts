@@ -20,6 +20,7 @@ import type {
   UsageLimits,
 } from "../seam.ts";
 import type { ClaudeSession } from "./session.ts";
+import { SideProcesses } from "./side-process.ts";
 import { parseUsage, USAGE_TIMEOUT } from "./usage.ts";
 import { type StructuredUsage, StructuredUsageMissingError } from "./usage-structured.ts";
 
@@ -46,12 +47,15 @@ export interface BareOptions {
   readonly strictMcp?: boolean;
 }
 
-/** How a probe starts its session: `ClaudeBackend.startBare`, which takes no option of a thread's. */
+/**
+ * How a probe gets its session: the back end's bare one, which takes no option of a thread's,
+ * without waiting for the answer to its start (`SideProcesses.run` waits for it).
+ */
 export type BareStart = (
   folder: string,
   requests: RequestHandler,
   options?: BareOptions,
-) => Promise<ClaudeSession>;
+) => ClaudeSession | Promise<ClaudeSession>;
 
 export interface UsageProbeOptions {
   readonly clock?: Clock;
@@ -82,15 +86,12 @@ export class UsageProbe {
   readonly #clock: Clock;
   readonly #timeout: number;
   readonly #now: () => number;
-  #session: ClaudeSession | null = null;
+  readonly #side: SideProcesses;
   // What the last completed read used, and whether it found no limit for a plan account: a log
   // line is written when either changes.
   #source: string | null = null;
   #empty = false;
   #dateLost: "timeout" | "error" | null = null;
-  // Counts the closes, so a session still starting when one happens is closed as it arrives.
-  #epoch = 0;
-  #stopped = false;
 
   /** `start` is the back end's bare one: the probe session takes nothing of the owner's. */
   constructor(folder: string, start: BareStart, options: UsageProbeOptions = {}) {
@@ -99,6 +100,7 @@ export class UsageProbe {
     this.#clock = options.clock ?? systemClock;
     this.#timeout = options.timeout ?? USAGE_TIMEOUT;
     this.#now = options.now ?? Date.now;
+    this.#side = new SideProcesses(this.#clock);
   }
 
   /**
@@ -109,31 +111,18 @@ export class UsageProbe {
    * change of source and on a plan account with no limit read, come only from a read that ended.
    */
   async read(): Promise<UsageLimits> {
-    if (this.#stopped) throw new Error("the usage probe is stopped");
-    const limit = new AbortController();
-    // Settles only by running out: the sleep's own rejection is its cancellation.
-    const expiry = new Promise<never>((_, reject) => {
-      this.#clock.sleep(this.#timeout / 1000, limit.signal).then(
-        () => reject(new DOMException("the usage probe had no answer in time", "TimeoutError")),
-        () => undefined,
-      );
-    });
-    try {
-      const { usage, source, dateLost } = await Promise.race([this.#ask(limit.signal), expiry]);
-      this.#note(source, usage, dateLost ?? null);
-      return usage;
-    } finally {
-      limit.abort();
-      await this.close();
-    }
+    const { usage, source, dateLost } = await this.#side.run(
+      { what: "the usage probe", timeout: this.#timeout },
+      () => this.#start(this.#folder, NO_ANSWERS),
+      (session, limit) => this.#ask(session, limit),
+    );
+    this.#note(source, usage, dateLost ?? null);
+    return usage;
   }
 
   /** Closes the session of a read in flight, if one is open; that read then fails. */
-  async close(): Promise<void> {
-    this.#epoch += 1;
-    const session = this.#session;
-    this.#session = null;
-    if (session !== null) await session.close();
+  close(): Promise<void> {
+    return this.#side.close();
   }
 
   /**
@@ -141,9 +130,8 @@ export class UsageProbe {
    * refresh that a listener in flight still asks for would otherwise start a Claude Code process
    * nobody closes.
    */
-  async stop(): Promise<void> {
-    this.#stopped = true;
-    await this.close();
+  stop(): Promise<void> {
+    return this.#side.stop();
   }
 
   #note(source: Source, usage: UsageLimits, dateLost: "timeout" | "error" | null): void {
@@ -163,14 +151,7 @@ export class UsageProbe {
     this.#dateLost = dateLost;
   }
 
-  async #ask(limit: AbortSignal): Promise<Read> {
-    const epoch = this.#epoch;
-    const session = await this.#start(this.#folder, NO_ANSWERS);
-    if (epoch !== this.#epoch) {
-      await session.close();
-      throw new Error("the usage probe was closed while it started");
-    }
-    this.#session = session;
+  async #ask(session: ClaudeSession, limit: AbortSignal): Promise<Read> {
     const events = session.events[Symbol.asyncIterator]();
     const { account } = await session.info();
     const structured = await this.#structured(session, limit);
@@ -179,10 +160,9 @@ export class UsageProbe {
       const { session: current, week } = structured;
       if (current !== null || week !== null) {
         // The limits are read: a `/usage` run that fails or stays silent costs the date alone.
-        const text = await this.#within(this.#usageText(session, events), limit).catch(
+        const text = await this.#within(commandResult(session, events, "usage"), limit).catch(
           (): "error" => "error",
         );
-        if (epoch !== this.#epoch) throw new Error("the usage probe was closed while it read");
         const usage = { session: current, week, account };
         if (typeof text === "string") return { usage, source: "structured", dateLost: text };
         return { usage: { ...usage, loginEndsAt: text.loginEndsAt }, source: "structured" };
@@ -194,26 +174,9 @@ export class UsageProbe {
         : structured.kind === "unreadable"
           ? "unreadable"
           : "no-limits";
-    const { finalText, loginEndsAt } = await this.#usageText(session, events);
+    const { finalText, loginEndsAt } = await commandResult(session, events, "usage");
     const usage = { ...parseUsage(finalText, this.#now()), account, loginEndsAt };
     return { usage, source: { text: fallback } };
-  }
-
-  /** Sends `/usage` and waits for the result: its text and the date the login ends on. */
-  async #usageText(
-    session: ClaudeSession,
-    events: AsyncIterator<SessionEvent>,
-  ): Promise<{ finalText: string; loginEndsAt: number | null }> {
-    await session.send({ id: randomUUID(), content: "/usage" });
-    for (;;) {
-      const next = await events.next();
-      if (next.done) throw new Error("the usage probe's session ended");
-      const event = next.value;
-      if (event.type === "turn_ended") {
-        return { finalText: event.finalText ?? "", loginEndsAt: event.credentialEndsAt ?? null };
-      }
-      if (event.type === "process_lost") throw new Error("the usage probe lost its process");
-    }
   }
 
   /**
@@ -246,5 +209,29 @@ export class UsageProbe {
     } catch (error) {
       return error instanceof StructuredUsageMissingError ? "no-method" : "error";
     }
+  }
+}
+
+/**
+ * Sends the command `/command` on `session` and waits for its result: the text it answered and
+ * the date the login ends on. A turn that answers something else, one Claude Code started by
+ * itself, is passed over.
+ */
+export async function commandResult(
+  session: ClaudeSession,
+  events: AsyncIterator<SessionEvent>,
+  command: string,
+): Promise<{ finalText: string; loginEndsAt: number | null }> {
+  const id = randomUUID();
+  await session.send({ id, content: `/${command}` });
+  for (;;) {
+    const next = await events.next();
+    if (next.done) throw new Error(`the session of /${command} ended`);
+    const event = next.value;
+    if (event.type === "turn_ended" && event.answers.includes(id)) {
+      return { finalText: event.finalText ?? "", loginEndsAt: event.credentialEndsAt ?? null };
+    }
+    if (event.type === "process_lost")
+      throw new Error(`the session of /${command} lost its process`);
   }
 }

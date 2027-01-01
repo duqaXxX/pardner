@@ -7,9 +7,11 @@ import assert from "node:assert/strict";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
 import { deviceId } from "../../src/protocol/ids.ts";
+import { rowOf } from "../../src/protocol/items.ts";
 import { decodeMessage, type Message, openMessage } from "../../src/protocol/messages.ts";
 import { build, type Draft, type OutboxItem, queue, Run } from "../../src/protocol/outbox.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import { TABLE } from "../../src/protocol/table.ts";
 
 export const fill = (n: number, length = 32): Bytes => new Uint8Array(length).fill(n);
 
@@ -70,7 +72,12 @@ export class Party {
     this.run = new Run(this.platform);
   }
   say(draft: Draft): OutboxItem {
-    const queued = queue(this.platform, this.outbox, draft);
+    // As the row asks: an app's keys also play another bot here, and the reader that skips it is what a test of that is about.
+    const name = rowOf(draft);
+    const row = name === undefined ? undefined : TABLE[name];
+    const by = row && row.by !== "any" ? row.by : this.keys.message ? "bot" : "app";
+    const author = { sender: this.id, by, space: row?.place === "space" };
+    const queued = queue(this.platform, this.outbox, draft, author);
     assert.ok(queued.ok);
     this.outbox = queued.value;
     return this.outbox.at(-1) as OutboxItem;

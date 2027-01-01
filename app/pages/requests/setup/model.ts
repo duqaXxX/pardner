@@ -3,7 +3,8 @@
  * "Set-up run"). Pure: the person's part is a `SetupState`, and the rest is read from the world each time.
  */
 import { shown, shownInProse } from "../../../../src/notification/marks.ts";
-import type { DevicesState } from "../../../host-interface.ts";
+import type { ChannelsState, DevicesState } from "../../../host-interface.ts";
+import type { ControlFields } from "../../../message-content.ts";
 import { canBind } from "../../composer/model/setup.ts";
 import { botLight, type Presence } from "../../shared/presence.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
@@ -14,7 +15,6 @@ import {
   INITIAL_CHOICE,
   OPEN_THREADS_NOTE,
   type SessionChoice,
-  SessionWord,
 } from "../../shared/reading/session-settings.ts";
 import { trimmed } from "../cards/text.ts";
 import { type PickersView, pickersView, windowBot } from "./choice.ts";
@@ -36,8 +36,8 @@ export interface SetupTarget {
 export interface SetupWorld {
   readonly reading: ReadingState;
   readonly devices: DevicesState | undefined;
-  /** The channels this Mac stopped sending in. */
-  readonly faulted: readonly Hex[];
+  /** What the link holds of the channels, where a `set` the relay refused stands. */
+  readonly channels?: ChannelsState | undefined;
   readonly presence: Presence;
 }
 
@@ -59,7 +59,7 @@ export interface SetupState {
   readonly draft?: SessionChoice;
   /** Kept from the first touch of the field or press of the button: the reading may still be arriving when the window opens. */
   readonly start?: FolderStart | undefined;
-  /** The form is editable, a word waits for its answer, or has waited for a while. */
+  /** The form is editable, the `set` waits for its answer, or has waited for a while. */
   readonly progress: "editing" | "waiting" | "silent";
   /** What the last try answered, as it is drawn. */
   readonly problem?: string | undefined;
@@ -68,7 +68,7 @@ export interface SetupState {
 /** The window as it opens. */
 export const NEW_SETUP: SetupState = { filter: "", progress: "editing" };
 
-/** The channel's folder for the bot as the reading holds it; none while no `/bind` or state of the bot was read. */
+/** The channel's folder for the bot as the reading holds it; none while no answer or state of the bot that names one was read. */
 export const startOf = (target: SetupTarget, world: SetupWorld): FolderStart | undefined => {
   const bound = world.reading.channels.get(target.channel)?.bound.get(target.bot);
   return bound && { folder: bound.bind.folder, unbound: bound.unbound };
@@ -109,18 +109,17 @@ function folderLine(all: readonly string[] | undefined, rows: number): string | 
 }
 
 /**
- * The words that bring the bot's defaults to `now`, in the order the bot checks them (a level belongs to a model) and, for the two switches,
- * in the order of `SessionWord.defaults`: those that differ from
- * what the bot said, all of them while it said none.
+ * What a `set` carries to bring the bot's defaults to `now`: the values that differ from what the bot said, all of them while it
+ * said none. The two switches go together, so that the pair shown is the pair that comes into force.
  */
-function wordsFor(now: SessionChoice, known: SessionChoice | undefined): string[] {
-  const modes = SessionWord.defaults(defaultSwitches(now), known && defaultSwitches(known));
-  if (!known) return [SessionWord.model(now.model), SessionWord.effort(now.effort), ...modes];
-  return [
-    ...(now.model === known.model ? [] : [SessionWord.model(now.model)]),
-    ...(now.effort === known.effort ? [] : [SessionWord.effort(now.effort)]),
-    ...modes,
-  ];
+function changes(now: SessionChoice, known: SessionChoice | undefined) {
+  const switches = defaultSwitches(now);
+  const was = known && defaultSwitches(known);
+  return {
+    ...(now.model !== known?.model && { model: now.model }),
+    ...(now.effort !== known?.effort && { effort: now.effort }),
+    ...((was?.plan !== switches.plan || was.bypass !== switches.bypass) && switches),
+  };
 }
 
 /** One folder of the list. */
@@ -147,15 +146,15 @@ export interface SetupView extends PickersView {
   /** The folder the field names, as `/bind` takes it, drawn marked; none while the text only filters. */
   readonly shownSelected: string | undefined;
   readonly editing: boolean;
-  /** The line beside the button while a word waits. */
+  /** The line beside the button while the `set` waits. */
   readonly waiting: string | undefined;
   readonly note: string;
   /** The line beside the button is the one about threads already open: drawn larger, in the brand's colour. */
   readonly noteOpen: boolean;
   readonly button: string;
   readonly canSubmit: boolean;
-  /** The words the button sends, one after the answer of the one before. */
-  readonly sends: readonly string[];
+  /** The `set` the button sends. */
+  readonly sends: ControlFields;
   readonly problem: string | undefined;
 }
 
@@ -201,7 +200,7 @@ export function setupView(
       : !fresh && !known
         ? `Waiting for ${name}'s settings.`
         : undefined;
-  const words = pickersOff === undefined && (fresh || state.draft) ? wordsFor(choice, known) : [];
+  const values = pickersOff === undefined && (fresh || state.draft) ? changes(choice, known) : {};
   const pickers = pickersView(choice, models, pickersOff);
 
   const editing = state.progress === "editing";
@@ -220,7 +219,7 @@ export function setupView(
   const lead = start.unbound
     ? `${name}'s folder in this channel was removed.`
     : `First time ${name} is mentioned here.`;
-  const ready = canBind(devices, world, channel);
+  const ready = canBind(devices);
 
   return {
     ...pickers,
@@ -256,8 +255,12 @@ export function setupView(
       editing &&
       ready &&
       device !== undefined &&
-      (binds ? selected !== undefined : words.length > 0),
-    sends: [...(binds ? [`/bind ${listed ? bindForm(folder) : typed}`] : []), ...words],
+      (binds ? selected !== undefined : Object.keys(values).length > 0),
+    sends: {
+      do: "set",
+      ...(binds && { folder: listed ? bindForm(folder) : typed }),
+      ...values,
+    },
     problem: state.problem,
   };
 }

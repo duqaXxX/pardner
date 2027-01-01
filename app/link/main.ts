@@ -17,7 +17,7 @@ export function serveLink(host: LinkHost, codec?: Codec, device: Device = "Mac")
   let receive: ((message: Exclude<ToLink, { is: "init" }>) => void) | undefined;
   const post = (message: ToMain) => host.port.post(message);
 
-  function begin({ data, set, ownName, pushFolder }: Extract<ToLink, { is: "init" }>) {
+  function begin({ data, set, ownName, version, pushFolder }: Extract<ToLink, { is: "init" }>) {
     const hub = new Hub(post);
     hub.start();
     const { pairing, table } = createLink({
@@ -26,6 +26,7 @@ export function serveLink(host: LinkHost, codec?: Codec, device: Device = "Mac")
       set,
       device,
       ownName,
+      version,
       pushFolder,
       codec,
       hub,

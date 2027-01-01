@@ -248,7 +248,7 @@ test("a window with no shell holds the devices and the channels it hears, as a n
   const list = devices();
   emit("link:devices", list);
   assert.deepEqual(store.get().devices, list);
-  const channels = { outboxes: {}, undelivered: {}, faulted: [], creating: [] } as never;
+  const channels = { outboxes: {}, undelivered: {}, creating: [] } as never;
   emit("link:channels", channels);
   assert.deepEqual(Object.keys(store.get()).sort(), ["channels", "devices"]);
   assert.equal(seen.length, 2);

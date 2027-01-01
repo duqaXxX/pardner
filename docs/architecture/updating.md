@@ -141,8 +141,7 @@ and the offer). The version is the choice's value, untrusted like every pick's.
    are draining, which starts no turn either. The service starts the new copy.
 
 Steps 1 and 2 are the decision (`decide` in `flows/update.ts`) and steps 3 to 5 the install it hands on: the
-decision answers a value, `started` with the sentence of the install under way or `refused` with a reason (`under-way`,
-`draining`, `elsewhere`, `already-runs`, `outside`, `unknown`, `not-a-service`, `by-hand`, `by-hand-unlisted`, `copy-holds`) and the sentence the owner
+decision answers a value, `started` with the sentence of the install under way or `refused` with the sentence the owner
 reads, and the click writes that sentence on the offer or aside for the owner alone, as before. `PardnerFlow.start(version)`
 runs the same two parts with no offer: it resolves with the decision as soon as it is made and the install goes on after it,
 tracked as a click is, so a drain waits for it. With no offer nothing is rewritten and no `restart_notice` is recorded.

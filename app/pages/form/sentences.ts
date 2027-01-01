@@ -1,5 +1,5 @@
 /** What each answer of a form's act says: nothing when it is done. */
-import { MAX_CHANNEL_NAME } from "../../../src/protocol/profile.ts";
+import { MAX_CHANNEL_NAME } from "../../../src/protocol/profile-rules.ts";
 import type { Results } from "../../host-interface.ts";
 import { NAME_RULE, NOT_CONNECTED, NOT_READY } from "../shared/sentences.ts";
 

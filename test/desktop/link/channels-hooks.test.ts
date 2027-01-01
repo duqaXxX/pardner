@@ -25,18 +25,21 @@ test("the channel effects are published as they are heard, and an erase empties 
     },
   } as unknown as PairingCore);
   const channel = filled(1, 32);
-  const refused = { name: filled(2, 16), kind: 1, content: "{}", state: "refused", files: [] };
-  hooks?.heard?.({ do: "channel-fault", channel } as RelayEvent);
+  const refused = { name: filled(2, 16), content: "{}", state: "refused", files: [] };
   hooks?.heard?.({ do: "outbox", channel, items: [refused] } as unknown as RelayEvent);
   hooks?.heard?.({ do: "loaded" } as RelayEvent);
-  assert.equal(said.length, 2);
-  assert.deepEqual(said[1]?.faulted, [hexOf(1, 32)]);
-  assert.equal(said[1]?.outboxes[hexOf(1, 32)]?.length, 1);
+  assert.equal(said.length, 1);
+  assert.equal(said[0]?.outboxes[hexOf(1, 32)]?.length, 1);
   hooks?.stopped?.();
-  assert.deepEqual(said[2]?.faulted, []);
-  assert.equal(said[2]?.undelivered[hexOf(1, 32)]?.length, 1, "a refusal not taken stays");
+  assert.equal(said[1]?.undelivered[hexOf(1, 32)]?.length, 1, "a refusal not taken stays");
+  const delivered = (name: Uint8Array) =>
+    hooks?.heard?.({ do: "delivered", views: [{ do: "message", channel, name }] } as never);
+  delivered(filled(3, 16));
+  assert.equal(said.length, 2, "nothing is told for a message nobody waits for");
+  delivered(refused.name);
+  assert.deepEqual(said[2]?.undelivered, {}, "read back all the same: delivered");
   void hooks?.erasing?.();
-  assert.deepEqual(said[3], { outboxes: {}, faulted: [], unreadable: [], undelivered: {} });
+  assert.deepEqual(said[3], { outboxes: {}, unreadable: [], undelivered: {} });
 });
 
 test("a channel the link could not read is published whole, and its log word is written once, when the list gains a channel", () => {
